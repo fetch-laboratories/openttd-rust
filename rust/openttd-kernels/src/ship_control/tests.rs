@@ -11,7 +11,6 @@ use super::*;
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 use crate::vehicle_base::VehicleRecord;
 use std::cell::Cell;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `(type, m1, m4, m5)` of each tile of an 8 by 1 map: canal water, an aqueduct head, a
 /// rail bridge head, a half-tile water rail tile, a barren rail tile, the south part of a
@@ -204,11 +203,7 @@ fn get_vehicle_trackdir_takes_each_arm() {
 fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     const NAME: &str =
         "ship_control::tests::reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops";
-    static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, Ordering::Relaxed);
-    }
-    if crate::services_assert::isolate_test_check(NAME, record_failure) {
+    if crate::services_assert::isolate_test_record(NAME) {
         return;
     }
     #[cfg(test)]
@@ -258,7 +253,11 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     let t = Tables::new(&leaves, &s);
     reverse_ship_into_trackdir(&t, v, Trackdir::TRACKDIR_LOWER_E);
     assert_eq!(VIEWPORTS.get(), 1, "one viewport call");
-    assert_eq!(FAILED.load(Ordering::Relaxed), 0, "no failed assertion");
+    assert_eq!(
+        crate::services_assert::failure_count(),
+        0,
+        "no failed assertion"
+    );
 
     free(v);
 }
@@ -328,13 +327,8 @@ fn tick_times_the_controller() {
 #[test]
 #[expect(unsafe_code, reason = "reads the test's live owner")]
 fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
-    static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, Ordering::Relaxed);
-    }
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position",
-        record_failure,
     ) {
         return;
     }
@@ -376,7 +370,7 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
     v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
     reverse_ship(&Tables::new(&leaves, &s), v);
     assert_eq!(VIEWPORTS.get(), 1);
-    assert_eq!(FAILED.load(Ordering::Relaxed), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
     free(v);
 }
 

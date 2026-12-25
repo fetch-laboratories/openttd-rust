@@ -1957,7 +1957,6 @@ mod tests {
     use crate::tile_type::TileIndex;
     use crate::tilearea::TileArea;
     use std::ptr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// The station of the airport tests: an airport of type 7 at tile `0x0506`.
     fn station() -> *mut BaseStation {
@@ -1971,11 +1970,6 @@ mod tests {
     fn psa(st: *mut BaseStation) -> *mut PersistentStorageArray<256> {
         fixture::array_of(Airport::psa(st))
     }
-    static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-    }
-
     /// The tables the tests use: the shared table a file's GRFID and an empty badge list, and
     /// the storage table.
     fn tables() -> Services {
@@ -2031,7 +2025,7 @@ mod tests {
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
         const NAME: &str =
             "newgrf_airport::tests::store_psa_creates_the_storage_on_the_first_nonzero_value";
-        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+        if crate::services_assert::isolate_test_record(NAME) {
             return;
         }
         let s = tables();
@@ -2071,7 +2065,7 @@ mod tests {
         // SAFETY: the storage just created.
         let get = |pos| unsafe { openttd_rust_storage256_get(psa(st), pos) };
         assert_eq!((get(255), get(254)), (393, -1));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `AirportTileScopeResolver::AirportTileScopeResolver`: `assert(st != nullptr)`. A station

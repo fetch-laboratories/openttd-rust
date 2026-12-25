@@ -1414,19 +1414,12 @@ mod tests {
         assert!(!f.breakdown(VehicleType::VEH_EFFECT, 0, 2, 0));
     }
 
-    /// The failed assertions the recording policy saw in this test process.
-    static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-
     /// `NeedsAutorenewing` asserts that it was given the owner's company, looking it up only
     /// for the assertion; under this test's recording policy it then goes on.
     #[test]
     fn needs_autorenewing_asserts_the_owner() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::maintenance::tests::needs_autorenewing_asserts_the_owner",
-            record_failure,
         ) {
             return;
         }
@@ -1436,7 +1429,7 @@ mod tests {
             n.max_age = 100;
         });
         owner(|o| o.months = -4);
-        let failed = || FAILED.load(std::sync::atomic::Ordering::SeqCst);
+        let failed = || crate::services_assert::failure_count();
         // The renew setting off refuses when asked to consider it.
         assert!(needs_autorenewing_entry::<false>(
             f.v(),
@@ -1502,9 +1495,8 @@ mod tests {
     /// looked up and the new engine's cost is evaluated before the second money read.
     #[test]
     fn needs_servicing_tests_the_reserve_then_twice_the_new_engine_price() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::maintenance::tests::needs_servicing_tests_the_reserve_then_twice_the_new_engine_price",
-            record_failure,
         ) {
             return;
         }
@@ -1549,7 +1541,7 @@ mod tests {
             assert_eq!(servicing(&f), (due, seen.to_vec()), "money {money}");
         }
 
-        assert_eq!(FAILED.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `GetAvailableMoney` reads the infinite-money setting first and looks the company up
@@ -1557,9 +1549,8 @@ mod tests {
     /// waits for the vehicle to be old.
     #[test]
     fn needs_servicing_money_reads_infinite_money_first() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::maintenance::tests::needs_servicing_money_reads_infinite_money_first",
-            record_failure,
         ) {
             return;
         }
@@ -1612,7 +1603,7 @@ mod tests {
         assert!(!servicing(&f).0);
         set(|n| n.age = 100);
         assert!(servicing(&f).0);
-        assert_eq!(FAILED.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `AgeVehicle`'s old-vehicle advice: an age of minus one year, zero and a later

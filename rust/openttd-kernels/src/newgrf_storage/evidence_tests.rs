@@ -7,18 +7,12 @@
 //! original. The shells below stand in for the C++ objects that own the arrays; the
 //! arrays hold the base members.
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The base members a test gives an array.
 struct Shell {
     grfid: u32,
     feature: u8,
     tile: TileIndex,
-}
-
-static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-    FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
 }
 
 /// The discard messages `SwitchMode` wrote since the last call.
@@ -54,7 +48,7 @@ fn message(shell: &Shell) -> String {
 )]
 fn store_rollback_and_ownership_policy() {
     const NAME: &str = "newgrf_storage::evidence_tests::store_rollback_and_ownership_policy";
-    if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+    if crate::services_assert::isolate_test_record(NAME) {
         return;
     }
     discarded();
@@ -140,16 +134,16 @@ fn store_rollback_and_ownership_policy() {
     unsafe { openttd_rust_storage16_delete(old) };
     switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
     assert_eq!(discarded(), [] as [String; 0]);
-    assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 
     // `assert(ignore_prev_mode || command)` fails outside a command; the flag is still written.
     switch_mode(PersistentStorageMode::PSM_LEAVE_COMMAND, false);
-    assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 1);
+    assert_eq!(crate::services_assert::failure_count(), 1);
     switch_mode(PersistentStorageMode::PSM_ENTER_COMMAND, false);
     store(2, 3);
     switch_mode(PersistentStorageMode::PSM_LEAVE_COMMAND, false);
     assert_eq!(discarded(), [] as [String; 0]);
-    assert_eq!((get(2), FAILED_ASSERTIONS.load(Ordering::SeqCst)), (3, 1));
+    assert_eq!((get(2), crate::services_assert::failure_count()), (3, 1));
     // SAFETY: the array is not used again.
     unsafe { openttd_rust_storage256_delete(first) };
 }

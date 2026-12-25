@@ -33,7 +33,6 @@ use crate::vehicle::scheduler::SchedulerServices;
 use crate::vehicle_base::VehStates;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /* `GroundVehicleSubtypeFlags` (`ground_vehicle.hpp`), as masks. */
 const FRONT: u8 = 1 << 0;
@@ -70,12 +69,6 @@ extern "C" fn load_viewport(v: VehicleRef) {
 }
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
-}
-
-/// Failed native assertions seen by an isolated child.
-static FAILED: AtomicU32 = AtomicU32::new(0);
-extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-    FAILED.fetch_add(1, Ordering::Relaxed);
 }
 
 /// `new (VehicleID(index)) T()` with `subtype`, in the fixture pool.
@@ -731,9 +724,8 @@ fn queued(station: *mut crate::base_station_base::BaseStation) -> Vec<VehicleRef
 #[test]
 #[expect(unsafe_code, reason = "fills the fixture station's queue")]
 fn old_aircraft_leave_the_ground_and_the_loading_queue() {
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "saveload::vehicle_sl::afterload::tests::old_aircraft_leave_the_ground_and_the_loading_queue",
-        record_failure,
     ) {
         return;
     }
@@ -823,5 +815,5 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
     assert_eq!(queued(station), [queue[0], queue[2]]);
     assert_eq!(Airport::blocks(station), AirportBlocks::from_base(0));
-    assert_eq!(FAILED.load(Ordering::Relaxed), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }

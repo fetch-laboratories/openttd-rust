@@ -673,11 +673,6 @@ mod controller {
         LOADING_STATUS.set(Some(unsafe { (*bay().stop).status.base() }));
         ARRIVAL_WINDOWS.set(crate::window_func::testing::take());
     }
-    /// Failed native assertions in the isolated child.
-    static FAILED_CHECKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
     /// The map of a bus bay of [`STATION`] at [`TILE`] and the station's rail tile; the arrays
     /// it reads.
     fn bay_map() -> (
@@ -814,9 +809,8 @@ mod controller {
     fn scheduled_bay_arrival_frees_the_entrance_before_loading_begins() {
         /* The ground vehicle flag accessors check the vehicle type through the
          * process-wide native policy, bound in a child process. */
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "road::tests::controller::scheduled_bay_arrival_frees_the_entrance_before_loading_begins",
-            record_check,
         ) {
             return;
         }
@@ -935,7 +929,7 @@ mod controller {
 
         let part = f.part();
         let moved = f.game().individual_road_vehicle_controller(part, None);
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
 
         assert!(!moved, "the arrival returns false");
         assert_eq!(
@@ -1022,9 +1016,8 @@ mod controller {
         reason = "reads the bay's owners and the fixture's record"
     )]
     fn a_bay_s_stopping_frame_without_a_station_order_starts_no_loading() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "road::tests::controller::a_bay_s_stopping_frame_without_a_station_order_starts_no_loading",
-            record_check,
         ) {
             return;
         }
@@ -1074,7 +1067,7 @@ mod controller {
 
         let part = f.part();
         let moved = f.game().individual_road_vehicle_controller(part, None);
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
 
         assert!(moved, "the bus moves on");
         assert_eq!((f.state().state, f.state().frame), (32 | 1 << 2, 21));
@@ -1280,9 +1273,8 @@ mod controller {
         /* The ground vehicle accessors check the vehicle type through the process-wide
          * native policy, and the search takes the process-wide YAPF scratch: run in a
          * child process. */
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "road::tests::controller::service_search_orders_the_depot_only_within_the_configured_penalty",
-            record_check,
         ) {
             return;
         }
@@ -1407,7 +1399,7 @@ mod controller {
             FOLLOWED.get() > 1,
             "an unlimited search follows past the limited one's last tile"
         );
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         crate::window_func::testing::observe(None);
     }
 
@@ -1419,9 +1411,8 @@ mod controller {
     fn only_a_stationary_chain_wholly_in_the_depot_is_serviced() {
         /* The search statics and the dates are process-wide, and the ground vehicle accessors
          * check through the process-wide native policy: run in a child process. */
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "road::tests::controller::only_a_stationary_chain_wholly_in_the_depot_is_serviced",
-            record_check,
         ) {
             return;
         }
@@ -1517,7 +1508,7 @@ mod controller {
                 "{case}"
             );
         }
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         crate::window_func::testing::observe(None);
     }
 

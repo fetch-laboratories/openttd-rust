@@ -1945,14 +1945,6 @@ impl GroundCacheRef {
 mod record_tests {
     use super::*;
     use crate::vehicle::VehicleRef;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// Failed native assertions seen by `record_failure` in this test process.
-    static FAILED: AtomicU32 = AtomicU32::new(0);
-
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, Ordering::SeqCst);
-    }
 
     extern "C" fn exit_on_any_call(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::exit(87);
@@ -2335,9 +2327,8 @@ mod record_tests {
     /// `Next()`.
     #[test]
     fn next_articulated_part_asserts_that_one_follows() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle_base::record_tests::next_articulated_part_asserts_that_one_follows",
-            record_failure,
         ) {
             return;
         }
@@ -2347,11 +2338,11 @@ mod record_tests {
             unreachable!()
         };
         assert_eq!(engine.get_next_articulated_part(), Some(part));
-        assert_eq!(FAILED.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         assert_eq!(part.get_next_articulated_part(), Some(wagon));
-        assert_eq!(FAILED.load(Ordering::SeqCst), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(wagon.get_next_articulated_part(), None);
-        assert_eq!(FAILED.load(Ordering::SeqCst), 2);
+        assert_eq!(crate::services_assert::failure_count(), 2);
         release(records);
     }
 

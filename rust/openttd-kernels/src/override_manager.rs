@@ -726,12 +726,6 @@ pub(crate) mod fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// `OverrideManagerBase::Add` asserts `entity_type < max_offset` before its first read;
     /// an entity type of `max_offset` ends there, with no store.
@@ -751,9 +745,8 @@ mod tests {
     /// override can be set only once, so a second `Add` of the type changes nothing.
     #[test]
     fn add_stores_an_override_only_once() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "override_manager::tests::add_stores_an_override_only_once",
-            record_assertion,
         ) {
             return;
         }
@@ -770,7 +763,7 @@ mod tests {
                 (0xFF, 0)
             );
         }
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// The resets and searches of `OverrideManagerBase` (`newgrf_commons.cpp`): `ResetMapping`

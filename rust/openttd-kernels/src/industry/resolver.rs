@@ -1936,12 +1936,7 @@ mod tests {
     use crate::industrytype::get_industry_spec;
     use crate::newgrf_storage::evidence_tests::fixture;
     use std::ptr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-    }
+    use std::sync::atomic::Ordering;
 
     /// The sprite-group table the test's resolver table returns, over that resolver table.
     static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
@@ -1963,7 +1958,7 @@ mod tests {
     fn rust_built_town_scope_is_built_once_and_reused() {
         const NAME: &str =
             "industry::resolver::tests::rust_built_town_scope_is_built_once_and_reused";
-        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+        if crate::services_assert::isolate_test_record(NAME) {
             return;
         }
         // The borrowed spec's root group, a deterministic group of the parent scope.
@@ -2036,7 +2031,7 @@ mod tests {
             assert_eq!(ptr::from_ref(held), first);
             assert_eq!((held.town(), held.readonly()), (towns[0], readonly));
         }
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// Variable `0x67` (`newgrf_industries.cpp`) finds the industry type `_industry_mngr` maps
@@ -2093,7 +2088,7 @@ mod tests {
         }
 
         const NAME: &str = "industry::resolver::tests::the_mapped_industry_type_is_shared_across_serialized_threads";
-        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+        if crate::services_assert::isolate_test_record(NAME) {
             return;
         }
         let _managers = crate::override_manager::fixture::Managers::install();
@@ -2110,7 +2105,7 @@ mod tests {
         }
         check();
         std::thread::spawn(check).join().unwrap();
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `IndustriesScopeResolver::StorePSA`: an industry whose live index is invalid stores
@@ -2126,7 +2121,7 @@ mod tests {
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
         const NAME: &str =
             "industry::resolver::tests::store_psa_creates_the_storage_on_the_first_nonzero_value";
-        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+        if crate::services_assert::isolate_test_record(NAME) {
             return;
         }
         let four = IndustryID::from_base(4);
@@ -2186,6 +2181,6 @@ mod tests {
         }
         assert_eq!(fixture::created(), []);
         assert_eq!((get(15), get(16), psa()), (7, -1, storage));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }
