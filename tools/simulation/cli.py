@@ -19,9 +19,7 @@ from .game import copy_runtime, link_or_copy
 from .instructions import Profiling, digest
 from .models import ROOT, Scenario
 from .registry import (
-    SHARED_HOOKS,
     adapter_modules,
-    hook_modules,
     scenario_list,
     scenario_modules,
 )
@@ -444,9 +442,7 @@ def run_simulation(
     staging = out / f".staging-{os.getpid()}" if run else out
     staging.mkdir(exist_ok=True)
     try:
-        builds, binaries, links = runtime_copies(
-            args, migration, parser, staging, scenarios
-        )
+        builds, binaries, links = runtime_copies(args, migration, parser, staging)
         if run:
             selected = run.begin(
                 {
@@ -597,64 +593,13 @@ def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
         )
 
 
-# Modules whose prepare hook invokes prepared_console (directly or transitively
-# via another module's prepare()) for another module's adapter. Verified against
-# tools/simulation/ AST in test-simulation.py.
-CROSS_MODULE_ADAPTERS: dict[str, tuple[str, ...]] = {
-    "companies": ("fleet",),
-    "economy": ("engines",),
-    "fleet": ("commands",),
-    "generated": ("objects",),
-    "landscape": ("objects",),
-    "rails": ("signals",),
-    "roads": ("signals",),
-}
-
-
-def _shared_prepare_adapters(
-    module_name: str, scenario: Scenario, adapter_names: set[str]
-) -> tuple[str, ...]:
-    """Adapters a SHARED_HOOKS prepare module can invoke for `scenario`."""
-    guarded: dict[str, tuple[str, bool]] = {
-        "generated": ("objects", bool(scenario.get("generation_owner"))),
-        "engines": ("engines", "engines" in scenario),
-        "economy": ("engines", scenario.get("economy") == "stockpile"),
-        "companies": ("fleet", "companies" in scenario),
-    }
-    if module_name in guarded:
-        adapter, needed = guarded[module_name]
-        return (adapter,) if needed else ()
-    own = (module_name,) if module_name in adapter_names else ()
-    return own + CROSS_MODULE_ADAPTERS.get(module_name, ())
-
-
-def required_adapters(scenarios: Sequence[Scenario]) -> set[str]:
-    """Return adapter names any scenario in `scenarios` may need during preparation."""
-    adapter_names = {module.__name__.rsplit(".", 1)[1] for module in adapter_modules()}
-    shared_prepare = {
-        name for name, hooks in SHARED_HOOKS.items() if "prepare" in hooks
-    }
-    needed: set[str] = set()
-    for scenario in scenarios:
-        for module in hook_modules(scenario, "prepare"):
-            name = module.__name__.rsplit(".", 1)[1]
-            if name in shared_prepare:
-                needed.update(_shared_prepare_adapters(name, scenario, adapter_names))
-            else:
-                if name in adapter_names:
-                    needed.add(name)
-                needed.update(CROSS_MODULE_ADAPTERS.get(name, ()))
-    return needed
-
-
 def runtime_copies(
     args: argparse.Namespace,
     migration: ModuleType,
     parser: argparse.ArgumentParser,
     out: Path,
-    scenarios: Sequence[Scenario] | None = None,
 ) -> tuple[dict[str, Path], dict[str, Path], dict[str, str]]:
-    """Freeze both games and their data in `out` for this call's scenarios.
+    """Freeze both games and their data in `out`, with every adapter of a bundle.
     A continued run also captures, under each live tree's lock, the inputs its
     scenarios link from that tree later (#1213): a sanitized run's include the
     ordinary candidate tree's, which the probes link, when that tree exists."""
@@ -665,7 +610,6 @@ def runtime_copies(
         if args.self or args.candidate:
             parser.error("--frozen-runtimes conflicts with --self/--candidate")
         bundle = args.frozen_runtimes.resolve()
-        needed = None if not scenarios else required_adapters(scenarios)
         binaries: dict[str, Path] = {}
         for role in ("reference", "candidate"):
             source = (
@@ -678,8 +622,6 @@ def runtime_copies(
             )
             for module in adapter_modules():
                 name = module.__name__.rsplit(".", 1)[1]
-                if needed is not None and name not in needed:
-                    continue
                 shutil.copytree(
                     source.parent / name,
                     builds[role] / name,
