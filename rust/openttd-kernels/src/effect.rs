@@ -990,8 +990,6 @@ mod tests {
             // An animation start leaves the process-wide list as it is.
             map.set_m6(tile, AnimatedTileState::Deleted.to_underlying());
         }
-        // The map stays this thread's for the rest of the test.
-        std::mem::forget(map);
         tables_over_the_map()
     }
     /// The tables a procedure calls over this thread's map.

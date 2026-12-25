@@ -842,7 +842,7 @@ impl<'a> World<'a> {
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{BaseTileLayout, ExtendedTileLayout, MapStorage, TileTypeAllocation};
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
     thread_local! {
         static STATICS: Cell<MapStorage> = const {
             Cell::new(MapStorage {
@@ -850,8 +850,6 @@ pub(crate) mod fixture {
                 ..MapStorage::EMPTY
             })
         };
-        static NEXT_ID: Cell<u64> = const { Cell::new(1) };
-        static ACTIVE: RefCell<Vec<ActiveFrame>> = const { RefCell::new(Vec::new()) };
     }
     /// This thread's map storage, valid for the thread's lifetime.
     pub(crate) fn statics() -> *mut MapStorage {
@@ -887,67 +885,24 @@ pub(crate) mod fixture {
         });
     }
 
-    struct Snapshot {
-        allocation: TileTypeAllocation,
-        log_x: u32,
-        log_y: u32,
-    }
-
-    impl Snapshot {
-        const EMPTY: Self = Self {
-            allocation: TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            log_x: 0,
-            log_y: 0,
-        };
-    }
-
-    struct ActiveFrame {
-        id: u64,
-        allocation: TileTypeAllocation,
-        log_x: u32,
-        log_y: u32,
-        /// Non-`TestMap` snapshot installed before this fixture, if any.
-        previous_external: Option<Snapshot>,
-    }
-
     /// Process-lifetime storage for `Map::log_y` addresses handed out by `TestMap::with_world`.
     static LOG_VALUES: [u32; 32] = [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
         25, 26, 27, 28, 29, 30, 31,
     ];
 
-    fn snapshot() -> Snapshot {
-        let map = STATICS.get();
-        Snapshot {
-            allocation: TileTypeAllocation {
-                base: map.base,
-                extended: map.extended,
-                count: map.size,
-                assertions: map.assertions,
-            },
-            log_x: map.log_x,
-            log_y: map.log_y,
-        }
-    }
-
-    /// In-memory tile map installed into this thread's map fixture for a test, restoring
-    /// the previous live fixture on drop.
+    /// In-memory tile map installed into this thread's map fixture for a test, until the test
+    /// installs another.
     ///
     /// Allocates its tile arrays via `Box::into_raw` for the test process lifetime (matching
     /// other `openttd-kernels` unit-test fixtures) so moving `TestMap`, reading through
-    /// `with_world()`, or retaining a `World` opened from thread-local `STATICS` across
-    /// nested teardown never violates `Box` aliasing or dereferences freed tiles.
+    /// `with_world()`, or retaining a `World` opened from thread-local `STATICS` never violates
+    /// `Box` aliasing or dereferences freed tiles.
     /// `Services::map` stays bound to thread-lifetime [`statics`], so copying
     /// [`crate::services::Services`] cannot outlive a freed header. Tile setup methods
     /// perform field-sized raw stores through [`super::TileTypeAccess`] rather than handing
     /// out `&mut BaseTileLayout` / `&mut ExtendedTileLayout` references.
     pub(crate) struct TestMap {
-        id: u64,
         base: *mut BaseTileLayout,
         allocation: TileTypeAllocation,
         log_x: u32,
@@ -958,14 +913,14 @@ pub(crate) mod fixture {
     #[deny(unsafe_code)]
     impl TestMap {
         /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with map assertions
-        /// enabled and bind this thread's map fixture to it until dropped.
+        /// enabled and bind this thread's map fixture to it.
         #[must_use]
         pub(crate) fn new(log_x: u32, log_y: u32) -> Self {
             Self::with_assertions(log_x, log_y, true)
         }
 
         /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with the requested
-        /// map-assertion mode and bind this thread's map fixture to it until dropped.
+        /// map-assertion mode and bind this thread's map fixture to it.
         #[must_use]
         pub(crate) fn with_assertions(log_x: u32, log_y: u32, assertions: bool) -> Self {
             assert!(
@@ -1002,26 +957,9 @@ pub(crate) mod fixture {
                 count: count_u32,
                 assertions,
             };
-            let id = NEXT_ID.get();
-            NEXT_ID.set(id.checked_add(1).expect("TestMap id overflow"));
-            let current = snapshot();
-            ACTIVE.with_borrow_mut(|stack| {
-                let is_live_test_map = stack.iter().any(|frame| {
-                    frame.allocation.base == current.allocation.base
-                        || frame.allocation.extended == current.allocation.extended
-                });
-                stack.push(ActiveFrame {
-                    id,
-                    allocation,
-                    log_x,
-                    log_y,
-                    previous_external: (!is_live_test_map).then_some(current),
-                });
-            });
             set(allocation, log_x);
             set_dimensions(log_x, log_y);
             Self {
-                id,
                 base: base_mut,
                 allocation,
                 log_x,
@@ -1183,8 +1121,8 @@ pub(crate) mod fixture {
         }
 
         /// Run `f` with a [`super::World`] backed directly by this `TestMap`'s own tiles
-        /// and static dimension metadata, independent of any nested fixture currently
-        /// installed in thread-local `STATICS`.
+        /// and static dimension metadata, independent of any later fixture installed in
+        /// thread-local `STATICS`.
         #[expect(
             unsafe_code,
             reason = "builds an entry-scoped TileTypeAccess over this TestMap's process-lifetime tile slices"
@@ -1203,60 +1141,6 @@ pub(crate) mod fixture {
                 },
             };
             f(&world)
-        }
-    }
-
-    #[deny(unsafe_code)]
-    impl Drop for TestMap {
-        fn drop(&mut self) {
-            let base_ptr = self.allocation.base;
-            let extended_ptr = self.allocation.extended;
-            let restore = ACTIVE.with_borrow_mut(|stack| {
-                let pos = stack
-                    .iter()
-                    .rposition(|frame| frame.id == self.id)
-                    .expect("live TestMap registered on thread-local fixture stack");
-                let mut frame = stack.remove(pos);
-                for other in stack.iter_mut() {
-                    if other.previous_external.as_ref().is_some_and(|ext| {
-                        ext.allocation.base == base_ptr || ext.allocation.extended == extended_ptr
-                    }) {
-                        other.previous_external = None;
-                    }
-                }
-                let bound = STATICS.get();
-                let currently_bound = std::ptr::eq(bound.base, base_ptr)
-                    || std::ptr::eq(bound.extended, extended_ptr);
-                if pos < stack.len() {
-                    if frame.previous_external.is_some() && stack[pos].previous_external.is_none() {
-                        stack[pos].previous_external = frame.previous_external.take();
-                    }
-                    currently_bound.then(|| {
-                        let top = stack.last().expect("pos < stack.len() implies non-empty");
-                        Snapshot {
-                            allocation: top.allocation,
-                            log_x: top.log_x,
-                            log_y: top.log_y,
-                        }
-                    })
-                } else {
-                    currently_bound.then(|| {
-                        frame.previous_external.unwrap_or_else(|| {
-                            stack.last().map_or(Snapshot::EMPTY, |below| Snapshot {
-                                allocation: below.allocation,
-                                log_x: below.log_x,
-                                log_y: below.log_y,
-                            })
-                        })
-                    })
-                }
-            });
-            if let Some(prev) = restore {
-                set(prev.allocation, prev.log_x);
-                set_dimensions(prev.log_x, prev.log_y);
-            }
-            // The tile slices remain allocated for the test process lifetime so any `World`
-            // opened from `fixture::statics()` before teardown stays valid.
         }
     }
 }

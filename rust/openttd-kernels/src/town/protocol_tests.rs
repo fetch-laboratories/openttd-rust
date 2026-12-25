@@ -1149,7 +1149,7 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
         counts.classes.resize(saved.1.len().max(2), 0);
         saved
     };
-    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    let _map = crate::map_func::fixture::TestMap::new(6, 6);
     let towns = TestTowns::new();
     let owner = fixture_owner(&towns);
     // The single-tile house 2 of the fixture, as a file's.
@@ -1220,7 +1220,6 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
 
     drop(restore);
     drop(specs);
-    drop(map);
     // SAFETY: The process runs one test; the fixture's tables are restored or unused hereafter.
     unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
