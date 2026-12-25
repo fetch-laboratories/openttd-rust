@@ -21,7 +21,7 @@ The tip and the counts are merge 358 (`38b7950340`). Phase 2 is current; phases 
 - **Baselines (m358):** 3 shared-accessor hits, 4 rebound-callee, 14 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
 - **Closed cleanup inventories (m358):** 110 missing comment lines, 58 bare-integer sites outside export shims and 412 in them, 38 export-only >7-param functions (`migration/clippy-debt.json`: 1,394 rows / 3,727 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
-- **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
+- **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); #1533's memory check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
 ### Speed
 
@@ -62,14 +62,14 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Left: two slots that still reach a record or a shell member through C++ (`hide_filling_percent`, #1404; `LinkGraphJob::thread`, #1502), and the memory check, whose form waits for the user ([action 2](#phases)) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
+| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Every port has merged, the last at merge 368 (#1527). Left: the memory check (#1533) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 75 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 has merged, #1501 PR 1a runs and #1520 is ready; phase 4's ready items keep precedence |
+| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 75 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 and #1501 PR 1a have merged, #1501 PR 1b and #1520 run; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
 1. Carry the ports of the [resume checkpoint](#resume-checkpoint) to their merges, and dispatch the [ready queue](#ready-queue) into the slots they free.
-2. Close phase 2: land the two slots its row names, with #1503. **Start neither the sanitizer run nor the all-member deep check until the user answers** root's proposal of 2026-12-25: replace the all-member check by sanitized Cargo tests in several orders, a planted-memory-fault trial, a small sanitized set of games chosen by the code changed since merge 210, and the threaded and multiplayer games. A run over only the scenarios added since merge 210 (34, without `crash-log-survey`, which aborts its games on purpose) would miss most of the changed code.
+2. Close phase 2: run the memory check of [#1533](https://github.com/fetch-laboratories/openttd-rust/issues/1533) on the tip once its trial has shown what to run, and fix or file what it finds. The user chose it on 2026-12-25 over the all-member deep check, which does not run.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
 ## Ready queue
@@ -78,14 +78,18 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Planned and reviewed, waiting on a port that is open:
-1. **#1402 PR 2** (text layout; about 5,000, with room for one partner), on PR 1's head once its first review round has reported and its Major findings are fixed. #1403 waits for it.
+Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1501 PR 1b** (command posting; about 3,700, in two parts, so with a partner), on PR 1a's reviewed head 12e6eefbae. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 1a leaves it the reading half (`#[cfg(test)]` until then), `sanitize`, and the oracle's `callback` and `accepted` sections. PR 2 (`Do` and the facades) comes right after, since it ends the last double path.
+1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
+2. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
+
+Planned and reviewed, waiting on an open port:
+- **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a, #1520 PR A and #1402 PR 1.
+- **#1403 PR 2** (drawing text; about 1,400), on #1402 PR 2's reviewed head with PR 1 merged or queued. #1507 PR 1 needs it, but can be written against the interface that the plan fixes.
 
 Planned and reviewed, waiting on open ports:
-- **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once PR 1b and #1402 PR 1 have merged. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
+- **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once #1402 PR 1 has merged. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
@@ -107,7 +111,7 @@ For the next steering to judge:
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
-- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
+- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #1533 (phase 2's memory check), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #710 and #724 (host reliability).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1440, #1441, #1442), #939 (rules-to-checks candidates).
 
@@ -124,12 +128,12 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Port | Waits on |
 | --- | --- |
 | #1400 PR 1 (timers, cache check, high scores, CPU test; #1524) | Nothing |
-| #1501 PR 1a (command arguments, with the proof of their packing; #1531) | Nothing; its first review round has accepted it |
-| #1520 (network addresses, sockets, HTTP) | #1503's reviewed head for its HTTP part, which reuses `thread.rs`; then root's bootstrap Full, for its two workflow files. #730 PR 2 waits for it |
-| #1503 (original industry and house definitions, with phase 2's last two slots; #1527) | Nothing. Phase 2's exit waits on its part B |
-| #1321 PR 1b (client settings) | Nothing. It heads the settings chain (#1321 PRs 2 and 3, #1406, #1400 PR 2) and phase 5's windows; #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1320 (sound, mixer, sound loaders; #1525) | Root's bootstrap Full, for its two workflow files and an action |
-| #1402 PR 1 (font caches), with a partner once its shared commit is pushed | Root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
+| #1501 PR 1b (command posting), with a partner if its two parts hold | Nothing. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
+| #1520 in two PRs: A (network addresses, sockets; #1532), then B (HTTP) on top | A: nothing; #730 PR 2 waits for A. B: #1402 PR 1 and #1320 (the same CI files), then root's bootstrap Full |
+| #1402 PR 2 (text layout), with a partner | PR 1, on whose reviewed head it starts. #1403 PR 2 waits for it |
+| #1403 PR 1 (screen, cursor, shapes, sprites), with a partner once its shared commit is pushed | #1402 PR 1, on whose reviewed head it starts. #1404 PR 1 waits for it |
+| #1320 (sound, mixer, sound loaders; #1525) | #1402 PR 1 (the same CI files); then a second bootstrap Full |
+| #1402 PR 1 (font caches; #1529) | Its re-check and last preflight; then root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
 
 | Work | State | Next action |
 | --- | --- | --- |

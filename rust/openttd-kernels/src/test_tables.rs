@@ -215,6 +215,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     sound_entries_relocate: unreachable3,
     sprite_groups: unreachable0,
     // Native library operations.
+    init_thread: unreachable1,
     kdtree_partition: unreachable2,
     network_client_info: unreachable1,
     string_data: unreachable2,
@@ -366,11 +367,7 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
 
 /// `crate::industry::tile::TileServices` with every callback unreachable.
 pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
-    crate::industry::tile::TileServices {
-        shared: ptr::null(),
-        toffee_offset: unreachable1,
-        resolver: unreachable0,
-    };
+    crate::industry::tile::TileServices::TEST_TABLE;
 
 /// `crate::aircraft::Leaves` with every callback unreachable.
 pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves::TEST_TABLE;
@@ -380,12 +377,8 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices =
     crate::movement::MovementServices::TEST_TABLE;
 
 /// `crate::animated_tile::Services` with every table null.
-pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_tile::Services {
-    industries: ptr::null(),
-    industry_tiles: ptr::null(),
-    shared: ptr::null(),
-    town: ptr::null(),
-};
+pub(crate) const ANIMATION: crate::animated_tile::Services =
+    crate::animated_tile::Services::TEST_TABLE;
 
 /// `crate::fleet::transactions::Services` with every callback unreachable.
 pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
@@ -784,15 +777,8 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
 };
 
 /// `crate::vehicle::visits::Services` with every callback unreachable.
-pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services {
-    hide_filling_percent: unreachable1,
-    links: &STATION_LINKS,
-    loading: &STATION_LOADING,
-    refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
-    schedule: &crate::linkgraph_schedule::TEST_TABLE,
-    shared: &SHARED,
-    station: &STATION_WORLD,
-};
+pub(crate) const VISITS: crate::vehicle::visits::Services =
+    crate::vehicle::visits::Services::TEST_TABLE;
 
 /// `crate::vehicle_transactions::rail::Services` with every callback unreachable.
 pub(crate) const RAIL_CONSTRUCTION: crate::vehicle_transactions::rail::Services =

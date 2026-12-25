@@ -234,7 +234,7 @@ pub(crate) fn new(
         company: script_company::from_script_company_id(args.company),
         r#type: args.r#type.goal_type(),
         dest: u32_of(args.destination),
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -303,7 +303,7 @@ pub(crate) fn set_text(
 
     plan.write(&CmdSetGoalText {
         goal: goal_id,
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -324,7 +324,7 @@ pub(crate) fn set_progress(
     let text = script_text::encode_optional(progress)?;
     plan.write(&CmdSetGoalProgress {
         goal: goal_id,
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -419,7 +419,7 @@ pub(crate) fn do_question(
         is_client: args.is_client,
         button_mask: buttons as u32,
         r#type: GoalQuestionType::from_underlying(args.r#type.0 as u8),
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }

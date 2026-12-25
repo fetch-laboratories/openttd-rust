@@ -37,7 +37,6 @@ void UpdateAllTextEffectVirtCoords();
 /* misc_gui.cpp */
 TextEffectID ShowFillingPercent(int x, int y, int z, uint8_t percent, StringID colour);
 void UpdateFillingPercent(TextEffectID te_id, uint8_t percent, StringID colour);
-void HideFillingPercent(TextEffectID *te_id);
 
 void ShowCostOrIncomeAnimation(int x, int y, int z, Money cost);
 void ShowFeederIncomeAnimation(int x, int y, int z, Money transfer, Money income);

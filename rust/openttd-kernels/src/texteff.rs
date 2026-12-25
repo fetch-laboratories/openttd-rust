@@ -7,8 +7,29 @@
 
 //! Functions related to text effects (`texteff.hpp`).
 
+use crate::vehicle::VehicleRef;
+
 /// `TextEffectID`: the identifier of a text effect, a plain `uint16_t` in the original.
 pub(crate) type TextEffectID = u16;
 
 /// `INVALID_TE_ID`: no text effect.
 pub(crate) const INVALID_TE_ID: TextEffectID = u16::MAX;
+
+/// `HideFillingPercent(&v->fill_percent_te_id)`: hide vehicle loading indicators.
+/// `remove_text_effect` is `RemoveTextEffect`.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized load and store of the live vehicle"
+)]
+pub(crate) fn hide_filling_percent(remove_text_effect: extern "C" fn(TextEffectID), v: VehicleRef) {
+    let te_id = v.fill_percent_te_id_address();
+    // SAFETY: The live vehicle's field; the removal between the accesses reaches no vehicle.
+    unsafe {
+        if te_id.read() == INVALID_TE_ID {
+            return;
+        }
+
+        remove_text_effect(te_id.read());
+        te_id.write(INVALID_TE_ID);
+    }
+}

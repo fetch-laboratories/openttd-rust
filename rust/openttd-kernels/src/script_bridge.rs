@@ -399,8 +399,8 @@ pub extern "C" fn openttd_rust_script_bridge_other_end(s: &Services, tile: TileI
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::endian_buffer::packed;
     use crate::script_host::test_support::{callback_values, last_error, with_active_host};
-    use crate::script_object::packed;
     use crate::script_object::test_support::{COMPANY, Fixture};
     use crate::script_types::ScriptErrorType;
 

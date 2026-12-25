@@ -752,22 +752,6 @@ pub unsafe extern "C" fn openttd_rust_live_node_add_edge(
         EdgeUpdateModes::from_base(modes),
     );
 }
-/// The loader's `edges.emplace_back()` of a node: a new edge with no destination yet.
-///
-/// # Safety
-/// The module's contract; `id` names a node of `graph`. The edge is borrowed until the next
-/// call that changes that node's edges.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_append_edge(
-    graph: *mut LinkGraph,
-    id: u16,
-) -> *mut BaseEdge {
-    // SAFETY: This function's contract.
-    let edges = &mut unsafe { &mut *graph }.nodes[usize::from(id)].edges;
-    edges.push(BaseEdge::new(NodeID::INVALID_NODE));
-    edges.last_mut().expect("edge was just pushed")
-}
 /// `BaseEdge::BaseEdge`, for an edge C++ holds.
 ///
 /// # Safety

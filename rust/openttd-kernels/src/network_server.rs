@@ -4,8 +4,10 @@
 //! `GetClientName`, `NetworkServerSendChat` and `NetworkServerNewCompany`.
 
 use crate::command_type::Commands;
+use crate::company::CmdCompanyAllowListCtrl;
+use crate::company_identity::CmdRenamePresident;
 use crate::company_type::CompanyAllowListCtrlAction;
-use crate::endian_buffer::EndianBufferWriter;
+use crate::endian_buffer::packed;
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;
 use crate::network_lifecycle::Services as LifecycleServices;
@@ -145,9 +147,9 @@ pub(crate) unsafe fn new_company(
         // SAFETY: `ci` is not null here, and live by this function's contract; the key is
         // borrowed only until its bytes are packed, before the send.
         let public_key = unsafe { ci.public_key(f.connection) };
-        let allow = EndianBufferWriter::from_value(|w| {
-            w.write_u8(CompanyAllowListCtrlAction::CALCA_ADD.to_underlying())
-                .write_string(public_key);
+        let allow = packed(&CmdCompanyAllowListCtrl {
+            action: CompanyAllowListCtrlAction::CALCA_ADD,
+            public_key,
         });
         crate::network_command::send_command(
             f.command,
@@ -163,9 +165,7 @@ pub(crate) unsafe fn new_company(
         drop(allow);
         // SAFETY: As for the key: the name is borrowed only until its bytes are packed.
         let client_name = unsafe { ci.client_name(f.connection) };
-        let president = EndianBufferWriter::from_value(|w| {
-            w.write_string(client_name);
-        });
+        let president = packed(&CmdRenamePresident { text: client_name });
         crate::network_command::send_command(
             f.command,
             Commands::CMD_RENAME_PRESIDENT,

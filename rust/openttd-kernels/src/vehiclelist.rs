@@ -8,7 +8,9 @@
 //! Shared definitions from `vehiclelist.h`.
 
 use crate::company_type::{CompanyID, Owner};
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter};
+#[cfg(test)]
+use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::group_type::GroupID;
 use crate::order_type::DestinationID;
 use crate::services_assert::native_assert;
@@ -64,23 +66,34 @@ impl Default for VehicleListIdentifier {
     }
 }
 
+/// The operators `vehiclelist_cmd.h` gives a `VehicleListIdentifier`.
+impl CommandArg for VehicleListIdentifier {
+    const MAX_SIZE: Option<usize> = Some(7);
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        self.r#type.write(w);
+        self.vtype.write(w);
+        self.company.write(w);
+        self.index.write(w);
+    }
+}
+#[cfg(test)]
+impl ReadArg<'_> for VehicleListIdentifier {
+    const TYPE: &'static str = "VehicleListIdentifier";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        Self {
+            r#type: ReadArg::read(r),
+            vtype: ReadArg::read(r),
+            company: ReadArg::read(r),
+            index: ReadArg::read(r),
+        }
+    }
+}
+
 #[allow(
     clippy::cast_possible_truncation,
     reason = "the `To*ID` accessors convert the `uint32_t` index as the original's constructors do"
 )]
 impl VehicleListIdentifier {
-    /// The packed size: the widths of the four members.
-    pub(crate) const PACKED_SIZE: usize = 7;
-
-    /// `operator <<(EndianBufferWriter<Tcont, Titer> &buffer, const VehicleListIdentifier &vli)`
-    /// (`vehiclelist_cmd.h`).
-    pub(crate) fn pack<D: Destination>(self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.r#type.0)
-            .write_u8(self.vtype.to_underlying())
-            .write_u8(self.company.base())
-            .write_u32(self.index);
-    }
-
     /// `VehicleListIdentifier::ToWindowNumber`: pack a `VehicleListIdentifier` in 32 bits so
     /// it can be used as unique `WindowNumber`.
     #[must_use]

@@ -185,6 +185,11 @@ impl PartialEq for EncodedBytes {
 
 impl Eq for EncodedBytes {}
 
+/// The bytes of an `EncodedString`, borrowed. A command's argument of this type is not a
+/// `std::string`, whose control codes the network removes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EncodedStr<'a>(pub(crate) &'a [u8]);
+
 /// Native `EncodedString`: a string with its parameters encoded, which can be stored and
 /// decoded later without storing the parameters separately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -203,6 +208,10 @@ impl EncodedString {
     /// The encoded bytes.
     pub(crate) fn as_bytes(&self) -> &[u8] {
         self.string.as_slice()
+    }
+    /// The string, borrowed as a command's argument.
+    pub(crate) fn as_encoded_str(&self) -> EncodedStr<'_> {
+        EncodedStr(self.as_bytes())
     }
     /// `EncodedString::GetDecodedString` (`strings.cpp`): decode the encoded string.
     pub(crate) fn get_decoded_string(&self) -> Vec<u8> {

@@ -220,7 +220,7 @@ pub(crate) fn set_text(
     let text = script_text::encode_optional(text)?;
     plan.write(&CmdTownSetText {
         town_id,
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -1181,7 +1181,6 @@ mod tests {
     use super::*;
     use crate::airport::AirportTypes;
     use crate::base_station_base::{BaseStation, set_facilities, set_town};
-    use crate::script_object::{packed, planned};
     use crate::station_type::{StationFacilities, StationID};
     use crate::test_kit::{TestStations, leak};
     use crate::town::record::fixture::TestTowns;
@@ -1242,76 +1241,6 @@ mod tests {
         assert_eq!(
             get_allowed_noise(&Services { command }, TownID::from_base(4)),
             -1
-        );
-    }
-
-    /// The town commands' arguments in the order of `town_cmd.h`.
-    #[test]
-    fn town_commands_pack_in_command_order() {
-        let town_id = TownID::from_base(0x0201);
-        assert_eq!(
-            planned(&CmdRenameTown {
-                town_id,
-                text: b"ab" as &[u8],
-            }),
-            *b"\x01\x02ab\0"
-        );
-        assert_eq!(
-            planned(&CmdTownSetText {
-                town_id,
-                text: b"" as &[u8],
-            }),
-            [1, 2, 0]
-        );
-        assert_eq!(
-            packed(&CmdTownCargoGoal {
-                town_id,
-                tae: TownAcceptanceEffect::TAE_FOOD,
-                goal: 0x0605_0403,
-            }),
-            [1, 2, 5, 3, 4, 5, 6]
-        );
-        assert_eq!(
-            packed(&CmdTownGrowthRate {
-                town_id,
-                growth_rate: 0x0403,
-            }),
-            [1, 2, 3, 4]
-        );
-        assert_eq!(
-            packed(&CmdTownRating {
-                town_id,
-                company_id: crate::company_type::CompanyID::from_base(7),
-                rating: -2,
-            }),
-            [1, 2, 7, 0xFE, 0xFF]
-        );
-        assert_eq!(
-            packed(&CmdDoTownAction {
-                town_id,
-                action: crate::town::TownAction::Bribe,
-            }),
-            [1, 2, 7]
-        );
-        assert_eq!(
-            packed(&CmdExpandTown {
-                town_id,
-                grow_amount: 0x0605_0403,
-                modes: TownExpandModes::from_element(TownExpandMode::Roads),
-            }),
-            [1, 2, 3, 4, 5, 6, 2]
-        );
-        assert_eq!(
-            planned(&CmdFoundTown {
-                tile: TileIndex::from_base(0x0403_0201),
-                size: crate::town_type::TownSize::TSZ_LARGE,
-                city: true,
-                layout: TownLayout::TL_3X3_GRID,
-                random_location: false,
-                townnameparts: 0x0807_0605,
-                text: b"c" as &[u8],
-            }),
-            *b"\x01\x02\x03\x04\x02\x01\x03\0\x05\x06\x07\x08c\0"
         );
     }
 }

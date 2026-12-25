@@ -140,7 +140,6 @@ public:
 	void RemoveNode(NodeID id) { openttd_rust_live_graph_remove(this->owner, id, &GetRustLiveGraphServices()); }
 
 protected:
-	friend class LinkGraphJob;
 
 	RustPoolRecord<LinkGraphPool, LinkGraph, OpenTTDLiveGraph, &openttd_rust_live_graph_delete> owner; ///< Sole owner, including for immutable job snapshots.
 };

@@ -12,7 +12,6 @@
 
 #include "linkgraph.h"
 
-class LinkGraphJob;
 struct OpenTTDScheduleServices;
 
 class LinkGraphSchedule {

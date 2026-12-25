@@ -1,0 +1,94 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,91 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Every original industry with its layouts, every original industry tile and every original house. */
++#include "stdafx.h"
++#include "industrytype.h"
++#include "house.h"
++#include "town.h"
++#include "sound_type.h"
++#include "slope_type.h"
++#include "sprite.h"
++#include "table/sprites.h"
++#include "timer/timer_game_calendar.h"
++#include <cstdio>
++#include "table/strings.h"
++#include "table/build_industry.h"
++#include "table/town_land.h"
++[[noreturn]] void AssertFailedError(std::string_view, const std::source_location) { abort(); }
++template <typename T> static void All(const T &values)
++{
++	for (const auto &value : values) printf(" %d", static_cast<int>(value));
++}
++static void Label(const std::variant<CargoLabel, MixedCargoType> &choice)
++{
++	const CargoLabel *label = std::get_if<CargoLabel>(&choice);
++	printf(" %u %d", label != nullptr ? label->base() : std::get<MixedCargoType>(choice), label == nullptr);
++}
++static void Props(const SubstituteGRFFileProps &props, size_t badges)
++{
++	printf(" %u %u %d %u %u %zu", props.local_id, props.grfid, props.grffile != nullptr, props.subst_id, props.override_id, badges);
++}
++static void Industry(size_t id, const IndustrySpec &is)
++{
++	printf("industry %zu %u %u %u", id, is.cost_multiplier, is.removal_cost_multiplier, is.prospecting_chance);
++	All(is.conflicting);
++	printf(" %u", is.check_proc);
++	All(is.produced_cargo);
++	All(is.production_rate);
++	printf(" %u", is.minimal_cargo);
++	All(is.accepts_cargo);
++	for (const auto &multipliers : is.input_cargo_multiplier) All(multipliers);
++	printf(" %u %u %u %u", is.life_type.base(), is.climate_availability.base(), is.behaviour.base(), is.map_colour.p);
++	printf(" %u %u %u %u %u %u", is.name, is.new_industry_text, is.closure_text, is.production_up_text, is.production_down_text, is.station_name);
++	All(is.appear_ingame);
++	All(is.appear_creation);
++	printf(" %u %d", is.callback_mask.base(), is.enabled);
++	Props(is.grf_prop, is.badges.size());
++	for (const auto &label : is.produced_cargo_label) Label(label);
++	for (const auto &label : is.accepts_cargo_label) Label(label);
++	printf(" %zu", is.random_sounds.size());
++	All(is.random_sounds);
++	printf(" %zu\n", is.layouts.size());
++	for (const IndustryTileLayout &layout : is.layouts) {
++		printf("layout %zu", id);
++		for (const IndustryTileLayoutTile &tile : layout) printf(" %d %d %u", tile.ti.x, tile.ti.y, tile.gfx);
++		printf("\n");
++	}
++}
++static void Tile(size_t gfx, const IndustryTileSpec &its)
++{
++	printf("tile %zu", gfx);
++	All(its.accepts_cargo);
++	All(its.acceptance);
++	printf(" %u %u %u %d %u", its.slopes_refused, its.anim_production, its.anim_next, its.anim_state, its.callback_mask.base());
++	printf(" %u %u %u %u", its.animation.frames, to_underlying(its.animation.status), its.animation.speed, its.animation.triggers.base());
++	printf(" %u %d", its.special_flags.base(), its.enabled);
++	Props(its.grf_prop, its.badges.size());
++	for (const auto &label : its.accepts_cargo_label) Label(label);
++	printf("\n");
++}
++static void House(size_t id, const HouseSpec &hs)
++{
++	printf("house %zu %d %d %u %u %u", id, hs.min_year.base(), hs.max_year.base(), hs.population, hs.removal_cost, hs.building_name);
++	printf(" %u %u", hs.remove_rating_decrease, hs.mail_generation);
++	All(hs.cargo_acceptance);
++	All(hs.accepts_cargo);
++	printf(" %u %u %d", hs.building_flags.base(), hs.building_availability.base(), hs.enabled);
++	Props(hs.grf_prop, hs.badges.size());
++	printf(" %u", hs.callback_mask.base());
++	All(hs.random_colour);
++	printf(" %u %u %u", hs.probability, hs.extra_flags.base(), hs.class_id);
++	printf(" %u %u %u", hs.animation.frames, to_underlying(hs.animation.status), hs.animation.speed);
++	printf(" %u %u %llu", hs.processing_time, hs.minimum_life, static_cast<unsigned long long>(hs.watched_cargoes));
++	for (const CargoLabel &label : hs.accepts_cargo_label) printf(" %u", label.base());
++	printf("\n");
++}
++int main()
++{
++	for (size_t id = 0; id < std::size(_origin_industry_specs); id++) Industry(id, _origin_industry_specs[id]);
++	for (size_t gfx = 0; gfx < std::size(_origin_industry_tile_specs); gfx++) Tile(gfx, _origin_industry_tile_specs[gfx]);
++	for (size_t id = 0; id < std::size(_original_house_specs); id++) House(id, _original_house_specs[id]);
++	return 0;
++}
