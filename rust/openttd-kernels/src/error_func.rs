@@ -11,22 +11,23 @@ pub(crate) fn fatal_error(shared: &Services, message: &str) -> ! {
     std::process::abort()
 }
 
-#[expect(unsafe_code, reason = "the C runtime's abort")]
-unsafe extern "C" {
-    fn abort() -> !;
-}
-
 /// End the program as an exception that nothing catches does: write its text, `what`, to the
 /// standard error, and raise the C runtime's `SIGABRT`, for which the crash log has a handler on
 /// every system. Rust's own `abort` raises no signal on Windows, where it would end the game
 /// without a crash log.
 #[expect(unsafe_code, reason = "calls the C runtime's abort")]
-#[expect(
-    clippy::print_stderr,
-    reason = "the C++ runtime writes the exception's text to the standard error"
-)]
 pub(crate) fn terminate(what: &str) -> ! {
-    eprintln!("terminate called for an uncaught exception\n  what():  {what}");
+    use std::io::Write;
+
+    unsafe extern "C" {
+        fn abort() -> !;
+    }
+
+    // Nothing can report that the standard error does not take the text.
+    let _ = writeln!(
+        std::io::stderr(),
+        "terminate called for an uncaught exception\n  what():  {what}"
+    );
     // SAFETY: `abort` has no precondition, and the handler of its signal does not return here.
     unsafe { abort() }
 }

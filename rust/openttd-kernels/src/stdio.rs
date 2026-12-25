@@ -3,29 +3,13 @@
 //!
 //! Rust opens files with the runtime the C++ readers use, because a `FILE *` passes between
 //! the languages, and the mode strings, the text mode of Windows and the buffered position
-//! are the runtime's. File names convert as `OTTD2FS` and `FS2OTTD` of `stdafx.h` convert them. A `FILE *` given to a function of this module is open for the call and
-//! used by no other thread during it.
+//! are the runtime's. File names convert as `OTTD2FS` and `FS2OTTD` of `stdafx.h` convert them.
+//! A `FILE *` given to a function of this module is open for the call and used by no other
+//! thread during it. Each binding of the runtime is declared in the one function that calls it.
 
 use std::ffi::{OsStr, c_int, c_long, c_void};
 use std::path::PathBuf;
 use std::ptr::NonNull;
-
-#[expect(unsafe_code, reason = "the C runtime's file functions")]
-unsafe extern "C" {
-    fn fclose(file: *mut c_void) -> c_int;
-    #[cfg(not(windows))]
-    fn fopen(filename: *const std::ffi::c_char, mode: *const std::ffi::c_char) -> *mut c_void;
-    fn fread(buffer: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-    #[cfg(not(all(windows, target_pointer_width = "64")))]
-    fn fseek(file: *mut c_void, offset: c_long, origin: c_int) -> c_int;
-    fn ftell(file: *mut c_void) -> c_long;
-    fn fwrite(buffer: *const c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-    /// `stdafx.h` defines `fseek` as `_fseeki64` on 64-bit Windows.
-    #[cfg(all(windows, target_pointer_width = "64"))]
-    fn _fseeki64(file: *mut c_void, offset: i64, origin: c_int) -> c_int;
-    #[cfg(windows)]
-    fn _wfopen(filename: *const u16, mode: *const u16) -> *mut c_void;
-}
 
 /// `SEEK_SET`: it and the two below have these values in every C runtime the game supports.
 pub(crate) const SEEK_SET: c_int = 0;
@@ -40,6 +24,9 @@ pub(crate) const SEEK_END: c_int = 2;
 /// `file` is open, and nothing uses it afterwards.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
 pub(crate) unsafe fn close_file(file: *mut c_void) {
+    unsafe extern "C" {
+        fn fclose(file: *mut c_void) -> c_int;
+    }
     // SAFETY: This function's contract.
     unsafe { fclose(file) };
 }
@@ -50,6 +37,9 @@ pub(crate) unsafe fn close_file(file: *mut c_void) {
 /// `file` is open and `buffer` holds `length` writable bytes that no reference covers.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
 pub(crate) unsafe fn read_file(file: *mut c_void, buffer: *mut u8, length: usize) -> usize {
+    unsafe extern "C" {
+        fn fread(buffer: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
+    }
     // SAFETY: This function's contract.
     unsafe { fread(buffer.cast(), 1, length, file) }
 }
@@ -57,6 +47,9 @@ pub(crate) unsafe fn read_file(file: *mut c_void, buffer: *mut u8, length: usize
 /// `ftell(file)`.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
 pub(crate) fn tell_file(file: *mut c_void) -> c_long {
+    unsafe extern "C" {
+        fn ftell(file: *mut c_void) -> c_long;
+    }
     // SAFETY: The module's contract: `file` is open.
     unsafe { ftell(file) }
 }
@@ -69,6 +62,13 @@ pub(crate) fn tell_file(file: *mut c_void) -> c_long {
     reason = "the original passes size_t offsets, which convert to the runtime's signed type"
 )]
 pub(crate) fn seek_file(file: *mut c_void, offset: usize, origin: c_int) -> c_int {
+    unsafe extern "C" {
+        #[cfg(not(all(windows, target_pointer_width = "64")))]
+        fn fseek(file: *mut c_void, offset: c_long, origin: c_int) -> c_int;
+        /// `stdafx.h` defines `fseek` as `_fseeki64` on 64-bit Windows.
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        fn _fseeki64(file: *mut c_void, offset: i64, origin: c_int) -> c_int;
+    }
     // SAFETY: The module's contract: `file` is open.
     #[cfg(not(all(windows, target_pointer_width = "64")))]
     let result = unsafe { fseek(file, offset as c_long, origin) };
@@ -87,6 +87,15 @@ impl FileHandle {
     /// ends at a NUL as a C string does; `None` when the runtime cannot.
     #[expect(unsafe_code, reason = "a C runtime call on two terminated strings")]
     pub(crate) fn open(filename: &[u8], mode: &[u8]) -> Option<Self> {
+        unsafe extern "C" {
+            #[cfg(not(windows))]
+            fn fopen(
+                filename: *const std::ffi::c_char,
+                mode: *const std::ffi::c_char,
+            ) -> *mut c_void;
+            #[cfg(windows)]
+            fn _wfopen(filename: *const u16, mode: *const u16) -> *mut c_void;
+        }
         #[cfg(windows)]
         let file = {
             // Windows also requires mode to be wchar_t.
@@ -121,12 +130,16 @@ impl FileHandle {
     #[expect(unsafe_code, reason = "a C runtime call on the open file")]
     pub(crate) fn read(&mut self, buffer: &mut [u8]) -> usize {
         // SAFETY: The handle owns its open file, and `buffer` is writable for its length.
-        unsafe { fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), self.as_ptr()) }
+        unsafe { read_file(self.as_ptr(), buffer.as_mut_ptr(), buffer.len()) }
     }
 
     /// `fwrite(buffer, 1, buffer.len(), file)`: the number of bytes written.
     #[expect(unsafe_code, reason = "a C runtime call on the open file")]
     pub(crate) fn write(&mut self, buffer: &[u8]) -> usize {
+        unsafe extern "C" {
+            fn fwrite(buffer: *const c_void, size: usize, count: usize, file: *mut c_void)
+            -> usize;
+        }
         // SAFETY: The handle owns its open file, and `buffer` is readable for its length.
         unsafe { fwrite(buffer.as_ptr().cast(), 1, buffer.len(), self.as_ptr()) }
     }
@@ -177,30 +190,6 @@ pub(crate) fn fs2ottd(name: &OsStr) -> Vec<u8> {
     name.as_bytes().to_vec()
 }
 
-#[cfg(windows)]
-#[expect(unsafe_code, reason = "the system's text conversions")]
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn MultiByteToWideChar(
-        code_page: u32,
-        flags: u32,
-        multi_byte: *const u8,
-        multi_byte_length: c_int,
-        wide: *mut u16,
-        wide_length: c_int,
-    ) -> c_int;
-    fn WideCharToMultiByte(
-        code_page: u32,
-        flags: u32,
-        wide: *const u16,
-        wide_length: c_int,
-        multi_byte: *mut u8,
-        multi_byte_length: c_int,
-        default_char: *const u8,
-        used_default_char: *mut c_int,
-    ) -> c_int;
-}
-
 /// `CP_UTF8`.
 #[cfg(windows)]
 const CP_UTF8: u32 = 65001;
@@ -210,6 +199,17 @@ const CP_UTF8: u32 = 65001;
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "two system calls over live buffers")]
 fn ottd2fs_wide(name: &[u8]) -> Vec<u16> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MultiByteToWideChar(
+            code_page: u32,
+            flags: u32,
+            multi_byte: *const u8,
+            multi_byte_length: c_int,
+            wide: *mut u16,
+            wide_length: c_int,
+        ) -> c_int;
+    }
     let name = until_nul(name);
     let name_len = c_int::try_from(name.len()).unwrap_or(c_int::MAX);
     // SAFETY: `name` is readable for `name_len` bytes, and a length of zero asks for the size.
@@ -236,6 +236,19 @@ pub(crate) fn ottd2fs(name: &[u8]) -> PathBuf {
 #[expect(unsafe_code, reason = "two system calls over live buffers")]
 pub(crate) fn fs2ottd(name: &OsStr) -> Vec<u8> {
     use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn WideCharToMultiByte(
+            code_page: u32,
+            flags: u32,
+            wide: *const u16,
+            wide_length: c_int,
+            multi_byte: *mut u8,
+            multi_byte_length: c_int,
+            default_char: *const u8,
+            used_default_char: *mut c_int,
+        ) -> c_int;
+    }
     let name: Vec<u16> = name.encode_wide().collect();
     let name_len = c_int::try_from(name.len()).unwrap_or(c_int::MAX);
     let convert = |output: *mut u8, length: c_int| {

@@ -1,0 +1,58 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | _personal_dir": 1,
+      "rust/expanded.rs | _valid_searchpaths": 1,
+      "rust/expanded.rs | openttd_rust_determine_paths": 1,
+      "rust/expanded.rs | openttd_rust_extract_tar": 1,
+      "rust/expanded.rs | openttd_rust_file_exists": 1,
+      "rust/expanded.rs | openttd_rust_file_open": 1,
+      "rust/expanded.rs | openttd_rust_file_scanner_scan": 1,
+      "rust/expanded.rs | openttd_rust_file_scanner_scan_directory": 1,
+      "rust/expanded.rs | openttd_rust_fio_check_file_exists": 1,
+      "rust/expanded.rs | openttd_rust_fio_create_directory": 1,
+      "rust/expanded.rs | openttd_rust_fio_find_directory": 1,
+      "rust/expanded.rs | openttd_rust_fio_find_full_path": 1,
+      "rust/expanded.rs | openttd_rust_fio_fopen_file": 1,
+      "rust/expanded.rs | openttd_rust_fio_get_directory": 1,
+      "rust/expanded.rs | openttd_rust_fio_remove": 1,
+      "rust/expanded.rs | openttd_rust_grf_file_scanner_scan": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_at_end": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_close": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_get_pos": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_open": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_read_block": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_read_byte": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_read_dword": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_read_word": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_seek_to": 1,
+      "rust/expanded.rs | openttd_rust_random_access_file_skip_bytes": 1,
+      "rust/expanded.rs | openttd_rust_read_file_to_mem": 1,
+      "rust/expanded.rs | openttd_rust_sanitize_filename": 1,
+      "rust/expanded.rs | openttd_rust_set_searchpath": 1,
+      "rust/expanded.rs | openttd_rust_tar_files": 1,
+      "rust/expanded.rs | openttd_rust_tar_of_file": 1,
+      "rust/expanded.rs | openttd_rust_tar_scanner_add_file": 1,
+      "rust/expanded.rs | openttd_rust_tar_scanner_do_scan": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "Keeping the search paths, tar lists, scans and random access files in C++ behind the ten callback slots this change deletes, or editing the about 40 C++ files that call the original names. The export of GRFFileScanner::AddFile goes.",
+    "kind": "growth",
+    "reason": "Rust owns the search paths, the tar lists, the scans, file opening and RandomAccessFile, and C++ still calls each original name. `_personal_dir` and `_valid_searchpaths` are the original's variables, which C++ reads in place. Every function export is the body of one original function or method, except set_searchpath, through which win32.cpp stores its paths, and tar_files and tar_of_file, which give C++ its two reads of the tar lists.",
+    "retirement_condition": "Each with the last C++ caller of its original name.",
+    "retiring_owner": "#1394 PR 2 (the GRF scan, base sets and the script checksum's tar_files); #1397 PR 2 (LoadTranslations' tar_files); #1394 PR 3 (tar_of_file and the file lists); #1401 (the random access files); phase 5 (win32.cpp, the crash logs, the windows and the network)"
+  },
+  {
+    "added": {
+      "abi-record-file_scanner.h": 6,
+      "abi-record-path_setup.h": 9,
+      "abi-record-random_access_file.h": 12
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Hand-written field lists in C++ beside the Rust ones; an opaque handle for RandomAccessFile, which adds an allocation per file; build options for Cargo in place of the paths of OpenTTDPathSetup.",
+    "kind": "growth",
+    "reason": "RandomAccessFile is a Rust record that SpriteFile starts with and C++ constructs in place. OpenTTDFileScanner holds the two callbacks and the target of a C++ FileScanner. OpenTTDPathSetup holds the compiled-in directories, the configuration file's name and the two callbacks of DeterminePaths.",
+    "retirement_condition": "OpenTTDRandomAccessFile when no C++ holds one; OpenTTDFileScanner with the last C++ class derived from FileScanner; OpenTTDPathSetup when the file names and the Windows paths are Rust's.",
+    "retiring_owner": "#1401 (OpenTTDRandomAccessFile); #1394 PR 2 and PR 3 and phase 5 (OpenTTDFileScanner's base sets, file lists, scripts, languages and social plugins); phase 5 (OpenTTDPathSetup)"
+  }
+]

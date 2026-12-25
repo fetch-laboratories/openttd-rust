@@ -12,9 +12,9 @@ use crate::test_kit::{FixtureGuard, FixtureLock, TestDir};
 static LOCK: FixtureLock = FixtureLock::new();
 
 /// The search paths of one test; dropping it empties every static again.
-pub(crate) struct TestSearchPaths(
-    #[expect(dead_code, reason = "held until the drop")] FixtureGuard,
-);
+pub(crate) struct TestSearchPaths {
+    _guard: FixtureGuard,
+}
 
 impl TestSearchPaths {
     /// Search the directories, in the order given, as the first paths of the enumeration.
@@ -29,7 +29,7 @@ impl TestSearchPaths {
             valid.push(sp);
         }
         set_valid(valid);
-        Self(guard)
+        Self { _guard: guard }
     }
 }
 
