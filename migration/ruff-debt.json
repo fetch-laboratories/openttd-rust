@@ -250,10 +250,7 @@
     "tools/test-simulation.py | SpeedPassTests.test_anchor_is_median_of_group_medians | PLR0915": [57],
     "tools/test-simulation.py | SpeedPassTests.test_preparation_identities_match_each_profiled_role.prepare | PLR0913": [8],
     "tools/validation_execution.py | run_logged | C901": [11],
-    "tools/validation_execution.py | run_logged | PLR0913": [8],
-    "tools/widget-parser-comparison.py | main | C901": [22],
-    "tools/widget-parser-comparison.py | main | PLR0912": [20],
-    "tools/widget-parser-comparison.py | main | PLR0915": [64]
+    "tools/validation_execution.py | run_logged | PLR0913": [8]
   },
   "version": "ruff 0.16.8"
 }

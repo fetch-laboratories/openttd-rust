@@ -1551,7 +1551,6 @@
     "rust/openttd-kernels/src/water_regions.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/water_regions.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/water_regions.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/widget_parser.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1],
     "rust/openttd-kernels/src/window_func.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/witness.rs | macro_rules! witness_blocks | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/witness.rs | macro_rules! witness_blocks | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1],
