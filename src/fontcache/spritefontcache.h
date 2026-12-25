@@ -5,24 +5,19 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file spritefontcache.h Sprite font cache implementation definition. */
+/** @file spritefontcache.h The sprite font of a size, which Rust owns (`fontcache/spritefontcache.rs`). */
 
 #ifndef SPRITEFONTCACHE_H
 #define SPRITEFONTCACHE_H
 
 #include "../fontcache.h"
 
-/** Font cache for fonts that are based on a freetype font. */
-class SpriteFontCache : public FontCache {
+/** The sprite font of a size, also where another font is above it. */
+class SpriteFontCache {
+	FontSize fs; ///< The size of the font.
 public:
-	SpriteFontCache(FontSize fs);
-	void ClearFontCache() override;
-	const Sprite *GetGlyph(GlyphID key) override;
-	uint GetGlyphWidth(GlyphID key) override;
-	bool GetDrawGlyphShadow() override;
-	GlyphID MapCharToGlyph(char32_t key, bool allow_fallback = true) override;
-	std::string GetFontName() override { return "sprite"; }
-	bool IsBuiltInFont() override { return true; }
+	SpriteFontCache(FontSize fs) : fs(fs) {}
+	GlyphID MapCharToGlyph(char32_t key) const { return openttd_rust_sprite_font_map_char_to_glyph(this->fs, key); }
 };
 
 #endif /* SPRITEFONTCACHE_H */

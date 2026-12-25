@@ -22,7 +22,6 @@ use super::{
 };
 use crate::game_state::ServiceSlot;
 use crate::gfx_type::FontSize;
-use crate::news_func::Sink;
 use crate::node_hash::NodeMap;
 use crate::services::ByteSpan;
 #[cfg(feature = "freetype")]
@@ -48,7 +47,11 @@ crate::abi::service_table! {
         /// Free the data of a glyph that `render_glyph` returned.
         pub free_glyph: extern "C" fn(data: *mut c_void),
         /// `GetFontName` of the font.
-        pub get_font_name: extern "C" fn(font: *mut c_void, sink: Sink, target: *mut c_void),
+        pub get_font_name: extern "C" fn(
+            font: *mut c_void,
+            sink: extern "C" fn(*mut c_void, *const u8, usize),
+            target: *mut c_void,
+        ),
         /// `GetOSHandle` of the font.
         pub get_os_handle: extern "C" fn(font: *mut c_void) -> *const c_void,
         /// `FontProviderManager::LoadFont(fs, FontType::TrueType)`: the font and its measures, or
@@ -226,7 +229,8 @@ impl UpperFont {
         }
     }
 
-    /// `GetOSHandle`, which for `FreeType` is the address of the handle in this value.
+    /// `GetOSHandle`. For `FreeType` this is the address of the handle in this very value, so only
+    /// the font in the cache is asked, never a copy of it.
     fn get_os_handle(&self) -> *const c_void {
         match self {
             #[cfg(feature = "freetype")]
@@ -402,4 +406,107 @@ pub extern "C" fn openttd_rust_get_draw_glyph_shadow(fs: FontSize) -> u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_font_os_handle(fs: FontSize) -> *const c_void {
     with_upper(fs, |cache| cache.font.get_os_handle()).unwrap_or(std::ptr::null())
+}
+
+#[cfg(test)]
+mod tests {
+    //! No other build machine than Windows runs a platform's font, and no original Windows build
+    //! exists to compare with.
+    use super::*;
+    use crate::fontcache::spritefontcache::set_unicode_glyph;
+    use crate::fontcache::{clear_font_caches, load_font_caches};
+    use crate::gfx_type::{FontSizes, SpriteType};
+    use crate::gfxinit::testing::{bind_blitters, install_default, record, select, take};
+    use crate::spritecache::{get_sprite, testing::set_sprite};
+
+    /// A sprite character, and the sprite of it.
+    const SPRITE_CHAR: u32 = 0xE280;
+    const SPRITE: u32 = 5;
+
+    extern "C" fn load_font(_: FontSize, metrics: *mut FontMetrics) -> *mut c_void {
+        record("load");
+        measure(metrics);
+        std::ptr::without_provenance_mut(1)
+    }
+    extern "C" fn clear_font(_: *mut c_void, metrics: *mut FontMetrics) {
+        record("clear");
+        measure(metrics);
+    }
+    #[expect(unsafe_code, reason = "fills the caller's measures")]
+    fn measure(metrics: *mut FontMetrics) {
+        // SAFETY: The caller lends its measures for the call.
+        unsafe { (*metrics).height = 12 };
+    }
+    extern "C" fn delete_font(_: *mut c_void) {
+        record("delete");
+    }
+    extern "C" fn free_glyph(data: *mut c_void) {
+        record(format!("free {}", data.addr()));
+    }
+    extern "C" fn map_char(_: *mut c_void, key: u32, allow_fallback: bool) -> GlyphID {
+        if key == SPRITE_CHAR && allow_fallback {
+            return spritefontcache::map_char_to_glyph(FontSize::FS_NORMAL, key);
+        }
+        key
+    }
+    #[expect(unsafe_code, reason = "fills the caller's width")]
+    extern "C" fn render(_: *mut c_void, key: GlyphID, _: bool, width: *mut u8) -> *mut c_void {
+        record(format!("render {key}"));
+        // SAFETY: The caller lends its width for the call.
+        unsafe { *width = 9 };
+        std::ptr::without_provenance_mut(key as usize)
+    }
+
+    #[test]
+    fn a_native_font_renders_once_and_frees_before_the_layout_is_reset() {
+        const FS: FontSize = FontSize::FS_NORMAL;
+        static TABLE: Services = Services {
+            clear_font,
+            delete_font,
+            free_glyph,
+            load_font,
+            map_char_to_glyph: map_char,
+            render_glyph: render,
+            ..Services::TEST_TABLE
+        };
+        install_default();
+        bind_blitters(false, false);
+        select("8bpp-simple");
+        SERVICES.exchange(&raw const TABLE);
+        set_sprite(SPRITE, SpriteType::Font, 1, &[0; 8]);
+        set_unicode_glyph(FS, SPRITE_CHAR, SPRITE);
+
+        load_font_caches(FontSizes::from_element(FS));
+        assert_eq!(take(), ["reset layout medium", "load"]);
+
+        assert_eq!(get_glyph(FS, 7).addr(), 7);
+        assert_eq!(get_glyph(FS, 7).addr(), 7);
+        assert_eq!(get_glyph_width(FS, 7), 9);
+        assert_eq!(take(), ["render 7"]);
+
+        // The sprite font below draws a sprite character.
+        let glyph = map_char_to_glyph(FS, SPRITE_CHAR, true);
+        assert_eq!(glyph, SPRITE_GLYPH | SPRITE);
+        assert_eq!(
+            get_glyph(FS, glyph),
+            get_sprite(SPRITE, SpriteType::Font).cast_const()
+        );
+        assert_eq!(take(), [""; 0]);
+
+        clear_font_caches(FontSizes::from_element(FS));
+        assert_eq!(take(), ["clear", "free 7", "reset layout medium"]);
+        get_glyph(FS, 7);
+        load_font_caches(FontSizes::from_element(FS));
+        assert_eq!(
+            take(),
+            [
+                "render 7",
+                "reset layout medium",
+                "free 7",
+                "reset layout medium",
+                "delete",
+                "load"
+            ]
+        );
+    }
 }

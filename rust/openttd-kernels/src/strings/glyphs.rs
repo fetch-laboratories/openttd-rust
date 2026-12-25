@@ -44,8 +44,8 @@ crate::abi::shared_records! {
         pub context: *const c_void,
         /// The number of its lines.
         pub count: usize,
-        /// The line at an index below `count` of the context.
-        pub line: extern "C" fn(context: *const c_void, index: usize) -> ByteSpan,
+        /// The text of the line at an index below `count`, and its size.
+        pub line: extern "C" fn(context: *const c_void, index: usize, size: *mut usize) -> *const u8,
     }
 }
 
@@ -75,6 +75,7 @@ impl MissingGlyphSearcher<'_> {
 
     /// `SetFontNames`: set the right font names. `os_data` is an opaque pointer to OS-specific
     /// data, which the settings hold until the search ends.
+    #[cfg(any(feature = "fontconfig", windows, target_os = "macos"))]
     #[expect(unsafe_code, reason = "stores to the font settings")]
     pub(crate) fn set_font_names(self, font_name: &[u8], os_data: *const c_void) {
         for fs in self.font_sizes().iter() {
@@ -94,8 +95,9 @@ impl MissingGlyphSearcher<'_> {
         match self {
             Self::LanguagePack => is_glyph_missing_in_pack(),
             Self::Textfile(lines) => (0..lines.count).any(|index| {
-                let line = (lines.line)(lines.context, index);
-                is_glyph_missing(line, FontSize::FS_MONO)
+                let mut size = 0;
+                let data = (lines.line)(lines.context, index, &raw mut size);
+                is_glyph_missing(ByteSpan { data, size }, FontSize::FS_MONO)
             }),
         }
     }

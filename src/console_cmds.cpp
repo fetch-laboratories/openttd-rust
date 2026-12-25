@@ -2175,6 +2175,22 @@ static bool ConContent(std::span<std::string_view> argv)
 }
 #endif /* defined(WITH_ZLIB) */
 
+/**
+ * Change the font of a size.
+ * @param fontsize The size to change the font of.
+ * @param font The name of the font, or path to the font.
+ * @param size The (requested) size of the font.
+ */
+void SetFont(FontSize fontsize, const std::string &font, uint size)
+{
+	if (openttd_rust_set_font(fontsize, RustByteSpan(font), size) == 0) return;
+
+	UpdateAllVirtCoords();
+	ReInitAllWindows(true);
+
+	if (_save_config) SaveToConfig();
+}
+
 static bool ConFont(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
@@ -2202,7 +2218,7 @@ static bool ConFont(std::span<std::string_view> argv)
 
 	if (argv.size() > 2) {
 		FontCacheSubSetting *setting = GetFontCacheSubSetting(argfs);
-		std::string font = setting->font;
+		std::string font{RustBytesView(setting->font)};
 		uint size = setting->size;
 		uint8_t arg_index = 2;
 		/* For <name> we want a string. */
@@ -2233,7 +2249,7 @@ static bool ConFont(std::span<std::string_view> argv)
 		}
 		IConsolePrint(CC_DEFAULT, "{} font:", FontSizeToName(fs));
 		IConsolePrint(CC_DEFAULT, "Currently active: \"{}\", size {}", fc->GetFontName(), fc->GetFontSize());
-		IConsolePrint(CC_DEFAULT, "Requested: \"{}\", size {}", setting->font, setting->size);
+		IConsolePrint(CC_DEFAULT, "Requested: \"{}\", size {}", RustBytesView(setting->font), setting->size);
 	}
 
 	return true;

@@ -11,40 +11,48 @@
 #define FONTCACHE_H
 
 #include "gfx_type.h"
-#include "provider_manager.h"
 #include "spritecache_type.h"
+#include "rust/fontcache_ffi.h"
+#include "rust/string_services.h"
 
 /** Glyphs are characters from a font. */
 typedef uint32_t GlyphID;
 static const GlyphID SPRITE_GLYPH = 1U << 30;
 
-/** Font cache for basic fonts. */
+/** The current font of a size, which Rust owns (`fontcache.rs`). */
 class FontCache {
-protected:
-	static std::array<std::unique_ptr<FontCache>, FS_END> caches; ///< All the font caches.
-	std::unique_ptr<FontCache> parent; ///< The parent of this font cache.
-	const FontSize fs; ///< The size of the font.
-	int height = 0; ///< The height of the font.
-	int ascender = 0; ///< The ascender value of the font.
-	int descender = 0; ///< The descender value of the font.
+	static FontCache fonts[FS_END]; ///< The current font of each size.
 
-	FontCache(FontSize fs) : fs(fs) {}
-	static void Register(std::unique_ptr<FontCache> &&fc);
+protected:
+	const FontSize fs; ///< The size of the font.
+
+	constexpr FontCache(FontSize fs) : fs(fs) {}
+
+	/** The measures of the current font. */
+	const CurrentFont &Current() const { return _current_fonts[this->fs]; }
 
 public:
 	virtual ~FontCache() = default;
 
-	static void InitializeFontCaches();
-	static void UninitializeFontCaches();
-	static void LoadFontCaches(FontSizes fontsizes);
-	static void ClearFontCaches(FontSizes fontsizes);
+	/** Free everything allocated w.r.t. fonts. */
+	static void UninitializeFontCaches() { openttd_rust_uninitialize_font_caches(); }
+
+	/**
+	 * (Re)initialize the font cache related things, i.e. load the non-sprite fonts.
+	 * @param fontsizes Font sizes to be initialised.
+	 */
+	static void LoadFontCaches(FontSizes fontsizes) { openttd_rust_load_font_caches(fontsizes.base()); }
+
+	/**
+	 * Clear cached information for the specified font caches.
+	 * @param fontsizes Font sizes to clear.
+	 */
+	static void ClearFontCaches(FontSizes fontsizes) { openttd_rust_clear_font_caches(fontsizes.base()); }
 
 	/** Default unscaled font heights. */
-	static const int DEFAULT_FONT_HEIGHT[FS_END];
-	/** Default unscaled font ascenders. */
-	static const int DEFAULT_FONT_ASCENDER[FS_END];
+	static constexpr int DEFAULT_FONT_HEIGHT[FS_END] = {10, 6, 18, 10};
 
-	static int GetDefaultFontHeight(FontSize fs);
+	static int GetDefaultFontHeight(FontSize fs) { return FontCache::DEFAULT_FONT_HEIGHT[fs]; }
 
 	/**
 	 * Get the FontSize of the font.
@@ -56,48 +64,45 @@ public:
 	 * Get the height of the font.
 	 * @return The height of the font.
 	 */
-	inline int GetHeight() const { return this->height; }
+	inline int GetHeight() const { return this->Current().metrics.height; }
 
 	/**
 	 * Get the ascender value of the font.
 	 * @return The ascender value of the font.
 	 */
-	inline int GetAscender() const { return this->ascender; }
+	inline int GetAscender() const { return this->Current().metrics.ascender; }
 
 	/**
 	 * Get the descender value of the font.
 	 * @return The descender value of the font.
 	 */
-	inline int GetDescender() const{ return this->descender; }
+	inline int GetDescender() const { return this->Current().metrics.descender; }
 
 	/**
 	 * Get the nominal font size of the font.
 	 * @return The nominal font size.
 	 */
-	virtual int GetFontSize() const { return this->height; }
-
-	/** Clear the font cache. */
-	virtual void ClearFontCache() = 0;
+	inline int GetFontSize() const { return this->Current().metrics.font_size; }
 
 	/**
 	 * Get the glyph (sprite) of the given key.
 	 * @param key The key to look up.
 	 * @return The sprite.
 	 */
-	virtual const Sprite *GetGlyph(GlyphID key) = 0;
+	const Sprite *GetGlyph(GlyphID key) const { return openttd_rust_get_glyph(this->fs, key); }
 
 	/**
 	 * Get the width of the glyph with the given key.
 	 * @param key The key to look up.
 	 * @return The width.
 	 */
-	virtual uint GetGlyphWidth(GlyphID key) = 0;
+	uint GetGlyphWidth(GlyphID key) const { return openttd_rust_get_glyph_width(this->fs, key); }
 
 	/**
 	 * Do we need to draw a glyph shadow?
 	 * @return True if it has to be done, otherwise false.
 	 */
-	virtual bool GetDrawGlyphShadow() = 0;
+	bool GetDrawGlyphShadow() const { return openttd_rust_get_draw_glyph_shadow(this->fs) != 0; }
 
 	/**
 	 * Map a character into a glyph.
@@ -105,22 +110,24 @@ public:
 	 * @param fallback Allow fallback to the parent font.
 	 * @return The glyph ID used to draw the character.
 	 */
-	virtual GlyphID MapCharToGlyph(char32_t key, bool fallback = true) = 0;
+	GlyphID MapCharToGlyph(char32_t key, bool fallback = true) const { return openttd_rust_map_char_to_glyph(this->fs, key, fallback); }
 
 	/**
 	 * Get the native OS font handle, if there is one.
 	 * @return Opaque OS font handle.
 	 */
-	virtual const void *GetOSHandle()
-	{
-		return nullptr;
-	}
+	const void *GetOSHandle() const { return openttd_rust_get_font_os_handle(this->fs); }
 
 	/**
 	 * Get the name of this font.
 	 * @return The name of the font.
 	 */
-	virtual std::string GetFontName() = 0;
+	std::string GetFontName() const
+	{
+		std::string name;
+		openttd_rust_get_font_name(this->fs, RustStringAppend, &name);
+		return name;
+	}
 
 	/**
 	 * Get the font cache of a given font size.
@@ -130,24 +137,21 @@ public:
 	static inline FontCache *Get(FontSize fs)
 	{
 		assert(fs < FS_END);
-		return FontCache::caches[fs].get();
+		return _current_fonts[fs].is_loaded ? &FontCache::fonts[fs] : nullptr;
 	}
-
-	static std::string GetName(FontSize fs);
 
 	/**
 	 * Check whether the font cache has a parent.
 	 */
-	inline bool HasParent()
-	{
-		return this->parent != nullptr;
-	}
+	inline bool HasParent() const { return this->Current().has_parent; }
 
 	/**
 	 * Is this a built-in sprite font?
 	 */
-	virtual bool IsBuiltInFont() = 0;
+	inline bool IsBuiltInFont() const { return !this->Current().has_parent; }
 };
+
+inline constinit FontCache FontCache::fonts[FS_END]{FS_NORMAL, FS_SMALL, FS_LARGE, FS_MONO};
 
 /** Get the Sprite for a glyph */
 inline const Sprite *GetGlyph(FontSize size, char32_t key)
@@ -168,26 +172,6 @@ inline bool GetDrawGlyphShadow(FontSize size)
 	return FontCache::Get(size)->GetDrawGlyphShadow();
 }
 
-/** Settings for a single font. */
-struct FontCacheSubSetting {
-	std::string font; ///< The name of the font, or path to the font.
-	uint size;        ///< The (requested) size of the font.
-
-	const void *os_handle = nullptr; ///< Optional native OS font info. Only valid during font search.
-};
-
-/** Settings for the four different fonts. */
-struct FontCacheSettings {
-	FontCacheSubSetting small;  ///< The smallest font; mostly used for zoomed out view.
-	FontCacheSubSetting medium; ///< The normal font size.
-	FontCacheSubSetting large;  ///< The largest font; mostly used for newspapers.
-	FontCacheSubSetting mono;   ///< The mono space font used for license/readme viewers.
-	bool prefer_sprite;         ///< Whether to prefer the built-in sprite font over resizable fonts.
-	bool global_aa;             ///< Whether to anti alias all font sizes.
-};
-
-extern FontCacheSettings _fcsettings;
-
 /**
  * Get the settings of a given font size.
  * @param fs The font size to look up.
@@ -204,43 +188,12 @@ inline FontCacheSubSetting *GetFontCacheSubSetting(FontSize fs)
 	}
 }
 
-uint GetFontCacheFontSize(FontSize fs);
-std::string GetFontCacheFontName(FontSize fs);
+/** Check if a glyph should be rendered with anti-aliasing. */
+inline bool GetFontAAState() { return openttd_rust_get_font_aa_state() != 0; }
 
-bool GetFontAAState();
 void SetFont(FontSize fontsize, const std::string &font, uint size);
 
-/** Different types of font that can be loaded. */
-enum class FontType : uint8_t {
-	Sprite, ///< Bitmap sprites from GRF files.
-	TrueType, ///< Scalable TrueType fonts.
-};
-
-/** Factory for FontCaches. */
-class FontCacheFactory : public BaseProvider<FontCacheFactory> {
-public:
-	FontCacheFactory(std::string_view name, std::string_view description) : BaseProvider<FontCacheFactory>(name, description)
-	{
-		ProviderManager<FontCacheFactory>::Register(*this);
-	}
-
-	virtual ~FontCacheFactory()
-	{
-		ProviderManager<FontCacheFactory>::Unregister(*this);
-	}
-
-	virtual std::unique_ptr<FontCache> LoadFont(FontSize fs, FontType fonttype) const = 0;
-	virtual bool FindFallbackFont(struct FontCacheSettings *settings, const std::string &language_isocode, class MissingGlyphSearcher *callback) const = 0;
-};
-
-class FontProviderManager : ProviderManager<FontCacheFactory> {
-public:
-	static std::unique_ptr<FontCache> LoadFont(FontSize fs, FontType fonttype);
-	static bool FindFallbackFont(FontCacheSettings *settings, const std::string &language_isocode, MissingGlyphSearcher *callback);
-};
-
-/* Implemented in spritefontcache.cpp */
-void InitializeUnicodeGlyphMap();
-void SetUnicodeGlyph(FontSize size, char32_t key, SpriteID sprite);
+/** Initialize the glyph map. */
+inline void InitializeUnicodeGlyphMap() { openttd_rust_initialize_unicode_glyph_map(); }
 
 #endif /* FONTCACHE_H */
