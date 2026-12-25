@@ -30,6 +30,7 @@ use crate::industry_type::IndustryGfx;
 use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services::Services;
+use crate::settings_type::settings_client;
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::{
@@ -695,7 +696,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
         if v.record.z_pos() > 180 || chance16_i(1, 96, random_func::random()) {
             spritenum = 5;
             v.set_spritenum(spritenum);
-            if t.shared.settings().ambient() {
+            if settings_client().sound.ambient.get() {
                 snd_play_vehicle_fx(
                     SoundID::from(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL),
                     v.record,
@@ -707,7 +708,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
 
     if b.y == 4 && b.x == 2 {
         anim_state += 1;
-        if t.shared.settings().ambient() {
+        if settings_client().sound.ambient.get() {
             snd_play_vehicle_fx(
                 SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS),
                 v.record,
@@ -937,7 +938,7 @@ mod tests {
     use crate::random_func::testing::GAME;
     use crate::sound::testing::{heard, id, listen};
     use crate::vehicle_base::VehicleRecord;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     /// What one test's services observed.
     #[derive(Default)]
@@ -949,7 +950,6 @@ mod tests {
     }
     thread_local! {
         static OBSERVED: RefCell<Observed> = RefCell::default();
-        static AMBIENT: Cell<bool> = const { Cell::new(false) };
     }
     fn observe<R>(f: impl FnOnce(&mut Observed) -> R) -> R {
         OBSERVED.with(|o| f(&mut o.borrow_mut()))
@@ -985,12 +985,9 @@ mod tests {
     }
     /// The tables a procedure calls over this thread's map.
     fn tables_over_the_map() -> Tables<'static> {
-        let mut settings = crate::settings_type::SettingAddresses::NULL;
-        settings.ambient = AMBIENT.with(Cell::as_ptr);
         let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
         shared.mark_dirty = mark_dirty;
-        shared.settings = Box::leak(Box::new(settings));
         // `GetSlopePixelZ` reaches the map through the movement table's shared one.
         shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: Box::leak(Box::new(shared)),
@@ -1038,7 +1035,7 @@ mod tests {
     #[test]
     fn bubble_tick_animates_the_catcher_of_its_own_industry_tile() {
         crate::industrytype::clear_test_overrides();
-        AMBIENT.set(true);
+        settings_client().sound.ambient.set(true);
         listen(None);
         for (industry, animated) in [(None, vec![]), (Some(197), vec![]), (Some(323), vec![323])] {
             let t = tables(industry);
@@ -1074,7 +1071,7 @@ mod tests {
     /// still draws its `Chance16I` number at `z_pos <= 180`.
     #[test]
     fn bubble_tick_without_ambient_sound_plays_nothing_and_still_draws() {
-        AMBIENT.set(false);
+        settings_client().sound.ambient.set(false);
         listen(None);
         let t = tables(None);
         // `_bubble_float_sw[4]` is `ME(1)`; a zero draw bursts the bubble.
@@ -1339,7 +1336,7 @@ mod tests {
     /// generator's failure; without one the bubble floats on. At `ME(0)` the bubble ends.
     #[test]
     fn floating_bubble_bursts_above_180_or_by_chance() {
-        AMBIENT.set(true);
+        settings_client().sound.ambient.set(true);
         let t = tables(None);
         listen(None);
         let fail = id(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL);

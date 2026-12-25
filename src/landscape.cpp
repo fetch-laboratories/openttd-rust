@@ -59,7 +59,6 @@
 #include "rust/town_ffi.h"
 
 #include "rust/landscape_command_ffi.h"
-#include "rust/settings_services.h"
 #include "tunnel_map.h"
 #include "rust/command_services.h"
 #include "rust/environment_services.h"

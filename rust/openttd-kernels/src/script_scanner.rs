@@ -36,6 +36,7 @@ use crate::md5::{MD5_HASH_BYTES, MD5Hash, md5_of_file};
 use crate::script_info::{Info, ScriptInfo, ScriptInfoKind};
 use crate::script_instance::ScriptUnwind;
 use crate::services::ByteSpan;
+use crate::settings_type::settings_client;
 use crate::tcp_content_type::ContentInfo;
 
 crate::abi::shared_records! {
@@ -233,7 +234,7 @@ impl Registry {
     /// # Safety
     /// `info` is the live record of a shell no registry holds.
     #[allow(unsafe_code, reason = "reads the record its native constructor filled")]
-    pub unsafe fn register_script(&mut self, s: &Services, info: *mut Info) -> bool {
+    pub unsafe fn register_script(&mut self, info: *mut Info) -> bool {
         // SAFETY (every field read below): The caller's contract; each borrow is one
         // field's, for its statement, and none is live when the record is published.
         let script_original_name = unsafe { self.script_name(info) };
@@ -293,7 +294,7 @@ impl Registry {
             },
         );
 
-        if !developer_only || s.shared().settings().ai_developer_tools() {
+        if !developer_only || settings_client().gui.ai_developer_tools.get() {
             /* Add the script to the 'unique' script list, where only the highest version
              *  of the script is registered. */
             match find(&self.info_single_list, &script_original_name) {
@@ -560,11 +561,10 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_reset(registry: *mut Regist
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_scanner_register_script(
     registry: *mut Registry,
-    s: &Services,
     info: *mut Info,
 ) -> u8 {
     // SAFETY: The caller's contract.
-    u8::from(unsafe { (*registry).register_script(s, info) })
+    u8::from(unsafe { (*registry).register_script(info) })
 }
 
 /// [`crate::ai_scanner::set_dummy_ai`] for `AIScannerInfo::SetDummyAI` and its destructor.
@@ -674,7 +674,6 @@ mod tests {
         static OBSERVED: Cell<*const Registry> = const { Cell::new(std::ptr::null()) };
         /// The records of the shells, freed as a shell destructor frees its own.
         static RECORDS: RefCell<Vec<(*mut ScriptInfo, *mut Info)>> = const { RefCell::new(Vec::new()) };
-        static DEVELOPER_TOOLS: Cell<bool> = const { Cell::new(false) };
     }
 
     #[allow(
@@ -717,15 +716,8 @@ mod tests {
     }
 
     fn services() -> Services {
-        let shared = Box::leak(Box::new(crate::services::Services {
-            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                ai_developer_tools: DEVELOPER_TOOLS.with(Cell::as_ptr).cast_const(),
-                ..crate::settings_type::SettingAddresses::NULL
-            })),
-            ..crate::test_tables::SHARED
-        }));
         Services {
-            shared,
+            shared: &crate::test_tables::SHARED,
             info_delete: delete,
             ..Services::TEST_TABLE
         }
@@ -776,13 +768,13 @@ mod tests {
     fn developer_only_scripts_enter_the_unique_list_with_the_tools() {
         let s = services();
         for tools in [false, true] {
-            DEVELOPER_TOOLS.set(tools);
+            settings_client().gui.ai_developer_tools.set(tools);
             let mut registry = Registry::new(ScriptInfoKind::GAME_INFO);
             let info = script(1, ScriptInfoKind::GAME_INFO, b"Dev", 2);
             // SAFETY: The record is live and unregistered.
             unsafe { (*info).is_developer_only = true };
             // SAFETY: As above.
-            assert!(unsafe { registry.register_script(&s, info) });
+            assert!(unsafe { registry.register_script(info) });
             assert_eq!(names(&registry.info_list), [(b"Dev.2".to_vec(), shell(1))]);
             let unique = if tools {
                 vec![(b"Dev".to_vec(), shell(1))]
@@ -894,7 +886,7 @@ mod tests {
         // SAFETY: The record is live and unregistered.
         unsafe { (*info).use_as_random = false };
         // SAFETY: As above.
-        assert!(unsafe { registry.register_script(&s, info) });
+        assert!(unsafe { registry.register_script(info) });
 
         crate::session::set_game_mode(GameMode::GM_MENU);
         assert_eq!(crate::ai_scanner::select_random_ai(&registry), dummy);
@@ -908,8 +900,8 @@ mod tests {
         let third = script(5, ScriptInfoKind::AI_INFO, b"Zulu", 1);
         // SAFETY: As above.
         unsafe {
-            assert!(registry.register_script(&s, second));
-            assert!(registry.register_script(&s, third));
+            assert!(registry.register_script(second));
+            assert!(registry.register_script(third));
         }
         // `Randomizer::Next` from [1, 2] gives `rotr(1, 3) - 1` = 0x1FFFFFFF: below half of
         // the range, so the first of the two, Alpha.
@@ -939,7 +931,7 @@ mod tests {
         for (n, name) in [(10, &b"Zeta"[..]), (11, b"alpha"), (12, b"Mid")] {
             let info = script(n, ScriptInfoKind::AI_INFO, name, 1);
             // SAFETY: The record is live and unregistered.
-            assert!(unsafe { registry.register_script(&s, info) });
+            assert!(unsafe { registry.register_script(info) });
         }
         // The list is in `CaseInsensitiveComparator` order, not registration order.
         assert_eq!(
@@ -1001,7 +993,7 @@ mod tests {
             // SAFETY: The record is live and unregistered.
             unsafe { (*info).min_loadable_version = min };
             // SAFETY: As above.
-            assert!(unsafe { registry.register_script(&s, info) });
+            assert!(unsafe { registry.register_script(info) });
         }
         let found =
             |name: &[u8], version, exact| shell_of(registry.find_info(name, version, exact));
@@ -1037,7 +1029,7 @@ mod tests {
             // SAFETY: The record is live and unregistered.
             unsafe { (*info).min_loadable_version = min };
             // SAFETY: As above.
-            assert!(unsafe { registry.register_script(&s, info) });
+            assert!(unsafe { registry.register_script(info) });
         }
         let found =
             |name: &[u8], version, exact| shell_of(registry.find_info(name, version, exact));
@@ -1063,7 +1055,7 @@ mod tests {
             unsafe {
                 (*info).category = NativeVec::from_vec(b"util".to_vec());
                 (*info).instance_name = NativeVec::from_vec(b"Fifo".to_vec());
-                assert!(libraries.register_script(&s, info));
+                assert!(libraries.register_script(info));
             }
         }
         assert_eq!(

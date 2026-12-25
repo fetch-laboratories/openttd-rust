@@ -45,7 +45,7 @@ use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
 use crate::station_base::{Airport, airport_has_hangar, station_airport_get_fta};
@@ -1925,7 +1925,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         Self::call(|| add_tile_news_item(&headline, newstype, vt, station));
 
         crate::station::spatial::modify_station_rating_around(self.ss, vt, b.owner(), -160, 30);
-        if self.ss.settings().disaster_sound() {
+        if settings_client().sound.disaster.get() {
             snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v.base());
         }
     }

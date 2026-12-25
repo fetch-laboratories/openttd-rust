@@ -26,6 +26,7 @@ use crate::newgrf_spritegroup::{
 use crate::random_func;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use crate::sound_type::SoundID;
 use crate::tile_type::{TileIndex, TileType};
 use std::ptr;
@@ -477,7 +478,7 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
 
     // Only run every 1/200-th time.
     let mut r = 0; // Save for later
-    if !random_func::chance16r(1, 200, &mut r) || !shared.settings().ambient() {
+    if !random_func::chance16r(1, 200, &mut r) || !settings_client().sound.ambient.get() {
         return;
     }
 

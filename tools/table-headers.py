@@ -2,10 +2,9 @@
 """Reject a core header that reaches a header of tables C++ fills for Rust (#1074).
 
 A table of C++ functions or addresses that Rust reads lives in a `src/rust/*_table.h`
-header, in a generated `abi-table-*.h` header, or in a generated record header named in
-TABLE_RECORDS, that only the C++ that
-fills or calls it includes. A core header is any header under `src/` outside
-`src/rust/` and `src/tests/`. Every project-local include, quoted or angled, is followed
+header, or in a generated `abi-table-*.h` header, that only the C++ that fills or calls
+it includes. A core header is any header under `src/` outside `src/rust/` and
+`src/tests/`. Every project-local include, quoted or angled, is followed
 as the compiler resolves it: a quoted name first against the including file's directory,
 then each name against SEARCH_PATH. Names that resolve nowhere (system headers, other
 generated headers) are not followed. The check needs no build.
@@ -51,7 +50,6 @@ GENERATED = PurePosixPath("generated-abi")
 # The build's include path for game objects: `src/` and, from cmake/Rust.cmake, the
 # generated ABI directory and `src/rust/`.
 SEARCH_PATH = (PurePosixPath("src"), PurePosixPath("src/rust"), GENERATED)
-TABLE_RECORDS = frozenset({"abi-record-setting_addresses.h"})
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]+)[>"]', re.M)
 HEADER_SUFFIXES = (".h", ".hpp")
 SAFEGUARDS = PurePosixPath("src/safeguards.h")
@@ -116,9 +114,7 @@ def normal(path: PurePosixPath) -> PurePosixPath:
 
 def is_table(path: PurePosixPath) -> bool:
     if path.parent == GENERATED:
-        return path.name in TABLE_RECORDS or (
-            path.name.startswith("abi-table-") and path.suffix in HEADER_SUFFIXES
-        )
+        return path.name.startswith("abi-table-") and path.suffix in HEADER_SUFFIXES
     return path.parent == PurePosixPath("src/rust") and path.name.endswith("_table.h")
 
 

@@ -94,12 +94,12 @@ impl Fixture {
         map.set_tile_type(TILE, land);
         map.set_m5(TILE, TrackBits::TRACK_BIT_X.to_underlying());
         settings_game().vehicle.smoke_amount.set(2);
+        crate::settings_type::settings_client()
+            .sound
+            .vehicle
+            .set(true);
         let shared: &'static Services = leak(Services {
             map: statics(),
-            settings: leak(crate::settings_type::SettingAddresses {
-                vehicle_sound: leak(true),
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             ..crate::test_tables::SHARED
         });
         let mut file = crate::newgrf::GRFFile::new();

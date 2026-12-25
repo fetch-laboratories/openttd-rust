@@ -505,9 +505,6 @@ mod bodies {
     extern "C" fn mark_dirty(tile: u32) {
         MARKED.with(|m| m.borrow_mut().push((TileIndex::from_base(tile), take())));
     }
-    extern "C" fn hidden() -> bool {
-        false
-    }
 
     /// `TrainCrashed`: a train that is not crashed yet is crashed, then the owner's AI event
     /// and the game event report `CRASH_TRAIN` with the victims of `Crash()`; an already
@@ -517,6 +514,10 @@ mod bodies {
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's map")]
     fn train_crashed_reports_the_crash_once_and_re_reserves_the_track() {
+        crate::settings_type::settings_client()
+            .gui
+            .show_track_reservation
+            .set(true);
         let _cargo = tables::passengers_and_mail();
         crate::window_func::testing::take();
         for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
@@ -538,7 +539,6 @@ mod bodies {
             PBS.with(|p| {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
-                    show_reservation: crate::test_tables::const_true0,
                     assertions: false,
                     ..crate::test_tables::PBS
                 })));
@@ -672,7 +672,6 @@ mod bodies {
             call(Call::Crash(v.0.as_ptr().cast(), reserved()));
             tables::draw_max(); // For the victims, which `Crash` draws next.
         }
-        static TRUE: bool = true;
         /// The box of the train that `CheckTrainCollision` is called for; the others have none.
         const PLACE: crate::geometry_type::Rect = crate::geometry_type::Rect {
             left: 100,
@@ -694,11 +693,10 @@ mod bodies {
         /// The fixture's train and the tables of the collision bodies.
         #[allow(unsafe_code, reason = "stores to the fixture's map")]
         fn fixture() -> Fixture {
-            const COLLISION_SETTINGS: crate::settings_type::SettingAddresses =
-                crate::settings_type::SettingAddresses {
-                    disaster_sound: &raw const TRUE,
-                    ..crate::settings_type::SettingAddresses::NULL
-                };
+            crate::settings_type::settings_client()
+                .sound
+                .disaster
+                .set(true);
             // The child holds the cargo registry to its end.
             std::mem::forget(tables::passengers_and_mail());
             crate::window_func::testing::take();
@@ -708,7 +706,6 @@ mod bodies {
                 LOCAL,
                 0,
                 &Services {
-                    settings: std::ptr::from_ref(&COLLISION_SETTINGS),
                     pbs_services,
                     station_pool,
                     ..SHARED
@@ -722,7 +719,6 @@ mod bodies {
             PBS.with(|p| {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
-                    show_reservation: hidden,
                     assertions: false,
                     ..crate::test_tables::PBS
                 })));

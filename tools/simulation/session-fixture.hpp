@@ -19,7 +19,6 @@
 #include "../../src/rust/industry_table.h"
 #include "../../src/rust/station_service_table.h"
 #include "../../src/rust/town_table.h"
-#include "abi-record-setting_addresses.h"
 #include "../../src/company_func.h"
 #include "../../src/newgrf_storage.h"
 #include "../../src/settings_type.h"
@@ -39,9 +38,9 @@ struct SessionFixture {
 	const ConstructionSettings saved_construction = _settings_game.construction;
 	const EconomySettings saved_economy = _settings_game.economy;
 	const LinkGraphSettings saved_linkgraph = _settings_game.linkgraph;
-	OpenTTDSettingAddresses settings{};
-	uint8_t max_companies = 15;
-	bool ambient = false;
+	/* The same for the client settings. */
+	const uint8_t saved_max_companies = _settings_client.network.max_companies;
+	const bool saved_ambient = _settings_client.sound.ambient;
 	OpenTTDSharedServices shared{};
 	OpenTTDClockServices clock{};
 	OpenTTDLandscapeLoopServices tiles{};
@@ -116,9 +115,8 @@ struct SessionFixture {
 		_settings_game.economy.timekeeping_units = TKU_WALLCLOCK;
 		_settings_game.game_creation.landscape = LandscapeType::Temperate;
 		_settings_game.linkgraph.recalc_interval = 4;
-		settings.max_companies = &max_companies;
-		settings.ambient = &ambient;
-		shared.settings = &settings;
+		_settings_client.network.max_companies = 15;
+		_settings_client.sound.ambient = false;
 		shared.map = &map.statics;
 		/* Station tiles enter the Rust tile loop, which resolves their station: a hole of the pool. */
 		for (uint32_t t = 0; t < map.size; t++) {
@@ -132,7 +130,7 @@ struct SessionFixture {
 		group.shared = &shared; stations.shared = &shared; shared.local_company = []() noexcept -> uint8_t { return 0; };
 		shared.vehicle_pool = &empty_pool_address;
 		commands.finance = &finance; transaction.commands = &commands;
-		loop = {{.size_x = 64, .ambient = false, .ambient_callback = false}, &tiles};
+		loop = {{.size_x = 64, .ambient_callback = false}, &tiles};
 		scheduler.pool = &empty_pool_address;
 		vehicles.newgrf = []() noexcept { return &resolver; };
 		scheduler.vehicle = &vehicles;
@@ -211,6 +209,8 @@ struct SessionFixture {
 		_settings_game.construction = saved_construction;
 		_settings_game.economy = saved_economy;
 		_settings_game.linkgraph = saved_linkgraph;
+		_settings_client.network.max_companies = saved_max_companies;
+		_settings_client.sound.ambient = saved_ambient;
 		_current_company = outer_company;
 		TimerGameTick::counter = outer_tick;
 	}

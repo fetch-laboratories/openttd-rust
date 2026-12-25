@@ -33,7 +33,7 @@ use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::{CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::slope_func::{get_inclined_slope_direction, is_slope_with_one_corner_raised};
 use crate::slope_type::Slope;
 use crate::sound_type::SoundFx;
@@ -417,7 +417,7 @@ impl<'a> Flood<'a> {
             StationID::Invalid,
         );
         let _ = create_effect_vehicle_rel(v, 4, 4, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        if self.shared().settings().disaster_sound() {
+        if settings_client().sound.disaster.get() {
             crate::sound::snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v);
         }
         hit(Witness::VehicleCrash);

@@ -100,10 +100,17 @@ TEST_CASE("Authentication_KeyExchangeOnly")
 }
 
 
+/** A view of \a text without capacity, so that nothing in it is Rust's to free. */
+static RustVector<uint8_t> BorrowedText(std::string_view text)
+{
+	return {reinterpret_cast<const uint8_t *>(text.data()), text.size(), 0};
+}
+
 static void TestAuthenticationPAKE(std::string server_password, std::string client_password,
 		NetworkAuthenticationServerHandler::ResponseResult expected_response_result)
 {
-	NetworkAuthenticationDefaultPasswordProvider server_password_provider(server_password);
+	const RustVector<uint8_t> server_password_view = BorrowedText(server_password);
+	NetworkAuthenticationDefaultPasswordProvider server_password_provider(server_password_view);
 	auto server = NetworkAuthenticationServerHandler::Create(&server_password_provider, nullptr, NetworkAuthenticationMethodMask{NetworkAuthenticationMethod::X25519_PAKE});
 	auto client = CreateClient(X25519SecretKey::CreateRandom(), std::make_shared<TestPasswordRequestHandler>(client_password));
 
@@ -127,8 +134,9 @@ TEST_CASE("Authentication_PAKE")
 static void TestAuthenticationAuthorizedKey(const X25519SecretKey &client_secret_key, const X25519PublicKey &server_expected_public_key,
 		NetworkAuthenticationServerHandler::ResponseResult expected_response_result)
 {
-	NetworkAuthorizedKeys authorized_keys;
-	authorized_keys.Add(FormatArrayAsHex(server_expected_public_key));
+	const std::string authorized_key = FormatArrayAsHex(server_expected_public_key);
+	const RustVector<uint8_t> authorized_key_view = BorrowedText(authorized_key);
+	const NetworkAuthorizedKeys authorized_keys{{&authorized_key_view, 1, 0}};
 
 	NetworkAuthenticationDefaultAuthorizedKeyHandler authorized_key_handler(authorized_keys);
 	auto server = NetworkAuthenticationServerHandler::Create(nullptr, &authorized_key_handler, NetworkAuthenticationMethodMask{NetworkAuthenticationMethod::X25519_AuthorizedKey});
@@ -160,22 +168,24 @@ TEST_CASE("Authentication_Combined")
 	auto client_public_key = client_secret_key.CreatePublicKey();
 	std::string client_public_key_str = FormatArrayAsHex(client_public_key);
 
-	NetworkAuthorizedKeys valid_authorized_keys;
-	valid_authorized_keys.Add(client_public_key_str);
+	const std::string valid_key = client_public_key_str;
+	const RustVector<uint8_t> valid_key_view = BorrowedText(valid_key);
+	const NetworkAuthorizedKeys valid_authorized_keys{{&valid_key_view, 1, 0}};
 	NetworkAuthenticationDefaultAuthorizedKeyHandler valid_authorized_key_handler(valid_authorized_keys);
 
-	NetworkAuthorizedKeys invalid_authorized_keys;
-	invalid_authorized_keys.Add("not-a-valid-authorized-key");
+	const RustVector<uint8_t> invalid_key_view = BorrowedText("not-a-valid-authorized-key");
+	const NetworkAuthorizedKeys invalid_authorized_keys{{&invalid_key_view, 1, 0}};
 	NetworkAuthenticationDefaultAuthorizedKeyHandler invalid_authorized_key_handler(invalid_authorized_keys);
 
-	NetworkAuthorizedKeys no_authorized_keys;
+	const NetworkAuthorizedKeys no_authorized_keys{};
 	NetworkAuthenticationDefaultAuthorizedKeyHandler no_authorized_key_handler(no_authorized_keys);
 
-	std::string no_password = "";
+	const RustVector<uint8_t> no_password{};
 	NetworkAuthenticationDefaultPasswordProvider no_password_provider(no_password);
 	std::string valid_password = "sikrit";
-	NetworkAuthenticationDefaultPasswordProvider valid_password_provider(valid_password);
-	std::string invalid_password = "secret";
+	const RustVector<uint8_t> valid_password_view = BorrowedText(valid_password);
+	NetworkAuthenticationDefaultPasswordProvider valid_password_provider(valid_password_view);
+	const RustVector<uint8_t> invalid_password = BorrowedText("secret");
 	NetworkAuthenticationDefaultPasswordProvider invalid_password_provider(invalid_password);
 
 	auto client = NetworkAuthenticationClientHandler::Create(std::make_shared<TestPasswordRequestHandler>(valid_password), client_secret_key_str, client_public_key_str);

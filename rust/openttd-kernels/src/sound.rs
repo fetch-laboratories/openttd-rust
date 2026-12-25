@@ -436,7 +436,6 @@ pub(crate) mod testing {
             const { Cell::new(std::ptr::null()) };
         static CUSTOM: Cell<bool> = const { Cell::new(true) };
         static ANSWER: Cell<Option<u16>> = const { Cell::new(None) };
-        static VEHICLE_SOUND: Cell<bool> = const { Cell::new(true) };
     }
 
     /// Listen everywhere. `observe` is called as each sound with a place looks for its viewport,
@@ -553,10 +552,6 @@ pub(crate) mod testing {
     pub(crate) fn set_answer(answer: Option<u32>) {
         ANSWER.set(answer.map(|answer| u16::try_from(answer).expect("a SoundID")));
     }
-    /// `_settings_client.sound.vehicle` of [`with_event_sounds`], which starts on.
-    pub(crate) fn set_vehicle_sound(on: bool) {
-        VEHICLE_SOUND.set(on);
-    }
     extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
         leak(crate::newgrf_spritegroup::native_table(event_sound))
     }
@@ -565,26 +560,17 @@ pub(crate) mod testing {
     }
 
     /// `vs` over one engine of the type `kind`, whose file answers the sound callback as
-    /// [`event_sound`] does, with vehicle sounds on in the settings of `shared`.
+    /// [`event_sound`] does, and turn vehicle sounds on.
     pub(crate) fn with_event_sounds(
         vs: &VehicleServices,
-        shared: &crate::services::Services,
+        shared: &'static crate::services::Services,
         id: EngineID,
         kind: VehicleType,
     ) -> &'static VehicleServices {
-        // A caller's table without a catalog reads no other client setting.
-        let settings = if shared.settings.is_null() {
-            &crate::settings_type::SettingAddresses::NULL
-        } else {
-            shared.settings()
-        };
-        let shared = leak(crate::services::Services {
-            settings: leak(crate::settings_type::SettingAddresses {
-                vehicle_sound: VEHICLE_SOUND.with(Cell::as_ptr),
-                ..*settings
-            }),
-            ..*shared
-        });
+        crate::settings_type::settings_client()
+            .sound
+            .vehicle
+            .set(true);
         let mut engine = crate::engine::Lifecycle::default();
         engine.r#type = kind;
         engine.vehicle_info_type = kind;
@@ -636,11 +622,8 @@ mod tests {
     /// changes and whose file has a sound for the event where `custom`.
     fn leave(kind: VehicleType, custom: bool, prepare: impl FnOnce(EngineRef)) -> Vec<u16> {
         listen(None);
-        let shared = crate::services::Services {
-            settings: &crate::settings_type::SettingAddresses::NULL,
-            ..crate::test_tables::SHARED
-        };
-        let vs = with_event_sounds(&crate::test_tables::VEHICLE, &shared, ENGINE, kind);
+        let tables = (&crate::test_tables::VEHICLE, &crate::test_tables::SHARED);
+        let vs = with_event_sounds(tables.0, tables.1, ENGINE, kind);
         let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
         v.set_engine_type(ENGINE);
         prepare(v.get_engine(vs));

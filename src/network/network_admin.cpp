@@ -24,6 +24,7 @@
 #include "../game/game.hpp"
 
 #include "table/strings.h"
+#include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
 
@@ -87,7 +88,7 @@ ServerNetworkAdminSocketHandler::~ServerNetworkAdminSocketHandler()
  */
 /* static */ bool ServerNetworkAdminSocketHandler::AllowConnection()
 {
-	return _settings_client.network.AdminAuthenticationConfigured() && ServerNetworkAdminSocketHandler::CanAllocateItem();
+	return (!_settings_client.network.admin_password.empty() || !_settings_client.network.admin_authorized_keys.empty()) && ServerNetworkAdminSocketHandler::CanAllocateItem();
 }
 
 /** Send the packets for the server sockets. */
@@ -168,7 +169,7 @@ NetworkRecvStatus ServerNetworkAdminSocketHandler::SendWelcome()
 {
 	auto p = std::make_unique<Packet>(this, ADMIN_PACKET_SERVER_WELCOME);
 
-	p->Send_string(_settings_client.network.server_name);
+	p->Send_string(RustBytesView(_settings_client.network.server_name));
 	p->Send_string(GetNetworkRevisionString());
 	p->Send_bool  (_network_dedicated);
 
@@ -630,7 +631,7 @@ NetworkRecvStatus ServerNetworkAdminSocketHandler::Receive_ADMIN_JOIN(Packet &p)
 
 	std::string password = p.Recv_string(NETWORK_PASSWORD_LENGTH);
 
-	if (_settings_client.network.admin_password.empty() || _settings_client.network.admin_password != password) {
+	if (_settings_client.network.admin_password.empty() || RustBytesView(_settings_client.network.admin_password) != password) {
 		/* Password is invalid */
 		return this->SendError(NETWORK_ERROR_WRONG_PASSWORD);
 	}

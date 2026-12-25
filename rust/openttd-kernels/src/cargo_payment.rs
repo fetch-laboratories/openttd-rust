@@ -1190,10 +1190,7 @@ mod settlement_tests {
         crate::sound::testing::listen(Some(sound));
         let vehicles = crate::sound::testing::with_event_sounds(
             &VEHICLE,
-            &crate::services::Services {
-                settings: &crate::settings_type::SettingAddresses::NULL,
-                ..SHARED
-            },
+            &SHARED,
             ENGINE,
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );

@@ -19,7 +19,7 @@
 
 void ScriptConfig::ResetEditableSettings(bool yet_to_start)
 {
-	openttd_rust_script_config_reset_editable_settings(this, GetRustSharedServices(), yet_to_start);
+	openttd_rust_script_config_reset_editable_settings(this, yet_to_start);
 }
 
 std::optional<std::string> ScriptConfig::GetTextfile(TextfileType type, CompanyID slot) const

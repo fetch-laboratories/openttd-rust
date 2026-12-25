@@ -24,6 +24,7 @@ use crate::random_access_file_type::RandomAccessFile;
 use crate::raw_field::write_field;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use crate::sound::{snd_copy_to_pool, snd_play_tile_fx, snd_play_vehicle_fx};
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundID, SoundSource};
 use crate::soundloader::load_sound_data;
@@ -294,7 +295,7 @@ pub(crate) fn play_vehicle_sound(
     force: bool,
 ) -> bool {
     let s = vs.newgrf();
-    if !s.shared.settings().vehicle_sound() && !force {
+    if !settings_client().sound.vehicle.get() && !force {
         return true;
     }
 
@@ -389,6 +390,7 @@ mod tests {
     };
     use crate::industrytype::NativeVec;
     use crate::newgrf::{GRFFile, GRFFileRef};
+    use crate::settings_type::settings_client;
     use crate::sound::testing::{heard, listen, set_custom, with_event_sounds};
     use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundID};
     use crate::test_kit::leak;
@@ -481,13 +483,9 @@ mod tests {
         const ENGINE: crate::engine_type::EngineID = crate::engine_type::EngineID::from_base(7);
         const EVENT: VehicleSoundEvent = VehicleSoundEvent::VSE_BREAKDOWN;
         listen(None);
-        let shared = crate::services::Services {
-            settings: &crate::settings_type::SettingAddresses::NULL,
-            ..crate::test_tables::SHARED
-        };
         let vs = with_event_sounds(
             &crate::test_tables::VEHICLE,
-            &shared,
+            &crate::test_tables::SHARED,
             ENGINE,
             VehicleType::VEH_TRAIN,
         );
@@ -519,10 +517,10 @@ mod tests {
         assert_eq!(play(false), (true, sound(&[201])), "a file's own sound");
         crate::sound::testing::set_answer(None);
 
-        crate::sound::testing::set_vehicle_sound(false);
+        settings_client().sound.vehicle.set(false);
         assert_eq!(play(false), (true, sound(&[])), "muted");
         assert_eq!(play(true), (true, sound(&[3])), "muted, with force");
-        crate::sound::testing::set_vehicle_sound(true);
+        settings_client().sound.vehicle.set(true);
 
         let mask = engine.info().callback_mask();
         engine

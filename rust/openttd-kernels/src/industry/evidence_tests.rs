@@ -26,7 +26,7 @@ use crate::oracle;
 use crate::random_func::testing::Script;
 use crate::test_tables::{ANIMATION, CATCHMENT, INDUSTRY_RESOLVER, INDUSTRY_TILES, SHARED};
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 const ORACLE: &str = include_str!("lifecycle-oracle.txt");
@@ -67,8 +67,6 @@ struct World {
 
 /// Process-wide, as the probe's globals are.
 static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| Mutex::new(World::default()));
-/// `_settings_client.sound.ambient`.
-static AMBIENT: AtomicBool = AtomicBool::new(false);
 
 /// No stub calls another while the world is borrowed.
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
@@ -284,12 +282,9 @@ struct Tables {
 use crate::test_kit::leak;
 fn tables() -> Tables {
     crate::industrytype::clear_test_overrides();
-    let mut settings = crate::settings_type::SettingAddresses::NULL;
-    settings.ambient = AMBIENT.as_ptr();
     let mut shared = SHARED;
     shared.mark_dirty = mark_dirty;
     shared.sprite_groups = resolver_table;
-    shared.settings = leak(settings);
     shared.map = crate::map_func::fixture::statics();
     shared.station_catchment = catchment;
     // `GetSlopePixelZ` reaches the map through the movement table's shared one.
@@ -622,7 +617,10 @@ fn builtin_case(
         w.trace.clear();
         crate::timer_game_tick::set_tick_counter(if custom { 1 } else { tick });
     });
-    AMBIENT.store(ambient, Ordering::SeqCst);
+    crate::settings_type::settings_client()
+        .sound
+        .ambient
+        .set(ambient);
     crate::animated_tile::animate_tile(animation, &map, tile);
     name_sounds();
     assert!(

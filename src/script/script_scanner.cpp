@@ -88,7 +88,7 @@ void ScriptScanner::Reset()
 void ScriptScanner::RegisterScript(std::unique_ptr<ScriptInfo> &&info)
 {
 	/* A script the registry refuses stays with the caller's pointer, which destroys it. */
-	if (openttd_rust_script_scanner_register_script(this->registry.get(), GetRustScriptScannerServices(), &info->Record()) != 0) info.release();
+	if (openttd_rust_script_scanner_register_script(this->registry.get(), &info->Record()) != 0) info.release();
 }
 
 /**

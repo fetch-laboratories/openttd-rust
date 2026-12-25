@@ -22,6 +22,7 @@ use crate::fileio_type::Subdirectory;
 use crate::local_time::LocalTime;
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
+use crate::settings_type::settings_client;
 use crate::stdio::{self, FileHandle};
 use openttd_core::string_consumer::StringConsumer;
 use std::ffi::{c_int, c_void};
@@ -396,12 +397,7 @@ pub(crate) fn get_debug_string() -> String {
 /// `GetLogPrefix`: get the prefix for logs. If `show_date_in_logs` or `force` is enabled it
 /// returns the date, otherwise it returns an empty string.
 pub(crate) fn get_log_prefix(force: bool) -> String {
-    if force
-        || crate::console::services()
-            .shared()
-            .settings()
-            .show_date_in_logs()
-    {
+    if force || settings_client().gui.show_date_in_logs.get() {
         format!("[{}] ", LocalTime::now().date_and_time())
     } else {
         String::new()
@@ -428,7 +424,7 @@ pub(crate) fn debug_send_remote_messages() {
     for item in &items {
         let console = crate::console::services();
         (console.admin_console)(ByteSpan::of(item.level), ByteSpan::of(&item.message));
-        if console.shared().settings().developer() >= 2 {
+        if settings_client().gui.developer.get() >= 2 {
             crate::console_func::iconsole_print!(
                 CC_DEBUG,
                 "dbg: [{}] {}",
@@ -449,7 +445,7 @@ pub(crate) fn debug_send_remote_messages() {
 /// This is to be called from the `GameLoop` thread.
 fn debug_reconsider_send_remote_messages() {
     let console = crate::console::services();
-    let enable = console.shared().settings().developer() >= 2 || (console.admin_console_updates)();
+    let enable = settings_client().gui.developer.get() >= 2 || (console.admin_console_updates)();
 
     DEBUG_REMOTE_CONSOLE.store(enable, Ordering::SeqCst);
 }

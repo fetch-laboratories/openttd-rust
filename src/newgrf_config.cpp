@@ -21,7 +21,7 @@
  */
 void UpdateNewGRFConfigPalette(int32_t)
 {
-	openttd_rust_update_newgrf_config_palette(&GetRustSharedServices());
+	openttd_rust_update_newgrf_config_palette();
 }
 
 /**

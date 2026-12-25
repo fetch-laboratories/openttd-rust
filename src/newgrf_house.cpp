@@ -26,7 +26,6 @@
 #include "rust/house_resolver_table.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_cargo.h"
-#include "rust/settings_services.h"
 #include "rust/town_command_ffi.h"
 #include "rust/environment_services.h"
 

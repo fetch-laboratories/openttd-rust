@@ -696,7 +696,7 @@ public:
 				} else if (this->abstract_filetype == FT_TOWN_DATA) {
 					this->Close();
 					LoadTownData();
-				} else if (!_load_check_data.HasNewGrfs() || _load_check_data.grf_compatibility != GLC_NOT_FOUND || _settings_client.gui.UserIsAllowedToChangeNewGRFs()) {
+				} else if (!_load_check_data.HasNewGrfs() || _load_check_data.grf_compatibility != GLC_NOT_FOUND || UserIsAllowedToChangeNewGRFs(_settings_client.gui)) {
 					_switch_mode = (_game_mode == GM_EDITOR) ? SM_LOAD_SCENARIO : SM_LOAD_GAME;
 					ClearErrorMessages();
 					this->Close();
@@ -924,7 +924,7 @@ public:
 					case FT_SAVEGAME:
 					case FT_SCENARIO: {
 						bool disabled = this->selected == nullptr || _load_check_data.HasErrors();
-						if (!_settings_client.gui.UserIsAllowedToChangeNewGRFs()) {
+						if (!UserIsAllowedToChangeNewGRFs(_settings_client.gui)) {
 							disabled |= _load_check_data.HasNewGrfs() && _load_check_data.grf_compatibility == GLC_NOT_FOUND;
 						}
 						this->SetWidgetDisabledState(WID_SL_LOAD_BUTTON, disabled);

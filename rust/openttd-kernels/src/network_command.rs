@@ -20,6 +20,7 @@ use crate::network_socket as socket;
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use crate::strings_type::StringID;
 use crate::tcp_game::PacketGameType;
 use std::ffi::c_void;
@@ -389,11 +390,11 @@ unsafe fn distribute_queue(
     queue: *mut CommandQueue,
     owner: *const socket::GameSocket,
 ) {
-    let mut to_go = i32::from(s.company.shared.settings().commands_per_frame());
+    let mut to_go = i32::from(settings_client().network.commands_per_frame.get());
     if owner.is_null() {
         /* This is the server, use the commands_per_frame_server setting if higher */
         to_go = to_go.max(i32::from(
-            s.company.shared.settings().commands_per_frame_server(),
+            settings_client().network.commands_per_frame_server.get(),
         ));
     }
 
@@ -707,7 +708,7 @@ pub(crate) fn receive_client(
 
     let s = f.command;
     if unsafe { (*socket::incoming(game)).size }
-        >= usize::from(s.company.shared.settings().max_commands_in_queue())
+        >= usize::from(settings_client().network.max_commands_in_queue.get())
     {
         return send_error(NetworkErrorCode::NETWORK_ERROR_TOO_MANY_COMMANDS);
     }
@@ -809,7 +810,7 @@ pub(crate) fn receive_client(
 
         /* Check if we are full - else it's possible for spectators to send a CMD_COMPANY_CTRL and the company is created regardless of max_companies! */
         if crate::company_base::get_num_items(s.company)
-            >= usize::from(s.company.shared.settings().max_companies())
+            >= usize::from(settings_client().network.max_companies.get())
         {
             crate::network_server::network_server_send_chat(
                 NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
@@ -991,16 +992,12 @@ mod tests {
             // SAFETY: The leaked table lives for the process.
             POST.with(|t| unsafe { &*t.get() })
         }
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            max_commands_in_queue: Box::leak(Box::new(16_u16)),
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+        settings_client().network.max_commands_in_queue.set(16);
         // Company 3 is the only valid company.
         crate::test_kit::valid_companies(&[3]);
         let shared = Box::leak(Box::new(crate::services::Services {
             command_post,
             company_identity: crate::test_kit::company_identity,
-            settings,
             ..crate::test_tables::SHARED
         }));
         let company = Box::leak(Box::new(crate::company::Services {

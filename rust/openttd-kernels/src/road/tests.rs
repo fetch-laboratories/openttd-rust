@@ -372,18 +372,16 @@ mod controller {
             ..GROUND_VEHICLE
         }));
         let _map = crate::map_func::fixture::TestMap::new(6, 6);
-        static DISASTER_SOUND: bool = true;
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            disaster_sound: &raw const DISASTER_SOUND,
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+        crate::settings_type::settings_client()
+            .sound
+            .disaster
+            .set(true);
         let (station_pool, st) = crate::test_kit::TestStations::rated(RATED, TILE, owner);
         RATED_STATION.set(st);
         let mut f = Fixture::new(
             owner,
             &crate::services::Services {
                 map: crate::map_func::fixture::statics(),
-                settings,
                 station_pool,
                 ..SHARED
             },
@@ -953,7 +951,7 @@ mod controller {
         f.leaves = Box::leak(Box::new(Leaves {
             vehicle: crate::sound::testing::with_event_sounds(
                 f.game().vs,
-                &world,
+                Box::leak(Box::new(world)),
                 f.part().v.engine_type(),
                 VehicleType::VEH_ROAD,
             ),

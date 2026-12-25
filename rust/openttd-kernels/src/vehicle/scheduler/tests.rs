@@ -89,10 +89,7 @@ mod post_tick {
             crate::sound::testing::listen(None);
             let vs = crate::sound::testing::with_event_sounds(
                 &crate::test_tables::VEHICLE,
-                &crate::services::Services {
-                    settings: &crate::settings_type::SettingAddresses::NULL,
-                    ..crate::test_tables::SHARED
-                },
+                &crate::test_tables::SHARED,
                 engine,
                 v.r#type(),
             );

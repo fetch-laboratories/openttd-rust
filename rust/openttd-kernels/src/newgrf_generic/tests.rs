@@ -276,21 +276,19 @@ fn visit(map: &TestMap, callback: bool, tick: u64) {
         }
     });
 }
-/// A map at height 19 whose tiles are desert, in the tropic climate, with ambient sounds on
-/// while `ambient` is.
-fn ambient_map(ambient: &'static Cell<bool>) -> TestMap {
+/// A map at height 19 whose tiles are desert, in the tropic climate, with ambient sounds on.
+fn ambient_map() -> TestMap {
     settings_game()
         .game_creation
         .landscape
         .set(crate::landscape_type::LandscapeType::from_underlying(2));
     settings_game().construction.freeform_edges.set(false);
-    let settings = leak(crate::settings_type::SettingAddresses {
-        ambient: ambient.as_ptr(),
-        ..crate::settings_type::SettingAddresses::NULL
-    });
+    crate::settings_type::settings_client()
+        .sound
+        .ambient
+        .set(true);
     let map = TestMap::new(6, 6)
         .with_shared(|s| {
-            s.settings = settings;
             s.sprite_groups = sprite_groups;
             s.mark_dirty = crate::test_tables::noop1;
         })
@@ -318,8 +316,8 @@ const FAILS: u32 = 0x00AB_0148;
 #[test]
 fn tile_loops_ask_for_an_ambient_sound() {
     crate::services_assert::isolate_test!(isolate_test_record);
-    let ambient: &'static Cell<bool> = leak(Cell::new(true));
-    let map = ambient_map(ambient);
+    let map = ambient_map();
+    let ambient = &crate::settings_type::settings_client().sound.ambient;
     let failed = u32::from(CALLBACK_FAILED);
     for (kind, version, packed) in [
         (TileType::MP_CLEAR, 7, 0x0FAB_0001),
@@ -405,7 +403,7 @@ fn tile_loops_ask_for_an_ambient_sound() {
 #[test]
 fn the_tree_loop_reads_the_tree_after_its_ambient_sound() {
     crate::services_assert::isolate_test!(isolate_test_record);
-    let map: &'static TestMap = leak(ambient_map(leak(Cell::new(true))));
+    let map: &'static TestMap = leak(ambient_map());
     reset(map);
     add_generic_callback(
         GrfSpecFeature::GSF_SOUNDFX,

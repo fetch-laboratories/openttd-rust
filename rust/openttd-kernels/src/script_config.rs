@@ -30,6 +30,7 @@ use crate::script_info::{Info, ScriptInfoKind};
 use crate::script_instance::ScriptData;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 
 /// `ScriptConfigFlag : uint8_t`: flags for script settings.
 #[repr(transparent)]
@@ -361,11 +362,7 @@ impl ScriptConfig {
     /// `ResetEditableSettings`: reset only editable and visible settings to their default
     /// value.
     #[expect(unsafe_code, reason = "reads the live script record the config links")]
-    pub(crate) fn reset_editable_settings(
-        &mut self,
-        s: &crate::services::Services,
-        yet_to_start: bool,
-    ) {
+    pub(crate) fn reset_editable_settings(&mut self, yet_to_start: bool) {
         if self.info.is_null() {
             return self.reset_settings();
         }
@@ -382,7 +379,7 @@ impl ScriptConfig {
             let editable =
                 yet_to_start || unsafe { (*config_item).flags }.test(ScriptConfigFlag::IN_GAME);
             // SAFETY: As above, read only when `ai_developer_tools` is off.
-            let visible = s.settings().ai_developer_tools()
+            let visible = settings_client().gui.ai_developer_tools.get()
                 || !unsafe { (*config_item).flags }.test(ScriptConfigFlag::DEVELOPER);
 
             if editable && visible {
@@ -642,11 +639,10 @@ pub unsafe extern "C" fn openttd_rust_script_config_set_setting(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_reset_editable_settings(
     config: *mut ScriptConfig,
-    s: &crate::services::Services,
     yet_to_start: bool,
 ) {
     // SAFETY: The caller's contract; the borrow ends with the call.
-    unsafe { (*config).reset_editable_settings(s, yet_to_start) };
+    unsafe { (*config).reset_editable_settings(yet_to_start) };
 }
 
 /// [`ScriptConfig::string_to_settings`] for `StringToSettings`.
@@ -922,21 +918,17 @@ pub(crate) mod tests {
                 .collect(),
         );
         for developer_tools in [false, true] {
-            let tools: &'static bool = Box::leak(Box::new(developer_tools));
-            let s = crate::services::Services {
-                settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                    ai_developer_tools: tools,
-                    ..crate::settings_type::SettingAddresses::NULL
-                })),
-                ..crate::test_tables::SHARED
-            };
+            settings_client()
+                .gui
+                .ai_developer_tools
+                .set(developer_tools);
             for yet_to_start in [false, true] {
                 let mut config = ScriptConfig::new(ScriptInfoKind::GAME_INFO);
                 config.info = script;
                 for name in names {
                     config.set_setting(name, 5);
                 }
-                config.reset_editable_settings(&s, yet_to_start);
+                config.reset_editable_settings(yet_to_start);
                 let kept: Vec<Vec<u8>> = config
                     .settings
                     .iter()
@@ -963,7 +955,7 @@ pub(crate) mod tests {
                     name: NativeVec::from_vec(b"plain".to_vec()),
                     value: 5,
                 });
-                config.reset_editable_settings(&s, yet_to_start);
+                config.reset_editable_settings(yet_to_start);
                 assert!(
                     config.settings.is_empty(),
                     "a config without a script resets all"
@@ -990,13 +982,7 @@ pub(crate) mod tests {
             2,
             vec![item(b"kept", 0, 10, 0, 0)],
         );
-        let s = crate::services::Services {
-            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                ai_developer_tools: &true,
-                ..crate::settings_type::SettingAddresses::NULL
-            })),
-            ..crate::test_tables::SHARED
-        };
+        settings_client().gui.ai_developer_tools.set(true);
         let mut config = ScriptConfig::new(ScriptInfoKind::AI_INFO);
         config.info = script;
         config.set_setting(b"kept", 5);
@@ -1009,7 +995,7 @@ pub(crate) mod tests {
                 },
             );
         });
-        config.reset_editable_settings(&s, true);
+        config.reset_editable_settings(true);
         assert!(config.settings.is_empty());
         free_info_record(script);
     }
