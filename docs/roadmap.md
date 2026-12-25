@@ -81,8 +81,9 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Planned and reviewed, waiting on a port that is open:
 1. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
 2. **#1321 PR 1b** (client settings; about 2,400), once PR 1a has merged.
+3. **#1402 PR 1** (font caches; about 5,350, with room for one partner), once #1401 and #1396 PR 2 are queued. It changes two workflow files, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
 
-Being planned: **#1402** (font caches, text layout), behind #1401.
+Being planned: **#1402 PR 2** (text layout, about 4,300), behind PR 1; #1403 waits for it.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
