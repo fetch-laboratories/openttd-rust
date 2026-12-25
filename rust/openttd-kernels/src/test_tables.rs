@@ -507,7 +507,7 @@ pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_tab
     clock: &CLOCK,
     company: &COMPANY,
     engines: &crate::engine_loading::Services::TEST_TABLE,
-    schedule: &crate::linkgraph_schedule::TEST_TABLE,
+    schedule: &crate::linkgraph_schedule::Services::TEST_TABLE,
     shared: &SHARED,
     transactions: &VEHICLE_TRANSACTION,
 
@@ -912,15 +912,8 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
 };
 
 /// `crate::vehicle::visits::Services` with every callback unreachable.
-pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services {
-    hide_filling_percent: unreachable1,
-    links: &STATION_LINKS,
-    loading: &STATION_LOADING,
-    refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
-    schedule: &crate::linkgraph_schedule::TEST_TABLE,
-    shared: &SHARED,
-    station: &STATION_WORLD,
-};
+pub(crate) const VISITS: crate::vehicle::visits::Services =
+    crate::vehicle::visits::Services::TEST_TABLE;
 
 /// `crate::vehicle_transactions::rail::Services` with every callback unreachable.
 pub(crate) const RAIL_CONSTRUCTION: crate::vehicle_transactions::rail::Services =

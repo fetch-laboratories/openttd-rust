@@ -3,8 +3,8 @@
 //! `LGRJ` and `LGRS` chunks, the struct lists of a graph's nodes and edges, the proxy that
 //! saves a job's graph snapshot through the graph's description, and `AfterLoadLinkGraphs`.
 //!
-//! Each handler reaches the graph and job pools and the schedule's queues through the schedule
-//! table the codec's services name. A record, a node or an edge is read and written only
+//! Each handler reaches the graph pool through the schedule table the codec's services name, and
+//! the job pool and the schedule's queues as Rust's own statics. A record, a node or an edge is read and written only
 //! between codec calls or through the addresses the tables hand the codec; no borrow of one
 //! spans a codec call, and nothing a codec call reaches grows the vector that holds it.
 //! `_num_nodes`, `_linkgraph` and `_linkgraph_from` are process-wide statics, as in the
@@ -25,7 +25,7 @@ use super::{
 };
 use crate::base_station_base::{self, Station};
 use crate::game_state::GameState;
-use crate::linkgraph::job::LinkGraphJob;
+use crate::linkgraph::job::{JOB_POOL, LinkGraphJob};
 use crate::linkgraph::live::{BaseEdge, BaseNode, LinkGraph};
 use crate::linkgraph_schedule::{self, Services, State};
 use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
@@ -460,7 +460,7 @@ static LINKGRAPH_SCHEDULE_SL_COMPAT: [SaveLoadCompat; 2] =
 
 /// `AfterLoadLinkGraphs`: spawn the threads for running link graph calculations. Has to be
 /// done after loading as the cargo classes might have changed.
-#[expect(unsafe_code, reason = "walks the live graph and job pools")]
+#[expect(unsafe_code, reason = "walks the live graph pool")]
 pub(crate) fn after_load_link_graphs(
     s: &Services,
     company: &crate::company::Services,
@@ -482,14 +482,13 @@ pub(crate) fn after_load_link_graphs(
             }
         };
 
-        // SAFETY: The schedule table's live pools; updating a location calls nothing that
-        // allocates or frees a graph or a job.
+        // SAFETY: The schedule table's live pool; updating a location calls nothing that
+        // allocates or frees a graph.
         for (_, _, lg) in unsafe { s.graphs().pool().iter() } {
             update_locations(lg);
         }
 
-        // SAFETY: As above.
-        for (_, _, lgj) in unsafe { s.job_pool().iter() } {
+        for lgj in JOB_POOL.iter() {
             update_locations(job_graph(lgj.cast()));
         }
     }
@@ -559,14 +558,11 @@ pub(crate) static LGRJ: Lgrj = Lgrj;
 impl RustChunkHandler for Lgrj {
     chunk!(b"LGRJ", CH_TABLE);
 
-    #[expect(unsafe_code, reason = "iterates the live link graph job pool")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let desc = link_graph_job_desc(services);
         sl_table_header(services, desc)?;
 
-        // SAFETY: The schedule table's live pool; saving allocates and frees no job, and each
-        // step's reads end before the row is written.
-        for (index, _, lgj) in unsafe { schedule(services).job_pool().iter() } {
+        for (index, lgj) in JOB_POOL.iter_slots() {
             // A pool index is below `LinkGraphJobID::End`.
             set_array_index(index as u32);
             sl_object(services, lgj.cast(), desc)?;
@@ -574,7 +570,6 @@ impl RustChunkHandler for Lgrj {
         Ok(())
     }
 
-    #[expect(unsafe_code, reason = "reads the live link graph job pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(
             services,
@@ -584,24 +579,11 @@ impl RustChunkHandler for Lgrj {
         let s = schedule(services);
 
         while let Some(index) = next_row(services)? {
-            let id = LinkGraphJobID::from_base(index as u16);
-            // The errors of `new (LinkGraphJobID(index)) LinkGraphJob()`, returned before the
-            // allocation so that no Rust frame spans the native throw.
-            if id.index() >= LinkGraphJobID::End.index() {
-                return Err(corrupt(format!(
-                    "LinkGraphJob index {} out of range ({})",
-                    id.base(),
-                    LinkGraphJobID::End.base()
-                )));
-            }
-            // SAFETY: The table's live pool.
-            if unsafe { s.job_pool().is_valid_id(id) } {
-                return Err(corrupt(format!(
-                    "LinkGraphJob index {} already in use",
-                    id.base()
-                )));
-            }
-            let lgj = s.new_job_at(id);
+            let lgj = JOB_POOL
+                .allocate_at(LinkGraphJobID::from_base(index as u16), |index| {
+                    LinkGraphJob::new_empty(index, s.settings_game_linkgraph())
+                })
+                .map_err(corrupt)?;
             sl_object(services, lgj.cast(), &slt)?;
         }
         Ok(())

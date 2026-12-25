@@ -113,7 +113,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
         // SAFETY: The live station's queue, whose removed node nothing uses again.
         unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 
-        (visits.hide_filling_percent)(v);
+        crate::texteff::hide_filling_percent(visits.remove_text_effect, v);
         visits::cancel_reservation(v, StationID::Invalid, st, visits);
         delete_cargo_payment(v, visits);
     }

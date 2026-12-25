@@ -12,15 +12,7 @@
 #include "vehicle_refit_ffi.h"
 
 struct OpenTTDScheduleServices;
-struct OpenTTDVehicleVisits {
-	void (*hide_filling_percent)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(hide_filling_percent);
-	const OpenTTDStationLinks *links;
-	const OpenTTDStationLoading *loading;
-	const OpenTTDVehicleRefitServices *refit;
-	const OpenTTDScheduleServices *schedule;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDStationServices *station;
-};
+#include "abi-table-vehicle_visits.h"
 const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept;
 inline const OpenTTDVehicleVisits *RustVehicleVisits() noexcept { return &GetRustVehicleVisits(); }
 extern "C" {

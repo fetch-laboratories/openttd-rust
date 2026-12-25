@@ -59,7 +59,6 @@
 #include "../pbs.h"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"
-#include "../linkgraph/linkgraphjob.h"
 #include "services_linkgraph.h"
 #include "linkgraph_schedule_table.h"
 #include "../company_base.h"

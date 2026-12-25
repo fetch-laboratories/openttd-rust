@@ -17,6 +17,7 @@ use crate::base_station_base::Station;
 use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
 use crate::station_base::GoodsEntry;
+use crate::station_service::{Links, World};
 use crate::station_type::StationID;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -820,24 +821,6 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_via(
     unsafe { &*map }.get_flow_via(StationID::from_base(via))
 }
 
-/// The station tables and the job pool. One static table serves every publication.
-#[repr(C)]
-pub struct Services {
-    /// The job pool's descriptor, for `CleaningPool()`.
-    pub job_pool: *const *const crate::pool::PoolDescriptor,
-    pub links: *const crate::station_service::Links,
-    pub stations: *const crate::station_service::World,
-}
-
-impl Services {
-    /// The live job pool.
-    #[expect(unsafe_code, reason = "the binding's stable native descriptor member")]
-    fn job_pool(&self) -> crate::linkgraph::job::Pool {
-        // SAFETY: The binding points at the pool's stable descriptor member.
-        unsafe { crate::linkgraph::job::Pool::from_descriptor(*self.job_pool) }
-    }
-}
-
 /// `LinkGraphJob::EraseFlows`: erase all flows originating at a specific station.
 #[expect(
     unsafe_code,
@@ -852,33 +835,29 @@ fn erase_flows(job: &crate::linkgraph::job::LinkGraphJob, size: u16, from: Stati
 }
 
 /// `LinkGraphJob::~LinkGraphJob` after the join: apply the job's flows to the stations. The
-/// join stays in the native destructor. This is the one entry through which a job's flows reach
+/// original first returns while the job pool is cleaning; `linkgraph::job::clean_pool` frees the
+/// jobs without this call. This is the one entry through which a job's flows reach
 /// the stations: the job hands over its immutable graph snapshot, its nodes' flow maps and its
 /// edge flows, and the publication writes only the stations' goods entry flows, the reroute
 /// and the station windows.
 /// # Safety
-/// `job` is the joined job, private to the game thread, and `s` holds the live tables; the call
-/// runs under the game-state mutex.
+/// `job` is the joined job, private to the game thread; the call runs under the game-state
+/// mutex.
 #[expect(
     unsafe_code,
     reason = "the joined job, the live graph and each station's flows, borrowed between calls"
 )]
-unsafe fn link_graph_job_destruct(s: &Services, job: *mut crate::linkgraph::job::LinkGraphJob) {
-    /* Don't update stuff from other pools, when everything is being removed.
-     * Accessing other pools may be invalid. */
-    // SAFETY: The binding's live job pool.
-    if unsafe { s.job_pool().cleaning() } {
-        return;
-    }
-
+pub(crate) unsafe fn link_graph_job_destruct(
+    links: &Links,
+    stations: &World,
+    job: *mut crate::linkgraph::job::LinkGraphJob,
+) {
     /* If the job has been aborted, the job state is invalid.
      * This should never be reached, as once the job has been marked as aborted
      * the only valid job operation is to clear the LinkGraphJob pool. */
     native_assert!(!crate::linkgraph::job::LinkGraphJob::is_job_aborted(job));
 
     let graph_index = crate::linkgraph::job::LinkGraphJob::link_graph_index(job);
-    // SAFETY: The caller's live tables.
-    let links = unsafe { &*s.links };
 
     // Link graph has been merged into another one.
     let lg = links.graphs.get(graph_index);
@@ -887,7 +866,7 @@ unsafe fn link_graph_job_destruct(s: &Services, job: *mut crate::linkgraph::job:
     }
 
     // SAFETY: The caller's contract; `lg` is the job's live graph.
-    unsafe { apply_flows(s, job, lg) };
+    unsafe { apply_flows(links, stations, job, lg) };
 }
 
 /// The rest of `LinkGraphJob::~LinkGraphJob`: publish the joined, not aborted job's flows
@@ -899,12 +878,13 @@ unsafe fn link_graph_job_destruct(s: &Services, job: *mut crate::linkgraph::job:
     reason = "the joined job, the live graph and each station's flows, borrowed between calls"
 )]
 unsafe fn apply_flows(
-    s: &Services,
+    links: &Links,
+    stations: &World,
     job: *mut crate::linkgraph::job::LinkGraphJob,
     lg: *mut crate::linkgraph::live::LinkGraph,
 ) {
-    // SAFETY: The caller's live tables and joined job.
-    let (job, stations, links) = unsafe { (&*job, &*s.stations, &*s.links) };
+    // SAFETY: The caller's joined job.
+    let job = unsafe { &*job };
     // SAFETY: The job's immutable snapshot, which the job owns.
     let snapshot = unsafe { &*job.graph };
     let graph_index = crate::linkgraph::job::LinkGraphJob::link_graph_index(job);
@@ -1023,19 +1003,6 @@ unsafe fn apply_flows(
     }
 }
 
-/// `LinkGraphJob::~LinkGraphJob` after the join, through [`link_graph_job_destruct`].
-/// # Safety
-/// As for [`link_graph_job_destruct`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's tables")]
-pub unsafe extern "C" fn openttd_rust_flow_apply(
-    services: *const Services,
-    job: *mut crate::linkgraph::job::LinkGraphJob,
-) {
-    // SAFETY: The caller's tables and joined job.
-    unsafe { link_graph_job_destruct(&*services, job) }
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoShare" ["probe"] => Share {
@@ -1047,11 +1014,6 @@ crate::abi::layouts! {
         flow,
         origin,
         found,
-    };
-    "OpenTTDCargoFlowServices" ["probe"] => Services {
-        job_pool,
-        links,
-        stations,
     };
 }
 
@@ -1242,12 +1204,6 @@ mod tests {
         }
         pool
     }
-    /// An empty job pool, cleaning when `cleaning`.
-    fn job_pool(cleaning: bool) -> TestPool<LinkGraphJobID, LinkGraphJob, std::ffi::c_void> {
-        let mut pool = TestPool::new(1);
-        pool.set_cleaning(cleaning);
-        pool
-    }
     fn graph_services(
         pool: &TestPool<LinkGraphID, LinkGraph, std::ffi::c_void>,
     ) -> &'static live::Services {
@@ -1289,16 +1245,18 @@ mod tests {
             );
             (*graph).index = LinkGraphID::from_base(42);
         }
-        let job = Box::into_raw(Box::new(LinkGraphJob::new(unsafe { &*graph }, settings)));
+        let job = Box::into_raw(Box::new(LinkGraphJob::new(
+            LinkGraphJobID::from_base(0),
+            unsafe { &*graph },
+            settings,
+        )));
         unsafe {
-            (*job).nodes = crate::industrytype::NativeVec::from_vec(
-                flows
-                    .map(|flows| JobNode {
-                        flows: Box::into_raw(Box::new(flows)),
-                    })
-                    .into(),
-            );
-            (*job).edge_flows = crate::industrytype::NativeVec::from_vec(vec![10]);
+            (*job).nodes = flows
+                .map(|flows| JobNode {
+                    flows: Box::into_raw(Box::new(flows)),
+                })
+                .into();
+            (*job).edge_flows = vec![10];
         }
         (graph, job)
     }
@@ -1373,7 +1331,7 @@ mod tests {
     #[test]
     #[expect(
         unsafe_code,
-        reason = "calls the export and reads and frees the fixture's raw records"
+        reason = "applies the job and reads and frees the fixture's raw records"
     )]
     fn live_application_erases_before_rerouting_and_preserves_node_order() {
         let _pool = crate::cargo_storage::tests::packets();
@@ -1418,14 +1376,8 @@ mod tests {
                 station_resolver: &raw const resolver,
                 ..crate::test_tables::STATION_LINKS
             };
-            let jobs = job_pool(false);
-            let services = Services {
-                job_pool: jobs.descriptor_slot(),
-                links: &raw const links,
-                stations: &raw const stations,
-            };
             unsafe {
-                openttd_rust_flow_apply(&raw const services, job);
+                link_graph_job_destruct(&links, &stations, job);
             }
             crate::window_func::testing::observe(None);
 
@@ -1473,7 +1425,6 @@ mod tests {
             // SAFETY: The fixture's own records, each freed once, after their last borrow.
             unsafe {
                 drop(pool);
-                drop(jobs);
                 drop(Box::from_raw(job));
                 drop(Box::from_raw(graph));
                 GoodsEntry::clear_data(entry(100));
@@ -1483,14 +1434,13 @@ mod tests {
     }
 
     /// Apply a job of graph 42, whose node 0 plans a flow from origin 1, with the live graph at
-    /// index 42 when `live` (a merged graph's freed slot otherwise), the job pool cleaning when
-    /// `cleaning` and the job aborted when `aborted`, through station leaves that trap; the
-    /// job's flows are left untouched.
+    /// index 42 when `live` (a merged graph's freed slot otherwise) and the job aborted when
+    /// `aborted`, through station leaves that trap; the job's flows are left untouched.
     #[expect(
         unsafe_code,
-        reason = "calls the export and reads and frees the fixture's raw records"
+        reason = "applies the job and reads and frees the fixture's raw records"
     )]
-    fn apply_without_reading_stations(live: bool, cleaning: bool, aborted: bool) {
+    fn apply_without_reading_stations(live: bool, aborted: bool) {
         let (graph, job) = job_fixture([
             map([(1, 102, 10)]),
             FlowStatMap::default(),
@@ -1507,18 +1457,12 @@ mod tests {
             graphs,
             ..crate::test_tables::STATION_LINKS
         };
-        let jobs = job_pool(cleaning);
-        let services = Services {
-            job_pool: jobs.descriptor_slot(),
-            links: &raw const links,
-            stations: &raw const stations,
-        };
         // SAFETY: The fixture's own records, which nothing else borrows.
         unsafe {
             (*job)
                 .aborted
                 .store(aborted, std::sync::atomic::Ordering::Release);
-            openttd_rust_flow_apply(&raw const services, job);
+            link_graph_job_destruct(&links, &stations, job);
             // The job's flows are untouched.
             assert!(
                 (*(&(*job).nodes)[0].flows)
@@ -1526,7 +1470,6 @@ mod tests {
                     .is_some()
             );
             drop(pool);
-            drop(jobs);
             drop(Box::from_raw(job));
             drop(Box::from_raw(graph));
         }
@@ -1535,20 +1478,13 @@ mod tests {
     #[test]
     fn merged_graph_returns_before_reading_any_station() {
         // The pool holds no graph at the job's index: it was merged into another one.
-        apply_without_reading_stations(false, false, false);
-    }
-
-    /// `CleanPool` destroys jobs, aborted ones too, without publication: the cleaning return
-    /// comes before the abort assertion and before any station or graph read.
-    #[test]
-    fn job_destroyed_while_its_pool_is_cleaning_reads_no_station() {
-        apply_without_reading_stations(true, true, true);
+        apply_without_reading_stations(false, false);
     }
 
     /// Outside cleaning, an aborted job takes the native assertion.
     #[test]
     fn aborted_job_outside_cleaning_takes_the_native_assertion() {
         crate::services_assert::isolate_test!(isolate_test_exit);
-        apply_without_reading_stations(true, false, true);
+        apply_without_reading_stations(true, true);
     }
 }

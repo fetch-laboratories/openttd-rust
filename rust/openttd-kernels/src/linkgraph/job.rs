@@ -2,65 +2,74 @@
 //! `linkgraphjob.h` and `linkgraphjob.cpp`: declaration and definition of link graph job classes
 //! used for cargo distribution.
 //!
-//! Safety contract: a job record is live from its constructor to its release by the native
-//! shell, which joins the worker first. Between spawn and join the worker borrows only the job's
-//! private graph snapshot, which nothing writes, and its own annotations; it reaches the record's
-//! other members through the raw pointer, one field at a time, and its atomic flags synchronize
-//! cancellation and the completion hint with the game thread.
+//! Safety contract: a job is a live item of [`JOB_POOL`] from its constructor to its deletion,
+//! which joins the worker first ([`LinkGraphJob::join_thread`]). Between spawn and join the
+//! worker borrows only the job's private graph snapshot, which nothing writes, and its own
+//! annotations; it reaches the record's other members through the raw pointer, one field at a
+//! time, and its atomic flags synchronize cancellation and the completion hint with the game
+//! thread. The game thread forms no reference to a whole record before the join.
 
 use super::live::LinkGraph;
 use crate::cargo_flow::FlowStatMap;
 use crate::cargotype::CargoClasses;
-use crate::industrytype::NativeVec;
 use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
+use crate::pool::{RecordPool, pool_record};
 use crate::services_assert::native_assert;
 use crate::settings_type::LinkGraphSettings;
 use crate::timer_game_common::economy_date;
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::thread::JoinHandle;
 
-/// Opaque native job shell, which holds the platform thread handle.
-#[repr(C)]
-pub struct NativeJob {
-    _private: [u8; 0],
+/// A node's planned flows, as the job publishes them for the game thread.
+pub(crate) struct JobNode {
+    /// `NodeAnnotation::flows`: planned flows to other nodes.
+    pub(crate) flows: *mut FlowStatMap,
 }
 
-/// Typed view of the job pool; its records are live from binding through post-join retirement.
-pub(crate) type Pool = crate::pool::TypedPool<LinkGraphJobID, LinkGraphJob, NativeJob>;
+/// Class for calculation jobs to be run on link graphs.
+pub(crate) struct LinkGraphJob {
+    /// `PoolItem::index`: the job's slot.
+    pub(crate) index: LinkGraphJobID,
+    /// Link graph to by analyzed. Is copied when job is started and mustn't be modified later.
+    pub(crate) graph: *mut LinkGraph,
+    /// Copy of `_settings_game.linkgraph` at spawn time.
+    pub(crate) settings: LinkGraphSettings,
+    /// Thread the job is running in or `None` if it's running in the main thread.
+    pub(crate) thread: Option<JoinHandle<()>>,
+    /// Date when the job is to be joined. The date cheat can shift it while the worker runs, so
+    /// every access is atomic but the loader's, which precedes the worker.
+    pub(crate) join_date: AtomicI32,
+    /// Each node's planned flows, published after the last handler.
+    pub(crate) nodes: Vec<JobNode>,
+    /// Each edge's planned flow, in node and edge order, published after the last handler.
+    pub(crate) edge_flows: Vec<u32>,
+    /// Is the job still running. This is accessed by multiple threads and reads may be stale.
+    pub(crate) completed: AtomicBool,
+    /// Has the job been aborted. This is accessed by multiple threads and reads may be stale.
+    pub(crate) aborted: AtomicBool,
+}
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// A node's planned flows, as the job publishes them for the game thread.
-    "OpenTTDLinkGraphJobNode" ["station_service"] => pub struct JobNode {
-        /// `NodeAnnotation::flows`: planned flows to other nodes.
-        pub flows: *mut FlowStatMap => "OpenTTDCargoFlowMap *",
+pool_record!(LinkGraphJob, LinkGraphJobID(u16), "LinkGraphJob", 32);
+
+/// `_link_graph_job_pool`: the actual pool with link graph jobs.
+pub(crate) static JOB_POOL: RecordPool<LinkGraphJob> = RecordPool::new();
+
+/// `_link_graph_job_pool.CleanPool()`: `delete` each job, whose destructor joins its thread and,
+/// as the pool is cleaning, publishes nothing. Every join comes before the first job goes.
+pub(crate) fn clean_pool() {
+    for job in JOB_POOL.iter() {
+        LinkGraphJob::join_thread(job);
     }
-    /// Class for calculation jobs to be run on link graphs.
-    "OpenTTDLinkGraphJobRecord" ["station_service"] => pub struct LinkGraphJob {
-        /// The native shell, which holds the thread and the pool identity.
-        pub shell: *mut NativeJob => "LinkGraphJob *",
-        /// `index`: the job's pool index, which the shell writes where it binds the record.
-        pub index: LinkGraphJobID,
-        /// Link graph to by analyzed. Is copied when job is started and mustn't be modified
-        /// later.
-        pub graph: *mut LinkGraph,
-        /// Copy of `_settings_game.linkgraph` at spawn time.
-        pub settings: LinkGraphSettings,
-        /// Date when the job is to be joined. The date cheat can shift it while the worker
-        /// runs, so every Rust access is atomic; C++ accesses it as the plain `int32_t` it was,
-        /// under the game-state mutex or before the worker exists.
-        pub join_date: AtomicI32 => "int32_t",
-        /// Each node's planned flows, published after the last handler.
-        pub nodes: NativeVec<JobNode> => "RustVector<OpenTTDLinkGraphJobNode>",
-        /// Each edge's planned flow, in node and edge order, published after the last handler.
-        pub edge_flows: NativeVec<u32> => "RustVector<uint32_t>",
-        /// Is the job still running. This is accessed by multiple threads and reads may be
-        /// stale.
-        pub completed: AtomicBool => "std::atomic<bool>",
-        /// Has the job been aborted. This is accessed by multiple threads and reads may be stale.
-        pub aborted: AtomicBool => "std::atomic<bool>",
-    }
+    JOB_POOL.clean();
+}
+
+/// [`clean_pool`], for the job pool's place in `PoolBase::Clean`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_linkgraph_job_pool_clean() {
+    clean_pool();
 }
 
 impl Drop for JobNode {
@@ -85,30 +94,44 @@ impl Drop for LinkGraphJob {
 impl LinkGraphJob {
     /// `LinkGraphJob()`: bare constructor, only for save/load. `link_graph`, `join_date` and
     /// actually settings have to be brutally const-casted in order to populate them.
-    pub(crate) fn new_empty(settings: LinkGraphSettings) -> Self {
-        Self::with(LinkGraph::new_empty(), settings, EconomyTime::INVALID_DATE)
+    pub(crate) fn new_empty(index: LinkGraphJobID, settings: LinkGraphSettings) -> Self {
+        Self::with(
+            index,
+            LinkGraph::new_empty(),
+            settings,
+            EconomyTime::INVALID_DATE,
+        )
     }
 
     /// `LinkGraphJob(const LinkGraph &orig)`: create a link graph job from a link graph. The link
     /// graph will be copied so that the calculations don't interfere with the normal operations
     /// on the original. The job is immediately started.
-    pub(crate) fn new(orig: &LinkGraph, settings: LinkGraphSettings) -> Self {
+    pub(crate) fn new(
+        index: LinkGraphJobID,
+        orig: &LinkGraph,
+        settings: LinkGraphSettings,
+    ) -> Self {
         /* Copying the link graph here also copies its index member.
          * This is on purpose. */
         let join_date =
             economy_date() + i32::from(settings.recalc_time) / EconomyTime::SECONDS_PER_DAY;
-        Self::with(orig.clone(), settings, join_date)
+        Self::with(index, orig.clone(), settings, join_date)
     }
 
-    fn with(link_graph: LinkGraph, settings: LinkGraphSettings, join_date: EconomyDate) -> Self {
+    fn with(
+        index: LinkGraphJobID,
+        link_graph: LinkGraph,
+        settings: LinkGraphSettings,
+        join_date: EconomyDate,
+    ) -> Self {
         Self {
-            shell: std::ptr::null_mut(),
-            index: LinkGraphJobID::Invalid,
+            index,
             graph: Box::into_raw(Box::new(link_graph)),
             settings,
+            thread: None,
             join_date: AtomicI32::new(join_date.base()),
-            nodes: NativeVec::new(),
-            edge_flows: NativeVec::new(),
+            nodes: Vec::new(),
+            edge_flows: Vec::new(),
             completed: AtomicBool::new(false),
             aborted: AtomicBool::new(false),
         }
@@ -188,39 +211,24 @@ impl LinkGraphJob {
         // SAFETY: The module's contract: the snapshot is live and nothing writes it.
         unsafe { (*(&raw const (*job).graph).read()).index }
     }
-}
 
-/// `LinkGraphJob()` and `LinkGraphJob(const LinkGraph &orig)` for the native shell: a null
-/// `graph` selects the bare constructor. `settings` is `_settings_game.linkgraph`.
-///
-/// # Safety
-/// `graph` is null or a live graph; `settings` is readable.
-#[expect(unsafe_code, reason = "reads the graph and settings the shell passes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
-    graph: *const LinkGraph,
-    settings: *const LinkGraphSettings,
-) -> *mut LinkGraphJob {
-    // SAFETY: This function's contract.
-    let settings = unsafe { *settings };
-    let job = if graph.is_null() {
-        LinkGraphJob::new_empty(settings)
-    } else {
-        // SAFETY: This function's contract.
-        LinkGraphJob::new(unsafe { &*graph }, settings)
-    };
-    Box::into_raw(Box::new(job))
-}
+    /// Store the handle of the worker that runs `job`, which has none.
+    #[expect(unsafe_code, reason = "writes one member of a live job record")]
+    pub(crate) fn set_thread(job: *mut Self, thread: JoinHandle<()>) {
+        // SAFETY: The module's contract: a live job, whose worker never reads this member.
+        unsafe { *(&raw mut (*job).thread) = Some(thread) };
+    }
 
-/// The native shell's destructor releases its record after the join.
-///
-/// # Safety
-/// `job` came from the constructor export and its worker has been joined.
-#[allow(unsafe_code, reason = "releases the shell's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_linkgraph_job_delete(job: *mut LinkGraphJob) {
-    // SAFETY: This function's contract.
-    drop(unsafe { Box::from_raw(job) });
+    /// `LinkGraphJob::JoinThread`: join the calling thread with this job's thread if threading
+    /// is enabled.
+    #[expect(unsafe_code, reason = "takes one member of a live job record")]
+    pub(crate) fn join_thread(job: *mut Self) {
+        // SAFETY: As in `set_thread`; the reference to the member ends before the join.
+        let thread = unsafe { (*(&raw mut (*job).thread)).take() };
+        if let Some(thread) = thread {
+            thread.join().expect("a worker that panics ends the game");
+        }
+    }
 }
 
 /// `LinkGraphJob::DemandAnnotation`: demand between two nodes.
@@ -704,8 +712,8 @@ pub(crate) unsafe fn run(
     }
     // SAFETY: The module's contract: the game thread reads these members only after the join.
     unsafe {
-        (&raw mut (*job).nodes).write(NativeVec::from_vec(nodes));
-        (&raw mut (*job).edge_flows).write(NativeVec::from_vec(edge_flows));
+        (&raw mut (*job).nodes).write(nodes);
+        (&raw mut (*job).edge_flows).write(edge_flows);
     }
 
     /*
@@ -730,7 +738,7 @@ mod tests {
     use crate::tile_type::TileIndex;
 
     #[test]
-    #[expect(unsafe_code, reason = "builds and runs a job record as the shell does")]
+    #[expect(unsafe_code, reason = "builds and runs a job record")]
     fn worker_uses_private_inputs_and_prestart_abort_publishes_no_result() {
         // The two-station expectation is the pinned computation ABI fixture's
         // 10 units from station 12 to station 24, over one 20-unit link.
@@ -763,7 +771,11 @@ mod tests {
                 0,
                 EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
             );
-            let job = Box::into_raw(Box::new(LinkGraphJob::new(&graph, settings)));
+            let job = Box::into_raw(Box::new(LinkGraphJob::new(
+                LinkGraphJobID::from_base(0),
+                &graph,
+                settings,
+            )));
             unsafe {
                 (*job).join_date.store(59, Ordering::Relaxed);
                 (*job).aborted.store(abort, Ordering::Release);
@@ -815,14 +827,11 @@ mod tests {
     }
 
     /// The job's snapshot is a private copy of the live graph: it keeps the high bit of a
-    /// supply and the full 64-bit travel time sum, holds its own edge storage, has no shell
+    /// supply and the full 64-bit travel time sum, holds its own edge storage, has no graph shell
     /// and the index of the graph it copied, and does not see a later live mutation, which
     /// survives the job's destruction.
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "builds and releases a job record as the shell does"
-    )]
+    #[expect(unsafe_code, reason = "builds and releases a job record")]
     fn snapshot_is_an_independent_copy_of_the_live_graph() {
         let mut graph = LinkGraph::new_empty();
         graph.index = LinkGraphID::from_base(42);
@@ -849,7 +858,11 @@ mod tests {
             demand_distance: 100,
             short_path_saturation: 80,
         };
-        let job = Box::into_raw(Box::new(LinkGraphJob::new(&graph, settings)));
+        let job = Box::into_raw(Box::new(LinkGraphJob::new(
+            LinkGraphJobID::from_base(0),
+            &graph,
+            settings,
+        )));
         // SAFETY: The fresh job record and its snapshot, which nothing else borrows.
         unsafe {
             let snapshot = &*(*job).graph;
@@ -879,5 +892,57 @@ mod tests {
         }
         assert_eq!(graph.nodes[0].supply, 0xFEDC_BA99);
         assert_eq!(graph.nodes[0].station.base(), 42);
+    }
+    /// `_link_graph_job_pool.CleanPool()` joins a job that still runs before it frees it, an
+    /// aborted one too, and frees it without publication: a publication would take the abort
+    /// assertion, and no station table is bound here to publish to.
+    #[test]
+    #[expect(unsafe_code, reason = "stores the pooled job's worker and flows")]
+    fn cleaning_the_pool_joins_a_running_aborted_job_and_publishes_nothing() {
+        extern "C" fn init_thread(_: crate::services::ByteSpan) {}
+        static FINISHED: AtomicBool = AtomicBool::new(false);
+        let settings = LinkGraphSettings {
+            recalc_time: 60,
+            recalc_interval: 4,
+            distribution_pax: DistributionType::DT_MANUAL,
+            distribution_mail: DistributionType::DT_MANUAL,
+            distribution_armoured: DistributionType::DT_MANUAL,
+            distribution_default: DistributionType::DT_MANUAL,
+            accuracy: 2,
+            demand_size: 100,
+            demand_distance: 100,
+            short_path_saturation: 80,
+        };
+        assert!(JOB_POOL.can_allocate(2));
+        // A job without a worker goes with the others.
+        for _ in 0..2 {
+            JOB_POOL.allocate(&crate::test_tables::SHARED, |index| {
+                LinkGraphJob::new_empty(index, settings)
+            });
+        }
+        let job = JOB_POOL.get(LinkGraphJobID::from_base(1));
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let address = job as usize;
+        let worker = crate::thread::start_new_thread(init_thread, "ottd:linkgraph", move || {
+            released.recv().expect("the test releases the worker");
+            // Time for a clean that does not wait to free the job.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert!(LinkGraphJob::is_job_aborted(address as *const LinkGraphJob));
+            // SAFETY: The job lives until this worker is joined.
+            unsafe {
+                (&raw mut (*(address as *mut LinkGraphJob)).nodes).write(vec![JobNode {
+                    flows: Box::into_raw(Box::default()),
+                }]);
+            }
+            FINISHED.store(true, Ordering::Release);
+        });
+        LinkGraphJob::set_thread(job, worker.expect("a thread starts"));
+        LinkGraphJob::abort_job(job);
+        release.send(()).expect("the worker waits");
+        clean_pool();
+        assert!(FINISHED.load(Ordering::Acquire));
+        assert_eq!(JOB_POOL.num_items(), 0);
+        assert_eq!(JOB_POOL.pool_size(), 0);
+        assert!(crate::services_assert::failures().is_empty());
     }
 }
