@@ -10,6 +10,8 @@
 #include "timer/timer_window.h"
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
+#include <fstream>
 #include <mutex>
 #include <netdb.h>
 #include <thread>
@@ -147,6 +149,79 @@ static std::unique_ptr<ContentInfo> Stub(std::string_view text)
 	return ci;
 }
 
+static std::string Environment(const char *name)
+{
+	const char *value = std::getenv(name);
+	return value == nullptr ? "" : value;
+}
+
+/** The game's answer to each case of address/cases.txt, in the form of its lines. */
+static void AddressCases()
+{
+	std::ifstream file(Environment("CONTENT_PROBE_CASES"));
+	for (std::string line; std::getline(file, line);) {
+		if (line.starts_with('#')) continue;
+		std::vector<std::string> f;
+		size_t start = 0, end;
+		do {
+			end = line.find('|', start);
+			f.push_back(line.substr(start, end - start));
+			start = end + 1;
+		} while (end != std::string::npos);
+		uint16_t port = ParseInteger<uint16_t>(f[2]).value_or(0);
+		if (f[0] == "address") {
+			auto address = [&] { return NetworkAddress(f[1], port); };
+			fmt::print(stderr, "ADDRESS address|{}|{}|{}|{}|{}|{}|{}|{}\n", f[1], f[2], f[3], address().GetAddressAsString(), address().GetAddressAsString(false),
+				address().GetHostname(), address().GetPort(), address().IsInNetmask(f[3]) ? 1 : 0);
+		} else {
+			CompanyID company(7);
+			ServerAddress server = ServerAddress::Parse(f[1], port, &company);
+			fmt::print(stderr, "ADDRESS server|{}|{}|{}|{}|{}\n", f[1], f[2], static_cast<int>(server.type), server.connection_string, company.base());
+		}
+	}
+}
+
+/** Lookups and netmasks whose answers depend on this machine's interfaces. */
+static void AddressLookups()
+{
+	for (std::string_view host : {"::1", "::1.2.3.4", "2001:db8::ab", "fe80::1%lo", "[::1]", "::ffff:1.2.3.4"}) {
+		NetworkAddress address(host, 80);
+		const sockaddr_storage *storage = address.GetAddress();
+		int length = address.GetAddressLength();
+		fmt::print(stderr, "CONTENT lookup {} {} {} {}\n", host, length, address.IsFamily(AF_INET6), address.GetAddressAsString());
+		if (length == 0) continue;
+		fmt::print(stderr, "CONTENT printed {}\n", NetworkAddress(reinterpret_cast<const sockaddr *>(storage), length).GetAddressAsString());
+		for (std::string_view mask : {"::/1", "::1", "::/64", "::/127", "2001:db8::/32", "2001:db8::/33", "fe80::/10", "8000::/1", "1.2.3.4"}) {
+			fmt::print(stderr, "CONTENT masked {} {} {}\n", host, mask, address.IsInNetmask(mask));
+		}
+	}
+	/* No name server is asked for a label over 63 characters. */
+	NetworkAddress unknown(std::string(70, 'x'), 80);
+	fmt::print(stderr, "CONTENT unknown {} {}\n", unknown.GetAddressLength(), unknown.IsFamily(AF_INET));
+}
+
+/** Listen on addresses of this machine, twice, and on two that must fail. */
+static void AddressListen(int socktype)
+{
+	SocketList sockets;
+	for (const std::string &host : {std::string("127.0.0.1"), std::string("127.0.0.1"), std::string("::1"), std::string("192.0.2.1"), std::string(70, 'x')}) {
+		NetworkAddress(host, 0).Listen(socktype, &sockets);
+	}
+	SOCKET last = INVALID_SOCKET;
+	for (auto &s : sockets) {
+		NetworkAddress bound = NetworkAddress::GetSockAddress(s.first);
+		int reuse = 0, only = -1;
+		socklen_t length = sizeof(int);
+		getsockopt(s.first, SOL_SOCKET, SO_REUSEPORT, &reuse, &length);
+		getsockopt(s.first, IPPROTO_IPV6, IPV6_V6ONLY, &only, &length);
+		fmt::print(stderr, "CONTENT listening {} {} {} ordered={} port={} reuse={} only={} family={}\n", NetworkAddress::SocketTypeAsString(socktype),
+			s.second.GetAddressAsString(), bound.GetHostname(), s.first > last, bound.GetPort() != 0, reuse, only, NetworkAddress::AddressFamilyAsString(s.second.GetAddress()->ss_family));
+		last = s.first;
+	}
+	for (auto &s : sockets) closesocket(s.first);
+	sockets.clear();
+}
+
 static bool ContentProbe(std::span<std::string_view> args)
 {
 	static ProbeCallback probe;
@@ -205,6 +280,11 @@ static bool ContentProbe(std::span<std::string_view> args)
 		_network_content_client.CloseConnection();
 	} else if (op == "connect") {
 		_network_content_client.Connect();
+	} else if (op == "addresses") {
+		AddressCases();
+		AddressLookups();
+		AddressListen(SOCK_STREAM);
+		AddressListen(SOCK_DGRAM);
 	} else if (op == "clear") {
 		_network_content_client.Clear();
 	} else {

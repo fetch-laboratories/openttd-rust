@@ -1,9 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Common TCP transfer loops. Native leaves retain socket I/O, error objects and queue
+//! Common TCP transfer loops. Native leaves retain socket I/O and queue
 //! allocation. A requested virtual close or native decryption runs after the entry returns.
 //! Packet pointers are live until removal; field/byte borrows end before every leaf.
 #![allow(unsafe_code, missing_docs)]
 use crate::debug::{Bytes, debug};
+use crate::os_abstraction::NetworkError;
 use crate::packet::{self, State};
 use std::convert::Infallible;
 
@@ -13,41 +14,32 @@ pub struct NetworkTCPSocketHandler {
 pub struct Packet {
     _private: [u8; 0],
 }
-pub struct NetworkError {
-    _private: [u8; 0],
-}
-crate::abi::shared_records! {
-    fn abi_record;
-    "OpenTTDTcpErrorStorage" ["probe"] => pub struct TcpErrorStorage {
-        pub words: [u64; 8] => "std::array<uint64_t, 8>",
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Native leaves of one socket shell; a socket is a live `NetworkTCPSocketHandler *`.
+    "OpenTTDNetworkTcpServices" ["network_tcp"] => pub struct Services {
+        pub base_socket: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut packet::NetworkSocketHandler,
+        pub can_send_receive: extern "C" fn(*mut NetworkTCPSocketHandler) -> bool,
+        /// Native steady-clock count, shared by transport and protocol timeouts.
+        pub now: extern "C" fn() -> i64,
+        /// The packet table.
+        pub packet: &'static packet::Services = &crate::test_tables::PACKET,
+        pub packet_delete_shell: extern "C" fn(*mut Packet),
+        /// Allocate the native packet shell and append it to this socket's send queue.
+        pub packet_enqueue: extern "C" fn(*mut NetworkTCPSocketHandler, *mut State),
+        pub packet_record: extern "C" fn(*mut Packet) -> *mut State,
+        /// `recv`: on -1 the system's last error is the call's.
+        pub receive_bytes: extern "C" fn(*mut NetworkTCPSocketHandler, *mut u8, usize) -> isize,
+        pub receive_create: extern "C" fn(*mut NetworkTCPSocketHandler, *mut State) -> *mut State,
+        pub receive_packet: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut State,
+        pub receive_take: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut Packet,
+        /// `send`: on -1 the system's last error is the call's.
+        pub send_bytes: extern "C" fn(*mut NetworkTCPSocketHandler, *const u8, usize) -> isize,
+        pub send_front: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut State,
+        pub send_pop: extern "C" fn(*mut NetworkTCPSocketHandler),
+        pub valid: extern "C" fn(*const NetworkTCPSocketHandler) -> bool,
+        pub writable: extern "C" fn(*const NetworkTCPSocketHandler) -> bool,
     }
-}
-#[repr(C)]
-pub struct Services {
-    pub base_socket:
-        extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut packet::NetworkSocketHandler,
-    pub can_send_receive: extern "C" fn(*mut NetworkTCPSocketHandler) -> bool,
-    pub error_begin: extern "C" fn(*mut TcpErrorStorage) -> *mut NetworkError,
-    pub error_end: extern "C" fn(*mut NetworkError),
-    pub error_reset: extern "C" fn(*const NetworkError) -> bool,
-    pub error_text: extern "C" fn(*const NetworkError) -> crate::services::ByteSpan,
-    pub error_would_block: extern "C" fn(*const NetworkError) -> bool,
-    /// Native steady-clock count, shared by transport and protocol timeouts.
-    pub now: extern "C" fn() -> i64,
-    pub packet: &'static packet::Services,
-    pub packet_delete_shell: extern "C" fn(*mut Packet),
-    /// Allocate the native packet shell and append it to this socket's send queue.
-    pub packet_enqueue: extern "C" fn(*mut NetworkTCPSocketHandler, *mut State),
-    pub packet_record: extern "C" fn(*mut Packet) -> *mut State,
-    pub receive_bytes: extern "C" fn(*mut NetworkTCPSocketHandler, *mut u8, usize) -> isize,
-    pub receive_create: extern "C" fn(*mut NetworkTCPSocketHandler, *mut State) -> *mut State,
-    pub receive_packet: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut State,
-    pub receive_take: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut Packet,
-    pub send_bytes: extern "C" fn(*mut NetworkTCPSocketHandler, *const u8, usize) -> isize,
-    pub send_front: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut State,
-    pub send_pop: extern "C" fn(*mut NetworkTCPSocketHandler),
-    pub valid: extern "C" fn(*const NetworkTCPSocketHandler) -> bool,
-    pub writable: extern "C" fn(*const NetworkTCPSocketHandler) -> bool,
 }
 /// Original `tcp.h` packet sending state, retaining every underlying byte.
 #[repr(transparent)]
@@ -119,19 +111,12 @@ pub unsafe fn send_packets(context: Context<'_>, closing: bool) -> Send {
             )
         };
         if result == -1 {
-            let mut storage = std::mem::MaybeUninit::<TcpErrorStorage>::uninit();
-            let error = (s.error_begin)(storage.as_mut_ptr());
-            let blocked = (s.error_would_block)(error);
+            let mut error = NetworkError::get_last();
+            let blocked = error.would_block();
             /* Something went wrong: request client close unless already closing. */
             if !blocked && !closing {
-                debug!(
-                    net,
-                    0,
-                    "Send failed: {}",
-                    Bytes(unsafe { (s.error_text)(error).bytes() })
-                );
+                debug!(net, 0, "Send failed: {}", Bytes(error.as_string()));
             }
-            (s.error_end)(error);
             return if blocked {
                 Send::Partly
             } else if closing {
@@ -185,19 +170,12 @@ unsafe fn read_bytes(s: &Services, socket: *mut NetworkTCPSocketHandler, p: *mut
             })
         };
         if result == -1 {
-            let mut storage = std::mem::MaybeUninit::<TcpErrorStorage>::uninit();
-            let error = (s.error_begin)(storage.as_mut_ptr());
-            let blocked = (s.error_would_block)(error);
+            let mut error = NetworkError::get_last();
+            let blocked = error.would_block();
             /* Something went wrong; connection reset needs no error message. */
-            if !blocked && !(s.error_reset)(error) {
-                debug!(
-                    net,
-                    0,
-                    "Recv failed: {}",
-                    Bytes(unsafe { (s.error_text)(error).bytes() })
-                );
+            if !blocked && !error.is_connection_reset() {
+                debug!(net, 0, "Recv failed: {}", Bytes(error.as_string()));
             }
-            (s.error_end)(error);
             /* Connection would block, so stop for now. */
             return if blocked {
                 Receive::None
@@ -273,18 +251,12 @@ pub(crate) fn destroy_packet(s: &Services, packet: *mut Packet) {
     (s.packet_delete_shell)(packet);
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDNetworkTcpServices" ["probe"] => Services {
-        base_socket, can_send_receive, error_begin, error_end, error_reset, error_text, error_would_block, now, packet, packet_delete_shell, packet_enqueue, packet_record,
-        receive_bytes, receive_create, receive_packet, receive_take, send_bytes, send_front,
-        send_pop, valid, writable,
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::debug::tests::take;
+    use crate::os_abstraction::tests::set_last_error;
+    use crate::os_abstraction::{CONNECTION_RESET, WOULD_BLOCK};
     use std::ptr::{null_mut, replace};
     use std::sync::Mutex;
 
@@ -296,7 +268,6 @@ mod tests {
         writable: bool,
         blocked: bool,
         calls: usize,
-        logs: usize,
         pops: usize,
         output: Vec<u8>,
         input: Vec<u8>,
@@ -306,19 +277,11 @@ mod tests {
     }
     // SAFETY: The packet owns its allocation; socket identities are never dereferenced.
     unsafe impl std::marker::Send for Fixture {}
-    // Error callbacks have no socket argument, so the fixture is a static.
+    /// An error that neither would block nor is a reset.
+    const BROKEN: std::ffi::c_int = 1;
     static FIXTURE: Mutex<Option<Fixture>> = Mutex::new(None);
     fn with<R>(f: impl FnOnce(&mut Fixture) -> R) -> R {
         f(FIXTURE.lock().unwrap().as_mut().unwrap())
-    }
-    extern "C" fn unused1<A, R>(_: A) -> R {
-        panic!("unexpected TCP operation")
-    }
-    extern "C" fn unused0<R>() -> R {
-        panic!("unexpected TCP operation")
-    }
-    extern "C" fn unused2<A, B, R>(_: A, _: B) -> R {
-        panic!("unexpected TCP operation")
     }
     extern "C" fn packet(_: *mut NetworkTCPSocketHandler) -> *mut State {
         with(|f| f.packet.as_deref_mut().map_or(null_mut(), |p| &raw mut *p))
@@ -329,20 +292,19 @@ mod tests {
     extern "C" fn writable(_: *const NetworkTCPSocketHandler) -> bool {
         with(|f| f.writable)
     }
-    extern "C" fn blocked(_: *const NetworkError) -> bool {
-        with(|f| f.blocked)
+    /// What a socket call returns when it fails, and leaves as the system's last error.
+    fn fail(blocked: bool) -> isize {
+        set_last_error(if blocked { WOULD_BLOCK } else { BROKEN });
+        -1
     }
-    extern "C" fn error_begin(_: *mut TcpErrorStorage) -> *mut NetworkError {
-        null_mut()
-    }
-    extern "C" fn error_end(_: *mut NetworkError) {}
-    /// The send failure message renders the error text; each render is one log.
-    extern "C" fn error_text(_: *const NetworkError) -> crate::services::ByteSpan {
-        with(|f| f.logs += 1);
-        crate::services::ByteSpan {
-            data: std::ptr::null(),
-            size: 0,
-        }
+    /// The debug lines of failures since the last call.
+    fn logs() -> usize {
+        take()
+            .iter()
+            .filter(|(category, level, line)| {
+                category == "net" && *level == 0 && line.starts_with(b"Send failed: ")
+            })
+            .count()
     }
     extern "C" fn send_bytes(
         _: *mut NetworkTCPSocketHandler,
@@ -351,10 +313,10 @@ mod tests {
     ) -> isize {
         with(|f| {
             f.calls += 1;
-            let result = if f.result == -2 {
-                isize::try_from(size).unwrap()
-            } else {
-                f.result
+            let result = match f.result {
+                -2 => isize::try_from(size).unwrap(),
+                -1 => fail(f.blocked),
+                result => result,
             };
             if result > 0 {
                 f.output.extend_from_slice(unsafe {
@@ -392,7 +354,11 @@ mod tests {
     ) -> isize {
         with(|f| {
             if f.read_position == f.read_limit {
-                return f.read_end;
+                return if f.read_end == -1 {
+                    fail(f.blocked)
+                } else {
+                    f.read_end
+                };
             }
             let count = size.min(f.read_limit - f.read_position);
             unsafe {
@@ -405,31 +371,55 @@ mod tests {
     fn services() -> Services {
         Services {
             base_socket: base,
-            can_send_receive: unused1,
-            error_begin,
-            error_end,
-            error_reset: unused1,
-            error_text,
-            error_would_block: blocked,
-            now: unused0,
             packet: packet::test_services(),
-            packet_delete_shell: unused1,
-            packet_enqueue: unused2,
-            packet_record: unused1,
             receive_bytes,
             receive_create: create,
             receive_packet: packet,
-            receive_take: unused1,
             send_bytes,
             send_front: packet,
             send_pop,
             valid,
             writable,
+            ..Services::TEST_TABLE
+        }
+    }
+
+    /// A failed read closes the connection; only a reset does so without a message.
+    #[test]
+    fn a_reset_closes_without_a_message() {
+        extern "C" fn reset(_: *mut NetworkTCPSocketHandler, _: *mut u8, _: usize) -> isize {
+            set_last_error(CONNECTION_RESET);
+            -1
+        }
+        take();
+        let socket = std::ptr::dangling_mut::<NetworkTCPSocketHandler>();
+        let broken = services();
+        let reset = Services {
+            receive_bytes: reset,
+            ..services()
+        };
+        for (services, lines) in [(reset, 0), (broken, 1)] {
+            *FIXTURE.lock().unwrap() = Some(Fixture {
+                valid: true,
+                read_end: -1,
+                ..Fixture::default()
+            });
+            // SAFETY: The fixture's callbacks never read the socket.
+            let received = unsafe { openttd_rust_tcp_receive(&services, socket) };
+            assert_eq!(received as u8, Receive::Close as u8);
+            let printed = take();
+            assert_eq!(printed.len(), lines);
+            assert!(
+                printed
+                    .iter()
+                    .all(|line| line.2.starts_with(b"Recv failed: "))
+            );
         }
     }
 
     #[test]
     fn partial_writes_and_close_requests_preserve_cursor_and_closing_policy() {
+        take();
         let cases = [
             (-2, false, false, true, true, Send::All, 0, 1, 0, 1),
             (2, false, false, true, true, Send::Partly, 2, 1, 0, 0),
@@ -456,8 +446,9 @@ mod tests {
             });
             let sent = unsafe { openttd_rust_tcp_send(&services(), null_mut(), closing) };
             assert_eq!(sent as u8, expected as u8);
+            assert_eq!(self::logs(), logs);
             with(|f| {
-                assert_eq!((f.calls, f.logs, f.pops), (calls, logs, pops));
+                assert_eq!((f.calls, f.pops), (calls, pops));
                 if let Some(p) = &f.packet {
                     assert_eq!(p.position, cursor);
                 }

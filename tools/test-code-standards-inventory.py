@@ -402,7 +402,9 @@ mod tests {
             # At the top of the file, or in the function or class that holds it.
             self.assertRegex(
                 source or "",
-                rf"(?m)^\t*(?:static (?:inline )?)?(?:std::vector|ReusableBuffer)<[\w:<>]+> {name};",
+                r"(?m)^\t*(?:static (?:inline )?)?"
+                # `NetworkAddressList` is the original's name for a `std::vector`.
+                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+>|NetworkAddressList) {name};",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:

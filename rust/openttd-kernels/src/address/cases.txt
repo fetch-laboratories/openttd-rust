@@ -1,0 +1,61 @@
+# The original's answers for addresses and connection strings that depend on no machine.
+# The scenario content-protocol checks the reference game against each line, and address/tests.rs
+# the Rust. Fields end at "|".
+#
+# address|hostname|port|netmask|with family|without|hostname|port|in the netmask
+address|127.0.0.1|3979|127.0.0.1|127.0.0.1:3979 (IPv4)|127.0.0.1:3979|127.0.0.1|3979|1
+address|127.0.0.1|0|127.0.0.2|127.0.0.1:0 (IPv4)|127.0.0.1:0|127.0.0.1|0|0
+address|[127.0.0.1]|65535|[127.0.0.1]|127.0.0.1:65535 (IPv4)|127.0.0.1:65535|127.0.0.1|65535|1
+address|192.168.1.77|80|192.168.1.0/24|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|1
+address|192.168.1.77|80|192.168.2.0/24|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.64/26|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|1
+address|192.168.1.77|80|192.168.1.0/26|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.76/31|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|1
+address|192.168.1.77|80|192.168.1.78/31|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|255.0.0.0/1|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|1
+address|192.168.1.77|80|1.0.0.0/1|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.0/24x|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|1
+address|192.168.1.77|80|192.168.1.0/|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.77/0|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|1
+address|192.168.1.77|80|192.168.1.0/0|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.0/32|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.0/33|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.0/-8|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.0/x|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+address|192.168.1.77|80|192.168.1.77/99999999999|192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|1
+address|192.168.1.77|80||192.168.1.77:80 (IPv4)|192.168.1.77:80|192.168.1.77|80|0
+# server|connection string|default port|type|connection string|company, 7 before
+server|example.org|3979|0|example.org:3979|7
+server|example.org:1234|3979|0|example.org:1234|7
+server|example.org:1234#3|3979|0|example.org:1234|2
+server|example.org#1|80|0|example.org:80|0
+server|example.org#0|3979|0|example.org:3979|255
+server|example.org#15|3979|0|example.org:3979|14
+server|example.org#16|3979|0|example.org:3979|255
+server|example.org#254|3979|0|example.org:3979|254
+server|example.org#255|3979|0|example.org:3979|255
+server|example.org#256|3979|0|example.org:3979|7
+server|example.org#x|3979|0|example.org:3979|7
+server|example.org#|3979|0|example.org:3979|7
+server|example.org#3x|3979|0|example.org:3979|2
+server|example.org#-3|3979|0|example.org:3979|7
+server|a#b#2|3979|0|a#b:3979|1
+server|a:9#b|3979|0|a:9|7
+server|[::1]|3979|0|[::1]:3979|7
+server|[::1]:80|3979|0|[::1]:80|7
+server|[::1]:80#2|3979|0|[::1]:80|1
+server|::1|3979|0|::1|7
+server|host:|3979|0|host:3979|7
+server|host:0|3979|0|host:0|7
+server|host:65535|3979|0|host:65535|7
+server|host:65536|3979|0|host:3979|7
+server|host:12ab|3979|0|host:12|7
+server|host: 5|3979|0|host:3979|7
+server|host:+5|3979|0|host:3979|7
+server|host:-1|3979|0|host:3979|7
+server|host:1:2|3979|0|host:1:2|7
+server||3979|0|:3979|7
+server|+ABCDEF|3979|1|+ABCDEF|7
+server|+ABCDEF#2|3979|1|+ABCDEF|1
+server|+ABCDEF:99|3979|1|+ABCDEF:99|7
+server|+|3979|1|+|7

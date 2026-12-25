@@ -6,6 +6,11 @@
 /// Raising it also requires considering the uint8 `NetworkGameInfo` GRF count.
 pub const NETWORK_MAX_GRF_COUNT: u32 = 255;
 
+/// The default port of the game server (TCP & UDP) (`NETWORK_DEFAULT_PORT`).
+pub const NETWORK_DEFAULT_PORT: u16 = 3979;
+/// The maximum length of the host name, in bytes including '\0' (`NETWORK_HOSTNAME_LENGTH`).
+pub const NETWORK_HOSTNAME_LENGTH: usize = 80;
+
 /// Revision string capacity, including its NUL.
 pub const NETWORK_REVISION_LENGTH: usize = 33;
 /// Client name capacity, including its NUL.

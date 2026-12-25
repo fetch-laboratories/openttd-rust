@@ -518,31 +518,6 @@ pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
         text_begin: unreachable1,
     };
 
-/// `crate::network_tcp::Services` with every callback unreachable.
-pub(crate) const NETWORK_TCP: crate::network_tcp::Services = crate::network_tcp::Services {
-    base_socket: unreachable1,
-    can_send_receive: unreachable1,
-    error_begin: unreachable1,
-    error_end: unreachable1,
-    error_reset: unreachable1,
-    error_text: unreachable1,
-    error_would_block: unreachable1,
-    now: unreachable0,
-    packet: &PACKET,
-    packet_delete_shell: unreachable1,
-    packet_enqueue: unreachable2,
-    packet_record: unreachable1,
-    receive_bytes: unreachable3,
-    receive_create: unreachable2,
-    receive_packet: unreachable1,
-    receive_take: unreachable1,
-    send_bytes: unreachable3,
-    send_front: unreachable1,
-    send_pop: unreachable1,
-    valid: unreachable1,
-    writable: unreachable1,
-};
-
 /// `crate::command_post::Services` with every callback unreachable.
 pub(crate) const COMMAND_POST: crate::command_post::Services = crate::command_post::Services {
     command: unreachable0,

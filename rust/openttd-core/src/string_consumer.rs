@@ -135,7 +135,7 @@ macro_rules! impl_integer {
         })+
     };
 }
-impl_integer!(i32, u32, usize);
+impl_integer!(i32, u8, u16, u32, usize);
 impl Integer for u64 {
     const WIDTH: u8 = 64;
     const SIGNED: bool = false;
