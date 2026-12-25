@@ -32,14 +32,14 @@ static uint generation_landscape_steps = 0, generation_river_steps = 0;
 static void GenerationSnapshot(std::string_view name);
 #include "progress.h"
 #include "network/network.h"
-#include "newgrf_storage.h"
+#include "storage-fixture.hpp"
 #include "game/game.hpp"
 #include "game/game_config.hpp"
 static bool generation_lifecycle = false, generation_rocky = false;
 static int generation_target = -1, generation_done = 0, generation_outer_cleanup = 0, generation_outer_abort = 0;
 static uint generation_warmup = 0, generation_script = 0;
 static Randomizer generation_rough_previous;
-static PersistentStorageArray<int32_t, 16> *generation_storage = nullptr;
+static FixtureFreeStorage *generation_storage = nullptr;
 extern "C" void __real__Z16SetModalProgressb(bool);
 extern "C" void __wrap__Z16SetModalProgressb(bool value)
 {
@@ -154,7 +154,7 @@ static void GenerationLifecycle()
 		generation_done = generation_outer_cleanup = generation_outer_abort = 0;
 		generation_warmup = generation_script = generation_landscape_steps = generation_river_steps = 0;
 		generation_heightmap = heightmap;
-		PersistentStorageArray<int32_t, 16> storage;
+		FixtureFreeStorage storage;
 		generation_storage = &storage;
 		_current_company = _local_company = COMPANY_SPECTATOR;
 		if (kind == 12 || kind == 13) GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME)->Change(kind == 12 ? "GenerationSleep" : "GenerationCap");

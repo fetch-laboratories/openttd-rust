@@ -5,8 +5,6 @@ add_files(
     game_sl.cpp
     misc_sl.cpp
     oldloader.cpp
-    oldloader.h
-    oldloader_sl.cpp
     saveload.cpp
     saveload.h
     saveload_filter.h

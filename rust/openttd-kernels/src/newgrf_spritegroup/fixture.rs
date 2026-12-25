@@ -15,11 +15,9 @@ thread_local! {
 
 /// The evaluator's table, for a shared table's `sprite_groups`.
 pub(crate) extern "C" fn sprite_groups() -> *const Services {
-    let mut global = crate::newgrf::TEST_TABLE;
-    global.shared = &crate::test_tables::SHARED;
     leak(Services {
         airport: AIRPORTS.get(),
-        global: leak(global),
+        shared: &crate::test_tables::SHARED,
         ..super::TEST_TABLE
     })
 }

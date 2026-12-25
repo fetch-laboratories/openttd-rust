@@ -25,7 +25,7 @@ FIXTURE = probe.ROOT / "tools/migration/core-boundary-comparison.cpp"
 SECTIONS = {
     "INTEGER": (
         "-O0",
-        ["-DSTRGEN"],
+        ["-DSETTINGSGEN"],
         ["core/string_consumer.cpp", "core/string_builder.cpp", "core/utf8.cpp"],
     ),
     "UTF8": (

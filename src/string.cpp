@@ -8,7 +8,6 @@
 /** @file string.cpp Handling of strings (std::string/std::string_view). */
 
 #include "stdafx.h"
-#include "debug.h"
 #include "error_func.h"
 #include "string_func.h"
 #include "string_base.h"
@@ -58,33 +57,6 @@ static_assert(CHAR_BIT == 8 && sizeof(int) == sizeof(int32_t));
 static const uint8_t *RustBytes(std::string_view view)
 {
 	return reinterpret_cast<const uint8_t *>(view.data());
-}
-
-/**
- * Copies characters from one buffer to another.
- *
- * Copies the source string to the destination buffer with respect of the
- * terminating null-character and the size of the destination buffer.
- *
- * @note usage: strecpy(dst, src);
- *
- * @param dst The destination buffer
- * @param src The buffer containing the string to copy
- */
-void strecpy(std::span<char> dst, std::string_view src)
-{
-	/* Ensure source string fits with NUL terminator; dst must be at least 1 character longer than src. */
-	if (std::empty(dst) || std::size(src) >= std::size(dst) - 1U) {
-#if defined(STRGEN) || defined(SETTINGSGEN)
-		FatalError("String too long for destination buffer");
-#else /* STRGEN || SETTINGSGEN */
-		Debug(misc, 0, "String too long for destination buffer");
-		src = src.substr(0, std::size(dst) - 1U);
-#endif /* STRGEN || SETTINGSGEN */
-	}
-
-	auto it = std::copy(std::begin(src), std::end(src), std::begin(dst));
-	*it = '\0';
 }
 
 /**
@@ -374,12 +346,12 @@ int StrNaturalCompare(std::string_view s1, std::string_view s2, bool ignore_garb
 	}
 #endif /* WITH_ICU_I18N */
 
-#if defined(_WIN32) && !defined(STRGEN) && !defined(SETTINGSGEN)
+#if defined(_WIN32) && !defined(SETTINGSGEN)
 	int res = OTTDStringCompare(s1, s2);
 	if (res != 0) return res - 2; // Convert to normal C return values.
 #endif
 
-#if defined(WITH_COCOA) && !defined(STRGEN) && !defined(SETTINGSGEN)
+#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
 	int res = MacOSStringCompare(s1, s2);
 	if (res != 0) return res - 2; // Convert to normal C return values.
 #endif
@@ -435,12 +407,12 @@ static int ICUStringContains(std::string_view str, std::string_view value, bool 
 	if (res_u >= 0) return res_u > 0;
 #endif /* WITH_ICU_I18N */
 
-#if defined(_WIN32) && !defined(STRGEN) && !defined(SETTINGSGEN)
+#if defined(_WIN32) && !defined(SETTINGSGEN)
 	int res = Win32StringContains(str, value, false);
 	if (res >= 0) return res > 0;
 #endif
 
-#if defined(WITH_COCOA) && !defined(STRGEN) && !defined(SETTINGSGEN)
+#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
 	int res = MacOSStringContains(str, value, false);
 	if (res >= 0) return res > 0;
 #endif
@@ -462,12 +434,12 @@ static int ICUStringContains(std::string_view str, std::string_view value, bool 
 	if (res_u >= 0) return res_u > 0;
 #endif /* WITH_ICU_I18N */
 
-#if defined(_WIN32) && !defined(STRGEN) && !defined(SETTINGSGEN)
+#if defined(_WIN32) && !defined(SETTINGSGEN)
 	int res = Win32StringContains(str, value, true);
 	if (res >= 0) return res > 0;
 #endif
 
-#if defined(WITH_COCOA) && !defined(STRGEN) && !defined(SETTINGSGEN)
+#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
 	int res = MacOSStringContains(str, value, true);
 	if (res >= 0) return res > 0;
 #endif
@@ -729,7 +701,7 @@ public:
 	}
 };
 
-#if defined(WITH_COCOA) && !defined(STRGEN) && !defined(SETTINGSGEN)
+#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
 /* static */ std::unique_ptr<StringIterator> StringIterator::Create()
 {
 	std::unique_ptr<StringIterator> i = OSXStringIterator::Create();
@@ -742,7 +714,7 @@ public:
 {
 	return std::make_unique<DefaultStringIterator>();
 }
-#endif /* defined(WITH_COCOA) && !defined(STRGEN) && !defined(SETTINGSGEN) */
+#endif /* defined(WITH_COCOA) && !defined(SETTINGSGEN) */
 
 #endif
 

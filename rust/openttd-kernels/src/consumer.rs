@@ -6,26 +6,11 @@
  */
 
 //! `StringConsumer`'s byte algorithms (`core/string_consumer.hpp`/`.cpp`); C++
-//! retains the borrowed views, the diagnostics and the cursor commit of its own callers, and
-//! [`StringConsumer`] is the class for Rust's.
+//! retains the borrowed views, the diagnostics and the cursor commit.
 
 use crate::services_assert::{native_assert, native_check};
-/// `StringConsumer::SeparatorUsage`.
-#[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct SeparatorUsage(i32);
-impl SeparatorUsage {
-    /// Read all consecutive separators, and include them all in the result
-    pub const READ_ALL_SEPARATORS: Self = Self(0);
-    /// Read one separator, and include it in the result
-    pub const READ_ONE_SEPARATOR: Self = Self(1);
-    /// Keep the separator in the data as next value to be read.
-    pub const KEEP_SEPARATOR: Self = Self(2);
-    /// Read and discard one separator, do not include it in the result.
-    pub const SKIP_ONE_SEPARATOR: Self = Self(3);
-    /// Read and discard all consecutive separators, do not include any in the result.
-    pub const SKIP_ALL_SEPARATORS: Self = Self(4);
-}
+use openttd_core::string_consumer;
+pub use openttd_core::string_consumer::{SeparatorResult, SeparatorUsage};
 
 /// Bounded read/skip decision with a cursor commit performed only after logging.
 #[repr(C)]
@@ -54,15 +39,6 @@ pub struct MatchResult {
     pub length: usize,
     /// One if the prefix matches, including an empty prefix at end.
     pub matched: u8,
-}
-
-/// Separator policies distinguish returned bytes from cursor advancement.
-#[repr(C)]
-pub struct SeparatorResult {
-    /// Length of the view returned by peek/read.
-    pub result_length: usize,
-    /// Bytes consumed by read/skip.
-    pub consumed_length: usize,
 }
 
 /// `Peek`, `Skip` and `Read`'s clamping: `requested` is `npos` (`usize::MAX`) for
@@ -129,34 +105,21 @@ pub fn read_utf8_if(bytes: &[u8], c: u32) -> usize {
 /// not found.
 pub fn find(bytes: &[u8], str: &[u8]) -> usize {
     native_assert!(!str.is_empty());
-    if str.is_empty() {
-        /* An empty string is found at the start. */
-        return 0;
-    }
-    bytes
-        .windows(str.len())
-        .position(|window| window == str)
-        .unwrap_or(usize::MAX)
+    string_consumer::find(bytes, str)
 }
 
 /// `StringConsumer::FindCharIn`: find first occurrence of any 8-bit char in `chars`;
 /// `npos` (`usize::MAX`) if not found.
 pub fn find_char_in(bytes: &[u8], chars: &[u8]) -> usize {
     native_assert!(!chars.is_empty());
-    bytes
-        .iter()
-        .position(|byte| chars.contains(byte))
-        .unwrap_or(usize::MAX)
+    string_consumer::find_char_in(bytes, chars)
 }
 
 /// `StringConsumer::FindCharNotIn`: find first occurrence of any 8-bit char not in
 /// `chars`; `npos` (`usize::MAX`) if not found.
 pub fn find_char_not_in(bytes: &[u8], chars: &[u8]) -> usize {
     native_assert!(!chars.is_empty());
-    bytes
-        .iter()
-        .position(|byte| !chars.contains(byte))
-        .unwrap_or(usize::MAX)
+    string_consumer::find_char_not_in(bytes, chars)
 }
 
 /// `StringConsumer::PeekCharIfIn`: check whether the next 8-bit char is in `chars`.
@@ -189,37 +152,8 @@ pub fn peek_char_if_not_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
 /// `PeekUntil`'s result and `ReadUntil` and `SkipUntil`'s consumed length for the
 /// separator `str` and usage `sep`.
 pub fn until(bytes: &[u8], str: &[u8], sep: SeparatorUsage) -> SeparatorResult {
-    let start = find(bytes, str);
-    if start == usize::MAX {
-        return SeparatorResult {
-            result_length: bytes.len(),
-            consumed_length: bytes.len(),
-        };
-    }
-    let mut end = start;
-    match sep {
-        SeparatorUsage::READ_ALL_SEPARATORS | SeparatorUsage::SKIP_ALL_SEPARATORS => {
-            while bytes[end..].starts_with(str) {
-                end += str.len();
-            }
-        }
-        SeparatorUsage::READ_ONE_SEPARATOR | SeparatorUsage::SKIP_ONE_SEPARATOR => {
-            end += str.len();
-        }
-        // KEEP_SEPARATOR, and any other value, take the original `default`.
-        SeparatorUsage::KEEP_SEPARATOR | SeparatorUsage(_) => {}
-    }
-    SeparatorResult {
-        result_length: if matches!(
-            sep,
-            SeparatorUsage::READ_ALL_SEPARATORS | SeparatorUsage::READ_ONE_SEPARATOR
-        ) {
-            end
-        } else {
-            start
-        },
-        consumed_length: end,
-    }
+    native_assert!(!str.is_empty());
+    string_consumer::until(bytes, str, sep)
 }
 
 crate::abi::layouts! {
@@ -412,103 +346,12 @@ pub unsafe extern "C" fn openttd_rust_consumer_separator(
     let bytes = unsafe { crate::utf8::borrow(data, length) };
     // SAFETY: The byte-span contract of this function.
     let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
-    until(bytes, pattern, SeparatorUsage(policy))
+    until(bytes, pattern, SeparatorUsage::from_underlying(policy))
 }
 
 /// The integer reads of the C++ `StringConsumer` glue over the production Rust parsers, for
 /// `integer`'s tests against the pinned original. [`tests::Consumer`] mirrors the glue's cursor
 /// commits and the diagnostics it formats from the Rust results.
-/// `StringConsumer` over a string of Rust's, with the operations Rust callers use.
-pub(crate) struct StringConsumer<'a> {
-    /// The bytes not yet read.
-    src: &'a [u8],
-}
-impl<'a> StringConsumer<'a> {
-    /// `StringConsumer(src)`.
-    pub(crate) const fn new(src: &'a [u8]) -> Self {
-        Self { src }
-    }
-
-    /// `AnyBytesLeft`: check whether any bytes left to read.
-    pub(crate) fn any_bytes_left(&self) -> bool {
-        !self.src.is_empty()
-    }
-
-    /// `Skip`: discard some bytes. If there are not enough bytes, the error is logged and the
-    /// consumer moves to the end.
-    pub(crate) fn skip(&mut self, len: usize) {
-        let bounds = bound(self.src.len(), 0, len);
-        if bounds.shortfall != 0 {
-            crate::debug::debug!(
-                misc,
-                0,
-                "Source buffer too short: {} > {}",
-                len,
-                bounds.length
-            );
-        }
-        self.src = &self.src[bounds.position..];
-    }
-
-    /// `ReadUint8`: read binary uint8, and advance reader; zero if not enough data.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "PeekUint8's one little-endian byte"
-    )]
-    pub(crate) fn read_uint8(&mut self) -> u8 {
-        let value = little_endian(self.src, 1);
-        self.skip_uint8(); // always advance
-        value.value_bits as u8
-    }
-
-    /// `ReadUint16LE`: read binary uint16 using little endian, and advance reader; zero if not
-    /// enough data.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "PeekUint16LE's two little-endian bytes"
-    )]
-    pub(crate) fn read_uint16_le(&mut self) -> u16 {
-        let value = little_endian(self.src, 2);
-        self.skip(2); // always advance
-        value.value_bits as u16
-    }
-
-    /// `SkipUint8`: skip binary uint8.
-    pub(crate) fn skip_uint8(&mut self) {
-        self.skip(1);
-    }
-
-    /// `ReadUtf8If`: check whether the next UTF-8 char matches `c`, and skip it.
-    pub(crate) fn read_utf8_if(&mut self, c: u32) -> bool {
-        let len = read_utf8_if(self.src, c);
-        self.src = &self.src[len..];
-        len != 0
-    }
-
-    /// `TryReadUtf8`: try to read a UTF-8 character, and then advance reader.
-    pub(crate) fn try_read_utf8(&mut self) -> Option<u32> {
-        let decoded = crate::utf8::decode(self.src);
-        if decoded.length == 0 {
-            return None;
-        }
-        self.skip(decoded.length);
-        Some(decoded.codepoint)
-    }
-
-    /// `ReadUtf8`: read a UTF-8 character, and advance the reader, by one byte where there is no
-    /// valid data; then the default `?`.
-    pub(crate) fn read_utf8(&mut self) -> u32 {
-        let decoded = crate::utf8::decode(self.src);
-        if decoded.length > 0 {
-            self.skip(decoded.length);
-            decoded.codepoint
-        } else {
-            self.skip(1); // advance at least one byte
-            u32::from(b'?')
-        }
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{bound, find_char_not_in};

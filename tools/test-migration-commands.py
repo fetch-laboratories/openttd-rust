@@ -806,7 +806,7 @@ class SimulateSelectionTests(unittest.TestCase):
                     "--target",
                     "openttd",
                     "regression_files",
-                    "openttd_rust_native_test_strings_check",
+                    "openttd_rust_native_test_support_build",
                 ],
             ),
             (
@@ -825,7 +825,7 @@ class SimulateSelectionTests(unittest.TestCase):
                     "--target",
                     "openttd",
                     "regression_files",
-                    "openttd_rust_native_test_strings_check",
+                    "openttd_rust_native_test_support_build",
                 ],
             ),
             (

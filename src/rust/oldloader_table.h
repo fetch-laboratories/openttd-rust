@@ -3,19 +3,7 @@
 #ifndef RUST_OLDLOADER_TABLE_H
 #define RUST_OLDLOADER_TABLE_H
 #include "oldloader_ffi.h"
-#include "service_defaults.hpp"
-
-enum SavegameType : uint8_t;
-struct OpenTTDClockServices;
-struct OpenTTDSharedServices;
-struct OpenTTDTownCommandServices;
-/** What the old-savegame reader reaches of C++: two original sequences in their frames, which catch every exception. */
-struct OpenTTDOldLoaderServices {
-	const OpenTTDClockServices *clock;
-	uint8_t (OPENTTD_RUST_CALL *load_ttd_main)(LoadgameState *) noexcept OPENTTD_SERVICE_DEFAULT(load_ttd_main);
-	uint8_t (OPENTTD_RUST_CALL *load_tto_main)(LoadgameState *) noexcept OPENTTD_SERVICE_DEFAULT(load_tto_main);
-	SavegameType *savegame_type; ///< &_savegame_type.
-	const OpenTTDSharedServices *shared;
-	const OpenTTDTownCommandServices *town_commands;
-};
+#include "../saveload/saveload.h"
+struct OpenTTDDateAddresses;
+#include "abi-table-oldloader.h"
 #endif /* RUST_OLDLOADER_TABLE_H */

@@ -92,12 +92,6 @@ pub extern "C" fn openttd_rust_encode_uint_le(value: u64) -> LittleEndian {
 /// original in `integer/probe-oracle.txt`. The tests make the original's
 /// `PutBuffer` calls: one per integer unless its length is zero, the low `width` little-endian
 /// bytes per binary write, and always one per `PutUtf8`, even empty.
-/// `StringBuilder::PutUtf8`: append UTF-8 char.
-pub(crate) fn put_utf8(builder: &mut Vec<u8>, c: u32) {
-    let encoded = crate::utf8::encode(c);
-    builder.extend_from_slice(&encoded.bytes[..encoded.length]);
-}
-
 #[cfg(test)]
 mod tests {
     use super::{integer, little_endian};

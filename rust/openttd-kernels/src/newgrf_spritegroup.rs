@@ -904,7 +904,7 @@ impl ScopeResolver {
         unsafe {
             match self.scope_class {
                 ScopeClass::INDUSTRIES => crate::industry::resolver::store_psa(
-                    &*s.storage,
+                    s.shared(),
                     *self.data.industry,
                     reg,
                     value,
@@ -2226,17 +2226,17 @@ unsafe fn get_variable(
                 if grffile.is_null() {
                     return 0;
                 }
-                GRFFileRef::of(&*(*s.global).shared, grffile).get_param(parameter)
+                GRFFileRef::of(s.shared(), grffile).get_param(parameter)
             }
 
             _ => {
                 // First handle variables common with Action7/9/D
                 if variable < 0x40 {
-                    let global = &*s.global;
+                    let shared = s.shared();
                     if let Some(value) = crate::newgrf::get_global_variable(
-                        global,
+                        shared,
                         variable,
-                        GRFFileRef::new(global.shared(), (*ro).grffile),
+                        GRFFileRef::new(shared, (*ro).grffile),
                     ) {
                         return value;
                     }
@@ -2680,8 +2680,6 @@ crate::abi::service_table! {
         pub divide: extern "C" fn(i32, i32) -> i32,
         /// The virtual `ResolverObject::GetFeature` of an unported class.
         pub feature: unsafe extern "C" fn(*const NativeResolverObject) -> u8,
-        /// The global-variable table.
-        pub global: *const crate::newgrf::Services,
         /// The house resolver table.
         pub house: *const crate::town::resolver::ResolverServices,
         /// The industry resolver table.
@@ -2702,8 +2700,8 @@ crate::abi::service_table! {
         pub scope: unsafe extern "C" fn(*mut NativeResolverObject, u8, u8) -> *mut NativeScopeResolver,
         /// The class and state of a C++ scope that a C++ `GetScope` returned.
         pub scope_binding: unsafe extern "C" fn(*mut NativeScopeResolver, *mut ScopeResolver),
-        /// The persistent storage table.
-        pub storage: *const crate::newgrf_storage::Services,
+        /// The shared table.
+        pub shared: *const crate::services::Services,
         /// The virtual `ScopeResolver::StorePSA` of an unported class.
         pub store_psa: unsafe extern "C" fn(*mut NativeScopeResolver, u32, i32),
         /// The virtual `ScopeResolver::GetVariable` of an unported class.
@@ -3003,28 +3001,19 @@ crate::abi::layouts! {
 pub(crate) const TEST_TABLE: Services = Services::TEST_TABLE;
 
 impl Services {
-    /// The persistent storage table.
-    #[expect(unsafe_code, reason = "the process-lifetime storage table")]
-    pub(crate) fn storage(&self) -> &crate::newgrf_storage::Services {
-        // SAFETY: The table binds the process-lifetime storage table.
-        unsafe { &*self.storage }
+    /// The shared table.
+    #[expect(unsafe_code, reason = "the process-lifetime shared table")]
+    pub(crate) fn shared(&self) -> &crate::services::Services {
+        // SAFETY: The table binds the process-lifetime shared table.
+        unsafe { &*self.shared }
     }
 }
 
 #[cfg(test)]
 impl Services {
-    /// This table with the storage table `storage`, for tests outside this module.
-    #[cfg(test)]
-    pub(crate) const fn with_storage(
-        self,
-        storage: *const crate::newgrf_storage::Services,
-    ) -> Self {
-        Self { storage, ..self }
-    }
-
-    /// This table over the global-variable table `global`, for tests outside this module.
-    pub(crate) const fn with_global(self, global: *const crate::newgrf::Services) -> Self {
-        Self { global, ..self }
+    /// This table over the shared table `shared`, for tests outside this module.
+    pub(crate) const fn with_shared(self, shared: *const crate::services::Services) -> Self {
+        Self { shared, ..self }
     }
 
     /// This table over the vehicle resolver table `vehicle`, for tests outside this module.

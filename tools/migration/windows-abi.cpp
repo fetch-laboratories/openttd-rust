@@ -67,7 +67,6 @@
 #include "signs_base.h"
 #include "story_base.h"
 #include "newgrf_act5.h"
-#include "saveload/oldloader.h"
 #include "rust/string_validation_ffi.h"
 #include "rust/town_founding_ffi.h"
 #include "rust/town_ffi.h"
@@ -120,8 +119,7 @@ static void Layout(const char *name, std::initializer_list<size_t> values)
 
 static void Layouts()
 {
-/* PersistentStorage derives from its pool item, so offsetof is conditionally supported; the base
- * holds the index alone. */
+/* Town and its TownCache are not standard-layout, so offsetof is conditionally supported for them. */
 #if defined(__GNUC__)
 #	pragma GCC diagnostic push
 #	pragma GCC diagnostic ignored "-Winvalid-offsetof"

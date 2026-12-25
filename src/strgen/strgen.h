@@ -157,7 +157,7 @@ void StrgenErrorI(const std::string &msg);
 #define StrgenFatal(format_string, ...) StrgenFatalI(fmt::format(FMT_STRING(format_string) __VA_OPT__(,) __VA_ARGS__))
 std::optional<std::string_view> ParseWord(StringConsumer &consumer);
 
-/** Global state shared between strgen.cpp, game_text.cpp and strgen_base.cpp */
+/** Global state shared between game_text.cpp and strgen_base.cpp */
 struct StrgenState {
 	std::string file = "(unknown file)"; ///< The filename of the input, so we can refer to it in errors/warnings
 	size_t cur_line = 0; ///< The current line we're parsing in the input file

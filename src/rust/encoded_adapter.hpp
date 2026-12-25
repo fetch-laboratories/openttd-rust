@@ -13,7 +13,7 @@
 #include "../strings_type.h"
 #include "../core/string_consumer.hpp"
 #include "../table/control_codes.h"
-#if defined(STRGEN) || defined(SETTINGSGEN)
+#if defined(SETTINGSGEN)
 #include "../error_func.h"
 #else
 #include "../debug.h"
@@ -58,7 +58,7 @@ inline OpenTTDRustEncodedParameter RustEncodedParameter(const StringParameter &p
 /** Use the same logger routing as StringConsumer without exposing its private helper. */
 inline void LogRustEncodedError(std::string &&message)
 {
-#if defined(STRGEN) || defined(SETTINGSGEN)
+#if defined(SETTINGSGEN)
 	FatalErrorI(std::move(message));
 #else
 	DebugPrint("misc", 0, std::move(message));

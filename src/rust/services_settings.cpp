@@ -18,6 +18,9 @@
 #include "../timer/timer_game_calendar.h"
 #include "../safeguards.h"
 
+extern uint8_t _old_diff_level;
+extern uint8_t _old_units;
+
 static_assert(std::is_same_v<std::underlying_type_t<Colours>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<LandscapeType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<EconomyType>, uint8_t>);
@@ -138,6 +141,8 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.no_servicing_if_no_breakdowns = &_settings_game.order.no_servicing_if_no_breakdowns,
 	.number_towns = &_settings_game.difficulty.number_towns,
 	.oil_refinery_limit = &_settings_game.game_creation.oil_refinery_limit,
+	.old_diff_level = &_old_diff_level,
+	.old_units = &_old_units,
 	.old_vehicle_warn = &_settings_client.gui.old_vehicle_warn,
 	.order_review_system = &_settings_client.gui.order_review_system,
 	.participate_survey = reinterpret_cast<const uint8_t *>(&_settings_client.network.participate_survey),
@@ -208,6 +213,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.starting_year = reinterpret_cast<const int32_t *>(&_settings_game.game_creation.starting_year),
 	.station_noise_level = &_settings_game.economy.station_noise_level,
 	.station_serve_neutral = &_settings_game.station.serve_neutral_industries,
+	.subsidy_multiplier = &_settings_game.difficulty.subsidy_multiplier,
 	.sync_freq = &_settings_client.network.sync_freq,
 	.terrain_type = &_settings_game.difficulty.terrain_type,
 	.tgen_smoothness = &_settings_game.game_creation.tgen_smoothness,

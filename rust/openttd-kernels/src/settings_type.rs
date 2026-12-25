@@ -5,6 +5,7 @@
 //! Each `SettingAddresses` address names that canonical setting for the process.
 use crate::cargo_type::CargoType;
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
+use crate::landscape_type::LandscapeType;
 use crate::linkgraph_type::DistributionType;
 use crate::timer_game_calendar::CalendarYear;
 use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
@@ -134,6 +135,10 @@ crate::abi::shared_records! {
         pub no_servicing_if_no_breakdowns: *const bool,
         pub number_towns: *const u8,
         pub oil_refinery_limit: *const u8,
+        /// `_old_diff_level`: old difficulty level from old savegames.
+        pub old_diff_level: *const u8,
+        /// `_old_units`: old units from old savegames.
+        pub old_units: *const u8,
         pub old_vehicle_warn: *const bool,
         pub order_review_system: *const u8,
         pub participate_survey: *const u8,
@@ -204,6 +209,7 @@ crate::abi::shared_records! {
         pub starting_year: *const i32,
         pub station_noise_level: *const bool,
         pub station_serve_neutral: *const bool,
+        pub subsidy_multiplier: *const u8,
         pub sync_freq: *const u16,
         pub terrain_type: *const u8,
         pub tgen_smoothness: *const u8,
@@ -362,9 +368,9 @@ impl SettingAddresses {
         unsafe { self.road_side.read() }
     }
     /// `_settings_game.game_creation.landscape`; one field-sized load.
-    pub(crate) fn landscape(&self) -> crate::landscape_type::LandscapeType {
+    pub(crate) fn landscape(&self) -> LandscapeType {
         // SAFETY: As `road_side`.
-        crate::landscape_type::LandscapeType::from_underlying(unsafe { self.landscape.read() })
+        LandscapeType::from_underlying(unsafe { self.landscape.read() })
     }
     /// `_settings_game.difficulty.disasters`; one field-sized load.
     pub(crate) fn disasters(&self) -> bool {
@@ -1067,6 +1073,8 @@ impl SettingAddresses {
         no_servicing_if_no_breakdowns: std::ptr::null(),
         number_towns: std::ptr::null(),
         oil_refinery_limit: std::ptr::null(),
+        old_diff_level: std::ptr::null(),
+        old_units: std::ptr::null(),
         old_vehicle_warn: std::ptr::null(),
         order_review_system: std::ptr::null(),
         participate_survey: std::ptr::null(),
@@ -1137,6 +1145,7 @@ impl SettingAddresses {
         starting_year: std::ptr::null(),
         station_noise_level: std::ptr::null(),
         station_serve_neutral: std::ptr::null(),
+        subsidy_multiplier: std::ptr::null(),
         sync_freq: std::ptr::null(),
         terrain_type: std::ptr::null(),
         tgen_smoothness: std::ptr::null(),
@@ -1232,10 +1241,16 @@ setting_accessors! {
     load modified_catchment(modified_catchment: bool)
     /// `_settings_game.difficulty.number_towns`.
     load number_towns(number_towns: u8)
+    /// `_old_diff_level`.
+    load old_diff_level(old_diff_level: u8)
+    /// `_old_units`.
+    load old_units(old_units: u8)
     /// `_settings_game.vehicle.roadveh_slope_steepness`.
     load roadveh_slope_steepness(roadveh_slope_steepness: u8)
     /// `_settings_client.gui.show_date_in_logs`.
     load show_date_in_logs(show_date_in_logs: bool)
+    /// `_settings_game.difficulty.subsidy_multiplier`.
+    load subsidy_multiplier(subsidy_multiplier: u8)
     /// `_settings_game.economy.town_cargogen_mode`.
     load town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
     /// `_settings_game.vehicle.train_slope_steepness`.
@@ -1271,8 +1286,12 @@ setting_accessors! {
     store set_industry_density(industry_density: u8)
     /// `_settings_game.economy.infrastructure_maintenance = value`.
     store set_infrastructure_maintenance(infrastructure_maintenance: bool)
+    /// `_settings_game.game_creation.landscape = value`.
+    store set_landscape(landscape: LandscapeType)
     /// `_settings_game.construction.max_bridge_length = value`.
     store set_max_bridge_length(max_bridge_length: u16)
+    /// `_settings_game.difficulty.max_loan = value`.
+    store set_max_loan(max_loan: u32)
     /// `_settings_game.vehicle.max_train_length = value`.
     store set_max_train_length(max_train_length: u8)
     /// `_settings_game.construction.max_tunnel_length = value`.
@@ -1301,8 +1320,12 @@ setting_accessors! {
     store set_timekeeping_units(timekeeping_units: TimekeepingUnits)
     /// `_settings_game.economy.town_cargogen_mode = value`.
     store set_town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
+    /// `_settings_game.difficulty.town_council_tolerance = value`.
+    store set_town_council_tolerance(town_council_tolerance: u8)
     /// `_settings_game.economy.town_layout = value`.
     store set_town_layout(town_layout: TownLayout)
+    /// `_settings_game.game_creation.town_name = value`.
+    store set_town_name(town_name: u8)
     /// `_settings_game.vehicle.train_acceleration_model = value`.
     store set_train_acceleration_model(train_acceleration_model: u8)
     /// `_settings_game.vehicle.train_slope_steepness = value`.

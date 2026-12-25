@@ -24,6 +24,7 @@ use crate::newgrf::{GRFFile, grf_file_at, grf_files_size};
 use crate::newgrf_profiling::{self as profiling, Selection, printed_grfid};
 use crate::stdio::FileHandle;
 use crate::timer_game_common::ConsoleException;
+use openttd_core::string_consumer::StringConsumer;
 
 /// `std::string::find(needle) != npos`.
 fn contains(name: &[u8], needle: &[u8]) -> bool {
@@ -405,18 +406,18 @@ fn start_profilers(ticks: Option<&[u8]>) {
         );
 
         if let Some(ticks) = ticks {
-            let ticks = crate::integer::parse(ticks, 0, 64, false, false);
-            if ticks.length == 0 {
-                iconsole_print(
-                    CC_ERROR,
-                    b"No valid amount of ticks was given, profiling will not stop automatically.",
-                );
-            } else {
-                profiling::start_timer(ticks.value_bits);
+            let ticks = StringConsumer::new(ticks).try_read_integer_base::<u64>(0);
+            if let Some(ticks) = ticks {
+                profiling::start_timer(ticks);
                 iconsole_print!(
                     CC_DEBUG,
                     "Profiling will automatically stop after {} ticks.",
-                    ticks.value_bits
+                    ticks
+                );
+            } else {
+                iconsole_print(
+                    CC_ERROR,
+                    b"No valid amount of ticks was given, profiling will not stop automatically.",
                 );
             }
         }

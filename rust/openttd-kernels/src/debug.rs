@@ -23,6 +23,7 @@ use crate::local_time::LocalTime;
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::stdio::{self, FileHandle};
+use openttd_core::string_consumer::StringConsumer;
 use std::ffi::{c_int, c_void};
 use std::fmt::{self, Write as _};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -322,50 +323,32 @@ fn dump_debug_facility_names() -> String {
     format!("List of debug facility names:\n{}\n\n", names.join(", "))
 }
 
-/// `TryReadIntegerBase<int>(10)` at the start of `src`: the integer and what follows it.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the parser returns the 32 bits of an int"
-)]
-fn try_read_int(src: &[u8]) -> Option<(c_int, &[u8])> {
-    let result = crate::integer::parse(src, 10, 32, true, false);
-    (result.length != 0).then(|| {
-        (
-            (result.value_bits as u32).cast_signed(),
-            &src[result.length..],
-        )
-    })
-}
-
 /// `SetDebugString`: set debugging levels by parsing the text in `s`. For setting individual
 /// levels a string like `net=3,grf=6` should be used. If the string starts with a number, the
 /// number is used as global debugging level. `error_func` takes the text of a parse error.
 pub(crate) fn set_debug_string(s: &[u8], error_func: impl FnOnce(&[u8])) {
-    let mut rest = s;
+    const LOWERCASE_LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
+    const LOWERCASE_LETTERS_AND_DIGITS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+
+    let mut consumer = StringConsumer::new(s);
 
     /* Store planned changes into map during parse */
     let mut new_levels = vec![None; DEBUG_LEVELS.len()];
 
     /* Global debugging level? */
-    if let Some((level, after)) = try_read_int(rest) {
+    if let Some(level) = consumer.try_read_integer_base::<c_int>(10) {
         new_levels.fill(Some(level));
-        rest = after;
     }
 
     /* Individual levels */
-    let skip_until = |rest: &mut &[u8], stop: fn(&u8) -> bool| {
-        *rest = &rest[rest.iter().position(stop).unwrap_or(rest.len())..];
-    };
-    loop {
-        skip_until(&mut rest, u8::is_ascii_lowercase);
-        if rest.is_empty() {
+    while consumer.any_bytes_left() {
+        consumer.skip_until_char_in(LOWERCASE_LETTERS);
+        if !consumer.any_bytes_left() {
             break;
         }
 
         /* Find the level by name. */
-        let key = rest;
-        skip_until(&mut rest, |c| !c.is_ascii_lowercase());
-        let key = &key[..key.len() - rest.len()];
+        let key = consumer.read_until_char_not_in(LOWERCASE_LETTERS);
         let Some(it) = DEBUG_LEVELS
             .iter()
             .position(|level| level.name.as_bytes() == key)
@@ -379,15 +362,14 @@ pub(crate) fn set_debug_string(s: &[u8], error_func: impl FnOnce(&[u8])) {
 
         /* Do not skip lowercase letters, so 'net misc=2' won't be resolved
          * to setting 'net=2' and leaving misc untouched. */
-        skip_until(&mut rest, |c| c.is_ascii_lowercase() || c.is_ascii_digit());
-        let Some((level, after)) = try_read_int(rest) else {
+        consumer.skip_until_char_in(LOWERCASE_LETTERS_AND_DIGITS);
+        let Some(level) = consumer.try_read_integer_base::<c_int>(10) else {
             error_func(&format(format_args!(
                 "Level for '{}' must be a valid integer.",
                 Bytes(key)
             )));
             return;
         };
-        rest = after;
 
         new_levels[it] = Some(level);
     }

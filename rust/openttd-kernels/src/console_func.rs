@@ -12,10 +12,8 @@
 //! run of a command takes the slot of a C++ frame for the exception: `run_command` catches into
 //! it, and [`Threw`] returns through every alias to the caller, which gives the frame back to C++.
 
-use crate::builder::put_utf8;
 use crate::console::{self, ConsoleHookResult, IConsoleAlias, Threw};
 use crate::console_type::{CC_ERROR, CC_HELP};
-use crate::consumer::StringConsumer;
 use crate::debug::{Bytes, debug, get_log_prefix};
 use crate::gfx_type::TextColour;
 use crate::network_type::{AdminID, ClientID};
@@ -24,6 +22,8 @@ use crate::services_assert::native_assert;
 use crate::stdio;
 use crate::string_type::StringValidationSettings;
 use crate::timer_game_common::ConsoleException;
+use openttd_core::string_builder::put_utf8;
+use openttd_core::string_consumer::StringConsumer;
 
 /// Maximum number of recursion
 const ICON_MAX_RECURSE: u32 = 10;

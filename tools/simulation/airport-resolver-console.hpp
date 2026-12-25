@@ -6,6 +6,7 @@
 #include "grf-config-fixture.hpp"
 #include "airport-spec-fixture.hpp"
 #include "override-manager-fixture.hpp"
+#include "storage-fixture.hpp"
 static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoCommandFlags exec, bool reloaded = false)
 {
 	FixtureGRFFile file; FixtureAssign(file.badge_list, {BadgeID{0}, BadgeID{1}}); file.grfid = 0x41503418; file.grf_version = 8;
@@ -48,7 +49,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 		ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det));
 		check("airport-build-test", test, tile, 0, true); check("airport-build", exec, tile, 0, true);
 		st = Station::GetByTile(tile); FixtureSetName(st, "Airport resolver");
-		StationNeed(FIXTURE_FIELD(st, airport).psa != nullptr && FIXTURE_FIELD(st, airport).psa->GetValue(7) == 0x418, __LINE__);
+		StationNeed(FIXTURE_FIELD(st, airport).psa != nullptr && FixtureStorageValue(FIXTURE_FIELD(st, airport).psa, 7) == 0x418, __LINE__);
 	}
 	TileIndex tile = FIXTURE_FIELD(st, airport).tile + ToTileIndexDiff(spec->layouts[0].tiles.front().ti);
 	/* A real Built event after reload reinstalls the transient program. This is
@@ -56,9 +57,9 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	StationNeed(TriggerAirportTileAnimation(st, tile, AirportAnimationTrigger::Built), __LINE__);
 	AirportTileResolverObject callback(ats, tile, st, CBID_AIRPTILE_ANIMATION_TRIGGER);
 	std::array<int32_t, 4> registers{}; StationNeed(callback.ResolveCallback(registers) == 3 && registers[0] == 0x418, __LINE__);
-	StationNeed(FIXTURE_FIELD(st, airport).psa->GetValue(9) == CBID_AIRPTILE_ANIMATION_TRIGGER, __LINE__);
+	StationNeed(FixtureStorageValue(FIXTURE_FIELD(st, airport).psa, 9) == CBID_AIRPTILE_ANIMATION_TRIGGER, __LINE__);
 	fmt::print(stderr, "STCMD airport-built {} {} {} {} {}\n", reloaded, registers[0], registers[1], registers[2], registers[3]);
-	result->result = 0; AnimateAirportTile(tile); StationNeed(FIXTURE_FIELD(st, airport).psa->GetValue(9) == CBID_AIRPTILE_ANIMATION_NEXT_FRAME, __LINE__); result->result = 3; fmt::print(stderr, "STCMD airport-animation {} {}\n", GetAnimationFrame(tile), FIXTURE_FIELD(st, airport).psa->GetValue(7));
+	result->result = 0; AnimateAirportTile(tile); StationNeed(FixtureStorageValue(FIXTURE_FIELD(st, airport).psa, 9) == CBID_AIRPTILE_ANIMATION_NEXT_FRAME, __LINE__); result->result = 3; fmt::print(stderr, "STCMD airport-animation {} {}\n", GetAnimationFrame(tile), FixtureStorageValue(FIXTURE_FIELD(st, airport).psa, 7));
 	/* A real parent-scope zero write must not allocate airport storage. */
 	auto *persistent = FIXTURE_FIELD(st, airport).psa; FIXTURE_FIELD(st, airport).psa = nullptr; auto program = FixtureCopy(det->adjusts);
 	det->var_scope = VSG_SCOPE_PARENT;
@@ -156,7 +157,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 		for (uint16_t over : {uint16_t{AT_INVALID}, uint16_t{AT_LARGE}}) { spec->grf_prop.override_id = over; fmt::print(stderr, "STCMD airport-selection {} {} {} {} {}\n", enabled, grfid, substitute, over, GetAirportSpecIndex(GetAirportSpec(NEW_AIRPORT_OFFSET))); }
 	}
 	std::copy(mappings.begin(), mappings.end(), _airport_mngr.mappings.begin()); saved_new.RestoreTo(*new_spec);
-	fmt::print(stderr, "STCMD airport-state {} {} {} {} {}\n", st->index.base(), FIXTURE_FIELD(st, random_bits), FIXTURE_FIELD(st, airport).psa->GetValue(7), _random.state[0], _random.state[1]);
+	fmt::print(stderr, "STCMD airport-state {} {} {} {} {}\n", st->index.base(), FIXTURE_FIELD(st, random_bits), FixtureStorageValue(FIXTURE_FIELD(st, airport).psa, 7), _random.state[0], _random.state[1]);
 	saved_tile.RestoreTo(*ats); saved.RestoreTo(*spec);
 	FixtureDelete(random); FixtureDelete(det); FixtureDelete(parent); FixtureDelete(other); FixtureDelete(result);
 }

@@ -1177,18 +1177,6 @@ pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
         shared: ptr::null(),
     };
 
-/// `crate::subsidy::Services` with every callback unreachable.
-pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
-    shared: ptr::null(),
-    town: ptr::null(),
-    industry: ptr::null(),
-    duration: unreachable0,
-    multiplier: unreachable0,
-    manual_pax: unreachable0,
-    any_manual: unreachable0,
-    dirty: unreachable0,
-};
-
 // The crate compiles this module only for tests; the attribute marks the state as test-only.
 #[cfg(test)]
 thread_local! {

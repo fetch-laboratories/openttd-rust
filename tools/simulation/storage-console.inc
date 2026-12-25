@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /* Real resolver facades and native associations, without an external GRF program. */
-#include "saveload-codec-console.hpp"
+#include "saveload/saveload.h"
+#include "storage-fixture.hpp"
 #include "newgrf_town.h"
 #include "newgrf_industries.h"
 #include "newgrf_airport.h"
@@ -25,28 +26,19 @@
 static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile)
 {
 #ifdef WITH_RUST
-	return openttd_rust_global_variable(&GetRustGlobalVariableServices(), param, value, grffile);
+	return openttd_rust_global_variable(&GetRustSharedServices(), param, value, grffile);
 #else
 	return GetGlobalVariable(param, value, grffile);
 #endif
 }
-/** A pooled storage's grfid, feature and tile: members of the reference's array, of the candidate's Rust record. */
 struct StorageMembers { uint32_t grfid; uint8_t feature; uint32_t tile; };
-static StorageMembers Members(const PersistentStorage *psa)
-{
-#ifdef WITH_RUST
-	const auto &base = psa->Record().base;
-	return {base.grfid, base.feature, base.tile};
-#else
-	return {psa->grfid, static_cast<uint8_t>(psa->feature), psa->tile.base()};
-#endif
-}
+static StorageMembers Members(const PersistentStorage *psa) { return {psa->grfid, static_cast<uint8_t>(psa->feature), psa->tile.base()}; }
 static void CommonAction2(Industry *industry, GRFFile &grf)
 {
 	auto Require = [](bool good, const std::source_location line = std::source_location::current()) { if (!good) { fmt::print(stderr, "STORAGE assertion {}\n", line.line()); std::abort(); } };
 	Require(FixtureCanAllocateGroups(32));
 	std::array<int32_t, 256> saved;
-	for (uint i = 0; i < saved.size(); ++i) saved[i] = industry->psa->GetValue(i);
+	for (uint i = 0; i < saved.size(); ++i) saved[i] = FixtureStorageValue(industry->psa, i);
 	std::vector<FixtureGroupPtr<const SpriteGroup>> nodes;
 	auto Keep = [&]<typename T>(T *g) { nodes.emplace_back(FixtureBase(g)); return g; };
 	auto Adjust = [](uint8_t variable, DeterministicSpriteGroupAdjustOperation operation = DSGA_OP_RST, uint32_t mask = UINT32_MAX, uint8_t parameter = 0) {
@@ -66,7 +58,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	FixtureAssign(outer->adjusts, {Adjust(0x18), call, Adjust(0x7B, DSGA_OP_RST, UINT32_MAX, 0x7D), Adjust(0x1C, DSGA_OP_ADD), Adjust(0x1A, DSGA_OP_STO, 0x100)});
 	ro.root_spritegroup = FixtureBase(outer);
 	std::array<int32_t, 1> regs{-7};
-	Require(ro.ResolveCallback(regs) == 10 && regs[0] == 0x1000A && ro.last_value == 0x1000A && ro.GetRegister(14) == 0x8005 && industry->psa->GetValue(15) == 0x8005);
+	Require(ro.ResolveCallback(regs) == 10 && regs[0] == 0x1000A && ro.last_value == 0x1000A && ro.GetRegister(14) == 0x8005 && FixtureStorageValue(industry->psa, 15) == 0x8005);
 	/* Nested static Resolve shares registers/last; DoResolve alone clears them. */
 	auto *read = Det(); FixtureAssign(read->adjusts, {Adjust(0x7D, DSGA_OP_RST, UINT32_MAX, 14)});
 	Require(std::get<CallbackResult>(FixtureResolve(FixtureBase(read), ro, false)) == 5 && ro.last_value == 0x8005);
@@ -204,7 +196,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	uint32_t version; Require(StorageGlobalVariable(0x21, &version, &grf) && version == _openttd_newgrf_version);
 	FixtureAssign(arithmetic->adjusts, {Adjust(0x21)}); Require(base.ResolveCallback({}) == (version & 0x7FFF) && base.last_value == version);
 	uint32_t unknown = 417; Require(!StorageGlobalVariable(0xFF, &unknown, &grf) && unknown == 417);
-	for (uint i = 0; i < saved.size(); ++i) industry->psa->StoreValue(i, saved[i]);
+	for (uint i = 0; i < saved.size(); ++i) FixtureStoreValue(industry->psa, i, saved[i]);
 	ro.SetRegister(0x100, saved_register100);
 	maglev_cost.Restore(); mono_cost.Restore(); electric_cost.Restore(); normal_cost.Restore(); random_bits.Restore();
 	fmt::print(stderr, "STORAGE action2 nested ranges arithmetic terminals reseed globals {}\n", digest);
@@ -212,31 +204,6 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 static bool StorageScenario(std::span<std::string_view> args)
 {
 	auto Require = [](bool good) { if (!good) std::abort(); };
-	if (args[1] == "storage-load") {
-		Require(PersistentStorage::GetNumItems() == 0);
-		auto file = FileHandle::Open(args[2], "rb"); Require(file.has_value());
-#ifdef WITH_RUST
-		ConsoleOpenReader(std::make_shared<FileReader>(std::move(*file))); _sl_version = args[3] == "legacy16" ? SLV_EXTEND_RAILTYPES : SAVEGAME_VERSION;
-#else
-		_sl.reader = std::make_unique<ReadBuffer>(std::make_shared<FileReader>(std::move(*file)));
-		_sl.action = SLA_LOAD; _sl_version = args[3] == "legacy16" ? SLV_EXTEND_RAILTYPES : SAVEGAME_VERSION; _next_offs = 0;
-#endif
-		bool failed = false;
-		try { SlLoadChunk(*SlFindChunkHandler('PSAC')); } catch (const std::exception &) { failed = true; }
-		if (args[3] == "header") {
-			Require(failed && PersistentStorage::GetNumItems() == 0);
-		} else if (args[3] == "partial") {
-			Require(failed && PersistentStorage::GetNumItems() == 2);
-			auto *first = PersistentStorage::Get(PersistentStorageID{0}), *partial = PersistentStorage::Get(PersistentStorageID{1});
-			Require(Members(first).grfid == 0x39312345 && first->GetValue(0) == INT32_MIN && first->GetValue(255) == INT32_MAX);
-			Require(Members(partial).grfid == 0xAABBCCDD && partial->GetValue(0) == -7 && partial->GetValue(1) == 0);
-		} else {
-			Require(!failed && PersistentStorage::GetNumItems() == 1);
-			auto *legacy = PersistentStorage::Get(PersistentStorageID{0});
-			Require(Members(legacy).grfid == 0x39312345 && legacy->GetValue(0) == INT32_MIN && legacy->GetValue(15) == -393 && legacy->GetValue(16) == 0 && legacy->GetValue(255) == 0);
-		}
-		fmt::print(stderr, "STORAGE load {} true\n", args[3]); std::fflush(stderr); std::_Exit(0);
-	}
 	Town *town = *Towns().Iterate().begin();
 	Industry *industry = *Industries().Iterate().begin();
 	Station *station = nullptr;
@@ -251,7 +218,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 	if (args[1] == "storage-inspect") {
 		ro.SetRegister(0x100, -1);
 		Require(town->psa_list.size() == 2 && writable.GetVariable(0x7C, 0, available) == 0x80000000 && writable.GetVariable(0x7C, 255, available) == INT32_MAX);
-		Require(industry->psa != nullptr && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && FIXTURE_FIELD(station, airport).psa != nullptr && FIXTURE_FIELD(station, airport).psa->GetValue(255) == 393);
+		Require(industry->psa != nullptr && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && FIXTURE_FIELD(station, airport).psa != nullptr && FixtureStorageValue(FIXTURE_FIELD(station, airport).psa, 255) == 393);
 		const StorageMembers ind_base = Members(industry->psa), airport_base = Members(FIXTURE_FIELD(station, airport).psa);
 		Require(ind_base.feature == GSF_INDUSTRIES && ind_base.tile == industry->location.tile.base() && airport_base.feature == GSF_AIRPORTS && airport_base.tile == FIXTURE_FIELD(station, airport).tile.base());
 		for (auto *psa : town->psa_list) Require(Members(psa).feature == GSF_FAKE_TOWNS && Members(psa).tile == town->xy.base());
@@ -284,17 +251,12 @@ static bool StorageScenario(std::span<std::string_view> args)
 	FixtureGRFFile other; other.grfid = 0x39354321;
 	TownResolverObject second(&other, town, false); second.SetRegister(0x100, -1); second.town_scope.StorePSA(0, 99);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_COMMAND);
-	/* Destroy a registered array and require native pool ID reuse. */
-	Require(PersistentStorage::CanAllocateItem());
-	auto *pending = new PersistentStorage(0, GSF_INVALID, TileIndex{}); auto id = pending->index; pending->StoreValue(0, 1); delete pending;
-	Require(PersistentStorage::CanAllocateItem());
-	auto *reused = new PersistentStorage(0, GSF_INVALID, TileIndex{}); Require(reused->index == id); delete reused;
 	CommonAction2(industry, grf);
 	/* Real PSAC saving restores temporary payloads; the next switch still visits them. */
 	writable.StorePSA(0, 4); ind.StorePSA(15, 5); airport.StorePSA(255, 6);
 	Require(args.size() == 3 && SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK);
-	Require(writable.GetVariable(0x7C, 0, available) == 0x80000000 && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && FIXTURE_FIELD(station, airport).psa->GetValue(255) == 393);
+	Require(writable.GetVariable(0x7C, 0, available) == 0x80000000 && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && FixtureStorageValue(FIXTURE_FIELD(station, airport).psa, 255) == 393);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);
-	fmt::print(stderr, "STORAGE reuse saved true\n");
+	fmt::print(stderr, "STORAGE saved true\n");
 	return true;
 }

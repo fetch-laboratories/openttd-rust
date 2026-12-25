@@ -39,7 +39,6 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 		.fta_position = [](const AirportFTAClass *fta, uint32_t index) noexcept { return fta->layout[index].position; },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<AirportResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.shared = &GetRustSharedServices(),
-		.storage = &GetRustStorageServices(),
 		.vehicles = &GetRustVehicleServices(),
 	};
 	return services;

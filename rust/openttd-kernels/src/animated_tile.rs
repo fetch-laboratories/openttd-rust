@@ -104,7 +104,11 @@ pub extern "C" fn openttd_rust_animation_at(i: usize) -> u32 {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_append(tile: u32) {
-    with_animated_tiles(|list| list.push(TileIndex::from_base(tile)));
+    append(TileIndex::from_base(tile));
+}
+/// `_animated_tiles.push_back(tile)`.
+pub(crate) fn append(tile: TileIndex) {
+    with_animated_tiles(|list| list.push(tile));
 }
 
 /// `DeleteAnimatedTile`, for the native facade.
