@@ -62,14 +62,14 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Left: two slots that still reach a record or a shell member through C++ (`hide_filling_percent`, #1404; `LinkGraphJob::thread`, #1502), and the memory check (#1533) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
+| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Every port has merged, the last at merge 368 (#1527). Left: the memory check (#1533) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
 | 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 75 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 and #1501 PR 1a have merged, #1501 PR 1b and #1520 run; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
 1. Carry the ports of the [resume checkpoint](#resume-checkpoint) to their merges, and dispatch the [ready queue](#ready-queue) into the slots they free.
-2. Close phase 2: land #1503 (#1527) with the two slots that its row names, then run the memory check of [#1533](https://github.com/fetch-laboratories/openttd-rust/issues/1533) on that tip. The user chose it on 2026-12-25 over the all-member deep check, which does not run.
+2. Close phase 2: run the memory check of [#1533](https://github.com/fetch-laboratories/openttd-rust/issues/1533) on the tip once its trial has shown what to run, and fix or file what it finds. The user chose it on 2026-12-25 over the all-member deep check, which does not run.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
 ## Ready queue
@@ -82,10 +82,10 @@ Running beside the ports, without a slot: **#1533** (memory check: the tool chan
 
 Planned and reviewed, waiting only for a slot:
 1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
-2. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800), once #1503 has merged. It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
+2. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
 
 Planned and reviewed, waiting on an open port:
-- **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a, #1503, #1520 PR A and #1402 PR 1.
+- **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a, #1520 PR A and #1402 PR 1.
 - **#1403 PR 2** (drawing text; about 1,400), on #1402 PR 2's reviewed head with PR 1 merged or queued. #1507 PR 1 needs it, but can be written against the interface that the plan fixes.
 
 Planned and reviewed, waiting on open ports:
@@ -129,8 +129,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | --- | --- |
 | #1400 PR 1 (timers, cache check, high scores, CPU test; #1524) | Nothing |
 | #1501 PR 1b (command posting), with a partner if its two parts hold | Nothing. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
-| #1520 in two PRs: A (network addresses, sockets), then B (HTTP) on top | A: nothing; #730 PR 2 waits for A. B: #1503, whose `thread.rs` it reuses, #1402 PR 1 and #1320 (the same CI files), then root's bootstrap Full |
-| #1503 (original industry and house definitions, with phase 2's last two slots; #1527) | Nothing. Phase 2's exit waits on its part B |
+| #1520 in two PRs: A (network addresses, sockets; #1532), then B (HTTP) on top | A: nothing; #730 PR 2 waits for A. B: #1402 PR 1 and #1320 (the same CI files), then root's bootstrap Full |
 | #1402 PR 2 (text layout), with a partner | PR 1, on whose reviewed head it starts. #1403 PR 2 waits for it |
 | #1403 PR 1 (screen, cursor, shapes, sprites), with a partner once its shared commit is pushed | #1402 PR 1, on whose reviewed head it starts. #1404 PR 1 waits for it |
 | #1320 (sound, mixer, sound loaders; #1525) | #1402 PR 1 (the same CI files); then a second bootstrap Full |
