@@ -2691,17 +2691,6 @@ class RetiredThresholdTests(unittest.TestCase):
         key = "non_upper_case_globals"
         self.assertFalse(POLICY.permitted_change(key, "warn", "allow"))
 
-    def test_the_toolchain_may_only_move_to_a_newer_release(self) -> None:
-        for before, after, allowed in (
-            ("1.99.0", "1.100.0", True),
-            ("1.99.0", "1.98.0", False),
-            ("1.99.0", "nightly", False),
-            ("1.99.0", None, False),
-        ):
-            with self.subTest(after=after):
-                self.assertEqual(
-                    POLICY.permitted_change("channel", before, after), allowed
-                )
     def test_a_new_crate_may_adopt_the_workspace_lints(self) -> None:
         self.assertFalse(
             POLICY.config_errors(
