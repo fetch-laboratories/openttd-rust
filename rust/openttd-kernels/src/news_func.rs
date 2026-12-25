@@ -9,8 +9,8 @@
 //!
 //! The inline wrappers of `news_func.h` are ported here; they call the native `AddNewsItem`
 //! (`news_gui.cpp`), which owns the news list until the GUI is ported. The native table is
-//! bound once for the process, as `console.rs` binds its table; it also carries the string
-//! services of `strings_func.rs`, `ShowErrorMessage` of `error.rs`, `NetworkTextMessage` of
+//! bound once for the process, as `console.rs` binds its table; it also carries
+//! `ShowErrorMessage` of `error.rs`, `NetworkTextMessage` of
 //! `network_internal.rs`, `NetworkServerSendChat` of `network_server.rs` and the
 //! `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
 //! `noexcept` call that holds no Rust borrow.
@@ -34,13 +34,10 @@ pub type Sink = extern "C" fn(*mut c_void, *const u8, usize);
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// Native news and string services.
+    /// Native news services.
     "OpenTTDNewsServices" ["news"] => pub struct Services {
         /// `AddNewsItem`.
         pub add_news_item: extern "C" fn(*const AddNewsItemArgs),
-        /// The `WITH_ASSERT` check of `GetEncodedStringWithArgs` on a string parameter beginning
-        /// with this codepoint, of this encoded length (`AssertRustEncoded`).
-        pub assert_encoded: extern "C" fn(u32, usize),
         /// Sink `CompanyNewsInformation::company_name`.
         pub company_news_company_name: extern "C" fn(*const NewsAllocatedData, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
         /// `new CompanyNewsInformation(title, c, other)`; `other` is null when not relevant.
@@ -57,15 +54,6 @@ crate::abi::service_table! {
         pub delete_station_news: extern "C" fn(u16),
         /// `DeleteVehicleNews`.
         pub delete_vehicle_news: extern "C" fn(u32, u8),
-        /// `GetStringWithArgs`, sinking the result.
-        pub get_string: extern "C" fn(
-            u32,
-            *const Descriptor,
-            *mut crate::strings_func::StringParameterSlot,
-            usize,
-            extern "C" fn(*mut c_void, *const u8, usize),
-            *mut c_void,
-        ),
         /// `NetworkServerSendChat(action, type, dest, msg, from_id, data, from_admin)`, with the
         /// message's bytes borrowed for the call.
         pub network_server_send_chat: extern "C" fn(u8, u8, i32, ByteSpan, u32, i64, bool),
@@ -75,8 +63,6 @@ crate::abi::service_table! {
         /// `ShowErrorMessage(summary_msg, detailed_msg, wl, x, y, extra_msg, company)`, with the
         /// encoded strings' bytes borrowed for the call.
         pub show_error_message: extern "C" fn(ByteSpan, ByteSpan, u8, i32, i32, ByteSpan, u8),
-        /// One when the native build defines `WITH_ASSERT`.
-        pub string_assertions: u8,
     }
 }
 
@@ -134,9 +120,6 @@ impl AddNewsItemArgs {
 extern "C" fn unbound_add_news_item(_: *const AddNewsItemArgs) {
     std::process::abort()
 }
-extern "C" fn unbound_assert_encoded(_: u32, _: usize) {
-    std::process::abort()
-}
 extern "C" fn unbound_company_news_company_name(
     _: *const NewsAllocatedData,
     _: Sink,
@@ -155,16 +138,6 @@ extern "C" fn unbound_delete_id(_: u16) {
     std::process::abort()
 }
 extern "C" fn unbound_delete_vehicle_news(_: u32, _: u8) {
-    std::process::abort()
-}
-extern "C" fn unbound_get_string(
-    _: u32,
-    _: *const Descriptor,
-    _: *mut crate::strings_func::StringParameterSlot,
-    _: usize,
-    _: Sink,
-    _: *mut c_void,
-) {
     std::process::abort()
 }
 extern "C" fn unbound_network_server_send_chat(
@@ -202,18 +175,15 @@ extern "C" fn unbound_show_error_message(
 /// Services before the native table binds; each call aborts.
 static UNBOUND: Services = Services {
     add_news_item: unbound_add_news_item,
-    assert_encoded: unbound_assert_encoded,
     company_news_company_name: unbound_company_news_company_name,
     company_news_information: unbound_company_news_information,
     company_news_other_company_name: unbound_company_news_company_name,
     delete_industry_news: unbound_delete_id,
     delete_station_news: unbound_delete_id,
     delete_vehicle_news: unbound_delete_vehicle_news,
-    get_string: unbound_get_string,
     network_server_send_chat: unbound_network_server_send_chat,
     network_text_message: unbound_network_text_message,
     show_error_message: unbound_show_error_message,
-    string_assertions: 0,
 };
 static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 
@@ -384,16 +354,9 @@ pub(crate) mod testing {
             data: Option<Vec<u8>>,
             advice_type: crate::news_type::AdviceType,
         },
-        /// The native `WITH_ASSERT` check of an encoded string parameter.
-        AssertEncoded(u32, usize),
         DeleteVehicleNews(u32, u8),
         DeleteStationNews(u16),
         DeleteIndustryNews(u16),
-        /// `GetString(string, args...)`: the string and its numeric parameters.
-        GetString(u32, Vec<u64>),
-        /// `GetString(string, args...)` with a string or empty parameter: the string and its
-        /// parameters.
-        GetStringParameters(u32, Vec<Parameter>),
         /// `IConsolePrint(colour_code, string)`, as the console window receives it.
         IConsolePrint(u16, Vec<u8>),
         /// `NetworkAdminConsole(origin, string)`.
@@ -444,23 +407,15 @@ pub(crate) mod testing {
         ScriptEventNewText(ScriptEvent, Vec<u8>),
     }
 
-    /// The text of a `GetString` call.
-    type Answer = fn() -> Vec<u8>;
     thread_local! {
         static EFFECTS: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
         static ON_ERROR_MESSAGE: std::cell::Cell<Option<fn()>> = const { std::cell::Cell::new(None) };
         static OBSERVER: std::cell::Cell<Option<fn(&Effect)>> = const { std::cell::Cell::new(None) };
-        static ANSWER: std::cell::Cell<Option<Answer>> = const { std::cell::Cell::new(None) };
     }
     /// Call `observe` with each of this thread's recorded effects as it is made, so a test
     /// can order them against its other recorders; `None` stops.
     pub(crate) fn observe(observe: Option<fn(&Effect)>) {
         OBSERVER.set(observe);
-    }
-    /// Have `answer` give the text of this thread's later `GetString` calls, asked as each
-    /// starts, in place of [`formatted`]; `None` stops.
-    pub(crate) fn answer_get_string(answer: Option<Answer>) {
-        ANSWER.set(answer);
     }
     /// Run `observe` as this thread's recording `ShowErrorMessage` receives each message,
     /// so a test sees state at the call itself; `None` stops.
@@ -482,11 +437,7 @@ pub(crate) mod testing {
         EFFECTS.with(|e| e.borrow_mut().push(effect));
     }
 
-    /// The text the recording `GetString` returns: `S<string>:<params>`.
-    pub(crate) fn formatted(string: u32, params: &[u64]) -> Vec<u8> {
-        let params: Vec<String> = params.iter().map(u64::to_string).collect();
-        format!("S{string}:{}", params.join(",")).into_bytes()
-    }
+    pub(crate) use crate::language::testing::formatted;
     /// The test handle of company `id`: a pointer no test dereferences, unique per company.
     pub(crate) fn company(id: u8) -> *mut crate::company_type::OpenTTDCompany {
         std::ptr::without_provenance_mut(usize::from(id) + 1)
@@ -541,9 +492,6 @@ pub(crate) mod testing {
             advice_type: a.advice_type,
         });
     }
-    extern "C" fn assert_encoded(codepoint: u32, length: usize) {
-        push(Effect::AssertEncoded(codepoint, length));
-    }
     extern "C" fn company_news_company_name(
         data: *const NewsAllocatedData,
         sink: Sink,
@@ -586,52 +534,6 @@ pub(crate) mod testing {
     }
     extern "C" fn delete_vehicle_news(id: u32, advice_type: u8) {
         push(Effect::DeleteVehicleNews(id, advice_type));
-    }
-    extern "C" fn get_string(
-        string: u32,
-        args: *const Descriptor,
-        _: *mut crate::strings_func::StringParameterSlot,
-        count: usize,
-        sink: Sink,
-        target: *mut c_void,
-    ) {
-        let descriptors = copied(args, count);
-        if descriptors.iter().all(|d| d.kind == 1) {
-            let params: Vec<u64> = descriptors.iter().map(|d| d.value).collect();
-            let text = ANSWER
-                .get()
-                .map_or_else(|| formatted(string, &params), |answer| answer());
-            push(Effect::GetString(string, params));
-            sink(target, text.as_ptr(), text.len());
-            return;
-        }
-        // A string or empty parameter: the text is `S<string>:` and each parameter, a number
-        // in decimal, the bytes of a string, or `_` for `std::monostate`.
-        let params: Vec<Parameter> = descriptors
-            .iter()
-            .map(|d| match d.kind {
-                0 => Parameter::Empty,
-                1 => Parameter::Integer(d.value),
-                _ => Parameter::String(if d.length == 0 {
-                    Vec::new()
-                } else {
-                    copied(d.bytes, d.length)
-                }),
-            })
-            .collect();
-        let mut text = format!("S{string}:").into_bytes();
-        for (i, param) in params.iter().enumerate() {
-            if i != 0 {
-                text.push(b',');
-            }
-            match param {
-                Parameter::Empty => text.push(b'_'),
-                Parameter::Integer(value) => text.extend(value.to_string().bytes()),
-                Parameter::String(bytes) => text.extend_from_slice(bytes),
-            }
-        }
-        push(Effect::GetStringParameters(string, params));
-        sink(target, text.as_ptr(), text.len());
     }
     /// The bytes a recorded span denotes, copied.
     pub(crate) fn bytes(span: crate::services::ByteSpan) -> Vec<u8> {
@@ -758,18 +660,15 @@ pub(crate) mod testing {
     }
     static NEWS: Services = Services {
         add_news_item,
-        assert_encoded,
         company_news_company_name,
         company_news_information,
         company_news_other_company_name,
         delete_industry_news,
         delete_station_news,
         delete_vehicle_news,
-        get_string,
         network_server_send_chat,
         network_text_message,
         show_error_message,
-        string_assertions: 1,
     };
     /// The event without its borrowed text, and the text's bytes while they live.
     fn text_event(event: *const ScriptEvent) -> (ScriptEvent, Option<Vec<u8>>) {
@@ -990,10 +889,13 @@ mod tests {
         );
     }
 
-    /// `GetEncodedString` writes the original's encoding; `GetString` passes its parameters.
+    /// `GetEncodedString` writes the original's encoding, and `GetString` prints its parameters.
     #[test]
-    fn strings_encode_and_format_through_the_table() {
-        take();
+    fn strings_encode_and_format() {
+        crate::language::testing::install_strings(&[crate::language::testing::numbers(
+            StringID::from_base(0x55),
+            1,
+        )]);
         let name = crate::strings_func::get_string(
             StringID::from_base(0x55),
             [StringParameterData::Integer(3)],
@@ -1010,18 +912,17 @@ mod tests {
             headline.as_bytes(),
             encoded(0x1234, &[Param::N(0xAB), Param::S(&name)])
         );
-        assert_eq!(take(), [Effect::GetString(0x55, vec![3])]);
     }
 
-    /// Under `WITH_ASSERT` an encoded string parameter reaches the native assertion.
+    /// Where the build asserts, an encoded string parameter reaches the native assertion.
     #[test]
     fn an_encoded_string_parameter_reaches_the_native_assertion() {
-        take();
+        crate::services_assert::isolate_test!(isolate_test_record);
         let inner = encoded(1, &[]);
         crate::strings_func::get_encoded_string(
             StringID::from_base(2),
             &[StringParameterData::String(&inner)],
         );
-        assert_eq!(take(), [Effect::AssertEncoded(0xE001, 3)]);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 }

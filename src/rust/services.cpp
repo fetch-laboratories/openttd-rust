@@ -134,6 +134,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
+	.vehicles = []() noexcept { return &GetRustVehicleServices(); },
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
 	/* Companies. */
 	.local_company = RustLocalCompanyID,
@@ -154,8 +155,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_pool = &_station_pool.descriptor,
 	.vehicle_pool = &_vehicle_pool.descriptor,
 	/* NewGRF files and callbacks. */
-	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
-	.sort_cargo_specs = SortCargoSpecs,
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
 	.kdtree_partition = RustKdtreePartition,

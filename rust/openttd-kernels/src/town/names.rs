@@ -5,13 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Town names (`townname.cpp`): generation, validation and retry policy. C++'s language code
-//! formats the built-in names (`get_string`).
+//! Town names (`townname.cpp`): generation, validation and retry policy. `strings.rs`
+//! formats the built-in names.
 use super::founding::observed;
 use super::{TOWN_POOL, Town};
 use crate::industrytype::NativeVec;
 use crate::services::{ByteSpan, Services};
-use crate::strings_func::get_string;
+use crate::strings::{append_string, uncaught};
+use crate::strings_internal::OutOfRange;
 use crate::strings_type::{StringID, StringParameterData::Integer};
 use crate::town_type::MAX_LENGTH_TOWN_NAME_CHARS;
 use crate::townname_type::TownNameParams;
@@ -87,38 +88,92 @@ pub(super) unsafe fn is_unique_town_name(name: ByteSpan) -> bool {
         custom.is_empty() || custom != bytes(name)
     })
 }
-/// `townname.cpp::GetTownName`: the town name for the given parameters and parts.
+/// `townname.cpp::GetTownName`: fills `builder` with specified town name. `townnameparts` is the
+/// 'Encoded' town name.
 #[expect(
     unsafe_code,
     reason = "reads the town-name list under the game-state mutex"
 )]
-fn get_town_name(params: &TownNameParams, townnameparts: u32) -> Vec<u8> {
-    if params.grfid == 0 {
-        return observed!(get_string(
-            StringID::from_base(u32::from(params.r#type)),
+fn append_town_name(
+    builder: &mut Vec<u8>,
+    par: &TownNameParams,
+    townnameparts: u32,
+) -> Result<(), OutOfRange> {
+    if par.grfid == 0 {
+        return observed!(append_string(
+            builder,
+            StringID::from_base(u32::from(par.r#type)),
             [Integer(u64::from(townnameparts))]
         ));
     }
-    let mut text = Vec::new();
+
     // SAFETY: The caller holds the game-state mutex, which serializes the town-name list.
     unsafe {
         crate::newgrf_townname::grf_town_name_generate(
-            &mut |part| text.extend_from_slice(part),
-            params.grfid,
-            params.r#type,
+            &mut |part| builder.extend_from_slice(part),
+            par.grfid,
+            par.r#type,
             townnameparts,
         );
     }
-    text
+    Ok(())
+}
+/// `townname.cpp::GetTownName`: get the town name for the given parameters and parts.
+fn get_town_name(par: &TownNameParams, townnameparts: u32) -> Vec<u8> {
+    let mut result = Vec::new();
+    uncaught(append_town_name(&mut result, par, townnameparts));
+    result
+}
+/// `townname.cpp::GetTownName`: fills `builder` with the generated name of the given town.
+/// # Safety
+/// `t` is a live town.
+#[expect(unsafe_code, reason = "field loads of the live town")]
+pub(crate) unsafe fn append_town_name_of(
+    builder: &mut Vec<u8>,
+    t: *const Town,
+) -> Result<(), OutOfRange> {
+    // SAFETY: The caller's contract; the borrow ends before the generator runs.
+    let (par, townnameparts) = unsafe { (TownNameParams::from_town(&*t), (*t).townnameparts) };
+    append_town_name(builder, &par, townnameparts)
 }
 /// `townname.cpp::GetTownName`: the generated name of the given town.
 /// # Safety
 /// `t` is a live town.
-#[expect(unsafe_code, reason = "field loads of the live town")]
+#[expect(unsafe_code, reason = "names the live town")]
 pub(super) unsafe fn get_town_name_of(t: *const Town) -> Vec<u8> {
-    // SAFETY: The caller's contract; the borrow ends before the generator runs.
-    let (params, townnameparts) = unsafe { (TownNameParams::from_town(&*t), (*t).townnameparts) };
-    get_town_name(&params, townnameparts)
+    let mut result = Vec::new();
+    // SAFETY: The caller's contract.
+    uncaught(unsafe { append_town_name_of(&mut result, t) });
+    result
+}
+
+/// `GetTownName(t)` for C++: append the name to `result`, a `std::string`.
+///
+/// # Safety
+/// `t` is a live town and `result` a live `std::string`.
+#[expect(unsafe_code, reason = "an export over the live town and the result")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_get_town_name(t: *const Town, result: *mut std::ffi::c_void) {
+    // SAFETY: This function's contract.
+    unsafe { crate::string_services::append(result, &get_town_name_of(t)) };
+}
+
+/// `GetTownName(par, townnameparts)` for C++: append the name to `result`, a `std::string`.
+///
+/// # Safety
+/// `par` is readable and `result` a live `std::string`.
+#[expect(
+    unsafe_code,
+    reason = "an export over the caller's parameters and result"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_get_town_name_with_params(
+    par: *const TownNameParams,
+    townnameparts: u32,
+    result: *mut std::ffi::c_void,
+) {
+    // SAFETY: This function's contract.
+    unsafe { crate::string_services::append(result, &get_town_name(&*par, townnameparts)) };
 }
 
 /// Verifies the town name is valid and unique (`townname.cpp::VerifyTownName`).

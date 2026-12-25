@@ -15,8 +15,6 @@ extern "C" {
 /** Replace the strings by the running game script's. Returns the number of names, 0 without translations. */
 size_t openttd_rust_game_text_load_translations(void);
 OpenTTDByteSpan openttd_rust_game_text_name(uint32_t id);
-/** The encoded string in the current language; its data is null when there is none. */
-OpenTTDByteSpan openttd_rust_game_text_string(uint32_t id);
 /** Choose the strings of the current language. */
 void openttd_rust_game_text_reconsider_language(void);
 

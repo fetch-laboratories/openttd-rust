@@ -60,6 +60,7 @@ struct OpenTTDMovementServices;
 struct GRFFile;
 struct OpenTTDCommandPostServices;
 struct OpenTTDCompanyIdentityServices;
+struct OpenTTDVehicleServices;
 struct OpenTTDSharedServices {
 	/* Tables of other owners. */
 	const OpenTTDCommandPostServices &(*command_post)() noexcept OPENTTD_SERVICE_DEFAULT(command_post);
@@ -73,6 +74,7 @@ struct OpenTTDSharedServices {
 	const OpenTTDStationCatchmentServices *(*station_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(station_catchment);
 	const OpenTTDStationCommandServices *(*station_commands)() noexcept OPENTTD_SERVICE_DEFAULT(station_commands);
 	const OpenTTDTypeAvailabilityServices *(*type_availability)() noexcept OPENTTD_SERVICE_DEFAULT(type_availability);
+	const OpenTTDVehicleServices *(*vehicles)() noexcept OPENTTD_SERVICE_DEFAULT(vehicles);
 	const OpenTTDWaterGroundServices *(*water_services)() noexcept OPENTTD_SERVICE_DEFAULT(water_services); ///< Immutable table; getter avoids recursive static initialization.
 	/* Companies. */
 	uint8_t (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
@@ -85,8 +87,6 @@ struct OpenTTDSharedServices {
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.
 	/* NewGRF files and callbacks. */
-	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
-	void (*sort_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort_cargo_specs); ///< std::sort with CargoSpecClassSorter; growth record: retires with the strings' owner (phase 4).
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	/* Native library operations. */
 	size_t (*kdtree_partition)(OpenTTDKdtreeKey *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(kdtree_partition);

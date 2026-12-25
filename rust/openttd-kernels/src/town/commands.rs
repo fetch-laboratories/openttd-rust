@@ -1405,6 +1405,10 @@ mod news_tests {
     /// the town and the name, a general news item for the town, and the AI and game events.
     #[test]
     fn road_rebuild_follows_the_original() {
+        crate::language::testing::install_strings(&[crate::language::testing::numbers(
+            STR_COMPANY_NAME,
+            1,
+        )]);
         take();
         for (minutes, id) in [
             (true, STR_NEWS_ROAD_REBUILDING_MINUTES.base()),
@@ -1417,7 +1421,6 @@ mod news_tests {
             assert_eq!(
                 take(),
                 [
-                    Effect::GetString(STR_COMPANY_NAME.base(), vec![2]),
                     news(
                         encoded(id, &[Param::N(7), Param::S(&name)]),
                         NewsStyle::Normal,

@@ -85,7 +85,6 @@ static NewsReference RustNewsReference(const OpenTTDNewsReference &reference) no
 	}
 }
 
-static_assert(sizeof(StringParameter) <= sizeof(OpenTTDStringParameterSlot) && alignof(StringParameter) <= alignof(OpenTTDStringParameterSlot));
 /** The string parameter a Rust descriptor borrows. */
 static StringParameter RustStringParameter(const OpenTTDRustEncodedParameter &parameter) noexcept
 {
@@ -112,22 +111,12 @@ static const OpenTTDNewsServices _rust_news_services{
 		AddNewsItem(RustEncodedString({reinterpret_cast<const char *>(args->headline), args->headline_length}), static_cast<NewsType>(args->type), static_cast<NewsStyle>(args->style),
 			NewsFlags(args->flags), RustNewsReference(args->ref1), RustNewsReference(args->ref2), std::unique_ptr<NewsAllocatedData>(args->data), static_cast<AdviceType>(args->advice_type));
 	},
-	.assert_encoded = [](uint32_t codepoint, size_t length) noexcept {
-		AssertRustEncoded({.bytes = nullptr, .length = 0, .diagnostic_count = 0, .assertion_offset = 0, .assertion_length = length, .assertion_codepoint = codepoint, .apply = 0, .assertion_kind = 2}, {});
-	},
 	.company_news_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->company_name); },
 	.company_news_information = [](uint32_t title, const OpenTTDCompany *c, const OpenTTDCompany *other) noexcept -> NewsAllocatedData * { return new CompanyNewsInformation(StringID{title}, reinterpret_cast<const Company *>(c), reinterpret_cast<const Company *>(other)); },
 	.company_news_other_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->other_company_name); },
 	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
 	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
-	.get_string = [](uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *slots, size_t count, OpenTTDRustStringSink sink, void *target) noexcept {
-		/* The parameter array lives in the caller's stack slots, as MakeParameters builds its array. */
-		std::span<StringParameter> params = count == 0 ? std::span<StringParameter>{} : std::span{new (slots) StringParameter[count], count};
-		for (size_t i = 0; i < count; ++i) params[i] = RustStringParameter(args[i]);
-		RustSinkString(sink, target, GetStringWithArgs(StringID{string}, params));
-		std::destroy_n(params.data(), count);
-	},
 	.network_server_send_chat = [](uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin) noexcept {
 		NetworkServerSendChat(static_cast<NetworkAction>(action), static_cast<DestType>(type), dest, {reinterpret_cast<const char *>(msg.data), msg.size}, static_cast<ClientID>(from_id), data, from_admin);
 	},
@@ -138,7 +127,6 @@ static const OpenTTDNewsServices _rust_news_services{
 	.show_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company) noexcept {
 		ShowErrorMessage(RustEncodedString(summary_msg), RustEncodedString(detailed_msg), static_cast<WarningLevel>(wl), x, y, RustEncodedString(extra_msg), CompanyID{company});
 	},
-	.string_assertions = RUST_ENCODED_STRING_ASSERTIONS,
 };
 [[maybe_unused]] static const bool _rust_news_bound = (openttd_rust_news_bind(&_rust_news_services), true);
 #include "abi-visit-OpenTTDNewsServices.hpp"
