@@ -17,12 +17,15 @@ use crate::control_codes::{
 };
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
+#[cfg(any(feature = "fontconfig", windows, target_os = "macos"))]
+use crate::fontcache::get_font_cache_sub_setting;
 use crate::fontcache::truetypefontcache::{
     find_fallback_font, has_native_layout, is_supported, map_char_to_glyph,
 };
-use crate::fontcache::{fcsettings, get_font_cache_sub_setting, load_font_caches};
+use crate::fontcache::{fcsettings, load_font_caches};
 use crate::gfx_func::{get_broadest_digit, load_string_width_table};
 use crate::gfx_type::{FontSize, FontSizes, font_size_to_name};
+#[cfg(any(feature = "fontconfig", windows, target_os = "macos"))]
 use crate::industrytype::NativeVec;
 use crate::language::{current_text_dir, isocode, langpack};
 use crate::services::ByteSpan;

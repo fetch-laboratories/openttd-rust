@@ -25,7 +25,7 @@
 //! a sprite. The count can wrap below zero, and the next [`increase_sprite_lru`] then clears every
 //! sprite.
 
-use crate::blitter::{Blitter, BlitterKind, blitter_of, get_current_blitter};
+use crate::blitter::{Blitter, BlitterKind, get_current_blitter};
 use crate::debug::{debug, format};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
@@ -1253,7 +1253,7 @@ impl CacheAllocation {
 pub(crate) fn encode_sprite(sprite_type: SpriteType, sprite: &SpriteCollection) -> SpriteData {
     let mut allocation = CacheAllocation::NONE;
     let kind = get_current_blitter().expect("a blitter is selected before a glyph is made");
-    blitter_of(kind).encode(sprite_type, sprite, &mut allocation.allocator());
+    crate::blitter::blitter_of(kind).encode(sprite_type, sprite, &mut allocation.allocator());
     allocation.data
 }
 
