@@ -1,6 +1,21 @@
 [
   {
     "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | services::Services.clock": 1,
+      "rust/expanded.rs | services::Services.digit_decimal_separator": 1,
+      "rust/expanded.rs | services::Services.digit_group_separator": 1,
+      "rust/expanded.rs | services::Services.digit_group_separator_currency": 1,
+      "rust/expanded.rs | services::Services.vehicles": 1
+    },
+    "existing_alternatives": "A second copy of the calendar and vehicle tables' functions, or of the three separator settings, in Rust.",
+    "reason": "The formatter runs from any caller, so it takes the clock and vehicle tables, which other owners hand Rust only for a call, from the shared table. The three separators are `std::string` settings that C++ still holds. Four slots go: the two that formatted or asserted a text for news, the location callback's error and the cargo sorter.",
+    "retirement_condition": "The separators when the settings are Rust's; the two tables when Rust reads the date and the vehicle names without them.",
+    "retiring_owner": "`#1321` PR 1a (the separators); `#1400` PR 2, which converts the shared table (`clock`, `vehicles`)"
+  },
+  {
+    "kind": "growth",
     "counter": "exports",
     "added": {
       "rust/expanded.rs | openttd_rust_build_cargo_acceptance_string": 1,

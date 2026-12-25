@@ -632,7 +632,6 @@ impl FormatState<'_, '_> {
         };
         let consumer = &mut item.consumer;
         let ref_param_offset = item.first_param_offset;
-        let case_index = item.case_index;
         let mut b = consumer.read_utf8(log_error);
         native_assert!(b != 0);
         if b == 0 {
