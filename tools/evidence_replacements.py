@@ -42,6 +42,14 @@ class Replacement(TypedDict):
 
 
 PLATFORMS = frozenset({"linux", "64-bit"})
+# Original CTest cases deleted without a replacement, since no change to our code
+# could fail them.
+DROPPED_CASES = frozenset(
+    {
+        # Compares constants of an enum the test itself declares with a fixed type.
+        "EnumOverOptimisation_BoundsCheck",
+    }
+)
 
 
 def load(root: Path = ROOT) -> list[Replacement]:
@@ -249,7 +257,7 @@ def ctest_errors(
     """Accept a missing reference name only when each observation has a Rust test;
     `errors` has checked that those tests exist."""
     found = []
-    for name in sorted(reference - candidate):
+    for name in sorted(reference - candidate - DROPPED_CASES):
         matches = [record for record in records if f"ctest:{name}" in record["retires"]]
         if not matches or any(
             not any(check.startswith("rust:") for check in checks)

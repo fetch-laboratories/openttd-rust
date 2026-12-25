@@ -316,14 +316,10 @@ class TestProcessesTests(unittest.TestCase):
     def test_cargo_runs_every_test_binary_through_the_script(self) -> None:
         config = tomllib.loads((ROOT / ".cargo/config.toml").read_text())
         variable = config["env"]["OPENTTD_TEST_PROCESSES"]
-        self.assertEqual(
-            variable, {"value": "tools/test_processes.py", "relative": True}
-        )
         self.assertEqual((ROOT / variable["value"]).resolve(), SCRIPT.resolve())
         unix = config["target"]["cfg(unix)"]["runner"]
         windows = config["target"]["cfg(windows)"]["runner"]
         self.assertEqual(unix[1:], windows[1:])
-        self.assertEqual((unix[0], windows[0]), ("python3", "python"))
         # The runner as Cargo starts it, from a package's folder.
         env = os.environ | {
             "OPENTTD_TEST_PROCESSES": str(SCRIPT),

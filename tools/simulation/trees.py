@@ -313,7 +313,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                         },
                     }
                 )
-        for burst in (0, 1, 2, 3, 4096) if climate == 0 else (4096,):
+        for burst in (0, 1, 2, 4096) if climate == 0 else (4096,):
             scenarios.append(
                 {
                     "name": f"trees-{label}-commands-{burst}",

@@ -272,15 +272,6 @@ mod tests {
         );
     }
 
-    /// `WriteHeader` starts `last` at 0.
-    #[test]
-    fn empty_file_has_last_id_zero() {
-        assert_eq!(
-            master_string_ids(b"##name x\n"),
-            Ok(ids(&[("STR_LAST_STRINGID", 0)]))
-        );
-    }
-
     /// `ReadIntegerBase(0)` parses a digit prefix; no digits or an out-of-range value is an error
     /// `LogError` makes fatal in strgen.
     #[test]

@@ -147,7 +147,12 @@ jobs:
       shell: bash
       run: |
         baseline=$(sed -n 's/  "commit": "\(.*\)"/\1/p' migration/baseline.json)
-        git fetch --no-tags --depth=1 origin "$baseline"
+        # A dropped connection here failed three runs in a month.
+        for wait in 5 20 60 0; do
+          if git fetch --no-tags --depth=1 origin "$baseline"; then break; fi
+          if [ "$wait" = 0 ]; then exit 1; fi
+          sleep "$wait"
+        done
 
     - name: Build
       id: build

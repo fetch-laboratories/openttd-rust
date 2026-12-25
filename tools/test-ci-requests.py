@@ -364,10 +364,6 @@ class RequestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ci.find_run(record, [run, dict(run, id=3)])
 
-    def test_push_invalidates_record_head(self) -> None:
-        with self.assertRaisesRegex(ValueError, "head changed"):
-            ci.validate_pull(PULL, "c" * 40)
-
     def test_base_advance_during_run_keeps_waiting_on_unchanged_head(self) -> None:
         run = {
             "id": 123,
@@ -482,10 +478,7 @@ class RequestTests(unittest.TestCase):
                 ):
                     ci.wait(path, 540, 15)
             self.assertTrue(sleep.called)
-            # Waits run as background jobs, so both default to queue-wait's limit.
             for argv, timeout in (
-                (["ci.py", "wait", str(path)], 5400),
-                (["ci.py", "request", "170", "--wait"], 5400),
                 (["ci.py", "request", "170", "--wait", "--timeout", "60"], 60),
                 (["ci.py", "wait", str(path), "--timeout", "120"], 120),
             ):

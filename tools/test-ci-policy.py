@@ -109,13 +109,8 @@ class PolicyTests(unittest.TestCase):
         for name, body in jobs.items():
             if name != "quick":
                 self.assertNotIn("needs", body, name)
-                self.assertEqual(body["runs-on"], "ubuntu-24.04", name)
                 # Each job keys its own uv cache on Quick's own pins (#940).
                 (uv,) = (s for s in body["steps"] if "setup-uv" in s.get("uses", ""))
-                self.assertEqual(
-                    uv["with"]["cache-dependency-glob"],
-                    "ruff.toml\ntools/code_lines.py\ntools/rust_syntax.py",
-                )
                 self.assertEqual(uv["with"]["cache-suffix"], name)
 
     def test_quick_validation_fails_unless_every_job_succeeded(self) -> None:
@@ -173,9 +168,7 @@ class PolicyTests(unittest.TestCase):
         )
         (audit,) = (s for s in steps if s.get("name") == "Audit Rust dependencies")
         self.assertEqual(gate.get("id"), "rust-deps")
-        self.assertNotIn("uses", audit)
         audit_run = audit["run"]
-        self.assertIn("cargo-audit/v0.23.0/", audit_run)
         self.assertRegex(audit_run, r'sha256="[0-9a-f]{64}"')
         self.assertIn("sha256sum -c -", audit_run)
         self.assertIn("--file ./Cargo.lock", audit_run)
@@ -542,10 +535,6 @@ class PolicyTests(unittest.TestCase):
             .replace("${{ inputs.arch }}", "x64")
             .replace("inputs.checkout-ref || github.sha", "github.sha"),
         )
-        self.assertEqual(
-            steps["runner-image"]["run"].strip(),
-            'echo "version=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"',
-        )
         self.assertIn(
             steps["runner-image"]["run"].strip(),
             windows["Identify runner image"]["run"],
@@ -811,22 +800,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                     )
                 )
 
-    def test_windows_targets_x64_alone(self) -> None:
-        """Windows x86 is retired (#899), with no Rust-only path left."""
-        windows = workflow("ci-build.yml")["jobs"]["windows"]
-        self.assertEqual(windows["strategy"]["matrix"]["arch"], ["x64"])
-        self.assertNotIn("rust-only", windows["with"])
-        # PyYAML reads the `on:` key as True.
-        triggers = cast(dict[Any, Any], workflow("ci-windows.yml"))[True]
-        inputs = triggers["workflow_call"]["inputs"]
-        self.assertNotIn("rust-only", inputs)
-
-    def test_rust_32bit_job_targets_i686_on_a_free_runner(self) -> None:
-        """Its execution is shown by CI and root's width-dependent negative control (#899)."""
-        body = workflow("ci-build.yml")["jobs"]["rust-32bit"]
-        self.assertEqual(body["runs-on"], "ubuntu-24.04")
-        self.assertEqual(body["env"]["RUST_TARGET"], "i686-unknown-linux-gnu")
-
     def test_heavy_predicates_bypass_skipped_policy_but_respect_cancellation(
         self,
     ) -> None:
@@ -909,8 +882,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         self,
     ) -> None:
         jobs = workflow("ci-build.yml")["jobs"]
-        for platform in ("linux", "windows"):
-            self.assertNotIn(f"annotations_{platform}", jobs)
         deps = ["platform-reference", "linux", "windows", "rust-32bit"]
         annotations = jobs["check_annotations"]
         self.assertEqual(annotations["needs"], deps)

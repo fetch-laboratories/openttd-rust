@@ -19,21 +19,6 @@
 
 #include "../safeguards.h"
 
-enum TestEnum : int8_t {
-	ZERO,
-	ONE,
-	TWO
-};
-
-TEST_CASE("EnumOverOptimisation_BoundsCheck")
-{
-	TestEnum negative_one = static_cast<TestEnum>(-1);
-	CHECK(negative_one < ZERO);
-
-	TestEnum three = static_cast<TestEnum>(3);
-	CHECK(TWO < three);
-}
-
 enum class TestEnumFlags : uint8_t {
 	Zero = 0,
 	One = 1 << 0,

@@ -133,3 +133,5 @@ Changed bodies call each callee through its single shared binding, even while a 
 - Tests must fail when their named behavior breaks: run production code against an independent expectation (original, fixture or table), never source/doc substring matching or historical-commit checks.
 - `cfg(test)` must not alter production layout or behavior; observe production paths via recording service mocks. Build-time flag queries (`_DEBUG` / `asserting`) may return test-bound values under `cfg(test)` if restricted to compiled build values and covered by a native test.
 - Tests of serialized-thread state must distinguish process-wide statics from `thread_local!`.
+- A Rust test runs once per CI job, through `cargo test --workspace`. Do not register it with CTest or call Cargo from a scenario or comparison; an evidence record names it, and `tools/evidence_replacements.py` checks that it exists.
+- Write no test that cannot fail, that repeats what the types prove, that tests a framework, or that checks that something removed is still gone.

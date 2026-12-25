@@ -46,9 +46,6 @@ TEST_CASE("Industry - canonical native layouts")
 	REQUIRE(HISTORY_RECORDS == 61);
 	REQUIRE(sizeof(IndustryProducedHistory) == 4);
 	REQUIRE(sizeof(IndustryAcceptedHistory) == 4);
-	REQUIRE(sizeof(TimerGameEconomy::Year) == sizeof(int32_t));
-	REQUIRE(sizeof(TimerGameEconomy::Date) == sizeof(int32_t));
-	REQUIRE(sizeof(IndustryControlFlags) == sizeof(uint8_t));
 }
 TEST_CASE("Industry - native generation handoff retains named cancellation")
 {

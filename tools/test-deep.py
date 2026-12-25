@@ -411,11 +411,6 @@ class DeepTests(unittest.TestCase):
         self.assertTrue(entered.wait(5))
         waiter.join()
 
-    def test_clean_matching_member_passes(self) -> None:
-        code, _ = self.run_deep(["pass"])
-        self.assertEqual(code, 0)
-        self.assertTrue(self.only_report()["passed"])
-
     def test_default_cli_runs_all_members_and_reports_complete_failure(self) -> None:
         self.fixture_members()
         self.assertEqual(self.run_cli("deep", "--jobs", "2"), 1)

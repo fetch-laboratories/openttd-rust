@@ -491,22 +491,4 @@ mod tests {
             ]
         );
     }
-
-    #[test]
-    fn test_table_supports_partial_override() {
-        use std::sync::atomic::{AtomicU8, Ordering};
-        static CALLED: AtomicU8 = AtomicU8::new(u8::MAX);
-        extern "C" fn custom_paused(elem: u8) {
-            CALLED.store(elem, Ordering::Relaxed);
-        }
-        let table = super::Services {
-            measurer_paused: custom_paused,
-            ..super::Services::TEST_TABLE
-        };
-        (table.measurer_paused)(E::PFE_GL_SHIPS.to_underlying());
-        assert_eq!(
-            CALLED.load(Ordering::Relaxed),
-            E::PFE_GL_SHIPS.to_underlying()
-        );
-    }
 }

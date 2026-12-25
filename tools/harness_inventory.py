@@ -256,6 +256,7 @@ def ctest_case_errors(
         f"CTest case removed without a ctest: record: {name}"
         for name, path in sorted(base.items())
         if name not in tree
+        and name not in replacements.DROPPED_CASES
         and f"ctest:{name}" not in retired
         and f"source:{path}" not in retired
     ]

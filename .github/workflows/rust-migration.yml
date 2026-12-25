@@ -223,6 +223,13 @@ jobs:
       with:
         path: .local/community-ai
         key: community-ai-${{ hashFiles('migration/community-ai/packages.json') }}
+    # Upstream's saves, which every shard downloaded again: a 503 there failed four runs.
+    # The harness checks each cached file's SHA-256.
+    - name: Cache pinned upstream saves
+      uses: actions/cache@v4
+      with:
+        path: .local/legacy-saves/*.sav
+        key: legacy-saves-${{ hashFiles('migration/legacy-saves.json') }}
     - name: Validate required community inputs
       run: python3 -m tools.simulation.community_ai fetch
     - name: Compare assigned simulation inventory
