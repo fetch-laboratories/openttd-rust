@@ -290,7 +290,7 @@ def container(actions: Sequence[bytes | Entry], version: int) -> bytes:
 
 def newgrf(version: int) -> bytes:
     """Sounds of a wave, an Opus stream, no sound data and a name without its end. The second
-    file imports one of the first's, and each overrides an original sound."""
+    file imports one of the first's, and each overrides an original sound past the cases."""
     volume, priority, override = 0x08, 0x09, 0x0A
     imported = [] if version == 1 else [b"\xfe\x00" + b"SND1" + word(0)]
     sounds: list[bytes | Entry] = [
@@ -308,7 +308,7 @@ def newgrf(version: int) -> bytes:
             *sounds,
             change(0x0C, SOUND_COUNT, 1, [(volume, bytes((70 * version,)))]),
             change(0x0C, SOUND_COUNT + 4, 1, [(priority, b"\x05")]),
-            change(0x0C, SOUND_COUNT + 4, 1, [(override, bytes((9 + version,)))]),
+            change(0x0C, SOUND_COUNT + 4, 1, [(override, bytes((50 + version,)))]),
         ],
         version,
     )
@@ -348,16 +348,15 @@ def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "misc=6,grf=2"] if "sound_files" in scenario else []
 
 
-def has_opus(build: Path) -> bool:
-    """Whether the build found the opusfile library, as its CMake cache tells."""
-    cache = (build / "CMakeCache.txt").read_text()
-    found = re.search(r"^OpusFile_LIBRARY:\w+=(.*)$", cache, re.M)
-    return found is not None and not found[1].endswith("NOTFOUND")
+def has_opus(executable: Path) -> bool:
+    """Whether the game names the shared opusfile library, which a build links where it finds it.
+    A run has a copy of the game, without its build folder."""
+    return b"libopusfile.so" in executable.read_bytes()
 
 
-def opus_builds(builds: Mapping[str, Path]) -> bool:
+def opus_games(executables: Mapping[str, Path]) -> bool:
     """Whether the Opus sounds load, which both games must agree on and CI must have."""
-    found = {role: has_opus(build) for role, build in builds.items()}
+    found = {role: has_opus(executable) for role, executable in executables.items()}
     if len(set(found.values())) != 1:
         raise RuntimeError(f"sound: only one game has the opusfile library: {found}")
     if os.environ.get("GITHUB_ACTIONS") and not all(found.values()):
@@ -394,8 +393,8 @@ def blind_spots(lines: list[str], opus_loads: bool) -> list[str]:
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     folder = job.out / scenario["name"] / "input"
     write_files(folder / "files")
-    opus_loads = opus_builds(job.builds)
     executables = job.prepared_console("sound", adapter, folder)
+    opus_loads = opus_games(executables)
     captures = job.capture_pair(
         {
             **scenario,

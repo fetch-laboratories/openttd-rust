@@ -239,7 +239,7 @@ static bool SoundScenario(std::span<std::string_view> args)
 	Music();
 	Places();
 	/* The sounds that the NewGRFs replaced stay through every change of the set. */
-	for (SoundID id : {10, 11, 12}) {
+	for (SoundID id : {51, 52, 53}) {
 		SndPlayFx(id);
 		Output output;
 		output.Drain();
