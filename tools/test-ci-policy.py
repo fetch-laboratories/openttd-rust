@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import quick_workflow
+import stacked_base
 import yaml
 from ci_test_support import (
     BASE,
@@ -874,10 +875,15 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         for filename, names in (
             ("ci-windows.yml", ("windows",)),
             ("ci-linux.yml", ("linux",)),
-            ("ci-quick.yml", ("rust", "python", "cleanup")),
+            ("ci-quick.yml", ("rust", "python")),
         ):
             for name in names:
                 self.assertLessEqual(job(filename, name)["timeout-minutes"], 45)
+        # This job holds a stacked PR's group; its limit falls after the hold's own
+        # end, with time for the other gates, and before the queue's 90 minutes.
+        cleanup = job("ci-quick.yml", "cleanup")["timeout-minutes"]
+        self.assertGreaterEqual(cleanup, stacked_base.HOLD_SECONDS // 60 + 10)
+        self.assertLess(cleanup, 90)
 
     def test_heavy_predicates_bypass_skipped_policy_but_respect_cancellation(
         self,

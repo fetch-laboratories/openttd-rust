@@ -373,7 +373,9 @@ jobs:
       inputs.checkout-ref != '' || github.event_name == 'push' ||
       github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # The growth step may hold a stacked PR's group for 75 minutes (tools/stacked_base.py),
+    # and the queue drops the group after 90.
+    timeout-minutes: 85
     steps:
     - uses: actions/checkout@v6
       with:
