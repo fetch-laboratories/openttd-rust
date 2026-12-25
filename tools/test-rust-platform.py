@@ -80,7 +80,8 @@ class WindowsLinkTests(unittest.TestCase):
             ]
             group = 'kernel32.lib kernel32.lib "C:/Program Files/SDK/native.lib" /defaultlib:libcmt'
             (build / "link.rsp").write_text(
-                '/out:src/settingsgen/settingsgen.exe @"inner response.rsp"', encoding="utf-8-sig"
+                '/out:src/settingsgen/settingsgen.exe @"inner response.rsp"',
+                encoding="utf-8-sig",
             )
             result = SimpleNamespace(
                 returncode=0,
