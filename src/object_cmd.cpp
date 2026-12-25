@@ -54,7 +54,6 @@
 #include "rust/object_resolver_table.h"
 #include "abi-record-object.h"
 #include "rust/services_newgrf.h"
-#include "rust/settings_services.h"
 
 #include "rust/movement_ffi.h"
 

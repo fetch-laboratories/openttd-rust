@@ -39,6 +39,7 @@ use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services as SharedServices;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_client;
 use crate::ship_control::{Ship, Tables, update_cache};
 use crate::station_base::{GoodsEntry, goods_link_graph, goods_node};
 use crate::station_service::{Links, Loading, World, has_rating, prepare_unload};
@@ -1131,9 +1132,8 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             let t = crate::train::Handle::from_vehicle(v);
             set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
             /* Clear path reservation */
-            let pbs = crate::pbs::Pbs::acquire(s.shared);
             crate::map_func::World::new(s.shared).set_depot_reservation(t.vehicle().tile(), false);
-            if (pbs.0.show_reservation)() {
+            if settings_client().gui.show_track_reservation.get() {
                 (s.shared.mark_dirty)(t.vehicle().tile().base());
             }
 

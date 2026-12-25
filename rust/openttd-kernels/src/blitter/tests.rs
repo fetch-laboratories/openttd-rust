@@ -18,7 +18,7 @@ use crate::settings_type::settings_game;
 use crate::spriteloader::{self, CommonPixel, SpriteCollMap, SpriteComponent, SpriteComponents};
 use crate::zoom_func::un_scale_by_zoom;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI8};
+use std::sync::atomic::AtomicBool;
 
 pub(crate) const ORACLE: &str = include_str!("oracle.txt");
 
@@ -31,13 +31,6 @@ static SCREEN: GameState<DrawPixelInfo> = GameState::new(DrawPixelInfo {
     pitch: PITCH,
     zoom: ZoomLevel::Min,
 });
-/// `gui.zoom_min` and `gui.zoom_max`.
-static ZOOM: [AtomicI8; 2] = [AtomicI8::new(0), AtomicI8::new(0)];
-static SETTINGS: GameState<SettingAddresses> = GameState::new(SettingAddresses {
-    zoom_min: ZOOM[0].as_ptr(),
-    zoom_max: ZOOM[1].as_ptr(),
-    ..SettingAddresses::NULL
-});
 /// `_screen_disable_anim`.
 static SCREEN_DISABLE_ANIM: AtomicBool = AtomicBool::new(false);
 /// The animation buffer of the video driver, which has none while this is empty.
@@ -47,7 +40,6 @@ static TABLE: GameState<Services> = GameState::new(Services {
     make_dirty,
     screen: SCREEN.get(),
     screen_disable_anim: SCREEN_DISABLE_ANIM.as_ptr(),
-    settings: SETTINGS.get(),
     ..Services::TEST_TABLE
 });
 /// The areas that the blitter asked the driver to redraw.
@@ -313,8 +305,9 @@ fn without_animation() -> [Case; 2] {
 }
 
 fn set_zoom_range(min: ZoomLevel, max: ZoomLevel) {
-    ZOOM[0].store(min.to_underlying(), Ordering::Relaxed);
-    ZOOM[1].store(max.to_underlying(), Ordering::Relaxed);
+    let gui = &crate::settings_type::settings_client().gui;
+    gui.zoom_min.set(min);
+    gui.zoom_max.set(max);
 }
 
 fn low_byte(value: u32) -> u8 {

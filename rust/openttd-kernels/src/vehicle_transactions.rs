@@ -19,6 +19,7 @@ use crate::aircraft::AirVehicleFlags;
 use crate::airport::AirportMovementStates;
 use crate::bitmath_func::has_bit;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::company_service_interval;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
@@ -209,7 +210,7 @@ pub(crate) unsafe fn cmd_change_service_int(
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
     } else {
-        serv_int = s.interval_default_of(company, handle.r#type()) as u16;
+        serv_int = company_service_interval(Some(company), handle.r#type()) as u16;
     }
     if flags.test(DoCommandFlag::Execute) {
         handle.set_service_interval(serv_int);
@@ -883,18 +884,6 @@ impl TransactionServices {
     pub(crate) fn interval_is_percent_of(company: crate::company::CompanyRef) -> bool {
         crate::raw_field::read_field!(company.vehicle_defaults(), servint_ispercent)
     }
-    /// `CompanyServiceInterval(company, kind)` of a resolved company.
-    pub(crate) fn interval_default_of(
-        &self,
-        company: crate::company::CompanyRef,
-        kind: VehicleType,
-    ) -> i32 {
-        crate::company::company_service_interval(
-            (self.company_table().settings)(),
-            Some(company),
-            kind,
-        )
-    }
     /// `Company::Get(owner)->settings.vehicle.servint_ispercent`.
     pub(crate) fn interval_is_percent(&self, owner: CompanyID) -> bool {
         Self::interval_is_percent_of(self.owner_company(owner))
@@ -902,6 +891,6 @@ impl TransactionServices {
     /// `GetServiceIntervalForType`'s default: the owner's service interval for
     /// vehicles of `kind`.
     pub(crate) fn interval_default(&self, owner: CompanyID, kind: VehicleType) -> i32 {
-        self.interval_default_of(self.owner_company(owner), kind)
+        company_service_interval(Some(self.owner_company(owner)), kind)
     }
 }

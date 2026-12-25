@@ -241,9 +241,7 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     use crate::news_func::testing::take;
     use crate::openttd::{GameMode, SwitchMode};
     // The social plugins are told the size of the map after each switch.
-    // Its catalog of client settings is the fixture's.
-    let map = crate::map_func::fixture::TestMap::new(6, 6)
-        .with_shared(|s| s.settings = &crate::settings_type::SettingAddresses::NULL);
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
     let shared = crate::test_kit::leak(*map.shared());
     let company = crate::test_kit::leak(crate::company::Services {
         finance: crate::test_kit::leak(crate::company::FinanceServices {

@@ -47,7 +47,6 @@
 #include "../safeguards.h"
 
 extern const OpenTTDDateAddresses _sl_date_addresses;
-extern VehicleDefaultSettings _old_vds;
 
 /**
  * Update the viewport coordinates of all signs.
@@ -171,11 +170,9 @@ static void CDECL HandleSavegameLoadCrash(int signum)
 const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 {
 	static const OpenTTDAfterLoadServices services{
-		.client_company_settings = &_settings_client.company,
 		.date_addresses = &_sl_date_addresses,
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
-		.old_vds = &_old_vds,
 		.rebuild_viewport_kdtree = []() noexcept { RebuildViewportKdtree(); },
 		.reset_signal_handlers = []() noexcept { ResetSignalHandlers(); },
 		.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },

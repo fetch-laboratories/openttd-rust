@@ -50,7 +50,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::script_object::PackCommand;
 use crate::services::Services;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::signal_func::SigSegState;
 use crate::signal_type::SignalType;
 use crate::sound_type::{SoundFx, SoundID};
@@ -705,11 +705,6 @@ impl<'a> Game<'a> {
     /// `TryReserveRailTrack(tile, t, trigger_stations)`.
     fn try_reserve_rail_track(&self, tile: TileIndex, t: Track, trigger_stations: bool) -> bool {
         self.pbs().try_reserve_rail_track(tile, t, trigger_stations)
-    }
-    /// `_settings_client.sound.ambient`.
-    fn ambient(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe { self.services.settings().ambient.read() }
     }
     /// `SetWindowDirty(WC_VEHICLE_VIEW, v->index)`.
     fn set_vehicle_view_dirty(v: Handle) {
@@ -1423,7 +1418,7 @@ impl Game<'_> {
             } else {
                 crate::witness::TRAIN_CROSS_UNBAR
             });
-            if set_barred && sound && self.ambient() {
+            if set_barred && sound && settings_client().sound.ambient.get() {
                 self.snd_play_tile_fx(SoundFx::SND_0E_LEVEL_CROSSING, tile);
             }
             self.world().set_crossing_barred(tile, set_barred);
@@ -2213,7 +2208,7 @@ impl Game<'_> {
         }
 
         self.world().set_depot_reservation(v.vehicle().tile(), true);
-        if (self.pbs().0.show_reservation)() {
+        if settings_client().gui.show_track_reservation.get() {
             self.mark_tile_dirty_by_tile(v.vehicle().tile());
         }
 
@@ -2619,7 +2614,7 @@ impl Game<'_> {
             -160,
             30,
         );
-        if self.services.settings().disaster_sound() {
+        if settings_client().sound.disaster.get() {
             (self.vs.play_sound)(
                 v.vehicle(),
                 SoundID::from(SoundFx::SND_13_TRAIN_COLLISION).base(),
@@ -3056,7 +3051,7 @@ impl Game<'_> {
                                 let crossing = self.train_approaching_crossing_tile(v);
                                 if crossing != TileIndex::INVALID_TILE
                                     && self.world().has_crossing_reservation(crossing)
-                                    && self.ambient()
+                                    && settings_client().sound.ambient.get()
                                 {
                                     self.snd_play_tile_fx(SoundFx::SND_0E_LEVEL_CROSSING, crossing);
                                 }
@@ -3718,7 +3713,7 @@ impl Game<'_> {
                             * crate::timer_game_tick::DAY_TICKS
                 {
                     /* Show message to player. */
-                    if self.services.settings().lost_vehicle_warn()
+                    if settings_client().gui.lost_vehicle_warn.get()
                         && v.vehicle().owner() == (self.services.local_company)()
                     {
                         add_vehicle_advice_news_item(

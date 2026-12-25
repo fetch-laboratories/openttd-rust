@@ -40,6 +40,7 @@ use crate::roadveh::RoadVehicleStates;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{CommandServices, Cost};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use crate::station_type::StationID;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
@@ -304,7 +305,7 @@ pub(crate) fn handle_pathfinding_result(v: VehicleRef, path_found: bool, vs: &Ve
     /* Notify user about the event. */
     crate::ai::new_event(v.owner(), &ScriptEvent::vehicle_lost(v.index()));
     let shared = vs.visits().shared;
-    if shared.settings().lost_vehicle_warn() && owner_is_local_company(v, shared) {
+    if settings_client().gui.lost_vehicle_warn.get() && owner_is_local_company(v, shared) {
         add_vehicle_advice_news_item(
             AdviceType::VehicleLost,
             &get_encoded_string(
@@ -473,7 +474,9 @@ pub(crate) fn economy_vehicles_yearly(vs: &VehicleServices) {
             /* show warning if vehicle is not generating enough income last 2 years (corresponds to a red icon in the vehicle list) */
             let profit = v.get_display_profit_this_year();
             if v.economy_age() >= VEHICLE_PROFIT_MIN_AGE && profit < 0 {
-                if shared.settings().vehicle_income_warn() && owner_is_local_company(v, shared) {
+                if settings_client().gui.vehicle_income_warn.get()
+                    && owner_is_local_company(v, shared)
+                {
                     let str = if crate::timer_game_economy::using_wallclock_units(false) {
                         STR_NEWS_VEHICLE_UNPROFITABLE_PERIOD
                     } else {

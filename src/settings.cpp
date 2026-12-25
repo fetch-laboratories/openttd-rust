@@ -67,15 +67,12 @@
 #include "rust/vehicle_transaction_ffi.h"
 #include "rust/engine_loading_ffi.h"
 #include "rust/command_cost_services.h"
-#include "rust/settings_services.h"
 #include "rust/company_services.h"
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDSettingServices.hpp"
 
 #include "safeguards.h"
 
-ClientSettings _settings_client;
-VehicleDefaultSettings _old_vds; ///< Used for loading default vehicles settings from old savegames.
 std::string _config_file; ///< Configuration file of OpenTTD.
 std::string _private_file; ///< Private configuration file of OpenTTD.
 std::string _secrets_file; ///< Secrets configuration file of OpenTTD.
@@ -135,7 +132,6 @@ static auto &SecretSettingTables()
 }
 
 using SettingDescProc = void(IniFile &ini, const SettingTable &desc, std::string_view grpname, void *object, bool only_startup);
-using SettingDescProcList = void(IniFile &ini, std::string_view grpname, StringList &list);
 
 static bool IsSignedVarMemType(VarType vt)
 {
@@ -867,6 +863,20 @@ static void IniLoadSettingList(IniFile &ini, std::string_view grpname, StringLis
 	}
 }
 
+/** \copydoc IniLoadSettingList(IniFile &, std::string_view, StringList &) */
+static void IniLoadSettingList(IniFile &ini, std::string_view grpname, NetworkAuthorizedKeys &list)
+{
+	const IniGroup *group = ini.GetGroup(grpname);
+
+	if (group == nullptr) return;
+
+	std::vector<std::string_view> names;
+	for (const IniItem &item : group->Items()) {
+		if (!item.Name().empty()) names.push_back(item.Name());
+	}
+	list.Assign(names);
+}
+
 /**
  * Saves all items from a list into the 'grpname' section
  * The list parameter can be a nullptr pointer, in this case a callback function
@@ -876,13 +886,24 @@ static void IniLoadSettingList(IniFile &ini, std::string_view grpname, StringLis
  * @param list pointer to an string(pointer) array that will be used as the
  *             source to be saved into the relevant ini section
  */
-static void IniSaveSettingList(IniFile &ini, std::string_view grpname, StringList &list)
+static void IniSaveSettingList(IniFile &ini, std::string_view grpname, const StringList &list)
 {
 	IniGroup &group = ini.GetOrCreateGroup(grpname);
 	group.Clear();
 
 	for (const auto &iter : list) {
 		group.GetOrCreateItem(iter).SetValue("");
+	}
+}
+
+/** \copydoc IniSaveSettingList(IniFile &, std::string_view, const StringList &) */
+static void IniSaveSettingList(IniFile &ini, std::string_view grpname, const NetworkAuthorizedKeys &list)
+{
+	IniGroup &group = ini.GetOrCreateGroup(grpname);
+	group.Clear();
+
+	for (const auto &iter : list) {
+		group.GetOrCreateItem(RustBytesView(iter)).SetValue("");
 	}
 }
 
@@ -1284,7 +1305,7 @@ static void GRFSaveConfig(IniFile &ini, std::string_view grpname, const GRFConfi
 }
 
 /* Common handler for saving/loading variables to the configuration file */
-static void HandleSettingDescs(IniFile &generic_ini, IniFile &private_ini, IniFile &secrets_ini, SettingDescProc *proc, SettingDescProcList *proc_list, bool only_startup = false)
+static void HandleSettingDescs(IniFile &generic_ini, IniFile &private_ini, IniFile &secrets_ini, SettingDescProc *proc, auto proc_list, bool only_startup = false)
 {
 	proc(generic_ini, _misc_settings, "misc", nullptr, only_startup);
 #if defined(_WIN32) && !defined(DEDICATED)
@@ -1409,11 +1430,12 @@ void LoadFromConfig(bool startup)
 		GraphicsSetLoadConfig(generic_ini);
 	}
 
+	auto load_list = [](IniFile &ini, std::string_view grpname, auto &list) { IniLoadSettingList(ini, grpname, list); };
 	/* Before the split of private/secrets, we have to look in the generic for these settings. */
 	if (generic_version < IFV_PRIVATE_SECRETS) {
-		HandleSettingDescs(generic_ini, generic_ini, generic_ini, IniLoadSettings, IniLoadSettingList, startup);
+		HandleSettingDescs(generic_ini, generic_ini, generic_ini, IniLoadSettings, load_list, startup);
 	} else {
-		HandleSettingDescs(generic_ini, private_ini, secrets_ini, IniLoadSettings, IniLoadSettingList, startup);
+		HandleSettingDescs(generic_ini, private_ini, secrets_ini, IniLoadSettings, load_list, startup);
 	}
 
 	/* Load basic settings only during bootstrap, load other settings not during bootstrap */
@@ -1541,7 +1563,7 @@ void SaveToConfig()
 		}
 	}
 
-	HandleSettingDescs(generic_ini, private_ini, secrets_ini, IniSaveSettings, IniSaveSettingList);
+	HandleSettingDescs(generic_ini, private_ini, secrets_ini, IniSaveSettings, [](IniFile &ini, std::string_view grpname, auto &list) { IniSaveSettingList(ini, grpname, list); });
 	GraphicsSetSaveConfig(generic_ini);
 	GRFSaveConfig(generic_ini, "newgrf", _grfconfig_newgame);
 	GRFSaveConfig(generic_ini, "newgrf-static", _grfconfig_static);
@@ -1795,7 +1817,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 	static const OpenTTDSettingServices services{
 		.change_company_setting = [](const SettingDesc *sd, CompanySettings *settings, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(settings, value); },
 		.change_game_setting = [](const SettingDesc *sd, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value); },
-		.client_vehicle_defaults = &_settings_client.company.vehicle,
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
 		.company_setting = [](OpenTTDByteSpan name) noexcept { return GetCompanySettingFromName(SettingName(name)); },

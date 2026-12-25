@@ -152,7 +152,7 @@ static void Calls()
 {
 	{
 		OpenTTDSharedServices shared{}; OpenTTDTownLeaves leaves{}; OpenTTDCommandCostServices costs{}; OpenTTDTownFoundingServices founding{};
-		leaves.shared = &shared; founding.shared = &shared; founding.growth = &leaves; founding.cost = &costs;
+		founding.shared = &shared; founding.growth = &leaves; founding.cost = &costs;
 		costs.error = [](OpenTTDCommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
 		shared.utf8_length = [](const uint8_t *data, size_t size) noexcept -> size_t { CHECK(size == 1 && *data == 'x'); return size; };
 		_current_company = CompanyID::Invalid();

@@ -49,7 +49,6 @@
 #include "rust/services_newgrf.h"
 #include "rust/services_station.h"
 #include "rust/services_landscape.h"
-#include "rust/settings_services.h"
 #include "rust/string_services.h"
 #include "rust/town_founding_ffi.h"
 #include "abi-table-town_founding.h"
@@ -288,7 +287,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
 		.houses = &GetRustHouseServices(),
-		.shared = &GetRustSharedServices(),
 		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 	};
 	return services;

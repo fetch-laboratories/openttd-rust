@@ -34,7 +34,6 @@
 #include "rust/station_command_ffi.h"
 #include "rust/orders_ffi.h"
 #include "rust/industry_ffi.h"
-#include "rust/settings_services.h"
 #include "rust/station_catchment_table.h"
 #include "rust/object_resolver_ffi.h"
 #include "rust/town_ffi.h"

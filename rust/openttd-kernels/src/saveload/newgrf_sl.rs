@@ -23,7 +23,7 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
     ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    next_row, set_array_index, shared_services, version_before,
+    next_row, set_array_index, version_before,
 };
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
@@ -295,10 +295,10 @@ impl NgrfChunkHandler {
         unsafe_code,
         reason = "a live config of a list, or one the handler owns"
     )]
-    fn set_suitable_palette(services: &OpenTTDSaveLoadServices, config: *mut GRFConfig) {
+    fn set_suitable_palette(config: *mut GRFConfig) {
         // SAFETY: The config the handler owns; the borrow ends with the call, which reads
-        // only the settings.
-        unsafe { &mut *config }.set_suitable_palette(shared_services(services));
+        // only a setting.
+        unsafe { &mut *config }.set_suitable_palette();
     }
 
     /// `LoadCommon`: load the rows of the chunk into `grfconfig`.
@@ -318,7 +318,7 @@ impl NgrfChunkHandler {
                 return Err(status);
             }
             if version_before(SaveLoadVersion::SLV_101) {
-                Self::set_suitable_palette(services, c);
+                Self::set_suitable_palette(c);
             }
             Self::load_parameters(c, &mut filename);
             append_to_grf_config_list(grfconfig, c);

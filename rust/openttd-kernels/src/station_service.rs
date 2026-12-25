@@ -61,7 +61,7 @@ use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
 use crate::random_func;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, native_check};
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::station_base::goods_entry::{
     self, State as GoodsState, States as GoodsStates, convert_state,
 };
@@ -2310,7 +2310,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let shared = unsafe { &*w.shared };
     if crate::session::game_mode() != crate::openttd::GameMode::GM_MENU && {
         let local_company = CompanyID::from_base((shared.local_company)());
-        shared.settings().loading_indicators()
+        settings_client().gui.loading_indicators.get()
             > u8::from(
                 front.owner() != local_company && local_company != CompanyID::COMPANY_SPECTATOR,
             )

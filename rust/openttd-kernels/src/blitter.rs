@@ -44,7 +44,6 @@ use crate::game_state::ServiceSlot;
 use crate::gfx_type::{Colour, DrawPixelInfo, Palette, PaletteID, PixelColour, SpriteType};
 use crate::raw_field::read_field;
 use crate::services::ByteSpan;
-use crate::settings_type::SettingAddresses;
 use crate::spritecache_type::Sprite;
 use crate::spriteloader::{SpriteAllocator, SpriteCollection, SpriteEncoder};
 use crate::zoom_type::ZoomLevel;
@@ -183,8 +182,6 @@ crate::abi::service_table! {
         pub screen: *const DrawPixelInfo,
         /// `_screen_disable_anim`.
         pub screen_disable_anim: *const bool,
-        /// The canonical settings.
-        pub settings: *const SettingAddresses,
         /// `WITH_COCOA`.
         pub with_cocoa: bool,
         /// `DEDICATED`.
@@ -232,13 +229,6 @@ fn is_on_screen(video: *const c_void) -> bool {
     let (width, height) = (read_field!(screen, width), read_field!(screen, height));
     let end = common::pixel::<Colour>(screen_dst_ptr(), width, height, screen_pitch());
     video >= screen_dst_ptr().cast_const() && video <= end.cast_const().cast()
-}
-
-/// The canonical settings.
-#[expect(unsafe_code, reason = "borrows the process-lifetime setting addresses")]
-pub(crate) fn settings() -> &'static SettingAddresses {
-    // SAFETY: The module's contract: the immutable address table lives for the process.
-    unsafe { &*services().settings }
 }
 
 /// `Blitter`: how all blitters should look like. `GetName` is the registry's name of the kind.

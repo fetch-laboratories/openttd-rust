@@ -152,7 +152,6 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
         }),
         shared,
         town: leak(crate::town::Leaves {
-            shared,
             houses: leak(crate::town::house::HouseServices {
                 commands: std::ptr::null(),
                 cost: std::ptr::null(),
@@ -911,7 +910,6 @@ fn reserving_a_station_tile_randomises_before_it_animates() {
         base_station_base::set_cached_cargo_triggers(st, CargoTypes::from_base(1));
         let services = crate::pbs::PbsServices {
             shared: map.shared(),
-            show_reservation: crate::test_tables::const_false0,
             assertions: true,
             ..crate::test_tables::PBS
         };

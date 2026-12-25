@@ -139,7 +139,7 @@ fn settings(base: u16) -> CompanySettings {
         engine_renew_months: base.cast_signed(),
         engine_renew_money: u32::from(base) + 1,
         renew_keep_length: true,
-        vehicle: VehicleDefaults {
+        vehicle: VehicleDefaultSettings {
             servint_ispercent: true,
             servint_trains: base + 2,
             servint_roadveh: base + 3,
@@ -167,7 +167,7 @@ fn only_the_first_playable_company_takes_the_client_settings() {
                 })
                 .into(),
         );
-        company_renewal(s, (!dedicated).then_some(&client));
+        company_renewal(s, (!dedicated).then_some(client));
         for (c, base) in companies.iter().zip([10, 20, 30]) {
             assert!(read_field!(c.record(), renewal_head).is_null());
             let expected = if base == 20 && !dedicated {

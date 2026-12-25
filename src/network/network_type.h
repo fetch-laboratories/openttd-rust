@@ -12,6 +12,7 @@
 
 #include "../core/enum_type.hpp"
 #include "../core/pool_type.hpp"
+#include "../rust/rust_vector.h"
 
 /** How many clients can we have */
 static const uint MAX_CLIENTS = 255;
@@ -134,11 +135,11 @@ enum NetworkErrorCode : uint8_t {
  * The authorized keys are hexadecimal representations of their binary form.
  * The authorized keys are case insensitive.
  */
-class NetworkAuthorizedKeys : public std::vector<std::string> {
-public:
+struct NetworkAuthorizedKeys : RustVector<RustVector<uint8_t>> {
 	bool Contains(std::string_view key) const;
 	bool Add(std::string_view key);
 	bool Remove(std::string_view key);
+	void Assign(std::span<const std::string_view> keys);
 };
 
 #endif /* NETWORK_TYPE_H */

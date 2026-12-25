@@ -77,7 +77,6 @@
 
 #include "rust/vehicle_services.h"
 #include "rust/services_station.h"
-#include "rust/settings_services.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
 #include "rust/station_catchment_table.h"
@@ -85,7 +84,6 @@
 #include "rust/tile_owner_services.h"
 #include "rust/command_services.h"
 #include "rust/presentation_services.h"
-#include "rust/settings_services.h"
 #include "rust/environment_services.h"
 #include "rust/company_services.h"
 #include "rust/services_road.h"
