@@ -43,7 +43,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
-use crate::station_base::Airport;
+use crate::station_base::{Airport, airport_has_hangar, station_airport_get_fta};
 use crate::station_type::StationHadVehicleOfType;
 use crate::station_type::{AirportAnimationTrigger, StationID};
 use crate::strings_func::get_encoded_string;
@@ -427,14 +427,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn station_get(&self, id: StationID) -> *const BaseStation {
         Self::station_call(|| Station::get(self.ss, id).cast_const())
     }
-    /// `st->airport.GetFTA()`.
-    fn airport_get_fta(st: *const BaseStation) -> Option<&'static AirportFTAClass> {
-        crate::station_base::station_airport_get_fta(st)
-    }
-    /// `st->airport.HasHangar()`.
-    fn airport_has_hangar(st: *const BaseStation) -> bool {
-        crate::station_base::airport_has_hangar(st)
-    }
     /// `st->facilities.Test(StationFacility::Airport)`.
     fn station_has_airport(st: *const BaseStation) -> bool {
         base_station_base::facilities(st).test(crate::station_type::StationFacility::Airport)
@@ -607,12 +599,12 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             Self::station_call(|| ());
             if base_station_base::owner(st) != owner
                 || !Self::station_has_airport(st)
-                || !Self::airport_has_hangar(st)
+                || !airport_has_hangar(st)
             {
                 continue;
             }
 
-            let afc = Self::airport_get_fta(st).expect(HAS_FTA);
+            let afc = station_airport_get_fta(st).expect(HAS_FTA);
 
             /* don't crash the plane if we know it can't land at the airport */
             if afc.flags.test(AirportFTAClassFlag::ShortStrip)
@@ -672,7 +664,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn find_closest_depot(&self, v: Vehicle) -> (StationID, *const BaseStation) {
         let st = self.get_target_airport_if_valid(v);
         /* If the station is not a valid airport or if it has no hangars */
-        if st.is_null() || !Self::can_vehicle_use_station(v, st) || !Self::airport_has_hangar(st) {
+        if st.is_null() || !Self::can_vehicle_use_station(v, st) || !airport_has_hangar(st) {
             /* the aircraft has to search for a hangar on its own */
             return (self.find_nearest_hangar(v), std::ptr::null());
         }
@@ -709,7 +701,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         native_check!(!st.is_null());
 
         /* only goto depot if the target airport has a depot */
-        if Self::airport_has_hangar(st) && Self::can_vehicle_use_station(v, st) {
+        if airport_has_hangar(st) && Self::can_vehicle_use_station(v, st) {
             let index = base_station_base::index(st);
             crate::orders::current_order(v.base()).make_go_to_depot(
                 crate::order_type::DestinationID::from(index),
@@ -1276,7 +1268,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let afc = if tile == TileIndex::INVALID_TILE {
             crate::airport::get_airport(AirportTypes::AT_DUMMY.to_underlying())
         } else {
-            Self::airport_get_fta(st)
+            station_airport_get_fta(st)
         }
         .expect(HAS_FTA);
 
@@ -1630,7 +1622,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     && !st.is_null()
                 {
                     /* HasHangar() runs only where the native build asserts. */
-                    native_assert!(self.map.assertions() => Self::airport_has_hangar(st));
+                    native_assert!(self.map.assertions() => airport_has_hangar(st));
                     /* st->airport.GetHangarTile(0) */
                     let (airport, spec) = crate::station_base::AirportHangars::of_station(
                         st,
@@ -1944,7 +1936,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn maybe_crash_airplane(&self, v: Vehicle) {
         let st = self.station_get(v.targetairport());
 
-        let prob: u32 = if Self::airport_get_fta(st)
+        let prob: u32 = if station_airport_get_fta(st)
             .expect(HAS_FTA)
             .flags
             .test(AirportFTAClassFlag::ShortStrip)
@@ -2072,7 +2064,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let apc = if st.is_null() {
             crate::airport::get_airport(AirportTypes::AT_DUMMY.to_underlying())
         } else {
-            Self::airport_get_fta(st)
+            station_airport_get_fta(st)
         };
         let rotation = if st.is_null() {
             Direction::DIR_N
@@ -2270,7 +2262,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             }
         }
 
-        if go_to_hangar && Self::airport_has_hangar(self.station_get(v.targetairport())) {
+        if go_to_hangar && airport_has_hangar(self.station_get(v.targetairport())) {
             v.set_state(AirportMovementStates::HANGAR.to_underlying());
         } else {
             /* airplane goto state takeoff, helicopter to helitakeoff */
@@ -2439,13 +2431,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         {
             return;
         }
-        v.set_state(
-            if Self::airport_has_hangar(self.station_get(v.targetairport())) {
-                AirportMovementStates::HANGAR.to_underlying()
-            } else {
-                AirportMovementStates::HELITAKEOFF.to_underlying()
-            },
-        );
+        v.set_state(if airport_has_hangar(self.station_get(v.targetairport())) {
+            AirportMovementStates::HANGAR.to_underlying()
+        } else {
+            AirportMovementStates::HELITAKEOFF.to_underlying()
+        });
     }
 
     /// `_aircraft_state_handlers[v->state](v, apc)`: the handler function for each target
@@ -2504,7 +2494,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return;
         }
 
-        let apc = Self::airport_get_fta(self.station_get(v.targetairport())).expect(HAS_FTA);
+        let apc = station_airport_get_fta(self.station_get(v.targetairport())).expect(HAS_FTA);
 
         self.airport_clear_block(v, apc);
         self.airport_move(v, apc); // move aircraft to next position
@@ -2687,7 +2677,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `GetNumTerminals`: get the number of terminals at the airport.
-    fn get_num_terminals(&self, apc: &AirportFTAClass) -> u32 {
+    fn get_num_terminals(apc: &AirportFTAClass) -> u32 {
         let mut num: u32 = 0;
 
         let mut i = u32::from(apc.terminals[0]);
@@ -2751,7 +2741,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* if there is only 1 terminalgroup, all terminals are checked (starting from 0 to max) */
-        self.free_terminal(v, 0, self.get_num_terminals(apc) as u8)
+        self.free_terminal(v, 0, Self::get_num_terminals(apc) as u8)
     }
 
     /// Original `AirportFindFreeHelipad`: find a free helipad, and assign it if available.
@@ -2933,7 +2923,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn update_airplanes_on_new_station(&self, index: StationID) {
         let st = self.station_get(index);
         /* only 1 station is updated per function call, so it is enough to get entry_point once */
-        let ap = Self::airport_get_fta(st);
+        let ap = station_airport_get_fta(st);
         let rotation = if Airport::tile(st) == TileIndex::INVALID_TILE {
             Direction::DIR_N
         } else {
@@ -2955,7 +2945,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     .get_depot_order_type()
                     .test(OrderDepotTypeFlag::PartOfOrders)
                 && Self::order_destination(v) == index
-                && (!Self::airport_has_hangar(st) || !Self::can_vehicle_use_station(v, st))
+                && (!airport_has_hangar(st) || !Self::can_vehicle_use_station(v, st))
             {
                 crate::orders::make_dummy(v.base());
                 crate::vehicle_gui::set_start_stop_dirty(v.base());
@@ -2967,7 +2957,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* Heliports don't have a hangar. Invalidate all go to hangar orders from all aircraft. */
-        if !Self::airport_has_hangar(st) {
+        if !airport_has_hangar(st) {
             crate::orders::remove_order_from_all_vehicles(
                 OrderType::OT_GOTO_DEPOT,
                 crate::order_type::DestinationID::from_base(index.base()),
@@ -2994,7 +2984,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn release_aircraft_airport_blocks(&self, a: Vehicle) {
         let st = self.get_target_airport_if_valid(a);
         if !st.is_null() {
-            let apc = Self::airport_get_fta(st).expect(HAS_FTA);
+            let apc = station_airport_get_fta(st).expect(HAS_FTA);
             let mut blocks = apc.layout(a.previous_pos()).blocks;
             blocks.set(apc.layout(a.pos()).blocks);
             Airport::reset_blocks(st, blocks);

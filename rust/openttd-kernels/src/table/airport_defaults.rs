@@ -376,6 +376,10 @@ const TILE_TABLE_HELISTATION_0: &[AirportTileTable] = airport_tile_table! {
 const TILE_TABLE_HELISTATION: &[(&[AirportTileTable], Direction)] =
     &[(TILE_TABLE_HELISTATION_0, Direction::DIR_N)];
 
+/// `AT_INVALID`, as the `uint16_t` a substitute ID takes.
+#[expect(clippy::cast_lossless, reason = "u16::from is not const")]
+const AT_INVALID: u16 = AirportTypes::AT_INVALID.to_underlying() as u16;
+
 /// General `AirportSpec` definition.
 macro_rules! as_generic {
     (
@@ -400,7 +404,7 @@ macro_rules! as_generic {
             preview_sprite: $preview,
             maintenance_cost: $maint_cost,
             enabled: $enabled,
-            grf_prop: SubstituteProps::new(AirportTypes::AT_INVALID.to_underlying() as u16),
+            grf_prop: SubstituteProps::new(AT_INVALID),
             badges: NativeVec::new(),
         }
     };

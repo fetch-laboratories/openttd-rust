@@ -364,7 +364,7 @@ pub(crate) const AIRPORT_MOVING_DATA_HELIPORT: &[AirportMovingData] = moving_dat
     {   70,    9, {AirportMovingDataFlag::NoSpeedClamp, AirportMovingDataFlag::SlowTurn}, DIR_N }, // 8 - Circle #4 (south)
 };
 
-/// HeliDepot 2x2 (heliport).
+/// `HeliDepot` 2x2 (heliport).
 pub(crate) const AIRPORT_MOVING_DATA_HELIDEPOT: &[AirportMovingData] = moving_data! {
     {   24,    4, {AirportMovingDataFlag::ExactPosition},                                  DIR_NE}, // 0 - At depot
     {   24,   28, {},                                                                      DIR_N }, // 1 Taxi to right outside depot
@@ -386,7 +386,7 @@ pub(crate) const AIRPORT_MOVING_DATA_HELIDEPOT: &[AirportMovingData] = moving_da
     {    8,   24, {AirportMovingDataFlag::SlowTurn, AirportMovingDataFlag::ExactPosition}, DIR_E }, // 17 - turn on helipad1 for takeoff
 };
 
-/// HeliDepot 2x2 (heliport).
+/// `HeliDepot` 2x2 (heliport).
 pub(crate) const AIRPORT_MOVING_DATA_HELISTATION: &[AirportMovingData] = moving_data! {
     {    8,    3, {AirportMovingDataFlag::ExactPosition},                                 DIR_SE}, // 00 In Hangar2
     {    8,   22, {},                                                                     DIR_N }, // 01 outside hangar 2
