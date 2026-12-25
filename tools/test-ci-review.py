@@ -484,6 +484,9 @@ class BaseCoverageTests(BaseReviewRepo):
         self.git("reset", "-q", "--hard", "base")
         self.ref("base")
         self.start = self.add({"tools/mine.py": "mine\n"}, "Feature: Mine")
+        self.game = self.enterContext(
+            patch.object(review_start, "changes_game_rust", return_value=True)
+        )
 
     def gate(
         self, reviewed: str, named: list[str], disposition: str = "accepted"
@@ -537,6 +540,21 @@ class BaseCoverageTests(BaseReviewRepo):
             ),
         ):
             return ci.changed_unsafe_since_review(ctx)[1]
+
+    def test_a_sole_behaviour_review_is_the_one_that_read_the_items(self) -> None:
+        self.add({self.PATH: self.text(read=1)})
+        ctx, _ = self.facts(self.start, [])
+        reports = [r for r in ctx.reports or () if r.agent.endswith("-behaviour")][:1]
+        for game, pending in ((True, []), (False, [self.SITE])):
+            self.game.return_value = game
+            with (
+                self.subTest(game=game),
+                patch.object(
+                    ci, "changed_exempt_unsafe_sites", return_value=[self.SITE]
+                ),
+            ):
+                found = ci.changed_unsafe_since_review(replace(ctx, reports=reports))
+                self.assertEqual(found[1], pending)
 
     def test_a_listed_item_a_named_merge_changed_is_judged(self) -> None:
         merged = self.base_merge({self.PATH: self.text(read=1, other=1)})
@@ -2508,6 +2526,7 @@ class ReviewerTests(unittest.TestCase):
             patch.object(status_comment, "gh", side_effect=gh),
             patch.object(review_start, "LEDGER", ledger),
             patch.object(review_start, "review_row", return_value=self.fixture_row()),
+            patch.object(review_start, "changes_game_rust", return_value=True),
             patch.dict(os.environ, {"CLAUDECODE": "1"}),
             patch(
                 "sys.argv",

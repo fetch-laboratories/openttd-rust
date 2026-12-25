@@ -520,10 +520,13 @@ def named_commits(
     return [sha for sha in line if sha in named]
 
 
-def inspects_unsafe_code(pr: int, review: review_start.Review) -> bool:
-    """Whether a review inspects unsafe_code bodies: porting, recheck, or an
-    accepted records review (never simulation or base)."""
-    if review.stage in ("porting", "recheck"):
+def inspects_unsafe_code(
+    pr: int, review: review_start.Review, required: tuple[str, ...]
+) -> bool:
+    """Whether a review inspects unsafe_code bodies: the last of the first stage
+    `required` (porting, or behaviour where it is alone), recheck, or an accepted
+    records review (never simulation or base)."""
+    if review.stage in ("porting", "recheck", required[-1]):
         return True
     return (
         review_start.kind_of(pr, review) == "records"

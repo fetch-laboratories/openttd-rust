@@ -19,6 +19,7 @@ Do not commit, push, request Full or merge.
 Verify each changed body does what the original does.
 
 - **Same operations, same order.** Read every changed body beside its original callee by callee (not only against earlier Rust): guards, fatal paths, assertions, widths, return values, service/command calls, random draws, partial effects on early return and lifetimes. Manually compare every error string and parameter for commands, loads and scripts.
+- **Alone.** Where the PR gets no porting review (`ci.py reviewer <PR> --check` names its first stage), judge its new and changed `unsafe_code` items too, as [a records review](#a-records-review) does.
 - **Evidence.** A changed path newly left unreached or unobserved by cited scenarios and tests is a finding.
 - **Non-game-code PRs.** Review alone. The plan and the tool's prior behaviour stand for the original: check each planned case, failure, signal and race, and verify tests break if behaviour drops (Ruff checks Python style). Also rule on recorded exceptions and cleanup records as a porting reviewer would.
 
@@ -39,7 +40,7 @@ Verify each changed body reaches what it uses per [porting](porting.md).
 Read only fixing commits (not the PR again) against the named reports ([review](workflow.md#review)), and the conflict resolutions of any base update since them. An accepted re-check or any closure check is the PR's last review (except, within the [three rounds](workflow.md#review), pending cleanup records or post-review changed `unsafe_code` items, which take a [records review](#a-records-review)).
 
 - State for each earlier finding whether its fixing commit resolves it or the implementer's citation allows it. Name on the closing disposition line each base-update merge SHA whose conflict resolutions you read so `ci.py enqueue` credits the coverage.
-- Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>`, which lists both pending JSON cleanup records and any exempt `#[expect(unsafe_code)]` items whose body changed since the last unsafe-reviewing report (`porting`, `recheck`, or accepted `records`). Judge each as in [a records review](#a-records-review), emitting a fenced `cleanup-acceptance` block (full 40-digit reviewed head SHA) for each pending JSON record that holds (exempt items need no fence).
+- Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>`, which lists both pending JSON cleanup records and any exempt `#[expect(unsafe_code)]` items whose body changed since the last unsafe-reviewing report (`porting`, a sole `behaviour`, `recheck`, or accepted `records`). Judge each as in [a records review](#a-records-review), emitting a fenced `cleanup-acceptance` block (full 40-digit reviewed head SHA) for each pending JSON record that holds (exempt items need no fence).
 - Raise new Major findings only in lines changed by fixing commits, in judged pending records/changed `unsafe_code` items (including obligations Rust adds beyond the original), or for behaviour differences on producible game input anywhere.
 - Anything else is a non-blocking `Minor` note above the closing disposition (keeps acceptance; fixed without further review or recorded as residue) or dropped per [severity calibration](#severity-calibration).
 
@@ -54,7 +55,7 @@ Covers a conflicting base update (`base` in your task): its conflict resolutions
 
 Covers pending non-exempt cleanup records or `unsafe_code` items changed after the last unsafe-reviewing report ([review](workflow.md#review)); it does not re-review the fixes.
 
-- At the PR's current head (never a superseded commit), run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` (lists both pending JSON cleanup records and any exempt `#[expect(unsafe_code)]` items whose body changed since the last `porting`, `recheck`, or accepted `records` report). Judge every listed item (pending JSON records and changed exempt `#[expect(unsafe_code)]` items) under [cleanup records](#a-porting-review) and [where `unsafe` sits](porting.md#where-unsafe-sits) (necessity, minimal scope, added obligations beyond the original).
+- At the PR's current head (never a superseded commit), run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` (lists both pending JSON cleanup records and any exempt `#[expect(unsafe_code)]` items whose body changed since the last `porting`, sole `behaviour`, `recheck`, or accepted `records` report). Judge every listed item (pending JSON records and changed exempt `#[expect(unsafe_code)]` items) under [cleanup records](#a-porting-review) and [where `unsafe` sits](porting.md#where-unsafe-sits) (necessity, minimal scope, added obligations beyond the original).
 - Raise other Major findings only for behaviour differences on producible game input; anything else is a non-blocking `Minor` note above the closing disposition or dropped.
 - Report as a porting review, emitting a `cleanup-acceptance` block for any pending JSON record that holds (no fence needed for exempt `#[expect(unsafe_code)]` items); name the judged items on the bodies-compared line.
 

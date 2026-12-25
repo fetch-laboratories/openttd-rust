@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -2948,6 +2948,7 @@ def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
         reports = independent_reviews(
             ctx.pr, comments, reviews, ctx.head, author_of(ctx.pull.get("body") or "")
         ).reports
+    required = ci_review_gate.required_stages(replace(ctx, files=files))
     inspecting = [
         report
         for report in reports
@@ -2960,6 +2961,7 @@ def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
                 report.url or None,
                 report.disposition,
             ),
+            required,
         )
     ]
     if not inspecting:
