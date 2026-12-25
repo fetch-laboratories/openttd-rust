@@ -419,6 +419,14 @@ struct Ctx<'a> {
     world: World<'a>,
 }
 
+impl Ctx<'_> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        w::hit(w::ROAD_COMMANDS_ENTRIES);
+        Self::new(crate::command_post::roads())
+    }
+}
+
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
 /// entry: company counters, scratch results, towns and the nested rail command.
 #[allow(
@@ -426,11 +434,6 @@ struct Ctx<'a> {
     reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
-    /// The context of a command's procedure, over the process's tables.
-    fn of_tables() -> Self {
-        w::hit(w::ROAD_COMMANDS_ENTRIES);
-        Self::new(crate::command_post::roads())
-    }
     /// The entry's context over the road command table and the tables it names.
     fn new(s: &'a RoadCommandServices) -> Self {
         // SAFETY: native immutable process-lifetime tables.

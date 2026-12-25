@@ -176,19 +176,7 @@ struct Ctx<'a> {
     world: World<'a>,
 }
 
-/// The entry's tables, and the operations whose native contracts hold for the synchronous
-/// entry: company counters, scratch results, towns and the nested commands of other
-/// owners.
-#[allow(
-    unsafe_code,
-    reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
-)]
-impl<'a> Ctx<'a> {
-    /// The context of a command's procedure, over the process's tables.
-    fn of_tables() -> Self {
-        // SAFETY: The table lives for the process.
-        Self::new(unsafe { &*crate::command_post::tile_owners().tunnel_bridge })
-    }
+impl Ctx<'_> {
     /// `CmdBuildBridge` with its scratch results.
     fn build_bridge(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildBridge) {
         with_costs(
@@ -210,6 +198,21 @@ impl<'a> Ctx<'a> {
         with_costs(self.cost, |[ret]| {
             self.cmd_build_tunnel(cost, ret, flags, args);
         });
+    }
+}
+
+/// The entry's tables, and the operations whose native contracts hold for the synchronous
+/// entry: company counters, scratch results, towns and the nested commands of other
+/// owners.
+#[allow(
+    unsafe_code,
+    reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
+)]
+impl<'a> Ctx<'a> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        // SAFETY: The table lives for the process.
+        Self::new(unsafe { &*crate::command_post::tile_owners().tunnel_bridge })
     }
     /// The entry's context over the tunnel/bridge table and the tables it names.
     fn new(s: &'a TunnelBridgeServices) -> Self {

@@ -412,6 +412,7 @@ impl CommandCallback {
     /// matches with the command arguments.
     fn matches(self, cmd: Commands) -> bool {
         let CallbackForm::Typed(types) = self.entry().form else {
+            // Callback type is CommandCallback or CommandCallbackData.
             return true;
         };
         let entry = crate::command_table::entry(cmd);

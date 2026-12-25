@@ -590,10 +590,6 @@ const _: u32 = 28 - GOAL_QUESTION_BUTTON_COUNT;
 
 /// `CmdGoalQuestion`: ask a goal related question.
 #[allow(
-    unsafe_code,
-    reason = "the network frame table, read through the command post table"
-)]
-#[allow(
     clippy::cast_possible_truncation,
     reason = "`CompanyID company = (CompanyID)target` in `CmdGoalQuestion`"
 )]

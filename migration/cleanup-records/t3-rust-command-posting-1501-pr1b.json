@@ -1,0 +1,41 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/command.rs | trait PostedCommand > fn post_at | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "PostedCommand::post_at",
+    "source_contract": "`Post(err_message, callback, location, args...)` of `CommandHelper<Tcmd, ..., false>` (src/command_func.h), the only Post of the 15 commands with CommandFlag::Location.",
+    "existing_alternatives": "Leaving it out: each window owner would then add it to a trait it does not own. The unit test of its tile check is its one caller.",
+    "reason": "No Rust caller posts a command with a location yet; the first ported window that does makes the expectation fail, which removes it.",
+    "retiring_owner": "#1505 (the first window owner that posts such a command)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/network_command.rs | macro callbacks | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "The 28 constants of CommandCallback",
+    "source_contract": "`_callback_tuple` (src/network/network_command.cpp), whose index goes over the network.",
+    "existing_alternatives": "Adding each constant with its first Rust caller: the table and its names would then come from two lists.",
+    "reason": "The rows give every callback its name at once; the windows that post with them are still C++.",
+    "retiring_owner": "#1505 (the window owners)",
+    "retirement_condition": "When Rust windows name every callback."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/network_command.rs | macro callbacks | allow non_upper_case_globals",
+    "before": 0,
+    "after": 1,
+    "operation": "The 28 constants of CommandCallback",
+    "source_contract": "The names of the original's callback functions, such as CcPlaySound_EXPLOSION.",
+    "existing_alternatives": "Upper-case names, which would leave the original's vocabulary.",
+    "reason": "A window names a callback as the original does.",
+    "retiring_owner": "none: the original's vocabulary",
+    "retirement_condition": "When the original names are given up."
+  }
+]
