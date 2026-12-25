@@ -117,6 +117,18 @@ CURRENCY = (
     b'[currency]\nrate = 5\nseparator = " "\nto_euro = 2005\n'
     b'prefix = "\xe2\x82\xac "inner" "\nsuffix = " cr\xc3\xa9dits"\n'
 )
+# The font settings: the names keep their spaces, inner quotes and characters, and the sizes stay
+# between 0 and 72. No system has these fonts.
+FONTS = (
+    b'small_font = " an "inner" quote "\n'
+    b"medium_font = \xc3\x9cnkn\xc3\xb6wn Sans, Bold Oblique\n"
+    b"large_font = absent/folder/large.ttf\n"
+    b'mono_font = " "\n'
+)
+FONT_SIZES = (
+    b"small_size = 73\nmedium_size = -5\nlarge_size = 4294967295\nmono_size = 12\n"
+    b"global_aa = false\nprefer_sprite_font = true\n"
+)
 
 
 def language(
@@ -170,6 +182,11 @@ CASES = (
         "currency",
         {"openttd.cfg": CURRENCY},
         (("openttd.cfg", CURRENCY),),
+    ),
+    Case(
+        "fonts",
+        {"openttd.cfg": b"[misc]\n" + FONTS + FONT_SIZES},
+        (("openttd.cfg", FONTS), ("openttd.cfg", b"\nprefer_sprite_font = true\n")),
     ),
     language(
         "configured",
