@@ -8,16 +8,13 @@
 /** @file townname.cpp %Town name generators. */
 
 #include "stdafx.h"
-#include "string_func.h"
 #include "townname_type.h"
 #include "town.h"
-#include "strings_func.h"
 #include "core/random_func.hpp"
 #include "genworld.h"
 #include "gfx_layout.h"
-#include "strings_internal.h"
 
-#include "rust/townname_ffi.h"
+#include "rust/strings_ffi.h"
 #include "rust/town_name_ffi.h"
 #include "rust/presentation_services.h"
 #include "rust/services_ffi.h"
@@ -36,23 +33,6 @@ TownNameParams::TownNameParams(const Town *t)
 
 
 /**
- * Fills builder with specified town name.
- * @param builder       The string builder.
- * @param par           Town name parameters.
- * @param townnameparts 'Encoded' town name.
- */
-static void GetTownName(StringBuilder &builder, const TownNameParams *par, uint32_t townnameparts)
-{
-	if (par->grfid == 0) {
-		auto tmp_params = MakeParameters(townnameparts);
-		GetStringWithArgs(builder, par->type, tmp_params);
-		return;
-	}
-
-	GRFTownNameGenerate(builder, par->grfid, par->type, townnameparts);
-}
-
-/**
  * Get the town name for the given parameters and parts.
  * @param par Town name parameters.
  * @param townnameparts 'Encoded' town name.
@@ -61,20 +41,8 @@ static void GetTownName(StringBuilder &builder, const TownNameParams *par, uint3
 std::string GetTownName(const TownNameParams *par, uint32_t townnameparts)
 {
 	std::string result;
-	StringBuilder builder(result);
-	GetTownName(builder, par, townnameparts);
+	openttd_rust_get_town_name_with_params(par, townnameparts, &result);
 	return result;
-}
-
-/**
- * Fills builder with town's name.
- * @param builder String builder.
- * @param t       The town to get the name from.
- */
-void GetTownName(StringBuilder &builder, const Town *t)
-{
-	TownNameParams par(t);
-	GetTownName(builder, &par, t->townnameparts);
 }
 
 /**
@@ -84,8 +52,9 @@ void GetTownName(StringBuilder &builder, const Town *t)
  */
 std::string GetTownName(const Town *t)
 {
-	TownNameParams par(t);
-	return GetTownName(&par, t->townnameparts);
+	std::string result;
+	openttd_rust_get_town_name(t, &result);
+	return result;
 }
 
 
@@ -117,24 +86,4 @@ bool GenerateTownName(Randomizer &randomizer, uint32_t *townnameparts, TownNames
 {
 	TownNameParams par(_settings_game.game_creation.town_name);
 	return openttd_rust_town_generate_name(&GetRustSharedServices(), &randomizer, townnameparts, &par, town_names == nullptr ? nullptr : town_names->owner);
-}
-
-
-
-
-/**
- * Generates town name from given seed.
- * @param builder string builder to write to
- * @param lang    town name language
- * @param seed    generation seed
- */
-void GenerateTownNameString(StringBuilder &builder, size_t lang, uint32_t seed)
-{
-	static_assert(BUILTIN_TOWNNAME_GENERATOR_COUNT == 21);
-	assert(lang < BUILTIN_TOWNNAME_GENERATOR_COUNT);
-	/* Append outside Rust; RAII also frees the result if the C++ allocation throws. */
-	auto result = std::unique_ptr<OpenTTDTownNameResult, decltype(&openttd_rust_townname_destroy)>(openttd_rust_townname_generate(&GetRustSharedServices(), lang, seed), openttd_rust_townname_destroy);
-	size_t length;
-	const char *data = openttd_rust_townname_data(result.get(), &length);
-	builder.Put(std::string_view(data, length));
 }

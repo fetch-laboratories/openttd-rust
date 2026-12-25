@@ -57,7 +57,7 @@ pub(crate) fn get_valid_engine(s: &Services, engine_id: EngineID) -> Option<Engi
     }
     let engines = script_host::engines(s);
     let e = engine_capabilities::get_if_valid(engines.capabilities, engine_id)?;
-    if !engine::is_enabled(engines, e) {
+    if !engine::is_enabled(engines.shared(), e) {
         return None;
     }
 

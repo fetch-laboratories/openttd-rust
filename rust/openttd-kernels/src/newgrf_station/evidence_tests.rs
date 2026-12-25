@@ -23,7 +23,6 @@ use crate::station_type::{
     StationAnimationTriggers, StationFacilities, StationFacility, StationID,
 };
 use crate::test_kit::{TestStations, leak};
-use std::cell::RefCell;
 
 /// `_random.state = state`.
 pub(crate) fn seed(state: [u32; 2]) {
@@ -537,21 +536,6 @@ fn a_random_trigger_waits_for_the_others_and_for_the_last_cargo() {
 }
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    /// The callback results that reached `GetErrorMessageFromLocationCallbackResult`.
-    static LOCATION: RefCell<Vec<(u16, StringID)>> = const { RefCell::new(Vec::new()) };
-}
-extern "C" fn location_result(
-    _: *mut CommandCost,
-    cb_res: u16,
-    _: *const i32,
-    registers: usize,
-    _: *const crate::newgrf::GRFFile,
-    default_error: StringID,
-) {
-    assert_eq!(registers, 16);
-    LOCATION.with_borrow_mut(|results| results.push((cb_res, default_error)));
-}
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     leak(crate::station_cmd::CommandServicesTable {
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
@@ -569,13 +553,27 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
     let north = TileIndex::from_base(10 * 64 + 10);
     let tile = TileIndex::from_base(12 * 64 + 11);
     let mut map = TestMap::new(6, 6).with_shared(|s| {
+        s.current_company = crate::test_tables::const_default0;
+        s.local_company = crate::test_tables::const_default0;
         s.station_commands = station_commands;
         s.settings = leak(crate::settings_type::SettingAddresses {
             landscape: leak(0_u8),
             ..crate::settings_type::SettingAddresses::NULL
         });
-        s.get_error_message_from_location_callback_result = location_result;
     });
+    // The file's texts that the results 0 and 1 name.
+    let texts = [0, 1].map(|text| {
+        crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
+            grfid: 0x602,
+            stringid: crate::newgrf_text_type::GRFStringID::GRFSTR_MISC_GRF_TEXT + text,
+            langid_to_add: 1,
+            new_scheme: true,
+            allow_newlines: false,
+            text_to_add: b"text",
+            def_string: crate::table::strings::STR_UNDEFINED,
+        })
+    });
+    let wrong_direction = STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION;
     // The west corner is up: `SLOPE_W`.
     map.set_height(TileIndex::from_base(tile.base() + 1), 1);
     let (_tables, _) = Tables::install(map.shared());
@@ -587,13 +585,13 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
         (Axis::AXIS_X, 0x11, 0x0203_0201, 1),
         (Axis::AXIS_Y, 0x14, 0x0203_0102, 4),
     ] {
-        for (version, answer, result) in [
-            (6, 0x400, Some(0)),
-            (7, 0x400, Some(0)),
-            (8, 0x400, Some(0x400)),
-            (6, 0x401, Some(1)),
-            (7, 0x401, Some(1)),
-            (8, 0x401, Some(0x401)),
+        for (version, answer, error) in [
+            (6, 0x400, Some(texts[0])),
+            (7, 0x400, Some(texts[0])),
+            (8, 0x400, None),
+            (6, 0x401, Some(texts[1])),
+            (7, 0x401, Some(texts[1])),
+            (8, 0x401, Some(wrong_direction)),
             (6, CALLBACK_FAILED, None),
             (8, CALLBACK_FAILED, None),
         ] {
@@ -613,12 +611,12 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
                 3,
                 2,
             );
-            let expected: Vec<_> = result
-                .map(|result| (result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION))
-                .into_iter()
-                .collect();
-            assert_eq!(LOCATION.take(), expected, "version {version}, {answer:#x}");
-            assert!(cost.state().succeeded());
+            let state = cost.state();
+            assert_eq!(
+                state.failed.then_some(state.error),
+                error,
+                "version {version}, {answer:#x}"
+            );
             assert_eq!(
                 [0x100, 0x101, 0x102].map(get_register),
                 [slope, place, land]

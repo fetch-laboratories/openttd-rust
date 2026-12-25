@@ -24,6 +24,7 @@ typedef struct {
 	uint64_t value;
 	const uint8_t *bytes;
 	size_t length;
+	uint32_t type; ///< StringParameter::type; encoding does not read it.
 	uint8_t kind;
 } OpenTTDRustEncodedParameter;
 

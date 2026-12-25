@@ -11,6 +11,7 @@
 //! next replacement, addition or cleanup, and no table borrow spans a translation or a native
 //! callback.
 pub(crate) mod actions;
+pub(crate) mod text_stack;
 mod translation;
 use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
@@ -389,14 +390,15 @@ fn get_grf_string_from_grf_text(langids: impl Iterator<Item = u8>) -> Option<usi
     default_text
 }
 
-/// `GetGRFStringPtr`: get a C-string from a stringid set by a newgrf. Without a text in the
-/// current or a fallback language it answers the default string ID, which the C++ facade looks
-/// up with `GetStringPtr`.
-#[allow(
+/// `GetGRFStringPtr`: get a C-string from a stringid set by a newgrf.
+///
+/// # Safety
+/// During `'a` no string is added, replaced or cleaned up, and the language stays loaded.
+#[expect(
     unsafe_code,
     reason = "the process-wide text table (the module's contract)"
 )]
-fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> {
+pub(crate) unsafe fn get_grf_string_ptr<'a>(stringid: StringIndexInTab) -> &'a [u8] {
     let index = stringid.base() as usize;
     // SAFETY: The module's contract; each read ends before the assertion handler, which may
     // return.
@@ -404,19 +406,16 @@ fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> 
     native_assert!(unsafe { (*(*GRF_TEXT.get()).as_ptr().add(index)).grfid != 0 });
 
     // `_grf_text[stringid]` is unchecked where assertions are disabled.
-    // SAFETY: The module's contract; the borrow ends here, and the span it answers lasts
-    // until the table next changes.
-    let entry = unsafe { &*(*GRF_TEXT.get()).as_ptr().add(index) };
+    // SAFETY: The module's contract, and the caller's: the table does not change during the borrow.
+    let entry: &'a GRFTextEntry = unsafe { &*(*GRF_TEXT.get()).as_ptr().add(index) };
     let str = get_grf_string_from_grf_text_list(&entry.textholder);
     if let Some(text) = str {
-        return Ok(ByteSpan {
-            data: text.as_ptr(),
-            size: text.len(),
-        });
+        return text;
     }
 
     // Use the default string ID if the fallback string isn't available
-    Err(entry.def_string)
+    // SAFETY: The caller's contract.
+    unsafe { crate::strings::get_string_ptr(entry.def_string) }
 }
 
 /// `SetCurrentGrfLangID`: equivalence setter function between game and newgrf langID. This
@@ -514,29 +513,6 @@ pub unsafe extern "C" fn openttd_rust_grf_text_translate(
 #[allow(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_grf_text_id(grfid: u32, stringid: u32) -> u32 {
     get_grf_string_id(grfid, GRFStringID::from_base(stringid)).base()
-}
-
-/// `GetGRFStringPtr`: the text, or a null span and the default string ID in `def_string`.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "export writing the caller's default string slot"
-)]
-pub unsafe extern "C" fn openttd_rust_grf_text_get(
-    _shared: &crate::services::Services,
-    stringid: usize,
-    def_string: *mut u32,
-) -> ByteSpan {
-    match get_grf_string_ptr(string_index_in_tab(stringid)) {
-        Ok(text) => text,
-        Err(fallback) => {
-            // SAFETY: The caller passes a live slot.
-            unsafe {
-                def_string.write(fallback.base());
-            }
-            ByteSpan::EMPTY
-        }
-    }
 }
 
 /// `GetGRFStringFromGRFText(const GRFTextList &)` for the C++ facade: the text, or a null
@@ -683,8 +659,11 @@ mod tests {
 
     static ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
 
-    fn shared() -> crate::services::Services {
-        crate::services::fixture()
+    /// `GetGRFStringPtr` of the first text, copied.
+    #[expect(unsafe_code, reason = "a view that the copy ends")]
+    fn text_of_first() -> Vec<u8> {
+        // SAFETY: Nothing changes the table before the copy.
+        unsafe { get_grf_string_ptr(StringIndexInTab::from_base(0)) }.to_vec()
     }
     /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)`.
     fn newgrf_string_id(index: u32) -> StringID {
@@ -712,7 +691,7 @@ mod tests {
         reason = "the process-wide text table and the native exports under test"
     )]
     extern "C" fn returning_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        // SAFETY: The isolated child runs this test alone; `openttd_rust_grf_text_get` holds no
+        // SAFETY: The isolated child runs this test alone; `GetGRFStringPtr` holds no
         // table borrow across the assertion, so each borrow here is the only one.
         unsafe {
             match ASSERTIONS.fetch_add(1, Ordering::SeqCst) {
@@ -809,23 +788,20 @@ mod tests {
             clean_up_strings();
             add(123, 0xd000, 2, b"German", 42);
             openttd_rust_grf_text_set_language(1);
-            let mut default = 0;
-            assert!(
-                openttd_rust_grf_text_get(&shared(), 0, &raw mut default)
-                    .data
-                    .is_null()
-            );
-            assert_eq!(default, 42);
+            // The text without one is that of the default string.
+            crate::language::testing::install_strings(&[(
+                StringID::from_base(42),
+                b"default".to_vec(),
+            )]);
+            assert_eq!(text_of_first(), b"default");
             openttd_rust_grf_text_set_language(2);
         }
         std::thread::scope(|scope| {
             scope
                 // SAFETY: As above; the spawning thread waits, and the span
                 // is read before the table changes again.
-                .spawn(|| unsafe {
-                    let mut default = 0;
-                    let text = openttd_rust_grf_text_get(&shared(), 0, &raw mut default);
-                    assert_eq!(crate::utf8::borrow(text.data, text.size), b"German");
+                .spawn(|| {
+                    assert_eq!(text_of_first(), b"German");
                     assert_eq!(openttd_rust_grf_text_check_language_abi(4, 6), 1);
                     assert_eq!(openttd_rust_grf_text_check_language_abi(1, 7), 0);
                     assert_eq!(openttd_rust_grf_text_check_language_abi(0x7f, 7), 1);
@@ -834,15 +810,10 @@ mod tests {
                 .join()
                 .unwrap();
         });
-        // SAFETY: As above; the span is read before the table is cleaned.
-        unsafe {
-            let mut default = 0;
-            let text = openttd_rust_grf_text_get(&shared(), 0, &raw mut default);
-            assert_eq!(crate::utf8::borrow(text.data, text.size), b"Deutsch");
-            clean_up_strings();
-            assert_eq!(openttd_rust_grf_text_id(123, 0xd000), STR_UNDEFINED.base());
-            openttd_rust_grf_text_set_language(1);
-        }
+        assert_eq!(text_of_first(), b"Deutsch");
+        clean_up_strings();
+        assert_eq!(openttd_rust_grf_text_id(123, 0xd000), STR_UNDEFINED.base());
+        openttd_rust_grf_text_set_language(1);
     }
 
     /// Where assertions return, `GetGRFStringPtr` reads the entry again after each of its two
@@ -855,14 +826,7 @@ mod tests {
     fn returning_assertions_read_the_table_after_the_handler() {
         crate::services_assert::isolate_test!(isolate_test_check, returning_assert);
         clean_up_strings();
-        let mut default = 0;
-        // SAFETY: The isolated child runs this test alone; `default` is a live local.
-        let text = unsafe { openttd_rust_grf_text_get(&shared(), 0, &raw mut default) };
-        assert_eq!(
-            // SAFETY: The span is the table's entry text, which nothing changes before this read.
-            unsafe { crate::utf8::borrow(text.data, text.size) },
-            b"assertion"
-        );
+        assert_eq!(text_of_first(), b"assertion");
         assert_eq!(ASSERTIONS.load(Ordering::SeqCst), 2);
         clean_up_strings();
     }

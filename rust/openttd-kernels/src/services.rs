@@ -196,6 +196,7 @@ impl ByteSpan {
 }
 
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
+pub(crate) use crate::services_assert::shared;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -220,6 +221,9 @@ crate::abi::service_table! {
 #[derive(Clone, Copy)]
 pub struct Services {
     // Tables of other owners.
+    /// `GetRustClockServices`: the clock table, resolved lazily to avoid native static-init
+    /// cycles.
+    pub clock: extern "C" fn() -> *const crate::timer_game_common::ClockServices,
     /// `GetRustCommandPostServices`: the command post table.
     pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
     /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
@@ -244,6 +248,9 @@ pub struct Services {
     pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
     /// `GetRustTypeAvailabilityServices`: the type availability table.
     pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
+    /// `GetRustVehicleServices`: the vehicle table, resolved lazily to avoid native static-init
+    /// cycles.
+    pub vehicles: extern "C" fn() -> *const crate::vehicle::VehicleServices,
     /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
     /// static-init cycles.
     pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
@@ -255,6 +262,12 @@ pub struct Services {
     /// `_local_company = company`.
     pub set_local_company_id: extern "C" fn(u8),
     // Game state, read as values.
+    /// `_settings_game.locale.digit_decimal_separator`, until it is set.
+    pub digit_decimal_separator: extern "C" fn() -> ByteSpan,
+    /// `_settings_game.locale.digit_group_separator`, until it is set.
+    pub digit_group_separator: extern "C" fn() -> ByteSpan,
+    /// `_settings_game.locale.digit_group_separator_currency`, until it is set.
+    pub digit_group_separator_currency: extern "C" fn() -> ByteSpan,
     /// `EconomyIsInRecession()`.
     pub recession: extern "C" fn() -> bool,
     /// The variables of `rev.h`: a record constant for the process, read through
@@ -273,20 +286,6 @@ pub struct Services {
     /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
     // NewGRF files and callbacks.
-    /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
-    /// default_error)`: the error message of a shape, location or slope check callback
-    /// result, written to `out`, with the text parameter stack as an address and length.
-    pub get_error_message_from_location_callback_result: extern "C" fn(
-        *mut CommandCost,
-        u16,
-        *const i32,
-        usize,
-        *const crate::newgrf::GRFFile,
-        crate::strings_type::StringID,
-    ),
-    /// `std::sort(specs, specs + count, &CargoSpecClassSorter)`, which compares names by
-    /// `GetString` and can so read `_sorted_cargo_specs`.
-    pub sort_cargo_specs: extern "C" fn(*mut *const crate::cargotype::CargoSpec, usize),
     /// `target->data = source->data`: the native assignment, which counts the owners.
     pub sound_data_assign:
         extern "C" fn(*mut crate::sound_type::SoundEntry, *const crate::sound_type::SoundEntry),
@@ -364,6 +363,26 @@ impl Services {
         unsafe { &*self.settings }
     }
 
+    /// The clock table.
+    #[expect(
+        unsafe_code,
+        reason = "a reference to the process-lifetime clock table"
+    )]
+    pub(crate) fn clock(&self) -> &'static crate::timer_game_common::ClockServices {
+        // SAFETY: The module's contract: C++ returns the process-lifetime table.
+        unsafe { &*(self.clock)() }
+    }
+
+    /// The vehicle table.
+    #[expect(
+        unsafe_code,
+        reason = "a reference to the process-lifetime vehicle table"
+    )]
+    pub(crate) fn vehicles(&self) -> &'static crate::vehicle::VehicleServices {
+        // SAFETY: As `clock`.
+        unsafe { &*(self.vehicles)() }
+    }
+
     /// The sprite-group table.
     #[allow(
         unsafe_code,
@@ -430,6 +449,7 @@ crate::abi::layouts! {
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
         // Tables of other owners.
+        clock,
         command_post,
         company_identity,
         map,
@@ -441,12 +461,16 @@ crate::abi::layouts! {
         station_catchment,
         station_commands,
         type_availability,
+        vehicles,
         water_services,
         // Companies.
         current_company,
         local_company,
         set_local_company_id,
         // Game state, read as values.
+        digit_decimal_separator,
+        digit_group_separator,
+        digit_group_separator_currency,
         recession,
         revision,
         tick_counter,
@@ -457,8 +481,6 @@ crate::abi::layouts! {
         // Vehicles.
         vehicle_next,
         // NewGRF files and callbacks.
-        get_error_message_from_location_callback_result,
-        sort_cargo_specs,
         sound_data_assign,
         sound_entries_construct,
         sound_entries_destroy,
@@ -518,6 +540,9 @@ pub fn fixture() -> Services {
     extern "C" fn tick0() -> u64 {
         0
     }
+    extern "C" fn no_separator() -> ByteSpan {
+        ByteSpan::EMPTY
+    }
     extern "C" fn play_sound(_: u32, _: u16) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
@@ -530,6 +555,7 @@ pub fn fixture() -> Services {
     }
     Services {
         // Tables of other owners.
+        clock: crate::test_tables::unreachable0,
         command_post: crate::test_tables::unreachable0,
         company_identity: crate::test_kit::no_companies,
         map: crate::map_func::fixture::statics(),
@@ -545,12 +571,16 @@ pub fn fixture() -> Services {
         station_catchment: crate::test_tables::unreachable0,
         station_commands: crate::test_tables::unreachable0,
         type_availability: crate::test_tables::unreachable0,
+        vehicles: crate::test_tables::unreachable0,
         water_services: crate::test_tables::unreachable0,
         // Companies.
         current_company,
         local_company: current_company,
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
+        digit_decimal_separator: no_separator,
+        digit_group_separator: no_separator,
+        digit_group_separator_currency: no_separator,
         recession: flag0,
         revision: crate::test_tables::unreachable0,
         tick_counter: tick0,
@@ -561,8 +591,6 @@ pub fn fixture() -> Services {
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
-        get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
-        sort_cargo_specs: crate::test_tables::unreachable2,
         sound_data_assign: crate::test_tables::unreachable2,
         sound_entries_construct: crate::test_tables::unreachable2,
         sound_entries_destroy: crate::test_tables::unreachable2,
@@ -605,6 +633,10 @@ impl Cost<'_> {
     /// `CommandCost(msg, extra_msg)`: an error with an extra message.
     pub(crate) fn error_extra(self, msg: StringID, extra_msg: StringID) {
         (self.1.error_extra)(self.0, msg.base(), extra_msg.base());
+    }
+    /// `SetEncodedMessage(message)`.
+    pub(crate) fn set_encoded_message(self, message: &crate::strings_type::EncodedString) {
+        (self.1.set_encoded_message)(self.0, message.span());
     }
     /// `CommandCost(EXPENSES_CONSTRUCTION, cost)`.
     pub(crate) fn set(self, money: i64) {

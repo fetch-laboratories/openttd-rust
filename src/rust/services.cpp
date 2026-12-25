@@ -141,6 +141,7 @@ static void RustBadVariantAccess() noexcept
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Tables of other owners. */
+	.clock = []() noexcept { return &GetRustClockServices(); },
 	.command_post = GetRustCommandPostServices,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
 	.map = &_rust_map,
@@ -152,12 +153,16 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
+	.vehicles = []() noexcept { return &GetRustVehicleServices(); },
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
 	/* Companies. */
 	.current_company = RustCurrentCompanyID,
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
+	.digit_decimal_separator = []() noexcept { return RustByteSpan(_settings_game.locale.digit_decimal_separator); },
+	.digit_group_separator = []() noexcept { return RustByteSpan(_settings_game.locale.digit_group_separator); },
+	.digit_group_separator_currency = []() noexcept { return RustByteSpan(_settings_game.locale.digit_group_separator_currency); },
 	.recession = SharedRecession,
 	.revision = []() noexcept {
 		static const OpenTTDRevision revision{
@@ -176,8 +181,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Vehicles. */
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
-	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
-	.sort_cargo_specs = SortCargoSpecs,
 	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
 	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
 	.sound_entries_destroy = [](SoundEntry *first, size_t count) noexcept { std::destroy_n(first, count); },

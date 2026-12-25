@@ -160,7 +160,6 @@ inline std::span<const GRFFile> GetAllGRFFiles()
 	return {files.data, files.size};
 }
 
-StringID MapGRFStringID(uint32_t grfid, GRFStringID str);
 void ShowNewGRFError();
 
 #endif /* NEWGRF_H */

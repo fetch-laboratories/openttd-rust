@@ -204,6 +204,7 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 /// `crate::services::Services` with every callback unreachable.
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Tables of other owners.
+    clock: unreachable0,
     command_post: unreachable0,
     company_identity: unreachable0,
     map: ptr::null_mut(),
@@ -218,12 +219,16 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_catchment: unreachable0,
     station_commands: unreachable0,
     type_availability: unreachable0,
+    vehicles: unreachable0,
     water_services: unreachable0,
     // Companies.
     current_company: unreachable0,
     local_company: unreachable0,
     set_local_company_id: unreachable1,
     // Game state, read as values.
+    digit_decimal_separator: unreachable0,
+    digit_group_separator: unreachable0,
+    digit_group_separator_currency: unreachable0,
     recession: unreachable0,
     revision: unreachable0,
     tick_counter: unreachable0,
@@ -235,8 +240,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Vehicles.
     vehicle_next: unreachable1,
     // NewGRF files and callbacks.
-    get_error_message_from_location_callback_result: unreachable6,
-    sort_cargo_specs: unreachable2,
     sound_data_assign: unreachable2,
     sound_entries_construct: unreachable2,
     sound_entries_destroy: unreachable2,

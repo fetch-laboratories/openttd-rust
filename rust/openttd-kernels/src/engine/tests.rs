@@ -541,15 +541,15 @@ fn is_enabled_tests_the_name_before_the_climate() {
     let mut e = road();
     e.info.string_id = STR_NEWGRF_INVALID_ENGINE.base();
     assert!(!is_enabled(
-        &crate::test_tables::ENGINE,
+        &crate::test_tables::SHARED,
         EngineRef::of(&raw const e)
     ));
     let (s, settings) = fixture(vec![road()], 0);
     finish();
     let e = engine(EngineID::from_base(0));
-    assert!(is_enabled(s, e));
+    assert!(is_enabled(s.shared(), e));
     settings.climate.set(LandscapeType::Arctic.to_underlying());
-    assert!(!is_enabled(s, e));
+    assert!(!is_enabled(s.shared(), e));
 }
 
 /// `CmdEngineCtrl` by the deity gives a company the types of the engine it allows, and takes

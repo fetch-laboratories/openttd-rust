@@ -690,14 +690,18 @@ impl Engine<'_> {
         if result == CALLBACK_FAILED {
             self.success();
         } else {
-            let shared = self.s.shared();
-            (shared.get_error_message_from_location_callback_result)(
-                self.cost.0,
+            crate::newgrf_commons::get_error_message_from_location_callback_result(
+                self.cost,
                 result,
-                regs100.as_ptr(),
-                regs100.len(),
-                // SAFETY: The candidate's spec lives for the process.
-                unsafe { (*indspec).grf_prop.props.grffile }.cast(),
+                &regs100,
+                // SAFETY: The candidate's spec lives for the process, and its callback resolved in
+                // its live file.
+                unsafe {
+                    crate::newgrf::GRFFileRef::of(
+                        self.s.shared(),
+                        (*indspec).grf_prop.props.grffile.cast(),
+                    )
+                },
                 STR_ERROR_SITE_UNSUITABLE,
             );
         }
@@ -748,26 +752,24 @@ impl Engine<'_> {
             } else {
                 self.success();
             }
-        } else if unsafe {
-            crate::newgrf::GRFFileRef::of(self.s.shared(), (*its).grf_prop.props.grffile.cast())
+            return;
         }
-        .grf_version()
-            < 7
-        {
+        // SAFETY: The tile's spec lives for the process, and its callback resolved in its live file.
+        let grffile = unsafe {
+            crate::newgrf::GRFFileRef::of(self.s.shared(), (*its).grf_prop.props.grffile.cast())
+        };
+        if grffile.grf_version() < 7 {
             if callback_res != 0 {
                 self.success();
             } else {
                 self.fail(STR_ERROR_SITE_UNSUITABLE);
             }
         } else {
-            let shared = self.s.shared();
-            (shared.get_error_message_from_location_callback_result)(
-                self.cost.0,
+            crate::newgrf_commons::get_error_message_from_location_callback_result(
+                self.cost,
                 callback_res,
-                regs100.as_ptr(),
-                regs100.len(),
-                // SAFETY: The tile's spec lives for the process.
-                unsafe { (*its).grf_prop.props.grffile }.cast(),
+                &regs100,
+                grffile,
                 STR_ERROR_SITE_UNSUITABLE,
             );
         }

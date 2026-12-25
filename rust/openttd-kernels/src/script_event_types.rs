@@ -471,7 +471,7 @@ impl ScriptEventEnginePreview {
     fn get_valid_engine(self, s: &Services) -> Option<EngineRef> {
         let engines = script_host::engines(s);
         engine_capabilities::get_if_valid(engines.capabilities, self.engine)
-            .filter(|&e| crate::engine::is_enabled(engines, e))
+            .filter(|&e| crate::engine::is_enabled(engines.shared(), e))
     }
 
     /// `IsEngineValid`: check whether the engine from this preview is still valid.

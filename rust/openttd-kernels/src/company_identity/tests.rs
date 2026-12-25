@@ -164,7 +164,6 @@ fn window(effect: &Window) {
 }
 fn news(effect: &News) {
     trace(match effect {
-        News::GetString(string, params) => format!("GetString {string} {params:?}"),
         News::ScriptEventNewText(event, name) => format!(
             "Event {} {} {}",
             event.r#type.to_underlying(),
@@ -193,6 +192,10 @@ fn news(effect: &News) {
 
 /// The identity table over `companies`, with `current` the current company.
 fn services(companies: Vec<Record>, current: u8) -> &'static Services {
+    crate::language::testing::install_strings(&[
+        crate::language::testing::numbers(STR_COMPANY_NAME, 1),
+        crate::language::testing::numbers(STR_PRESIDENT_NAME, 1),
+    ]);
     crate::news_func::testing::take();
     crate::window_func::testing::take();
     crate::news_func::testing::observe(Some(news));
@@ -327,7 +330,6 @@ fn rename_president_renames_an_unnamed_company() {
         [
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
-            format!("GetString {company} [0]"),
             format!("Event 33 0 S{company}:0"),
             format!("Event 33 0 S{company}:0"),
             format!(
@@ -336,7 +338,6 @@ fn rename_president_renames_an_unnamed_company() {
             ),
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
-            format!("GetString {president} [0]"),
             format!("Event 34 0 S{president}:0"),
             format!("Event 34 0 S{president}:0"),
         ]
@@ -367,7 +368,6 @@ fn rename_president_resets_and_refuses_a_taken_name() {
             ),
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
-            format!("GetString {president} [0]"),
             format!("Event 34 0 S{president}:0"),
             format!("Event 34 0 S{president}:0"),
         ]
@@ -614,10 +614,10 @@ fn generate_company_name_launches_an_ai_company() {
         generate_company_name(s, record(0));
         let str = SPECSTR_COMPANY_NAME_START.base() + 7;
         let mut expected = vec![
-            format!("GetString {str} [85]"),
             "MarkWholeScreenDirty".to_owned(),
-            format!("Event 33 0 S{str}:85"),
-            format!("Event 33 0 S{str}:85"),
+            // The Dutch generator's name for the town's parts.
+            "Event 33 0 Drogestad Transport".to_owned(),
+            "Event 33 0 Drogestad Transport".to_owned(),
         ];
         if ai {
             expected.extend([

@@ -7,12 +7,13 @@
 
 //! Functions related to I/O of strings (`strings_func.h`).
 //!
-//! Encoding runs in Rust; `GetString` formats natively until the strings port, through the
-//! news table of `news_func.rs`.
+//! [`get_string`] formats in `strings.rs`, and [`get_encoded_string`] encodes in `encoded.rs`.
 
+use crate::control_codes::{SCC_ENCODED, SCC_ENCODED_INTERNAL, SCC_RECORD_SEPARATOR};
 use crate::encoded::{self, Descriptor};
-use crate::news_func::services;
-use crate::services_assert::native_assert;
+use crate::services_assert::{asserting, native_assert};
+use crate::strings::get_string_with_params;
+use crate::strings_internal::StringParameter;
 use crate::strings_type::{
     EncodedString, StringID, StringIndexInTab, StringParameterData, StringTab, TAB_SIZE,
     TAB_SIZE_BITS, TAB_SIZE_GAMESCRIPT, TAB_SIZE_NEWGRF,
@@ -62,56 +63,39 @@ pub fn make_string_id(tab: StringTab, index: StringIndexInTab) -> StringID {
     )
 }
 
-/// `GetEncodedStringWithArgs`: encode a string with its parameters into an encoded string.
+/// `GetEncodedString`: encode a string with its parameters into an encoded string.
 /// The encoded string can be stored and decoded later without requiring parameters to be
 /// stored separately.
-///
-/// The original's `WITH_ASSERT` check that a string parameter is not itself encoded runs
-/// natively, here, before any later effect of the caller.
 pub(crate) fn get_encoded_string(
     id: StringID,
     params: &[StringParameterData<'_>],
 ) -> EncodedString {
-    let s = services();
-    let result = encoded::get_encoded_string_with_args(id, params, s.string_assertions != 0);
+    encode(id, params.iter().copied())
+}
+
+/// `GetEncodedStringWithArgs`: as [`get_encoded_string`].
+pub(crate) fn get_encoded_string_with_args(
+    id: StringID,
+    params: &[StringParameter<'_>],
+) -> EncodedString {
+    encode(id, params.iter().map(StringParameter::data))
+}
+
+/// Encode, with the original's check that a string parameter is not itself encoded.
+fn encode<'t>(
+    id: StringID,
+    params: impl IntoIterator<Item = StringParameterData<'t>>,
+) -> EncodedString {
+    let result = encoded::get_encoded_string_with_args(id, params, asserting());
     let view = result.view();
     if view.assertion_kind != 0 {
-        (s.assert_encoded)(view.assertion_codepoint, view.assertion_length);
+        let (len, c) = (view.assertion_length, view.assertion_codepoint);
+        native_assert!(
+            len == 0
+                || (c != SCC_ENCODED && c != SCC_ENCODED_INTERNAL && c != SCC_RECORD_SEPARATOR)
+        );
     }
     EncodedString::from_encoded(result.into_bytes())
-}
-
-#[allow(
-    unsafe_code,
-    reason = "the sink reads the native string's bytes during its call"
-)]
-extern "C" fn append(target: *mut c_void, bytes: *const u8, length: usize) {
-    // SAFETY: `get_string` passes its `Vec` and the native string's live bytes.
-    unsafe {
-        let target = &mut *target.cast::<Vec<u8>>();
-        if length != 0 {
-            target.extend_from_slice(std::slice::from_raw_parts(bytes, length));
-        }
-    }
-}
-
-/// Storage for one native `StringParameter`, which `GetString`'s native service constructs in
-/// place and destroys before it returns; `services.cpp` checks that one fits.
-#[repr(C, align(8))]
-pub struct StringParameterSlot {
-    bytes: [std::mem::MaybeUninit<u8>; 64],
-}
-impl StringParameterSlot {
-    const UNINIT: Self = Self {
-        bytes: [std::mem::MaybeUninit::uninit(); 64],
-    };
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDStringParameterSlot" ["news"] => StringParameterSlot {
-        bytes,
-    };
 }
 
 /// `GetString(string, args...)`: get a parsed string with most special stringcodes replaced
@@ -120,19 +104,8 @@ pub(crate) fn get_string<const N: usize>(
     string: StringID,
     args: [StringParameterData<'_>; N],
 ) -> Vec<u8> {
-    let descriptors = args.map(descriptor);
-    // The native parameters live on this stack, as `MakeParameters` builds its array.
-    let mut slots = [const { StringParameterSlot::UNINIT }; N];
-    let mut result = Vec::new();
-    (services().get_string)(
-        string.base(),
-        descriptors.as_ptr(),
-        slots.as_mut_ptr(),
-        N,
-        append,
-        (&raw mut result).cast(),
-    );
-    result
+    let mut params = args.map(StringParameter::from);
+    get_string_with_params(string, &mut params)
 }
 
 /// The tagged descriptor of one parameter, borrowed for a synchronous call.
@@ -142,20 +115,37 @@ pub(crate) fn descriptor(parameter: StringParameterData<'_>) -> Descriptor {
             value: 0,
             bytes: std::ptr::null(),
             length: 0,
+            r#type: 0,
             kind: 0,
         },
         StringParameterData::Integer(value) => Descriptor {
             value,
             bytes: std::ptr::null(),
             length: 0,
+            r#type: 0,
             kind: 1,
         },
         StringParameterData::String(bytes) => Descriptor {
             value: 0,
             bytes: bytes.as_ptr(),
             length: bytes.len(),
+            r#type: 0,
             kind: 2,
         },
+    }
+}
+
+#[allow(
+    unsafe_code,
+    reason = "the sink reads the native string's bytes during its call"
+)]
+extern "C" fn append(target: *mut c_void, bytes: *const u8, length: usize) {
+    // SAFETY: The callers of `sink_into` pass its target back with the native string's live bytes.
+    unsafe {
+        let target = &mut *target.cast::<Vec<u8>>();
+        if length != 0 {
+            target.extend_from_slice(std::slice::from_raw_parts(bytes, length));
+        }
     }
 }
 

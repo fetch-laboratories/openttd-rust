@@ -220,6 +220,7 @@ pub(crate) mod tests {
 
     thread_local! {
         static LINES: RefCell<Vec<(String, c_int, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+        static OBSERVER: std::cell::Cell<Option<fn(&[u8])>> = const { std::cell::Cell::new(None) };
     }
     extern "C" fn record(
         category: *const u8,
@@ -230,6 +231,9 @@ pub(crate) mod tests {
     ) {
         let category = unsafe { std::slice::from_raw_parts(category, len) };
         let message = unsafe { std::slice::from_raw_parts(data, size) }.to_vec();
+        if let Some(observe) = OBSERVER.get() {
+            observe(&message);
+        }
         LINES.with(|l| {
             l.borrow_mut().push((
                 String::from_utf8(category.to_vec()).unwrap(),
@@ -265,6 +269,11 @@ pub(crate) mod tests {
         sprite: &raw const OTHER,
         yapf: &raw const OTHER,
     };
+    /// Call `observe` with each message this thread records as it is made, so a test can order it
+    /// against its other recorders; `None` stops.
+    pub(crate) fn observe(observe: Option<fn(&[u8])>) {
+        OBSERVER.set(observe);
+    }
     /// Bind the recording table once; return and clear this thread's recorded lines.
     /// `GrfMsg` lines carry the category `GrfMsgI`; recorded levels: desync 2, grf 5,
     /// misc 0, net 9.

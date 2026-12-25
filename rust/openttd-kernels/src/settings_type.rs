@@ -130,6 +130,7 @@ crate::abi::shared_records! {
         pub never_expire_vehicles: *const bool,
         pub new_nonstop: *const bool,
         pub new_year: *const bool,
+        pub newgame_currency: *const u8,
         pub newgrf_default_palette: *const u8,
         pub no_servicing_if_no_breakdowns: *const bool,
         pub number_towns: *const u8,
@@ -1066,6 +1067,7 @@ impl SettingAddresses {
         never_expire_vehicles: std::ptr::null(),
         new_nonstop: std::ptr::null(),
         new_year: std::ptr::null(),
+        newgame_currency: std::ptr::null(),
         newgrf_default_palette: std::ptr::null(),
         no_servicing_if_no_breakdowns: std::ptr::null(),
         number_towns: std::ptr::null(),
@@ -1233,6 +1235,8 @@ setting_accessors! {
     load max_train_length(max_train_length: u8)
     /// `_settings_game.station.modified_catchment`.
     load modified_catchment(modified_catchment: bool)
+    /// `_settings_newgame.locale.currency`.
+    load newgame_currency(newgame_currency: u8)
     /// `_settings_game.difficulty.number_towns`.
     load number_towns(number_towns: u8)
     /// `_old_diff_level`.
@@ -1247,8 +1251,20 @@ setting_accessors! {
     load town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
     /// `_settings_game.vehicle.train_slope_steepness`.
     load train_slope_steepness(train_slope_steepness: u8)
+    /// `_settings_game.locale.units_force`.
+    load units_force(units_force: u8)
+    /// `_settings_game.locale.units_height`.
+    load units_height(units_height: u8)
+    /// `_settings_game.locale.units_power`.
+    load units_power(units_power: u8)
     /// `_settings_game.locale.units_velocity`.
     load units_velocity(units_velocity: u8)
+    /// `_settings_game.locale.units_velocity_nautical`.
+    load units_velocity_nautical(units_velocity_nautical: u8)
+    /// `_settings_game.locale.units_volume`.
+    load units_volume(units_volume: u8)
+    /// `_settings_game.locale.units_weight`.
+    load units_weight(units_weight: u8)
     /// `_settings_game.pf.wait_for_pbs_path`.
     load wait_for_pbs_path(wait_for_pbs_path: u8)
     /// `_settings_game.pf.wait_oneway_signal`.

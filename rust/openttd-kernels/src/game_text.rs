@@ -485,7 +485,7 @@ impl GameStrings {
 
     /// `GetGameStringPtr`: get the encoded string of a particular game string, `None` for
     /// `STR_UNDEFINED`.
-    fn string(&self, id: StringIndexInTab) -> Option<&[u8]> {
+    pub(crate) fn string(&self, id: StringIndexInTab) -> Option<&[u8]> {
         let language = &self.compiled_strings[self.cur_language?];
         language.lines.get(id.base() as usize).map(Vec::as_slice)
     }
@@ -573,17 +573,6 @@ pub extern "C" fn openttd_rust_game_text_load_translations() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_game_text_name(id: u32) -> ByteSpan {
     with_current(|gs| ByteSpan::of(gs.name(StringIndexInTab::from_base(id))))
-}
-
-/// `GetGameStringPtr` without its fallback: the encoded string of the game string `id`, or a null
-/// pointer when there is none. The view holds until the strings are replaced.
-#[expect(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_text_string(id: u32) -> ByteSpan {
-    with_current(|gs| {
-        gs.string(StringIndexInTab::from_base(id))
-            .map_or(ByteSpan::EMPTY, ByteSpan::of)
-    })
 }
 
 /// `ReconsiderGameScriptLanguage` once a game script has registered its translation or

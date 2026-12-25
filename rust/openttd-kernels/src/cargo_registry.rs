@@ -22,6 +22,9 @@ use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverClass, ResolverObject, ResolverScopes};
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::std_sort;
+use crate::string_func::str_natural_compare;
+use crate::strings_func::get_string;
 use crate::table::cargo_const::default_climate_cargo;
 use crate::table::strings::{
     STR_NEWGRF_INVALID_CARGO, STR_NEWGRF_INVALID_CARGO_ABBREV, STR_NEWGRF_INVALID_CARGO_QUANTITY,
@@ -453,6 +456,58 @@ impl TownProductionCargoes {
     }
 }
 
+/// `_sorted_cargo_specs`, in order.
+pub(crate) fn iterate_sorted_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
+    (0..list_parts(sorted_cargo_specs()).1).map(|index| list_at(sorted_cargo_specs(), index))
+}
+
+/// `CargoSpecNameSorter`: sort cargo specifications by their name.
+fn cargo_spec_name_sorter(a: CargoSpecRef, b: CargoSpecRef) -> bool {
+    let a_name = get_string(a.name(), []);
+    let b_name = get_string(b.name(), []);
+
+    let res = str_natural_compare(&a_name, &b_name, false); // Sort by name (natural sorting).
+
+    // If the names are equal, sort by cargo bitnum.
+    if res != 0 {
+        res < 0
+    } else {
+        a.bitnum() < b.bitnum()
+    }
+}
+
+/// `CargoSpecClassSorter`: sort cargo specifications by their cargo class.
+fn cargo_spec_class_sorter(a: CargoSpecRef, b: CargoSpecRef) -> bool {
+    let (a_classes, b_classes) = (a.classes(), b.classes());
+    let res = b_classes
+        .test(CargoClass::Passengers)
+        .cmp(&a_classes.test(CargoClass::Passengers))
+        .then_with(|| {
+            b_classes
+                .test(CargoClass::Mail)
+                .cmp(&a_classes.test(CargoClass::Mail))
+        })
+        .then_with(|| {
+            a_classes
+                .test(CargoClass::Special)
+                .cmp(&b_classes.test(CargoClass::Special))
+        });
+    match res {
+        std::cmp::Ordering::Equal => cargo_spec_name_sorter(a, b),
+        res => res.is_lt(),
+    }
+}
+
+/// `std::sort(list, &CargoSpecClassSorter)`. A cargo's name takes no parameters, so no code in it
+/// reads the list, which is borrowed while it is sorted.
+#[expect(unsafe_code, reason = "borrows one list of the static")]
+fn sort_cargo_specs(list: *mut SpecList) {
+    // SAFETY: Loading holds the game-state mutex, and formatting a name does not reach the list.
+    std_sort::sort(&mut unsafe { &mut *list }[..], |&a, &b| {
+        cargo_spec_class_sorter(CargoSpecRef::of(a), CargoSpecRef::of(b))
+    });
+}
+
 /// `InitializeSortedCargoSpecs`: initialize the list of sorted cargo specifications.
 #[allow(
     clippy::cast_possible_truncation,
@@ -474,10 +529,9 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
         edit_list(sorted_cargo_specs(), |list| list.push(cargo.as_ptr()));
     }
     let (data, count) = list_parts(sorted_cargo_specs());
-    let data = data.cast_mut();
 
-    // Sort cargo specifications by cargo class and name. Reading a name can reach the list.
-    (s.sort_cargo_specs)(data, count);
+    // Sort cargo specifications by cargo class and name.
+    sort_cargo_specs(sorted_cargo_specs());
 
     // Populate
     for it in 0..count {
@@ -506,7 +560,7 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     }
 
     // _sorted_standard_cargo_specs is a subset of _sorted_cargo_specs.
-    set_sorted_standard_cargo_specs(data, usize::from(nb_standard_cargo));
+    set_sorted_standard_cargo_specs(data.cast_mut(), usize::from(nb_standard_cargo));
 }
 
 #[allow(unsafe_code, reason = "export and the caller's process-lifetime table")]

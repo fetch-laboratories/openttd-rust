@@ -1089,12 +1089,11 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 if file.grf_version() < 8 {
                     crate::bitmath_func::toggle_bit16(&mut callback, 10);
                 }
-                (c.shared.get_error_message_from_location_callback_result)(
-                    tmp.0,
+                crate::newgrf_commons::get_error_message_from_location_callback_result(
+                    tmp,
                     callback,
-                    regs100.as_ptr(),
-                    regs100.len(),
-                    grffile,
+                    &regs100,
+                    file,
                     STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
                 );
                 if tmp.failed() {

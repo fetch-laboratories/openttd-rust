@@ -135,6 +135,21 @@ static void GrfStrings(const char *phase)
 		Require(before->status == GCS_DISABLED && before->errors.size() == 1 && before->errors.front().message == STR_NEWGRF_ERROR_LOAD_AFTER && FixtureView(before->errors.front().data) == GetString(STR_NEWGRF_ERROR_AFTER_TRANSLATED_FILE), "text-load-after");
 		Require(bounds->status == GCS_DISABLED && bounds->errors.size() == 1 && bounds->errors.front().message == STR_NEWGRF_ERROR_READ_BOUNDS, "text-read-bounds");
 		Require(GetGRFStringID(ID("TX52"), GRFStringID{0xD00A}) == STR_UNDEFINED && GetGRFStringID(ID("TX52"), GRFStringID{0xD00B}) != STR_UNDEFINED && GetGRFStringID(ID("TX52"), GRFStringID{0xFFFF}) == STR_UNDEFINED, "text-empty-and-wrapped");
+		/* Each text of the text stack's codes, in the language that has them; see STACK_TEXTS in newgrf_loading.py. */
+		static const std::array<int32_t, 8> REGISTERS[] = {
+			{0x1234D801, 0x00050003, 0x00070006, 0x01020304, 0x05060708, 1, 2, 3},
+			{0, 1, 0x10000, 0, 0, 0, 0, 0},
+			{-2, INT32_MIN, INT32_MAX, -1, -100000, -1, -1, -1},
+		};
+		SetCurrentGrfLangID(7);
+		for (uint32_t local = 0xD010; local < 0xD070; local++) {
+			if (GetGRFStringID(ID("TX52"), GRFStringID{local}) == STR_UNDEFINED) continue;
+			for (size_t i = 0; i < std::size(REGISTERS); i++) {
+				if (local >= 0xD060 && i == 2) continue; // A date of four bytes is not negative.
+				fmt::print(stderr, "LOADING text {} stack {:X} {} {}\n", phase, local, i, Hex(GetGRFStringWithTextStack(GetFileByGRFID(ID("TX52")), GRFStringID{local}, REGISTERS[i])));
+			}
+		}
+		SetCurrentGrfLangID(saved);
 	}
 }
 

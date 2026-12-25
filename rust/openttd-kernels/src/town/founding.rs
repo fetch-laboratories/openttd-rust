@@ -1103,6 +1103,10 @@ mod news_tests {
             advice_type: AdviceType::Invalid,
         };
         let event = ScriptEvent::town_founded(TownID::from_base(9));
+        crate::language::testing::install_strings(&[crate::language::testing::numbers(
+            STR_COMPANY_NAME,
+            1,
+        )]);
         take();
         found_town_news(
             CompanyID::OWNER_DEITY,
@@ -1129,7 +1133,6 @@ mod news_tests {
         assert_eq!(
             take(),
             [
-                Effect::GetString(STR_COMPANY_NAME.base(), vec![1]),
                 news(encoded(
                     STR_NEWS_NEW_TOWN.base(),
                     &[Param::S(&name), Param::N(9)]

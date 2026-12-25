@@ -236,7 +236,7 @@ crate::abi::service_table! {
 impl Services {
     /// The shared table.
     #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    fn shared(&self) -> &crate::services::Services {
+    pub(crate) fn shared(&self) -> &crate::services::Services {
         // SAFETY: C++ fills the field with the process-lifetime shared table.
         unsafe { &*self.shared }
     }
@@ -325,8 +325,9 @@ fn is_interactive_company(s: &Services, company: CompanyID) -> bool {
 
 /// `Engine::IsEnabled`: checks whether the engine is a valid (non-articulated part of an)
 /// engine.
-pub(crate) fn is_enabled(s: &Services, e: EngineRef) -> bool {
-    e.info().string_id() != STR_NEWGRF_INVALID_ENGINE && e.info().climates().test(landscape(s))
+pub(crate) fn is_enabled(shared: &crate::services::Services, e: EngineRef) -> bool {
+    e.info().string_id() != STR_NEWGRF_INVALID_ENGINE
+        && e.info().climates().test(shared.settings().landscape())
 }
 
 /// `Engine::GetDisplayVariant`: get the last display variant for an engine.
@@ -1130,7 +1131,7 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
             }
 
             /* Do not introduce invalid engines */
-            if !is_enabled(s, e) {
+            if !is_enabled(s.shared(), e) {
                 continue;
             }
 
@@ -1266,7 +1267,7 @@ pub(crate) fn is_engine_buildable(
         }
     }
 
-    if !is_enabled(s, e) {
+    if !is_enabled(s.shared(), e) {
         return false;
     }
 
@@ -1297,7 +1298,7 @@ pub(crate) fn check_engines(s: &Services) {
     let mut min_date = CalendarDate::from_base(i32::MAX);
 
     for e in iterate(s.capabilities) {
-        if !is_enabled(s, e) {
+        if !is_enabled(s.shared(), e) {
             continue;
         }
 
@@ -1349,7 +1350,7 @@ pub(crate) fn check_engines(s: &Services) {
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_enabled_abi(s: &Services, e: *const Lifecycle) -> u8 {
-    u8::from(is_enabled(s, EngineRef::of(e)))
+    u8::from(is_enabled(s.shared(), EngineRef::of(e)))
 }
 
 /// `Engine::IsVariantHidden`.

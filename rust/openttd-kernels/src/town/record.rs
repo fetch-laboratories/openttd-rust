@@ -409,27 +409,26 @@ mod tests {
         reason = "the uint16_t town name type (townname.cpp)"
     )]
     fn a_custom_name_wins_and_a_generated_name_is_cached_until_cleared() {
-        news::take();
-        let id = SPECSTR_TOWNNAME_START.base();
+        // The first generator's names of two seeds (`townname::generator_tests`).
+        const FIRST: &[u8] = b"Fort Wenfingburg Springs";
+        const SECOND: &[u8] = b"Invenville";
         // SAFETY: The pool's live town, to which no reference is held at any call.
         let name = |t| news::bytes(unsafe { openttd_rust_town_cached_name(t) });
         let towns = TestTowns::new();
         let t = towns.add_at(17, |t| {
-            t.townnametype = id as u16;
-            t.townnameparts = 0x8000_0001;
+            t.townnametype = SPECSTR_TOWNNAME_START.base() as u16;
+            t.townnameparts = u32::MAX;
             t.name = NativeVec::from_vec(b"A\0B".to_vec());
         });
-        assert_eq!((name(t), news::take()), (b"A\0B".to_vec(), vec![]));
+        assert_eq!(name(t), b"A\0B");
         // SAFETY: As above.
         unsafe { (*t).name = NativeVec::new() };
-        let generated = news::formatted(id, &[0x8000_0001]);
-        let formatting = vec![news::Effect::GetString(id, vec![0x8000_0001])];
-        assert_eq!(name(t), generated);
-        assert_eq!(news::take(), formatting);
-        assert_eq!((name(t), news::take()), (generated.clone(), vec![]));
+        assert_eq!(name(t), FIRST);
+        // SAFETY: As above. The cache still holds the name of the old parts.
+        unsafe { (*t).townnameparts = 0 };
+        assert_eq!(name(t), FIRST);
         clear_all_town_cached_names();
-        assert_eq!(name(t), generated);
-        assert_eq!(news::take(), formatting);
+        assert_eq!(name(t), SECOND);
     }
 
     /// `~Town` runs while its slot is live and deletes the town's storages, and `PostDestructor` once it is free. The next town

@@ -31,7 +31,7 @@ use crate::station_type::StationID;
 use crate::subsidy_base::fixture::TestSubsidies;
 use crate::subsidy_type::PartOfSubsidy;
 use crate::test_kit::{TestCompanies, TestStations, leak};
-use crate::test_tables::{self as tables, noop2};
+use crate::test_tables as tables;
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::Town;
 use crate::town::record::fixture::TestTowns;
@@ -169,7 +169,6 @@ impl World {
             s.company_identity = identity;
             s.station_pool = pool.slot();
             s.station_catchment = catchment;
-            s.sort_cargo_specs = noop2;
             s.settings = leak(crate::settings_type::SettingAddresses {
                 linkgraph: leak(MANUAL_LINKS),
                 subsidy_multiplier: MULTIPLIER.with(Cell::as_ptr),
@@ -181,6 +180,8 @@ impl World {
             map.set_m2(at(x, 10), id);
         }
         let shared: &'static crate::services::Services = leak(*map.shared());
+        crate::language::testing::install_strings(&[]);
+        crate::string_func::testing::bind();
         crate::cargo_registry::initialize_sorted_cargo_specs(shared);
         CATCHMENT.set(leak(crate::station::CatchmentServices {
             shared,

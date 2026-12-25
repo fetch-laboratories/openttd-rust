@@ -17,18 +17,15 @@
 
 #include "stdafx.h"
 
-#include "debug.h"
 #include "rust/newgrf_text_ffi.h"
-#include "rust/services_ffi.h"
+#include "rust/strings_ffi.h"
 #include "newgrf.h"
-#include "strings_internal.h"
 #include "newgrf_storage.h"
 #include "newgrf_text.h"
 #include "newgrf_cargo.h"
 #include "string_func.h"
 #include "timer/timer_game_calendar.h"
 #include "debug.h"
-#include <ranges>
 
 #include "table/strings.h"
 #include "table/control_codes.h"
@@ -47,18 +44,6 @@ static_assert(SCC_POP_COLOUR == 0xE055 && SCC_PURPLE == 0xE046 && SCC_PUSH_COLOU
 static_assert(SCC_SET_CASE == 0xE040 && SCC_SHIP == 0xE2B8 && SCC_SILVER == 0xE043 && SCC_SMALL_DOWN_ARROW == 0xE2BD && SCC_SMALL_UP_ARROW == 0xE2BC);
 static_assert(SCC_SUPERSCRIPT_M1 == 0xE2B9 && SCC_SWITCH_CASE == 0xE041 && SCC_TINYFONT == 0xE005 && SCC_TOWN == 0xE29B && SCC_TRAIN == 0xE2B4);
 static_assert(SCC_UP_ARROW == 0xE2A0 && SCC_WHITE == 0xE04E && SCC_YELLOW == 0xE04A);
-
-/**
- * Used when setting an object's property to map to the GRF's strings
- * while taking in consideration the "drift" between TTDPatch string system and OpenTTD's one
- * @param grfid Id of the grf file.
- * @param str GRF-local GRFStringID that we want to have the equivalent in OpenTTD.
- * @return The properly adjusted StringID.
- */
-StringID MapGRFStringID(uint32_t grfid, GRFStringID str)
-{
-	return openttd_rust_grf_text_map(grfid, str.base());
-}
 
 static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288);
 
@@ -79,16 +64,6 @@ StringID GetGRFStringID(uint32_t grfid, GRFStringID stringid)
 
 
 /**
- * Get a C-string from a stringid set by a newgrf.
- */
-std::string_view GetGRFStringPtr(StringIndexInTab stringid)
-{
-	StringID fallback;
-	auto text = openttd_rust_grf_text_get(&GetRustSharedServices(), stringid.base(), &fallback);
-	return text.data != nullptr ? std::string_view{reinterpret_cast<const char *>(text.data), text.size} : GetStringPtr(fallback);
-}
-
-/**
  * Equivalence Setter function between game and newgrf langID.
  * This function will adjust _currentLangID as to what is the LangID
  * of the current language set by the user.
@@ -106,318 +81,6 @@ bool CheckGrfLangID(uint8_t lang_id, uint8_t grf_version)
 	return openttd_rust_grf_text_check_language(lang_id, grf_version);
 }
 
-struct TextRefStack {
-private:
-	std::vector<uint8_t> stack;
-public:
-	const GRFFile *grffile = nullptr;
-
-	TextRefStack(const GRFFile *grffile, std::span<const int32_t> textstack) : grffile(grffile)
-	{
-		this->stack.reserve(textstack.size() * 4 + 6); // for translations it is reasonable to push 3 word and rotate them
-		for (int32_t value : std::ranges::reverse_view(textstack)) {
-			this->PushDWord(value);
-		}
-	}
-
-	uint8_t PopUnsignedByte()
-	{
-		if (this->stack.empty()) return 0;
-		auto res = this->stack.back();
-		this->stack.pop_back();
-		return res;
-	}
-	int8_t   PopSignedByte()    { return (int8_t)this->PopUnsignedByte(); }
-
-	uint16_t PopUnsignedWord()
-	{
-		uint16_t val = this->PopUnsignedByte();
-		return val | (this->PopUnsignedByte() << 8);
-	}
-	int16_t  PopSignedWord()    { return (int32_t)this->PopUnsignedWord(); }
-
-	uint32_t PopUnsignedDWord()
-	{
-		uint32_t val = this->PopUnsignedWord();
-		return val | (this->PopUnsignedWord() << 16);
-	}
-	int32_t  PopSignedDWord()   { return (int32_t)this->PopUnsignedDWord(); }
-
-	uint64_t PopUnsignedQWord()
-	{
-		uint64_t val = this->PopUnsignedDWord();
-		return val | (((uint64_t)this->PopUnsignedDWord()) << 32);
-	}
-	int64_t  PopSignedQWord()   { return (int64_t)this->PopUnsignedQWord(); }
-
-	/** Rotate the top four words down: W1, W2, W3, W4 -> W4, W1, W2, W3 */
-	void RotateTop4Words()
-	{
-		auto w1 = this->PopUnsignedWord();
-		auto w2 = this->PopUnsignedWord();
-		auto w3 = this->PopUnsignedWord();
-		auto w4 = this->PopUnsignedWord();
-		this->PushWord(w3);
-		this->PushWord(w2);
-		this->PushWord(w1);
-		this->PushWord(w4);
-	}
-
-	void PushByte(uint8_t b)
-	{
-		this->stack.push_back(b);
-	}
-
-	void PushWord(uint16_t w)
-	{
-		this->PushByte(GB(w, 8, 8));
-		this->PushByte(GB(w, 0, 8));
-	}
-
-	void PushDWord(uint32_t dw)
-	{
-		this->PushWord(GB(dw, 16, 16));
-		this->PushWord(GB(dw, 0, 16));
-	}
-};
-
-static void HandleNewGRFStringControlCodes(std::string_view str, TextRefStack &stack, std::vector<StringParameter> &params);
-
-/**
- * Process NewGRF string control code instructions.
- * @param scc The string control code that has been read.
- * @param consumer The string that we are reading from.
- * @param stack The TextRefStack.
- * @param[out] params Output parameters
- */
-static void ProcessNewGRFStringControlCode(char32_t scc, StringConsumer &consumer, TextRefStack &stack, std::vector<StringParameter> &params)
-{
-	/* There is data on the NewGRF text stack, and we want to move them to OpenTTD's string stack.
-	 * After this call, a new call is made with `modify_parameters` set to false when the string is finally formatted. */
-	switch (scc) {
-		default: return;
-
-		case SCC_PLURAL_LIST:
-			consumer.SkipUint8(); // plural form
-			[[fallthrough]];
-		case SCC_GENDER_LIST: {
-			consumer.SkipUint8(); // offset
-			/* plural and gender choices cannot contain any string commands, so just skip the whole thing */
-			uint num = consumer.ReadUint8();
-			uint total_len = 0;
-			for (uint i = 0; i != num; i++) {
-				total_len += consumer.ReadUint8();
-			}
-			consumer.Skip(total_len);
-			break;
-		}
-
-		case SCC_SWITCH_CASE: {
-			/* skip all cases and continue with default case */
-			uint num = consumer.ReadUint8();
-			for (uint i = 0; i != num; i++) {
-				consumer.SkipUint8();
-				auto len = consumer.ReadUint16LE();
-				consumer.Skip(len);
-			}
-			consumer.SkipUint16LE(); // length of default
-			break;
-		}
-
-		case SCC_GENDER_INDEX:
-		case SCC_SET_CASE:
-			consumer.SkipUint8();
-			break;
-
-		case SCC_ARG_INDEX:
-			NOT_REACHED();
-			break;
-
-		case SCC_NEWGRF_PRINT_BYTE_SIGNED:      params.emplace_back(stack.PopSignedByte());    break;
-		case SCC_NEWGRF_PRINT_QWORD_CURRENCY:   params.emplace_back(stack.PopSignedQWord());   break;
-
-		case SCC_NEWGRF_PRINT_DWORD_CURRENCY:
-		case SCC_NEWGRF_PRINT_DWORD_SIGNED:     params.emplace_back(stack.PopSignedDWord());   break;
-
-		case SCC_NEWGRF_PRINT_BYTE_HEX:         params.emplace_back(stack.PopUnsignedByte());  break;
-		case SCC_NEWGRF_PRINT_QWORD_HEX:        params.emplace_back(stack.PopUnsignedQWord()); break;
-
-		case SCC_NEWGRF_PRINT_WORD_SPEED:
-		case SCC_NEWGRF_PRINT_WORD_VOLUME_LONG:
-		case SCC_NEWGRF_PRINT_WORD_VOLUME_SHORT:
-		case SCC_NEWGRF_PRINT_WORD_SIGNED:      params.emplace_back(stack.PopSignedWord());    break;
-
-		case SCC_NEWGRF_PRINT_WORD_HEX:
-		case SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG:
-		case SCC_NEWGRF_PRINT_WORD_WEIGHT_SHORT:
-		case SCC_NEWGRF_PRINT_WORD_POWER:
-		case SCC_NEWGRF_PRINT_WORD_STATION_NAME:
-		case SCC_NEWGRF_PRINT_WORD_UNSIGNED:    params.emplace_back(stack.PopUnsignedWord());  break;
-
-		case SCC_NEWGRF_PRINT_DWORD_FORCE:
-		case SCC_NEWGRF_PRINT_DWORD_DATE_LONG:
-		case SCC_NEWGRF_PRINT_DWORD_DATE_SHORT:
-		case SCC_NEWGRF_PRINT_DWORD_HEX:        params.emplace_back(stack.PopUnsignedDWord()); break;
-
-		/* Dates from NewGRFs have 1920-01-01 as their zero point, convert it to OpenTTD's epoch. */
-		case SCC_NEWGRF_PRINT_WORD_DATE_LONG:
-		case SCC_NEWGRF_PRINT_WORD_DATE_SHORT:  params.emplace_back(CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR + stack.PopUnsignedWord()); break;
-
-		case SCC_NEWGRF_DISCARD_WORD:           stack.PopUnsignedWord(); break;
-
-		case SCC_NEWGRF_ROTATE_TOP_4_WORDS:     stack.RotateTop4Words(); break;
-		case SCC_NEWGRF_PUSH_WORD:              stack.PushWord(consumer.ReadUtf8(0)); break;
-
-		case SCC_NEWGRF_PRINT_WORD_CARGO_LONG:
-		case SCC_NEWGRF_PRINT_WORD_CARGO_SHORT:
-		case SCC_NEWGRF_PRINT_WORD_CARGO_TINY:
-			params.emplace_back(GetCargoTranslation(stack.PopUnsignedWord(), stack.grffile));
-			params.emplace_back(stack.PopUnsignedWord());
-			break;
-
-		case SCC_NEWGRF_STRINL: {
-			StringID stringid = consumer.ReadUtf8(STR_NULL);
-			/* We also need to handle the substring's stack usage. */
-			HandleNewGRFStringControlCodes(GetStringPtr(stringid), stack, params);
-			break;
-		}
-
-		case SCC_NEWGRF_PRINT_WORD_STRING_ID: {
-			StringID stringid = MapGRFStringID(stack.grffile->grfid, GRFStringID{stack.PopUnsignedWord()});
-			params.emplace_back(stringid);
-			/* We also need to handle the substring's stack usage. */
-			HandleNewGRFStringControlCodes(GetStringPtr(stringid), stack, params);
-			break;
-		}
-
-		case SCC_NEWGRF_PRINT_WORD_CARGO_NAME: {
-			CargoType cargo = GetCargoTranslation(stack.PopUnsignedWord(), stack.grffile);
-			params.emplace_back(cargo < NUM_CARGO ? 1ULL << cargo : 0);
-			break;
-		}
-	}
-}
-
-/**
- * Emit OpenTTD's internal string code for the different NewGRF string codes.
- * @param scc NewGRF string code.
- * @param consumer String consumer, moved forward if SCC_NEWGRF_PUSH_WORD is found.
- * @returns String code to use.
- */
-char32_t RemapNewGRFStringControlCode(char32_t scc, StringConsumer &consumer)
-{
-	switch (scc) {
-		default:
-			return scc;
-
-		case SCC_NEWGRF_PRINT_DWORD_SIGNED:
-		case SCC_NEWGRF_PRINT_WORD_SIGNED:
-		case SCC_NEWGRF_PRINT_BYTE_SIGNED:
-		case SCC_NEWGRF_PRINT_WORD_UNSIGNED:
-			return SCC_COMMA;
-
-		case SCC_NEWGRF_PRINT_BYTE_HEX:
-		case SCC_NEWGRF_PRINT_WORD_HEX:
-		case SCC_NEWGRF_PRINT_DWORD_HEX:
-		case SCC_NEWGRF_PRINT_QWORD_HEX:
-			return SCC_HEX;
-
-		case SCC_NEWGRF_PRINT_DWORD_CURRENCY:
-		case SCC_NEWGRF_PRINT_QWORD_CURRENCY:
-			return SCC_CURRENCY_LONG;
-
-		case SCC_NEWGRF_PRINT_WORD_DATE_LONG:
-		case SCC_NEWGRF_PRINT_DWORD_DATE_LONG:
-			return SCC_DATE_LONG;
-
-		case SCC_NEWGRF_PRINT_WORD_DATE_SHORT:
-		case SCC_NEWGRF_PRINT_DWORD_DATE_SHORT:
-			return SCC_DATE_SHORT;
-
-		case SCC_NEWGRF_PRINT_WORD_SPEED:
-			return SCC_VELOCITY;
-
-		case SCC_NEWGRF_PRINT_WORD_VOLUME_LONG:
-			return SCC_VOLUME_LONG;
-
-		case SCC_NEWGRF_PRINT_WORD_VOLUME_SHORT:
-			return SCC_VOLUME_SHORT;
-
-		case SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG:
-			return SCC_WEIGHT_LONG;
-
-		case SCC_NEWGRF_PRINT_WORD_WEIGHT_SHORT:
-			return SCC_WEIGHT_SHORT;
-
-		case SCC_NEWGRF_PRINT_WORD_POWER:
-			return SCC_POWER;
-
-		case SCC_NEWGRF_PRINT_DWORD_FORCE:
-			return SCC_FORCE;
-
-		case SCC_NEWGRF_PRINT_WORD_CARGO_LONG:
-			return SCC_CARGO_LONG;
-
-		case SCC_NEWGRF_PRINT_WORD_CARGO_SHORT:
-			return SCC_CARGO_SHORT;
-
-		case SCC_NEWGRF_PRINT_WORD_CARGO_TINY:
-			return SCC_CARGO_TINY;
-
-		case SCC_NEWGRF_PRINT_WORD_CARGO_NAME:
-			return SCC_CARGO_LIST;
-
-		case SCC_NEWGRF_PRINT_WORD_STATION_NAME:
-			return SCC_STATION_NAME;
-
-		/* These NewGRF string codes modify the NewGRF stack or otherwise do not map to OpenTTD string codes. */
-		case SCC_NEWGRF_PUSH_WORD:
-			consumer.SkipUtf8();
-			return 0;
-
-		case SCC_NEWGRF_DISCARD_WORD:
-		case SCC_NEWGRF_ROTATE_TOP_4_WORDS:
-			return 0;
-	}
-}
-
-/**
- * Handle control codes in a NewGRF string, processing the stack and filling parameters.
- * @param str String to process.
- * @param[in,out] stack Stack to use.
- * @param[out] params Parameters to fill.
- */
-static void HandleNewGRFStringControlCodes(std::string_view str, TextRefStack &stack, std::vector<StringParameter> &params)
-{
-	StringConsumer consumer(str);
-	while (consumer.AnyBytesLeft()) {
-		char32_t scc = consumer.ReadUtf8();
-		ProcessNewGRFStringControlCode(scc, consumer, stack, params);
-	}
-}
-
-/**
- * Process the text ref stack for a GRF String and return its parameters.
- * @param grffile GRFFile of string.
- * @param stringid StringID of string.
- * @param textstack Text parameter stack.
- * @returns Parameters for GRF string.
- */
-std::vector<StringParameter> GetGRFStringTextStackParameters(const GRFFile *grffile, StringID stringid, std::span<const int32_t> textstack)
-{
-	if (stringid == INVALID_STRING_ID) return {};
-
-	auto str = GetStringPtr(stringid);
-
-	std::vector<StringParameter> params;
-	params.reserve(20);
-
-	TextRefStack stack{grffile, textstack};
-	HandleNewGRFStringControlCodes(str, stack, params);
-
-	return params;
-}
-
 /**
  * Format a GRF string using the text ref stack for parameters.
  * @param grffile GRFFile of string.
@@ -427,7 +90,7 @@ std::vector<StringParameter> GetGRFStringTextStackParameters(const GRFFile *grff
  */
 std::string GetGRFStringWithTextStack(const struct GRFFile *grffile, GRFStringID grfstringid, std::span<const int32_t> textstack)
 {
-	StringID stringid = GetGRFStringID(grffile->grfid, grfstringid);
-	auto params = GetGRFStringTextStackParameters(grffile, stringid, textstack);
-	return GetStringWithArgs(stringid, params);
+	std::string result;
+	openttd_rust_get_grf_string_with_text_stack(grffile, grfstringid.base(), textstack.data(), textstack.size(), &result);
+	return result;
 }

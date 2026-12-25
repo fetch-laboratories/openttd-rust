@@ -136,6 +136,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.never_expire_vehicles = &_settings_game.vehicle.never_expire_vehicles,
 	.new_nonstop = &_settings_client.gui.new_nonstop,
 	.new_year = &_settings_client.sound.new_year,
+	.newgame_currency = &_settings_newgame.locale.currency,
 	.newgrf_default_palette = &_settings_client.gui.newgrf_default_palette,
 	.no_servicing_if_no_breakdowns = &_settings_game.order.no_servicing_if_no_breakdowns,
 	.number_towns = &_settings_game.difficulty.number_towns,

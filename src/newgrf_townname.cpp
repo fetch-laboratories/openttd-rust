@@ -14,22 +14,10 @@
 
 #include "stdafx.h"
 #include "newgrf_townname.h"
-#include "string_func.h"
-#include "strings_internal.h"
 
 #include "table/strings.h"
 
 #include "safeguards.h"
-
-#include "rust/byte_span_ffi.h"
-#include "rust/services_ffi.h"
-
-extern "C" void openttd_rust_grf_townname_generate(StringBuilder *builder, void (*append)(StringBuilder *, OpenTTDByteSpan) noexcept, uint32_t grfid, uint16_t gen, uint32_t seed);
-
-void GRFTownNameGenerate(StringBuilder &builder, uint32_t grfid, uint16_t gen, uint32_t seed)
-{
-	openttd_rust_grf_townname_generate(&builder, [](StringBuilder *builder, OpenTTDByteSpan text) noexcept { *builder += std::string_view{reinterpret_cast<const char *>(text.data), text.size}; }, grfid, gen, seed);
-}
 
 StringID GetGRFTownNameName(uint16_t gen)
 {

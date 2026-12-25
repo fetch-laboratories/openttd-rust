@@ -2414,6 +2414,8 @@ def text_fixtures(folder: Path) -> None:
         name_action(0x48, 96, 0xD005, (choice,)),
         name_action(0x48, 1, 0xFFFF, (b"wrapped", b"end")),
         name_action(0xFE, 1, 0xD000, (b"unsupported",)),
+        name_action(0x48, 7, STACK_TEXT, STACK_TEXTS),
+        name_action(0x48, 7, STACK_DATES, STACK_DATE_TEXTS),
     ]
     old = [
         b"\x08\x06TX56Legacy\0Text\0",
@@ -2442,6 +2444,32 @@ def text_fixtures(folder: Path) -> None:
         ("translation-bounds", [info(b"TE52"), b"\x13TX"]),
     ):
         (folder / f"{name}.grf").write_bytes(grf(actions, 2))
+
+
+# Texts that take parameters from the text stack: one of each code, then the codes that change
+# the stack, choice lists that must be skipped, and texts inside a text. The original does not
+# take a negative number of days, so the two dates of four bytes come last, from STACK_DATES on.
+STACK_TEXT = 0xD010
+STACK_DATES = 0xD060
+STACK_TEXTS = (
+    *(bytes((code,)) for code in (*range(0x7B, 0x80), 0x80, 0x82, 0x83, 0x84, 0x87)),
+    *(
+        bytes((0x9A, code))
+        for code in (0x01, 0x06, 0x07, 0x08, 0x0B, 0x0C, 0x0D, *range(0x18, 0x1F), 0x21)
+    ),
+    b"\x85\x9a\x07 \x85\x9a\x07",
+    b"\x86" + b"\x9a\x07 " * 5,
+    b"\x9a\x03\x34\x12" + b"\x9a\x07 " * 3,
+    b"\x81\x01\xd8 \x81\x10\xd0 \x7c",
+    b"\x7c\x9a\x15\x80\x9a\x11many\x9a\x10\x01one\x9a\x12\x7c",
+    b"\x9a\x13\x80\x9a\x11default\x9a\x10\x07male\x9a\x12\x7c",
+    b"\x9a\x14\x9a\x11base\x9a\x10\x09nom\x9a\x12\x7c",
+    b"\x9a\x0e\x07\x9a\x0f\x09\x7c",
+    # More than the stack holds.
+    b"\x7b " * 20,
+)
+STACK_DATE_TEXTS = (b"\x9a\x16", b"\x9a\x17")
+STACK_REGISTERS = 3
 
 
 def text_observations(
@@ -2501,6 +2529,14 @@ def text_observations(
                 or row[7:9] != ["true", "true"]
             ):
                 raise RuntimeError("GRF text language state or old/new scheme differs")
+        stacks = [
+            line.split()
+            for line in observations
+            if line.startswith(f"LOADING text {phase} stack ")
+        ]
+        count = len(STACK_TEXTS) * STACK_REGISTERS + len(STACK_DATE_TEXTS) * 2
+        if extended and len({tuple(row[4:6]) for row in stacks}) != count:
+            raise RuntimeError("GRF text stack strings missing: " + phase)
         if f"LOADING text {phase} byte80 21" not in observations:
             raise RuntimeError("GRF text custom byte-80 translation missing")
     return observations

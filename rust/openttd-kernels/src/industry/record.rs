@@ -309,24 +309,27 @@ pub unsafe extern "C" fn openttd_rust_industry_delete(industry: *mut Industry) {
 ///
 /// # Safety
 /// `industry` is a live item of the pool.
-#[expect(
-    unsafe_code,
-    reason = "an export that reads and fills the live record's cache"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_cached_name(industry: *mut Industry) -> ByteSpan {
+#[expect(unsafe_code, reason = "reads and fills the live record's cache")]
+pub(crate) unsafe fn get_cached_name(industry: *mut Industry) -> ByteSpan {
     // SAFETY: The caller's contract; the view is of the record's own bytes, and the borrow ends
     // before the fill.
     unsafe {
         if (*industry).cached_name.is_empty() {
             fill_cached_name(industry);
         }
-        let name = &(*industry).cached_name;
-        ByteSpan {
-            data: name.as_mut_ptr(),
-            size: name.len(),
-        }
+        ByteSpan::of(&(*industry).cached_name)
     }
+}
+
+/// [`get_cached_name`], for C++.
+///
+/// # Safety
+/// As [`get_cached_name`].
+#[expect(unsafe_code, reason = "an export over the live record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_cached_name(industry: *mut Industry) -> ByteSpan {
+    // SAFETY: The caller's contract.
+    unsafe { get_cached_name(industry) }
 }
 
 /// `Industry::FillCachedName`. Formatting `STR_INDUSTRY_NAME` reads the cached name again while
@@ -414,7 +417,7 @@ mod tests {
     use super::*;
     use crate::news_func::testing as news;
     use crate::window_func::testing as windows;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     /// `~Industry` of an industry without a size returns before it reaches the world, and its
     /// slot is free when `PostDestructor`'s two window calls run. A walk goes on past the item
@@ -595,52 +598,38 @@ mod tests {
         windows::take();
     }
 
-    /// Formatting an industry's name can ask for that name: the inner request fills the empty
-    /// cache, and the outer result then replaces it. A filled cache formats nothing.
+    /// Formatting an industry's name asks for that name: the inner request fills the empty cache
+    /// with the full name, and the outer result then replaces it. A filled cache formats nothing.
     #[test]
     fn a_name_formatted_while_it_is_filled_fills_the_cache_first() {
-        thread_local! {
-            /// The industry whose name the first formatting asks for, and the inner view's bytes.
-            static INNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
-            static NAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-        }
+        use crate::control_codes::{SCC_INDUSTRY_NAME, SCC_NUM};
+        use crate::language::testing::{code, install_strings};
+        use crate::table::strings::{STR_FORMAT_INDUSTRY_NAME, STR_INDUSTRY_NAME};
         #[expect(unsafe_code, reason = "calls the export on a live industry")]
         fn name(i: *mut Industry) -> Vec<u8> {
             // SAFETY: The test's live industry.
             news::bytes(unsafe { openttd_rust_industry_cached_name(i) })
         }
-        /// The outer call's text is asked for first.
-        fn answer() -> Vec<u8> {
-            let text = if INNER.get().is_null() {
-                b"inner"
-            } else {
-                b"outer"
-            };
-            text.to_vec()
+        /// `STR_INDUSTRY_NAME` is the industry's name in brackets, and `STR_FORMAT_INDUSTRY_NAME`
+        /// is `prefix` with the town's number.
+        fn install(prefix: &[u8]) {
+            let name = [b"<", code(SCC_INDUSTRY_NAME).as_slice(), b">"].concat();
+            let format = [prefix, code(SCC_NUM).as_slice()].concat();
+            install_strings(&[
+                (STR_INDUSTRY_NAME, name),
+                (STR_FORMAT_INDUSTRY_NAME, format),
+            ]);
         }
-        news::take();
+        install(b"town ");
+        let towns = crate::town::record::fixture::TestTowns::new();
+        let town = towns.add_at(17, |_| ());
         let industries = TestIndustries::new();
-        let i = industries.add_at(6, |_| ());
-        INNER.set(i);
-        news::answer_get_string(Some(answer));
-        news::observe(Some(|_| {
-            let i = INNER.replace(ptr::null_mut());
-            if !i.is_null() {
-                NAME.set(name(i));
-            }
-        }));
-        let outer = name(i);
-        news::observe(None);
-        news::answer_get_string(None);
-        assert_eq!((NAME.take(), outer), (b"inner".to_vec(), b"outer".to_vec()));
-        let id = crate::table::strings::STR_INDUSTRY_NAME.base();
-        let formatting = news::Effect::GetString(id, vec![6]);
-        assert_eq!(news::take(), [formatting.clone(), formatting.clone()]);
-        // The next read is the outer call's text, and formats nothing.
-        assert_eq!(name(i), b"outer");
-        assert_eq!(news::take(), []);
+        let i = industries.add_at(6, |i| i.town = town);
+        // The outer text holds the name that the inner fill cached.
+        assert_eq!(name(i), b"<<town 17>>");
+        install(b"other ");
+        assert_eq!(name(i), b"<<town 17>>");
         clear_all_industry_cached_names();
-        assert_eq!(name(i), news::formatted(id, &[6]));
-        assert_eq!(news::take(), [formatting]);
+        assert_eq!(name(i), b"<<other 17>>");
     }
 }

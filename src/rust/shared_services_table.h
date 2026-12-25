@@ -61,8 +61,11 @@ struct OpenTTDMovementServices;
 struct GRFFile;
 struct OpenTTDCommandPostServices;
 struct OpenTTDCompanyIdentityServices;
+struct OpenTTDClockServices;
+struct OpenTTDVehicleServices;
 struct OpenTTDSharedServices {
 	/* Tables of other owners. */
+	const OpenTTDClockServices *(*clock)() noexcept OPENTTD_SERVICE_DEFAULT(clock);
 	const OpenTTDCommandPostServices &(*command_post)() noexcept OPENTTD_SERVICE_DEFAULT(command_post);
 	const OpenTTDCompanyIdentityServices *(*company_identity)() noexcept OPENTTD_SERVICE_DEFAULT(company_identity);
 	OpenTTDMapStorage *map = nullptr;
@@ -74,12 +77,16 @@ struct OpenTTDSharedServices {
 	const OpenTTDStationCatchmentServices *(*station_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(station_catchment);
 	const OpenTTDStationCommandServices *(*station_commands)() noexcept OPENTTD_SERVICE_DEFAULT(station_commands);
 	const OpenTTDTypeAvailabilityServices *(*type_availability)() noexcept OPENTTD_SERVICE_DEFAULT(type_availability);
+	const OpenTTDVehicleServices *(*vehicles)() noexcept OPENTTD_SERVICE_DEFAULT(vehicles);
 	const OpenTTDWaterGroundServices *(*water_services)() noexcept OPENTTD_SERVICE_DEFAULT(water_services); ///< Immutable table; getter avoids recursive static initialization.
 	/* Companies. */
 	uint8_t (*current_company)() noexcept OPENTTD_SERVICE_DEFAULT(current_company);
 	uint8_t (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
+	OpenTTDByteSpan (*digit_decimal_separator)() noexcept OPENTTD_SERVICE_DEFAULT(digit_decimal_separator);
+	OpenTTDByteSpan (*digit_group_separator)() noexcept OPENTTD_SERVICE_DEFAULT(digit_group_separator);
+	OpenTTDByteSpan (*digit_group_separator_currency)() noexcept OPENTTD_SERVICE_DEFAULT(digit_group_separator_currency);
 	bool (*recession)() noexcept OPENTTD_SERVICE_DEFAULT(recession);
 	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
 	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
@@ -90,8 +97,6 @@ struct OpenTTDSharedServices {
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
-	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
-	void (*sort_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort_cargo_specs); ///< std::sort with CargoSpecClassSorter; growth record: retires with the strings' owner (phase 4).
 	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);
 	void (*sound_entries_construct)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_construct);
 	void (*sound_entries_destroy)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_destroy);

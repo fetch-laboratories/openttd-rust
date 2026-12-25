@@ -957,6 +957,10 @@ mod tests {
             s.src = Source::industry(crate::industry_type::IndustryID::from_base(8));
             s.dst = Source::town(crate::town_type::TownID::from_base(9));
         });
+        crate::language::testing::install_strings(&[crate::language::testing::numbers(
+            STR_COMPANY_NAME,
+            1,
+        )]);
         take();
         s.award_to(subsidy, CompanyID::from_base(2));
         let name = formatted(STR_COMPANY_NAME.base(), &[2]);
@@ -964,7 +968,6 @@ mod tests {
         assert_eq!(
             take(),
             [
-                Effect::GetString(STR_COMPANY_NAME.base(), vec![2]),
                 subsidy_news(encoded(
                     STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF.base() + 3,
                     &[

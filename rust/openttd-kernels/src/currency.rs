@@ -290,18 +290,43 @@ fn current_currency_spec(shared: &Shared) -> CurrencySpecRef {
     currency_spec(usize::from(shared.settings().currency()))
 }
 
+/// `GetCurrency`: the currency of `GetGameSettings()`, which in the main menu are the settings for
+/// a new game.
+pub(crate) fn get_currency(shared: &Shared) -> CurrencySpecRef {
+    if crate::session::game_mode() == crate::openttd::GameMode::GM_MENU {
+        currency_spec(usize::from(shared.settings().newgame_currency()))
+    } else {
+        current_currency_spec(shared)
+    }
+}
+
 impl CurrencySpecRef {
     record_accessors! {
         self => self.0;
-        set rate, set_rate: u16;
+        both rate, set_rate: u16;
         both to_euro, set_to_euro: CalendarYear;
-        set symbol_pos, set_symbol_pos: u8;
+        both symbol_pos, set_symbol_pos: u8;
         set name, set_name: StringID;
     }
 }
 
-#[expect(unsafe_code, reason = "assigns a text of the live record")]
+#[expect(unsafe_code, reason = "views and assigns a text of the live record")]
 impl CurrencySpecRef {
+    /// `separator`, until it is assigned.
+    pub(crate) fn separator(self) -> ByteSpan {
+        // SAFETY: The module's contract; the borrow ends with the call.
+        ByteSpan::of(unsafe { (*self.0).separator.as_slice() })
+    }
+    /// `prefix`, until it is assigned.
+    pub(crate) fn prefix(self) -> ByteSpan {
+        // SAFETY: As in `separator`.
+        ByteSpan::of(unsafe { (*self.0).prefix.as_slice() })
+    }
+    /// `suffix`, until it is assigned.
+    pub(crate) fn suffix(self) -> ByteSpan {
+        // SAFETY: As in `separator`.
+        ByteSpan::of(unsafe { (*self.0).suffix.as_slice() })
+    }
     /// `separator = value`.
     pub(crate) fn set_separator(self, value: &[u8]) {
         // SAFETY: The module's contract: the live record's text.
