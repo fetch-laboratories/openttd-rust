@@ -38,7 +38,11 @@ pub fn write(strings: &MasterStrings) -> String {
         (
             "LANGUAGE_PACK_VERSION",
             "the version hash of the master file's strings",
-            format!("0x{:X}", strings.version),
+            format!(
+                "0x{:04X}_{:04X}",
+                strings.version >> 16,
+                strings.version & 0xFFFF
+            ),
         ),
         (
             "LANGUAGE_MAX_PLURAL",
