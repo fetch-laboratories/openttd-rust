@@ -307,9 +307,8 @@ impl FileScanner for LanguageScanner<'_> {
     }
 }
 
-/// The language files in `ldir` of the tar `tar_filename`, in the order of the list; `None` when
-/// the tar is not known.
-fn tar_language_files(tar_filename: &[u8], ldir: &[u8]) -> Option<Vec<Vec<u8>>> {
+/// The files of the tar `tar_filename`, in the order of the list; `None` when the tar is not known.
+fn tar_files(tar_filename: &[u8]) -> Option<Vec<Vec<u8>>> {
     let game_dir = Subdirectory::GAME_DIR;
     if !with_tar_list(game_dir, |list| list.contains_key(tar_filename)) {
         return None;
@@ -317,8 +316,6 @@ fn tar_language_files(tar_filename: &[u8], ldir: &[u8]) -> Option<Vec<Vec<u8>>> 
     Some(with_tar_filelist(game_dir, |list| {
         list.iter()
             .filter(|(_, entry)| entry.tar_filename == tar_filename)
-            /* Check the path and extension. */
-            .filter(|(name, _)| name.starts_with(ldir) && name.ends_with(b".txt"))
             .map(|(name, _)| name.clone())
             .collect()
     }))
@@ -361,16 +358,19 @@ fn load_translations() -> Option<GameStrings> {
         exclude: &filename,
     };
 
-    let tar_files = if tar_filename.is_empty() {
+    let files = if tar_filename.is_empty() {
         None
     } else {
-        tar_language_files(&tar_filename, &ldir)
+        tar_files(&tar_filename)
     };
-    if let Some(tar_files) = tar_files {
+    if let Some(files) = files {
         /* The main script is in a tar file, so find all files that
          * are in the same tar and add them to the langfile scanner. */
-        for name in &tar_files {
-            scanner.add(name);
+        for name in &files {
+            /* Check the path and extension. */
+            if name.starts_with(&ldir) && name.ends_with(b".txt") {
+                scanner.add(name);
+            }
         }
     } else {
         /* Scan filesystem */
