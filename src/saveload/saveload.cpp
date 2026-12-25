@@ -56,7 +56,6 @@
 #include "../rust/misc_sl_table.h"
 #include "../rust/saveload_ffi.h"
 #include "../rust/saveload_table.h"
-#include "../rust/services_saveload.h"
 
 #include <atomic>
 
@@ -212,8 +211,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.write = [](void *filter, const uint8_t *buf, size_t len) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Write(const_cast<uint8_t *>(buf), len); }); },
 	.finish = [](void *filter) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Finish(); }); },
 	.orders = &GetRustOrdersLeaves(),
-	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
-	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
 	.schedule = &LinkGraphSchedule::services,
 	.string_resize = [](void *ptr, size_t length, uint8_t **data) noexcept {
 		return SlNativeFrame([&] {
@@ -237,6 +234,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 				case 2: SlCheckVectorLength<uint16_t>(length); break;
 				case 4: SlCheckVectorLength<uint32_t>(length); break;
 				case 8: SlCheckVectorLength<uint64_t>(length); break;
+				case sizeof(RustVector<uint8_t>): SlCheckVectorLength<std::string>(length); break;
 				default: NOT_REACHED();
 			}
 		});

@@ -598,7 +598,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let catchment = unsafe { crate::station::Ctx::new(s.catchment) };
     crate::station::remove_from_all_nearby_lists(st, &catchment);
     /* Clear the persistent storage. */
-    (s.shared.sprite_groups().storage().delete_storage)(crate::station_base::Airport::psa(st));
+    crate::newgrf_storage::delete_storage(crate::station_base::Airport::psa(st));
     if base_station_base::owner(st) == CompanyID::OWNER_NONE {
         /* Invalidate all in case of oil rigs. */
         (c.station_list_classes_invalidate)();

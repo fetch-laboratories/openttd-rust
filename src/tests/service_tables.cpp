@@ -76,7 +76,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(oldloader) \
 	X(subsidy) \
 	X(spritegroup) \
-	X(storage) \
 	X(debug) \
 	X(grf_loading) \
 	X(settings) \

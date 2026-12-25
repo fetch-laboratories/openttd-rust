@@ -27,7 +27,6 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDEngineServices *engines;
 	const OpenTTDCompanyFinanceServices *finance;
 	const OpenTTDGenericServices *generic;
-	const OpenTTDGlobalVariableServices *global;
 	const OpenTTDHouseDefinitionServices *houses;
 	const OpenTTDIndustryDefinitionServices *industry;
 	const OpenTTDObjectServices *objects;

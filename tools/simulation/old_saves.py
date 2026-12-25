@@ -1,7 +1,7 @@
 """Synthetic TTO, TTD and TTDPatch saves, loaded through the old-savegame reader (#1242).
 
 No save written by TTO, TTD or TTDPatch ships with upstream, so these are written from the
-loader's own tables (`src/saveload/oldloader_sl.cpp`): a header whose last two bytes are the
+loader's own tables (`main_chunk` in `saveload/oldloader_sl/main_chunk.rs`): a header whose last two bytes are the
 title's checksum, then one run-length stream that starts as zeros of the full length and
 gets fields written at the fixed offsets `main_chunk`'s `OCL_ASSERT` entries give. They show
 that both games read the same stream the same way, not that real files load (#1041).
@@ -41,7 +41,12 @@ MP_VOID, MP_INDUSTRY, MP_TUNNELBRIDGE, MP_OBJECT = 7, 8, 9, 10
 TTO_MONORAIL = 11
 OWNER_NONE, OWNER_WATER = 0x10, 0x11
 # `game_difficulty_chunk` in order, two bytes each; the maximum loan is in thousands.
-DIFFICULTY = (0, 0, 1, 1, 300, 2, 0, 2, 0, 1, 2, 0, 1, 0, 0, 0, 0)
+# Neighbours differ where the settings' ranges let them, so a swapped row shows.
+DIFFICULTY = (0, 0, 2, 1, 300, 4, 1, 2, 0, 1, 3, 1, 2, 3, 1, 0, 1)
+# The rows between the engine names and the difficulty, 19 bytes: currency, units, company
+# tick index, ten bytes no longer in use, the inflation and interest bytes, the airports byte
+# no longer in use, `road_side` and `town_name`.
+SETTING_BYTES = (1, 2, 3, *(0,) * 10, 5, 6, 7, 0, 1, 4)
 
 
 @dataclass(frozen=True)
@@ -55,10 +60,14 @@ class Layout:
     town_count: int
     map1: int
     map2: int
+    # The counters after the depots and eight bytes no longer in use.
+    counters: int
     vehicles: int
     vehicle_size: int
     vehicle_count: int
     subsidies: int
+    # The 40 signs, of 14 bytes each.
+    signs: int
     scroll: int
     difficulty: int
     # The eight company rows, which end where the vehicles start.
@@ -77,11 +86,13 @@ TTD = Layout(
     town_count=70,
     map1=0x4CBA,
     map2=0x77179,
+    counters=0x4B26 + 8,
     vehicles=0x547F2,
     vehicle_size=128,
     vehicle_count=850,
     # Strings, the old hash table, 40 signs of 14 bytes, 256 engines of 28 and 2 bytes.
     subsidies=0x6F0F2 + 500 * 32 + 0x2000 + 40 * 14 + 256 * 28 + 2,
+    signs=0x6F0F2 + 500 * 32 + 0x2000,
     # After the subsidies and the competitor timeout.
     scroll=0x6F0F2 + 500 * 32 + 0x2000 + 40 * 14 + 256 * 28 + 2 + 8 * 4 + 2,
     # `game_difficulty_chunk`, 34 bytes before the assertion at 0x77130.
@@ -99,10 +110,12 @@ TTO = Layout(
     town_count=80,
     map1=0x3BA6,
     map2=0x4971D,
+    counters=0x3A20 + 8,
     vehicles=0x2C746,
     vehicle_size=0x19000 // 800,
     vehicle_count=800,
     subsidies=0x496AE,
+    signs=0x46A06 + 0x2000,
     # After the subsidies, the competitor timeout and the monorail bitmask.
     scroll=0x496CE + 2 + 2,
     # 34 bytes before `_old_diff_level`, the last byte before the second map part.
@@ -223,6 +236,39 @@ def town(save: OldSave, data: bytearray, xy: int) -> None:
     data[base + 6 : base + 10] = (0x1234).to_bytes(4, "little")
 
 
+def plain_rows(save: OldSave, data: bytearray) -> None:
+    """A distinct nonzero value for each plain row of `main_chunk` that the rest of the
+    stream leaves alone, so that two rows read in the wrong order differ."""
+    layout = save.layout
+
+    def words(offset: int, *values: int) -> None:
+        for index, value in enumerate(values):
+            data[offset + 2 * index : offset + 2 * index + 2] = value.to_bytes(
+                2, "little"
+            )
+
+    # The cargo age and tick counters and the tile loop's cursor.
+    words(layout.counters, 5, 1234, 0x4321)
+    scroll = save.after_vehicles(layout.scroll)
+    # The competitor timeout; the monorail bitmask follows it in TTO alone.
+    words(scroll - (4 if save.tto else 2), 300)
+    words(scroll + 4, 1)  # zoom
+    words(scroll + 14, 50, 700)  # the economy's fluctuation and the disaster delay
+    difficulty = save.after_vehicles(layout.difficulty)
+    data[difficulty - len(SETTING_BYTES) : difficulty] = bytes(SETTING_BYTES)
+    data[difficulty + 34] = 1  # `_old_diff_level`
+    if not save.tto:
+        # The climate, the tree counter, a byte no longer in use and the snow line, in pixels.
+        data[difficulty + 35 : difficulty + 39] = bytes((1, 77, 0, 56))
+
+
+def sign(save: OldSave, number: int, string_id: int) -> None:
+    """A sign with the name of `string_id`, whose z has a high byte the loader drops."""
+    words = (string_id, 1601, 1777, 0x0108)
+    offset = save.after_vehicles(save.layout.signs) + 14 * number
+    save.edits[offset] = b"".join(word.to_bytes(2, "little") for word in words)
+
+
 def stream(save: OldSave) -> bytes:
     layout = save.layout
     data = bytearray(layout.length + save.bump)
@@ -240,6 +286,7 @@ def stream(save: OldSave) -> bytes:
         data[difficulty + 2 * index : difficulty + 2 * index + 2] = value.to_bytes(
             2, "little"
         )
+    plain_rows(save, data)
     write_map(save, data)
     for offset, value in save.vehicle_edits.items():
         data[layout.vehicles + offset : layout.vehicles + offset + len(value)] = value
@@ -456,11 +503,13 @@ def ttd() -> OldSave:
     # A custom name and president, asked of all eight companies about its bankruptcy.
     custom_string(save, 3, b"Old Company")
     custom_string(save, 4, b"Old President")
+    custom_string(save, 5, b"Old Sign")
     company(
         save,
         1,
         Company(0x7803, 0x7804, 9, -5000, bankruptcy=(1, 0xFF, 0x7000)),
     )
+    sign(save, 2, 0x7805)
     return save
 
 
@@ -536,7 +585,11 @@ def tto() -> OldSave:
     company(save, 1, Company(0x4C00, 0x0006, 17, 5000, face=0x0C08_5678))
     custom_string(save, 3, b"Old Company")
     custom_string(save, 4, b"Old President")
+    custom_string(save, 5, b"Old Sign")
     company(save, 2, Company(0x5203, 0x5204, 5, -6000, face=0x0800_0000 | 1 << 19))
+    # One named and one that keeps no name.
+    sign(save, 2, 0x4E05)
+    sign(save, 3, 0x140A)
     return save
 
 

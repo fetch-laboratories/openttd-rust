@@ -22,7 +22,6 @@ struct OpenTTDAirportResolverServices {
 	uint8_t (*fta_position)(const AirportFTAClass *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(fta_position);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 	const OpenTTDSharedServices *shared;
-	const OpenTTDStorageServices *storage;
 	const OpenTTDVehicleServices *vehicles;
 };
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept;

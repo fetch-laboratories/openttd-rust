@@ -353,19 +353,12 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	Object *detached = nullptr;
 	for (TileIndex at{}; at < Map::Size(); ++at) if (IsTileType(at, MP_CLEAR) && GetTileSlope(at) == SLOPE_FLAT && !IsBridgeAbove(at)) { BuildObject(OBJECT_TRANSMITTER, at, OWNER_NONE, target); detached = GetObjectByTile(at); break; }
 	if (detached == nullptr) std::abort();
-	if (!PersistentStorage::CanAllocateItem() || !FixtureCanAllocatePackets() || !FixtureCanAllocateSubsidy()) std::abort();
-	auto *storage = new PersistentStorage(0x12345678, GSF_FAKE_TOWNS, target->xy); auto storage_id = storage->index;
-#ifdef WITH_RUST
-	std::vector<PersistentStorage *> storages(target->psa_list.begin(), target->psa_list.end()); storages.push_back(storage);
-	openttd_rust_town_psa_list_assign(target, storages.data(), storages.size());
-#else
-	target->psa_list.push_back(storage);
-#endif
+	if (!FixtureCanAllocatePackets() || !FixtureCanAllocateSubsidy()) std::abort();
 	auto *packet = FixtureNewPacket(StationID::Invalid(), 7, {removed, SourceType::Town});
 	auto *subsidy = FixtureNewSubsidy(CargoType{0}, {removed, SourceType::Town}, {id, SourceType::Town}, 12); auto subsidy_id = subsidy->index;
 	Cost("delete-test", CmdDeleteTown({}, removed));
 	CommandCost deleted = CmdDeleteTown(DoCommandFlag::Execute, removed); Cost("delete-exec", deleted);
-	fmt::print(stderr, "TOWN deleted-dependencies {} {} {}\n", !PersistentStorage::IsValidID(storage_id), !Subsidies().IsValidID(subsidy_id.base()), !FixturePacketSource(packet).IsValid()); FixtureDeletePacket(packet);
+	fmt::print(stderr, "TOWN deleted-dependencies {} {}\n", !Subsidies().IsValidID(subsidy_id.base()), !FixturePacketSource(packet).IsValid()); FixtureDeletePacket(packet);
 	fmt::print(stderr, "TOWN deletion {} {} {}\n", deleted.Succeeded(), !Towns().IsValidID(removed.base()), detached->town != nullptr && detached->town != target);
 	/* Reuse the released ID through the actual founding command. */
 	auto [reused, extra, reused_id] = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Reused town");
@@ -387,7 +380,6 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	}
 	return true;
 }
-#include "saveload/saveload.cpp"
 #include "storage-console.inc"
 #include "grf-config-fixture.hpp"
 /* File-loaded house definitions exercise production parsing, publication and growth. */

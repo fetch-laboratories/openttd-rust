@@ -572,7 +572,7 @@ fn install_callbacks(
     *const resolver::ResolverServices,
     *const crate::animated_tile::Services,
 ) {
-    let mut callbacks = resolver::TEST_TABLE;
+    let mut callbacks = resolver::ResolverServices::TEST_TABLE;
     callbacks.shared = services;
     callbacks.towns = leaves;
     if !services.is_null() {
@@ -630,7 +630,10 @@ fn a_panic_after_install_callbacks_restores_the_registries() {
     let seeds: (
         *const resolver::ResolverServices,
         *const crate::animated_tile::Services,
-    ) = (leak(resolver::TEST_TABLE), leak(ANIMATION));
+    ) = (
+        leak(resolver::ResolverServices::TEST_TABLE),
+        leak(ANIMATION),
+    );
     // Both seeds are leaked, so they outlive their installation.
     let _outer = RestoreCallbacks(
         resolver::exchange(seeds.0),

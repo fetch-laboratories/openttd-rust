@@ -26,7 +26,4 @@ struct OpenTTDDisasterServices {
 /* The table is immutable and lives for the process. An entry's record and owner are live
  * and serialized for the call; no exception crosses this boundary. */
 const OpenTTDDisasterServices &DisasterServices() noexcept;
-extern "C" {
-uint16_t *OPENTTD_RUST_CALL openttd_rust_disaster_delay();
-}
 #endif

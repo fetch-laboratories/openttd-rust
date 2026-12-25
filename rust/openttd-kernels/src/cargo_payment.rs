@@ -398,7 +398,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     // SAFETY: The immutable process-lifetime subsidy table.
     let subsidies = unsafe { &*(s.subsidies)() };
     if subsidies.check_subsidised(cargo_type, company, src, || st) {
-        profit = match (subsidies.multiplier)() {
+        profit = match subsidies.shared().settings().subsidy_multiplier() {
             0 => profit.saturating_add(profit >> 1),
             1 => profit.saturating_mul(2),
             2 => profit.saturating_mul(3),

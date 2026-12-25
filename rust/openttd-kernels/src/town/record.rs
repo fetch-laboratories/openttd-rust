@@ -134,7 +134,7 @@ crate::abi::shared_records! {
         /// NOSAVE: mark town to show the local authority zone in the viewports. Only the windows
         /// write it.
         pub show_zone: bool,
-        /// The town's persistent storages: C++ pool items, or their reference numbers while a
+        /// The town's persistent storages, or their reference numbers while a
         /// save loads, until pointer fixing.
         pub psa_list: NativeVec<*mut PersistentStorage> => "RustVector<PersistentStorage *>",
     }
@@ -254,24 +254,6 @@ pub(crate) unsafe fn delete_town(t: *mut Town, s: &CommandServices) {
     }
 }
 
-/// `t->psa_list = list`, for the native fixtures.
-///
-/// # Safety
-/// `t` is live, with no view of its list, and `list` is readable for `count` elements.
-#[expect(
-    unsafe_code,
-    reason = "an export that copies the caller's list into the live record"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_psa_list_assign(
-    t: *mut Town,
-    list: *const *mut PersistentStorage,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { NativeVec::assign(&raw mut (*t).psa_list, list, count) };
-}
-
 /// `Town::GetCachedName`: the custom name when the town has one, else its generated name, which
 /// is resolved and cached while the cache is empty. The view lasts until the town's name or its
 /// cache changes.
@@ -385,12 +367,12 @@ pub(crate) mod fixture {
 mod tests {
     use super::fixture::TestTowns;
     use super::*;
+    use crate::newgrf_storage::evidence_tests::fixture::TestStorages;
     use crate::news_func::testing as news;
     use crate::strings_type::SPECSTR_TOWNNAME_START;
     use crate::window_func::testing as windows;
     use crate::window_type::{WindowClass, WindowNumber};
     use std::cell::RefCell;
-    use std::ptr;
 
     /// `GetOrCreateCargoSupplied` keeps the rows sorted by cargo and returns the row it finds.
     #[test]
@@ -465,24 +447,17 @@ mod tests {
         extern "C" fn directory_rebuild() {
             record("PostDestructor");
         }
-        extern "C" fn delete_storage(psa: *mut PersistentStorage) {
-            record(if psa.addr() == 8 {
-                "delete 8"
-            } else {
-                "delete 16"
-            });
-        }
         let map = crate::map_func::fixture::TestMap::new(6, 6);
-        let commands = crate::town::commands::fixture::deletion_commands(
-            map.shared(),
-            directory_rebuild,
-            delete_storage,
-        );
+        let commands =
+            crate::town::commands::fixture::deletion_commands(map.shared(), directory_rebuild);
         let towns = TestTowns::new();
+        let storages = TestStorages::new();
         for index in 0..3 {
+            let feature = crate::newgrf::GrfSpecFeature::GSF_FAKE_TOWNS;
+            let list = [8, 16].map(|grfid| storages.add(grfid, feature, u32::from(index)).as_ptr());
             towns.add_at(index, |t| {
                 t.grow_counter = index;
-                t.psa_list = NativeVec::from_vec([8, 16].map(ptr::without_provenance_mut).to_vec());
+                t.psa_list = NativeVec::from_vec(list.to_vec());
             });
         }
         windows::take();
@@ -495,12 +470,12 @@ mod tests {
             [
                 ("~Town", true),
                 ("~Town", true),
-                ("delete 8", true),
-                ("delete 16", true),
                 ("~Town", true),
                 ("PostDestructor", false)
             ]
         );
+        let left: Vec<_> = storages.members().iter().map(|m| (m.0, m.2)).collect();
+        assert_eq!(left, [(8, 0), (16, 0), (8, 2), (16, 2)]);
         let town = WindowNumber::from_base(1);
         assert_eq!(
             windows::take(),
