@@ -9,7 +9,6 @@
 #include "company_services.h"
 #include "environment_services.h"
 #include "presentation_services.h"
-#include "settings_services.h"
 #include "newgrf_storage_ffi.h"
 #include "../network/core/os_abstraction.h"
 #include "../network/core/address.h"

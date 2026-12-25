@@ -55,7 +55,6 @@
 #include "rust/object_resolver_ffi.h"
 #include "rust/company_services.h"
 #include "rust/company_adapter.h"
-#include "rust/settings_services.h"
 #include "rust/environment_services.h"
 #include "rust/presentation_services.h"
 #include "rust/newgrf_storage_ffi.h"

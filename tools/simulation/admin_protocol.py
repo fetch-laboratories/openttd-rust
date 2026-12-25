@@ -38,6 +38,7 @@ SEED, NEW_SEED = 1999, 2024
 GAME = core.ROOT / "tools/simulation/admin-protocol-game"
 # A public key the server accepts as authorized; no peer holds its secret.
 AUTHORIZED_KEY = "AB" * 32
+RCON_KEY = "CD" * 32
 MAX_ADMINS = 16
 MONTH_SCRIPT = "client_month.scr"
 CLIENT_CHAT, SELF_NAME = "client574", "Self574"
@@ -593,6 +594,7 @@ def session_steps(
     client_id = client_join(run, events)
     polls = poll(run, events, client_id)
     rcon_console(run)
+    authorized_keys(run)
     chat(run, events, client_id)
     game_script(run, events)
     client_moves(run, events, client_id)
@@ -690,6 +692,22 @@ def rcon_console(run: Session) -> None:
     run.record("rcon-console")
     run.quit(console)
     run.record("console-quit")
+
+
+def authorized_keys(run: Session) -> None:
+    """A key is added to a settings list, refused in the other case, listed, removed
+    in the other case, and refused again."""
+    lower, upper = RCON_KEY.lower(), RCON_KEY
+    for command in (
+        f"add rcon {upper}",
+        f"add rcon {lower}",
+        "list rcon",
+        f"remove rcon {lower}",
+        f"remove rcon {upper}",
+        "list rcon",
+    ):
+        run.rcon(f"authorized_key {command}")
+    run.record("authorized-keys")
 
 
 def chat(run: Session, events: Admin, client_id: int) -> None:
@@ -958,6 +976,8 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "ping": ("ping:126*2",),
     "rcon-console": ("monitor:120", "monitor:125", "console:121"),
     "console-quit": ("console:closed",),
+    # A reply per add, remove and refusal, two lists' titles and one key.
+    "authorized-keys": ("monitor:120*7", "monitor:125*6"),
     "chat": ("events:119",),
     "chat-refused": ("chat-refused:closed", "line:Invalid chat action"),
     "external-chat-refused": ("external-chat-refused:closed", "line:chat colour"),

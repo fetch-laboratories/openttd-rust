@@ -34,6 +34,7 @@ use crate::gfxinit::user_error;
 use crate::math::align;
 use crate::owned_record::Owned;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_client;
 use crate::sprite_file_type::{SpriteFile, SpriteFileRef};
 use crate::spritecache_type::{Sprite, SpriteCacheCtrlFlag, SpriteCacheCtrlFlags};
 use crate::spriteloader::grf::{AvailableSprites, SpriteSource};
@@ -634,7 +635,7 @@ fn resize_sprites(
 
     // Replace sprites with higher resolution than the desired maximum source resolution with scaled
     // up sprites, if not already done.
-    let sprite_zoom_min = crate::blitter::settings().sprite_zoom_min();
+    let sprite_zoom_min = settings_client().gui.sprite_zoom_min.get();
     if first_avail < sprite_zoom_min {
         let mut zoom = ZoomLevel::Normal.min(sprite_zoom_min);
         while zoom > ZoomLevel::Min {

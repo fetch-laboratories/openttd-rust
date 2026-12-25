@@ -38,7 +38,7 @@
 #include "abi-table-network_client.h"
 #include "../rust/network_auth_ffi.h"
 #include "../rust/session_native.hpp"
-#include "../rust/settings_services.h"
+#include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
 
@@ -499,7 +499,10 @@ bool NetworkValidateClientName(std::string &client_name)
  */
 bool NetworkValidateOurClientName()
 {
-	return NetworkValidateClientName(_settings_client.network.client_name);
+	std::string client_name{RustBytesView(_settings_client.network.client_name)};
+	const bool valid = NetworkValidateClientName(client_name);
+	RustBytesAssign(_settings_client.network.client_name, client_name); // A refused name is trimmed too.
+	return valid;
 }
 
 /**
@@ -595,7 +598,13 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 
 	static const OpenTTDNetworkClientServices services{
 		.auth = [](void *game) noexcept -> const NetworkAuthenticationHandler * { return ClientFromGame(game)->authentication_handler.get(); },
-		.auth_create = [](void *game) noexcept { ClientFromGame(game)->authentication_handler = NetworkAuthenticationClientHandler::Create(std::make_shared<ClientGamePasswordRequestHandler>(), _settings_client.network.client_secret_key, _settings_client.network.client_public_key); },
+		.auth_create = [](void *game) noexcept {
+			std::string secret_key{RustBytesView(_settings_client.network.client_secret_key)};
+			std::string public_key{RustBytesView(_settings_client.network.client_public_key)};
+			ClientFromGame(game)->authentication_handler = NetworkAuthenticationClientHandler::Create(std::make_shared<ClientGamePasswordRequestHandler>(), secret_key, public_key);
+			RustBytesAssign(_settings_client.network.client_secret_key, secret_key);
+			RustBytesAssign(_settings_client.network.client_public_key, public_key);
+		},
 		.check_grf = [](uint32_t id, const uint8_t *hash) noexcept -> bool {
 			GRFIdentifier c{};
 			c.grfid = id;
@@ -605,7 +614,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 			Debug(grf, 0, "NewGRF {:08X} not found; checksum {}", std::byteswap(c.grfid), FormatArrayAsHex(c.md5sum));
 			return false;
 		},
-		.client_name = RustNetworkClientName,
 		.delete_info = [](void *info) noexcept { delete static_cast<NetworkClientInfo *>(info); },
 		.emergency_save = []() noexcept { ClientNetworkEmergencySave(); },
 		.enable_encryption = [](void *game, void *receive, void *send) noexcept {

@@ -27,6 +27,7 @@
 #include "packet.h"
 
 #include "table/strings.h"
+#include "../../rust/owned_bytes.h"
 
 #include "../../safeguards.h"
 
@@ -151,7 +152,7 @@ void FillStaticNetworkServerGameInfo()
 	_network_game_info.dedicated      = _network_dedicated;
 	CopyGRFConfigList(_network_game_info.grfconfig, _grfconfig, false);
 
-	_network_game_info.server_name = _settings_client.network.server_name;
+	_network_game_info.server_name = RustBytesView(_settings_client.network.server_name);
 	_network_game_info.server_revision = GetNetworkRevisionString();
 }
 

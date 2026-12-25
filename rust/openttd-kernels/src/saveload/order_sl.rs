@@ -36,8 +36,8 @@ use crate::orders::{
     order_backup_vector,
 };
 use crate::pool::PoolId;
-use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use std::ffi::c_void;
 use std::mem::offset_of;
 
@@ -67,23 +67,19 @@ static OLD_ORDER_SAVELOAD_POOL: GameState<OldOrderPool> = GameState::new(OldOrde
 
 /// `Order::ConvertFromOldSavegame`: converts this order from an old savegame's version; it
 /// moves all bits to the new location. `savegame_type` is `_savegame_type`.
-pub(crate) fn convert_from_old_savegame(
-    order: OrderRef,
-    s: &Services,
-    savegame_type: SavegameType,
-) {
-    let settings = s.settings();
+pub(crate) fn convert_from_old_savegame(order: OrderRef, savegame_type: SavegameType) {
+    let settings = settings_client();
     let old_flags = order.view().flags();
     order.clear_flags();
 
     /* First handle non-stop - use value from savegame if possible, else use value from config file */
     let no_intermediate = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
     order.set_non_stop_type(
-        if settings.sg_new_nonstop()
+        if settings.gui.sg_new_nonstop.get()
             || (version_before(SaveLoadVersion::SLV_22)
                 && savegame_type != SavegameType::SGT_TTO
                 && savegame_type != SavegameType::SGT_TTD
-                && settings.new_nonstop())
+                && settings.gui.new_nonstop.get())
         {
             /* OFB_NON_STOP */
             if old_flags & 8 != 0 {
@@ -131,7 +127,7 @@ pub(crate) fn convert_from_old_savegame(
         } else if old_flags & 4 == 0 {
             // !OFB_FULL_LOAD
             OrderLoadType::LoadIfPossible
-        } else if settings.sg_full_load_any() || version_before(SaveLoadVersion::SLV_22) {
+        } else if settings.gui.sg_full_load_any.get() || version_before(SaveLoadVersion::SLV_22) {
             /* old OTTD versions stored full_load_any in config file - assume it was enabled when loading */
             OrderLoadType::FullLoadAny
         } else {

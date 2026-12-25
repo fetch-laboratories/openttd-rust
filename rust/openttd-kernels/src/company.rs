@@ -41,7 +41,7 @@ use crate::economy_type::{
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
-use crate::network_type::{ClientID, DestType, NetworkAction};
+use crate::network_type::{self, ClientID, DestType, NetworkAction, NetworkAuthorizedKeys};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};
 use crate::openttd::GameMode;
@@ -52,7 +52,7 @@ use crate::script_instance::{ScriptUnwind, Unwound};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
 use crate::services_assert::{native_assert, not_reached};
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::sound_type::SoundFx;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringID;
@@ -283,7 +283,7 @@ pub struct Services {
     /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
     /// company's record's settings Rust resolved.
     pub set_default_company_settings:
-        extern "C" fn(CompanyID, *mut crate::settings_table::CompanySettings),
+        extern "C" fn(CompanyID, *mut crate::settings_type::CompanySettings),
     /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
     pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
     /// `ShowCompanyFinances(company)`.
@@ -292,7 +292,7 @@ pub struct Services {
     pub snd_play_fx: extern "C" fn(SoundFx),
     /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
     /// Rust resolved, with the client's.
-    pub sync_company_settings: extern "C" fn(*const crate::settings_table::CompanySettings),
+    pub sync_company_settings: extern "C" fn(*const crate::settings_type::CompanySettings),
 }
 
 /// A live company as the original's `Company *`: its record, resolved once where the original
@@ -371,12 +371,17 @@ impl CompanyRef {
         unsafe { &raw mut (*self.0).infrastructure }
     }
     /// `&c->settings`.
-    pub(crate) fn settings(self) -> *mut crate::settings_table::CompanySettings {
+    pub(crate) fn settings(self) -> *mut crate::settings_type::CompanySettings {
         // SAFETY: As `finances`.
         unsafe { &raw mut (*self.0).settings }
     }
+    /// `c->settings = settings`.
+    pub(crate) fn set_settings(self, settings: crate::settings_type::CompanySettings) {
+        // SAFETY: As `finances`.
+        unsafe { self.settings().write(settings) };
+    }
     /// `&c->settings.vehicle`.
-    pub(crate) fn vehicle_defaults(self) -> *mut crate::settings_table::VehicleDefaults {
+    pub(crate) fn vehicle_defaults(self) -> *mut crate::settings_type::VehicleDefaultSettings {
         // SAFETY: As `finances`.
         unsafe { &raw mut (*self.0).settings.vehicle }
     }
@@ -477,58 +482,31 @@ impl CompanyRef {
         });
     }
     /// `edit(c->allow_list)`, as [`Self::edit_face`].
-    fn edit_allow_list<R>(self, edit: impl FnOnce(&mut AllowList) -> R) -> R {
+    fn edit_allow_list<R>(self, edit: impl FnOnce(&mut NetworkAuthorizedKeys) -> R) -> R {
         // SAFETY: As `edit_face`.
         edit(unsafe { &mut (*self.0).allow_list })
     }
 }
 
-/// A company's `allow_list`: the hexadecimal public keys, compared case insensitively.
-type AllowList = crate::industrytype::NativeVec<crate::industrytype::NativeVec<u8>>;
-
-/// `FindKey`: the location of `key` in `keys`.
-fn find_key(keys: &AllowList, key: &[u8]) -> Option<usize> {
-    keys.iter()
-        .position(|value| crate::byte_strings::native_str_equals_ignore_case(value, key))
-}
-
 /// `NetworkAuthorizedKeys`' members, for the allow list.
-#[expect(unsafe_code, reason = "reads the live record's list")]
 impl CompanyRef {
     /// `c->allow_list.Contains(key)`: check whether the given key is contained in these
     /// authorized keys.
+    #[expect(unsafe_code, reason = "reads the live record's list")]
     pub(crate) fn allow_list_contains(self, key: &[u8]) -> bool {
         // SAFETY: As `edit_face`, with a shared borrow.
-        find_key(unsafe { &(*self.0).allow_list }, key).is_some()
+        network_type::authorized_keys_contain(unsafe { &(*self.0).allow_list }, key)
     }
     /// `c->allow_list.Add(key)`: add the given key to the authorized keys, when it is not
     /// already contained. Returns `true` when the key was added, `false` when the key already
     /// existed or the key was empty.
     pub(crate) fn allow_list_add(self, key: &[u8]) -> bool {
-        if key.is_empty() {
-            return false;
-        }
-
-        self.edit_allow_list(|keys| {
-            if find_key(keys, key).is_some() {
-                return false;
-            }
-
-            keys.push(crate::industrytype::NativeVec::from_vec(key.to_vec()));
-            true
-        })
+        self.edit_allow_list(|keys| network_type::add_authorized_key(keys, key))
     }
     /// `c->allow_list.Remove(key)`: remove the given key from the authorized keys, when it
     /// exists. Returns `true` when the key was removed, `false` when the key did not exist.
     pub(crate) fn allow_list_remove(self, key: &[u8]) -> bool {
-        self.edit_allow_list(|keys| {
-            let Some(index) = find_key(keys, key) else {
-                return false;
-            };
-
-            keys.edit(|keys| keys.remove(index));
-            true
-        })
+        self.edit_allow_list(|keys| network_type::remove_authorized_key(keys, key))
     }
 }
 
@@ -1349,19 +1327,14 @@ pub extern "C" fn openttd_rust_company_startup(
 
 /// The body of `_new_competitor_timeout`: start a new competitor company if possible. `true`
 /// asks the caller to send the command to all clients that starts up a new AI.
-#[expect(
-    unsafe_code,
-    reason = "reads a live client setting under the module contract"
-)]
 pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
-    let settings = s.shared.settings();
+    let settings = settings_client();
     if crate::session::game_mode() == GameMode::GM_MENU || !crate::ai::can_start_new(s) {
         return false;
     }
-    // SAFETY: The catalog's addresses of live client settings, here and below.
     if (s.finance.networking)()
         && crate::company_base::get_num_items(s)
-            >= usize::from(unsafe { settings.max_companies.read() })
+            >= usize::from(settings.network.max_companies.get())
     {
         return false;
     }
@@ -1557,7 +1530,7 @@ pub(crate) struct Tick {
     reason = "reads/writes Rust-owned static mut CUR_COMPANY_TICK_INDEX, and reads live Finances fields"
 )]
 pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
-    let settings = s.shared.settings();
+    let settings = settings_client();
     if t.stage == TICK_BEGIN {
         if crate::session::game_mode() == GameMode::GM_EDITOR {
             return false;
@@ -1612,7 +1585,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             if (s.finance.networking)() {
                 let num_companies = t.num_companies;
                 t.num_companies = num_companies.wrapping_add(1);
-                if num_companies >= usize::from(unsafe { settings.max_companies.read() }) {
+                if num_companies >= usize::from(settings.network.max_companies.get()) {
                     break 'iteration;
                 }
             }
@@ -1676,20 +1649,19 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
         );
     });
 
-    let settings = s.shared.settings();
+    let settings = settings_client();
     let local_company = CompanyID::from_base((s.shared.local_company)());
-    // SAFETY: The catalog's addresses of live client settings.
-    if unsafe { settings.show_finances.read() } && local_company != CompanyID::COMPANY_SPECTATOR {
+    if settings.gui.show_finances.get() && local_company != CompanyID::COMPANY_SPECTATOR {
         (s.show_company_finances)(local_company);
         let c = CompanyRef::get(s.identity, local_company).finances();
         if read_field!(c, num_valid_stat_ent) > 5
             && read_field!(c, old_economy[0].performance_history)
                 < read_field!(c, old_economy[4].performance_history)
         {
-            if unsafe { settings.new_year.read() } {
+            if settings.sound.new_year.get() {
                 (s.snd_play_fx)(SoundFx::SND_01_BAD_YEAR);
             }
-        } else if unsafe { settings.new_year.read() } {
+        } else if settings.sound.new_year.get() {
             (s.snd_play_fx)(SoundFx::SND_00_GOOD_YEAR);
         }
     }
@@ -2065,13 +2037,9 @@ pub extern "C" fn openttd_rust_company_allow_list(
     unsafe_code,
     reason = "field-sized access to live native records, under the module contract"
 )]
-pub(crate) fn company_service_interval(
-    settings: &crate::settings_table::Services,
-    c: Option<CompanyRef>,
-    kind: VehicleType,
-) -> i32 {
+pub(crate) fn company_service_interval(c: Option<CompanyRef>, kind: VehicleType) -> i32 {
     let vds = match c {
-        None => settings.client_vehicle_defaults,
+        None => settings_client().vehicle_defaults(),
         Some(c) => c.vehicle_defaults(),
     };
     i32::from(match kind {
@@ -2729,8 +2697,7 @@ pub(crate) fn change_ownership_of_company_items(
                 if !v.service_interval_is_custom() {
                     // Technically, passing the interval is not needed as the command will
                     // query the default value itself. However, do not rely on that behaviour.
-                    let interval =
-                        company_service_interval(settings, Some(new_company), v.r#type());
+                    let interval = company_service_interval(Some(new_company), v.r#type());
                     let is_percent = read_field!(new_company.vehicle_defaults(), servint_ispercent);
                     let transactions = settings.transactions;
                     // SAFETY: The nested result lives on this stack for the synchronous

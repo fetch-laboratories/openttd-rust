@@ -1152,9 +1152,9 @@ static bool ConNetworkReconnect(std::span<std::string_view> argv)
 	}
 
 	/* Don't resolve the address first, just print it directly as it comes from the config file. */
-	IConsolePrint(CC_DEFAULT, "Reconnecting to {} ...", _settings_client.network.last_joined);
+	IConsolePrint(CC_DEFAULT, "Reconnecting to {} ...", RustBytesView(_settings_client.network.last_joined));
 
-	return NetworkClientConnectGame(_settings_client.network.last_joined, playas);
+	return NetworkClientConnectGame(RustBytesView(_settings_client.network.last_joined), playas);
 }
 
 static bool ConNetworkConnect(std::span<std::string_view> argv)
@@ -1916,7 +1916,7 @@ static void PerformNetworkAuthorizedKeyAction(std::string_view name, NetworkAuth
 			if (c != nullptr) {
 				for (const auto &ak : c->Record().allow_list) IConsolePrint(CC_INFO, "  {}", RustBytesView(ak));
 			} else {
-				for (auto &ak : *authorized_keys) IConsolePrint(CC_INFO, "  {}", ak);
+				for (const auto &ak : *authorized_keys) IConsolePrint(CC_INFO, "  {}", RustBytesView(ak));
 			}
 			return;
 

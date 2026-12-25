@@ -11,7 +11,6 @@ struct OpenTTDCompanyServices;
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDScheduleServices;
 struct OpenTTDVehicleTransactionServices;
-struct VehicleDefaultSettings;
 struct CompanySettings;
 struct SettingDesc;
 struct OpenTTDCommandCost;

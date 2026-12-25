@@ -6,7 +6,6 @@
 #include "tree_map.h"
 #include "../../simulation/session-fixture.hpp"
 #include "rust/shared_services_table.h"
-#include "abi-record-setting_addresses.h"
 
 // ABI probe, not simulation evidence. The full game harness compares map/DATE.
 struct TreeProbe {
@@ -68,7 +67,6 @@ static void Trees()
 		tick_map.size = size;
 		_settings_game.construction.extra_tree_placement = extra;
 		tick_shared.map = &tick_map.statics;
-		tick_shared.settings = &fixture.settings;
 		TimerGameTick::counter = 0;
 		fixture.services.shared = &tick_shared;
 		fixture.services.trees = &tree_probe_services;

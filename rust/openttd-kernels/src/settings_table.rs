@@ -37,9 +37,10 @@ use crate::raw_field::{read_field, write_field};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost};
 use crate::session::game_mode;
-use crate::settings_type::TimekeepingUnits;
-use crate::settings_type::settings_game;
-use crate::settings_type::settings_newgame;
+use crate::settings_type::{
+    CompanySettings, TimekeepingUnits, VehicleDefaultSettings, settings_client, settings_game,
+    settings_newgame,
+};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::{
@@ -62,70 +63,6 @@ pub struct SettingDesc {
     _private: [u8; 0],
 }
 
-/// Native `VehicleDefaultSettings`: default settings for vehicles, read and written in place.
-#[repr(C)]
-#[derive(Debug)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "matches original VehicleDefaultSettings servint_* field names"
-)]
-pub struct VehicleDefaults {
-    /// Service intervals are in percents.
-    pub servint_ispercent: bool,
-    /// Service interval for trains.
-    pub servint_trains: u16,
-    /// Service interval for road vehicles.
-    pub servint_roadveh: u16,
-    /// Service interval for aircraft.
-    pub servint_aircraft: u16,
-    /// Service interval for ships.
-    pub servint_ships: u16,
-}
-
-impl Default for VehicleDefaults {
-    /// The header's member initialisers: every interval zero, in days.
-    fn default() -> Self {
-        Self {
-            servint_ispercent: false,
-            servint_trains: 0,
-            servint_roadveh: 0,
-            servint_aircraft: 0,
-            servint_ships: 0,
-        }
-    }
-}
-
-/// Native `CompanySettings`: settings that can be set per company, a member of the company
-/// record and `_settings_client.company`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct CompanySettings {
-    /// Is autorenew enabled.
-    pub engine_renew: bool,
-    /// Months before/after the maximum vehicle age a vehicle should be renewed.
-    pub engine_renew_months: i16,
-    /// Minimum amount of money before autorenew is used.
-    pub engine_renew_money: u32,
-    /// Sell some wagons if after autoreplace the train is longer than before.
-    pub renew_keep_length: bool,
-    /// Default settings for vehicles.
-    pub vehicle: VehicleDefaults,
-}
-
-impl Default for CompanySettings {
-    /// The header's member initialisers: autorenew off and zero, and the default vehicle
-    /// settings.
-    fn default() -> Self {
-        Self {
-            engine_renew: false,
-            engine_renew_months: 0,
-            engine_renew_money: 0,
-            renew_keep_length: false,
-            vehicle: VehicleDefaults::default(),
-        }
-    }
-}
-
 /// A range callback's `{min, max}` result.
 #[repr(C)]
 pub struct Range {
@@ -145,8 +82,6 @@ crate::abi::service_table! {
         pub change_company_setting: extern "C" fn(*const SettingDesc, *mut CompanySettings, i32),
         /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
         pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
-        /// `&_settings_client.company.vehicle`.
-        pub client_vehicle_defaults: *mut VehicleDefaults,
         /// The clocks' table.
         pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
         /// The company table.
@@ -201,12 +136,12 @@ fn train_leaves(s: &Services) -> &crate::train::Leaves {
 
 /// The `vds` choice the original writes out in four bodies: the client defaults in the menu or
 /// without a valid current company, otherwise the current company's defaults and the company.
-fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaults, Option<CompanyRef>) {
+fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaultSettings, Option<CompanyRef>) {
     let current_company = current_company();
     if game_mode() == GameMode::GM_MENU
         || !crate::company_base::is_valid_id(s.company, current_company)
     {
-        (s.client_vehicle_defaults, None)
+        (settings_client().vehicle_defaults(), None)
     } else {
         let c = CompanyRef::get(s.company, current_company);
         (c.vehicle_defaults(), Some(c))
@@ -288,7 +223,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
                 && !v.service_interval_is_custom()
             {
                 hit(witness::SETTINGS_SERVICE_VEHICLE);
-                let interval = crate::company::company_service_interval(s, Some(c), v.r#type());
+                let interval = crate::company::company_service_interval(Some(c), v.r#type());
                 v.set_service_interval(interval as u16);
                 v.set_service_interval_is_percent(new_value != 0);
             }
@@ -666,7 +601,7 @@ fn station_catchment_changed(s: &Services) {
 )]
 fn change_timekeeping_units(s: &Services) {
     /* If service intervals are in time units (calendar days or real-world minutes), reset them to the correct defaults. */
-    if !read_field!(s.client_vehicle_defaults, servint_ispercent) {
+    if !read_field!(settings_client().vehicle_defaults(), servint_ispercent) {
         update_all_service_interval(s, 0);
     }
 
@@ -1096,11 +1031,5 @@ pub unsafe extern "C" fn openttd_rust_cmd_change_company_setting(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "VehicleDefaultSettings" ["settings"] => VehicleDefaults {
-        servint_ispercent, servint_trains, servint_roadveh, servint_aircraft, servint_ships,
-    };
-    "CompanySettings" ["settings"] => CompanySettings {
-        engine_renew, engine_renew_months, engine_renew_money, renew_keep_length, vehicle,
-    };
     "OpenTTDSettingRange" ["settings"] => Range { min, max, };
 }

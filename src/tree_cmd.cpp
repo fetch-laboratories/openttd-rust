@@ -111,7 +111,6 @@ OpenTTDTreeLoopSettings GetRustTreeLoopSettings() noexcept
 {
 	return {
 		.size_x = Map::SizeX(),
-		.ambient = _settings_client.sound.ambient,
 		.ambient_callback = RustAmbientSoundEnabled(),
 	};
 }

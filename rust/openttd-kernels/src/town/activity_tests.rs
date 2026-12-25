@@ -55,10 +55,7 @@ fn active_stations_raise_the_rating_and_idle_ones_lower_it() {
         t.xy = TileIndex::from_base(20 * 64 + 20);
         t.cache.squared_town_zone_radius = [1000; 5];
     });
-    let leaves = Leaves {
-        shared: &raw const *s,
-        ..crate::test_tables::TOWN_LEAVES
-    };
+    let leaves = crate::test_tables::TOWN_LEAVES;
     let engine = engine(&raw const leaves, &raw const *s).bind(town);
     assert_eq!(engine.count_active_stations(), 10);
     for (initial, rating) in [
