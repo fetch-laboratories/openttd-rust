@@ -19,6 +19,9 @@ OPTIONS = (
     "--num-callers=30",
     "--child-silent-after-fork=yes",
     "--xml=yes",
+    # The game leaves memory to the system at its exit, as the original does, and
+    # `--xml` looks for leaks unless told not to.
+    "--leak-check=no",
 )
 ERROR = re.compile(r"<error>.*?</error>", re.S)
 FRAME = re.compile(r"<frame>(.*?)</frame>", re.S)

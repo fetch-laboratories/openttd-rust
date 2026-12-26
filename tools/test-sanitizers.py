@@ -364,6 +364,7 @@ class CandidateAloneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             command = memcheck.command(Path(directory))
             self.assertEqual(command[0], "valgrind")
+            self.assertIn("--leak-check=no", command)
             self.assertIn(f"--xml-file={directory}/memcheck/report.%p.xml", command)
             self.assertTrue((Path(directory) / "memcheck").is_dir())
         for sanitize, extra, found, message in (
