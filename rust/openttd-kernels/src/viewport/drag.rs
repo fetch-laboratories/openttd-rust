@@ -111,23 +111,20 @@ fn vp_set_presize_range(from: TileIndex, to: TileIndex) {
 fn check_2x1_autorail(mode: i32) -> Style {
     let (fract, selend) = (tile_fract_coords(), THD.selend());
     let (sx, sy) = (selend.x & UNIT_MASK, selend.y & UNIT_MASK);
-    let fxpy = fract.x + fract.y;
-    let sxpy = sx + sy;
-    let fxmy = fract.x - fract.y;
-    let sxmy = sx - sy;
+    let (fract_sum, sel_sum) = (fract.x + fract.y, sx + sy);
+    let (fract_diff, sel_diff) = (fract.x - fract.y, sx - sy);
+
+    // end piece is lower right
+    let lower = (fract_sum >= 20 && sel_sum <= 12).then_some(Style::HT_DIR_HL);
+    let upper = (fract_sum <= 12 && sel_sum >= 20).then_some(Style::HT_DIR_HU);
+    let left = (fract_diff > 3 && sel_diff < -3).then_some(Style::HT_DIR_VL);
+    let right = (fract_diff < -3 && sel_diff > 3).then_some(Style::HT_DIR_VR);
 
     match mode {
-        0 if fxpy >= 20 && sxpy <= 12 => Style::HT_DIR_HL, // end piece is lower right
-        0 if fxmy < -3 && sxmy > 3 => Style::HT_DIR_VR,
-        1 if fxmy > 3 && sxmy < -3 => Style::HT_DIR_VL,
-        1 if fxpy <= 12 && sxpy >= 20 => Style::HT_DIR_HU,
-        0 | 1 => Style::HT_DIR_Y,
-
-        2 if fxmy > 3 && sxmy < -3 => Style::HT_DIR_VL,
-        2 if fxpy >= 20 && sxpy <= 12 => Style::HT_DIR_HL,
-        3 if fxmy < -3 && sxmy > 3 => Style::HT_DIR_VR,
-        3 if fxpy <= 12 && sxpy >= 20 => Style::HT_DIR_HU,
-        2 | 3 => Style::HT_DIR_X,
+        0 => lower.or(right).unwrap_or(Style::HT_DIR_Y),
+        1 => left.or(upper).unwrap_or(Style::HT_DIR_Y),
+        2 => left.or(lower).unwrap_or(Style::HT_DIR_X),
+        3 => right.or(upper).unwrap_or(Style::HT_DIR_X),
         _ => not_reached(),
     }
 }
@@ -215,56 +212,53 @@ fn calc_heightdiff(
     }
 
     // Start height and end height.
-    let (mut h0, mut h1) = match style & Style::HT_DRAG_MASK {
-        kind @ (Style::HT_RECT | Style::HT_POINT) => {
-            if kind == Style::HT_RECT {
-                // In the case of an area we can determine whether we were dragging south or east
-                // by checking the X-coordinates of the tiles
-                if map.tile_x(end_tile) > map.tile_x(start_tile) {
-                    // Dragging south does not need to change the start tile.
-                    end_tile = map.tile_add_by_dir(end_tile, Direction::DIR_S);
-                } else {
-                    // Dragging east.
-                    start_tile = map.tile_add_by_dir(start_tile, Direction::DIR_SW);
-                    end_tile = map.tile_add_by_dir(end_tile, Direction::DIR_SE);
-                }
+    let kind = style & Style::HT_DRAG_MASK;
+    let (mut h0, mut h1) = if kind == Style::HT_RECT || kind == Style::HT_POINT {
+        if kind == Style::HT_RECT {
+            // In the case of an area we can determine whether we were dragging south or east
+            // by checking the X-coordinates of the tiles
+            if map.tile_x(end_tile) > map.tile_x(start_tile) {
+                // Dragging south does not need to change the start tile.
+                end_tile = map.tile_add_by_dir(end_tile, Direction::DIR_S);
+            } else {
+                // Dragging east.
+                start_tile = map.tile_add_by_dir(start_tile, Direction::DIR_SW);
+                end_tile = map.tile_add_by_dir(end_tile, Direction::DIR_SE);
             }
-            (world.tile_height(start_tile), world.tile_height(end_tile))
         }
-        _ => {
-            // All other types, this is mostly only line/autorail
-            let odd = !distance.is_multiple_of(2); // we're only interested if the distance is even or uneven
-            let mut style = style & Style::HT_DIR_MASK;
-            native_assert!(style.to_underlying() < Style::HT_DIR_END.to_underlying());
+        (world.tile_height(start_tile), world.tile_height(end_tile))
+    } else {
+        // All other types, this is mostly only line/autorail
+        let odd = !distance.is_multiple_of(2); // we're only interested if the distance is even or uneven
+        let mut style = style & Style::HT_DIR_MASK;
+        native_assert!(style.to_underlying() < Style::HT_DIR_END.to_underlying());
 
-            // To handle autorail, we do some magic to be able to use a lookup table.
-            // Firstly if we drag the other way around, we switch start&end, and if needed also
-            // flip the drag-position. Eg if it was on the left, and the distance is even that
-            // means the end, which is now the start is on the right
-            if swap && !odd {
-                style = FLIP_STYLE_DIRECTION[usize::from(style.to_underlying())];
-            }
-
-            // Helps calculating the height at one side of the line.
-            let get_height = |tile, heightdiffs: Corners| {
-                let [first, second] = heightdiffs.map(|diff| {
-                    world.tile_height(map.tile_add(tile, map.to_tile_index_diff(diff)))
-                });
-                first.max(second)
-            };
-
-            // Use lookup table for start-tile based on HighLightStyle direction
-            let line = START_HEIGHTDIFF_LINE_BY_DIR[usize::from(style.to_underlying())];
-            let start = get_height(start_tile, line);
-
-            // Use lookup table for end-tile based on HighLightStyle direction
-            // flip around side (lower/upper, left/right) based on distance
-            if !odd {
-                style = FLIP_STYLE_DIRECTION[usize::from(style.to_underlying())];
-            }
-            let line = END_HEIGHTDIFF_LINE_BY_DIR[usize::from(style.to_underlying())];
-            (start, get_height(end_tile, line))
+        // To handle autorail, we do some magic to be able to use a lookup table.
+        // Firstly if we drag the other way around, we switch start&end, and if needed also
+        // flip the drag-position. Eg if it was on the left, and the distance is even that
+        // means the end, which is now the start is on the right
+        if swap && !odd {
+            style = FLIP_STYLE_DIRECTION[usize::from(style.to_underlying())];
         }
+
+        // Helps calculating the height at one side of the line.
+        let get_height = |tile, heightdiffs: Corners| {
+            let [first, second] = heightdiffs
+                .map(|diff| world.tile_height(map.tile_add(tile, map.to_tile_index_diff(diff))));
+            first.max(second)
+        };
+
+        // Use lookup table for start-tile based on HighLightStyle direction
+        let line = START_HEIGHTDIFF_LINE_BY_DIR[usize::from(style.to_underlying())];
+        let start = get_height(start_tile, line);
+
+        // Use lookup table for end-tile based on HighLightStyle direction
+        // flip around side (lower/upper, left/right) based on distance
+        if !odd {
+            style = FLIP_STYLE_DIRECTION[usize::from(style.to_underlying())];
+        }
+        let line = END_HEIGHTDIFF_LINE_BY_DIR[usize::from(style.to_underlying())];
+        (start, get_height(end_tile, line))
     };
 
     if swap {
@@ -341,8 +335,10 @@ fn forced_line(world: &World<'_>, method: Method, mut end: Point) -> Line {
     let (selstart, selend) = (THD.selstart(), THD.selend());
     let dx = selstart.x - (selend.x & !UNIT_MASK);
     let dy = selstart.y - (selend.y & !UNIT_MASK);
-    let raw_dx = selstart.x - selend.x;
-    let raw_dy = selstart.y - selend.y;
+    let raw = Point {
+        x: selstart.x - selend.x,
+        y: selstart.y - selend.y,
+    };
 
     let direction = match method {
         Method::VPM_FIX_X => {
@@ -363,7 +359,7 @@ fn forced_line(world: &World<'_>, method: Method, mut end: Point) -> Line {
 
             // Calculate where a horizontal line through the start point and a vertical line from
             // the selected end point intersect and use that point as the end point.
-            let offset = (raw_dx - raw_dy) / 2;
+            let offset = (raw.x - raw.y) / 2;
             end.x = selstart.x - (offset & !UNIT_MASK);
             end.y = selstart.y + (offset & !UNIT_MASK);
 
@@ -393,7 +389,7 @@ fn forced_line(world: &World<'_>, method: Method, mut end: Point) -> Line {
 
             // Calculate where a vertical line through the start point and a horizontal line from
             // the selected end point intersect and use that point as the end point.
-            let offset = (raw_dx + raw_dy + SIZE) / 2;
+            let offset = (raw.x + raw.y + SIZE) / 2;
             end.x = selstart.x - (offset & !UNIT_MASK);
             end.y = selstart.y - (offset & !UNIT_MASK);
 
@@ -434,8 +430,11 @@ fn complicated_direction(mut end: Point, w: i32, h: i32) -> Line {
 
     // four cases.
     let direction = match (end.x > selstart.x, end.y > selstart.y) {
+        // south and north, on the line
+        (true, true) | (false, false) if d == 0 => vertical_half(end.x, end.y),
+        // west and east, on the line
+        (true, false) | (false, true) if d == 0 => horizontal_half(end.x, end.y),
         // south
-        (true, true) if d == 0 => vertical_half(end.x, end.y),
         (true, true) if d >= 0 => {
             end.x = selstart.x + h;
             Style::HT_DIR_VL
@@ -445,7 +444,6 @@ fn complicated_direction(mut end: Point, w: i32, h: i32) -> Line {
             Style::HT_DIR_VR
         }
         // west
-        (true, false) if d == 0 => horizontal_half(end.x, end.y),
         (true, false) if d >= 0 => {
             end.x = selstart.x + h;
             Style::HT_DIR_HL
@@ -455,7 +453,6 @@ fn complicated_direction(mut end: Point, w: i32, h: i32) -> Line {
             Style::HT_DIR_HU
         }
         // east
-        (false, true) if d == 0 => horizontal_half(end.x, end.y),
         (false, true) if d >= 0 => {
             end.x = selstart.x - h;
             Style::HT_DIR_HU
@@ -465,7 +462,6 @@ fn complicated_direction(mut end: Point, w: i32, h: i32) -> Line {
             Style::HT_DIR_HL
         }
         // north
-        (false, false) if d == 0 => vertical_half(end.x, end.y),
         (false, false) if d >= 0 => {
             end.x = selstart.x - h;
             Style::HT_DIR_VR

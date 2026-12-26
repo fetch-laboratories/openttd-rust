@@ -51,6 +51,7 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The callbacks of a kind of window. Each entry takes the window first. There is one table
     /// for all windows of C++, whose entries make the virtual calls.
+    #[expect(clippy::struct_field_names, reason = "the names of the original's callbacks")]
     "OpenTTDWindowHandler" ["window_gui"] => pub struct WindowHandlerTable {
         /// `OnPlaceDrag(select_method, select_proc, pt)`.
         pub on_place_drag: extern "C" fn(*mut WindowRecord, u8, u8, Point),

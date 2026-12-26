@@ -181,7 +181,7 @@ fn mark_diagonal_selection_dirty(world: &World<'_>) {
         let mut b = -interval_b;
         while b != b_size + interval_b {
             // A coordinate below 0 divides to a large one, as an unsigned one.
-            let x = (pos.x + (a + b) / 2).cast_unsigned() / TILE_SIZE;
+            let x = (pos.x + i32::midpoint(a, b)).cast_unsigned() / TILE_SIZE;
             let y = (pos.y + (a - b) / 2).cast_unsigned() / TILE_SIZE;
 
             if x < max_x && y < max_y {
@@ -862,7 +862,7 @@ mod tests {
 
         let invalid = WindowClass::WC_INVALID;
         assert_eq!(CALLS.take(), [format!("abort with {invalid:?}")]);
-        assert!(!take_marked_tiles().is_empty());
+        assert_ne!(take_marked_tiles().len(), 0);
         assert_eq!((THD.window_class(), THD.window_number()), (class, number));
         assert_eq!(THD.place_mode(), Style::HT_NONE);
         assert_eq!(special_mouse_mode(), SpecialMouseMode::WSM_DRAGDROP);
