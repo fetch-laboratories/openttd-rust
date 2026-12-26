@@ -11,9 +11,6 @@ const OpenTTDSignServices &GetRustSignServices() noexcept;
 extern "C" {
 void openttd_rust_sign_delete(Sign *, const OpenTTDSignServices *);
 RustPoolCore *openttd_rust_sign_pool();
-uint16_t openttd_rust_sign_place(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint32_t, OpenTTDByteSpan);
-void openttd_rust_sign_rename(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint16_t, OpenTTDByteSpan);
-void openttd_rust_sign_move(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint32_t);
 uint8_t openttd_rust_company_can_edit_sign_abi(const Sign *);
 extern "C++" inline bool openttd_rust_company_can_edit_sign(const Sign *a0) { return openttd_rust_company_can_edit_sign_abi(a0) != 0; }
 }

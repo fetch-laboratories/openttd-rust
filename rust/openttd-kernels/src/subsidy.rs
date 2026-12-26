@@ -793,23 +793,7 @@ impl Services {
         true
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_command_abi(
-    s: *const Services,
-    flags: u16,
-    cargo: u8,
-    src: Source,
-    dst: Source,
-) -> u8 {
-    u8::from(unsafe { &*s }.cmd_create_subsidy(
-        DoCommandFlags::from_base(flags),
-        CmdCreateSubsidy {
-            cargo_type: CargoType::from_base(cargo),
-            src,
-            dst,
-        },
-    ))
-}
+
 
 crate::abi::layouts! {
     fn abi_layout;

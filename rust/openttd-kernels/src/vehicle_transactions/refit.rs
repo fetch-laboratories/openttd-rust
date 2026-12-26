@@ -623,38 +623,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     }
     result
 }
-/// # Safety
-/// As `cmd_refit_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_refit(
-    s: &Services,
-    cost: *mut CommandCost,
-    temp: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    cargo: u8,
-    subtype: u8,
-    automatic: bool,
-    only: bool,
-    count: u8,
-) -> Capacity {
-    unsafe {
-        cmd_refit_vehicle(
-            s,
-            cost,
-            temp,
-            DoCommandFlags::from_base(flags),
-            CmdRefitVehicle {
-                veh_id: VehicleID::from_base(id),
-                new_cargo_type: CargoType::from_base(cargo),
-                new_subtype: subtype,
-                auto_refit: automatic,
-                only_this: only,
-                num_vehicles: count,
-            },
-        )
-    }
-}
+
 
 crate::abi::layouts! {
     fn abi_layout;

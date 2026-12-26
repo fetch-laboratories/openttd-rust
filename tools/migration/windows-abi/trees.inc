@@ -9,9 +9,6 @@
 
 // ABI probe, not simulation evidence. The full game harness compares map/DATE.
 struct TreeProbe {
-	uint8_t expense = 0;
-	int64_t cost = 0;
-	uint32_t error = 0;
 	bool abort = false;
 };
 static TreeProbe tree_probe;
@@ -79,29 +76,6 @@ static void Trees()
 	Tick(4096 * 4096, 1);
 	CHECK(*counter == 36);
 
-	OpenTTDCommandCostServices costs{};
-	costs.error = [](OpenTTDCommandCost *, uint32_t error) noexcept { tree_probe.error = error; };
-	costs.expense_money = [](OpenTTDCommandCost *, uint8_t expense, int64_t money) noexcept { tree_probe.expense = expense; tree_probe.cost = money; };
-	OpenTTDCompanyFinanceServices finance{};
-	finance.pool = &no_companies_address;
-	OpenTTDCommandServices commands{};
-	commands.finance = &finance;
-	commands.cost = &costs;
-	commands.shared = &shared;
-	int64_t *prices = openttd_rust_economy_prices();
-	const int64_t saved_price = prices[PR_BUILD_TREES];
-	prices[PR_BUILD_TREES] = 15;
-	/* Testing tiles 1 to 2: the full tree tile only sets the message, the clear tile costs one tree. */
-	const OpenTTDPlantTreeArgs args{.tile = 2, .start_tile = 1, .tree_to_plant = TREE_INVALID, .diagonal = false};
-	uint64_t slot[8]{};
-	openttd_rust_trees_cmd_plant(0, &args, reinterpret_cast<OpenTTDCommandCost *>(slot), &tree_probe_services, &shared, &commands);
-	CHECK(tree_probe.expense == EXPENSES_OTHER && tree_probe.cost == 15 && tree_probe.error == 0);
-	/* A start tile outside the map is CMD_ERROR. */
-	const OpenTTDPlantTreeArgs outside{.tile = 2, .start_tile = 4096, .tree_to_plant = TREE_INVALID, .diagonal = false};
-	openttd_rust_trees_cmd_plant(0, &outside, reinterpret_cast<OpenTTDCommandCost *>(slot), &tree_probe_services, &shared, &commands);
-	CHECK(tree_probe.error == INVALID_STRING_ID);
-	prices[PR_BUILD_TREES] = saved_price;
-
 	openttd_rust_trees_initialize();
 	CHECK(*counter == 0 && counter == openttd_rust_tree_counter());
 	tree_probe.abort = true;
@@ -109,6 +83,6 @@ static void Trees()
 	CHECK(openttd_rust_trees_place_randomly(&tree_probe_services, &shared) && map.base[1].type == MP_CLEAR << 4);
 	_settings_game.game_creation = saved_game_creation;
 	_settings_game.construction = saved_construction;
-	std::printf("tree_direct_services_counter_command_and_abort passed\n");
+	std::printf("tree_direct_services_counter_and_abort passed\n");
 }
 ABI_PROBE(Trees);

@@ -27,37 +27,3 @@
 static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);
 
 #include "safeguards.h"
-
-
-/**
- * Terraform land
- * @param flags for this command type
- * @param tile tile to terraform
- * @param slope corners to terraform (SLOPE_xxx)
- * @param dir_up direction; eg up (true) or down (false)
- * @return the cost of this operation or an error
- */
-std::tuple<CommandCost, Money, TileIndex> CmdTerraformLand(DoCommandFlags flags, TileIndex tile, Slope slope, bool dir_up)
-{
-	CommandCost result;
-	TileIndex error{openttd_rust_landscape_terraform(&GetRustLandscapeCommandServices(), RustCommandCost(&result), tile.base(), slope, dir_up, flags.base())};
-	return {std::move(result), 0, error};
-}
-
-
-/**
- * Levels a selected (rectangle) area of land
- * @param flags for this command type
- * @param tile end tile of area-drag
- * @param start_tile start tile of area drag
- * @param diagonal Whether to use the Orthogonal (false) or Diagonal (true) iterator.
- * @param LevelMode Mode of leveling \c LevelMode.
- * @return the cost of this operation or an error
- */
-std::tuple<CommandCost, Money, TileIndex> CmdLevelLand(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, bool diagonal, LevelMode lm)
-{
-	CommandCost result, last, ret;
-	int64_t extra = 0;
-	TileIndex error{openttd_rust_landscape_level(&GetRustLandscapeCommandServices(), RustCommandCost(&result), RustCommandCost(&last), RustCommandCost(&ret), tile.base(), start_tile.base(), diagonal, lm, flags.base(), &extra)};
-	return {std::move(result), Money(extra), error};
-}

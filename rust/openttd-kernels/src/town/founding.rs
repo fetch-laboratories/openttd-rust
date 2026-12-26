@@ -593,40 +593,7 @@ unsafe fn initialize_layout(state: *mut Town, layout: TownLayout, map: crate::ma
 pub unsafe extern "C" fn openttd_rust_town_default_number(s: *const FoundingServices) -> u32 {
     unsafe { Founding::new(&*s) }.get_default_towns_for_map_size()
 }
-/// Found a town (`town_cmd.cpp::CmdFoundTown`), and return its ID.
-/// # Safety
-/// `extra_money` is initialized.
-/// Tables, native stack frames, command cost and input bytes remain live for this call. Owners are supplied by the pool and no borrow crosses a callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_found(
-    s: *const FoundingServices,
-    road: *const crate::road_cmd::CommandContext,
-    extra_money: &mut i64,
-    result: *mut CommandCost,
-    tile: Tile,
-    size: TownSize,
-    city: bool,
-    layout: TownLayout,
-    random_location: bool,
-    townnameparts: u32,
-    text: ByteSpan,
-    flags: u16,
-) -> TownID {
-    let context = FoundTownContext { s, road };
-    let cmd = CmdFoundTown {
-        tile,
-        size,
-        city,
-        layout,
-        random_location,
-        townnameparts,
-        text,
-    };
-    let (money, town) =
-        unsafe { cmd_found_town(context, result, DoCommandFlags::from_base(flags), cmd) };
-    *extra_money = money;
-    town
-}
+
 /// The tables and the road context of one `CmdFoundTown` invocation.
 #[derive(Clone, Copy)]
 pub(crate) struct FoundTownContext {
@@ -1022,20 +989,7 @@ pub(crate) unsafe fn generate_towns(
     *result = success;
     true
 }
-/// Rename a town (server-only; `town_cmd.cpp::CmdRenameTown`).
-/// # Safety
-/// Tables, command cost and input bytes remain live under the game mutex. Pool resolution supplies the sole owner; mutation ends before native callbacks.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_rename(
-    s: *const FoundingServices,
-    result: *mut CommandCost,
-    town_id: TownID,
-    text: ByteSpan,
-    flags: u16,
-) {
-    let cmd = CmdRenameTown { town_id, text };
-    unsafe { cmd_rename_town(&*s, result, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRenameTown<T = ByteSpan> {

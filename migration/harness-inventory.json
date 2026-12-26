@@ -814,6 +814,7 @@
   "tools/simulation/clock-fixture.hpp",
   "tools/simulation/clocks-console.cpp",
   "tools/simulation/clocks-native.cpp",
+  "tools/simulation/command-fixture.hpp",
   "tools/simulation/commands-console.cpp",
   "tools/simulation/company-command-reference.cpp",
   "tools/simulation/company-control-console.inc",

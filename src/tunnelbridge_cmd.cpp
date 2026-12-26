@@ -192,39 +192,6 @@ CommandCost CheckBridgeAvailability(BridgeType bridge_type, uint bridge_len, DoC
 
 
 /**
- * Build a Bridge
- * @param flags type of operation
- * @param tile_end end tile
- * @param tile_start start tile
- * @param transport_type transport type.
- * @param bridge_type bridge type (hi bh)
- * @param road_rail_type rail type or road types.
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, uint8_t road_rail_type)
-{
-	CommandCost cost;
-	openttd_rust_build_bridge(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), flags.base(), tile_end.base(), tile_start.base(), transport_type, bridge_type, road_rail_type);
-	return cost;
-}
-
-
-/**
- * Build Tunnel.
- * @param flags type of operation
- * @param start_tile start tile of tunnel
- * @param transport_type transport type
- * @param road_rail_type railtype or roadtype
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, TransportType transport_type, uint8_t road_rail_type)
-{
-	CommandCost cost;
-	openttd_rust_build_tunnel(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), flags.base(), start_tile.base(), transport_type, road_rail_type);
-	return cost;
-}
-
-/**
  * Draw a single pillar sprite.
  * @param psid      Pillarsprite
  * @param x         Pillar X

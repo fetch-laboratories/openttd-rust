@@ -4,6 +4,7 @@
 #include "vehicle-record-fixture.hpp"
 #include "network/network_type.h"
 #include "town.h"
+#include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
 #include "window_func.h"
 
@@ -138,7 +139,7 @@ static void CompanyControlProbe()
 	const std::string key(64, 'a'), upper(64, 'A'), missing(64, 'b'), nonhex(64, 'z');
 	auto command = [&](std::string_view name, bool execute, CompanyAllowListCtrlAction action, const std::string &value, bool success, bool changed) {
 		CompanyControlStart();
-		auto cost = CmdCompanyAllowListCtrl(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, action, value);
+		auto cost = CommandProc<CMD_COMPANY_ALLOW_LIST_CTRL>::Run(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, action, value);
 		CompanyControlStop();
 		const std::vector<std::string_view> expected = changed ? std::vector<std::string_view>{"data", "dirty"} : std::vector<std::string_view>{};
 		if (cost.Succeeded() != success || _company_control_events != expected) FixtureAbort(__LINE__);

@@ -504,36 +504,7 @@ unsafe fn cmd_clone_vehicle(
     }
     new_veh_id
 }
-/// # Safety
-/// As `cmd_clone_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_clone(
-    s: &Services,
-    out: *mut CommandCost,
-    part: *mut CommandCost,
-    temporary: *mut CommandCost,
-    refit_temporary: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    id: u32,
-    share: bool,
-) -> u32 {
-    unsafe {
-        cmd_clone_vehicle(
-            s,
-            out,
-            part,
-            temporary,
-            refit_temporary,
-            DoCommandFlags::from_base(flags),
-            CmdCloneVehicle {
-                tile: TileIndex::from_base(tile),
-                veh_id: VehicleID::from_base(id),
-                share_orders: share,
-            },
-        )
-    }
-}
+
 
 crate::abi::layouts! {
     fn abi_layout;

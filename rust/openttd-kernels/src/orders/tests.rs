@@ -1258,9 +1258,9 @@ fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
             set_name(2, b"Flying Scotsman");
         }
         // The group command runs nested, as from the rebuild's command.
-        crate::command::openttd_rust_command_enter();
+        let nested = crate::command::RecursiveCommandCounter::new();
         super::order_backup_restore(rebuilt, 9, s);
-        crate::command::openttd_rust_command_leave();
+        drop(nested);
 
         // SAFETY: The rebuilt vehicle's live name.
         assert_eq!(unsafe { rebuilt.name().bytes() }, expected);

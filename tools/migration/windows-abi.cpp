@@ -96,7 +96,6 @@
 #include "abi-includes.inc"
 #include "tests/abi_layout.hpp"
 
-extern "C" Town *openttd_test_town_new_at(uint16_t index);
 
 #include <algorithm>
 #include <array>
@@ -155,27 +154,6 @@ static void Layouts()
 
 static void Calls()
 {
-	{
-		OpenTTDSharedServices shared{}; OpenTTDTownLeaves leaves{}; OpenTTDCommandCostServices costs{}; OpenTTDTownFoundingServices founding{};
-		founding.shared = &shared; founding.growth = &leaves; founding.cost = &costs;
-		costs.error = [](OpenTTDCommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
-		shared.utf8_length = [](const uint8_t *data, size_t size) noexcept -> size_t { CHECK(size == 1 && *data == 'x'); return size; };
-		_current_company = CompanyID::Invalid();
-		_settings_game.game_creation.town_name = 0; _settings_game.economy.found_town = TF_CUSTOM_LAYOUT;
-		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
-		const OpenTTDFixtureMap map{6, 64 * 64};
-		shared.map = &map.statics;
-		Town *town = openttd_test_town_new_at(TownID::End().base() - 1);
-		CHECK(town != nullptr && town->index.base() == TownID::End().base() - 1);
-		town->xy = TileIndex{2080};
-		openttd_rust_town_rebuild_index(&shared);
-		uint32_t error = 0; auto *cost = reinterpret_cast<OpenTTDCommandCost *>(&error); int64_t extra_money = 0; const uint8_t text = 'x';
-		openttd_rust_town_found(&founding, nullptr, &extra_money, cost, 2080, TSZ_SMALL, false, TL_ORIGINAL, false, 0, {&text, 1}, 0);
-		CHECK(error == STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN); openttd_rust_town_rename(&founding, cost, UINT16_MAX, {nullptr, 0}, 0);
-		CHECK(error == UINT16_MAX);
-		openttd_rust_pool_clean(openttd_rust_town_pool());
-		openttd_rust_town_rebuild_index(&shared);
-	}
 	{
 		/* A string above 16 bits, as a NewGRF supplies, reaches the cost's error callback whole. */
 		OpenTTDCommandCostServices costs{};

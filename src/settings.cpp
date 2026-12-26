@@ -1837,20 +1837,6 @@ static_assert(MIN_SERVINT_MINUTES == 1 && MAX_SERVINT_MINUTES == 30);
 static_assert(DEF_SERVINT_PERCENT == 50 && MIN_SERVINT_PERCENT == 5 && MAX_SERVINT_PERCENT == 90 && AM_ORIGINAL == 0 && CCF_TRACK.base() == 0);
 static_assert(CalendarTime::DEF_MINUTES_PER_YEAR == 12 && CalendarTime::FROZEN_MINUTES_PER_YEAR == 0 && CalendarTime::MAX_MINUTES_PER_YEAR == 10080);
 
-CommandCost CmdChangeSetting(DoCommandFlags flags, const std::string &name, int32_t value)
-{
-	CommandCost cost;
-	openttd_rust_cmd_change_setting(&GetRustSettingServices(), RustCommandCost(&cost), flags.base(), SettingName(name), value);
-	return cost;
-}
-
-CommandCost CmdChangeCompanySetting(DoCommandFlags flags, const std::string &name, int32_t value)
-{
-	CommandCost cost;
-	openttd_rust_cmd_change_company_setting(&GetRustSettingServices(), RustCommandCost(&cost), flags.base(), SettingName(name), value);
-	return cost;
-}
-
 /**
  * Top function to save the new value of an element of the Settings struct
  * @param index offset in the SettingDesc array of the Settings struct which

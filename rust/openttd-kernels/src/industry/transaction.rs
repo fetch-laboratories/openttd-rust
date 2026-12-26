@@ -1168,35 +1168,7 @@ pub(crate) unsafe fn cmd_build_industry(
     e.cost
         .expense_money(ExpensesType::EXPENSES_OTHER, construction);
 }
-/// # Safety
-/// As `cmd_build_industry`; the transaction tables are live.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn openttd_rust_industry_build(
-    out: *mut IndustryCost,
-    tile: u32,
-    kind: u8,
-    flags: u16,
-    first_layout: u32,
-    fund: bool,
-    seed: u32,
-    context: *const TransactionContext,
-) {
-    unsafe {
-        cmd_build_industry(
-            out,
-            DoCommandFlags::from_base(flags),
-            CmdBuildIndustry {
-                tile: TileIndex::from_base(tile),
-                it: IndustryType::from_base(kind),
-                first_layout,
-                fund,
-                seed,
-            },
-            &*context,
-        );
-    }
-}
+
 /// `CreateNewIndustry` called directly from Rust (`place_industry`), allocating the native
 /// stack `CommandCost` through the shared `CommandCostStorage` boundary.
 ///

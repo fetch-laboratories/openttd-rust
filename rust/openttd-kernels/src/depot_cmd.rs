@@ -116,28 +116,6 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
     out.zero();
 }
 
-/// `CmdRenameDepot`'s native entry, over its positional arguments.
-///
-/// # Safety
-/// The services, the native output and the borrowed text stay live for the synchronous
-/// entry.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_depot_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    depot_id: DepotID,
-    text: ByteSpan,
-) {
-    cmd_rename_depot(
-        s,
-        Cost(out, s.costs),
-        DoCommandFlags::from_base(flags),
-        CmdRenameDepot { depot_id, text },
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::{CmdRenameDepot, Services, cmd_rename_depot};

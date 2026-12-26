@@ -46,7 +46,5 @@ void openttd_rust_settings_change_minutes_per_year(const OpenTTDSettingServices 
 OpenTTDSettingRange openttd_rust_settings_minutes_per_year_range();
 uint8_t openttd_rust_settings_can_change_timetable_mode_abi();
 extern "C++" inline bool openttd_rust_settings_can_change_timetable_mode() { return openttd_rust_settings_can_change_timetable_mode_abi() != 0; }
-void openttd_rust_cmd_change_setting(const OpenTTDSettingServices *, OpenTTDCommandCost *, uint16_t, OpenTTDByteSpan, int32_t);
-void openttd_rust_cmd_change_company_setting(const OpenTTDSettingServices *, OpenTTDCommandCost *, uint16_t, OpenTTDByteSpan, int32_t);
 }
 #endif /* RUST_SETTINGS_TABLE_FFI_H */

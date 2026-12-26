@@ -32,6 +32,11 @@
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
+#include "../order_cmd.h"
+#include "../timetable_cmd.h"
+#include "../rust/command_post_table.h"
+#include "../rust/vehicle_refit_ffi.h"
+#include "../../tools/simulation/command-fixture.hpp"
 namespace {
 /* A live road vehicle in `_vehicle_pool` with its order list, built and
  * retired as `vehicle_scheduler.cpp` builds its vehicles. */
@@ -70,8 +75,7 @@ TEST_CASE("Orders timetable - signed native economy dates cross into Rust")
 		CAPTURE(test.date, test.days);
 		TimerGameEconomy::date = TimerGameEconomy::Date{test.date};
 		const uint64_t tick = TimerGameTick::counter + test.days * Ticks::DAY_TICKS;
-		CommandCost result;
-		openttd_rust_timetable_start(0, fixture.Id().base(), 0, tick, &result, &GetRustOrdersLeaves());
+		const CommandCost result = CommandProc<CMD_SET_TIMETABLE_START>::Run({}, fixture.Id(), false, tick);
 		CHECK(result.Failed() == !test.valid);
 		if (!test.valid) CHECK(result.GetErrorMessage() == INVALID_STRING_ID);
 	}
@@ -80,8 +84,13 @@ TEST_CASE("Orders timetable - signed native economy dates cross into Rust")
 }
 namespace {
 /* A water company's station at index 0 for the destination arm's lookup, in a pool of its own that copies
- * of the production tables reach. */
+ * of the production tables reach. The copies are bound as the command tables for its lifetime. */
 struct DestinationStub {
+	static inline OpenTTDVehicleCloneServices clone;
+	OpenTTDCommandPostServices post = GetRustCommandPostServices();
+	OpenTTDVehicleBuildServices build = GetRustVehicleBuildServices();
+	OpenTTDVehicleRefitServices refit = GetRustVehicleRefitServices();
+	OpenTTDVehicleCommonServices common = GetRustVehicleCommonServices();
 	OpenTTDOrdersLeaves leaves = GetRustOrdersLeaves();
 	OpenTTDVehicleServices base = *GetRustOrdersLeaves().base;
 	OpenTTDVehicleMaintenanceServices maintenance = *GetRustOrdersLeaves().base->maintenance;
@@ -100,13 +109,20 @@ struct DestinationStub {
 		this->maintenance.shared = &this->shared;
 		this->base.maintenance = &this->maintenance;
 		this->leaves.base = &this->base;
+		this->common.orders = &this->leaves;
+		this->refit.common = &this->common;
+		this->build.refit = &this->refit;
+		clone = GetRustVehicleCloneServices();
+		clone.build = &this->build;
+		this->post.vehicle_clone = []() noexcept -> const OpenTTDVehicleCloneServices * { return &clone; };
+		openttd_rust_command_post_bind(&this->post);
 	}
+	~DestinationStub() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
 };
 }
 TEST_CASE("Orders ownership - early validation and complete native error storage")
 {
 	LiveOrdersVehicle fixture;
-	DestinationStub destination_stub;
 	AutoRestoreBackup<CompanyID> actor(_current_company, CompanyID(0));
 	AutoRestoreBackup<CompanyID> observer(_local_company, CompanyID(0));
 	Order order; order.MakeGoToStation(StationID(0));
@@ -115,8 +131,7 @@ TEST_CASE("Orders ownership - early validation and complete native error storage
 	const VehicleID unused{fixture.Id().base() + 1};
 	REQUIRE(!Vehicle::IsValidID(unused));
 	for (VehicleID veh : {unused, fixture.Id()}) {
-		CommandCost result;
-		openttd_rust_command_insert(0, veh.base(), 0, &order, &result, &GetRustOrdersLeaves());
+		const CommandCost result = CommandProc<CMD_INSERT_ORDER>::Run({}, veh, 0, order);
 		CHECK(result.GetErrorMessage() == INVALID_STRING_ID);
 		CHECK(result.Failed());
 	}
@@ -125,15 +140,11 @@ TEST_CASE("Orders ownership - early validation and complete native error storage
 		_local_company = local;
 		for (bool destination : {false, true}) {
 			fixture.v->Record().owner = destination ? 0 : OWNER_NONE.base();
-			const OpenTTDOrdersLeaves &leaves = destination ? destination_stub.leaves : GetRustOrdersLeaves();
+			std::optional<DestinationStub> destination_stub;
+			if (destination) destination_stub.emplace();
 			for (bool timetable : {false, true}) {
 				if (timetable && destination) continue;
-				CommandCost result;
-				if (timetable) {
-					openttd_rust_timetable_start(0, fixture.Id().base(), 0, 0, &result, &leaves);
-				} else {
-					openttd_rust_command_insert(0, fixture.Id().base(), 0, &order, &result, &leaves);
-				}
+				const CommandCost result = timetable ? CommandProc<CMD_SET_TIMETABLE_START>::Run({}, fixture.Id(), false, 0) : CommandProc<CMD_INSERT_ORDER>::Run({}, fixture.Id(), 0, order);
 				CHECK(result.Failed());
 				Owner owner = destination ? OWNER_WATER : OWNER_NONE;
 				CHECK(result.GetErrorMessage() == STR_ERROR_OWNED_BY);

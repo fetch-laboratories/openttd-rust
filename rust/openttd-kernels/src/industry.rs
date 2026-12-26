@@ -2376,13 +2376,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryConflictKinds" ["industry"] => crate::industry::ConflictKinds {
         kinds,
     };
-    "OpenTTDIndustryTransactionContext" ["industry"] => crate::industry::TransactionContext {
-        map,
-        production,
-        tiles,
-        command_checks,
-        costs,
-    };
     "OpenTTDIndustryTilePolicyServices" ["industry"] => crate::industry::TilePolicyServices {
         object_in_way,
         command_checks,

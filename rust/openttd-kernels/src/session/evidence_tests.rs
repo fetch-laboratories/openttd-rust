@@ -66,7 +66,14 @@ fn observe(services: &Services, mode: PauseMode, paused: bool, execute: bool) ->
     } else {
         crate::command_type::DoCommandFlags::EMPTY
     };
-    let success = super::openttd_rust_session_pause_abi(services, flags.base(), mode, paused);
+    let success = u8::from(super::cmd_pause(
+        services,
+        flags,
+        super::CmdPause {
+            mode,
+            pause: paused,
+        },
+    ));
     let observations = OBSERVATIONS.lock().unwrap();
     let events = if observations.events.is_empty() {
         "-"

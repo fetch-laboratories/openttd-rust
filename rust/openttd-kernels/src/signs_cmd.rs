@@ -280,48 +280,6 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
     }
 }
 
-/// `CmdPlaceSign`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_sign_place(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    tile: TileIndex,
-    text: ByteSpan,
-) -> SignID {
-    let cmd = CmdPlaceSign { tile, text };
-    cmd_place_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd)
-}
-
-/// `CmdRenameSign`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_sign_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    sign_id: SignID,
-    text: ByteSpan,
-) {
-    let cmd = CmdRenameSign { sign_id, text };
-    cmd_rename_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd);
-}
-
-/// `CmdMoveSign`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_sign_move(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    sign_id: SignID,
-    tile: TileIndex,
-) {
-    let cmd = CmdMoveSign { sign_id, tile };
-    cmd_move_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd);
-}
-
 /// `CompanyCanEditSign(si)`, for the native callers.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]

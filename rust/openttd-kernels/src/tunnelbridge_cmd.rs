@@ -2042,50 +2042,6 @@ pub extern "C" fn openttd_rust_bridge_available(
     );
 }
 
-/// `CmdBuildBridge`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_bridge(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile_end: u32,
-    tile_start: u32,
-    transport_type: u8,
-    bridge_type: u32,
-    road_rail_type: u8,
-) {
-    let x = Ctx::new(s);
-    let args = CmdBuildBridge {
-        tile_end: TileIndex::from_base(tile_end),
-        tile_start: TileIndex::from_base(tile_start),
-        transport_type: TransportType::from_underlying(transport_type),
-        bridge_type,
-        road_rail_type,
-    };
-    x.build_bridge(x.c(cost), DoCommandFlags::from_base(flags), args);
-}
-
-/// `CmdBuildTunnel`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_tunnel(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    start_tile: u32,
-    transport_type: u8,
-    road_rail_type: u8,
-) {
-    let x = Ctx::new(s);
-    let args = CmdBuildTunnel {
-        start_tile: TileIndex::from_base(start_tile),
-        transport_type: TransportType::from_underlying(transport_type),
-        road_rail_type,
-    };
-    x.build_tunnel(x.c(cost), DoCommandFlags::from_base(flags), args);
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTunnelBridgeServices" ["probe"] => TunnelBridgeServices {

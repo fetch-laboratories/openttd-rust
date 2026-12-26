@@ -395,6 +395,7 @@ COMMAND_SOURCE = r"""
 #include "saveload/saveload.h"
 #include "settings_func.h"
 #include "industry_cmd.h"
+#include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
 #include "town_cmd.h"
 #include <set>
@@ -1095,8 +1096,8 @@ static bool StationCommands(std::span<std::string_view> args)
 		}
 		/* Mixed ownership reaches the original accumulated-error/partial effects. */
 		FIXTURE_FIELD(Station::Get(other), owner) = OWNER_NONE;
-		StationCost("rail-partial-test", CmdRemoveFromRailStation(test, tile(1, 1), tile(7, 1), true));
-		StationCost("rail-partial", CmdRemoveFromRailStation(exec, tile(1, 1), tile(7, 1), true));
+		StationCost("rail-partial-test", CommandProc<CMD_REMOVE_FROM_RAIL_STATION>::Run(test, tile(1, 1), tile(7, 1), true));
+		StationCost("rail-partial", CommandProc<CMD_REMOVE_FROM_RAIL_STATION>::Run(exec, tile(1, 1), tile(7, 1), true));
 		FIXTURE_FIELD(Station::Get(other), owner) = company->index;
 		StationCost("clear-rail", Command<CMD_LANDSCAPE_CLEAR>::Do(exec, tile(7, 1)));
 		StationCost("rail-delete", Command<CMD_REMOVE_FROM_RAIL_STATION>::Do(exec, tile(1, 2), tile(3, 4), true));

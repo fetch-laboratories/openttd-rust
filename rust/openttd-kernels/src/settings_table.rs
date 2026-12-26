@@ -1012,50 +1012,6 @@ pub extern "C" fn openttd_rust_settings_can_change_timetable_mode_abi() -> u8 {
     u8::from(can_change_timetable_mode())
 }
 
-/// [`cmd_change_setting`] for `CmdChangeSetting`, which passes its flags' base and the name's
-/// bytes.
-///
-/// # Safety
-/// `cost` is the facade's live native `CommandCost`; `name` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cmd_change_setting(
-    s: &Services,
-    cost: *mut CommandCost,
-    flags: u16,
-    name: ByteSpan,
-    value: i32,
-) {
-    cmd_change_setting(
-        s,
-        cost,
-        DoCommandFlags::from_base(flags),
-        CmdChangeSetting { name, value },
-    );
-}
-
-/// [`cmd_change_company_setting`] for `CmdChangeCompanySetting`, which passes its flags' base
-/// and the name's bytes.
-///
-/// # Safety
-/// As for `openttd_rust_cmd_change_setting`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cmd_change_company_setting(
-    s: &Services,
-    cost: *mut CommandCost,
-    flags: u16,
-    name: ByteSpan,
-    value: i32,
-) {
-    cmd_change_company_setting(
-        s,
-        cost,
-        DoCommandFlags::from_base(flags),
-        CmdChangeCompanySetting { name, value },
-    );
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDSettingRange" ["settings"] => Range { min, max, };

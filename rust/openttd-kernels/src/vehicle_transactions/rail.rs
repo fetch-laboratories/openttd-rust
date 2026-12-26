@@ -1401,31 +1401,5 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
     crate::vehicle::lifecycle::delete_vehicle(Ctx::vref(sell_head), x.c.vehicles);
 }
 
-/// Command entry for `CmdMoveRailVehicle`.
-/// # Safety
-/// As `cmd_move_rail_vehicle`; the static table outlives the call. Panics abort.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_move(
-    b: &'static build::Services,
-    out: *mut CommandCost,
-    flags: u16,
-    src_veh: u32,
-    dest_veh: u32,
-    move_chain: bool,
-) {
-    unsafe {
-        cmd_move_rail_vehicle(
-            b,
-            out,
-            DoCommandFlags::from_base(flags),
-            CmdMoveRailVehicle {
-                src_veh: VehicleID::from_base(src_veh),
-                dest_veh: VehicleID::from_base(dest_veh),
-                move_chain,
-            },
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests;
