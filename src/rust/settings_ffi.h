@@ -1,11 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file settings_ffi.h The settings, their descriptors and their part of the configuration files, owned by Rust (settings.rs). */
+/** @file settings_ffi.h The settings, their descriptors and the configuration files, owned by Rust (settings.rs). */
 #ifndef RUST_SETTINGS_FFI_H
 #define RUST_SETTINGS_FFI_H
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
+#include "rust_vector.h"
 #include "../strings_type.h"
 #include "abi-record-setting_value_params.h"
+struct GRFConfig;
 struct OpenTTDIniLoadFile;
 struct OpenTTDSettingDesc;
 struct OpenTTDWindowPreferences;
@@ -33,17 +35,13 @@ void openttd_rust_iconsole_get_setting(OpenTTDByteSpan name, uint8_t force_newga
 void openttd_rust_iconsole_list_settings(OpenTTDByteSpan prefilter);
 void openttd_rust_ini_load_window_settings(const OpenTTDIniLoadFile &ini, OpenTTDByteSpan grpname, OpenTTDWindowPreferences *desc);
 void openttd_rust_ini_save_window_settings(OpenTTDIniLoadFile &ini, OpenTTDByteSpan grpname, OpenTTDWindowPreferences *desc);
-/* The tables' part of settings.cpp's configuration files. The three files may be one when loading. */
-void openttd_rust_load_setting_tables(const OpenTTDIniLoadFile &generic_ini, const OpenTTDIniLoadFile &private_ini, const OpenTTDIniLoadFile &secrets_ini, uint8_t only_startup);
-void openttd_rust_save_setting_tables(OpenTTDIniLoadFile &generic_ini, OpenTTDIniLoadFile &private_ini, OpenTTDIniLoadFile &secrets_ini);
-/** Remove the settings of the private and the secrets file. */
-void openttd_rust_remove_private_setting_entries(OpenTTDIniLoadFile &generic_ini);
-void openttd_rust_load_old_gameopt_settings(const OpenTTDIniLoadFile &generic_ini);
-/** Pass the summary and the detailed message of each error since the last call to schedule. */
-void openttd_rust_take_setting_errors(void (OPENTTD_RUST_CALL *schedule)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept);
-/** Zero for a text that is no Boolean too. */
-uint8_t openttd_rust_parse_bool_setting(OpenTTDByteSpan str);
-/** UINT32_MAX for a text that is none of many and no number. */
-uint32_t openttd_rust_parse_one_of_many_setting(OpenTTDByteSpan str, const OpenTTDByteSpan *many, size_t count);
+void openttd_rust_load_from_config(uint8_t startup);
+void openttd_rust_save_to_config();
+/** Calls append(target, name) for each preset. */
+void openttd_rust_get_grf_preset_list(void *target, void (OPENTTD_RUST_CALL *append)(void *, OpenTTDByteSpan) noexcept);
+/** Replaces the configurations of the live `list`. */
+void openttd_rust_load_grf_preset_from_config(OpenTTDByteSpan config_name, RustVector<GRFConfig *> *list);
+void openttd_rust_save_grf_preset_to_config(OpenTTDByteSpan config_name, const RustVector<GRFConfig *> *config);
+void openttd_rust_delete_grf_preset_from_config(OpenTTDByteSpan config_name);
 }
 #endif /* RUST_SETTINGS_FFI_H */

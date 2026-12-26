@@ -61,12 +61,8 @@ struct IniGroup : OpenTTDIniGroup {
 
 	/** The name of the group. */
 	std::string_view Name() const { return RustBytesView(this->name); }
-	/** The type of the group. */
-	IniGroupType Type() const { return this->type; }
 	/** All items in the group. */
 	IniRange<const IniItem, OpenTTDIniItem> Items() const { return IniRange<const IniItem, OpenTTDIniItem>(this->items); }
-	/** Replace the comment before the group. */
-	void SetComment(std::string_view comment) { RustBytesAssign(this->comment, comment); }
 
 	/** Get the item with the given name, or \c nullptr if not found. */
 	const IniItem *GetItem(std::string_view name) const { return static_cast<const IniItem *>(openttd_rust_ini_group_get_item(*this, RustByteSpan(name))); }
@@ -74,8 +70,6 @@ struct IniGroup : OpenTTDIniGroup {
 	IniItem &GetOrCreateItem(std::string_view name) { return static_cast<IniItem &>(*openttd_rust_ini_group_get_or_create_item(*this, RustByteSpan(name))); }
 	/** Create an item with the given name. This does not reuse an existing item of the same name. */
 	IniItem &CreateItem(std::string_view name) { return static_cast<IniItem &>(*openttd_rust_ini_group_create_item(*this, RustByteSpan(name))); }
-	/** Remove the item with the given name. */
-	void RemoveItem(std::string_view name) { openttd_rust_ini_group_remove_item(*this, RustByteSpan(name)); }
 	/** Clear all items in the group. */
 	void Clear() { openttd_rust_ini_group_clear(*this); }
 };
@@ -83,97 +77,25 @@ struct IniGroup : OpenTTDIniGroup {
 /* Rust reaches an item and a group by the address of the base. */
 static_assert(sizeof(IniItem) == sizeof(OpenTTDIniItem) && sizeof(IniGroup) == sizeof(OpenTTDIniGroup));
 
-/** Ini file that only supports loading. */
-struct IniLoadFile : OpenTTDIniLoadFile {
-	using IniGroupNameList = std::initializer_list<const std::string_view>;
-
-	/**
-	 * Construct a new in-memory Ini file representation.
-	 * @param list_group_names A list with group names that should be loaded as lists instead of variables. @see IGT_LIST
-	 * @param seq_group_names  A list with group names that should be loaded as lists of names. @see IGT_SEQUENCE
-	 */
-	IniLoadFile(const IniGroupNameList &list_group_names = {}, const IniGroupNameList &seq_group_names = {})
-	{
-		std::vector<OpenTTDByteSpan> list_names, seq_names;
-		for (std::string_view name : list_group_names) list_names.push_back(RustByteSpan(name));
-		for (std::string_view name : seq_group_names) seq_names.push_back(RustByteSpan(name));
-		openttd_rust_ini_load_file_construct(this, list_names.data(), list_names.size(), seq_names.data(), seq_names.size());
-	}
-	IniLoadFile(const IniLoadFile &) = delete;
-	void operator=(const IniLoadFile &) = delete;
-	virtual ~IniLoadFile() { openttd_rust_ini_load_file_destroy(this); }
-
-	/** All groups in the ini. */
-	IniRange<const IniGroup, OpenTTDIniGroup> Groups() const { return IniRange<const IniGroup, OpenTTDIniGroup>(this->groups); }
+/** Ini file that supports both loading and saving: the record of Rust, with its functions. */
+struct IniFile : OpenTTDIniLoadFile {
+	/** Create a new ini file without groups. */
+	IniFile() { openttd_rust_ini_file_construct(this); }
+	IniFile(const IniFile &) = delete;
+	void operator=(const IniFile &) = delete;
+	~IniFile() { openttd_rust_ini_file_destroy(this); }
 
 	/** Get the group with the given name, or \c nullptr if not found. */
 	const IniGroup *GetGroup(std::string_view name) const { return static_cast<const IniGroup *>(openttd_rust_ini_load_file_get_group(*this, RustByteSpan(name))); }
-	/** Get the group with the given name, or \c nullptr if not found. */
-	IniGroup *GetGroup(std::string_view name) { return static_cast<IniGroup *>(openttd_rust_ini_load_file_get_group(*this, RustByteSpan(name))); }
 	/** Get the group with the given name, and if it doesn't exist create a new group. */
 	IniGroup &GetOrCreateGroup(std::string_view name) { return static_cast<IniGroup &>(*openttd_rust_ini_load_file_get_or_create_group(*this, RustByteSpan(name))); }
-	/** Remove the groups whose name starts with the given name. */
-	void RemoveGroup(std::string_view name) { openttd_rust_ini_load_file_remove_group(*this, RustByteSpan(name)); }
-
-	/**
-	 * Load the Ini file's data from the disk.
-	 * @param filename the file to load.
-	 * @param subdir the sub directory to load the file from.
-	 * @pre nothing has been loaded yet.
-	 */
-	void LoadFromDisk(std::string_view filename, Subdirectory subdir)
-	{
-		assert(this->groups.empty());
-
-		size_t size;
-		auto in = this->OpenFile(filename, subdir, &size);
-		if (!in.has_value()) return;
-
-		auto report = [](void *target, OpenTTDByteSpan message) noexcept {
-			static_cast<IniLoadFile *>(target)->ReportFileError({reinterpret_cast<const char *>(message.data), message.size});
-		};
-		openttd_rust_ini_load_file_load(this, *in, size, report, this);
-	}
-
-	/**
-	 * Open the INI file.
-	 * @param filename Name of the INI file.
-	 * @param subdir The subdir to load the file from.
-	 * @param[out] size Size of the opened file.
-	 * @return File handle of the opened file, or \c std::nullopt.
-	 */
-	virtual std::optional<FileHandle> OpenFile(std::string_view filename, Subdirectory subdir, size_t *size) = 0;
-
-	/**
-	 * Report an error about the file contents.
-	 * @param message The message to show.
-	 */
-	virtual void ReportFileError(std::string_view message) = 0;
+	/** Load the data from the disk into this file, which nothing has been loaded into yet. */
+	void LoadFromDisk(std::string_view filename, Subdirectory subdir) { openttd_rust_ini_load_file_load_from_disk(*this, RustByteSpan(filename), subdir); }
+	/** Save the data to the disk. Returns whether saving succeeded. */
+	bool SaveToDisk(std::string_view filename) { return openttd_rust_ini_file_save_to_disk(*this, RustByteSpan(filename)) != 0; }
 };
 
-/** Ini file that supports both loading and saving. */
-struct IniFile : IniLoadFile {
-	/**
-	 * Create a new ini file with given group names.
-	 * @param list_group_names A list with group names that should be loaded as lists instead of variables. @see IGT_LIST
-	 */
-	IniFile(const IniGroupNameList &list_group_names = {}) : IniLoadFile(list_group_names) {}
-
-	/**
-	 * Save the Ini file's data to the disk.
-	 * @param filename the file to save to.
-	 * @return true if saving succeeded.
-	 */
-	bool SaveToDisk(const std::string &filename) { return openttd_rust_ini_file_save_to_disk(*this, RustByteSpan(filename)) != 0; }
-
-	std::optional<FileHandle> OpenFile(std::string_view filename, Subdirectory subdir, size_t *size) override
-	{
-		/* Open the text file in binary mode to prevent end-of-line translations
-		 * done by ftell() and friends, as defined by K&R. */
-		return FioFOpenFile(filename, "rb", subdir, size);
-	}
-
-	void ReportFileError(std::string_view message) override { ShowInfo("{}", message); }
-};
+/* Rust passes a file of its own by the address of the base. */
+static_assert(sizeof(IniFile) == sizeof(OpenTTDIniLoadFile));
 
 #endif /* INI_TYPE_H */

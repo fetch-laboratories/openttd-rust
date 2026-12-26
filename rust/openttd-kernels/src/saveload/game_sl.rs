@@ -29,7 +29,7 @@ use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::game_text::{self, LanguageStrings};
 use crate::openttd::GameMode;
-use crate::script_config::{ScriptConfig, ScriptSettingSource};
+use crate::script_config::{ScriptConfig, ScriptSettingSource, with_record};
 use openttd_strgen::strgen_base::Fatal;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -257,15 +257,6 @@ fn version() -> i32 {
 /// `_game_saveload_version = version`.
 fn set_version(version: i32) {
     with_globals(|g| g.version = version);
-}
-
-/// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
-/// returns; `f` reaches the record's scanner and nothing that reaches the record.
-#[expect(unsafe_code, reason = "the slots' live records")]
-fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -> R) -> R {
-    // SAFETY: The module's contract: a live record its slot holds, which no other borrow
-    // reaches during `f`.
-    f(unsafe { &mut *config })
 }
 
 /// `_game_saveload_settings = config->SettingsToString()`.

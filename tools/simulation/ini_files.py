@@ -349,19 +349,21 @@ VERSIONS = (
 
 
 def old_words(
-    autosave: str, interval: int, relay: str, taken: str, boolean: str, public: str
+    autosave: tuple[str, int], relay: tuple[str, str], boolean: tuple[str, str]
 ) -> Case:
-    """The words of the old settings, and what the original makes of them."""
+    """The words of the old settings, each with what the original makes of it."""
+    (autosave_word, interval), (relay_word, taken) = autosave, relay
+    boolean_word, game_type = boolean
     items = (
-        f"[network]\nserver_advertise = {boolean}\nuse_relay_service = {relay}\n"
-        f"[gui]\nautosave = {autosave}\nright_mouse_wnd_close = {boolean}\n"
+        f"[network]\nserver_advertise = {boolean_word}\nuse_relay_service = {relay_word}\n"
+        f"[gui]\nautosave = {autosave_word}\nright_mouse_wnd_close = {boolean_word}\n"
     )
-    closes = "yes" if public == "public" else "no"
+    closes = "yes" if game_type == "public" else "no"
     return older(
-        f"words-{autosave}".replace(" ", "-"),
+        f"words-{autosave_word}".replace(" ", "-"),
         "1",
         ("openttd.cfg", f"\nautosave_interval = {interval}\n".encode()),
-        ("openttd.cfg", f"\nserver_game_type = {public}\n".encode()),
+        ("openttd.cfg", f"\nserver_game_type = {game_type}\n".encode()),
         ("openttd.cfg", f"\nright_click_wnd_close = {closes}\n".encode()),
         ("private.cfg", f"\nuse_relay_service = {taken}\n".encode()),
         items=items.encode(),
@@ -370,15 +372,15 @@ def old_words(
 
 # A bad word leaves what the setting has: the default, or the private file's `ask`.
 WORDS = (
-    old_words("off", 0, "never", "never", "true", "public"),
-    old_words("monthly", 10, "ask", "ask", "false", "local"),
-    old_words("quarterly", 30, "allow", "allow", "on", "public"),
-    old_words("half year", 60, "Never", "ask", "off", "local"),
-    old_words("yearly", 120, "", "ask", "1", "public"),
-    old_words("weekly", 10, "0", "ask", "0", "local"),
+    old_words(("off", 0), ("never", "never"), ("true", "public")),
+    old_words(("monthly", 10), ("ask", "ask"), ("false", "local")),
+    old_words(("quarterly", 30), ("allow", "allow"), ("on", "public")),
+    old_words(("half year", 60), ("Never", "ask"), ("off", "local")),
+    old_words(("yearly", 120), ("", "ask"), ("1", "public")),
+    old_words(("weekly", 10), ("0", "ask"), ("0", "local")),
     # A number stands for the word at its place.
-    old_words("4", 120, "often", "ask", "True", "local"),
-    old_words("5", 10, "never", "never", "2", "local"),
+    old_words(("4", 120), ("often", "ask"), ("True", "local")),
+    old_words(("5", 10), ("never", "never"), ("2", "local")),
 )
 
 # The 18 numbers of the old difficulty; the fifth is the maximum loan in thousands.
@@ -746,29 +748,31 @@ SERVE = ("-snull", "-mnull", "-G", "1321", "-D", "127.0.0.1")
 REPORTS = ("ini [", "configuration not saved: ", "was no longer found")
 
 
-def start(
-    games: Games,
-    role: str,
-    run: Path,
-    locale: Mapping[str, str],
-    options: tuple[str, ...] = OPTIONS,
-    console: tuple[str, ...] = (),
-) -> Observation:
-    """Reach the title screen, or serve a game that reads `console`, with every folder of the
+@dataclass(frozen=True)
+class Launch:
+    """How a start runs: its locale, its options and what a server reads from its console."""
+
+    locale: Mapping[str, str] = field(default_factory=dict)
+    options: tuple[str, ...] = OPTIONS
+    console: tuple[str, ...] = ()
+
+
+def start(games: Games, role: str, run: Path, launch: Launch) -> Observation:
+    """Reach the title screen, or serve a game that reads a console, with every folder of the
     user's below `run`."""
     environment = {key: value for key, value in games.env.items() if key not in LOCALE}
     environment |= {
         "HOME": str(run),
         "XDG_DATA_HOME": str(run / "data"),
         "XDG_CONFIG_HOME": str(run / "config"),
-        **locale,
+        **launch.locale,
     }
     completed = subprocess.run(
-        [str(games.binaries[role]), "-c", str(run / "openttd.cfg"), *options],
+        [str(games.binaries[role]), "-c", str(run / "openttd.cfg"), *launch.options],
         cwd=games.builds[role],
         env=environment,
         # The server takes a line a tick, also of a pipe that is closed.
-        input="".join(f"{line}\n" for line in console).encode(),
+        input="".join(f"{line}\n" for line in launch.console).encode(),
         capture_output=True,
         timeout=games.timeout,
         check=False,
@@ -788,7 +792,7 @@ def start(
     ]
     log = [REVISION.sub(r"\1<MASKED>", line) for line in lines(completed.stdout)]
     return Observation(
-        completed.returncode, reports, written, kinds, log if console else []
+        completed.returncode, reports, written, kinds, log if launch.console else []
     )
 
 
@@ -856,12 +860,10 @@ def run_case(games: Games, case: Case, folder: Path) -> tuple[int, list[str]]:
     for role in core.ROLES:
         arrange(case, folder / case.name / role)
     size = 0
-    options = SERVE if case.console else OPTIONS
+    launch = Launch(case.env, SERVE if case.console else OPTIONS, case.console)
     for number in ("first", "second")[: case.starts]:
         seen = {
-            role: start(
-                games, role, folder / case.name / role, case.env, options, case.console
-            )
+            role: start(games, role, folder / case.name / role, launch)
             for role in core.ROLES
         }
         where = f"{case.name}, {number} start"

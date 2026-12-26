@@ -9,8 +9,10 @@ use super::{
 };
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::{Searchpath, Subdirectory};
+use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
+use crate::settings::config::{CONFIG_FILE, FAVS_FILE, PRIVATE_FILE, SECRETS_FILE, file_name};
 
 /// Receives one path.
 pub type PathCallback = extern "C" fn(ByteSpan);
@@ -26,13 +28,11 @@ crate::abi::shared_records! {
         pub shared_dir: ByteSpan => "OpenTTDByteSpan",
         /// `GLOBAL_DATA_DIR`; null where the build does not define it.
         pub global_data_dir: ByteSpan => "OpenTTDByteSpan",
-        /// `_config_file` at entry.
-        pub config_file: ByteSpan => "OpenTTDByteSpan",
         /// The `DetermineBasePaths` of `win32.cpp`, which stores its paths through
         /// `openttd_rust_set_searchpath`; unused where Rust has the body.
         pub determine_base_paths: PathCallback => "OpenTTDPathCallback",
-        /// Set `_config_file`, where it is empty, and the files beside it from the directory of
-        /// the configuration, which ends in a separator unless it is empty.
+        /// Set `_hotkeys_file` and `_windows_file` from the directory of the configuration, which
+        /// ends in a separator unless it is empty.
         pub set_config_dir: PathCallback => "OpenTTDPathCallback",
     }
 }
@@ -46,7 +46,8 @@ struct Setup<'a> {
     /// No Windows path uses it.
     #[cfg(unix)]
     global_data_dir: Option<&'a [u8]>,
-    config_file: &'a [u8],
+    /// `_config_file` at entry.
+    config_file: Vec<u8>,
     /// Rust has the Unix body.
     #[cfg(windows)]
     determine_base_paths: PathCallback,
@@ -282,7 +283,7 @@ mod unix {
         } else {
             // Use the folder of the config file as working directory.
             let mut tmp = if setup.config_file.contains(&PATHSEPCHAR) {
-                canonical_parent(setup.config_file)
+                canonical_parent(&setup.config_file)
             } else {
                 // _config_file is not in a folder, so use current directory.
                 cwd.clone()
@@ -421,6 +422,13 @@ mod unix {
     }
 }
 
+/// `file = config_dir + name`, for a configuration file.
+#[expect(unsafe_code, reason = "a store to a configuration file's static")]
+fn set_file(file: &GameState<NativeVec<u8>>, config_dir: &[u8], name: &[u8]) {
+    // SAFETY: The module's contract: nothing else uses the static during startup.
+    unsafe { *file.get() = NativeVec::from_vec([config_dir, name].concat()) };
+}
+
 /// `DeterminePaths`: acquire the base paths (personal dir and game data dir), fill all other
 /// paths (save dir, autosave dir etc) and make the save and scenario directories. `exe` is the
 /// path from the current path to the executable, and `only_local_path` whether we shouldn't
@@ -473,6 +481,12 @@ fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
 
     debug!(misc, 1, "{} found as config directory", Bytes(&config_dir));
 
+    if setup.config_file.is_empty() {
+        set_file(&CONFIG_FILE, &config_dir, b"openttd.cfg");
+    }
+    set_file(&PRIVATE_FILE, &config_dir, b"private.cfg");
+    set_file(&SECRETS_FILE, &config_dir, b"secrets.cfg");
+    set_file(&FAVS_FILE, &config_dir, b"favs.cfg");
     (setup.set_config_dir)(ByteSpan::of(&config_dir));
     crate::highscore::set_highscore_file([&*config_dir, b"hs.dat"].concat());
 
@@ -553,8 +567,7 @@ fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
 /// `DeterminePaths`. The facade sets `_log_file` from `_personal_dir` when this returns.
 ///
 /// # Safety
-/// `exe` and the paths of `setup` view live bytes, which `set_config_dir` does not read once it
-/// has stored a new `_config_file`.
+/// `exe` and the paths of `setup` view live bytes.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's live bytes")]
 pub unsafe extern "C" fn openttd_rust_determine_paths(
@@ -572,7 +585,7 @@ pub unsafe extern "C" fn openttd_rust_determine_paths(
         shared_dir: optional(setup.shared_dir),
         #[cfg(unix)]
         global_data_dir: optional(setup.global_data_dir),
-        config_file: optional(setup.config_file).unwrap_or_default(),
+        config_file: file_name(&CONFIG_FILE),
         #[cfg(windows)]
         determine_base_paths: setup.determine_base_paths,
         set_config_dir: setup.set_config_dir,

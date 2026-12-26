@@ -43,7 +43,6 @@ int32_t OPENTTD_RUST_CALL openttd_rust_script_config_get_setting(const ScriptCon
 void OPENTTD_RUST_CALL openttd_rust_script_config_set_setting(ScriptConfig *config, OpenTTDByteSpan name, int32_t value);
 void OPENTTD_RUST_CALL openttd_rust_script_config_reset_editable_settings(ScriptConfig *config, bool yet_to_start);
 void OPENTTD_RUST_CALL openttd_rust_script_config_string_to_settings(ScriptConfig *config, OpenTTDByteSpan value);
-void OPENTTD_RUST_CALL openttd_rust_script_config_settings_to_string(const ScriptConfig *config, void *output);
 
 OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_get(uint8_t company, uint8_t source);
 void OPENTTD_RUST_CALL openttd_rust_ai_config_swap(uint8_t a, uint8_t b);

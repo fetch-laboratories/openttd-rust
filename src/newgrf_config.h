@@ -245,8 +245,6 @@ inline void ReplaceGRFConfig(GRFConfigList &list, size_t position, GRFConfigPtr 
 inline void EraseGRFConfigs(GRFConfigList &list, size_t first, size_t last) { openttd_rust_grf_config_list_erase(&list, first, last); }
 /** Clear a GRF Config list, freeing all nodes. */
 inline void ClearGRFConfigList(GRFConfigList &config) { openttd_rust_grf_config_list_clear(&config); }
-/** dst = std::move(src). */
-inline void MoveGRFConfigList(GRFConfigList &dst, GRFConfigList &src) { openttd_rust_grf_config_list_move(&dst, &src); }
 /** Copy a GRF Config list. */
 inline void CopyGRFConfigList(GRFConfigList &dst, const GRFConfigList &src, bool init_only) { openttd_rust_grf_config_list_copy(&dst, &src, init_only); }
 /** Appends the static GRFs to a list of GRFs. */

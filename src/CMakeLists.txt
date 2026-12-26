@@ -223,6 +223,7 @@ add_files(
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp
+    rust/services_settings.cpp
     rust/services.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp
@@ -408,7 +409,6 @@ add_files(
     screenshot_pcx.cpp
     settingentry_gui.cpp
     settingentry_gui.h
-    settings.cpp
     settings_cmd.h
     settings_func.h
     settings_gui.cpp

@@ -155,7 +155,4 @@ inline const SettingDesc *GetSettingFromName(std::string_view name) { return sta
 inline bool SetSettingValue(const IntSettingDesc *sd, int32_t value, bool force_newgame = false) { return openttd_rust_set_int_setting(*sd, value, force_newgame) != 0; }
 inline bool SetSettingValue(const StringSettingDesc *sd, std::string_view value, bool force_newgame = false) { return openttd_rust_set_string_setting(*sd, RustByteSpan(value), force_newgame) != 0; }
 
-/** Get the settings with SettingFlag::Sandbox. */
-std::vector<const SettingDesc *> GetSandboxSettings();
-
 #endif /* SETTINGS_INTERNAL_H */

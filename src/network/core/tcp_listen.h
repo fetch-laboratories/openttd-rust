@@ -36,11 +36,11 @@ public:
 	{
 		/* Check if the client is banned. */
 		for (const auto &entry : _network_ban_list) {
-			if (address.IsInNetmask(entry)) {
+			if (address.IsInNetmask(RustBytesView(entry))) {
 				Packet p(nullptr, Tban_packet);
 				p.PrepareToSend();
 
-				Debug(net, 2, "[{}] Banned ip tried to join ({}), refused", Tsocket::GetName(), entry);
+				Debug(net, 2, "[{}] Banned ip tried to join ({}), refused", Tsocket::GetName(), RustBytesView(entry));
 
 				if (p.TransferOut(SocketSender{s}) < 0) {
 					Debug(net, 0, "[{}] send failed: {}", Tsocket::GetName(), NetworkError::GetLast().AsString());
