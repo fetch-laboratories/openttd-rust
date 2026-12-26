@@ -64,7 +64,7 @@ Execution order: phase 4, then phases 5 and 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 4: support ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)) | 14 of 16 owners closed; only `#1406 PR 2` (#1563) and `#1400 PR 2a/2b` remain | Per [planning](planning.md#goal-and-phases); recount and place remainders on exit | **Current** |
 | 2 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / 77 PRs (incl. phase 2 & 4 leaves); `#1506`, `#1520`, `#1501 PRs 1–2`, `#1507 PRs 1b–4a`, `#1447 PRs 1–2a`, `#730 PR 1`, `#1523 PR 1` merged | Per [planning](planning.md#goal-and-phases) | Active beside phase 4; phase 4's last items keep precedence |
-| 3 | Phase 6: Squirrel & final retirement | Squirrel (~8,774 lines) with ~7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave |
+| 3 | Phase 6: Squirrel & final retirement | Squirrel (~8,774 lines) with ~7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from the work left on [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578) |
 
 *(Phase 2: storage [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368 and closed in Steering 48 after `#1533`'s memory check passed and Audit E verified zero pool/map fields behind native services; `COMMAND_SOURCE` stays in `stations.py` until phase 5.)*
 
