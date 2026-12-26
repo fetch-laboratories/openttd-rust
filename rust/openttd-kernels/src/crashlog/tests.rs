@@ -100,14 +100,23 @@ const SERVICES: Services = Services {
     ..Services::TEST_TABLE
 };
 
-/// The handler's table, over a shared one with `local_company`.
-fn with_shared(services: Services, local_company: extern "C" fn() -> u8) -> Services {
+/// The handler's table, over a shared one with `local_company` and no company, and with the
+/// table that the survey of the settings reads.
+fn with_shared(services: &Services, local_company: extern "C" fn() -> u8) -> Services {
     let shared = leak(Shared {
+        company_identity: crate::test_kit::no_companies,
         local_company,
         map: crate::map_func::fixture::statics(),
         ..crate::test_tables::SHARED
     });
-    Services { shared, ..services }
+    crate::settings_table::SERVICES.exchange(leak(crate::settings_table::Services {
+        shared,
+        ..crate::test_tables::SETTINGS
+    }));
+    Services {
+        shared,
+        ..*services
+    }
 }
 
 /// In the child of the test `name`, install the handler over `services` and run `crash`, which
@@ -157,7 +166,7 @@ fn crashed_sections(log: &Value) -> Vec<String> {
     for (key, member) in members {
         let key = String::from_utf8_lossy(key);
         if matches!(&**member, Value::String(text) if text == CRASHED.as_bytes()) {
-            found.push(key.into_owned());
+            found.push(key.to_string());
         }
         let inner = crashed_sections(member).into_iter();
         found.extend(inner.map(|section| format!("{key}.{section}")));
@@ -186,7 +195,7 @@ fn a_crash_by_abort_leaves_the_whole_log() {
     fn item() {}
     let end = crashed(
         test_name(item),
-        || with_shared(SERVICES, company),
+        || with_shared(&SERVICES, company),
         || abort(),
     );
     assert_eq!(end.code, Some(2));
@@ -238,7 +247,7 @@ fn a_crash_by_abort_leaves_the_whole_log() {
         .iter()
         .map(|line| String::from_utf8_lossy(line.string()).into_owned())
         .collect();
-    assert!(!trace.is_empty());
+    assert!(trace.iter().any(|line| !line.is_empty()));
     // A name filled up to 20 characters, and an address.
     let framed = |line: &String| {
         let address = line.get(21..).and_then(|rest| rest.split(' ').next());
@@ -253,7 +262,7 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
     fn item() {}
     let end = crashed(
         test_name(item),
-        || with_shared(SERVICES, company),
+        || with_shared(&SERVICES, company),
         || panic!("the {} of the panic", "text"),
     );
     assert_eq!(end.code, Some(2));
@@ -274,7 +283,7 @@ fn a_section_that_crashes_is_marked_and_the_others_follow() {
         survey_compiler: panic_slot,
         survey_configuration: access_violation_slot,
         survey_session: abort_slot,
-        ..with_shared(SERVICES, company)
+        ..with_shared(&SERVICES, company)
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(2));
@@ -293,7 +302,7 @@ fn a_crash_outside_every_section_ends_the_handler() {
     fn item() {}
     let end = crashed(
         test_name(item),
-        || with_shared(SERVICES, abort_company),
+        || with_shared(&SERVICES, abort_company),
         || abort(),
     );
     assert_eq!(end.code, Some(SERIOUSLY_WRONG));
@@ -310,7 +319,7 @@ fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
     }
     let services = || Services {
         survey_session: crash_elsewhere,
-        ..with_shared(SERVICES, company)
+        ..with_shared(&SERVICES, company)
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(SERIOUSLY_WRONG));

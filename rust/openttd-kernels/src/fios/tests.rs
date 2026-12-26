@@ -129,7 +129,12 @@ fn the_lists_of_the_window() {
     let folders = [folder("heightmap/"), folder("more/")];
     assert_eq!(
         list(AbstractFileType::FT_SCENARIO, SAVE),
-        [&[parent.clone()][..], &folders, &[scenario.clone()],].concat()
+        [
+            &[parent.clone()][..],
+            &folders,
+            std::slice::from_ref(&scenario)
+        ]
+        .concat()
     );
     // Loading looks in the folders below too.
     let mut items = list(AbstractFileType::FT_SCENARIO, LOAD);

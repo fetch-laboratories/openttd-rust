@@ -19,7 +19,7 @@ use crate::debug::{Bytes, debug, format, lock};
 use crate::fileio_func::file_exists;
 use crate::http::{HTTP_429_TOO_MANY_REQUESTS, HttpCallback};
 use crate::http_shared::{HttpCallbacks, HttpThreadSafeCallback};
-use crate::services_assert::{native_assert, shared};
+use crate::services_assert::native_assert;
 use crate::stdio::c_string;
 use crate::thread::start_new_thread;
 use std::collections::VecDeque;

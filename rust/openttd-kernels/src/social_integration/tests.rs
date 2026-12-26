@@ -121,13 +121,6 @@ const FUNCTIONS: [(GetInfo, Init); 7] = [
     (get_info_of::<6>, init_of::<6>),
 ];
 
-/// `RustBytesAssign(error, text)`.
-#[expect(unsafe_code, reason = "assigns the caller's live bytes")]
-fn assign(error: *mut c_void, text: &str) {
-    // SAFETY: The table's contract.
-    unsafe { *error.cast::<NativeVec<u8>>() = NativeVec::from_vec(text.into()) };
-}
-
 /// The name of a file without its folder and the common end.
 fn stem(filename: &[u8]) -> String {
     let filename = String::from_utf8(filename.to_vec()).expect("UTF-8");
@@ -137,7 +130,7 @@ fn stem(filename: &[u8]) -> String {
 }
 
 /// A handle that is 100 above the plugin's number, or `no-info` and `no-init` as 1 and 2.
-fn open(filename: &[u8]) -> Result<NonNull<c_void>, Vec<u8>> {
+fn open(filename: &[u8]) -> Loaded {
     let handle = match stem(filename).as_str() {
         "no-info" => 1,
         "no-init" => 2,
@@ -147,7 +140,7 @@ fn open(filename: &[u8]) -> Result<NonNull<c_void>, Vec<u8>> {
     Ok(NonNull::new(std::ptr::without_provenance_mut(handle)).expect("a handle above zero"))
 }
 
-fn get_function(library: NonNull<c_void>, symbol_name: &[u8]) -> Result<NonNull<c_void>, Vec<u8>> {
+fn get_function(library: NonNull<c_void>, symbol_name: &[u8]) -> Loaded {
     let init = match symbol_name {
         b"SocialIntegration_v1_GetInfo" => false,
         b"SocialIntegration_v1_Init" => true,

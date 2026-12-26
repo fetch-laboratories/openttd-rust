@@ -1061,6 +1061,11 @@ ORIGINAL_STATICS = (
         "src/network/network.cpp: _broadcast_list",
     ),
     OriginalStatic(
+        f"{RUST}/crashlog.rs",
+        "MESSAGE",
+        "src/crashlog.cpp: CrashLog::message",
+    ),
+    OriginalStatic(
         f"{RUST}/social_integration.rs",
         "PLUGINS",
         "src/social_integration.cpp: _plugins",

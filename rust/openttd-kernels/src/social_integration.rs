@@ -35,14 +35,17 @@ use std::ffi::{CStr, c_char, c_void};
 use std::ops::ControlFlow;
 use std::ptr::NonNull;
 
+/// An address in a library or its handle, or the error of the loader.
+type Loaded = Result<NonNull<c_void>, Vec<u8>>;
+
 /// How `LibraryLoader` reaches the system, for which a test has libraries of its own.
 struct Loader {
     /// `~LibraryLoader()` of a loaded library.
     close: fn(NonNull<c_void>),
     /// `LibraryLoader::GetFunction(symbol_name)` of a loaded library, or its error.
-    get_function: fn(NonNull<c_void>, &[u8]) -> Result<NonNull<c_void>, Vec<u8>>,
+    get_function: fn(NonNull<c_void>, &[u8]) -> Loaded,
     /// `LibraryLoader(filename)`, or its error.
-    open: fn(&[u8]) -> Result<NonNull<c_void>, Vec<u8>>,
+    open: fn(&[u8]) -> Loaded,
 }
 
 /// The loader of the system.
@@ -108,7 +111,7 @@ impl Library {
     }
 
     /// `GetFunction(symbol_name)`, or its error.
-    fn get_function(&self, symbol_name: &str) -> Result<NonNull<c_void>, Vec<u8>> {
+    fn get_function(&self, symbol_name: &str) -> Loaded {
         (self.loader.get_function)(self.handle, symbol_name.as_bytes())
     }
 }

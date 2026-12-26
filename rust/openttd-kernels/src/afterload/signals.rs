@@ -9,7 +9,7 @@
 //! runtime's `signal`, which both systems have.
 //!
 //! Safety contract: the load installs and removes the handlers on its thread, with every
-//! NewGRF's config live. A handler runs on the thread that crashed, over state that may be
+//! `NewGRF`'s config live. A handler runs on the thread that crashed, over state that may be
 //! damaged: it allocates and shows a message, as the original's does.
 
 use crate::byte_strings::array_as_hex;
@@ -65,16 +65,16 @@ pub(super) fn reset_signal_handlers() {
     signal(SIGFPE, PREV_FPE.load(Ordering::SeqCst));
 }
 
-/// `_saveload_crash_with_missing_newgrfs`: was the saveload crash because of missing NewGRFs?
+/// `_saveload_crash_with_missing_newgrfs`: was the saveload crash because of missing `NewGRFs`?
 static SAVELOAD_CRASH_WITH_MISSING_NEWGRFS: AtomicBool = AtomicBool::new(false);
 
 /// `SaveloadCrashWithMissingNewGRFs`: did loading the savegame cause a crash? If so, were
-/// NewGRFs missing?
+/// `NewGRFs` missing?
 pub(crate) fn saveload_crash_with_missing_newgrfs() -> bool {
     SAVELOAD_CRASH_WITH_MISSING_NEWGRFS.load(Ordering::SeqCst)
 }
 
-/// The message for a crash with these configs, and whether NewGRFs were missing.
+/// The message for a crash with these configs, and whether `NewGRFs` were missing.
 fn crash_message(configs: &[&GRFConfig]) -> (Vec<u8>, bool) {
     let mut message = b"Loading your savegame caused OpenTTD to crash.\n".to_vec();
 
@@ -136,7 +136,7 @@ fn crash_message(configs: &[&GRFConfig]) -> (Vec<u8>, bool) {
 
 /// `HandleSavegameLoadCrash`: signal handler used to give a user a more useful report for
 /// crashes during the savegame loading process; especially when there's problems with the
-/// NewGRFs that are required by the savegame. `signum` is the received signal.
+/// `NewGRFs` that are required by the savegame. `signum` is the received signal.
 #[expect(
     unsafe_code,
     reason = "reads the live configs, and calls the handler that this one replaced"
@@ -184,7 +184,7 @@ mod tests {
     use super::*;
     use crate::industrytype::NativeVec;
 
-    /// The text of the original for a missing NewGRF and one that replaces a missing one.
+    /// The text of the original for a missing `NewGRF` and one that replaces a missing one.
     #[test]
     fn the_message_lists_the_missing_and_the_compatible_newgrfs() {
         let config = |name: &[u8], md5sum| {

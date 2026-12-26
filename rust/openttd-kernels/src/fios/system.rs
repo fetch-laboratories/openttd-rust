@@ -76,6 +76,12 @@ pub(super) fn fios_is_hidden_file(path: &Path) -> bool {
     attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0
 }
 
+/// `static_cast<uint64_t>(number)` of a member that has 32 bits on some systems.
+#[cfg(unix)]
+fn widen(number: impl Into<u64>) -> u64 {
+    number.into()
+}
+
 /// `FiosGetDiskFreeSpace`: the free bytes where `path` is, if the system knows.
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "a system call over a local string and record")]
@@ -88,12 +94,7 @@ pub(super) fn fios_get_disk_free_space(path: &[u8]) -> Option<u64> {
     }
     // SAFETY: The call succeeded, and filled the record.
     let s = unsafe { s.assume_init_ref() };
-    #[allow(
-        clippy::useless_conversion,
-        reason = "the members are as wide as long, which has 32 bits on some systems"
-    )]
-    let (size, free) = (u64::from(s.f_frsize), u64::from(s.f_bavail));
-    Some(size.wrapping_mul(free))
+    Some(widen(s.f_frsize).wrapping_mul(widen(s.f_bavail)))
 }
 
 /// `FiosGetDiskFreeSpace`: the free bytes where `path` is, if the system knows.

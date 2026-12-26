@@ -36,43 +36,46 @@ macro_rules! define_seh_guard {
     () => {
         #[expect(unsafe_code, reason = "the frame of a structured exception handler")]
         const _: () = {
-            std::arch::global_asm!(
-                ".def openttd_seh_guard",
-                ".scl 2",
-                ".type 32",
-                ".endef",
-                ".text",
-                ".globl openttd_seh_guard",
-                ".p2align 4",
-                "openttd_seh_guard:",
-                ".seh_proc openttd_seh_guard",
-                "sub rsp, 40",
-                ".seh_stackalloc 40",
-                ".seh_endprologue",
-                ".Lopenttd_seh_guard_begin:",
-                "mov rax, rcx",
-                "mov rcx, rdx",
-                "call rax",
-                // The address the call returns to is inside the guarded range.
-                "nop",
-                ".Lopenttd_seh_guard_end:",
-                "xor eax, eax",
-                "add rsp, 40",
-                "ret",
-                ".Lopenttd_seh_guard_except:",
-                "mov eax, 1",
-                "add rsp, 40",
-                "ret",
-                ".seh_handler __C_specific_handler, @unwind, @except",
-                ".seh_handlerdata",
-                ".long 1",
-                ".long .Lopenttd_seh_guard_begin@IMGREL",
-                ".long .Lopenttd_seh_guard_end@IMGREL",
-                ".long 1",
-                ".long .Lopenttd_seh_guard_except@IMGREL",
-                ".text",
-                ".seh_endproc",
-            );
+            // An attribute on `global_asm!` itself has no effect, and a block cannot hold it.
+            mod frame {
+                std::arch::global_asm!(
+                    ".def openttd_seh_guard",
+                    ".scl 2",
+                    ".type 32",
+                    ".endef",
+                    ".text",
+                    ".globl openttd_seh_guard",
+                    ".p2align 4",
+                    "openttd_seh_guard:",
+                    ".seh_proc openttd_seh_guard",
+                    "sub rsp, 40",
+                    ".seh_stackalloc 40",
+                    ".seh_endprologue",
+                    ".Lopenttd_seh_guard_begin:",
+                    "mov rax, rcx",
+                    "mov rcx, rdx",
+                    "call rax",
+                    // The address the call returns to is inside the guarded range.
+                    "nop",
+                    ".Lopenttd_seh_guard_end:",
+                    "xor eax, eax",
+                    "add rsp, 40",
+                    "ret",
+                    ".Lopenttd_seh_guard_except:",
+                    "mov eax, 1",
+                    "add rsp, 40",
+                    "ret",
+                    ".seh_handler __C_specific_handler, @unwind, @except",
+                    ".seh_handlerdata",
+                    ".long 1",
+                    ".long .Lopenttd_seh_guard_begin@IMGREL",
+                    ".long .Lopenttd_seh_guard_end@IMGREL",
+                    ".long 1",
+                    ".long .Lopenttd_seh_guard_except@IMGREL",
+                    ".text",
+                    ".seh_endproc",
+                );
+            }
         };
     };
 }

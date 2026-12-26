@@ -1,0 +1,47 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | crashlog::Services.has_gui": 1,
+      "rust/expanded.rs | crashlog::Services.make_screenshot": 1,
+      "rust/expanded.rs | crashlog::Services.save_game": 1,
+      "rust/expanded.rs | crashlog::Services.stop_drivers": 1,
+      "rust/expanded.rs | crashlog::Services.survey_compiler": 1,
+      "rust/expanded.rs | crashlog::Services.survey_configuration": 1,
+      "rust/expanded.rs | crashlog::Services.survey_libraries": 1,
+      "rust/expanded.rs | crashlog::Services.survey_openttd": 1,
+      "rust/expanded.rs | crashlog::Services.survey_recent_news": 1,
+      "rust/expanded.rs | crashlog::Services.survey_session": 1,
+      "rust/expanded.rs | crashlog::Services.transmit_survey": 1,
+      "rust/expanded.rs | crashlog::Services.write_crash_dump": 1
+    },
+    "existing_alternatives": "Porting the bodies here would take their owners' state across field by field: the news, the screen, the drivers, the build's libraries and compiler. The bound tables of other modules hold none of these calls.",
+    "reason": "Rust makes the crash log, and twelve parts of it are original bodies over C++ state: the surveys of the session, the version, the configuration, the compiler, the libraries and the news, the emergency save, the screenshot, the transmission of the survey, the stop of the three drivers, whether the driver has a window, and Breakpad's dump. Each slot runs one of them. Eight slots go in return: the signal handlers of a load, the drives, hidden files and roots of the save dialog, the three calls of the library loader and the start of a thread.",
+    "retirement_condition": "Each with the body it runs: survey_session and survey_openttd with the startup, survey_recent_news with the news windows, make_screenshot with the screenshots, save_game with the save control, transmit_survey with the network survey, stop_drivers and survey_configuration with the sound and music drivers and then the video ones, has_gui with the video drivers, and survey_compiler, survey_libraries and write_crash_dump with the rest of the Windows layer.",
+    "retiring_owner": "`#1400` PR 2, `#1510`, `#1405`, `#1406`, `#1519`, `#1521`, `#1522`, `#1523` PR 2"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-table-crash_log.h": 16
+    },
+    "existing_alternatives": "A handwritten table, which the generator and its completeness check replace.",
+    "reason": "The generated declaration of the crash log's service table; that of the social plugins' table goes.",
+    "retirement_condition": "With the last slot of the table.",
+    "retiring_owner": "`#1522`, `#1523` PR 2"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-crash_log.inc": 1,
+      "generated/abi-visit-OpenTTDCrashLogServices.hpp": 16
+    },
+    "existing_alternatives": "A handwritten table without a completeness check.",
+    "reason": "The generated layout probe and completeness visitor of the crash log's service table; those of the social plugins' table go.",
+    "retirement_condition": "With the last slot of the table.",
+    "retiring_owner": "`#1522`, `#1523` PR 2"
+  }
+]
