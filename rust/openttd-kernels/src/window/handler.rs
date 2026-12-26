@@ -23,6 +23,7 @@ use crate::window_gui::{
 };
 use crate::window_type::{EventState, WidgetID, WindowNumber};
 use std::ffi::c_void;
+use std::marker::PhantomData;
 
 /// The callbacks of a window. `self` is the window's own data, and `w` the window.
 ///
@@ -286,7 +287,7 @@ pub(crate) trait WindowHandler: Sized + 'static {
     }
 }
 
-/// An entry of the table for the window type `T` of the function around it: a C function that
+/// An entry of the table for the window type `T` of the `impl` around it: a C function that
 /// finds the window's own data and evaluates `$body` with it.
 macro_rules! entry {
     (|$this:ident, $w:ident: $record:ty $(, $arg:ident: $type:ty)*| $(-> $result:ty)? $body:block) => {{
@@ -298,185 +299,187 @@ macro_rules! entry {
     }};
 }
 
-/// The table of the windows of type `T`. A row that the trait has no method for does not compile.
-#[expect(
-    unsafe_code,
-    reason = "reads what the callers of the entries pass by pointer"
-)]
-pub(super) fn handler_table<T: WindowHandler>() -> &'static WindowHandlerTable {
-    type Window = *mut WindowRecord;
-    type ConstWindow = *const WindowRecord;
-    const {
-        // SAFETY, for every entry: The pointers beside the window are live for the call, which
-        // `window_gui.rs` (the core) and `rust_window.cpp` (C++) make.
-        &WindowHandlerTable {
-            close: entry!(|this, w: Window, data: i32| { this.close(w, data) }),
-            destroy: super::rust_window::destroy::<T>,
-            draw_widget: entry!(|this, w: ConstWindow, r: *const Rect, widget: WidgetID| {
-                // SAFETY: As above.
-                this.draw_widget(w, unsafe { r.read() }, widget);
-            }),
-            find_window_placement_and_resize: entry!(
-                |this, w: Window, def_width: i32, def_height: i32, allow_resize: u8| {
-                    let allow_resize = allow_resize != 0;
-                    this.find_window_placement_and_resize(w, def_width, def_height, allow_resize);
-                }
-            ),
-            get_widget_string: entry!(|this,
-                                       w: ConstWindow,
-                                       widget: WidgetID,
-                                       stringid: StringID,
-                                       sink: crate::news_func::Sink,
-                                       target: *mut c_void| {
-                let text = this.get_widget_string(w, widget, stringid);
-                sink(target, text.as_ptr(), text.len());
-            }),
-            is_newgrf_inspectable: entry!(|this, w: ConstWindow| -> u8 {
-                this.is_newgrf_inspectable(w).into()
-            }),
-            on_click: entry!(
-                |this, w: Window, pt: Point, widget: WidgetID, click_count: i32| {
-                    this.on_click(w, pt, widget, click_count);
-                }
-            ),
-            on_ctrl_state_change: entry!(|this, w: Window| -> EventState {
-                this.on_ctrl_state_change(w)
-            }),
-            on_drag_drop: entry!(|this, w: Window, pt: Point, widget: WidgetID| {
-                this.on_drag_drop(w, pt, widget);
-            }),
-            on_dropdown_close: entry!(|this,
-                                       w: Window,
-                                       pt: Point,
-                                       widget: WidgetID,
-                                       index: i32,
-                                       click_result: i32,
-                                       instant_close: u8| {
-                this.on_dropdown_close(w, pt, widget, index, click_result, instant_close != 0);
-            }),
-            on_dropdown_select: entry!(|this,
-                                        w: Window,
-                                        widget: WidgetID,
-                                        index: i32,
-                                        click_result: i32| {
-                this.on_dropdown_select(w, widget, index, click_result);
-            }),
-            on_editbox_changed: entry!(|this, w: Window, widget: WidgetID| {
-                this.on_editbox_changed(w, widget);
-            }),
-            on_focus: entry!(|this, w: Window| { this.on_focus(w) }),
-            on_focus_lost: entry!(|this, w: Window, closing: u8| {
-                this.on_focus_lost(w, closing != 0);
-            }),
-            on_game_tick: entry!(|this, w: Window| { this.on_game_tick(w) }),
-            on_hotkey: entry!(|this, w: Window, hotkey: i32| -> EventState {
-                this.on_hotkey(w, hotkey)
-            }),
-            on_init: entry!(|this, w: Window| { this.on_init(w) }),
-            on_initial_position: entry!(|this,
-                                         w: Window,
-                                         sm_width: i16,
-                                         sm_height: i16,
-                                         window_number: i32,
-                                         x: *mut i32,
-                                         y: *mut i32| {
-                let number = WindowNumber::from_base(window_number);
-                let pt = this.on_initial_position(w, sm_width, sm_height, number);
-                // SAFETY: As above.
-                unsafe {
-                    x.write(pt.x);
-                    y.write(pt.y);
-                }
-            }),
-            on_invalidate_data: entry!(|this, w: Window, data: i32, gui_scope: u8| {
-                this.on_invalidate_data(w, data, gui_scope != 0);
-            }),
-            on_key_press: entry!(|this, w: Window, key: u32, keycode: u16| -> EventState {
-                this.on_key_press(w, key, keycode)
-            }),
-            on_mouse_drag: entry!(|this, w: Window, pt: Point, widget: WidgetID| {
-                this.on_mouse_drag(w, pt, widget);
-            }),
-            on_mouse_loop: entry!(|this, w: Window| { this.on_mouse_loop(w) }),
-            on_mouse_over: entry!(|this, w: Window, pt: Point, widget: WidgetID| {
-                this.on_mouse_over(w, pt, widget);
-            }),
-            on_mouse_wheel: entry!(|this, w: Window, wheel: i32, widget: WidgetID| {
-                this.on_mouse_wheel(w, wheel, widget);
-            }),
-            on_paint: entry!(|this, w: Window| { this.on_paint(w) }),
-            on_place_drag: entry!(|this, w: Window, method: u8, process: u8, pt: Point| {
-                let method = ViewportPlaceMethod::from_underlying(method);
-                let process = ViewportDragDropSelectionProcess::from_underlying(process);
-                this.on_place_drag(w, method, process, pt);
-            }),
-            on_place_mouse_up: entry!(|this,
-                                       w: Window,
-                                       method: u8,
-                                       process: u8,
-                                       pt: Point,
-                                       start_tile: u32,
-                                       end_tile: u32| {
-                let method = ViewportPlaceMethod::from_underlying(method);
-                let process = ViewportDragDropSelectionProcess::from_underlying(process);
-                let [start, end] = [start_tile, end_tile].map(TileIndex::from_base);
-                this.on_place_mouse_up(w, method, process, pt, start, end);
-            }),
-            on_place_object: entry!(|this, w: Window, pt: Point, tile: u32| {
-                this.on_place_object(w, pt, TileIndex::from_base(tile));
-            }),
-            on_place_object_abort: entry!(|this, w: Window| { this.on_place_object_abort(w) }),
-            on_place_presize: entry!(|this, w: Window, pt: Point, tile: u32| {
-                this.on_place_presize(w, pt, TileIndex::from_base(tile));
-            }),
-            on_query_text_finished: entry!(|this, w: Window, str: *const ByteSpan| {
-                // SAFETY: As above; null stands for a query that was cancelled.
-                let str = unsafe { str.as_ref().map(|str| str.bytes()) };
-                this.on_query_text_finished(w, str);
-            }),
-            on_realtime_tick: entry!(|this, w: Window, delta_ms: u32| {
-                this.on_realtime_tick(w, delta_ms);
-            }),
-            on_resize: entry!(|this, w: Window| { this.on_resize(w) }),
-            on_right_click: entry!(|this, w: Window, pt: Point, widget: WidgetID| -> u8 {
-                this.on_right_click(w, pt, widget).into()
-            }),
-            on_scroll: entry!(|this, w: Window, delta: Point| { this.on_scroll(w, delta) }),
-            on_scrollbar_scroll: entry!(|this, w: Window, widget: WidgetID| {
-                this.on_scrollbar_scroll(w, widget);
-            }),
-            on_timeout: entry!(|this, w: Window| { this.on_timeout(w) }),
-            on_tooltip: entry!(|this,
-                                w: Window,
-                                pt: Point,
-                                widget: WidgetID,
-                                close_cond: u8|
-             -> u8 {
+type Window = *mut WindowRecord;
+type ConstWindow = *const WindowRecord;
+
+/// The table of the windows of type `T`.
+struct Table<T>(PhantomData<T>);
+
+impl<T: WindowHandler> Table<T> {
+    /// A row that the trait has no method for does not compile.
+    #[expect(
+        unsafe_code,
+        reason = "reads what the callers of the entries pass by pointer"
+    )]
+    // SAFETY, for every entry: The pointers beside the window are live for the call, which
+    // `window_gui.rs` (the core) and `rust_window.cpp` (C++) make.
+    const ROWS: WindowHandlerTable = WindowHandlerTable {
+        close: entry!(|this, w: Window, data: i32| { this.close(w, data) }),
+        destroy: super::rust_window::destroy::<T>,
+        draw_widget: entry!(|this, w: ConstWindow, r: *const Rect, widget: WidgetID| {
+            // SAFETY: As above.
+            this.draw_widget(w, unsafe { r.read() }, widget);
+        }),
+        find_window_placement_and_resize: entry!(
+            |this, w: Window, def_width: i32, def_height: i32, allow_resize: u8| {
+                let allow_resize = allow_resize != 0;
+                this.find_window_placement_and_resize(w, def_width, def_height, allow_resize);
+            }
+        ),
+        get_widget_string: entry!(|this,
+                                   w: ConstWindow,
+                                   widget: WidgetID,
+                                   stringid: StringID,
+                                   sink: crate::news_func::Sink,
+                                   target: *mut c_void| {
+            let text = this.get_widget_string(w, widget, stringid);
+            sink(target, text.as_ptr(), text.len());
+        }),
+        is_newgrf_inspectable: entry!(|this, w: ConstWindow| -> u8 {
+            this.is_newgrf_inspectable(w).into()
+        }),
+        on_click: entry!(
+            |this, w: Window, pt: Point, widget: WidgetID, click_count: i32| {
+                this.on_click(w, pt, widget, click_count);
+            }
+        ),
+        on_ctrl_state_change: entry!(|this, w: Window| -> EventState {
+            this.on_ctrl_state_change(w)
+        }),
+        on_drag_drop: entry!(|this, w: Window, pt: Point, widget: WidgetID| {
+            this.on_drag_drop(w, pt, widget);
+        }),
+        on_dropdown_close: entry!(|this,
+                                   w: Window,
+                                   pt: Point,
+                                   widget: WidgetID,
+                                   index: i32,
+                                   click_result: i32,
+                                   instant_close: u8| {
+            this.on_dropdown_close(w, pt, widget, index, click_result, instant_close != 0);
+        }),
+        on_dropdown_select: entry!(|this,
+                                    w: Window,
+                                    widget: WidgetID,
+                                    index: i32,
+                                    click_result: i32| {
+            this.on_dropdown_select(w, widget, index, click_result);
+        }),
+        on_editbox_changed: entry!(|this, w: Window, widget: WidgetID| {
+            this.on_editbox_changed(w, widget);
+        }),
+        on_focus: entry!(|this, w: Window| { this.on_focus(w) }),
+        on_focus_lost: entry!(|this, w: Window, closing: u8| {
+            this.on_focus_lost(w, closing != 0);
+        }),
+        on_game_tick: entry!(|this, w: Window| { this.on_game_tick(w) }),
+        on_hotkey: entry!(|this, w: Window, hotkey: i32| -> EventState {
+            this.on_hotkey(w, hotkey)
+        }),
+        on_init: entry!(|this, w: Window| { this.on_init(w) }),
+        on_initial_position: entry!(|this,
+                                     w: Window,
+                                     sm_width: i16,
+                                     sm_height: i16,
+                                     window_number: i32,
+                                     x: *mut i32,
+                                     y: *mut i32| {
+            let number = WindowNumber::from_base(window_number);
+            let pt = this.on_initial_position(w, sm_width, sm_height, number);
+            // SAFETY: As above.
+            unsafe {
+                x.write(pt.x);
+                y.write(pt.y);
+            }
+        }),
+        on_invalidate_data: entry!(|this, w: Window, data: i32, gui_scope: u8| {
+            this.on_invalidate_data(w, data, gui_scope != 0);
+        }),
+        on_key_press: entry!(|this, w: Window, key: u32, keycode: u16| -> EventState {
+            this.on_key_press(w, key, keycode)
+        }),
+        on_mouse_drag: entry!(|this, w: Window, pt: Point, widget: WidgetID| {
+            this.on_mouse_drag(w, pt, widget);
+        }),
+        on_mouse_loop: entry!(|this, w: Window| { this.on_mouse_loop(w) }),
+        on_mouse_over: entry!(|this, w: Window, pt: Point, widget: WidgetID| {
+            this.on_mouse_over(w, pt, widget);
+        }),
+        on_mouse_wheel: entry!(|this, w: Window, wheel: i32, widget: WidgetID| {
+            this.on_mouse_wheel(w, wheel, widget);
+        }),
+        on_paint: entry!(|this, w: Window| { this.on_paint(w) }),
+        on_place_drag: entry!(|this, w: Window, method: u8, process: u8, pt: Point| {
+            let method = ViewportPlaceMethod::from_underlying(method);
+            let process = ViewportDragDropSelectionProcess::from_underlying(process);
+            this.on_place_drag(w, method, process, pt);
+        }),
+        on_place_mouse_up: entry!(|this,
+                                   w: Window,
+                                   method: u8,
+                                   process: u8,
+                                   pt: Point,
+                                   start_tile: u32,
+                                   end_tile: u32| {
+            let method = ViewportPlaceMethod::from_underlying(method);
+            let process = ViewportDragDropSelectionProcess::from_underlying(process);
+            let [start, end] = [start_tile, end_tile].map(TileIndex::from_base);
+            this.on_place_mouse_up(w, method, process, pt, start, end);
+        }),
+        on_place_object: entry!(|this, w: Window, pt: Point, tile: u32| {
+            this.on_place_object(w, pt, TileIndex::from_base(tile));
+        }),
+        on_place_object_abort: entry!(|this, w: Window| { this.on_place_object_abort(w) }),
+        on_place_presize: entry!(|this, w: Window, pt: Point, tile: u32| {
+            this.on_place_presize(w, pt, TileIndex::from_base(tile));
+        }),
+        on_query_text_finished: entry!(|this, w: Window, str: *const ByteSpan| {
+            // SAFETY: As above; null stands for a query that was cancelled.
+            let str = unsafe { str.as_ref().map(|str| str.bytes()) };
+            this.on_query_text_finished(w, str);
+        }),
+        on_realtime_tick: entry!(|this, w: Window, delta_ms: u32| {
+            this.on_realtime_tick(w, delta_ms);
+        }),
+        on_resize: entry!(|this, w: Window| { this.on_resize(w) }),
+        on_right_click: entry!(|this, w: Window, pt: Point, widget: WidgetID| -> u8 {
+            this.on_right_click(w, pt, widget).into()
+        }),
+        on_scroll: entry!(|this, w: Window, delta: Point| { this.on_scroll(w, delta) }),
+        on_scrollbar_scroll: entry!(|this, w: Window, widget: WidgetID| {
+            this.on_scrollbar_scroll(w, widget);
+        }),
+        on_timeout: entry!(|this, w: Window| { this.on_timeout(w) }),
+        on_tooltip: entry!(
+            |this, w: Window, pt: Point, widget: WidgetID, close_cond: u8| -> u8 {
                 let close_cond = TooltipCloseCondition::from_underlying(close_cond);
                 this.on_tooltip(w, pt, widget, close_cond).into()
-            }),
-            on_vehicle_select: entry!(|this, w: Window, vehicle: u32| -> u8 {
-                this.on_vehicle_select(w, VehicleID::from_base(vehicle))
-                    .into()
-            }),
-            on_vehicles_select: entry!(|this,
-                                        w: Window,
-                                        vehicles: *const VehicleID,
-                                        count: usize|
-             -> u8 {
-                // SAFETY: As above.
-                let vehicles = unsafe { crate::game_state::ffi_slice(vehicles, count) };
-                this.on_vehicles_select(w, vehicles).into()
-            }),
-            show_newgrf_inspect_window: entry!(|this, w: ConstWindow| {
-                this.show_newgrf_inspect_window(w);
-            }),
-            update_widget_size: entry!(
-                |this, w: Window, widget: WidgetID, size: *mut WidgetSize| {
-                    // SAFETY: As above, and nothing else reaches the caller's record meanwhile.
-                    this.update_widget_size(w, widget, unsafe { &mut *size });
-                }
-            ),
-        }
-    }
+            }
+        ),
+        on_vehicle_select: entry!(|this, w: Window, vehicle: u32| -> u8 {
+            this.on_vehicle_select(w, VehicleID::from_base(vehicle))
+                .into()
+        }),
+        on_vehicles_select: entry!(|this,
+                                    w: Window,
+                                    vehicles: *const VehicleID,
+                                    count: usize|
+         -> u8 {
+            // SAFETY: As above.
+            let vehicles = unsafe { crate::game_state::ffi_slice(vehicles, count) };
+            this.on_vehicles_select(w, vehicles).into()
+        }),
+        show_newgrf_inspect_window: entry!(|this, w: ConstWindow| {
+            this.show_newgrf_inspect_window(w);
+        }),
+        update_widget_size: entry!(|this, w: Window, widget: WidgetID, size: *mut WidgetSize| {
+            // SAFETY: As above, and nothing else reaches the caller's record meanwhile.
+            this.update_widget_size(w, widget, unsafe { &mut *size });
+        }),
+    };
+}
+
+/// The table of the windows of type `T`, which lasts for the process.
+pub(super) fn handler_table<T: WindowHandler>() -> &'static WindowHandlerTable {
+    &Table::<T>::ROWS
 }

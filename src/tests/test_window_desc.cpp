@@ -18,25 +18,8 @@
 
 #include "../safeguards.h"
 
-/**
- * Name a description for the report of a failure.
- * @param entry The description.
- * @return The source file, and the place of the description in it.
- */
-static std::string Name(const OpenTTDWindowDescEntry &entry)
-{
-	return fmt::format("{}#{}", RustByteSpanView(entry.file), entry.place);
-}
-
-/**
- * Get the parts of the widget tree of a description.
- * @param desc The description.
- * @return The parts.
- */
-static std::span<const NWidgetPart> Parts(const OpenTTDWindowDesc &desc)
-{
-	return {desc.nwid_parts, desc.nwid_part_count};
-}
+/** The parts of the widget tree of a description. */
+static std::span<const NWidgetPart> Parts(const OpenTTDWindowDescEntry &entry) { return {entry.desc->nwid_parts, entry.desc->nwid_part_count}; }
 
 class WindowDescTestsFixture {
 private:
@@ -69,12 +52,11 @@ TEST_CASE("WindowDesc - ini_key uniqueness")
 TEST_CASE("WindowDesc - ini_key validity")
 {
 	const OpenTTDWindowDescEntry entry = GENERATE(from_range(WindowDescs()));
-	const OpenTTDWindowDesc &window_desc = *entry.desc;
 
-	bool has_inikey = window_desc.ini_key.size != 0;
-	bool has_widget = std::ranges::any_of(Parts(window_desc), [](const NWidgetPart &part) { return part.type == WWT_DEFSIZEBOX || part.type == WWT_STICKYBOX; });
+	bool has_inikey = entry.desc->ini_key.size != 0;
+	bool has_widget = std::ranges::any_of(Parts(entry), [](const NWidgetPart &part) { return part.type == WWT_DEFSIZEBOX || part.type == WWT_STICKYBOX; });
 
-	INFO(Name(entry));
+	INFO(fmt::format("{}#{}", RustByteSpanView(entry.file), entry.place));
 	CAPTURE(has_inikey);
 	CAPTURE(has_widget);
 
@@ -100,23 +82,21 @@ static bool IsNWidgetTreeClosed(std::span<const NWidgetPart> nwid_parts)
 TEST_CASE("WindowDesc - NWidgetParts properly closed")
 {
 	const OpenTTDWindowDescEntry entry = GENERATE(from_range(WindowDescs()));
-	const OpenTTDWindowDesc &window_desc = *entry.desc;
 
-	INFO(Name(entry));
+	INFO(fmt::format("{}#{}", RustByteSpanView(entry.file), entry.place));
 
-	CHECK(IsNWidgetTreeClosed(Parts(window_desc)));
+	CHECK(IsNWidgetTreeClosed(Parts(entry)));
 }
 
 TEST_CASE_METHOD(WindowDescTestsFixture, "WindowDesc - NWidgetPart validity")
 {
 	const OpenTTDWindowDescEntry entry = GENERATE(from_range(WindowDescs()));
-	const OpenTTDWindowDesc &window_desc = *entry.desc;
 
-	INFO(Name(entry));
+	INFO(fmt::format("{}#{}", RustByteSpanView(entry.file), entry.place));
 
 	NWidgetStacked *shade_select = nullptr;
 	std::unique_ptr<NWidgetBase> root = nullptr;
 
-	REQUIRE_NOTHROW(root = MakeWindowNWidgetTree(Parts(window_desc), &shade_select));
+	REQUIRE_NOTHROW(root = MakeWindowNWidgetTree(Parts(entry), &shade_select));
 	CHECK((root != nullptr));
 }

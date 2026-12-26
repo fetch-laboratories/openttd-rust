@@ -5,9 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Handling of the default/simple widgets (`widget.cpp`): making them, their sizes, positions and
-//! hit tests here, drawing them in `draw.rs`, clicks on scrollbars in `scrollbar.rs`, and the trees
-//! that parts describe in `parts.rs`.
+//! Handling of the default/simple widgets (`widget.cpp`).
+//!
+//! Making them, their sizes, positions and hit tests are here, drawing them in `draw.rs`, clicks on
+//! scrollbars in `scrollbar.rs`, and the trees that parts describe in `parts.rs`.
+//! `part_functions.rs` makes the parts.
 //!
 //! # Hierarchical widgets
 //!

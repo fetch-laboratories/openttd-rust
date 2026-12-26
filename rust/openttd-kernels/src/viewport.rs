@@ -981,11 +981,9 @@ pub(crate) fn initialize_window_viewport(
     vp.set_width(place.right.wrapping_sub(place.left));
     vp.set_height(place.bottom.wrapping_sub(place.top));
 
+    let filled = initialized_viewport(vp.get(), focus, zoom);
     // SAFETY: The viewport is new, and only this function knows its address.
-    unsafe {
-        vp.as_ptr()
-            .write(initialized_viewport(vp.get(), focus, zoom))
-    };
+    unsafe { vp.as_ptr().write(filled) };
     with_open_viewports(|open| open.viewports.push(vp.as_ptr()));
 
     w.set_viewport(vp);
