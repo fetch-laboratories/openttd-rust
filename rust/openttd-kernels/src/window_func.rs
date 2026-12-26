@@ -370,6 +370,19 @@ pub(crate) mod testing {
         WINDOWS_FROM_BACK.with_borrow_mut(|windows| windows.push(window));
         WindowRef::from_ptr(window.cast()).expect("a box has an address")
     }
+    /// Make `window` the one window that is open, or none, with nothing in it.
+    pub(crate) fn set_open(window: Option<(WindowClass, WindowNumber)>) {
+        WINDOWS_FROM_BACK.take();
+        if let Some((cls, number)) = window {
+            let nowhere = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            open_window(cls, number, nowhere, None, &NO_HANDLER);
+        }
+    }
     /// Close a window. Its record stays alive, as until the next `InputLoop`.
     pub(crate) fn close_window(w: WindowRef) {
         WINDOWS_FROM_BACK.with_borrow_mut(|windows| {

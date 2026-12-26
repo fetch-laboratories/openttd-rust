@@ -42,16 +42,6 @@ RoadStopScopeResolver::RoadStopScopeResolver(ResolverObject &ro, BaseStation *st
 {
 }
 
-uint32_t RoadStopScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_roadstop_random_bits(&this->state);
-}
-
-uint32_t RoadStopScopeResolver::GetRandomTriggers() const
-{
-	return openttd_rust_roadstop_random_triggers(&this->state);
-}
-
 uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
 	return openttd_rust_roadstop_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);

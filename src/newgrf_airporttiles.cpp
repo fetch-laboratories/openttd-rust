@@ -42,11 +42,6 @@ StationGfx GetTranslatedAirportTileID(StationGfx gfx)
 	return openttd_rust_airport_tile_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
 }
 
-/* virtual */ uint32_t AirportTileScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_airport_tile_random_bits(&this->state);
-}
-
 /**
  * Constructor of the resolver for airport tiles.
  * @param ats Specification of the airport tiles.

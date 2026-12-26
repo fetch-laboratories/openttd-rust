@@ -40,15 +40,6 @@ static const TimerGameEconomy::Date VEHICLE_PROFIT_MIN_AGE{CalendarTime::DAYS_IN
 static const Money VEHICLE_PROFIT_THRESHOLD = 10000;        ///< Threshold for a vehicle to be considered making good profit.
 
 /**
- * Helper to check whether an image index is valid for a particular vehicle.
- * @tparam T The type of vehicle.
- * @param image_index The image index to check.
- * @return True iff the image index is valid.
- */
-template <VehicleType T>
-bool IsValidImageIndex(uint8_t image_index);
-
-/**
  * Iterate over all vehicles on a tile.
  * @warning The order is non-deterministic. You have to make sure, that your processing is not order dependant.
  */

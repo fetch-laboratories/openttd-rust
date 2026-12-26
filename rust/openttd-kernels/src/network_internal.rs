@@ -7,7 +7,9 @@
 
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::error::{WarningLevel, show_error_message};
+use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
+use crate::industrytype::NativeVec;
 use crate::network_type::{NetworkAction, NetworkErrorCode};
 use crate::openttd::SwitchMode;
 use crate::services::ByteSpan;
@@ -29,6 +31,22 @@ use crate::table::strings::{
     STR_NETWORK_ERROR_CLIENT_WRONG_REVISION,
 };
 use openttd_core::string_consumer::StringConsumer;
+
+/// `StringList`: a list of strings, as [`crate::network_type::NetworkAuthorizedKeys`] is.
+pub(crate) type StringList = NativeVec<NativeVec<u8>>;
+
+/// `_network_bind_list`: the addresses to bind on. C++ reads it in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_network_bind_list")]
+pub(crate) static NETWORK_BIND_LIST: GameState<StringList> = GameState::new(NativeVec::new());
+/// `_network_host_list`: the servers we know. C++ reads it in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_network_host_list")]
+pub(crate) static NETWORK_HOST_LIST: GameState<StringList> = GameState::new(NativeVec::new());
+/// `_network_ban_list`: the banned clients. C++ reads it in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_network_ban_list")]
+pub(crate) static NETWORK_BAN_LIST: GameState<StringList> = GameState::new(NativeVec::new());
 
 /// Status of the clients during joining, retaining every underlying byte.
 #[repr(transparent)]

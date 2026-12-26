@@ -227,19 +227,6 @@ pub(crate) unsafe fn get_random_bits(scope: *const RoadStopScopeResolver) -> u32
     bits
 }
 
-/// `RoadStopScopeResolver::GetRandomBits`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_bits`].
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_random_bits(
-    scope: *const RoadStopScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_bits(scope) }
-}
-
 /// `RoadStopScopeResolver::GetRandomTriggers`.
 ///
 /// # Safety
@@ -253,19 +240,6 @@ pub(crate) unsafe fn get_random_triggers(scope: *const RoadStopScopeResolver) ->
     } else {
         u32::from(base_station_base::waiting_random_triggers(st).base())
     }
-}
-
-/// `RoadStopScopeResolver::GetRandomTriggers`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_triggers`].
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_random_triggers(
-    scope: *const RoadStopScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_triggers(scope) }
 }
 
 /// `st->town`, or `ClosestTownFromTile(tile, UINT_MAX)` where there is no station: the town

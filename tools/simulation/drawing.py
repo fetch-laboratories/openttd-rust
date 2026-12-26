@@ -62,10 +62,12 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_args(scenario: Scenario) -> list[str]:
+    return arguments(BLITTERS[scenario["name"]]) if scenario.get("draw") else []
+
+
+def arguments(blitter: str) -> list[str]:
     # The driver messages name the blitter that `check_blitter` expects.
-    if not scenario.get("draw"):
-        return []
-    return ["-b", BLITTERS[scenario["name"]], "-d", "driver=1"]
+    return ["-b", blitter, "-d", "driver=1"]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -120,10 +122,15 @@ def check(
     role: str,
     result: dict[str, Any],
 ) -> None:
+    if scenario.get("draw"):
+        check_images(run, mode, role, result, BLITTERS[scenario["name"]])
+
+
+def check_images(
+    run: dict[str, Any], mode: str, role: str, result: dict[str, Any], blitter: str
+) -> None:
     """Compare the candidate's image with the sibling reference run's, byte for byte."""
-    if not scenario.get("draw"):
-        return
-    check_blitter(run["dir"], BLITTERS[scenario["name"]])
+    check_blitter(run["dir"], blitter)
     path = image(run, mode, role)
     if role == "reference":
         return

@@ -58,6 +58,8 @@ impl WindowClass {
     pub const WC_NONE: Self = Self(0);
     /// Build signal toolbar.
     pub const WC_BUILD_SIGNAL: Self = Self(7);
+    /// Error message.
+    pub const WC_ERRMSG: Self = Self(9);
     /// Build station.
     pub const WC_BUILD_STATION: Self = Self(56);
     /// Found a town.

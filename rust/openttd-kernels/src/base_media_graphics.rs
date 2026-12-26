@@ -12,6 +12,7 @@ use crate::base_media_base::{BaseSet, ChecksumResult, MD5File, Set};
 use crate::base_media_func::{BaseMedia, check_md5, fill_set_details, get_mandatory_item};
 use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
+use crate::game_state::GameState;
 use crate::gfx_type::PaletteType;
 use crate::industrytype::NativeVec;
 use crate::ini_type::{IniItem, IniLoadFile};
@@ -66,7 +67,29 @@ crate::abi::shared_records! {
         /// Blitter of this graphics set
         pub blitter: BlitterType => "BlitterType",
     }
+    /// `BaseGraphics::Ini`: values loaded from config file.
+    #[derive(Debug)]
+    "OpenTTDBaseGraphicsIni" ["base_media_graphics"] => pub struct Ini {
+        /// The name of the set.
+        pub name: NativeVec<u8> => "RustVector<uint8_t>",
+        /// unique key for base set
+        pub shortname: u32,
+        /// version of the extra GRF
+        pub extra_version: u32,
+        /// parameters for the extra GRF
+        pub extra_params: NativeVec<u32> => "RustVector<uint32_t>",
+    }
 }
+
+/// `BaseGraphics::ini_data`, which C++ reads in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_base_graphics_ini_data")]
+pub(crate) static INI_DATA: GameState<Ini> = GameState::new(Ini {
+    name: NativeVec::new(),
+    shortname: 0,
+    extra_version: 0,
+    extra_params: NativeVec::new(),
+});
 
 /// `BaseMedia<GraphicsSet>`.
 static MEDIA: BaseMedia<GraphicsSet> = BaseMedia::new();

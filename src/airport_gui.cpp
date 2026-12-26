@@ -49,8 +49,6 @@ static uint8_t _selected_airport_layout;          ///< selected airport layout n
 
 static void ShowBuildAirportPicker(Window *parent);
 
-SpriteID GetCustomAirportSprite(const AirportSpec *as, uint8_t layout);
-
 void CcBuildAirport(Commands, const CommandCost &result, TileIndex tile)
 {
 	if (result.Failed()) return;

@@ -17,8 +17,6 @@ void openttd_rust_roadstop_resolver_object(OpenTTDResolverObject *, OpenTTDRoadS
 TownScopeResolver *openttd_rust_roadstop_town(const OpenTTDRoadStopScopeResolver *, ResolverObject *);
 ScopeResolver *openttd_rust_roadstop_scope(const OpenTTDRoadStopScopeResolver *, ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t);
 uint32_t openttd_rust_roadstop_variable(OpenTTDRoadStopScopeResolver *, OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
-uint32_t openttd_rust_roadstop_random_bits(const OpenTTDRoadStopScopeResolver *);
-uint32_t openttd_rust_roadstop_random_triggers(const OpenTTDRoadStopScopeResolver *);
 uint16_t openttd_rust_roadstop_callback(uint16_t, uint32_t, uint32_t, const RoadStopSpec *, OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t, uint8_t, int32_t *, size_t);
 void openttd_rust_roadstop_randomise(OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t);
 const RoadStopSpec *openttd_rust_roadstop_spec(uint32_t);

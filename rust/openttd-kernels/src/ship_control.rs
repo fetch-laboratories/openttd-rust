@@ -25,12 +25,15 @@ use crate::direction_func::{
 };
 use crate::direction_type::{DiagDirection, DirDiff, Direction};
 use crate::economy_type::ExpensesType;
+use crate::engine_type::EngineID;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::GameState;
+use crate::gfx_type::SpriteID;
 use crate::map_func::{Map, World};
 use crate::movement::CachedTable;
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_vehicle::get_vehicle_property;
+use crate::newgrf_vehicle::{get_custom_vehicle_icon, get_custom_vehicle_sprite};
 use crate::news_func::add_vehicle_news_item;
 use crate::news_type::NewsType;
 use crate::order_type::{
@@ -61,7 +64,10 @@ use crate::track_func::{
 use crate::track_type::{Track, TrackBits, Trackdir};
 use crate::transport_type::TransportType;
 use crate::vehicle::{VehicleRef, VehicleServices, maintenance};
+use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_base::{ClosestDepot, VehState, VehStates};
+use crate::vehicle_func::is_custom_vehicle_sprite_num;
+use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::VehicleType;
 use crate::water_map::{LockPart, WaterClass};
 use crate::water_regions::{
@@ -1401,6 +1407,91 @@ pub(crate) fn find_closest_depot(t: &Tables<'_>, v: Ship) -> ClosestDepot {
 
 // The C++ shell's entries. SAFETY for each: the caller holds the game-state mutex and passes
 // a live ship record and the immutable process-lifetime tables.
+
+/// `_ship_sprites`.
+const SHIP_SPRITES: [u16; 4] = [0x0E5D, 0x0E55, 0x0E65, 0x0E6D];
+
+/// `IsValidImageIndex<VEH_SHIP>`.
+pub(crate) fn is_valid_image_index(image_index: u8) -> bool {
+    usize::from(image_index) < SHIP_SPRITES.len()
+}
+
+/// `GetShipIcon`: the sprites of the engine `engine` facing west, in the visualisation context
+/// `image_type`.
+fn get_ship_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    let mut spritenum = e.ship_veh_info().image_index();
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        get_custom_vehicle_icon(s, engine, Direction::DIR_W, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+
+        spritenum = e.original_image_index();
+    }
+
+    native_assert!(is_valid_image_index(spritenum));
+    result.set(
+        SpriteID::from(Direction::DIR_W.to_underlying())
+            + SpriteID::from(SHIP_SPRITES[usize::from(spritenum)]),
+    );
+}
+
+/// `Ship::GetImage`: get the sprite to display the ship. `direction` is the direction of view,
+/// but for the map, where the ship's rotation is shown, and `image_type` the visualisation
+/// context.
+pub(crate) fn get_image(
+    s: &crate::newgrf_vehicle::Services,
+    v: VehicleRef,
+    mut direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let mut spritenum = v.spritenum();
+
+    if image_type == EngineImageType::EIT_ON_MAP {
+        direction = Ship::of(v).rotation();
+    }
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        get_custom_vehicle_sprite(s, v, direction, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+
+        spritenum = v.get_engine(s.capabilities).original_image_index();
+    }
+
+    native_assert!(is_valid_image_index(spritenum));
+    result.set(
+        SpriteID::from(SHIP_SPRITES[usize::from(spritenum)])
+            + SpriteID::from(direction.to_underlying()),
+    );
+}
+
+/// `GetShipIcon`, for the C++ purchase lists.
+///
+/// # Safety
+/// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_ship_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: *mut VehicleSpriteSeq,
+) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_ship_icon(s, engine, image_type, &mut seq);
+    // SAFETY: The caller's contract.
+    unsafe { seq.store(result) };
+}
 
 /// `Ship::GetRunningCost`: the ship's yearly running cost.
 #[expect(

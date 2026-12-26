@@ -52,7 +52,7 @@ use crate::vehicle_type::VehicleType;
     reason = "`CUSTOM_VEHICLE_SPRITENUM` stored in the `uint8_t spriteid`"
 )]
 fn read_sprite_id(
-    is_valid_image_index: extern "C" fn(u8) -> bool,
+    is_valid_image_index: fn(u8) -> bool,
     buf: &mut ByteReader,
     change_info: &str,
 ) -> Result<u8, OTTDByteReaderSignal> {
@@ -409,7 +409,7 @@ pub(crate) fn rail_vehicle_change_info(
                     spriteid >>= 1;
                 }
 
-                if is_valid_newgrf_image_index(spriteid, s.is_valid_image_index_train) {
+                if is_valid_newgrf_image_index(spriteid, crate::train::is_valid_image_index) {
                     rvi.set_image_index(spriteid);
                 } else {
                     grf_msg!(
@@ -717,7 +717,7 @@ pub(crate) fn road_vehicle_change_info(
             // Sprite ID
             // cars have different custom id in the GRF file
             0x0E => rvi.set_image_index(read_sprite_id(
-                s.is_valid_image_index_road,
+                crate::road::is_valid_image_index,
                 buf,
                 "RoadVehicleChangeInfo",
             )?),
@@ -873,7 +873,7 @@ pub(crate) fn ship_vehicle_change_info(
             // Sprite ID
             // ships have different custom id in the GRF file
             0x08 => svi.set_image_index(read_sprite_id(
-                s.is_valid_image_index_ship,
+                crate::ship_control::is_valid_image_index,
                 buf,
                 "ShipVehicleChangeInfo",
             )?),
@@ -1024,7 +1024,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             // Sprite ID
             // aircraft have different custom id in the GRF file
             0x08 => avi.set_image_index(read_sprite_id(
-                s.is_valid_image_index_aircraft,
+                crate::aircraft::is_valid_image_index,
                 buf,
                 "AircraftVehicleChangeInfo",
             )?),

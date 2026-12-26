@@ -288,18 +288,6 @@ inline LockPart GetLockPart(Tile t)
 }
 
 /**
- * Get the random bits of the water tile.
- * @param t Water tile to query.
- * @return Random bits of the tile.
- * @pre IsTileType(t, MP_WATER)
- */
-inline uint8_t GetWaterTileRandomBits(Tile t)
-{
-	assert(IsTileType(t, MP_WATER));
-	return t.m4();
-}
-
-/**
  * Set the docking tile state of a tile. This is used by pathfinders to reach their destination.
  * As well as water tiles, half-rail tiles, buoys and aqueduct ends can also be docking tiles.
  * @param t the tile

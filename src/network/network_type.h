@@ -139,7 +139,6 @@ struct NetworkAuthorizedKeys : RustVector<RustVector<uint8_t>> {
 	bool Contains(std::string_view key) const;
 	bool Add(std::string_view key);
 	bool Remove(std::string_view key);
-	void Assign(std::span<const std::string_view> keys);
 };
 
 #endif /* NETWORK_TYPE_H */

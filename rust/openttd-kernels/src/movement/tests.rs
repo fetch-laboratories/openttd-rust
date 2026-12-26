@@ -189,18 +189,6 @@ fn extreme_coordinates_match_original() {
     assert_eq!(cases, 9880);
 }
 
-/// `ApplyFoundationToSlope` stand-in that adds the foundation's code in height levels and
-/// keeps the slope, so each foundation `GetRoadFoundation` returns gives its own height.
-extern "C" fn foundation_as_height(
-    f: crate::slope_type::Foundation,
-    slope: Slope,
-) -> crate::services::FoundationSlope {
-    crate::services::FoundationSlope {
-        z: i32::from(f.to_underlying()),
-        slope,
-    }
-}
-
 /// `GetSlopePixelZ` on a normal road, which the road arm reads under its proof inside the
 /// map and through the asserting readers past it. A 16x16 map with two tiles of real padding
 /// past its count of 256: tile (1, 1) is a normal `ROAD_X` road with its north corner raised
@@ -210,19 +198,15 @@ extern "C" fn foundation_as_height(
 /// `TileVirtXY` gives for (0, 256), is the same sloped road, with its west corner on the
 /// padded tile 257. Inside the map no assertion fails; on the padded tile the failed
 /// assertions are those the readers make there. The heights and the failed-assertion counts
-/// are those of the asserting readers alone, recorded before the proof was added. The
-/// foundation stand-in adds each foundation's code in height levels, so the road and tram
-/// bits that choose it show in the heights.
+/// are those of the asserting readers alone, recorded before the proof was added. The heights are
+/// worked out from `ApplyFoundationToSlope`: the road's inclined foundation slopes down along
+/// the X axis, the tram's level one stands a level up, and without one the tile keeps its slope.
 #[test]
 fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
     crate::services_assert::isolate_test!(isolate_test_record);
     // Both tables are finished through their owning raw pointers before the first
     // reference to either is formed, so no write follows a reborrow.
     let shared = Box::into_raw(Box::new(crate::services::fixture()));
-    // SAFETY: `shared` is the sole pointer to a live leaked table.
-    unsafe {
-        (*shared).apply_foundation = foundation_as_height;
-    }
     // SAFETY: The temporary reference ends here; `shared` is reset below to the owning pointer.
     let movement = Box::into_raw(Box::new(MovementServices {
         ..services(unsafe { &*shared })
@@ -274,18 +258,18 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
     assert_eq!(
         observed,
         [
-            (16, 16, 48, 0),
-            (24, 24, 40, 0),
-            (31, 19, 40, 0),
+            (16, 16, 32, 0),
+            (24, 24, 28, 0),
+            (31, 19, 24, 0),
             (40, 20, 24, 0),
-            (80, 16, 40, 0),
+            (80, 16, 32, 0),
             (88, 24, 32, 0),
             (95, 19, 32, 0),
             (144, 16, 32, 0),
             (152, 24, 24, 0),
             (159, 19, 24, 0),
-            (0, 256, 48, 6),
-            (8, 260, 42, 6),
+            (0, 256, 32, 6),
+            (8, 260, 28, 6),
         ]
     );
 }

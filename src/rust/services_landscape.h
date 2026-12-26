@@ -31,7 +31,6 @@
 #include "../effectvehicle_func.h"
 #include "../viewport_func.h"
 
-inline OpenTTDFoundationSlope RustApplyFoundation(Foundation foundation, Slope slope) noexcept { int z = ApplyFoundationToSlope(foundation, slope); return {.z = z, .slope = slope}; }
 inline bool RustAmbientSoundEnabled() noexcept { return HasGrfMiscBit(GrfMiscBit::AmbientSoundCallback); }
 
 #endif /* RUST_SERVICES_LANDSCAPE_H */
