@@ -13,6 +13,9 @@
 //! Safety contract: every export runs on the game's thread, and the C++ callback of a request is
 //! a global that outlives it. Each `SAFETY` line below cites this contract.
 
+#[cfg(any(windows, feature = "curl"))]
+use std::ffi::c_int;
+
 #[cfg(all(unix, feature = "curl"))]
 use crate::http_curl as client;
 #[cfg(windows)]
@@ -23,7 +26,7 @@ pub(crate) use client::{connect, http_receive};
 
 /// `HTTP_429_TOO_MANY_REQUESTS`.
 #[cfg(any(windows, feature = "curl"))]
-pub(crate) const HTTP_429_TOO_MANY_REQUESTS: u32 = 429;
+pub(crate) const HTTP_429_TOO_MANY_REQUESTS: c_int = 429;
 
 /// `HTTPCallback`: callback for when the HTTP handler has something to tell us.
 ///

@@ -10,8 +10,8 @@
     "existing_alternatives": "None: the survey is still C++ and has the only C++ callback of a transfer. For the mirror's URI, the slot http_mirror it replaces, which also started the transfer that Rust now starts itself.",
     "kind": "growth",
     "reason": "The three virtual functions of HTTPCallback, which NetworkSurveyHandler implements in C++; and NetworkContentMirrorUriString(), whose environment variable and default core/config.cpp still holds. The two slots http_get and http_mirror of the content table go.",
-    "retirement_condition": "The three with the C++ survey handler; mirror_uri with core/config.cpp.",
-    "retiring_owner": "#1519 (the survey); #730 PR 4 (core/config.cpp)"
+    "retirement_condition": "The three with the last C++ callback, the survey handler's or the scenario console's; mirror_uri with core/config.cpp.",
+    "retiring_owner": "#1519 (the survey); #736 (the scenario's console); #730 PR 4 (core/config.cpp)"
   },
   {
     "added": {
@@ -24,8 +24,8 @@
     "existing_alternatives": "None: the clients had no Rust form. The three exports openttd_rust_content_http_*, by which the C++ callback reached the content client, go.",
     "kind": "growth",
     "reason": "What C++ still calls of the HTTP client: the survey starts a transfer, NetworkBackgroundLoop receives, and NetworkStartUp and NetworkShutDown start and stop it.",
-    "retirement_condition": "connect with the C++ survey handler; the others with NetworkBackgroundLoop, NetworkStartUp and NetworkShutDown.",
-    "retiring_owner": "#1519 (connect); #730 PR 3 (receive, initialize, uninitialize)"
+    "retirement_condition": "connect with the last C++ callback, the survey handler's or the scenario console's; the others with NetworkBackgroundLoop, NetworkStartUp and NetworkShutDown.",
+    "retiring_owner": "#1519 and #736 (connect); #730 PR 3 (receive, initialize, uninitialize)"
   },
   {
     "added": {
@@ -35,8 +35,8 @@
     "existing_alternatives": "A hand-written C++ table beside Rust's.",
     "kind": "growth",
     "reason": "The generated declaration of the callback table (service_table!), which docs/porting.md asks of every new table.",
-    "retirement_condition": "With the C++ survey handler.",
-    "retiring_owner": "#1519"
+    "retirement_condition": "With the last C++ callback, the survey handler's or the scenario console's.",
+    "retiring_owner": "#1519 (the survey); #736 (the scenario's console)"
   },
   {
     "added": {
@@ -48,7 +48,7 @@
     "kind": "growth",
     "reason": "The generated layout check and the visitor by which service_tables.cpp checks that C++ fills all three slots.",
     "retirement_condition": "With the callback table.",
-    "retiring_owner": "#1519"
+    "retiring_owner": "#1519 (the survey); #736 (the scenario's console)"
   },
   {
     "added": {

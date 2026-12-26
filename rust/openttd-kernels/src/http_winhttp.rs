@@ -262,7 +262,7 @@ impl NetworkHttpRequest {
             /* No need to be verbose about rate limiting. */
             debug!(
                 net,
-                c_int::from(status_code == HTTP_429_TOO_MANY_REQUESTS),
+                c_int::from(status_code == HTTP_429_TOO_MANY_REQUESTS.cast_unsigned()),
                 "HTTP request failed: status-code {}",
                 status_code
             );

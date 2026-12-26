@@ -680,6 +680,7 @@ fn download_selected_content(s: &Services, files: &mut u32, bytes: &mut u32, fal
     }
 }
 
+#[expect(unsafe_code, reason = "a string C++ owns")]
 fn download_selected_content_http(s: &Services, content: &[ContentID]) {
     let mut content_request = String::new();
     for id in content {
