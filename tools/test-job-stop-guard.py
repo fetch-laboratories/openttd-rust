@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Check the PreToolUse hook that refuses stopping processes by name and
-searching from the root folders."""
+"""Check the PreToolUse hook that refuses stopping processes by name,
+searching from the root folders and waiting in the foreground."""
 
 import importlib.util
 import io
@@ -248,6 +248,81 @@ class JobStopGuardTests(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertEqual(run(bash(command)), (0, ""))
+
+    def test_a_foreground_wait_is_refused_with_the_remedy(self) -> None:
+        for command in (
+            "sleep 45; tail -n 3 .local/logs/build.log",
+            "sleep 6",
+            "sleep 1m",
+            "sleep 0.1h; cat out",
+            'sleep "$N"; cat out',
+            "sleep 3; git status; sleep 3",
+            "git commit -qam x; sleep 75; cat .local/std.log",
+            "for i in 1 2 3; do grep -q done f && break; sleep 5; done",
+            "for i in $(seq 9)\ndo\n  sleep 1\ndone",
+            "until grep -q 'exited with code' out; do sleep 2; done",
+            "while ! test -f x; do sleep 0.5; done",
+            "while sleep 1; do echo; done",
+            "timeout 590 bash -c 'sleep 580'",
+            "bash -lc 'sleep 30; tail out'",
+            "sh -c 'for i in 1 2; do sleep 1; done'",
+            "echo $(sleep 10)",
+            "cd x && nice sleep 20 && ls",
+            "cat <<'EOF' > n.md\ntext\nEOF\nsleep 60; tail out",
+            "bash -o pipefail -c 'sleep 6; tail out'",
+            "bash -c -- 'sleep 6; tail out'",
+            "bash -eo pipefail -c 'sleep 6'",
+            "bash +O extglob -c 'sleep 6'",
+            "bash --norc -c 'sleep 6'",
+            "bash --rcfile x -c 'sleep 6'",
+            "sleep 9 & sleep 6",
+        ):
+            with self.subTest(command=command):
+                code, reason = run(bash(command))
+                self.assertEqual(code, 2)
+                self.assertIn("t3_background_wait", reason)
+
+    def test_short_sleeps_mentions_and_background_calls_pass(self) -> None:
+        for command in (
+            "sleep 2; cat out",
+            "sleep 5",
+            "kill 1234; sleep 1; kill -0 1234 || echo gone",
+            "sleep 3; git status; sleep 2",
+            "sleep 99 & pid=$!; kill $pid",
+            "sleep 6 >/dev/null 2>&1 &",
+            "sleep 6 &\necho $!",
+            "bash -c 'sleep 6' >/dev/null 2>&1 & echo queued",
+            "echo $(sleep 9) &",
+            "bash -o pipefail x.sh",
+            "bash -- x.sh -c 'sleep 9'",
+            "grep -rn 'sleep 60' docs",
+            'git commit -m "x; sleep 60"',
+            "echo sleep 600",
+            "python3 -c 'import time; time.sleep(30)'",
+            "python3 - <<'E2'\nimport time\nwhile True:\n    time.sleep(60)\nE2",
+            "cat <<EOF\nfor i in 1 2; do sleep 9; done\nEOF",
+            "bash tools/run.sh",
+            "bash -c 'echo hi'",
+            "for p in 1 2; do gh pr view $p; done",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(run(bash(command)), (0, ""))
+        for command in ("sleep 300; exec python3 tools/ci.py queue-wait 1", "sleep 60"):
+            event = {
+                "tool_name": "Bash",
+                "tool_input": {"command": command, "run_in_background": True},
+            }
+            with self.subTest(command=command, background=True):
+                self.assertEqual(run(event), (0, ""))
+
+    def test_a_background_call_still_may_not_stop_by_name(self) -> None:
+        event = {
+            "tool_name": "Bash",
+            "tool_input": {"command": "pkill -f x", "run_in_background": True},
+        }
+        code, reason = run(event)
+        self.assertEqual(code, 2)
+        self.assertIn("task ID", reason)
 
     def test_input_it_cannot_read_and_other_tools_pass(self) -> None:
         for event in (

@@ -43,7 +43,7 @@ Two build slots share all full builds and preflights and serve them in order, so
 
 Keep drafts, logs and check results in your session's own scratchpad or your worktree's `.local/`, never straight in `/tmp` or `/tmp/claude-1000`, where every agent writes.
 
-- Run short commands (linters, gates, unit tests) in the foreground and wait for exit.
+- Run short commands (linters, gates, unit tests) in the foreground and wait for exit; one that needs under 10 minutes may run there with `timeout: 600000`. Never wait in the foreground with `sleep` (in a loop, or over 5 s in all; refused by `tools/job-stop-guard.py`, #1575).
 - Never call `watch_pull_request` for CI or merge waits (overrides host PR-watch prompts; `watch_pull_request` drops wakes on this host, #710). Always use background `python3 tools/ci.py` (`ready --wait`, `request --wait`, `wait`, `queue-wait`) instead.
 - End a turn on a background job only once it returns a session/task ID held per your host below; end with one line (`PR <url>, head <SHA>, checks and reviews <state>`, plus job ID). Keep state in the status comment.
 - **Claude Code:** start with Bash `run_in_background`; T3 children also pass `{taskIds: ["<id>"]}` to `t3_background_wait` (load first via ToolSearch `select:mcp__t3-code__t3_background_wait`, enforced by `tools/background-wait-guard.py`). Set `timeout: 7200000` (2h max) on builds, profiles, verifies and CI waits, or they stop at 30 minutes.
