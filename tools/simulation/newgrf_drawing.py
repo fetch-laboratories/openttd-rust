@@ -313,6 +313,13 @@ def stack(file: File, feature: int) -> int:
     return chosen
 
 
+def stacked(file: File, feature: int, local: int) -> None:
+    """An engine whose sprites are a stack."""
+    flags = bytes((SPRITE_STACK,))
+    file.add(grf_property(feature, local, FLAGS_PROPERTY[feature], flags))
+    file.add(sprite_binding(feature, [local], [], stack(file, feature)))
+
+
 def vehicles(file: File) -> None:
     file.add(param(0x8E, 5))  # The height that train icons move down by.
     for feature, engines in CUSTOM_ENGINES.items():
@@ -330,17 +337,8 @@ def vehicles(file: File) -> None:
     ):
         chosen = file.lookup(feature, VEHICLE_VARIABLES, sprites, (-6, -9))
         file.add(sprite_binding(feature, [local], [], chosen))
-    for feature, local in (
-        (ROADVEHICLES, STACKED_BUS),
-        (SHIPS, STACKED_SHIP),
-        (AIRCRAFT, STACKED_HELICOPTER),
-    ):
-        file.add(
-            grf_property(
-                feature, local, FLAGS_PROPERTY[feature], bytes((SPRITE_STACK,))
-            )
-        )
-        file.add(sprite_binding(feature, [local], [], stack(file, feature)))
+    stacked(file, ROADVEHICLES, STACKED_BUS)
+    stacked(file, SHIPS, STACKED_SHIP)
     # A lookup that finds nothing: the original's sprite is drawn.
     file.sets(TRAINS, 1, 1, (0, 0))
     file.add(choice(TRAINS, 0, adjusts((ADD, 0x10, 0, 0)), {0: FAILED}, FAILED))
@@ -356,11 +354,13 @@ def vehicles(file: File) -> None:
     file.sets(TRAINS, 4, 8, (-6, -9))
     file.add(bytes((2, TRAINS, 0, 2, 2)) + b"".join(map(word, range(4))))
     file.add(sprite_binding(TRAINS, [LOADED_WAGON], [], 0))
-    # Rotors: an override of the helicopter by itself. The stacked one's has a stack too.
+    # Rotors: an override of the helicopter by itself, which the engine of the last binding
+    # gets. The stacked one's has a stack too.
     chosen = file.lookup(AIRCRAFT, VEHICLE_VARIABLES, 8, (-6, -9))
     file.add(sprite_binding(AIRCRAFT, [HELICOPTER], [], chosen))
     chosen = file.lookup(AIRCRAFT, VEHICLE_VARIABLES, 3, (-10, -16))
     file.add(sprite_binding(AIRCRAFT, [HELICOPTER], [], chosen, override=True))
+    stacked(file, AIRCRAFT, STACKED_HELICOPTER)
     rotor = stack(file, AIRCRAFT)
     file.add(sprite_binding(AIRCRAFT, [STACKED_HELICOPTER], [], rotor, override=True))
 
