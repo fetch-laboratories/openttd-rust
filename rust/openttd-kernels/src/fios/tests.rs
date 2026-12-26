@@ -4,6 +4,7 @@
 use super::*;
 use crate::fileio_func::fixture::{TestSearchPaths, tar_entry};
 use crate::fileio_func::tar;
+use crate::screenshot::set_screenshot_format;
 use crate::tcp_content_type::ContentType;
 use crate::test_kit::{TestDir, leak};
 use std::path::Path;
@@ -44,7 +45,6 @@ fn install() {
         }));
         openttd_rust_fios_bind(leak(Services {
             personal_dir: ByteSpan::of(b".openttd"),
-            with_png: 1,
         }));
     }
 }
@@ -172,16 +172,16 @@ fn the_lists_of_the_window() {
     );
     assert_eq!(list(AbstractFileType::FT_TOWN_DATA, SAVE), [parent]);
 
-    let picture = tar_entry("dir/map.png", b'0', b"");
+    let picture = tar_entry("dir/map.bmp", b'0', b"");
     for (folder, tar, r#type) in [
-        ("scenario/heightmap/", "in.tar", FiosType::FIOS_TYPE_PNG),
+        ("scenario/heightmap/", "in.tar", FiosType::FIOS_TYPE_BMP),
         ("scenario/", "out.tar", FiosType::FIOS_TYPE_INVALID),
     ] {
         let path = dir.write(&native(&format!("{folder}{tar}")), &picture);
         assert!(tar::add_file(Subdirectory::SCENARIO_DIR, &path));
         // The list has a file by the name of its tar, without the folder.
-        let name = native(&format!("{tar}/dir/map.png"));
-        let found = fios_get_heightmap_list_callback(LOAD, name.as_bytes(), b".PNG");
+        let name = native(&format!("{tar}/dir/map.bmp"));
+        let found = fios_get_heightmap_list_callback(LOAD, name.as_bytes(), b".BMP");
         assert_eq!(found.0, r#type);
     }
 }
@@ -285,8 +285,9 @@ fn a_file_name_gets_its_extension_once() {
     assert!(fios_browse_to(set, native("/s/").as_bytes()));
     made(fios_make_savegame_name(b"a.SAV"), "/s/a.SAV");
     made(fios_make_savegame_name(b"a.b"), "/s/a.b.sav");
-    made(fios_make_heightmap_name(b"a.Png", b"png"), "/s/a.Png");
-    made(fios_make_heightmap_name(b"a", b"png"), "/s/a.png");
+    set_screenshot_format(b"bmp");
+    made(fios_make_heightmap_name(b"a.Bmp"), "/s/a.Bmp");
+    made(fios_make_heightmap_name(b"a"), "/s/a.bmp");
     crate::session::set_game_mode(GameMode::GM_EDITOR);
     made(fios_make_savegame_name(b"a.sav"), "/s/a.sav.scn");
 }

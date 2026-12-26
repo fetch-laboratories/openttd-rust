@@ -34,11 +34,6 @@ add_files(
 )
 
 add_files(
-    screenshot_png.cpp
-    CONDITION PNG_FOUND
-)
-
-add_files(
     aircraft.h
     aircraft_cmd.cpp
     aircraft_gui.cpp
@@ -67,8 +62,6 @@ add_files(
     base_media_sounds.h
     base_station_base.h
     bitmap_type.h
-    bmp.cpp
-    bmp.h
     bootstrap_gui.cpp
     bridge.h
     bridge_gui.cpp
@@ -192,7 +185,6 @@ add_files(
     group_gui.h
     group_type.h
     gui.h
-    heightmap.cpp
     heightmap.h
     help_gui.cpp
     help_gui.h
@@ -227,6 +219,9 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
+    rust/screenshot_ffi.h
+    rust/screenshot_services.cpp
+    rust/screenshot_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
@@ -402,13 +397,9 @@ add_files(
     roadveh_cmd.h
     roadveh_gui.cpp
     safeguards.h
-    screenshot_bmp.cpp
     screenshot_gui.cpp
     screenshot_gui.h
-    screenshot.cpp
     screenshot.h
-    screenshot_type.h
-    screenshot_pcx.cpp
     settingentry_gui.cpp
     settingentry_gui.h
     settings_cmd.h

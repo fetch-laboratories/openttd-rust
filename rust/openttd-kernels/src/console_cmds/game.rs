@@ -24,7 +24,7 @@ use crate::map_func::World;
 use crate::network_command::CommandCallback;
 use crate::openttd::{GameMode, PauseMode, SwitchMode};
 use crate::raw_field::read_field;
-use crate::screenshot::ScreenshotType;
+use crate::screenshot::{ScreenshotType, make_screenshot};
 use crate::services::ByteSpan;
 use crate::session::{self, CmdPause, game_mode, pause_mode, set_switch_mode};
 use crate::settings_type::{settings_client, settings_game};
@@ -573,7 +573,7 @@ pub(super) fn con_screen_shot(argv: &[&[u8]]) -> bool {
         return false;
     }
 
-    (services().make_screenshot)(r#type.to_underlying(), ByteSpan::of(name), width, height);
+    make_screenshot(r#type, name, width, height);
     true
 }
 

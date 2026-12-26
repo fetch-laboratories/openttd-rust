@@ -28,6 +28,7 @@ use crate::md5::{MD5Hash, md5_of_file};
 use crate::news_func::Sink;
 use crate::openttd::GameMode;
 use crate::saveload::oldloader::get_old_save_game_name;
+use crate::screenshot::get_current_screenshot_extension;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::game_mode;
@@ -58,8 +59,6 @@ crate::abi::service_table! {
     "OpenTTDFiosServices" ["fios"] => pub struct Services {
         /// `PERSONAL_DIR`: the name of the personal directory.
         pub personal_dir: ByteSpan = ByteSpan::EMPTY,
-        /// One when the build defines `WITH_PNG`.
-        pub with_png: u8,
     }
 }
 
@@ -352,10 +351,9 @@ fn fios_make_savegame_name(name: &[u8]) -> Vec<u8> {
     with_fios_path(|path| fios_make_filename(path.map(|path| &**path), name, extension))
 }
 
-/// `FiosMakeHeightmapName`: construct a filename for a height map. `extension` is
-/// `GetCurrentScreenshotExtension()`.
-fn fios_make_heightmap_name(name: &[u8], extension: &[u8]) -> Vec<u8> {
-    let extension = [b".", extension].concat();
+/// `FiosMakeHeightmapName`: construct a filename for a height map.
+fn fios_make_heightmap_name(name: &[u8]) -> Vec<u8> {
+    let extension = [b".", get_current_screenshot_extension()].concat();
     with_fios_path(|path| fios_make_filename(path.map(|path| &**path), name, &extension))
 }
 
@@ -659,10 +657,10 @@ fn fios_get_heightmap_list_callback(
     ext: &[u8],
 ) -> TypeAndName {
     // Show heightmap files
-    // .PNG PNG Based heightmap files
+    // .PNG PNG Based heightmap files, in a game that has zlib to read them
     // .BMP BMP Based heightmap files
 
-    let r#type = if services().with_png != 0 && native_str_equals_ignore_case(ext, b".png") {
+    let r#type = if cfg!(feature = "zlib") && native_str_equals_ignore_case(ext, b".png") {
         FiosType::FIOS_TYPE_PNG
     } else if native_str_equals_ignore_case(ext, b".bmp") {
         FiosType::FIOS_TYPE_BMP
@@ -1065,20 +1063,19 @@ pub unsafe extern "C" fn openttd_rust_fios_make_savegame_name(
     sink(target, filename.as_ptr(), filename.len());
 }
 
-/// `FiosMakeHeightmapName` with `GetCurrentScreenshotExtension()`.
+/// `FiosMakeHeightmapName`.
 ///
 /// # Safety
-/// `name` and `extension` view live bytes.
+/// `name` views live bytes.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's live bytes")]
 pub unsafe extern "C" fn openttd_rust_fios_make_heightmap_name(
     name: ByteSpan,
-    extension: ByteSpan,
     sink: Sink,
     target: *mut c_void,
 ) {
     // SAFETY: This function's contract.
-    let filename = unsafe { fios_make_heightmap_name(name.bytes(), extension.bytes()) };
+    let filename = fios_make_heightmap_name(unsafe { name.bytes() });
     sink(target, filename.as_ptr(), filename.len());
 }
 
