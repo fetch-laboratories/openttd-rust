@@ -648,7 +648,7 @@
    "Encoded comparison passed: 882 cases, 4 assertion modes"
   ],
   "generator-comparison.py": [
-   "Generator comparison passed: 74 generated outputs, 4 malformed strgen pragmas",
+   "Generator comparison passed: 20 setting tables, 73 generated outputs, 4 malformed strgen pragmas",
    "Strgen behaviour passed: 213 written inputs"
   ],
   "history-comparison.py": [
