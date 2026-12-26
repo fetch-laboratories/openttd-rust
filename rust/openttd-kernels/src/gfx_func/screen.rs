@@ -171,6 +171,7 @@ pub(crate) fn set_support8bpp(value: Support8bpp) {
 }
 
 /// Set `_screen_disable_anim` and return its old value.
+#[cfg(test)]
 #[expect(unsafe_code, reason = "a store to this module's variable")]
 pub(crate) fn replace_screen_disable_anim(value: bool) -> bool {
     // SAFETY: The contract of `gfx_func`.

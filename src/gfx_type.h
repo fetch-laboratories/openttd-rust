@@ -119,7 +119,6 @@ struct CursorSprite {
 
 /** Collection of variables for cursor-display. Rust owns the only one, #_cursor (`gfx_func/cursor.rs`). */
 struct CursorVars : CursorVarsRecord {
-	void UpdateCursorPositionRelative(int delta_x, int delta_y);
 	bool UpdateCursorPosition(int x, int y);
 };
 

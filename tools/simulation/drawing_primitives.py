@@ -63,7 +63,6 @@ SECTIONS = (
         "lines",
         "measure",
         "size",
-        "rgba",
         "picker",
         "dpi",
         "scroll",
