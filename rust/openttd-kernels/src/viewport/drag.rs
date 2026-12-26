@@ -543,8 +543,10 @@ fn calc_raildirs_drawstyle(x: i32, y: i32, method: Method) {
 
     let forced = method.without(DIRS);
     let Line { end, style } = if forced == Method::VPM_X_OR_Y {
+        // complicated direction
         free_line(map, method, Point { x, y })
     } else {
+        // We 'force' a selection direction; first four rail buttons.
         forced_line(&world, forced, Point { x, y })
     };
 

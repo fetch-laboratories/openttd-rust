@@ -198,8 +198,10 @@ fn mark_diagonal_selection_dirty(world: &World<'_>) {
 fn set_selection_tiles_dirty() {
     let world = World::new(shared());
     if THD.diagonal() {
+        // Selecting in a 45 degrees rotated (diagonal) rectangle.
         mark_diagonal_selection_dirty(&world);
     } else {
+        // Selecting in a straight rectangle (or a single square)
         mark_straight_selection_dirty(&world);
     }
 }
