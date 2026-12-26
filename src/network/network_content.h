@@ -12,7 +12,6 @@
 
 #include <ranges>
 #include "core/tcp_content.h"
-#include "core/http.h"
 #include "../core/container_func.hpp"
 #include "../rust/network_content_ffi.h"
 
@@ -55,16 +54,12 @@ struct ContentCallback {
 /**
  * Socket handler for the content server connection; Rust owns its metadata, dependency and download state.
  */
-class ClientNetworkContentSocketHandler : public NetworkContentSocketHandler, HTTPCallback {
+class ClientNetworkContentSocketHandler : public NetworkContentSocketHandler {
 protected:
 	std::optional<FileHandle> cur_file; ///< Currently downloaded file
 
 	friend class NetworkContentConnecter;
 	friend const OpenTTDContentServices &GetRustContentServices() noexcept;
-
-	void OnFailure() override;
-	void OnReceiveData(std::unique_ptr<char[]> data, size_t length) override;
-	bool IsCancelled() const override;
 
 public:
 	ClientNetworkContentSocketHandler();

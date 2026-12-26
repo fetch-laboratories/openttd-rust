@@ -26,7 +26,6 @@
 #include "../newgrf_callbacks.h"
 #include "../newgrf_commons.h"
 #include "../newgrf_debug.h"
-#include "../newgrf_sound.h"
 #include "../object_type.h"
 #include "../order_type.h"
 #include "../palette_func.h"

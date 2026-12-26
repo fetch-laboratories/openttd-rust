@@ -327,6 +327,7 @@ static POOL: GameState<Vec<u32>> = GameState::new(Vec::new());
 fn set_flags(tile: TileIndex, execute: bool) { helper_raw(tile); openttd_rust_x(); s.get_raw(); }
 fn alloc(b: Box<u8>) { let p = Box::into_raw(b); drop(unsafe { std::boxed::Box::from_raw(p) }); }
 fn share(b: Rc<u8>) { let p = Rc::into_raw(b); drop(unsafe { std::rc::Rc::from_raw(p) }); }
+fn share_across(a: Arc<u8>) { let p = Arc::into_raw(a); drop(unsafe { std::sync::Arc::from_raw(p) }); }
 fn cmd_long(flags: u16, a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8) {}
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_shim(tile: u32) { typed_raw(tile); openttd_rust_y(); }
@@ -405,7 +406,7 @@ mod tests {
                 source or "",
                 r"(?m)^\t*(?:static (?:inline )?)?"
                 # `NetworkAddressList` is the original's name for a `std::vector`.
-                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+>|NetworkAddressList) {name};",
+                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+>|NetworkAddressList|std::string) {name};",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:

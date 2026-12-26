@@ -62,7 +62,7 @@ Changed bodies call each callee through its single shared binding, even while a 
   - *Allowed:* the single shared typed field accessor of an unmoved C++ record (with a growth record naming the retiring owner), regardless of caller count. Multi-field or caller-shaped readers remain a fault.
 - **Rust→C++→Rust bounce:** a C++ forwarding body or virtual whose overrides only call Rust exports (dispatch on type in Rust and drop overrides once C++ callers retire). Calling unported original C++ that later reaches Rust storage is not a bounce.
 - **Moved field behind a service**, or a Rust-called service routed through `Record()`.
-- **Hot-path or per-call allocation** absent in the original, including a process-wide scratch pool (`GameState<Vec<...>>`) replacing a local container. The original's own static vector gets an `ORIGINAL_STATICS` entry in `code-standards-inventory.py`.
+- **Hot-path or per-call allocation** absent in the original, including a process-wide scratch pool (`GameState<Vec<...>>`) replacing a local container. The original's own static vector or string gets an `ORIGINAL_STATICS` entry in `code-standards-inventory.py`.
   - *Allowed* where the original allocates per call (e.g., YAPF node list / open-list heap): clear scratch on entry and comment the original container + measured allocation cost.
 - **Opcode dispatch** (`mode` parameter switching between operations) or whole-record copies.
 - **Resolving an owner per field** instead of once per entry.

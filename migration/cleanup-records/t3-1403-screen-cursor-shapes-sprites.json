@@ -86,9 +86,9 @@
     "added": {
       "abi-record-gfx.h": 41,
       "abi-record-newgrf_debug.h": 6,
-      "abi-table-gfxinit.h": 3
+      "abi-table-gfxinit.h": 2
     },
-    "reason": "DrawPixelInfo, CursorVarsRecord, SubSprite and AnimCursor were C++ structs in gfx_type.h, and NewGrfDebugSpritePicker one in newgrf_debug.h; their declarations now come from the Rust records. The gfxinit table has three lines more, for the slots recorded under callback_slots.",
+    "reason": "DrawPixelInfo, CursorVarsRecord, SubSprite and AnimCursor were C++ structs in gfx_type.h, and NewGrfDebugSpritePicker one in newgrf_debug.h; their declarations now come from the Rust records. The gfxinit table has two lines more, for the slots recorded under callback_slots.",
     "existing_alternatives": "A second, handwritten C++ declaration of each record.",
     "retirement_condition": "The records with their last C++ user.",
     "retiring_owner": "#1404 (viewports); #1507 (windows); #1518 (the sprite picker); #1519 (the chat message); #1522 (video drivers)"
@@ -99,10 +99,9 @@
     "added": {
       "generated/abi-layout-gfx.inc": 7,
       "generated/abi-layout-newgrf_debug.inc": 1,
-      "generated/abi-layout-scheduler.inc": 1,
-      "generated/abi-visit-OpenTTDGfxInitServices.hpp": 3
+      "generated/abi-visit-OpenTTDGfxInitServices.hpp": 2
     },
-    "reason": "The generated layout checks of the records above and of Point, Dimension, Rect and CursorSprite, and the visitor of the gfxinit table.",
+    "reason": "The generated layout checks of the records above and of Point, Dimension and CursorSprite, and the visitor of the gfxinit table.",
     "existing_alternatives": "None: generate-abi.py writes them for each shared record and service table.",
     "retirement_condition": "With the records and the table they check.",
     "retiring_owner": "#1507 (windows); #1518 (the sprite picker); #1522 (video drivers)"

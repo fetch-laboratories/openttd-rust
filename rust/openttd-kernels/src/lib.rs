@@ -47,6 +47,7 @@ mod bridge_map;
 mod bridge_type;
 mod builder;
 mod byte_strings;
+mod cachecheck;
 mod cargo_flow;
 mod cargo_payment;
 mod cargo_registry;
@@ -75,6 +76,7 @@ mod console_func;
 mod console_type;
 mod consumer;
 mod container_func;
+mod cpu;
 mod crypto;
 mod currency;
 mod dbg_helpers;
@@ -148,12 +150,20 @@ pub mod group_type;
 #[cfg(feature = "harfbuzz")]
 mod harfbuzz;
 mod heightmap;
+mod highscore;
 mod history;
 mod history_type;
 mod host;
 pub mod house;
 mod house_definition;
 pub mod house_type;
+mod http;
+#[cfg(all(unix, feature = "curl"))]
+mod http_curl;
+#[cfg(any(windows, feature = "curl", test))]
+mod http_shared;
+#[cfg(windows)]
+mod http_winhttp;
 #[cfg(feature = "icu-i18n")]
 mod icu;
 mod industry;
@@ -184,6 +194,7 @@ mod map_type;
 mod math;
 mod md5;
 mod misc_cmd;
+mod mixer;
 mod movement;
 mod music;
 #[cfg(feature = "native-test-support")]
@@ -393,7 +404,9 @@ mod slope_func;
 pub mod slope_type;
 mod snow_line;
 mod social_integration;
+mod sound;
 mod sound_type;
+mod soundloader;
 pub mod source_type;
 mod spiral;
 mod sprite;
@@ -454,7 +467,10 @@ mod tilearea;
 mod timer_game_calendar;
 mod timer_game_common;
 mod timer_game_economy;
+mod timer_game_realtime;
 mod timer_game_tick;
+mod timer_manager;
+mod timer_window;
 mod timetable;
 mod town;
 mod town_map;

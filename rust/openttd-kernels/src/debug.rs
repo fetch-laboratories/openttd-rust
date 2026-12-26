@@ -189,7 +189,7 @@ static DEBUG_REMOTE_CONSOLE_QUEUES: Mutex<RemoteConsole> = Mutex::new(RemoteCons
 });
 
 /// `std::lock_guard`. A panic aborts, so no lock is ever poisoned.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -549,6 +549,11 @@ pub(crate) mod tests {
             DEBUG_NET_LEVEL.store(9, Ordering::Relaxed);
         });
         LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
+    }
+
+    /// `_debug_desync_level = level`, after the first [`take`].
+    pub(crate) fn set_desync_level(level: c_int) {
+        DEBUG_DESYNC_LEVEL.store(level, Ordering::Relaxed);
     }
 
     #[test]

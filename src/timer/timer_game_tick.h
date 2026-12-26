@@ -11,6 +11,7 @@
 #define TIMER_GAME_TICK_H
 
 #include "../gfx_type.h"
+#include "../rust/clock_timer.h"
 
 #include <chrono>
 
@@ -60,7 +61,18 @@ public:
 	};
 
 	static inline TickCounter &counter = _rust_tick_counter; ///< Monotonic counter, in ticks, since start of game.
+
+	static void Register(const void *timer, const TPeriod &period, TStorage &storage, const RustTimerBinding &binding) noexcept;
+	static void Unregister(const void *timer, const TPeriod &period) noexcept;
 };
+
+using OpenTTDTickPeriod = TimerGameTick::TPeriod;
+extern "C" {
+void openttd_rust_tick_register(const void *timer, const OpenTTDTickPeriod *period, uint32_t *elapsed, const RustTimerBinding *binding) noexcept;
+void openttd_rust_tick_unregister(const void *timer, const OpenTTDTickPeriod *period) noexcept;
+}
+inline void TimerGameTick::Register(const void *timer, const TPeriod &period, TStorage &storage, const RustTimerBinding &binding) noexcept { openttd_rust_tick_register(timer, &period, &storage.elapsed, &binding); }
+inline void TimerGameTick::Unregister(const void *timer, const TPeriod &period) noexcept { openttd_rust_tick_unregister(timer, &period); }
 
 /**
  * Storage class for Ticks constants.

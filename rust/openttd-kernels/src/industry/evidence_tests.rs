@@ -141,10 +141,22 @@ extern "C" fn mark_dirty(tile: u32) {
 }
 /// The fixture's shared table, which `tables` leaks; the sound stub reads the map through it.
 static SHARED_TABLE: AtomicPtr<crate::services::Services> = AtomicPtr::new(ptr::null_mut());
-/// A sound records the frame its tile shows when it plays.
-extern "C" fn play_sound(tile: u32, sound: u16) {
-    let frame = with_map(|map| map.get_animation_frame(TileIndex::from_base(tile)));
-    record([11, tile, sound.into(), frame.into()]);
+/// The one tile whose sounds the test hears.
+const SOUND_TILE: u32 = 2;
+/// A sound records the frame its tile shows when it plays; [`name_sounds`] adds its ID.
+fn sound_begins() {
+    let frame = with_map(|map| map.get_animation_frame(TileIndex::from_base(SOUND_TILE)));
+    record([11, SOUND_TILE, u32::MAX, frame.into()]);
+}
+/// Give each recorded sound the ID that was heard.
+fn name_sounds() {
+    let mut heard = crate::sound::testing::heard().into_iter();
+    with(|w| {
+        for (entry, _) in w.trace.iter_mut().filter(|(entry, _)| entry[0] == 11) {
+            entry[2] = heard.next().expect("a sound on the tile").into();
+        }
+    });
+    assert_eq!(heard.next(), None, "a sound without a call");
 }
 /// What the resolver flips in the tile's random bits.
 const RESOLVER_BITS: u8 = 0x35;
@@ -269,11 +281,12 @@ fn tables() -> Tables {
     crate::industrytype::clear_test_overrides();
     let mut shared = SHARED;
     shared.mark_dirty = mark_dirty;
-    shared.play_sound = play_sound;
     shared.sprite_groups = resolver_table;
     shared.map = crate::map_func::fixture::statics();
     shared.station_catchment = catchment;
+    // `GetSlopePixelZ` reaches the map through the movement table's shared one.
     shared.movement = leak(crate::movement::MovementServices {
+        shared: leak(shared),
         ..crate::test_tables::MOVEMENT
     });
     let shared = leak(shared);
@@ -604,6 +617,7 @@ fn builtin_case(
         .ambient
         .set(ambient);
     crate::animated_tile::animate_tile(animation, &map, tile);
+    name_sounds();
     assert!(
         crate::animated_tile::openttd_rust_animation_count() == 1
             && crate::animated_tile::openttd_rust_animation_at(0) == 2,
@@ -696,6 +710,8 @@ fn builtin_animation_matches_original() {
     crate::animated_tile::exchange(t.animation);
     // Tile 2 is industry 0's.
     install_map(|tile| tile == 2);
+    let place = crate::sound::testing::tile_box(2, 0, 0);
+    crate::sound::testing::listen_at(place, Some(sound_begins));
     let sections = oracle::parse(ORACLE);
     let toffee_section = &sections["toffee"];
     let toffee: Vec<u8> = (0..toffee_section.len())

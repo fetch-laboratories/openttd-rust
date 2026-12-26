@@ -22,9 +22,7 @@
 #include "../newgrf_engine.h"
 #include "../newgrf_text.h"
 #include "../engine_base.h"
-#include "../newgrf_sound.h"
 #include "../newgrf_callbacks.h"
-#include "../sound_func.h"
 #include "../effectvehicle_func.h"
 #include "../economy_type.h"
 #include "../station_map.h"
@@ -63,13 +61,6 @@
 #include "../vehicle_gui.h"
 #include "../table/strings.h"
 
-OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
-{
-	if (v == nullptr) return {nullptr, nullptr};
-	return {RustVehicle(v), v->Record().aircraft};
-}
-
-
 #include "../safeguards.h"
 
 
@@ -85,15 +76,12 @@ static_assert(EngineID::Invalid().base() == 0xFFFF);
 static_assert(CalendarTime::DAYS_IN_YEAR == 365 && CalendarTime::DAYS_IN_LEAP_YEAR == 366 && Ticks::DAY_TICKS == 74);
 static_assert(SND_19_DEPARTURE_OLD_RV_1 == 23 && SND_1A_DEPARTURE_OLD_RV_2 == 24);
 static_assert(CBID_VEHICLE_LENGTH == 0x11 && CBID_VEHICLE_32DAY_CALLBACK == 0x32);
-static_assert(VSE_START == 1 && VSE_BREAKDOWN == 3 && VSE_RUNNING == 4 && VSE_TOUCHDOWN == 5 && VSE_RUNNING_16 == 7 && VSE_STOPPED_16 == 8);
 static_assert(HVOT_BUS == 4 && HVOT_TRUCK == 8);
 
 static void OPENTTD_RUST_CALL VehicleSvcBaseViewport(OpenTTDVehicle *v) noexcept { VehicleOf(v)->Vehicle::UpdateViewport(true); }
 static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrdersLeaves(); }
 
 
-static bool OPENTTD_RUST_CALL VehicleSvcPlayVehicleSound(OpenTTDVehicle *v, VehicleSoundEvent event) noexcept { return PlayVehicleSound(VehicleOf(v), event); }
-static void OPENTTD_RUST_CALL VehicleSvcPlaySound(OpenTTDVehicle *v, uint16_t sound) noexcept { SndPlayVehicleFx(static_cast<SoundID>(sound), VehicleOf(v)); }
 /** `new T()` for the class of a vehicle type; `VEH_INVALID` is the temporary of `CountArticulatedParts`. */
 static OpenTTDVehicle *VehicleSvcNew(uint8_t type) noexcept
 {
@@ -124,15 +112,12 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.destroy = RustVehicleDestroy,
 	.engine_pool = &_engine_pool.descriptor,
 	.get_image = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->GetImage(VehicleOf(v)->GetDirection(), EIT_ON_MAP, &v->sprite_seq); },
-	.load_viewport = [](OpenTTDVehicle *v) noexcept { Vehicle *u = VehicleOf(v); u->coord.left = INVALID_COORD; u->sprite_cache.old_coord.left = INVALID_COORD; u->UpdateViewport(false); },
+	.load_viewport = [](OpenTTDVehicle *v) noexcept { Vehicle *u = VehicleOf(v); u->sprite_cache.old_coord.left = INVALID_COORD; u->UpdateViewport(false); },
 	.maintenance = &_rust_vehicle_maintenance_services,
 	.mark_all_viewports_dirty = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->MarkAllViewportsDirty(); },
 	.new_vehicle = VehicleSvcNew,
 	.newgrf = []() noexcept { return &GetRustVehicleResolverServices(); },
 	.orders = VehicleOrders,
-	.play_leave_station_sound = RustVehiclePlayLeaveSound,
-	.play_sound = VehicleSvcPlaySound,
-	.play_vehicle_sound = VehicleSvcPlayVehicleSound,
 	.remove_from_viewport_hash = RustVehicleRemoveFromViewportHash,
 	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, uint8_t bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), static_cast<GRFBug>(bug), critical); },
 	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },

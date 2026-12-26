@@ -90,7 +90,6 @@ public:
 
 	void UpdateVirtCoord() override;
 
-	static void RecomputeCatchmentForAll();
 
 	inline bool TileIsInCatchment(TileIndex tile) const
 	{

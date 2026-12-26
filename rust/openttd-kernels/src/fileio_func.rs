@@ -166,7 +166,7 @@ pub(crate) fn fio_check_file_exists(filename: &[u8], subdir: Subdirectory) -> bo
 }
 
 /// `FileExists`: whether the file exists.
-fn file_exists(filename: &[u8]) -> bool {
+pub(crate) fn file_exists(filename: &[u8]) -> bool {
     std::fs::metadata(ottd2fs(filename)).is_ok()
 }
 

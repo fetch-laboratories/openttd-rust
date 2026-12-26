@@ -10,16 +10,6 @@
 #ifndef SOUND_TYPE_H
 #define SOUND_TYPE_H
 
-enum class SoundSource : uint8_t {
-	BasesetOldFormat,
-	BasesetNewFormat,
-	NewGRF,
-};
-
-/* SoundEntry is defined in Rust (sound_type.rs) and read in place. */
-class RandomAccessFile;
-#include "abi-record-sound_entry.h"
-
 /**
  * Sound effects from baseset.
  *

@@ -146,7 +146,7 @@ crate::abi::shared_records! {
     /// `GroundVehicleCache`: cached, frequently calculated values. All of these values except
     /// `cached_slope_resistance` are set only for the first part of a vehicle;
     /// `first_engine` crosses as the base integer of its `EngineID`.
-    #[derive(Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Default, PartialEq, Eq)]
     "GroundVehicleCache" ["ground"] => pub struct GroundCache {
         /// Total weight of the consist (valid only for the first engine).
         pub cached_weight: u32,
@@ -181,18 +181,6 @@ crate::abi::shared_records! {
         /// @see `GroundVehicleFlags`.
         pub flags: u16,
     }
-}
-
-/// `GroundVehicleCache::operator<=>` equality, without observing padding bytes.
-/// # Safety
-/// Both pointers identify live caches for this synchronous comparison.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_cache_equal(
-    a: *const GroundCache,
-    b: *const GroundCache,
-) -> u8 {
-    // SAFETY: the caller supplies live caches; this call invokes no callbacks.
-    u8::from(unsafe { *a == *b })
 }
 
 impl GroundState {

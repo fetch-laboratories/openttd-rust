@@ -1051,6 +1051,11 @@ ORIGINAL_STATICS = (
         "src/blitter/8bpp_optimized.cpp: temp_buffer",
     ),
     OriginalStatic(
+        f"{RUST}/highscore.rs",
+        "HIGHSCORE_FILE",
+        "src/highscore.cpp: _highscore_file",
+    ),
+    OriginalStatic(
         f"{RUST}/host.rs",
         "BROADCAST_LIST",
         "src/network/network.cpp: _broadcast_list",
@@ -1074,7 +1079,9 @@ ORIGINAL_STATICS = (
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)
 # Standard-library calls named like raw adapters, which no pass can retire.
-STD_RAW = re.compile(r"(?:(?:std::boxed::)?Box|(?:std::rc::)?Rc)::(?:into|from)_raw")
+STD_RAW = re.compile(
+    r"(?:(?:std::boxed::)?Box|(?:std::rc::)?Rc|(?:std::sync::)?Arc)::(?:into|from)_raw"
+)
 
 
 def export_shim(node: Node, data: bytes) -> bool:
@@ -1100,8 +1107,8 @@ def callee(call: Node, data: bytes) -> str:
 def residue(path: str, source: str) -> list[Site]:
     """Residue of one non-test Rust file, outside test code.
 
-    Calls to a `*_raw` adapter (not the standard library's `Box::into_raw` and
-    `Box::from_raw`) or an `openttd_rust_*` export outside export shims,
+    Calls to a `*_raw` adapter (not the standard library's `into_raw` and
+    `from_raw` of `Box`, `Rc` and `Arc`) or an `openttd_rust_*` export outside export shims,
     Rust-internal functions taking `execute: bool`, `GameState<Vec<...>>` scratch
     pools and commands over LONG_PARAMETERS parameters.
     """

@@ -6,18 +6,19 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 from validation_execution import file_lock
 
-from . import configuration, continuation, reference_stops
+from . import candidate_alone, configuration, continuation, reference_stops
 from .game import copy_runtime, link_or_copy
 from .instructions import Profiling, digest
-from .models import ROOT, Scenario
+from .models import ROOT, Result, Scenario
 from .registry import (
     adapter_modules,
     scenario_list,
@@ -61,6 +62,14 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "--candidate",
         type=Path,
         help="candidate binary (default: openttd-rust in migration.CANDIDATE_BUILD)",
+    )
+    parser.add_argument(
+        "--candidate-alone",
+        action="store_true",
+        help=(
+            "with --sanitize: run the candidate only and compare nothing; a "
+            "scenario whose candidate reports something then runs both games"
+        ),
     )
     parser.add_argument(
         "--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2))
@@ -148,6 +157,17 @@ def check_instructions(
         parser.error("--instructions conflicts with --benchmark/--soak")
 
 
+def check_sanitized(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, sanitize: bool
+) -> None:
+    if sanitize and (args.instructions or args.benchmark or args.frozen_runtimes):
+        parser.error(
+            "sanitized games take no --instructions, --benchmark or --frozen-runtimes"
+        )
+    if args.candidate_alone and (not sanitize or args.self):
+        parser.error("--candidate-alone requires --sanitize, without --self")
+
+
 def check_run_dir(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """A continued run compares plain games; profiles and fixtures are one call's."""
     if args.deadline is not None and args.run_dir is None:
@@ -190,12 +210,7 @@ def main(driver: ModuleType | None = None) -> int:
         parser.error("--benchmark requires --jobs 1")
 
     check_instructions(parser, args)
-    if migration.SANITIZE and (
-        args.instructions or args.benchmark or args.frozen_runtimes
-    ):
-        parser.error(
-            "sanitized games take no --instructions, --benchmark or --frozen-runtimes"
-        )
+    check_sanitized(parser, args, migration.SANITIZE)
     check_pass_count(parser, args)
     check_run_dir(parser, args)
     every = scenario_list(args.soak)
@@ -280,13 +295,22 @@ def summary(report: Mapping[str, Any], out: Path) -> int:
     results = report["results"]
     # A reference stop passed against the candidate itself, not the original.
     stops = sum(r["passed"] and "reference_stop" in r for r in results)
-    passed = sum(r["passed"] for r in results) - stops
+    # Nor were the ones whose candidate alone was clean compared.
+    alone = sum(clean_alone(r) for r in results)
+    passed = sum(r["passed"] for r in results) - stops - alone
     shown = f", {stops} reference stops" if stops else ""
+    shown += f", {alone} clean with the candidate alone" if alone else ""
     print(
         f"Simulation: {passed}/{len(results)} scenarios equal{shown}, "
         f"{sum(r['snapshots'] for r in results)} snapshots in {report['seconds']} s. Report: {out / 'report.json'}"
     )
     return 0 if report["passed"] else 1
+
+
+def clean_alone(result: Mapping[str, Any]) -> bool:
+    """Whether the scenario ended with its candidate alone, uncompared."""
+    record = result.get("candidate_alone")
+    return record is not None and not any(record.values())
 
 
 def continued_run(
@@ -495,11 +519,11 @@ def run_simulation(
 
     started = time.monotonic()
     results = []
+    runner = scenario_runner(args)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         futures = {
             pool.submit(
-                reference_stops.run,
-                run_scenario,
+                runner,
                 s,
                 binaries,
                 builds,
@@ -524,7 +548,7 @@ def run_simulation(
     results.sort(key=lambda r: r["scenario"])
     report = {
         "schema_version": 1,
-        "mode": "reference-vs-reference" if args.self else "reference-vs-candidate",
+        "mode": report_mode(args),
         "execution": "Linux child RLIMIT_NPROC=0; original synchronous thread-failure fallback",
         "started_at": stamp,
         "benchmark_repetitions": args.benchmark or 0,
@@ -546,6 +570,17 @@ def run_simulation(
     return report
 
 
+def scenario_runner(args: argparse.Namespace) -> Callable[..., Result]:
+    pair = partial(reference_stops.run, run_scenario)
+    return partial(candidate_alone.run, pair) if args.candidate_alone else pair
+
+
+def report_mode(args: argparse.Namespace) -> str:
+    if args.candidate_alone:
+        return "candidate-alone"
+    return "reference-vs-reference" if args.self else "reference-vs-candidate"
+
+
 def run_options(
     args: argparse.Namespace, migration: ModuleType
 ) -> continuation.RunOptions:
@@ -560,6 +595,7 @@ def run_options(
         timeout=args.timeout,
         names=list(args.names),
         sanitize=bool(migration.SANITIZE),
+        candidate_alone=args.candidate_alone,
     )
 
 
@@ -571,6 +607,8 @@ def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
         f"{result['stats']['chunks']} chunks, {result['stats']['elements']} elements{speed}",
         flush=True,
     )
+    if clean_alone(result):
+        print("     the candidate alone; not compared with the original", flush=True)
     if stop := result.get("reference_stop"):
         print(
             f"     reference stop at {stop['site']}: not compared with the original;"

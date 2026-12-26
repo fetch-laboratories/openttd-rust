@@ -95,6 +95,17 @@ fn main() -> io::Result<()> {
             println!("cargo:rustc-link-lib={library}");
         }
     }
+    if env::var_os("CARGO_FEATURE_OPUSFILE").is_some() {
+        // soundloader/opus.rs binds the installed library. On Windows Rust.cmake links it, because
+        // vcpkg's library is on no search path.
+        if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+            println!("cargo:rustc-link-lib=opusfile");
+        }
+    }
+    // Windows has a client of its own, whatever features its checks set.
+    if env::var_os("CARGO_FEATURE_CURL").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {
+        println!("cargo:rustc-link-lib=curl");
+    }
     let mut found = Vec::new();
     collect(Path::new("src"), "", &mut found)?;
     found.sort();

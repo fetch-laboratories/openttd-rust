@@ -14,7 +14,7 @@
 //! frames, sounds and the animated-tile list but not the spec.
 use crate::animated_tile::{add_animated_tile, delete_animated_tile, services};
 use crate::base_bitset_type::BaseBitSet;
-use crate::bitmath_func::gb;
+use crate::bitmath_func::{gb, gb_u16};
 use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
@@ -22,6 +22,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
+use crate::sound_type::SoundID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_tick::tick_counter;
 
@@ -103,6 +104,17 @@ pub trait AnimationBase {
     fn grffile(spec: *const Self::Tspec) -> *const GRFFile;
     /// `spec->grf_prop.grfid`.
     fn grfid(spec: *const Self::Tspec) -> u32;
+
+    /// `PlayTileSound` of the sound effect in the lower 7 bits of the upper byte of the callback
+    /// result `callback`.
+    #[expect(unsafe_code, reason = "the spec's file, under the module's contract")]
+    fn play_tile_sound(spec: *const Self::Tspec, callback: u16, tile: TileIndex) {
+        let shared = services().shared();
+        // SAFETY: The module's contract: the spec's file is null or live.
+        let file = unsafe { GRFFileRef::new(shared, Self::grffile(spec)) };
+        let sound = SoundID::from_base(gb_u16(callback, 8, 7));
+        crate::newgrf_sound::play_tile_sound(shared, file, sound, tile);
+    }
 
     /// `AnimateTile`: animate a single tile. `spec` is the specification related to the tile,
     /// `obj` the object related to it, `tile` the tile to animate changes for,
@@ -190,11 +202,7 @@ pub trait AnimationBase {
                 /* If the lower 7 bits of the upper byte of the callback
                  * result are not empty, it is a sound effect. */
                 if gb(u32::from(callback), 8, 7) != 0 && settings_client().sound.ambient.get() {
-                    (shared.play_tile_sound)(
-                        Self::grffile(spec),
-                        gb(u32::from(callback), 8, 7) as u16,
-                        tile.base(),
-                    );
+                    Self::play_tile_sound(spec, callback, tile);
                 }
             }
         }
@@ -256,13 +264,8 @@ pub trait AnimationBase {
 
         /* If the lower 7 bits of the upper byte of the callback
          * result are not empty, it is a sound effect. */
-        let shared = services().shared();
         if gb(u32::from(callback), 8, 7) != 0 && settings_client().sound.ambient.get() {
-            (shared.play_tile_sound)(
-                Self::grffile(spec),
-                gb(u32::from(callback), 8, 7) as u16,
-                tile.base(),
-            );
+            Self::play_tile_sound(spec, callback, tile);
         }
     }
 }
@@ -422,6 +425,9 @@ mod step_tests {
                 file: GRFFile {
                     grfid: GRFID,
                     grf_version: 7,
+                    // Its local sounds keep their IDs in the pool.
+                    sound_offset: crate::sound_type::ORIGINAL_SAMPLE_COUNT,
+                    num_sounds: 100,
                     ..GRFFile::new()
                 },
                 speed_result: 0,
@@ -519,18 +525,31 @@ mod step_tests {
         assert_eq!(tile, TILE.base());
         record(Event::Dirty(state()));
     }
-    extern "C" fn sound(file: *const GRFFile, sound: u16, tile: u32) {
-        assert!(!file.is_null());
-        assert_eq!(tile, TILE.base());
-        record(Event::Sound(sound, state()));
+    /// A sound at [`TILE`] begins; [`events`] adds its ID.
+    fn sound() {
+        record(Event::Sound(u16::MAX, state()));
+    }
+    /// The events since the last call, each sound with the ID that was heard.
+    fn events() -> Vec<Event> {
+        let mut heard = crate::sound::testing::heard().into_iter();
+        let mut events = EVENTS.take();
+        for event in &mut events {
+            if let Event::Sound(id, _) = event {
+                *id = heard.next().expect("a sound on the tile");
+            }
+        }
+        assert_eq!(heard.next(), None, "a sound without a call");
+        events
     }
 
     /// Run `f` with an object tile on the map, the services above and one config of [`GRFID`].
     fn run(f: impl FnOnce()) {
-        let mut map = TestMap::new(6, 6).with_shared(|s| {
+        let shared = |s: &mut crate::services::Services| {
             s.mark_dirty = dirty;
-            s.play_tile_sound = sound;
-        });
+        };
+        let mut map = TestMap::new(6, 6).with_shared(shared).with_movement();
+        let place = crate::sound::testing::tile_box(6, 1, 0);
+        crate::sound::testing::listen_at(place, Some(sound));
         map.set_tile_type(TILE, TileType::MP_OBJECT);
         crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
             settings_client().sound.ambient.set(true);
@@ -552,14 +571,14 @@ mod step_tests {
         add_animated_tile(TILE, false);
         map.set_animation_frame(TILE, frame);
         GAME.set(0x1234_5678, 0);
-        EVENTS.take();
+        events();
     }
     /// The tile's state after `AnimateTile`, and what the call did.
     fn animate(spec: &Spec, random: bool) -> (State, Vec<Event>) {
         Base::animate_tile(spec, std::ptr::null_mut(), TILE, random, 0);
         assert_eq!(animated_tile_indices(), [TILE.base()]);
         record_draws();
-        (state(), EVENTS.take())
+        (state(), events())
     }
 
     /// The next frame without a callback, and with each kind of result: `0xFF` stops the tile
@@ -761,7 +780,7 @@ mod step_tests {
                     if (0x100..0x8000).contains(&result) {
                         wanted.push(Event::Sound(1, after));
                     }
-                    assert_eq!(EVENTS.take(), wanted, "{deleted} {result:#x}");
+                    assert_eq!(events(), wanted, "{deleted} {result:#x}");
                     assert_eq!(state(), after, "{deleted} {result:#x}");
                     assert_eq!(animated_tile_indices(), [TILE.base()]);
                 }
