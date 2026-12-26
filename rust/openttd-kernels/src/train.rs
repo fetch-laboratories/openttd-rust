@@ -4385,6 +4385,7 @@ fn get_rail_icon(
 ///
 /// # Safety
 /// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_rail_icon(
     s: &crate::newgrf_vehicle::Services,

@@ -3143,6 +3143,7 @@ fn get_rotor_image(
 }
 
 /// `GetRotorImage(v, EIT_ON_MAP, &v->Next()->Next()->sprite_cache.sprite_seq)`.
+#[expect(unsafe_code, reason = "borrows the live rotor's sequence")]
 pub(crate) fn update_rotor_image(s: &crate::newgrf_vehicle::Services, v: VehicleRef) {
     // SAFETY: The live rotor's sequence, which no lookup reads: a resolver reaches the records
     // of the chain by field-sized loads and stores of their other fields.
@@ -3180,6 +3181,7 @@ fn get_aircraft_icon(
 ///
 /// # Safety
 /// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_aircraft_icon(
     s: &crate::newgrf_vehicle::Services,

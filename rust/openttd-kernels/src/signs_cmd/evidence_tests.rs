@@ -131,7 +131,7 @@ fn shared() -> &'static crate::services::Services {
 /// A 4 by 4 map at height 2 of clear tiles and, at [`TILE`], the owned land that is object 0.
 /// The corner east of `TILE`'s own is at height 3, so `GetSlopePixelZ` at `TILE`'s own corner
 /// is 16 on owned land, whose height is its slope's, and 24 on another object. [`RAIL`] is
-/// plain rail with the corners east and south of it at height 3 too, whose foundation is level
+/// plain rail with the west and east corners at height 3 too, whose foundation is level
 /// at that height.
 fn install_map() {
     use crate::tile_type::TileType;

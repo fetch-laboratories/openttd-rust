@@ -1693,6 +1693,8 @@ impl crate::vehicle::VehicleRef {
         both trip_occupancy, set_trip_occupancy: i8;
         /// `Vehicle::vcache.cached_vis_effect`: the visual effect to show.
         both cached_vis_effect, set_cached_vis_effect: u8;
+        /// `v->sprite_cache.sprite_seq`.
+        both sprite_seq, store_sprite_seq: VehicleSpriteSeq;
     }
 }
 
@@ -1753,18 +1755,6 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_first_sprite(self, sprite: SpriteID) {
         // SAFETY: The live record's field, stored in place.
         unsafe { (*self.0.as_ptr()).sprite_seq.seq[0].sprite = sprite };
-    }
-    /// `v->sprite_cache.sprite_seq`.
-    #[expect(unsafe_code, reason = "reads the live record's sequence")]
-    pub(crate) fn sprite_seq(self) -> VehicleSpriteSeq {
-        // SAFETY: The live record's sequence, copied out.
-        unsafe { (*self.0.as_ptr()).sprite_seq }
-    }
-    /// `v->sprite_cache.sprite_seq = seq`.
-    #[expect(unsafe_code, reason = "stores the live record's sequence")]
-    pub(crate) fn store_sprite_seq(self, seq: VehicleSpriteSeq) {
-        // SAFETY: The live record's sequence, stored in place.
-        unsafe { (*self.0.as_ptr()).sprite_seq = seq };
     }
     /// `v->cargo.StoredCount()`.
     #[expect(unsafe_code, reason = "reads the live record's cargo list")]

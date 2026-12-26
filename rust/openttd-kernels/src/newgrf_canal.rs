@@ -91,27 +91,11 @@ impl WaterFeatureRef {
     record_accessors! {
         self => self.water_feature;
         /// `WaterFeature::group`: the sprite group to start resolving.
-        get group: *const SpriteGroup;
+        both group, set_group: *const SpriteGroup;
         /// `WaterFeature::grffile`: the `NewGRF` where `group` belongs to.
-        get grffile: *const GRFFile;
+        both grffile, set_grffile: *const GRFFile;
         /// `WaterFeature::callback_mask`: bitmask of canal callbacks that have to be called.
         get callback_mask: CanalCallbackMasks;
-    }
-}
-
-#[expect(
-    unsafe_code,
-    reason = "stores to the process-wide array's live element"
-)]
-impl WaterFeatureRef {
-    /// Store `WaterFeature::grffile`: the `NewGRF` where `group` belongs to.
-    pub(crate) fn set_grffile(self, grffile: *const GRFFile) {
-        write_field!(self.water_feature, grffile, grffile);
-    }
-
-    /// Store `WaterFeature::group`: the sprite group to start resolving.
-    pub(crate) fn set_group(self, group: *const SpriteGroup) {
-        write_field!(self.water_feature, group, group);
     }
 }
 

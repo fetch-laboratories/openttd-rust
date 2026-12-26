@@ -28,7 +28,7 @@
     "reason": "One export for each lookup that C++ drawing and the C++ windows still make: the sprites of canals, rail, roads, signals, stations and airports, the airport texts, the images and icons of vehicles, a foundation's slope, a watered tile, and the inspect window's two scopes. openttd_rust_bridge_flat_ramp replaces an export of another name. 18 callback slots and ten exports go.",
     "existing_alternatives": "The resolver classes staying in C++ behind callback slots, as before.",
     "retirement_condition": "Each export with its last C++ caller.",
-    "retiring_owner": "#1447 PR 2 (canals, watered tiles, foundations), PR 3 (rail), PR 4 (roads), PR 5 (stations), PR 7 (vehicle images); #1513 (airports, icons and rotors in windows); #1518 (the inspect window)"
+    "retiring_owner": "#1447 PR 2 (canal sprite offsets, watered tiles), PR 3 (signals), PR 4 (openttd_rust_bridge_flat_ramp), PR 5 (stations, and the last callers of canal, rail and road sprites and of foundations), PR 7 (the four vehicle icons, openttd_rust_custom_rotor_icon and the viewport's images); #1511 (openttd_rust_vehicle_get_image, openttd_rust_custom_rotor_sprite); #1513 (airports); #1518 (the inspect window)"
   },
   {
     "kind": "growth",
