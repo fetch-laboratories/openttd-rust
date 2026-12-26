@@ -308,7 +308,7 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_DIRECT_CONNECT(Packet &p)
 
 	/* Ensure all other pending connection attempts are killed. */
 	if (this->game_connecter != nullptr) {
-		this->game_connecter->Kill();
+		this->game_connecter.Kill();
 		this->game_connecter = nullptr;
 	}
 
@@ -342,7 +342,7 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_STUN_CONNECT(Packet &p)
 
 	/* Ensure all other pending connection attempts are killed. */
 	if (this->game_connecter != nullptr) {
-		this->game_connecter->Kill();
+		this->game_connecter.Kill();
 		this->game_connecter = nullptr;
 	}
 
@@ -383,7 +383,7 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_TURN_CONNECT(Packet &p)
 
 	/* Ensure all other pending connection attempts are killed. */
 	if (this->game_connecter != nullptr) {
-		this->game_connecter->Kill();
+		this->game_connecter.Kill();
 		this->game_connecter = nullptr;
 	}
 
@@ -702,7 +702,7 @@ void ClientNetworkCoordinatorSocketHandler::CloseAllConnections()
 {
 	/* Ensure all other pending connection attempts are also killed. */
 	if (this->game_connecter != nullptr) {
-		this->game_connecter->Kill();
+		this->game_connecter.Kill();
 		this->game_connecter = nullptr;
 	}
 

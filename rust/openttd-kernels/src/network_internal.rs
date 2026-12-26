@@ -5,13 +5,16 @@
 //! `NetworkTextMessage` runs natively (`network.cpp`) until the chat GUI is ported, through the
 //! news table of `news_func.rs`, which is bound once for the process.
 
+use crate::address::NetworkAddress;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
+use crate::debug::{Bytes, format};
 use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
 use crate::network_type::{NetworkAction, NetworkErrorCode};
 use crate::openttd::SwitchMode;
+use crate::os_abstraction::system::AF_UNSPEC;
 use crate::services::ByteSpan;
 use crate::strings_func::{descriptor, get_encoded_string};
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
@@ -225,6 +228,29 @@ pub(crate) fn parse_full_connection_string<'a>(
         *port = value;
     }
     &ip[..port_offset]
+}
+
+/// `NormalizeConnectionString`: normalize a connection string. That is, ensure there is a port in
+/// the string.
+/// - `connection_string`: the connection string to normalize.
+/// - `default_port`: the port to use if none is given.
+pub(crate) fn normalize_connection_string(connection_string: &[u8], default_port: u16) -> Vec<u8> {
+    let mut port = default_port;
+    let ip = parse_full_connection_string(connection_string, &mut port, None);
+    format(format_args!("{}:{}", Bytes(ip), port))
+}
+
+/// `ParseConnectionString`: convert a string containing either "hostname" or "hostname:ip" to a
+/// `NetworkAddress`.
+/// - `connection_string`: the string to parse.
+/// - `default_port`: the default port to set port to if not in `connection_string`.
+pub(crate) fn parse_connection_string(
+    connection_string: &[u8],
+    default_port: u16,
+) -> NetworkAddress {
+    let mut port = default_port;
+    let ip = parse_full_connection_string(connection_string, &mut port, None);
+    NetworkAddress::new(ip, port, AF_UNSPEC)
 }
 
 /// `ParseFullConnectionString` for C++ without a company: returns the length of the IP part, which

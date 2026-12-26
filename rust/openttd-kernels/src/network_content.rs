@@ -22,10 +22,11 @@ use crate::http::{self, HttpCallback};
 use crate::network_config::{
     NETWORK_CONTENT_DESC_LENGTH, NETWORK_CONTENT_FILENAME_LENGTH, NETWORK_CONTENT_NAME_LENGTH,
     NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH, NETWORK_CONTENT_VERSION_LENGTH,
-    TCP_MTU,
+    TCP_MTU, network_content_mirror_uri_string,
 };
 use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
+use crate::os_abstraction::Socket;
 use crate::packet::{self, State as PacketState};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::has_script;
@@ -39,6 +40,7 @@ use crate::table::strings::{
     STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE,
     STR_CONTENT_ERROR_COULD_NOT_EXTRACT,
 };
+use crate::tcp_connect;
 use crate::tcp_content_type::{
     ContentID, ContentInfo, ContentInfoState, ContentType, PacketContentType,
 };
@@ -129,8 +131,6 @@ crate::abi::service_table! {
         pub client: *mut NetworkTCPSocketHandler,
         /// `CloseSocket`.
         pub close_socket: extern "C" fn(),
-        /// `TCPConnecter::Create<NetworkContentConnecter>` for the configured server.
-        pub connect: extern "C" fn(),
         /// `_openttd_content_version`.
         pub content_version: extern "C" fn() -> ByteSpan,
         pub dependencies: extern "C" fn(*const ContentInfo) -> IdSpan,
@@ -154,11 +154,11 @@ crate::abi::service_table! {
         pub list_release: extern "C" fn(*mut c_void, usize) -> *mut ContentInfo,
         /// The size of a `ContentVector`.
         pub list_size: extern "C" fn(*const c_void) -> usize,
-        /// `NetworkContentMirrorUriString()`.
-        pub mirror_uri: extern "C" fn() -> ByteSpan,
         pub name: extern "C" fn(*mut ContentInfo) -> *mut c_void,
         /// `_request_queue_timeout.Reset()`.
         pub queue_reset: extern "C" fn(),
+        /// Take the open socket `(intptr_t)sock`, and `Reopen()`.
+        pub socket_open: extern "C" fn(isize),
         pub string_assign: extern "C" fn(*mut c_void, *const c_void),
         pub string_empty: extern "C" fn(*const c_void) -> u8,
         /// Append an empty tag and return it.
@@ -323,7 +323,7 @@ fn connect(s: &Services) {
     }
     CANCELLED.store(false, Ordering::Relaxed);
     with(|c| c.is_connecting = true);
-    (s.connect)();
+    tcp_connect::create_content(NetworkContentConnecter(s));
 }
 
 fn close_connection(s: &Services) {
@@ -680,7 +680,6 @@ fn download_selected_content(s: &Services, files: &mut u32, bytes: &mut u32, fal
     }
 }
 
-#[expect(unsafe_code, reason = "a string C++ owns")]
 fn download_selected_content_http(s: &Services, content: &[ContentID]) {
     let mut content_request = String::new();
     for id in content {
@@ -689,8 +688,7 @@ fn download_selected_content_http(s: &Services, content: &[ContentID]) {
 
     with(|c| c.http_response_index = -1);
 
-    // SAFETY: The URI is a constant or an environment variable, and is copied at once.
-    let uri = unsafe { (s.mirror_uri)().bytes() }.to_vec();
+    let uri = network_content_mirror_uri_string();
     http::connect(&uri, HttpHandler::of(s), content_request.into_bytes());
 }
 
@@ -1327,19 +1325,35 @@ pub extern "C" fn openttd_rust_content_connect(s: &Services) {
     connect(s);
 }
 
-/// `NetworkContentConnecter`; on success the native socket is already open.
-fn connected(s: &Services, success: bool) {
-    if success {
-        let now = (s.tcp().now)();
-        with(|c| c.last_activity = now);
-    }
-    with(|c| c.is_connecting = false);
-    on_connect(s, success);
-}
+/// `NetworkContentConnecter`: connect to the content server. It holds the one process-lifetime
+/// table that every export takes.
+#[derive(Debug)]
+pub(crate) struct NetworkContentConnecter(*const Services);
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_connected(s: &Services, success: bool) {
-    connected(s, success);
+impl NetworkContentConnecter {
+    #[expect(unsafe_code, reason = "a reference to the process-lifetime table")]
+    fn services(&self) -> &Services {
+        // SAFETY: C++ passes every export the one table, which lives for the process.
+        unsafe { &*self.0 }
+    }
+
+    /// `OnFailure`.
+    pub(crate) fn on_failure(&self) {
+        with(|c| c.is_connecting = false);
+        on_connect(self.services(), false);
+    }
+
+    /// `OnConnect`.
+    pub(crate) fn on_connect(&self, sock: Socket) {
+        let s = self.services();
+        (s.socket_open)(sock.to_service());
+        let now = (s.tcp().now)();
+        with(|c| {
+            c.last_activity = now;
+            c.is_connecting = false;
+        });
+        on_connect(s, true);
+    }
 }
 
 #[unsafe(no_mangle)]

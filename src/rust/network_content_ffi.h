@@ -20,7 +20,6 @@ void openttd_rust_content_cancel(const OpenTTDContentServices *) noexcept;
 void openttd_rust_content_clear(const OpenTTDContentServices *) noexcept;
 void openttd_rust_content_close(const OpenTTDContentServices *) noexcept;
 void openttd_rust_content_connect(const OpenTTDContentServices *) noexcept;
-void openttd_rust_content_connected(const OpenTTDContentServices *, bool) noexcept;
 void openttd_rust_content_download(const OpenTTDContentServices *, uint32_t *, uint32_t *, bool) noexcept;
 OpenTTDContentInfo *const *openttd_rust_content_infos(size_t *) noexcept;
 void openttd_rust_content_init(const OpenTTDContentServices *) noexcept;

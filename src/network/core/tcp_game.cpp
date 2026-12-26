@@ -32,7 +32,11 @@ void RustDeleteNetworkSocket(void *game) noexcept
 }
 
 static struct DeferredNetworkSockets {
-	~DeferredNetworkSockets() { openttd_rust_network_deferred_shutdown(RustDeleteNetworkSocket); }
+	~DeferredNetworkSockets()
+	{
+		openttd_rust_tcp_connecter_kill_all();
+		openttd_rust_network_deferred_shutdown(RustDeleteNetworkSocket);
+	}
 } _deferred_network_sockets;
 
 /**
