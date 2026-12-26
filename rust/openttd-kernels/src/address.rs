@@ -97,7 +97,7 @@ fn insert_or_assign(sockets: &mut SocketList, first: Socket, second: NetworkAddr
 }
 
 /// The result of one `getaddrinfo`, freed when dropped.
-struct AddrInfo(*mut addrinfo);
+pub(crate) struct AddrInfo(*mut addrinfo);
 
 impl AddrInfo {
     /// `getaddrinfo(hostname, port_name, &hints, &ai)`, or its error. `hostname` and `port_name`
@@ -106,7 +106,7 @@ impl AddrInfo {
         unsafe_code,
         reason = "a system call over local strings and a local result"
     )]
-    fn lookup(
+    pub(crate) fn lookup(
         hostname: Option<&CStr>,
         port_name: &CStr,
         (family, socktype, flags): (c_int, c_int, c_int),
@@ -131,7 +131,7 @@ impl AddrInfo {
 
     /// Each entry of the list.
     #[expect(unsafe_code, reason = "walks the system's linked list")]
-    fn iter(&self) -> impl Iterator<Item = &addrinfo> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &addrinfo> {
         // SAFETY: The module's contract; `self` keeps the list for the borrows.
         std::iter::successors(unsafe { self.0.as_ref() }, |runp| unsafe {
             runp.ai_next.as_ref()
@@ -144,6 +144,46 @@ impl Drop for AddrInfo {
     fn drop(&mut self) {
         // SAFETY: The list of a lookup that succeeded, freed once.
         unsafe { system::freeaddrinfo(self.0) };
+    }
+}
+
+/// An entry of a lookup's result, copied out of the system's list, so that it can go to another
+/// thread.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AddrInfoEntry {
+    /// `ai_family`.
+    pub(crate) ai_family: c_int,
+    /// `ai_socktype`.
+    pub(crate) ai_socktype: c_int,
+    /// `ai_protocol`.
+    pub(crate) ai_protocol: c_int,
+    /// What `ai_addr` points to.
+    address: Storage,
+    /// `ai_addrlen`.
+    address_length: c_int,
+}
+
+impl AddrInfoEntry {
+    /// The entry `runp` of the system's list.
+    pub(crate) fn new(runp: &addrinfo) -> Self {
+        let resolved = address_of(runp);
+        Self {
+            ai_family: runp.ai_family,
+            ai_socktype: runp.ai_socktype,
+            ai_protocol: runp.ai_protocol,
+            address: resolved.address,
+            address_length: resolved.address_length,
+        }
+    }
+
+    /// `NetworkAddress(ai_addr, ai_addrlen)`.
+    pub(crate) fn network_address(&self) -> NetworkAddress {
+        NetworkAddress {
+            hostname: NativeVec::new(),
+            address_length: self.address_length,
+            address: self.address,
+            resolved: self.address_length != 0,
+        }
     }
 }
 
@@ -251,6 +291,13 @@ impl NetworkAddress {
     fn bytes_mut(&mut self) -> &mut [u8; size_of::<Storage>()] {
         // SAFETY: As `bytes`; every value of the bytes is one of the words.
         unsafe { &mut *(&raw mut self.address).cast() }
+    }
+
+    /// The bytes of the address in its internal representation, looking it up if that has not been
+    /// tried: what `GetAddress` points to, `GetAddressLength` long.
+    pub(crate) fn get_address_bytes(&mut self) -> &[u8] {
+        let length = byte_count(self.get_address_length());
+        &self.bytes()[..length]
     }
 
     /// The address as the system takes it.
@@ -655,7 +702,7 @@ fn listen_loop_proc(runp: &addrinfo) -> Socket {
 
 /// `SocketTypeAsString`: convert the socket type into a string; only works for `SOCK_STREAM` and
 /// `SOCK_DGRAM`.
-fn socket_type_as_string(socktype: c_int) -> &'static str {
+pub(crate) fn socket_type_as_string(socktype: c_int) -> &'static str {
     match socktype {
         SOCK_STREAM => "tcp",
         SOCK_DGRAM => "udp",
@@ -665,7 +712,7 @@ fn socket_type_as_string(socktype: c_int) -> &'static str {
 
 /// `AddressFamilyAsString`: convert the address family into a string; only works for `AF_INET`,
 /// `AF_INET6` and `AF_UNSPEC`.
-fn address_family_as_string(family: c_int) -> &'static str {
+pub(crate) fn address_family_as_string(family: c_int) -> &'static str {
     match family {
         AF_UNSPEC => "either IPv4 or IPv6",
         AF_INET => "IPv4",
@@ -699,7 +746,7 @@ fn address_from(
 
 /// `GetPeerAddress`: get the peer address of a socket as `NetworkAddress`.
 #[expect(unsafe_code, reason = "a system call over a buffer of the caller")]
-fn get_peer_address(sock: Socket) -> NetworkAddress {
+pub(crate) fn get_peer_address(sock: Socket) -> NetworkAddress {
     address_from("peer", |addr, addr_len| {
         // SAFETY: The module's contract; `addr` is writable for `addr_len` bytes.
         unsafe { system::getpeername(sock.raw(), addr, addr_len) }

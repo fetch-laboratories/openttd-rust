@@ -25,9 +25,10 @@ pub(crate) mod system {
     pub(crate) use libc::{
         AF_INET, AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, AI_PASSIVE, IPPROTO_IPV6, IPPROTO_TCP,
         IPV6_V6ONLY, NI_NUMERICHOST, SO_ERROR, SO_REUSEPORT as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM,
-        SOL_SOCKET, TCP_NODELAY, addrinfo, bind, close as closesocket, freeaddrinfo, getaddrinfo,
-        getnameinfo, getpeername, getsockname, getsockopt, listen, setsockopt, sockaddr,
-        sockaddr_in, sockaddr_in6, sockaddr_storage, socket, socklen_t,
+        SOL_SOCKET, TCP_NODELAY, addrinfo, bind, close as closesocket, connect, fd_set,
+        freeaddrinfo, getaddrinfo, getnameinfo, getpeername, getsockname, getsockopt, listen,
+        select, setsockopt, sockaddr, sockaddr_in, sockaddr_in6, sockaddr_storage, socket,
+        socklen_t, timeval,
     };
     /// What `SOCKET` is in C.
     pub(crate) type RawSocket = std::ffi::c_int;
@@ -48,6 +49,27 @@ pub(crate) mod system {
     pub(crate) const fn entry_length(runp: &addrinfo) -> std::ffi::c_int {
         length(runp.ai_addrlen)
     }
+
+    /// `FD_SETSIZE`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "the original passes the small constant as an `int`"
+    )]
+    pub(crate) const FD_SETSIZE: std::ffi::c_int = libc::FD_SETSIZE as std::ffi::c_int;
+
+    /// `FD_SET(sock, set)`.
+    #[expect(unsafe_code, reason = "the system's macro over a set of the caller")]
+    pub(crate) fn fd_set_insert(sock: RawSocket, set: &mut fd_set) {
+        // SAFETY: The module's contract; the call checks the number against the set's size.
+        unsafe { libc::FD_SET(sock, set) };
+    }
+    /// `FD_ISSET(sock, set)`.
+    #[expect(unsafe_code, reason = "the system's macro over a set of the caller")]
+    pub(crate) fn fd_set_contains(sock: RawSocket, set: &fd_set) -> bool {
+        // SAFETY: As above.
+        unsafe { libc::FD_ISSET(sock, set) }
+    }
 }
 
 /// The system's names for what this and `address.rs` call, in the types of the C interface.
@@ -57,12 +79,12 @@ pub(crate) mod system {
     use windows_sys::Win32::Networking::WinSock;
     // Windows has no SO_REUSEPORT, but for our usecases SO_REUSEADDR does the same job.
     pub(crate) use windows_sys::Win32::Networking::WinSock::{
-        ADDRINFOA as addrinfo, INVALID_SOCKET, IPPROTO_IPV6, IPPROTO_TCP, IPV6_V6ONLY, SO_ERROR,
-        SO_REUSEADDR as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM, SOCKADDR as sockaddr,
-        SOCKADDR_IN as sockaddr_in, SOCKADDR_IN6 as sockaddr_in6,
-        SOCKADDR_STORAGE as sockaddr_storage, SOCKET as RawSocket, SOL_SOCKET, TCP_NODELAY, bind,
-        closesocket, freeaddrinfo, getaddrinfo, getnameinfo, getpeername, getsockname, getsockopt,
-        listen, setsockopt, socket, socklen_t,
+        ADDRINFOA as addrinfo, FD_SET as fd_set, INVALID_SOCKET, IPPROTO_IPV6, IPPROTO_TCP,
+        IPV6_V6ONLY, SO_ERROR, SO_REUSEADDR as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM,
+        SOCKADDR as sockaddr, SOCKADDR_IN as sockaddr_in, SOCKADDR_IN6 as sockaddr_in6,
+        SOCKADDR_STORAGE as sockaddr_storage, SOCKET as RawSocket, SOL_SOCKET, TCP_NODELAY,
+        TIMEVAL as timeval, bind, closesocket, connect, freeaddrinfo, getaddrinfo, getnameinfo,
+        getpeername, getsockname, getsockopt, listen, select, setsockopt, socket, socklen_t,
     };
     /// `AF_UNSPEC`.
     pub(crate) const AF_UNSPEC: c_int = WinSock::AF_UNSPEC as c_int;
@@ -96,6 +118,25 @@ pub(crate) mod system {
     pub(crate) const fn entry_length(runp: &addrinfo) -> c_int {
         runp.ai_addrlen as c_int
     }
+
+    /// `FD_SETSIZE`, which the system's `select` ignores.
+    pub(crate) const FD_SETSIZE: c_int = 64;
+
+    /// `FD_SET(sock, set)`, a macro of the system's header: a set is a list of sockets, and a
+    /// full one takes no more.
+    pub(crate) fn fd_set_insert(sock: RawSocket, set: &mut fd_set) {
+        if fd_set_contains(sock, set) {
+            return;
+        }
+        if let Some(place) = set.fd_array.get_mut(set.fd_count as usize) {
+            *place = sock;
+            set.fd_count += 1;
+        }
+    }
+    /// `FD_ISSET(sock, set)`.
+    pub(crate) fn fd_set_contains(sock: RawSocket, set: &fd_set) -> bool {
+        set.fd_array[..set.fd_count as usize].contains(&sock)
+    }
 }
 
 /// `SOCKET`: a socket of the system.
@@ -125,6 +166,43 @@ impl Socket {
         self.0
     }
 
+    /// The socket as a service table passes it: `(intptr_t)sock`.
+    #[cfg(unix)]
+    pub(crate) const fn to_service(self) -> isize {
+        self.0 as isize
+    }
+    /// The socket as a service table passes it: `(intptr_t)sock`.
+    #[cfg(windows)]
+    pub(crate) const fn to_service(self) -> isize {
+        self.0.cast_signed()
+    }
+
+    /// `bind(sock, address, address_length)` to the bytes of an address, or the system's error.
+    #[expect(unsafe_code, reason = "a system call over the caller's bytes")]
+    pub(crate) fn bind(self, address: &[u8]) -> Result<(), NetworkError> {
+        let (name, length) = (address.as_ptr().cast(), address_length(address));
+        // SAFETY: The module's contract; `address` is readable for its length.
+        let result = unsafe { system::bind(self.0, name, length) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(NetworkError::get_last())
+        }
+    }
+
+    /// `connect(sock, address, address_length)` to the bytes of an address, or the system's error.
+    #[expect(unsafe_code, reason = "a system call over the caller's bytes")]
+    pub(crate) fn connect(self, address: &[u8]) -> Result<(), NetworkError> {
+        let (name, length) = (address.as_ptr().cast(), address_length(address));
+        // SAFETY: The module's contract; `address` is readable for its length.
+        let result = unsafe { system::connect(self.0, name, length) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(NetworkError::get_last())
+        }
+    }
+
     /// `closesocket(sock)`.
     #[expect(unsafe_code, reason = "a system call without pointers")]
     pub(crate) fn close(self) {
@@ -139,6 +217,62 @@ impl Socket {
         let value = (&raw const value).cast::<system::OptionValue>();
         // SAFETY: The module's contract; `value` is readable for its size.
         unsafe { system::setsockopt(self.0, level, option, value, INT_LENGTH) == 0 }
+    }
+}
+
+/// The length of an address's bytes, at most those of `sockaddr_storage`, as the system takes it.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the original's cast of an address's length"
+)]
+const fn address_length(address: &[u8]) -> system::socklen_t {
+    system::socklen(address.len() as c_int)
+}
+
+/// `fd_set`: the sockets [`select_write`] asks about, and afterwards those that are ready.
+pub(crate) struct FdSet(system::fd_set);
+
+impl FdSet {
+    /// `FD_ZERO(&set)`, and `FD_SET(sock, &set)` for each of `sockets`.
+    #[expect(unsafe_code, reason = "zeroes a record of the system")]
+    pub(crate) fn new(sockets: impl IntoIterator<Item = Socket>) -> Self {
+        // SAFETY: Zero is a valid value of each field of `fd_set`, and the empty set.
+        let mut set = unsafe { std::mem::zeroed() };
+        for sock in sockets {
+            system::fd_set_insert(sock.0, &mut set);
+        }
+        Self(set)
+    }
+
+    /// `FD_ISSET(sock, &set)`.
+    pub(crate) fn contains(&self, sock: Socket) -> bool {
+        system::fd_set_contains(sock.0, &self.0)
+    }
+}
+
+/// `select(FD_SETSIZE, nullptr, &write_fd, nullptr, &tv)` without waiting: leaves in `write_fd`
+/// the sockets that can be written to, and returns their number, or the system's error.
+#[expect(unsafe_code, reason = "a system call over local records")]
+pub(crate) fn select_write(write_fd: &mut FdSet) -> Result<c_int, NetworkError> {
+    let mut tv = system::timeval {
+        tv_sec: 0,
+        tv_usec: 0,
+    };
+    // SAFETY: The module's contract; the set and the time are writable for the call.
+    let n = unsafe {
+        system::select(
+            system::FD_SETSIZE,
+            std::ptr::null_mut(),
+            &raw mut write_fd.0,
+            std::ptr::null_mut(),
+            &raw mut tv,
+        )
+    };
+    if n < 0 {
+        Err(NetworkError::get_last())
+    } else {
+        Ok(n)
     }
 }
 
@@ -186,6 +320,11 @@ impl NetworkError {
             error,
             message: NativeVec::new(),
         }
+    }
+
+    /// `HasError`: check whether an error was actually set.
+    pub(crate) fn has_error(&self) -> bool {
+        self.error != 0
     }
 
     /// `WouldBlock`: check whether this error describes that the operation would block.
@@ -396,13 +535,6 @@ pub extern "C" fn openttd_rust_network_error_get_last(error: &mut NetworkError) 
     *error = NetworkError::get_last();
 }
 
-/// `NetworkError::IsConnectInProgress` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_error_is_connect_in_progress(error: &NetworkError) -> u8 {
-    u8::from(error.is_connect_in_progress())
-}
-
 /// `SetNonBlocking` for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
@@ -415,20 +547,6 @@ pub extern "C" fn openttd_rust_set_non_blocking(d: Socket) -> u8 {
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_set_no_delay(d: Socket) -> u8 {
     u8::from(set_no_delay(d))
-}
-
-/// `SetReusePort` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_set_reuse_port(d: Socket) -> u8 {
-    u8::from(set_reuse_port(d))
-}
-
-/// `GetSocketError` for C++, stored in `error`, which holds none yet.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_get_socket_error(d: Socket, error: &mut NetworkError) {
-    *error = get_socket_error(d);
 }
 
 #[cfg(test)]

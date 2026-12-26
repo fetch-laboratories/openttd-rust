@@ -1,5 +1,79 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Values from `network/core/config.h`.
+//! Values from `network/core/config.h`, and `config.cpp`: configuration of the connection strings
+//! for network stuff using environment variables.
+
+use crate::string_func::get_env;
+use std::ffi::c_void;
+
+/// `NetworkCoordinatorConnectionString`: get the connection string for the game coordinator from
+/// the environment variable `OTTD_COORDINATOR_CS`, or when it has not been set a hard coded default
+/// DNS hostname of the production server.
+fn network_coordinator_connection_string() -> Vec<u8> {
+    get_env("OTTD_COORDINATOR_CS").unwrap_or_else(|| b"coordinator.openttd.org".to_vec())
+}
+
+/// `NetworkStunConnectionString`: get the connection string for the STUN server from the
+/// environment variable `OTTD_STUN_CS`, or when it has not been set a hard coded default DNS
+/// hostname of the production server.
+fn network_stun_connection_string() -> Vec<u8> {
+    get_env("OTTD_STUN_CS").unwrap_or_else(|| b"stun.openttd.org".to_vec())
+}
+
+/// `NetworkContentServerConnectionString`: get the connection string for the content server from
+/// the environment variable `OTTD_CONTENT_SERVER_CS`, or when it has not been set a hard coded
+/// default DNS hostname of the production server.
+pub(crate) fn network_content_server_connection_string() -> Vec<u8> {
+    get_env("OTTD_CONTENT_SERVER_CS").unwrap_or_else(|| b"content.openttd.org".to_vec())
+}
+
+/// `NetworkContentMirrorUriString`: get the URI string for the content mirror from the environment
+/// variable `OTTD_CONTENT_MIRROR_URI`, or when it has not been set a hard coded URI of the
+/// production server.
+pub(crate) fn network_content_mirror_uri_string() -> Vec<u8> {
+    get_env("OTTD_CONTENT_MIRROR_URI")
+        .unwrap_or_else(|| b"https://binaries.openttd.org/bananas".to_vec())
+}
+
+/// `NetworkSurveyUriString`: get the URI string for the survey from the environment variable
+/// `OTTD_SURVEY_URI`, or when it has not been set a hard coded URI of the production server.
+fn network_survey_uri_string() -> Vec<u8> {
+    get_env("OTTD_SURVEY_URI")
+        .unwrap_or_else(|| b"https://survey-participate.openttd.org/".to_vec())
+}
+
+/// `NetworkCoordinatorConnectionString` for C++, appended to `text`.
+///
+/// # Safety
+/// `text` is a live `std::string` that nothing else uses for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_coordinator_connection_string(text: *mut c_void) {
+    // SAFETY: The caller's contract.
+    unsafe { crate::string_services::append(text, &network_coordinator_connection_string()) };
+}
+
+/// `NetworkStunConnectionString` for C++, appended to `text`.
+///
+/// # Safety
+/// `text` is a live `std::string` that nothing else uses for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_stun_connection_string(text: *mut c_void) {
+    // SAFETY: The caller's contract.
+    unsafe { crate::string_services::append(text, &network_stun_connection_string()) };
+}
+
+/// `NetworkSurveyUriString` for C++, appended to `text`.
+///
+/// # Safety
+/// `text` is a live `std::string` that nothing else uses for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_survey_uri_string(text: *mut c_void) {
+    // SAFETY: The caller's contract.
+    unsafe { crate::string_services::append(text, &network_survey_uri_string()) };
+}
+
 /// Maximum number of GRFs that can be sent. This prevents `SERVER_INFO` from
 /// exceeding `TCP_MTU` (32767): its game info occupies 142 bytes plus at most
 /// 100 per `NewGRF`, allowing roughly 326. Round down to 255 to avoid an odd limit.
@@ -8,6 +82,8 @@ pub const NETWORK_MAX_GRF_COUNT: u32 = 255;
 
 /// The default port of the game server (TCP & UDP) (`NETWORK_DEFAULT_PORT`).
 pub const NETWORK_DEFAULT_PORT: u16 = 3979;
+/// The default port of the content server (TCP) (`NETWORK_CONTENT_SERVER_PORT`).
+pub const NETWORK_CONTENT_SERVER_PORT: u16 = 3978;
 /// The default port for admin network (`NETWORK_ADMIN_PORT`).
 pub const NETWORK_ADMIN_PORT: u16 = 3977;
 /// The maximum length of the server name and map name, in bytes including '\0'

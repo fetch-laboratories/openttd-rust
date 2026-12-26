@@ -58,16 +58,12 @@ crate::abi::service_table! {
         pub coordinator_close_server: extern "C" fn(),
         /// `_network_coordinator_client.Register()`.
         pub coordinator_register: extern "C" fn(),
-        /// `TCPConnecter::Create<TCPClientConnecter>(_network_join.connection_string)`.
-        pub create_client_connecter: extern "C" fn(),
         /// `FillStaticNetworkServerGameInfo()`.
         pub fill_game_info: extern "C" fn(),
         /// `InitializeNetworkPools(close_admins)`.
         pub initialize_pools: extern "C" fn(bool),
         /// `_network_join.connection_string`.
         pub join_connection: extern "C" fn() -> ByteSpan,
-        /// `TCPConnecter::KillAll()`.
-        pub kill_connecters: extern "C" fn(),
         /// `ServerNetworkAdminSocketHandler::Listen(port)`.
         pub listen_admins: extern "C" fn(u16) -> bool,
         /// `ServerNetworkGameSocketHandler::Listen(port)`.
@@ -154,7 +150,7 @@ fn close_client(s: &Services, f: &FrameServices) {
 /// The tail `NetworkClose` runs on both branches.
 fn close_end(s: &Services, f: &FrameServices, close_admins: bool) {
     socket::process_deferred(f);
-    (s.kill_connecters)();
+    crate::tcp_connect::kill_all();
     (s.set_networking)(false);
     (s.set_network_server)(false);
     crate::network_command::free_local_command_queue();
@@ -287,7 +283,8 @@ pub(crate) fn join_end(s: &Services, f: &FrameServices) {
         crate::network_internal::NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING,
     );
     (f.client.show_join_window)();
-    (s.create_client_connecter)();
+    // SAFETY: The connection string is live native storage, copied at once.
+    crate::tcp_connect::create_client(unsafe { (s.join_connection)().bytes() });
 }
 
 /// `NetworkClientConnectGame`'s arguments.
@@ -638,7 +635,8 @@ mod tests {
     extern "C" fn coordinator_close_client() {
         event(String::from("coordinator_close_client"));
     }
-    extern "C" fn kill_connecters() {
+    /// The end of the connecter that is pending when the server starts.
+    extern "C" fn destroy(_: *mut crate::tcp_connect::TCPConnecter) {
         event(String::from("kill_connecters"));
     }
     extern "C" fn udp_initialize() {
@@ -703,7 +701,6 @@ mod tests {
             coordinator_close_client,
             fill_game_info: nothing,
             initialize_pools: nothing1,
-            kill_connecters,
             listen_clients,
             set_network_server: nothing1,
             set_networking: nothing1,
@@ -748,6 +745,7 @@ mod tests {
                 crate::network_action::openttd_rust_network_actions_init(&raw mut storage);
                 Actions::from_storage(&raw mut storage)
             };
+            crate::tcp_connect::tests::create_idle(destroy);
             let result = server_start(&s, &f, &session, frame, work);
             (result, EVENTS.with(RefCell::take))
         };

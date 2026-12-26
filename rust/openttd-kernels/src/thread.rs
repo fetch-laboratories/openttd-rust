@@ -19,7 +19,8 @@ const STACK_SIZE: usize = 8 * 1024 * 1024;
 /// `None` if the system starts no thread.
 ///
 /// The original's thread first waits until its creator has stored the `std::thread`. `body`
-/// cannot reach the handle returned here, so nothing waits.
+/// cannot reach the handle returned here, so nothing waits here; the resolver of
+/// `tcp_connect.rs`, whose race the wait narrows, waits itself.
 pub(crate) fn start_new_thread(
     shared: &Services,
     name: &'static str,
