@@ -490,7 +490,7 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     let world = crate::map_func::World::new(shared);
     // SAFETY: Live owner; house animation triggers cannot reset its catchment.
     unsafe {
-        crate::station::for_each_catchment_tile(st, &c, |tile| {
+        crate::station::for_each_catchment_tile(st, c.map, |tile| {
             if world.kind(tile) == crate::tile_type::TileType::MP_HOUSE {
                 crate::town::house::trigger_house_animation_watched_cargo_accepted(
                     c.c.town, shared, tile, cargoes,

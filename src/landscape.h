@@ -12,6 +12,7 @@
 
 #include "core/geometry_type.hpp"
 #include "tile_cmd.h"
+#include "rust/call_ffi.h"
 
 static const uint SNOW_LINE_MONTHS = 12; ///< Number of months in the snow line table.
 static const uint SNOW_LINE_DAYS   = 32; ///< Number of days in each month in the snow line table.
@@ -111,7 +112,21 @@ inline Point InverseRemapCoords(int x, int y)
 	return pt;
 }
 
-Point InverseRemapCoords2(int x, int y, bool clamp_to_map = false, bool *clamped = nullptr);
+extern "C" void OPENTTD_RUST_CALL openttd_rust_inverse_remap_coords2(int32_t x, int32_t y, Point *pt);
+
+/**
+ * Map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
+ * Function takes into account height of tiles and foundations.
+ * @param x X viewport 2D coordinate.
+ * @param y Y viewport 2D coordinate.
+ * @return 3D world coordinate of point visible at the given screen coordinate (3D perspective).
+ */
+inline Point InverseRemapCoords2(int x, int y)
+{
+	Point pt;
+	openttd_rust_inverse_remap_coords2(x, y, &pt);
+	return pt;
+}
 
 uint ApplyFoundationToSlope(Foundation f, Slope &s);
 /**

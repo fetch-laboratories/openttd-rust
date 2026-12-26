@@ -410,26 +410,31 @@ impl MovementServices {
     /// `GetSlopePixelZOutsideMap`: return the world Z coordinate at a point,
     /// which may lie outside the map.
     pub(crate) fn get_slope_pixel_z_outside_map(&self, x: i32, y: i32) -> i32 {
+        self.get_slope_pixel_z_outside_map_in(&World::new(self.shared()), x, y)
+    }
+    /// `GetSlopePixelZOutsideMap` for a caller that already holds the map view.
+    pub(crate) fn get_slope_pixel_z_outside_map_in(
+        &self,
+        world: &World<'_>,
+        x: i32,
+        y: i32,
+    ) -> i32 {
         w::hit(w::MOVE_OUTSIDE_Z);
-        let inside = {
-            let world = World::new(self.shared());
-            is_inside_bs(
-                x as usize,
-                0,
-                (world.dimensions.size_x() * TILE_SIZE) as usize,
-            ) && is_inside_bs(y as usize, 0, (world.size_y() * TILE_SIZE) as usize)
-        };
+        let inside = is_inside_bs(
+            x as usize,
+            0,
+            (world.dimensions.size_x() * TILE_SIZE) as usize,
+        ) && is_inside_bs(y as usize, 0, (world.size_y() * TILE_SIZE) as usize);
+        let c = Context { s: self, world };
         if inside {
-            self.get_slope_pixel_z(x, y, false)
+            c.get_slope_pixel_z(x, y, false)
         } else {
-            self.with_context(|c| {
-                c.get_slope_pixel_z_proc::<false>(
-                    TileIndex::INVALID_TILE,
-                    x as u32,
-                    y as u32,
-                    TileType::MP_VOID,
-                )
-            })
+            c.get_slope_pixel_z_proc::<false>(
+                TileIndex::INVALID_TILE,
+                x as u32,
+                y as u32,
+                TileType::MP_VOID,
+            )
         }
     }
     /// `GetFoundationSlope`: the slope on top of the foundation and the z of the

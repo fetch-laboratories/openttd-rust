@@ -271,7 +271,6 @@ crate::abi::service_table! {
     "OpenTTDStationCommandServices" ["station_command"] => pub struct CommandServicesTable {
         pub aircraft: *const crate::aircraft::Leaves,
         pub airport_runtime: *const crate::newgrf_airport::Services,
-        pub catchment_dirty: extern "C" fn(),
         pub close_station_inspect: extern "C" fn(u32),
         pub close_stop_inspect: extern "C" fn(u32),
         pub command: *const CommandServices,
@@ -921,10 +920,10 @@ impl Ctx<'_> {
         (self.command.infrastructure_dirty)(base_station_base::owner(st).base());
         if adding {
             self.recompute_catchment(st, false);
-            (self.s.catchment_dirty)();
+            crate::viewport::highlight::mark_catchment_tiles_dirty();
             station_list_invalidation(st, 0);
         } else {
-            (self.s.catchment_dirty)();
+            crate::viewport::highlight::mark_catchment_tiles_dirty();
         }
         let widget = match station_type {
             StationType::Rail => Some(StationViewWidgets::WID_SV_TRAINS),
@@ -2606,7 +2605,7 @@ impl Ctx<'_> {
                 );
                 (self.s.orders_dirty)();
                 set_station_widget_dirty(st, StationViewWidgets::WID_SV_TRAINS);
-                (self.s.catchment_dirty)();
+                crate::viewport::highlight::mark_catchment_tiles_dirty();
                 (self.s.virtual_coord)(st);
                 self.delete_station_if_empty(st);
             }
@@ -2657,7 +2656,7 @@ impl Ctx<'_> {
                 set_station_widget_dirty(st, StationViewWidgets::WID_SV_TRAINS);
             }
             crate::station_base::mark_tiles_dirty(self.shared, st, false);
-            (self.s.catchment_dirty)();
+            crate::viewport::highlight::mark_catchment_tiles_dirty();
             self.recompute_catchment(st, false);
         }
         /* Now apply the rail cost to the number that we deleted */

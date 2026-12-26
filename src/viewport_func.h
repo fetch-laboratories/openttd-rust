@@ -21,13 +21,16 @@
 
 static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference is displayed as 50m.
 
-void SetSelectionRed(bool);
+inline void SetSelectionRed(bool b) { openttd_rust_set_selection_red(b); }
 
 void InitializeWindowViewport(Window *w, int x, int y, int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-Viewport *IsPtInWindowViewport(const Window *w, int x, int y);
-Point TranslateXYToTileCoord(const Viewport &vp, int x, int y, bool clamp_to_map = true);
-Point GetTileBelowCursor();
-void UpdateViewportPosition(Window *w, uint32_t delta_ms);
+
+inline Point GetTileBelowCursor()
+{
+	Point pt;
+	openttd_rust_get_tile_below_cursor(&pt);
+	return pt;
+}
 
 /**
  * Mark all viewports that display an area as dirty (in need of repaint).
@@ -42,10 +45,8 @@ inline bool MarkAllViewportsDirty(int left, int top, int right, int bottom) { re
 
 bool DoZoomInOutWindow(ZoomStateChange how, Window *w);
 void ZoomInOrOutToCursorWindow(bool in, Window * w);
-void ConstrainAllViewportsZoom();
-Point GetTileZoomCenterWindow(bool in, Window * w);
+inline void ConstrainAllViewportsZoom() { openttd_rust_constrain_all_viewports_zoom(); }
 void FixTitleGameZoom(int zoom_adjust = 0);
-void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out);
 
 /**
  * Zoom a viewport as far as possible in the given direction.
@@ -90,25 +91,32 @@ inline void EndSpriteCombine() { openttd_rust_end_sprite_combine(); }
 
 std::string *ViewportAddString(const DrawPixelInfo *dpi, const ViewportSign *sign, ViewportStringFlags flags, Colours colour);
 
-bool HandleViewportClicked(const Viewport &vp, int x, int y);
-void SetRedErrorSquare(TileIndex tile);
-void SetTileSelectSize(int w, int h);
-void SetTileSelectBigSize(int ox, int oy, int sx, int sy);
+inline bool HandleViewportClicked(const Viewport &vp, int x, int y) { return openttd_rust_handle_viewport_clicked(&vp, x, y) != 0; }
+
+/**
+ * Set a tile to display a red error square.
+ * @param tile Tile that should show the red error square.
+ */
+inline void SetRedErrorSquare(TileIndex tile) { openttd_rust_set_red_error_square(tile.base()); }
+
+/**
+ * Highlight \a w by \a h tiles at the cursor.
+ * @param w Width of the highlighted tiles rectangle.
+ * @param h Height of the highlighted tiles rectangle.
+ */
+inline void SetTileSelectSize(int w, int h) { openttd_rust_set_tile_select_size(w, h); }
+
+inline void SetTileSelectBigSize(int ox, int oy, int sx, int sy) { openttd_rust_set_tile_select_big_size(ox, oy, sx, sy); }
 
 inline void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom) { openttd_rust_viewport_do_draw(&vp, left, top, right, bottom); }
 
-bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false);
-bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false);
-
-void RebuildViewportOverlay(Window *w);
-
-bool ScrollMainWindowToTile(TileIndex tile, bool instant = false);
-bool ScrollMainWindowTo(int x, int y, int z = -1, bool instant = false);
+inline bool ScrollMainWindowToTile(TileIndex tile, bool instant = false) { return openttd_rust_scroll_main_window_to_tile(tile.base(), instant) != 0; }
+inline bool ScrollMainWindowTo(int x, int y, int z = -1, bool instant = false) { return openttd_rust_scroll_main_window_to(x, y, z, instant) != 0; }
 
 void UpdateAllVirtCoords();
 void ClearAllCachedNames();
 
-extern Point _tile_fract_coords;
+extern "C" Point _tile_fract_coords;
 
 /**
  * Mark a tile given by its index dirty for repaint.
@@ -117,18 +125,16 @@ extern Point _tile_fract_coords;
  */
 inline void MarkTileDirtyByTile(TileIndex tile) { openttd_rust_mark_tile_dirty(tile.base()); }
 
-Point GetViewportStationMiddle(const Viewport &vp, const Station *st);
-
 struct Station;
 struct Waypoint;
 struct Town;
 
+Point GetViewportStationMiddle(const Viewport &vp, const Station *st);
 void SetViewportCatchmentStation(const Station *st, bool sel);
 void SetViewportStationRect(const Station *st, bool sel);
 void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel);
 void SetViewportWaypointRect(const Waypoint *wp, bool sel);
-void SetViewportCatchmentTown(const Town *t, bool sel);
-void MarkCatchmentTilesDirty();
+inline void SetViewportCatchmentTown(const Town *t, bool sel) { openttd_rust_set_viewport_catchment_town(t, sel); }
 
 template <class T>
 void SetViewportCatchmentSpecializedStation(const T *st, bool sel);

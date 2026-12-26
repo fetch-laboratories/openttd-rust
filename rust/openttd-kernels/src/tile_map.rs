@@ -506,17 +506,21 @@ impl crate::map_func::World<'_> {
     pub(crate) fn tile_pixel_height(&self, t: TileIndex) -> i32 {
         self.tile_height(t) * crate::tile_type::TILE_HEIGHT.cast_signed()
     }
-    /// `TilePixelHeightOutsideMap`.
+    /// `TileHeightOutsideMap`.
     #[inline]
-    pub(crate) fn tile_pixel_height_outside_map(&self, x: i32, y: i32) -> i32 {
+    pub(crate) fn tile_height_outside_map(&self, x: i32, y: i32) -> i32 {
         let (width, height) = self.size();
-        let tile_height = match tile_height_outside_map(&self.types, x, y, width, height) {
+        match tile_height_outside_map(&self.types, x, y, width, height) {
             Some(value) => value,
             None => self.asserted_sized_retry((x, y), |m, (x, y), width, height| {
                 tile_height_outside_map(m, x, y, width, height)
             }),
-        };
-        tile_height * crate::tile_type::TILE_HEIGHT.cast_signed()
+        }
+    }
+    /// `TilePixelHeightOutsideMap`.
+    #[inline]
+    pub(crate) fn tile_pixel_height_outside_map(&self, x: i32, y: i32) -> i32 {
+        self.tile_height_outside_map(x, y) * crate::tile_type::TILE_HEIGHT.cast_signed()
     }
     /// `GetTilePixelSlopeOutsideMap`.
     #[expect(

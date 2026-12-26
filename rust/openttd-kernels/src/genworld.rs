@@ -25,9 +25,14 @@ use crate::landscape_generation;
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
 use crate::settings_type::settings_game;
+use crate::sprites::{PAL_NONE, SPR_CURSOR_ZZZ};
 use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileType};
+use crate::tilehighlight_type::HighLightStyle;
 use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use crate::viewport::mark_tile_dirty_by_tile;
+use crate::viewport::movement::scroll_main_window_to_tile;
+use crate::viewport::placing::{reset_object_to_place, set_object_to_place};
+use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::Cell;
 
 /// Constants related to world generation (`LandscapeGenerator : uint8_t`). Order of these
@@ -248,7 +253,6 @@ pub struct WorldServices {
     /// `HasModalProgress`.
     pub modal: extern "C" fn() -> bool,
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
-    pub place_cursor: extern "C" fn(),
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
     /// `ResetWindowSystem`.
@@ -372,6 +376,17 @@ impl GenWorld<'_> {
     }
 }
 
+/// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
+fn place_cursor() {
+    set_object_to_place(
+        SPR_CURSOR_ZZZ,
+        PAL_NONE,
+        HighLightStyle::HT_NONE,
+        WindowClass::WC_MAIN_WINDOW,
+        WindowNumber::from_base(0),
+    );
+}
+
 /// Generation is done; show windows again and delete the progress window.
 fn cleanup_generation(s: &WorldServices) {
     set_generating(false);
@@ -425,7 +440,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         // SAFETY: `SetSeed` only stores to the randomizer.
         unsafe { random_func::with_random_stream(|random| random.set_seed(seed)) };
         world.set_generating_world_progress(GenWorldProgress::GWP_MAP_INIT, 2)?;
-        (s.place_cursor)();
+        place_cursor();
         crate::script_object::initialize_randomizers();
 
         crate::newgrf_storage::switch_mode(
@@ -597,7 +612,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             false,
         );
 
-        crate::window_func::reset_object_to_place();
+        reset_object_to_place();
         cur_company.trash();
         // `_current_company = _local_company = GenWorldInfo::lc`.
         let company = parent.company();
@@ -844,7 +859,7 @@ pub(crate) fn generate_world(
 
         /* Create toolbars */
         (s.setup_windows)();
-        (s.place_cursor)();
+        place_cursor();
 
         (s.unshow_error)();
         (s.close_windows)();
@@ -855,10 +870,7 @@ pub(crate) fn generate_world(
         /* Centre the view on the map */
         let view = crate::map_func::World::new(parent.shared());
         let map = view.dimensions;
-        crate::window_func::scroll_main_window_to_tile(
-            map.tile_xy(map.size_x() / 2, view.size_y() / 2),
-            true,
-        );
+        scroll_main_window_to_tile(map.tile_xy(map.size_x() / 2, view.size_y() / 2), true);
         true
     };
     crate::session::complete((parent.world_setup_end)(session.frame()))?;
@@ -1000,7 +1012,6 @@ crate::abi::layouts! {
         exit_game,
         hide_windows,
         modal,
-        place_cursor,
         prepare_progress,
         reset_windows,
         set_exit,

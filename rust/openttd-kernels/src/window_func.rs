@@ -13,14 +13,11 @@
 //! `newgrf_debug.rs`. Every service is a synchronous `noexcept` call that holds no Rust
 //! borrow. Call sites write the original's default arguments out.
 
-use crate::viewport_type::Viewport;
+use crate::services_assert::native_assert;
+use crate::viewport_type::{Viewport, ViewportRef};
+use crate::window_gui::{WindowRecord, WindowRef};
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use std::sync::OnceLock;
-
-/// Opaque native `Window`.
-pub struct Window {
-    _private: [u8; 0],
-}
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -32,16 +29,22 @@ crate::abi::service_table! {
         pub close_window_by_id: extern "C" fn(u16, i32, bool, i32),
         /// `DeleteNewGRFInspectWindow(feature, index)`.
         pub delete_newgrf_inspect_window: extern "C" fn(u8, u32),
+        /// `FindWindowById(cls, number)`.
+        pub find_window_by_id: extern "C" fn(u16, i32) -> *mut WindowRecord,
+        /// `FindWindowFromPt(x, y)`.
+        pub find_window_from_pt: extern "C" fn(i32, i32) -> *mut WindowRecord,
         /// `InvalidateNewGRFInspectWindow(feature, index)`.
         pub invalidate_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `InvalidateWindowClassesData(cls, data, gui_scope)`.
         pub invalidate_window_classes_data: extern "C" fn(u16, i32, bool),
         /// `InvalidateWindowData(cls, number, data, gui_scope)`.
         pub invalidate_window_data: extern "C" fn(u16, i32, i32, bool),
-        /// `ResetObjectToPlace()`.
-        pub reset_object_to_place: extern "C" fn(),
-        /// `ScrollMainWindowToTile(tile, instant)`.
-        pub scroll_main_window_to_tile: extern "C" fn(u32, bool),
+        /// `w->RaiseWidgetWhenLowered(widget_index)`.
+        pub raise_widget_when_lowered: extern "C" fn(*mut WindowRecord, WidgetID),
+        /// `w->SetWidgetDirty(widget_index)`.
+        pub set_widget_dirty: extern "C" fn(*const WindowRecord, WidgetID),
+        /// `w->SetWidgetDisabledState(widget_index, disab_stat)`.
+        pub set_widget_disabled_state: extern "C" fn(*mut WindowRecord, WidgetID, bool),
         /// `SetWindowClassesDirty(cls)`.
         pub set_window_classes_dirty: extern "C" fn(u16),
         /// `SetWindowDirty(cls, number)`.
@@ -50,9 +53,9 @@ crate::abi::service_table! {
         pub set_window_widget_dirty: extern "C" fn(u16, i32, i32),
         /// The window after `previous` in `Window::IterateFromBack()`, the first one for null, or
         /// null at the end.
-        pub window_from_back: extern "C" fn(*const Window) -> *const Window,
+        pub window_from_back: extern "C" fn(*const WindowRecord) -> *mut WindowRecord,
         /// `window->viewport.get()`.
-        pub window_viewport: extern "C" fn(*const Window) -> *const Viewport,
+        pub window_viewport: extern "C" fn(*const WindowRecord) -> *mut Viewport,
     }
 }
 
@@ -65,6 +68,12 @@ extern "C" fn unbound_close_window_by_id(_: u16, _: i32, _: bool, _: i32) {
 extern "C" fn unbound_delete_newgrf_inspect_window(_: u8, _: u32) {
     std::process::abort()
 }
+extern "C" fn unbound_find_window_by_id(_: u16, _: i32) -> *mut WindowRecord {
+    std::process::abort()
+}
+extern "C" fn unbound_find_window_from_pt(_: i32, _: i32) -> *mut WindowRecord {
+    std::process::abort()
+}
 extern "C" fn unbound_invalidate_newgrf_inspect_window(_: u8, _: u32) {
     std::process::abort()
 }
@@ -74,10 +83,13 @@ extern "C" fn unbound_invalidate_window_classes_data(_: u16, _: i32, _: bool) {
 extern "C" fn unbound_invalidate_window_data(_: u16, _: i32, _: i32, _: bool) {
     std::process::abort()
 }
-extern "C" fn unbound_reset_object_to_place() {
+extern "C" fn unbound_raise_widget_when_lowered(_: *mut WindowRecord, _: WidgetID) {
     std::process::abort()
 }
-extern "C" fn unbound_scroll_main_window_to_tile(_: u32, _: bool) {
+extern "C" fn unbound_set_widget_dirty(_: *const WindowRecord, _: WidgetID) {
+    std::process::abort()
+}
+extern "C" fn unbound_set_widget_disabled_state(_: *mut WindowRecord, _: WidgetID, _: bool) {
     std::process::abort()
 }
 extern "C" fn unbound_set_window_classes_dirty(_: u16) {
@@ -89,10 +101,10 @@ extern "C" fn unbound_set_window_dirty(_: u16, _: i32) {
 extern "C" fn unbound_set_window_widget_dirty(_: u16, _: i32, _: i32) {
     std::process::abort()
 }
-extern "C" fn unbound_window_from_back(_: *const Window) -> *const Window {
+extern "C" fn unbound_window_from_back(_: *const WindowRecord) -> *mut WindowRecord {
     std::process::abort()
 }
-extern "C" fn unbound_window_viewport(_: *const Window) -> *const Viewport {
+extern "C" fn unbound_window_viewport(_: *const WindowRecord) -> *mut Viewport {
     std::process::abort()
 }
 /// Services before the native table binds; each call aborts.
@@ -100,11 +112,14 @@ static UNBOUND: Services = Services {
     close_window_by_class: unbound_close_window_by_class,
     close_window_by_id: unbound_close_window_by_id,
     delete_newgrf_inspect_window: unbound_delete_newgrf_inspect_window,
+    find_window_by_id: unbound_find_window_by_id,
+    find_window_from_pt: unbound_find_window_from_pt,
     invalidate_newgrf_inspect_window: unbound_invalidate_newgrf_inspect_window,
     invalidate_window_classes_data: unbound_invalidate_window_classes_data,
     invalidate_window_data: unbound_invalidate_window_data,
-    reset_object_to_place: unbound_reset_object_to_place,
-    scroll_main_window_to_tile: unbound_scroll_main_window_to_tile,
+    raise_widget_when_lowered: unbound_raise_widget_when_lowered,
+    set_widget_dirty: unbound_set_widget_dirty,
+    set_widget_disabled_state: unbound_set_widget_disabled_state,
     set_window_classes_dirty: unbound_set_window_classes_dirty,
     set_window_dirty: unbound_set_window_dirty,
     set_window_widget_dirty: unbound_set_window_widget_dirty,
@@ -135,18 +150,6 @@ fn bind(services: &'static Services) {
 /// The bound table, or the aborting services before the native table binds.
 pub(crate) fn services() -> &'static Services {
     SERVICES.get().copied().unwrap_or(&UNBOUND)
-}
-
-/// `ResetObjectToPlace`: reset the cursor and mouse mode handling back to default (normal
-/// cursor, only clicking in windows).
-pub(crate) fn reset_object_to_place() {
-    (services().reset_object_to_place)();
-}
-
-/// `ScrollMainWindowToTile`: scrolls the viewport of the main window to a given location.
-/// `instant`: jump to the location instead of slowly moving to it.
-pub(crate) fn scroll_main_window_to_tile(tile: crate::tile_type::TileIndex, instant: bool) {
-    (services().scroll_main_window_to_tile)(tile.base(), instant);
 }
 
 /// `SetWindowDirty`: mark the window of the given class and number as dirty.
@@ -199,28 +202,60 @@ pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
     (services().close_window_by_class)(cls.to_underlying(), data);
 }
 
+/// `FindWindowById`: find a window by its class and window number.
+pub(crate) fn find_window_by_id(cls: WindowClass, number: WindowNumber) -> Option<WindowRef> {
+    WindowRef::from_ptr((services().find_window_by_id)(
+        cls.to_underlying(),
+        number.base(),
+    ))
+}
+
+/// `FindWindowFromPt`: do a search for a window at specific coordinates. For this we start at the
+/// topmost window, obviously and work our way down to the bottom.
+pub(crate) fn find_window_from_pt(x: i32, y: i32) -> Option<WindowRef> {
+    WindowRef::from_ptr((services().find_window_from_pt)(x, y))
+}
+
+/// `GetMainWindow`: get the main window, i.e. `FindWindowById(WC_MAIN_WINDOW, 0)`. If the main
+/// window is not available, this function will trigger an assert.
+pub(crate) fn get_main_window() -> WindowRef {
+    let w = find_window_by_id(WindowClass::WC_MAIN_WINDOW, WindowNumber::from_base(0));
+    native_assert!(w.is_some());
+    w.expect("the main window is open")
+}
+
+/// The window in front of another in `Window::IterateFromBack()`, or the last one for none.
+pub(crate) fn window_in_front_of(w: Option<WindowRef>) -> Option<WindowRef> {
+    let previous = w.map_or(std::ptr::null(), |w| w.as_ptr().cast_const());
+    WindowRef::from_ptr((services().window_from_back)(previous))
+}
+
+/// `Window::Iterate()`: all windows from the back to the front. The next one is looked up after
+/// the loop is done with one, as by the original's iterator.
+pub(crate) fn windows_from_back() -> impl Iterator<Item = WindowRef> {
+    let mut previous = None;
+    std::iter::from_fn(move || {
+        previous = window_in_front_of(previous);
+        previous
+    })
+}
+
 /// The viewports of `Window::IterateFromBack()`, without the windows that have none, each
 /// copied as it is reached.
-#[expect(
-    unsafe_code,
-    reason = "a copy of the viewport of a window in the native list"
-)]
 pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
-    let next = |previous| {
-        let window = (services().window_from_back)(previous);
-        (!window.is_null()).then_some(window)
-    };
-    std::iter::successors(next(std::ptr::null()), move |&window| next(window))
-        // SAFETY: The window owns its viewport, null or live, and nothing changes it here.
-        .filter_map(|window| unsafe { (services().window_viewport)(window).as_ref() }.copied())
+    windows_from_back()
+        .filter_map(WindowRef::viewport)
+        .map(ViewportRef::get)
 }
 
 /// A recording window table shared by the tests of every caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{Services, Window};
+    use super::Services;
+    use crate::geometry_type::Rect;
     use crate::newgrf::GrfSpecFeature;
     use crate::viewport_type::Viewport;
+    use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef};
     use crate::window_type::{WidgetID, WindowClass, WindowNumber};
     use std::cell::{Cell, RefCell};
 
@@ -233,8 +268,7 @@ pub(crate) mod testing {
         InvalidateNewGRFInspectWindow(GrfSpecFeature, u32),
         InvalidateWindowClassesData(WindowClass, i32, bool),
         InvalidateWindowData(WindowClass, WindowNumber, i32, bool),
-        ResetObjectToPlace,
-        ScrollMainWindowToTile(crate::tile_type::TileIndex, bool),
+        RaiseWidgetWhenLowered(WindowClass, WidgetID),
         SetWindowClassesDirty(WindowClass),
         SetWindowDirty(WindowClass, WindowNumber),
         SetWindowWidgetDirty(WindowClass, WindowNumber, WidgetID),
@@ -315,66 +349,157 @@ pub(crate) mod testing {
             widget_index,
         ));
     }
-    extern "C" fn reset_object_to_place() {
-        push(Effect::ResetObjectToPlace);
+    /// The window at an address that the code under test passed.
+    fn window(w: *const WindowRecord) -> WindowRef {
+        WindowRef::from_ptr(w.cast_mut()).expect("a window")
     }
-    extern "C" fn scroll_main_window_to_tile(tile: u32, instant: bool) {
-        push(Effect::ScrollMainWindowToTile(
-            crate::tile_type::TileIndex::from_base(tile),
-            instant,
+    extern "C" fn raise_widget_when_lowered(w: *mut WindowRecord, widget_index: WidgetID) {
+        push(Effect::RaiseWidgetWhenLowered(
+            window(w).window_class(),
+            widget_index,
         ));
     }
-    type Walk = (&'static [Option<Viewport>], Option<fn()>);
+    extern "C" fn set_widget_dirty(w: *const WindowRecord, widget_index: WidgetID) {
+        let w = window(w);
+        push(Effect::SetWindowWidgetDirty(
+            w.window_class(),
+            w.window_number(),
+            widget_index,
+        ));
+    }
+    /// A window of a test.
+    #[repr(C)]
+    struct TestWindow {
+        /// What the code under test sees, whose address is also the window's.
+        record: WindowRecord,
+        viewport: Option<Viewport>,
+    }
     thread_local! {
-        /// The viewports of the windows from back to front, none for a window without one, and
-        /// what is called where the walk begins.
-        static VIEWPORTS: Cell<Walk> =
-            const { Cell::new((&[], None)) };
+        /// The open windows from back to front, each at an address that stays.
+        static WINDOWS_FROM_BACK: RefCell<Vec<*mut TestWindow>> = const { RefCell::new(Vec::new()) };
+        /// What is called where a walk over them begins.
+        static WALK_OBSERVER: Cell<Option<fn()>> = const { Cell::new(None) };
     }
-    /// Give this thread's windows, from back to front, these viewports. `observe` is called as
-    /// each walk over them begins, which is where a sound with a place is played. Neither adds
-    /// to the recorded calls; without a call of this there are no windows.
-    pub(crate) fn set_viewports(viewports: &'static [Option<Viewport>], observe: Option<fn()>) {
-        VIEWPORTS.set((viewports, observe));
-    }
-    /// A window is named by the address of its entry in the list.
-    extern "C" fn window_from_back(previous: *const Window) -> *const Window {
-        let (viewports, observe) = VIEWPORTS.get();
-        let windows = viewports.as_ptr_range();
-        let next = if previous.is_null() {
-            if let Some(observe) = observe {
-                observe();
-            }
-            windows.start
-        } else {
-            previous.cast::<Option<Viewport>>().wrapping_add(1)
+    /// Open a window in front of the others, at a place on the screen, on this thread. Without a
+    /// call of this there are no windows.
+    pub(crate) fn open_window(
+        cls: WindowClass,
+        number: WindowNumber,
+        place: Rect,
+        viewport: Option<Viewport>,
+        handler: &'static WindowHandlerTable,
+    ) -> WindowRef {
+        bind();
+        let record = WindowRecord {
+            handler,
+            left: place.left,
+            top: place.top,
+            width: place.right - place.left,
+            height: place.bottom - place.top,
+            window_number: number,
+            window_class: cls,
+            unused: [0; 2],
         };
-        if next == windows.end {
-            std::ptr::null()
-        } else {
-            next.cast()
-        }
+        let window = Box::into_raw(Box::new(TestWindow { record, viewport }));
+        WINDOWS_FROM_BACK.with_borrow_mut(|windows| windows.push(window));
+        WindowRef::from_ptr(window.cast()).expect("a box has an address")
     }
-    extern "C" fn window_viewport(window: *const Window) -> *const Viewport {
-        let mut windows = VIEWPORTS.get().0.iter();
-        let window = windows.find(|entry| std::ptr::eq(std::ptr::from_ref(*entry).cast(), window));
-        let viewport = window.expect("a window of the list").as_ref();
-        viewport.map_or(std::ptr::null(), std::ptr::from_ref)
+    /// Close a window. Its record stays alive, as until the next `InputLoop`.
+    pub(crate) fn close_window(w: WindowRef) {
+        WINDOWS_FROM_BACK.with_borrow_mut(|windows| {
+            windows.retain(|&window| window.cast() != w.as_ptr());
+        });
+    }
+    /// Give this thread's windows, from back to front, these viewports and nothing else. `observe`
+    /// is called as each walk over them begins, which is where a sound with a place is played.
+    /// Neither adds to the recorded calls.
+    pub(crate) fn set_viewports(viewports: &[Option<Viewport>], observe: Option<fn()>) {
+        WINDOWS_FROM_BACK.take();
+        for &viewport in viewports {
+            let nowhere = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            open_window(
+                WindowClass::WC_MAIN_WINDOW,
+                WindowNumber::from_base(0),
+                nowhere,
+                viewport,
+                &NO_HANDLER,
+            );
+        }
+        WALK_OBSERVER.set(observe);
+    }
+    /// The callbacks of a window that gets none.
+    pub(crate) static NO_HANDLER: WindowHandlerTable = WindowHandlerTable::TEST_TABLE;
+
+    /// The first window, from the back, that fits.
+    fn find(fits: impl Fn(WindowRef) -> bool) -> *mut WindowRecord {
+        WINDOWS_FROM_BACK.with_borrow(|windows| {
+            let mut windows = windows.iter().map(|window| window.cast());
+            windows
+                .find(|&w| fits(window(w)))
+                .unwrap_or(std::ptr::null_mut())
+        })
+    }
+    extern "C" fn find_window_by_id(cls: u16, number: i32) -> *mut WindowRecord {
+        find(|w| w.window_class().to_underlying() == cls && w.window_number().base() == number)
+    }
+    /// The windows of a test under one point do not overlap.
+    extern "C" fn find_window_from_pt(x: i32, y: i32) -> *mut WindowRecord {
+        find(|w| {
+            (w.left()..w.left() + w.width()).contains(&x)
+                && (w.top()..w.top() + w.height()).contains(&y)
+        })
+    }
+    extern "C" fn window_from_back(previous: *const WindowRecord) -> *mut WindowRecord {
+        if previous.is_null()
+            && let Some(observe) = WALK_OBSERVER.get()
+        {
+            observe();
+        }
+        WINDOWS_FROM_BACK.with_borrow(|windows| {
+            let next = if previous.is_null() {
+                0
+            } else {
+                let at = windows
+                    .iter()
+                    .position(|window| window.cast_const().cast() == previous);
+                at.expect("a window of the list") + 1
+            };
+            windows
+                .get(next)
+                .map_or(std::ptr::null_mut(), |window| window.cast())
+        })
+    }
+    #[expect(unsafe_code, reason = "names a member of a leaked window")]
+    extern "C" fn window_viewport(w: *const WindowRecord) -> *mut Viewport {
+        // SAFETY: Every window of a test is a `TestWindow` that is never freed, and only the code
+        // under test changes its viewport, through the address this returns.
+        let viewport = unsafe { &mut (*w.cast::<TestWindow>().cast_mut()).viewport };
+        viewport
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut)
     }
     static WINDOWS: Services = Services {
         close_window_by_class,
         close_window_by_id,
         delete_newgrf_inspect_window,
+        find_window_by_id,
+        find_window_from_pt,
         invalidate_newgrf_inspect_window,
         invalidate_window_classes_data,
         invalidate_window_data,
-        reset_object_to_place,
-        scroll_main_window_to_tile,
+        raise_widget_when_lowered,
+        set_widget_dirty,
         set_window_classes_dirty,
         set_window_dirty,
         set_window_widget_dirty,
         window_from_back,
         window_viewport,
+        ..Services::TEST_TABLE
     };
 
     /// Bind the recording table once for the process. The first binding stays, so a test that

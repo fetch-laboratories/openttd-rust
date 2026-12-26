@@ -6,7 +6,7 @@
  */
 
 //! Handling of all viewports (`viewport.cpp`): drawing them, creating them and marking what they
-//! show for repaint. Signs, scrolling, clicks and the placement of objects are still C++.
+//! show for repaint, scrolling them, and the tools that select tiles in them. Signs are still C++.
 //!
 //! ```text
 //! The in-game coordinate system looks like this
@@ -65,7 +65,10 @@
 //! sprites. So no borrow of the drawer lasts over a slot; the tile they draw ([`CUR_TI`]) and the
 //! area they draw to ([`VD_DPI`]) are statics of their own that only raw pointers reach.
 
+mod drag;
 pub(crate) mod highlight;
+pub(crate) mod movement;
+pub(crate) mod placing;
 mod sorter;
 pub(crate) mod sprites;
 #[cfg(test)]
@@ -82,7 +85,6 @@ use crate::gfx_type::{DrawPixelInfo, SubSprite};
 use crate::landscape::{inverse_remap_coords, remap_coords};
 use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
-use crate::movement::get_slope_pixel_z;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
@@ -94,8 +96,11 @@ use crate::tile_type::{
     MAX_BUILDING_PIXELS, TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex, TileType,
 };
 use crate::vehicle_base;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::Viewport;
+use crate::window_func::get_main_window;
+use crate::window_gui::WindowRecord;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
@@ -110,6 +115,12 @@ crate::abi::service_table! {
         pub add_signs: extern "C" fn(*mut DrawPixelInfo),
         /// `ViewportAddVehicles(dpi)`.
         pub add_vehicles: extern "C" fn(*mut DrawPixelInfo),
+        /// `CheckClickOnVehicle(vp, x, y)`: the closest vehicle on a clicked place, or null.
+        pub check_click_on_vehicle: extern "C" fn(*const Viewport, i32, i32) -> *mut VehicleRecord,
+        /// `CheckClickOnViewportSign(vp, x, y)`.
+        pub check_click_on_viewport_sign: extern "C" fn(*const Viewport, i32, i32) -> u8,
+        /// `ClickTile(tile)`: the `click_tile_proc` of the tile's type.
+        pub click_tile: extern "C" fn(u32) -> u8,
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
@@ -118,8 +129,8 @@ crate::abi::service_table! {
         pub draw_strings: extern "C" fn(ZoomLevel),
         /// `_tile_type_procs[tile_type]->draw_tile_proc(ti)`.
         pub draw_tile: extern "C" fn(TileType, *mut TileInfo),
-        /// `GetMainWindow()->viewport.get()`.
-        pub main_viewport: extern "C" fn() -> *const Viewport,
+        /// `RebuildViewportOverlay(w)`: the overlay of the window's viewport changed its place.
+        pub rebuild_viewport_overlay: extern "C" fn(*mut WindowRecord),
     }
 }
 
@@ -225,6 +236,13 @@ const fn map_xyz_to_viewport(vp: &Viewport, x: i32, y: i32, z: i32) -> Point {
     }
 }
 
+/// Where a viewport shows a live vehicle in its centre.
+fn vehicle_place(vp: &Viewport, vehicle: VehicleID) -> Point {
+    let pool = vehicle_base::pool(crate::services_assert::shared());
+    let veh = vehicle_base::get_asserted(&pool, vehicle).expect("a view follows a live vehicle");
+    map_xyz_to_viewport(vp, veh.x_pos(), veh.y_pos(), veh.z_pos())
+}
+
 /// What a new viewport shows.
 #[derive(Clone, Copy, Debug)]
 enum Focus {
@@ -236,10 +254,6 @@ enum Focus {
 
 /// `InitializeWindowViewport`: initialize viewport of the window for use. `vp` has its place on
 /// the screen and its size already, and is otherwise zero.
-#[expect(
-    unsafe_code,
-    reason = "reads a live vehicle and the main window's viewport"
-)]
 fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewport {
     let gui = &settings_client().gui;
     vp.zoom = clamp(zoom, gui.zoom_min.get(), gui.zoom_max.get());
@@ -251,15 +265,12 @@ fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewp
     let pt = match focus {
         Focus::Vehicle(vehicle) => {
             vp.follow_vehicle = vehicle;
-            let pool = vehicle_base::pool(crate::services_assert::shared());
-            let veh =
-                vehicle_base::get_asserted(&pool, vehicle).expect("a view follows a live vehicle");
-            map_xyz_to_viewport(&vp, veh.x_pos(), veh.y_pos(), veh.z_pos())
+            vehicle_place(&vp, vehicle)
         }
         // No tile? Use center of main viewport.
         Focus::Tile(TileIndex::INVALID_TILE) => {
-            // SAFETY: The main window has a viewport, and nothing changes it here.
-            let main = unsafe { (services().main_viewport)().read() };
+            let main = get_main_window().viewport();
+            let main = main.expect("the main window has a viewport").get();
 
             // center on same place as main window (zoom is maximum, no adjustment needed)
             Point {
@@ -278,7 +289,12 @@ fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewp
             let map = shared.map();
             let x = map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed();
             let y = map.tile_y(tile).wrapping_mul(TILE_SIZE).cast_signed();
-            map_xyz_to_viewport(&vp, x, y, get_slope_pixel_z(shared, x, y, false))
+            map_xyz_to_viewport(
+                &vp,
+                x,
+                y,
+                crate::movement::get_slope_pixel_z(shared, x, y, false),
+            )
         }
     };
 

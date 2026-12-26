@@ -174,7 +174,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 		.rebuild_viewport_kdtree = []() noexcept { RebuildViewportKdtree(); },
 		.reset_signal_handlers = []() noexcept { ResetSignalHandlers(); },
 		.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
-		.reset_viewport = []() noexcept { ResetViewportAfterLoadGame(); },
 		.road = &GetRustRoadCommandServices(),
 		.savegame_type = &_savegame_type,
 		.session = &GetRustSessionServices(),

@@ -679,7 +679,7 @@ impl Services {
                 let world = crate::map_func::World::new(shared);
                 // SAFETY: The live station owner; the visits read only the map and caches.
                 unsafe {
-                    crate::station::for_each_catchment_tile(station_state, &catchment, |tile| {
+                    crate::station::for_each_catchment_tile(station_state, catchment.map, |tile| {
                         if !world.is_tile_type(tile, TileType::MP_HOUSE) {
                             return;
                         }

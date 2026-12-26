@@ -15,24 +15,16 @@
 #include "../zoom_type.h"
 #include "saveload.h"
 #include "../rust/saveload_ffi.h"
-#include "abi-record-misc_sl.h"
 
-extern "C" OpenTTDSavedScrollPosition *openttd_rust_saved_scrollpos();
 extern "C" void openttd_rust_reset_old_waypoints();
+extern "C" void openttd_rust_save_viewport_before_save_game();
 
 /** Initialize the old names table memory. */
 inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
 
 std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 
-void SaveViewportBeforeSaveGame();
-void ResetViewportAfterLoadGame();
-
-
-/* Keep track of current game position; Rust stores it (saveload/misc_sl.rs). */
-#define _saved_scrollpos_x (openttd_rust_saved_scrollpos()->x)
-#define _saved_scrollpos_y (openttd_rust_saved_scrollpos()->y)
-#define _saved_scrollpos_zoom (openttd_rust_saved_scrollpos()->zoom)
+inline void SaveViewportBeforeSaveGame() { openttd_rust_save_viewport_before_save_game(); }
 
 extern SavegameType _savegame_type;
 

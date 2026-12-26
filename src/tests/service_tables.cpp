@@ -47,6 +47,8 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle_cmd) \
 	X(vehiclelist) \
 	X(viewport) \
+	X(window_handler) \
+	X(window_openers) \
 	X(engine) \
 	X(engine_capabilities) \
 	X(aircraft_cmd) \
