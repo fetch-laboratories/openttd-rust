@@ -934,7 +934,8 @@ pub(crate) fn reinit_all_windows(zoom_changed: bool) {
     (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
 }
 
-/// `SaveToConfig`: save the values to the configuration file.
+/// `SaveToConfig`.
+/// Save the values to the configuration file
 pub(crate) fn save_to_config() {
     (services().save_to_config)();
 }

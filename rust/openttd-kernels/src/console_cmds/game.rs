@@ -627,6 +627,8 @@ pub(super) fn con_companies(argv: &[&[u8]]) -> bool {
         let colour = crate::company_identity::company_colour(index);
         let colour = STR_COLOUR_DARK_BLUE.base() + u32::from(colour.to_underlying());
         let colour = get_string(StringID::from_base(colour), []);
+        let money = read_field!(c.finances(), money);
+        let current_loan = read_field!(c.finances(), current_loan);
         let vehicles = |r#type| num_vehicle(c, r#type);
         iconsole_print!(
             CC_INFO,
@@ -635,8 +637,8 @@ pub(super) fn con_companies(argv: &[&[u8]]) -> bool {
             Bytes(&colour),
             Bytes(&company_name),
             c.inaugurated_year().base(),
-            read_field!(c.finances(), money),
-            read_field!(c.finances(), current_loan),
+            money,
+            current_loan,
             calculate_company_value(s, c, true),
             vehicles(VehicleType::VEH_TRAIN),
             vehicles(VehicleType::VEH_ROAD),
