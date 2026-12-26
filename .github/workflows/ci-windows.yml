@@ -295,9 +295,9 @@ jobs:
         changed=true
         if [ -n "$MERGE" ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
           rules='^(src/)?CMakeLists\.txt$|\.cmake(\.in)?$|^cmake/|(^|/)Cargo\.(toml|lock)$|(^|/)build\.rs$|^\.cargo/'
-          rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/(strgen|settingsgen)/|^vcpkg|^\.github/"
+          rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/strgen/|^vcpkg|^\.github/"
           # A generators-only configure and its test read these source lists too.
-          rules="$rules|^src/(script|script/api|table/settings)/CMakeLists\.txt$"
+          rules="$rules|^src/script/(api/)?CMakeLists\.txt$"
           rules="$rules|^tools/(check-rust-platform|migration|generate-abi)\.py$|^\""
           grep -qE "$rules" <<< "$paths" || changed=false
         fi

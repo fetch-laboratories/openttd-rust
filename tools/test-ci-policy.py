@@ -793,7 +793,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 (["src/CMakeLists.txt"], "true"),
                 (["src/script/CMakeLists.txt"], "true"),
                 (["src/script/api/CMakeLists.txt"], "true"),
-                (["src/table/settings/CMakeLists.txt"], "true"),
                 (["rust/openttd-kernels/Cargo.toml"], "true"),
                 (["rust/openttd-kernels/build.rs"], "true"),
                 (["rust/openttd-strgen/src/lib.rs"], "true"),
