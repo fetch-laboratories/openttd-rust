@@ -144,8 +144,6 @@ crate::abi::service_table! {
         pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
         /// The vehicle transaction table.
         pub transactions: &'static crate::vehicle_transactions::TransactionServices = &crate::test_tables::VEHICLE_TRANSACTION,
-        /// `UpdateAllTownVirtCoords()`.
-        pub update_all_town_virt_coords: extern "C" fn(),
     }
 }
 
@@ -941,11 +939,6 @@ pub(crate) fn update_newgrf_config_palette(_: i32) {
 /// `ReInitAllWindows`.
 pub(crate) fn reinit_all_windows(zoom_changed: bool) {
     (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
-}
-
-/// `UpdateAllTownVirtCoords`.
-pub(crate) fn update_all_town_virt_coords() {
-    (services().update_all_town_virt_coords)();
 }
 
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.

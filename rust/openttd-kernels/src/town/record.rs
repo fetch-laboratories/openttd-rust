@@ -7,8 +7,7 @@
 
 //! `town.h`: base of the town class. The town pool's items are the [`Town`] records themselves;
 //! no C++ shell exists, and the generated declaration is C++'s `Town`, which C++ reads in place
-//! through a view of the pool. C++'s drawing (phase 5) alone writes `cache.sign`, and its windows
-//! alone write `show_zone`.
+//! through a view of the pool. C++'s windows alone write `show_zone`.
 //!
 //! Contract: every access runs with the game-state mutex held. A town is live from the lookup or
 //! allocation that returns it until its deletion. Services, resolvers and commands can revisit
@@ -64,7 +63,7 @@ crate::abi::shared_records! {
         pub num_houses: u32,
         /// Current population of people
         pub population: u32,
-        /// Location of name sign, `UpdateVirtCoord` updates this. Only C++ writes it.
+        /// Location of name sign, `update_virt_coord` updates this.
         pub sign: TrackedViewportSign => "TrackedViewportSign",
         /// Is this town a source/destination of a subsidy?
         pub part_of_subsidy: PartsOfSubsidy => "PartsOfSubsidy",
@@ -238,6 +237,17 @@ record_accessors! {
     get show_zone: bool;
     /// `t->index` of the live town `t`.
     get index: TownID;
+    /// `t->larger_town` of the live town `t`.
+    get larger_town: bool;
+    /// `t->xy` of the live town `t`.
+    get xy: TileIndex;
+}
+record_accessors! {
+    t: Town => t, cache;
+    /// `t->cache.population` of the live town `t`.
+    get population: u32;
+    /// `t->cache.sign` of the live town `t`.
+    both sign, set_sign: TrackedViewportSign;
 }
 
 /// `delete t`: `~Town`, then the slot is freed, then `Town::PostDestructor`. The slot stays

@@ -28,9 +28,7 @@ pub(crate) fn rebuild_town_kdtree(s: &Services) {
     // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
     // live towns.
     unsafe {
-        (*TREE.get()).build(ids, &|id, dim| coordinate(map, id, dim), &|keys| {
-            crate::kdtree::native_split(s, keys)
-        });
+        (*TREE.get()).build(ids, &|id, dim| coordinate(map, id, dim));
     }
 }
 /// `Insert` into one of the trees.
@@ -39,9 +37,7 @@ fn insert_into(tree: &GameState<Kdtree<TownID>>, s: &Services, id: TownID) {
     // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
     // live towns.
     unsafe {
-        (*tree.get()).insert(id, &|id, dim| coordinate(map, id, dim), &|keys| {
-            crate::kdtree::native_split(s, keys)
-        });
+        (*tree.get()).insert(id, &|id, dim| coordinate(map, id, dim));
     }
 }
 /// `Remove` from one of the trees.
@@ -50,9 +46,7 @@ fn remove_from(tree: &GameState<Kdtree<TownID>>, s: &Services, id: TownID) {
     // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
     // live towns.
     unsafe {
-        (*tree.get()).remove(id, &|id, dim| coordinate(map, id, dim), &|keys| {
-            crate::kdtree::native_split(s, keys)
-        });
+        (*tree.get()).remove(id, &|id, dim| coordinate(map, id, dim));
     }
 }
 /// `FindNearest(TileX(tile), TileY(tile))` of one of the trees.

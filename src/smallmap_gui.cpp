@@ -990,16 +990,16 @@ protected:
 		for (const Town *t : _town_pool.Iterate()) {
 			/* Remap the town coordinate */
 			Point pt = this->RemapTile(TileX(t->xy), TileY(t->xy));
-			int x = pt.x - this->subscroll - (t->cache.sign.width_small >> 1);
+			int x = pt.x - this->subscroll - (t->cache.sign.base.width_small >> 1);
 			int y = pt.y + vertical_padding;
 
 			/* Check if the town sign is within bounds */
-			if (x + t->cache.sign.width_small > dpi->left &&
+			if (x + t->cache.sign.base.width_small > dpi->left &&
 					x < dpi->left + dpi->width &&
 					y + GetCharacterHeight(FS_SMALL) > dpi->top &&
 					y < dpi->top + dpi->height) {
 				/* And draw it. */
-				DrawString(x, x + t->cache.sign.width_small, y, GetString(STR_SMALLMAP_TOWN, t->index));
+				DrawString(x, x + t->cache.sign.base.width_small, y, GetString(STR_SMALLMAP_TOWN, t->index));
 			}
 		}
 	}

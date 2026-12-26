@@ -42,7 +42,6 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
 	.undraw_chat_message = []() noexcept { if (_networking) NetworkUndrawChatMessage(); },
-	.update_all_virt_coords = []() noexcept { UpdateAllVirtCoords(); },
 	.use_system_cursor = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->UseSystemCursor(); },
 };
 /* Bound before main, as -h lists the base sets while the command line is read. */

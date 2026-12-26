@@ -13,7 +13,6 @@
 #include "../rail_gui.h"
 #include "../smallmap_gui.h"
 #include "../timer/timer_game_calendar.h"
-#include "../town.h"
 #include "../train.h"
 #include "../vehicle_base.h"
 #include "../viewport_func.h"
@@ -72,7 +71,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),
 		.transactions = &GetRustVehicleTransactionServices(),
-		.update_all_town_virt_coords = []() noexcept { UpdateAllTownVirtCoords(); },
 	};
 	return services;
 }

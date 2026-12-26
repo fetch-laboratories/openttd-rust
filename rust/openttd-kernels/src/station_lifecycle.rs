@@ -38,9 +38,11 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
+use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::zoom_type::ZoomLevel;
 
 use crate::industrytype::{self, IndustrySpec};
 use crate::random_func;
@@ -49,9 +51,7 @@ crate::abi::service_table! {
     fn abi_service_table;
     "OpenTTDStationLifecycleServices" ["station_lifecycle"] => pub struct Services {
         pub catchment: &'static crate::station::CatchmentServices = &crate::test_tables::CATCHMENT,
-        pub remove_sign: extern "C" fn(StationID),
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        pub sign_valid: extern "C" fn(*mut BaseStation) -> bool,
     }
 }
 impl Services {
@@ -631,9 +631,26 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     }
     crate::cargo_storage::CargoPacket::invalidate_all_from_station(id);
     crate::station::spatial::remove(s.shared, id);
-    if (s.sign_valid)(st) {
-        (s.remove_sign)(id);
-    }
+    kdtree::remove(ItemID::Station(id), &base_station_base::sign(st));
+}
+/// `st->sign.MarkDirty()` of `BaseStation::~BaseStation`, for the shell's destructor.
+///
+/// # Safety
+/// `st` is a live record.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_station_mark_sign_dirty(st: *const BaseStation) {
+    base_station_base::sign(st).base.mark_dirty(ZoomLevel::Max);
+}
+/// The sign's part of `Waypoint::~Waypoint`, for the shell's destructor.
+///
+/// # Safety
+/// `wp` is a live record.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_waypoint_remove_sign(wp: *const BaseStation) {
+    let id = ItemID::Waypoint(base_station_base::index(wp));
+    kdtree::remove(id, &base_station_base::sign(wp));
 }
 /// # Safety
 /// As `station_destruct`.

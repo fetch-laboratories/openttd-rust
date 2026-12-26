@@ -14,54 +14,15 @@
 #include "zoom_type.h"
 #include "vehicle_type.h"
 #include "abi-record-viewport.h"
+#include "abi-record-viewport_sign.h"
 
 class LinkGraphOverlay;
-
-/** Flags to control how Viewport Strings are rendered. */
-enum class ViewportStringFlag : uint8_t {
-	Small, ///< Draw using the small font.
-	Shadow, ///< Draw an extra text shadow. Should only be used with ViewportStringFlag::Small, as normal font already has a shadow.
-	ColourRect, ///< Draw a colour rect around the sign.
-	TransparentRect, ///< Draw a transparent rect around the sign.
-	TextColour, ///< Draw text in colour.
-};
-using ViewportStringFlags = EnumBitSet<ViewportStringFlag, uint8_t>;
 
 /**
  * Data structure for viewport, display of a part of the world
  */
 struct Viewport : ViewportRecord {
 	std::shared_ptr<LinkGraphOverlay> overlay;
-};
-
-/** Location information about a sign as seen on the viewport */
-struct ViewportSign {
-	int32_t center = 0; ///< The center position of the sign
-	int32_t top = 0; ///< The top of the sign
-	uint16_t width_normal = 0; ///< The width when not zoomed out (normal font)
-	uint16_t width_small = 0; ///< The width when zoomed out (small font)
-
-	auto operator<=>(const ViewportSign &) const = default;
-
-	void UpdatePosition(int center, int top, std::string_view str, std::string_view str_small = {});
-	void MarkDirty(ZoomLevel maxzoom = ZoomLevel::Max) const;
-};
-
-/** Specialised ViewportSign that tracks whether it is valid for entering into a Kdtree */
-struct TrackedViewportSign : ViewportSign {
-	bool kdtree_valid = false; ///< Are the sign data valid for use with the _viewport_sign_kdtree?
-
-	auto operator<=>(const TrackedViewportSign &) const = default;
-
-	/**
-	 * Update the position of the viewport sign.
-	 * Note that this function hides the base class function.
-	 */
-	void UpdatePosition(int center, int top, std::string_view str, std::string_view str_small = {})
-	{
-		this->kdtree_valid = true;
-		this->ViewportSign::UpdatePosition(center, top, str, str_small);
-	}
 };
 
 /**
