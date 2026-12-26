@@ -271,8 +271,7 @@ unsafe fn supplied_history(
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn position(state: *const Town) -> TileIndex {
-    // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).xy }
+    record::xy(state)
 }
 /// The members and pool operations `MakeDefaultName` uses of its `T`, a live pool item.
 pub(crate) trait DefaultName: Copy + PartialEq {
@@ -375,8 +374,7 @@ pub(crate) unsafe fn squared_town_zone_radius(state: *const Town, zone: HouseZon
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn population(state: *const Town) -> u32 {
-    // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).cache.population }
+    record::population(state)
 }
 /// Read only the canonical house count at the original observation point.
 ///
@@ -519,24 +517,24 @@ unsafe fn change_population(s: &Services, state: *mut Town, amount: i32) {
     );
 }
 /// `UpdateTownVirtCoord`: resize the sign (label) of the town after it changes population.
-#[expect(unsafe_code, reason = "field-sized loads of the live town")]
 pub(crate) fn update_town_virt_coord(s: &Services, t: *mut Town) {
     let index = index(t);
-    // SAFETY: The caller's live town; field-sized loads.
-    let (xy, larger_town, population) = unsafe { (position(t), (*t).larger_town, population(t)) };
-    let pt = remap_tile_coords(s, xy);
+    let pt = remap_tile_coords(s, record::xy(t));
 
     let mut sign = sign(t);
     kdtree::remove(ItemID::Town(index), &sign);
 
     let population_in_label = settings_client().gui.population_in_label.get();
-    let town_string = match (larger_town, population_in_label) {
+    let town_string = match (record::larger_town(t), population_in_label) {
         (true, true) => STR_VIEWPORT_TOWN_CITY_POP,
         (true, false) => STR_VIEWPORT_TOWN_CITY,
         (false, true) => STR_VIEWPORT_TOWN_POP,
         (false, false) => STR_TOWN_NAME,
     };
-    let params = [Integer(index.base().into()), Integer(population.into())];
+    let params = [
+        Integer(index.base().into()),
+        Integer(record::population(t).into()),
+    ];
 
     sign.update_position(
         pt.x,

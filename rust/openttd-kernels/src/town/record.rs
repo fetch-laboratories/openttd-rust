@@ -237,9 +237,15 @@ record_accessors! {
     get show_zone: bool;
     /// `t->index` of the live town `t`.
     get index: TownID;
+    /// `t->larger_town` of the live town `t`.
+    get larger_town: bool;
+    /// `t->xy` of the live town `t`.
+    get xy: TileIndex;
 }
 record_accessors! {
     t: Town => t, cache;
+    /// `t->cache.population` of the live town `t`.
+    get population: u32;
     /// `t->cache.sign` of the live town `t`.
     both sign, set_sign: TrackedViewportSign;
 }

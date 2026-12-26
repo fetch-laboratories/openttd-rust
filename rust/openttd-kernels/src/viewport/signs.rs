@@ -36,6 +36,7 @@ use crate::table::strings::{
     STR_SIGN_NAME, STR_STATION_NAME, STR_TOWN_NAME, STR_VIEWPORT_STATION, STR_VIEWPORT_TOWN_CITY,
     STR_VIEWPORT_TOWN_CITY_POP, STR_VIEWPORT_TOWN_POP, STR_WAYPOINT_NAME,
 };
+use crate::town::record::{larger_town, population};
 use crate::town::{self, TOWN_POOL, Town};
 use crate::transparency::{
     TransparencyOption, facility_display_opt, is_displayed, is_invisibility_set,
@@ -235,7 +236,6 @@ fn expand_rect_with_viewport_sign_margins(r: Rect, zoom: ZoomLevel) -> Rect {
 
 /// `ViewportAddTownStrings`: add town strings to a viewport. `small`: add small versions of
 /// strings.
-#[expect(unsafe_code, reason = "field-sized loads of live towns")]
 fn viewport_add_town_strings(dpi: &DrawPixelInfo, towns: &[*const Town], small: bool) {
     let mut flags = ViewportStringFlags::EMPTY;
     if small {
@@ -254,17 +254,15 @@ fn viewport_add_town_strings(dpi: &DrawPixelInfo, towns: &[*const Town], small: 
     for &t in towns {
         let sign = town::sign(t).base;
         viewport_add_string(dpi, &sign, flags, Colours::INVALID_COLOUR, || {
-            // SAFETY: The tree holds live towns; field-sized loads.
-            let (larger_town, population) = unsafe { ((*t).larger_town, (*t).cache.population) };
             get_string(
-                if larger_town {
+                if larger_town(t) {
                     stringid_town_city
                 } else {
                     stringid_town
                 },
                 [
                     Integer(town::index(t).base().into()),
-                    Integer(population.into()),
+                    Integer(population(t).into()),
                 ],
             )
         });
@@ -351,15 +349,15 @@ struct ShownSigns {
     local_company: CompanyID,
 }
 
-/// The signs near an area that are shown, each kind in the order the tree gives them.
-#[derive(Default)]
-struct FoundSigns {
-    /// Stations and waypoints.
-    stations: Vec<*mut BaseStation>,
-    /// Towns.
-    towns: Vec<*const Town>,
-    /// Placed signs.
-    signs: Vec<SignRef>,
+/// A sign that is shown.
+#[derive(Clone, Copy)]
+enum ShownSign {
+    /// The name of a station or waypoint.
+    Station(*mut BaseStation),
+    /// The name of a town.
+    Town(*const Town),
+    /// A placed sign.
+    Sign(SignRef),
 }
 
 impl ShownSigns {
@@ -412,16 +410,16 @@ impl ShownSigns {
         facilities.any(facility_display_opt())
     }
 
-    /// The shown signs whose position is within the margins around `area`.
-    fn find(&self, s: &Shared, area: Rect, zoom: ZoomLevel) -> FoundSigns {
+    /// Visit the shown signs whose position is within the margins around `area`, in the order the
+    /// tree gives them.
+    fn find(&self, s: &Shared, area: Rect, zoom: ZoomLevel, mut visit: impl FnMut(ShownSign)) {
         let search_rect = expand_rect_with_viewport_sign_margins(area, zoom);
-        let mut found = FoundSigns::default();
         find_contained(search_rect, |id| match id {
             ItemID::Station(id) => {
                 if self.shows(DisplayOptions::DO_SHOW_STATION_NAMES) {
                     let st = BaseStation::get(s, id);
                     if Self::shows_facilities(st) && self.shows_owner(st) {
-                        found.stations.push(st);
+                        visit(ShownSign::Station(st));
                     }
                 }
             }
@@ -429,13 +427,13 @@ impl ShownSigns {
                 if self.shows(DisplayOptions::DO_SHOW_WAYPOINT_NAMES) {
                     let st = BaseStation::get(s, id);
                     if self.shows_owner(st) {
-                        found.stations.push(st);
+                        visit(ShownSign::Station(st));
                     }
                 }
             }
             ItemID::Town(id) => {
                 if self.shows(DisplayOptions::DO_SHOW_TOWN_NAMES) {
-                    found.towns.push(TOWN_POOL.get(id));
+                    visit(ShownSign::Town(TOWN_POOL.get(id)));
                 }
             }
             ItemID::Sign(id) => {
@@ -450,12 +448,11 @@ impl ShownSigns {
                         || self.local_company == owner
                         || owner == Owner::OWNER_DEITY
                     {
-                        found.signs.push(si);
+                        visit(ShownSign::Sign(si));
                     }
                 }
             }
         });
-        found
     }
 }
 
@@ -481,21 +478,26 @@ pub(super) fn viewport_add_kdtree_signs(s: &Shared, dpi: &DrawPixelInfo) {
         right: dpi.left.wrapping_add(dpi.width),
         bottom: dpi.top.wrapping_add(dpi.height),
     };
-    let found = shown.find(s, area, dpi.zoom);
+    let (mut stations, mut towns, mut signs) = (Vec::new(), Vec::new(), Vec::new());
+    shown.find(s, area, dpi.zoom, |sign| match sign {
+        ShownSign::Station(st) => stations.push(st),
+        ShownSign::Town(t) => towns.push(t),
+        ShownSign::Sign(si) => signs.push(si),
+    });
 
     // Small versions of signs are used zoom level 4X and higher.
     let small = dpi.zoom >= ZoomLevel::Out4x;
 
     // Layering order (bottom to top): Town names, signs, stations
-    viewport_add_town_strings(dpi, &found.towns, small);
+    viewport_add_town_strings(dpi, &towns, small);
 
     // Do not draw signs nor station names if they are set invisible
     if signs_invisible {
         return;
     }
 
-    viewport_add_sign_strings(dpi, &found.signs, small);
-    viewport_add_station_strings(dpi, &found.stations, small);
+    viewport_add_sign_strings(dpi, &signs, small);
+    viewport_add_station_strings(dpi, &stations, small);
 }
 
 /// `ViewportDrawStrings`: draw one of the strings of a view.
@@ -605,37 +607,37 @@ fn sign_at(s: &Shared, vp: &Viewport, x: i32, y: i32) -> Option<ItemID> {
         _ => signs_visible,
     });
 
-    // See viewport_add_kdtree_signs() for details on the search logic
-    let found = shown.find(
-        s,
-        Rect {
-            left: x.wrapping_sub(1),
-            top: y.wrapping_sub(1),
-            right: x.wrapping_add(1),
-            bottom: y.wrapping_add(1),
-        },
-        vp.zoom,
-    );
+    // Topmost of each type that was hit
+    let (mut last_station, mut last_town, mut last_sign) = (None, None, None);
 
-    // Select which hit to handle based on priority, and the topmost of its type.
+    // See viewport_add_kdtree_signs() for details on the search logic
+    let area = Rect {
+        left: x.wrapping_sub(1),
+        top: y.wrapping_sub(1),
+        right: x.wrapping_add(1),
+        bottom: y.wrapping_add(1),
+    };
     let is_hit = |sign: &TrackedViewportSign| is_click_on_sign(vp, x, y, &sign.base);
-    let mut stations = found.stations.into_iter().rev();
-    if let Some(st) = stations.find(|&st| is_hit(&base_station_base::sign(st))) {
+    shown.find(s, area, vp.zoom, |sign| match sign {
+        ShownSign::Station(st) if is_hit(&base_station_base::sign(st)) => last_station = Some(st),
+        ShownSign::Town(t) if is_hit(&town::sign(t)) => last_town = Some(t),
+        ShownSign::Sign(si) if is_hit(&si.sign()) => last_sign = Some(si),
+        _ => {}
+    });
+
+    // Select which hit to handle based on priority
+    if let Some(st) = last_station {
         let index = base_station_base::index(st);
-        return Some(if Station::is_expected(st) {
+        Some(if Station::is_expected(st) {
             ItemID::Station(index)
         } else {
             ItemID::Waypoint(index)
-        });
+        })
+    } else if let Some(t) = last_town {
+        Some(ItemID::Town(town::index(t)))
+    } else {
+        last_sign.map(|si| ItemID::Sign(si.index()))
     }
-    let mut towns = found.towns.into_iter().rev();
-    if let Some(t) = towns.find(|&t| is_hit(&town::sign(t))) {
-        return Some(ItemID::Town(town::index(t)));
-    }
-    let mut signs = found.signs.into_iter().rev();
-    signs
-        .find(|si| is_hit(&si.sign()))
-        .map(|si| ItemID::Sign(si.index()))
 }
 
 /// `CheckClickOnViewportSign(vp, x, y)`: whose sign is at a place on the screen. Returns its
