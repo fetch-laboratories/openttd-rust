@@ -2,6 +2,7 @@
 //! `network_type.h`: the network's types, and the authorized keys of `network.cpp`.
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::industrytype::NativeVec;
+use crate::network_internal::StringList;
 use crate::services::ByteSpan;
 
 /// Encoded network public-key capacity, including the terminating NUL.
@@ -14,7 +15,7 @@ pub const MAX_CLIENTS: u32 = 255;
 ///
 /// The authorized keys are hexadecimal representations of their binary form.
 /// The authorized keys are case insensitive.
-pub type NetworkAuthorizedKeys = NativeVec<NativeVec<u8>>;
+pub type NetworkAuthorizedKeys = StringList;
 
 /// `FindKey`: find the location of `authorized_key` in `authorized_keys`.
 fn find_key(authorized_keys: &NetworkAuthorizedKeys, authorized_key: &[u8]) -> Option<usize> {
@@ -85,29 +86,43 @@ pub unsafe extern "C" fn openttd_rust_authorized_keys_remove(
     u8::from(remove_authorized_key(keys, unsafe { key.bytes() }))
 }
 
-/// Replace the list with copies of `items`, duplicates included, as `IniLoadSettingList` does.
+/// `list = items`: replace a list of strings with copies of `items`, duplicates included.
 ///
 /// # Safety
-/// `keys` is as in [`openttd_rust_authorized_keys_add`]; `items` is readable for `count` spans,
-/// each readable for its length and none a key of the list.
+/// `list` is as in [`openttd_rust_authorized_keys_add`]; `items` is readable for `count` spans,
+/// each readable for its length and none a string of the list.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_authorized_keys_assign(
-    keys: &mut NetworkAuthorizedKeys,
+pub unsafe extern "C" fn openttd_rust_string_list_assign(
+    list: &mut StringList,
     items: *const ByteSpan,
     count: usize,
 ) {
     // SAFETY: The caller's contract.
     let items = unsafe { crate::services::ffi_slice(items, count) };
-    keys.edit(|keys| {
-        keys.clear();
-        keys.extend(
-            items
-                .iter()
-                // SAFETY: The caller's contract.
-                .map(|item| unsafe { crate::owned_bytes::copy(*item) }),
-        );
-    });
+    // SAFETY: As above.
+    let items = items
+        .iter()
+        .map(|&item| unsafe { crate::owned_bytes::copy(item) });
+    *list = NativeVec::from_vec(items.collect());
+}
+
+/// `list.emplace_back(item)`.
+///
+/// # Safety
+/// As [`openttd_rust_authorized_keys_add`].
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_string_list_append(list: &mut StringList, item: ByteSpan) {
+    // SAFETY: The caller's contract.
+    list.push(unsafe { crate::owned_bytes::copy(item) });
+}
+
+/// `list.erase(list.begin() + index)`, where `index` is below the length of the list.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_string_list_erase(list: &mut StringList, index: usize) {
+    list.edit(|list| list.remove(index));
 }
 
 /// `NetworkRecvStatus` from `network/core/core.h`: status of a network client; reasons why a

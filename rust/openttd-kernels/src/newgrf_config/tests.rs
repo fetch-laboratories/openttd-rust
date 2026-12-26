@@ -6,6 +6,10 @@ use super::*;
 use crate::newgrf_text_type::GRFText;
 use crate::window_func::testing::{Effect, take};
 
+/// The configs that [`new_config`] made and [`delete_config`] did not free yet.
+pub(crate) static LIVE_CONFIGS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 /// A config of `grfid` whose checksum is `md5` repeated, at `version`.
 fn config(grfid: u32, md5: u8, version: u32) -> GRFConfig {
     let mut c = GRFConfig::new(NativeVec::from_vec(

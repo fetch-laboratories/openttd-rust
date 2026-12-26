@@ -158,7 +158,7 @@ def run(
         lines = [f"script {home / LOG}", *script, "script"]
         (home / "scripts" / place.script).write_text("\n".join(lines) + "\n")
         options = (*ini_files.OPTIONS, *place.options)
-        seen = ini_files.start(games, role, home, {}, options)
+        seen = ini_files.start(games, role, home, ini_files.Launch(options=options))
         text = (home / LOG).read_bytes().decode(errors="surrogateescape")
         logs[role] = [
             MASKED.sub(r"\1<MASKED>", DATE.sub("", line.replace(str(home), "<run>")))

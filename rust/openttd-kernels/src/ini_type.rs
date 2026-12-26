@@ -10,18 +10,19 @@
 //! C++ reads the records in place, and changes them through the exports below. A group and an
 //! item keep their address until they are removed, however many are added, as those of the
 //! original's `std::list` do: C++ holds one while it adds others. A record passed to a function
-//! of this module is live, was made by it, and is used by the calling thread alone.
+//! of this module is live, was made by it, and is used by the calling thread alone. The
+//! original's `seq_group_names` serves its build tools, whose reader is their own.
 
 use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::owned_record::Owned;
-use crate::services::{ByteSpan, ffi_slice};
+use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::stdio::{position_to_size, read_line, tell_file};
 pub use openttd_core::ini_load::IniGroupType;
 use openttd_core::ini_load::{IniReader, IniRecords};
 use openttd_core::string_validation::str_make_valid;
-use std::ffi::c_void;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -58,8 +59,6 @@ crate::abi::shared_records! {
         pub comment: NativeVec<u8> => "RustVector<uint8_t>",
         /// List of group names that are lists.
         pub list_group_names: NativeVec<NativeVec<u8>> => "RustVector<RustVector<uint8_t>>",
-        /// List of group names that are sequences.
-        pub seq_group_names: NativeVec<NativeVec<u8>> => "RustVector<RustVector<uint8_t>>",
     }
 }
 
@@ -97,6 +96,16 @@ impl IniGroup {
         }
     }
 
+    /// All items in the group.
+    pub(crate) fn items(&self) -> impl Iterator<Item = &IniItem> {
+        self.items.iter().map(Owned::get)
+    }
+
+    /// `SetComment`: replace the comment before the group.
+    pub(crate) fn set_comment(&mut self, comment: &[u8]) {
+        self.comment = NativeVec::from_vec(comment.to_vec());
+    }
+
     /// `GetItem`: the first item with the given name.
     fn get_item(&self, name: &[u8]) -> Option<&Owned<IniItem>> {
         self.items.iter().find(|item| *item.get().name == *name)
@@ -109,17 +118,19 @@ impl IniGroup {
 
     /// `CreateItem`: create an item with the given name. This does not reuse an existing item
     /// of the same name.
-    fn create_item(&mut self, item: IniItem) -> *mut IniItem {
-        let item = Owned::new(item);
-        let created = item.as_ptr();
-        self.items.push(item);
-        created
+    pub(crate) fn create_item(&mut self, name: &[u8]) -> &mut IniItem {
+        self.items.push(Owned::new(IniItem::new(name)));
+        let last = self.items.len() - 1;
+        self.items[last].get_mut()
     }
 
     /// `GetOrCreateItem`: the item with the given name, which is created if it doesn't exist.
-    pub(crate) fn get_or_create_item(&mut self, name: &[u8]) -> *mut IniItem {
-        let item = self.get_item(name).map(Owned::as_ptr);
-        item.unwrap_or_else(|| self.create_item(IniItem::new(name)))
+    pub(crate) fn get_or_create_item(&mut self, name: &[u8]) -> &mut IniItem {
+        let index = self.items().position(|item| *item.name == *name);
+        match index {
+            Some(index) => self.items[index].get_mut(),
+            None => self.create_item(name),
+        }
     }
 
     /// `RemoveItem`: remove every item with the given name.
@@ -130,6 +141,20 @@ impl IniGroup {
 }
 
 impl IniLoadFile {
+    /// `IniLoadFile::IniLoadFile`: a file of no group, whose groups with the names
+    /// `list_group_names` will be `IGT_LIST`.
+    pub(crate) fn new(list_group_names: &[&[u8]]) -> Self {
+        let names = list_group_names.iter();
+        Self {
+            list_group_names: NativeVec::from_vec(
+                names
+                    .map(|name| NativeVec::from_vec(name.to_vec()))
+                    .collect(),
+            ),
+            ..Self::default()
+        }
+    }
+
     /// `GetGroup`: the first group with the given name.
     fn get_group(&self, name: &[u8]) -> Option<&Owned<IniGroup>> {
         self.groups.iter().find(|group| *group.get().name == *name)
@@ -142,152 +167,101 @@ impl IniLoadFile {
 
     /// `CreateGroup`: create a group with the given name. This does not reuse an existing group
     /// of the same name.
-    fn create_group(&mut self, name: &[u8]) -> *mut IniGroup {
-        let named = |names: &NativeVec<NativeVec<u8>>| names.iter().any(|other| **other == *name);
+    fn create_group(&mut self, name: &[u8]) -> &mut IniGroup {
         let mut r#type = IniGroupType::IGT_VARIABLES;
-        if named(&self.list_group_names) {
+        if self.list_group_names.iter().any(|other| **other == *name) {
             r#type = IniGroupType::IGT_LIST;
         }
-        if named(&self.seq_group_names) {
-            r#type = IniGroupType::IGT_SEQUENCE;
-        }
 
-        let group = Owned::new(IniGroup::new(name, r#type));
-        let created = group.as_ptr();
-        self.groups.push(group);
-        created
+        self.groups.push(Owned::new(IniGroup::new(name, r#type)));
+        let last = self.groups.len() - 1;
+        self.groups[last].get_mut()
     }
 
     /// `GetOrCreateGroup`: the group with the given name, which is created if it doesn't exist.
-    pub(crate) fn get_or_create_group(&mut self, name: &[u8]) -> *mut IniGroup {
-        let group = self.get_group(name).map(Owned::as_ptr);
-        group.unwrap_or_else(|| self.create_group(name))
+    pub(crate) fn get_or_create_group(&mut self, name: &[u8]) -> &mut IniGroup {
+        let mut groups = self.groups.iter().map(Owned::get);
+        let index = groups.position(|group| *group.name == *name);
+        match index {
+            Some(index) => self.groups[index].get_mut(),
+            None => self.create_group(name),
+        }
     }
 
-    /// `GetGroup`, to change the group; null where no group has the name.
-    pub(crate) fn group_ptr(&self, name: &[u8]) -> *mut IniGroup {
-        self.get_group(name)
-            .map_or(std::ptr::null_mut(), Owned::as_ptr)
+    /// `GetGroup`, to change the group.
+    pub(crate) fn group_mut(&mut self, name: &[u8]) -> Option<&mut IniGroup> {
+        let mut groups = self.groups.iter_mut().map(Owned::get_mut);
+        groups.find(|group| *group.name == *name)
     }
 
     /// `RemoveGroup`: remove every group whose name starts with the given name.
-    fn remove_group(&mut self, name: &[u8]) {
+    pub(crate) fn remove_group(&mut self, name: &[u8]) {
         self.groups
             .edit(|groups| groups.retain(|group| !group.get().name.starts_with(name)));
     }
 }
 
-/// `ReportFileError(message)` of the C++ file `target`.
-type ReportFileError = unsafe extern "C" fn(target: *mut c_void, message: ByteSpan);
-
 /// The file that is being read, as the reader fills it.
-struct Loading {
-    ini: *mut IniLoadFile,
-    /// The group made last; null before the first.
-    group: *mut IniGroup,
-    report: ReportFileError,
-    target: *mut c_void,
-}
+struct Loading<'a>(&'a mut IniLoadFile);
 
-#[expect(
-    unsafe_code,
-    reason = "each step borrows the C++ file's record anew, as a report runs C++"
-)]
-impl IniRecords for Loading {
+impl IniRecords for Loading<'_> {
     fn create_group(&mut self, name: &[u8], comment: Vec<u8>) -> IniGroupType {
-        // SAFETY: `ini` is the live record of `load_from_disk`'s contract, and `group` a group
-        // of it that nothing has removed.
-        unsafe {
-            self.group = (*self.ini).create_group(name);
-            (*self.group).comment = NativeVec::from_vec(comment);
-            (*self.group).r#type
-        }
+        let group = self.0.create_group(name);
+        group.comment = NativeVec::from_vec(comment);
+        group.r#type
     }
 
     fn create_item(&mut self, name: &[u8], comment: Vec<u8>, value: Option<Vec<u8>>) {
-        let mut item = IniItem::new(name);
+        let group = self.0.groups.last_mut();
+        // The reader makes a group before the first item.
+        let item = group.expect("a group").get_mut().create_item(name);
         item.comment = NativeVec::from_vec(comment);
         item.has_value = value.is_some();
         item.value = NativeVec::from_vec(value.unwrap_or_default());
-        // SAFETY: The reader makes a group before the first item; as above.
-        unsafe { (*self.group).create_item(item) };
     }
 
+    /// `IniFile::ReportFileError`: report an error about the file contents.
     fn report_file_error(&mut self, message: &[u8]) {
-        // SAFETY: `load_from_disk`'s contract; no borrow of the record is live.
-        unsafe { (self.report)(self.target, ByteSpan::of(message)) };
+        crate::gfxinit::show_info(message);
     }
-}
-
-/// `IniLoadFile::LoadFromDisk(filename, subdir)`, from where the file is open: load the Ini
-/// file's data from the disk.
-///
-/// The end of the file is compared before each line only. A last line without a newline in a tar
-/// file reads on behind the member, as the original does.
-///
-/// # Safety
-/// `ini` is a live record that holds no group yet, `file` is open and positioned at the start of
-/// `size` bytes, and `report` accepts `target`.
-#[expect(unsafe_code, reason = "fills the record of the C++ file")]
-unsafe fn load_from_disk(
-    ini: *mut IniLoadFile,
-    file: *mut c_void,
-    size: usize,
-    report: ReportFileError,
-    target: *mut c_void,
-) {
-    let mut buffer = [0; 1024];
-    let mut reader = IniReader::default();
-    let mut loading = Loading {
-        ini,
-        group: std::ptr::null_mut(),
-        report,
-        target,
-    };
-
-    let end = size.wrapping_add(position_to_size(tell_file(file)));
-
-    // for each line in the file
-    while position_to_size(tell_file(file)) < end {
-        let Some(line) = read_line(file, &mut buffer) else {
-            break;
-        };
-        reader.read_line(line, &mut loading);
-    }
-
-    // SAFETY: This function's contract.
-    unsafe { (*ini).comment = NativeVec::from_vec(reader.finish()) };
 }
 
 impl IniLoadFile {
-    /// `IniFile ini{}; ini.LoadFromDisk(filename, subdir)`: a file that cannot be opened gives one
-    /// without groups.
-    #[expect(unsafe_code, reason = "loads into this function's own record")]
-    pub(crate) fn from_disk(filename: &[u8], subdir: Subdirectory) -> Self {
-        /// `IniFile::ReportFileError`: `ShowInfo` of the message.
-        extern "C" fn report(_: *mut c_void, message: ByteSpan) {
-            // SAFETY: The reader's message lives for the call.
-            crate::gfxinit::show_info(unsafe { message.bytes() });
-        }
+    /// `LoadFromDisk`: load the Ini file's data from the disk. A file that cannot be opened
+    /// leaves this one without groups; nothing has been loaded yet.
+    ///
+    /// The end of the file is compared before each line only. A last line without a newline in a
+    /// tar file reads on behind the member, as the original does.
+    pub(crate) fn load_from_disk(&mut self, filename: &[u8], subdir: Subdirectory) {
+        native_assert!(self.groups.is_empty());
 
-        let mut ini = Self::default();
         let mut size = 0;
         // Open the text file in binary mode to prevent end-of-line translations done by ftell()
         // and friends, as defined by K&R.
         let Some(file) = fio_fopen_file(filename, b"rb", subdir, Some(&mut size)) else {
-            return ini;
+            return;
         };
-        // SAFETY: The record is this function's own and holds no group, the file is open at the
-        // start of its `size` bytes, and `report` reads no target.
-        unsafe {
-            load_from_disk(
-                &raw mut ini,
-                file.as_ptr(),
-                size,
-                report,
-                std::ptr::null_mut(),
-            );
+        let file = file.as_ptr();
+
+        let mut buffer = [0; 1024];
+        let mut reader = IniReader::default();
+        let end = size.wrapping_add(position_to_size(tell_file(file)));
+
+        // for each line in the file
+        while position_to_size(tell_file(file)) < end {
+            let Some(line) = read_line(file, &mut buffer) else {
+                break;
+            };
+            reader.read_line(line, &mut Loading(self));
         }
+
+        self.comment = NativeVec::from_vec(reader.finish());
+    }
+
+    /// `IniFile ini{}; ini.LoadFromDisk(filename, subdir)`.
+    pub(crate) fn from_disk(filename: &[u8], subdir: Subdirectory) -> Self {
+        let mut ini = Self::default();
+        ini.load_from_disk(filename, subdir);
         ini
     }
 }
@@ -324,7 +298,7 @@ pub unsafe extern "C" fn openttd_rust_ini_group_create_item(
     name: ByteSpan,
 ) -> *mut IniItem {
     // SAFETY: This function's contract.
-    group.create_item(IniItem::new(unsafe { name.bytes() }))
+    group.create_item(unsafe { name.bytes() })
 }
 
 /// `IniGroup::GetItem`: null where no item has the name.
@@ -358,46 +332,18 @@ pub unsafe extern "C" fn openttd_rust_ini_group_get_or_create_item(
     group.get_or_create_item(name)
 }
 
-/// `IniGroup::RemoveItem`.
+/// `IniFile::IniFile`: fill uninitialized storage with a file of no group.
 ///
 /// # Safety
-/// `name` is readable for its length and no part of the group.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_group_remove_item(group: &mut IniGroup, name: ByteSpan) {
-    // SAFETY: This function's contract.
-    group.remove_item(unsafe { name.bytes() });
-}
-
-/// `IniLoadFile::IniLoadFile`: fill uninitialized storage with a file of no group, whose
-/// groups with the names `list_names` and `seq_names` will be `IGT_LIST` and `IGT_SEQUENCE`.
-///
-/// # Safety
-/// `ini` is writable storage for a record, and each list has its count of readable names.
+/// `ini` is writable storage for a record.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export that fills the caller's storage")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_construct(
-    ini: *mut IniLoadFile,
-    list_names: *const ByteSpan,
-    list_count: usize,
-    seq_names: *const ByteSpan,
-    seq_count: usize,
-) {
-    // SAFETY: This function's contract.
-    let copy = |names: *const ByteSpan, count: usize| unsafe {
-        let names = ffi_slice(names, count).iter();
-        NativeVec::from_vec(names.map(|&name| crate::owned_bytes::copy(name)).collect())
-    };
-    let record = IniLoadFile {
-        list_group_names: copy(list_names, list_count),
-        seq_group_names: copy(seq_names, seq_count),
-        ..IniLoadFile::default()
-    };
+pub unsafe extern "C" fn openttd_rust_ini_load_file_construct(ini: *mut IniLoadFile) {
     // SAFETY: This function's contract; the storage holds no record yet.
-    unsafe { ini.write(record) };
+    unsafe { ini.write(IniLoadFile::default()) };
 }
 
-/// `IniLoadFile::~IniLoadFile`.
+/// `IniFile::~IniFile`.
 ///
 /// # Safety
 /// No caller uses the record or anything in it afterwards.
@@ -439,33 +385,17 @@ pub unsafe extern "C" fn openttd_rust_ini_load_file_get_or_create_group(
     ini.get_or_create_group(name)
 }
 
-/// `IniLoadFile::LoadFromDisk`, from where the file is open.
+/// `IniLoadFile::LoadFromDisk`.
 ///
 /// # Safety
-/// As [`load_from_disk`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export that fills the caller's record")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_load(
-    ini: *mut IniLoadFile,
-    file: *mut c_void,
-    size: usize,
-    report: ReportFileError,
-    target: *mut c_void,
-) {
-    // SAFETY: This function's contract.
-    unsafe { load_from_disk(ini, file, size, report, target) };
-}
-
-/// `IniLoadFile::RemoveGroup`.
-///
-/// # Safety
-/// `name` is readable for its length and no part of the file.
+/// `filename` is readable for its length.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_remove_group(
+pub unsafe extern "C" fn openttd_rust_ini_load_file_load_from_disk(
     ini: &mut IniLoadFile,
-    name: ByteSpan,
+    filename: ByteSpan,
+    subdir: Subdirectory,
 ) {
     // SAFETY: This function's contract.
-    ini.remove_group(unsafe { name.bytes() });
+    ini.load_from_disk(unsafe { filename.bytes() }, subdir);
 }

@@ -28,6 +28,16 @@ impl<T> Owned<T> {
         // SAFETY: The pointer owns its record; the owning module's contract excludes a change now.
         unsafe { self.0.as_ref() }
     }
+
+    /// The record, to change it.
+    #[expect(
+        unsafe_code,
+        reason = "a record C++ also reaches by pointer, which no Box may hold"
+    )]
+    pub(crate) fn get_mut(&mut self) -> &mut T {
+        // SAFETY: As `get`; the exclusive borrow of the owner excludes every other one.
+        unsafe { self.0.as_mut() }
+    }
 }
 
 impl<T> Drop for Owned<T> {
