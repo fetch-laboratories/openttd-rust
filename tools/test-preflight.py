@@ -3188,6 +3188,7 @@ class CompileCheckTests(unittest.TestCase):
             "src/other.h": unused.format(2),
             "src/clean.h": "inline int F3(int) { return 0; }\nstatic void G() {}\n",
             "src/windows.h": unused.format(4),
+            "src/a.cpp": '#include "debug.h"\n#include "other.h"\n',
             "src/debug.cpp": '#include "debug.h"\n#include "other.h"\n',
             "src/local.cpp": '#include "clean.h"\nvoid L() { int unread = 1; }\n',
         }
@@ -3205,10 +3206,17 @@ class CompileCheckTests(unittest.TestCase):
             (build / "build.ninja").write_text(
                 "rule cxx\n  command = c++ -Wall -Wextra -MD -MT $out -MF $out.d "
                 "-o $out -c $in\n  deps = gcc\n  depfile = $out.d\n"
+                f"build a.o: cxx {root}/src/a.cpp\n"
                 f"build debug.o: cxx {root}/src/debug.cpp\n"
                 f"build local.o: cxx {root}/src/local.cpp\n"
             )
             subprocess.run(["ninja", "-C", str(build)], check=True, capture_output=True)
+            # A source deleted since, which read the header too.
+            (root / "src/a.cpp").unlink()
+            (root / "src/lang").mkdir()
+            (root / "src/tests").mkdir()
+            for name in ("src/lang/a.txt", "src/tests/a.cpp"):
+                (root / name).write_text("")
             before = sorted(build.iterdir())
             for changed, failures, summary in (
                 (["src/debug.h"], ["src/debug.h:1: unused parameter"], "1 compiles"),
@@ -3217,7 +3225,7 @@ class CompileCheckTests(unittest.TestCase):
                 # -Wunused-function has no counterpart at the build's MSVC level.
                 (["src/clean.h"], [], "1 compiles"),
                 (["src/windows.h"], [], "not checked in src/windows.h: no compile"),
-                (["src/deleted.h", "src/tests/a.cpp", "tools/a.py"], [], ""),
+                (["src/deleted.h", "src/tests/a.cpp", "src/lang/a.txt"], [], ""),
             ):
                 with (
                     self.subTest(changed=changed),
@@ -3234,7 +3242,7 @@ class CompileCheckTests(unittest.TestCase):
                     for line, wanted in zip(found, failures, strict=True):
                         self.assertIn(wanted, line)
                     self.assertIn(summary, text)
-                    self.assertTrue(text or not summary)
+                    self.assertEqual(bool(text), bool(summary))
             # The build's own objects and dependencies stay as they were.
             left = [path for path in sorted(build.iterdir()) if "lock" not in path.name]
             self.assertEqual(left, before)

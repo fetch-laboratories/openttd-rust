@@ -637,6 +637,9 @@ MSVC_WARNING = re.compile(
 GAME_COMPILE = re.compile(r" -o (\S+) -c (\S+/src/(?!tests/)\S+\.(?:c|cpp))$")
 
 
+GAME_SOURCE = re.compile(r"^src/(?!tests/).*\.(c|cpp|h|hpp|inc)$")
+
+
 def ninja(*tool: str) -> list[str]:
     """The lines of one of Ninja's read-only tools on the build."""
     program = migration.cmake_cache(BUILD)["CMAKE_MAKE_PROGRAM"]
@@ -652,6 +655,8 @@ def readers(touched: set[Path]) -> tuple[list[tuple[Path, str]], set[Path]]:
         match[1]: (Path(match[2]).resolve(), line)
         for line in ninja("commands")
         if (match := GAME_COMPILE.search(line))
+        # Not a source deleted since the build was configured.
+        and Path(match[2]).is_file()
     }
     reads: dict[str, set[Path]] = {
         unit: {source} & touched for unit, (source, _) in units.items()
@@ -666,7 +671,11 @@ def readers(touched: set[Path]) -> tuple[list[tuple[Path, str]], set[Path]]:
             reads[unit].add(path)
     chosen = [unit for unit, (source, _) in units.items() if source in touched]
     left = touched.difference(*(reads[unit] for unit in chosen))
-    while left and (best := max(reads, key=lambda unit: len(reads[unit] & left))):
+    while (
+        left
+        and reads
+        and (best := max(reads, key=lambda unit: len(reads[unit] & left)))
+    ):
         if not reads[best] & left:
             break
         chosen.append(best)
@@ -693,7 +702,7 @@ def warning_pass(paths: list[str]) -> bool:
     touched = {
         (ROOT / path).resolve()
         for path in paths
-        if re.match(r"src/(?!tests/)", path) and (ROOT / path).is_file()
+        if GAME_SOURCE.match(path) and (ROOT / path).is_file()
     }
     if not touched:
         return True
