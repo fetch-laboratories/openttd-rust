@@ -492,7 +492,7 @@ static void WindowOnPlacePresize(OpenTTDWindow *w, Point pt, uint32_t tile) noex
 static void WindowOnQueryTextFinished(OpenTTDWindow *w, const OpenTTDByteSpan *str) noexcept
 {
 	std::optional<std::string> text;
-	if (str != nullptr) text.emplace(reinterpret_cast<const char *>(str->data), str->size);
+	if (str != nullptr) text.emplace(RustByteSpanView(*str));
 	static_cast<Window *>(w)->OnQueryTextFinished(std::move(text));
 }
 

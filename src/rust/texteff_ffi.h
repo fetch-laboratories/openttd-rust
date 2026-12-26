@@ -15,6 +15,5 @@ extern "C" {
 /** Add an encoded string that rises for a day from a place in the viewports. */
 void OPENTTD_RUST_CALL openttd_rust_add_rising_text(OpenTTDByteSpan msg, int32_t center, int32_t y);
 void OPENTTD_RUST_CALL openttd_rust_init_text_effects();
-/** Move the rising texts upwards for a number of intervals of 30 milliseconds. */
 }
 #endif /* RUST_TEXTEFF_FFI_H */

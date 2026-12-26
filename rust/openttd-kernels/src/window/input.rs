@@ -34,6 +34,7 @@ use crate::window_type::{EventState, INVALID_WIDGET, WindowClass, WindowNumber};
 use crate::zoom_func::scale_by_zoom;
 
 /// Values for `_settings_client.gui.auto_scrolling`.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ViewportAutoscrolling(u8);
 impl ViewportAutoscrolling {

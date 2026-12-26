@@ -24,7 +24,7 @@ use crate::ini_type::IniLoadFile;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::services_assert::native_assert;
 use crate::window_type::EventState;
-use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view_offsets};
+use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view};
 use openttd_core::string_consumer::{SeparatorUsage, StringConsumer};
 use std::collections::BTreeSet;
 
@@ -221,8 +221,7 @@ const SPECIAL_KEYS: u16 = WindowKeyCodes::WKC_SPECIAL_KEYS.to_underlying();
 /// `ParseCode`: try to parse a single part of a keycode. Returns the code of a key, or nothing if
 /// the part is no key.
 fn parse_code(keystr: &[u8]) -> Option<u16> {
-    let trimmed = trim_view_offsets(keystr, WHITESPACE_NO_NEWLINE);
-    let keystr = &keystr[trimmed.offset..trimmed.offset + trimmed.length];
+    let keystr = trim_view(keystr, WHITESPACE_NO_NEWLINE);
     for (name, keycode) in KEYCODE_TO_NAME {
         if native_str_equals_ignore_case(keystr, name.as_bytes()) {
             return Some(keycode.to_underlying());

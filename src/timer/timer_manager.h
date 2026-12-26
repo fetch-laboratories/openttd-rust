@@ -26,7 +26,6 @@ template <typename TTimerType>
 class TimerManager {
 public:
 	using TPeriod = typename TTimerType::TPeriod;
-	using TElapsed = typename TTimerType::TElapsed;
 
 	/* Avoid copying this object; it is a singleton object. */
 	TimerManager(TimerManager const &) = delete;
@@ -73,14 +72,6 @@ public:
 		timer.period = new_period;
 		RegisterTimer(timer);
 	}
-
-	/**
-	 * Called when time for this timer elapsed. Only TimerWindow's has a caller in C++ and is defined.
-	 *
-	 * @param value The amount of time that has elapsed.
-	 * @return True iff time has progressed.
-	 */
-	static bool Elapsed(TElapsed value);
 };
 
 #endif /* TIMER_MANAGER_H */

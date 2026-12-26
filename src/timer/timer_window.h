@@ -27,7 +27,6 @@
 class TimerWindow {
 public:
 	using TPeriod = std::chrono::milliseconds;
-	using TElapsed = std::chrono::milliseconds;
 	struct TStorage {
 		std::chrono::milliseconds elapsed;
 	};
