@@ -27,16 +27,18 @@ fn header(bpp: u16, compression: u32) -> Vec<u8> {
 fn any_pixels_are_read_or_refused() {
     let dir = TestDir::new();
     let _paths = TestSearchPaths::new(&[&dir]);
-    let mut random = 1405_u32;
+    let mut state = 1405_u32;
+    let mut random = || {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        state >> 16
+    };
     for (bpp, compression) in [(1, 0), (4, 0), (8, 0), (24, 0), (8, 1), (4, 2), (8, 2)] {
         let mut read = 0;
         for _ in 0..300 {
             let mut data = header(bpp, compression);
-            let length = data.len() + (random >> 16) as usize % 400;
-            while data.len() < length {
-                random = random.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            for _ in 0..random() % 400 {
                 // Small numbers are the escapes and their arguments.
-                let value = (random >> 16).to_le_bytes()[0];
+                let value = random().to_le_bytes()[0];
                 data.push(if value < 0xC0 { value % 6 } else { value });
             }
             dir.write("scenario/heightmap/a.bmp", &data);

@@ -291,7 +291,7 @@ impl Drop for Inflate {
 #[cfg_attr(
     any(windows, target_pointer_width = "32"),
     expect(
-        clippy::unnecessary_cast,
+        trivial_numeric_casts,
         reason = "the library's unsigned long has 32 bits here"
     )
 )]

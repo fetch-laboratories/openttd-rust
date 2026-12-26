@@ -5,10 +5,10 @@
 #include "../saveload/saveload.h"
 #include "../screenshot_gui.h"
 #include "../smallmap_gui.h"
-#include "../strings_type.h"
 #include "../textbuf_gui.h"
 #include "../tile_map.h"
 #include "../video/video_driver.hpp"
+#include "session_ffi.h"
 #include "screenshot_ffi.h"
 #include "screenshot_table.h"
 #include "service_table_check.hpp"
@@ -34,7 +34,7 @@ static const OpenTTDScreenshotServices _rust_screenshot_services{
 	},
 	.set_screenshot_window_visibility = [](uint8_t hide) noexcept { SetScreenshotWindowVisibility(hide != 0); },
 	.show_query = [](OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept {
-		ShowQuery(EncodedString{std::string{RustByteSpanView(caption)}}, EncodedString{std::string{RustByteSpanView(message)}}, nullptr, ScreenshotConfirmationCallback);
+		ShowQuery(RustEncodedString(caption), RustEncodedString(message), nullptr, ScreenshotConfirmationCallback);
 	},
 	.small_map_owner_pixels = [](uint32_t index) noexcept -> uint32_t {
 		TileIndex tile{index};
