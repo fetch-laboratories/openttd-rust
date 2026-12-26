@@ -214,10 +214,12 @@ fn the_descriptions_are_those_of_the_original() {
         .split("@@ ")
         .skip(1)
         .map(|block| {
-            block
+            let (name, lines) = block
                 .trim_end()
                 .split_once('\n')
-                .expect("a block with a name")
+                .expect("a block with a name");
+            // A checkout of Windows ends lines with "\r\n".
+            (name.trim_end(), lines)
         })
         .collect();
     assert_eq!(blocks.len(), 163);
