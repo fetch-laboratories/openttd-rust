@@ -49,18 +49,14 @@ use std::fs::Metadata;
 use std::ops::ControlFlow;
 use std::sync::OnceLock;
 
+mod system;
+
+use system::{fios_get_drives, fios_is_hidden_file, fios_is_root};
+
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The bodies of the operating system's files (`win32.cpp`, `unix.cpp`), and what the build
-    /// chose.
+    /// What the build chose.
     "OpenTTDFiosServices" ["fios"] => pub struct Services {
-        /// `FiosGetDrives` of a `FileList`, which adds each drive by
-        /// [`openttd_rust_file_list_add_drive`].
-        pub fios_get_drives: extern "C" fn(*mut c_void),
-        /// `FiosIsHiddenFile` of a full path.
-        pub fios_is_hidden_file: extern "C" fn(ByteSpan) -> u8,
-        /// `FiosIsRoot`.
-        pub fios_is_root: extern "C" fn(ByteSpan) -> u8,
         /// `PERSONAL_DIR`: the name of the personal directory.
         pub personal_dir: ByteSpan = ByteSpan::EMPTY,
     }
@@ -483,7 +479,7 @@ fn fios_get_file_list(
 
     if show_dirs {
         // A parent directory link exists if we are not in the root directory
-        if (services().fios_is_root)(ByteSpan::of(&fios_path)) == 0 {
+        if !fios_is_root(&fios_path) {
             file_list.push(FiosItem {
                 r#type: FiosType::FIOS_TYPE_PARENT,
                 mtime: 0,
@@ -502,7 +498,7 @@ fn fios_get_file_list(
                     return Ok(());
                 }
                 let name = fs2ottd(path.file_name().unwrap_or_default());
-                if (services().fios_is_hidden_file)(ByteSpan::of(&fs2ottd(path.as_os_str()))) != 0
+                if fios_is_hidden_file(path)
                     && !ByteSpan::of(&name).same_bytes(services().personal_dir)
                 {
                     return Ok(());
@@ -549,7 +545,7 @@ fn fios_get_file_list(
     sort_items(&mut file_list[sort_start..], savegame_sort_order());
 
     // Show drives
-    (services().fios_get_drives)((&raw mut *file_list).cast());
+    fios_get_drives(file_list);
 }
 
 /// `GetFileTitle`: get the title of a file, which (if exists) is stored in a file named the same as
@@ -998,24 +994,21 @@ pub extern "C" fn openttd_rust_file_list_clear(file_list: &mut FiosItems) {
     *file_list = FiosItems::new();
 }
 
-/// Add the drive `name` to a list, for the `FiosGetDrives` of Windows.
+/// `FiosGetDiskFreeSpace`: whether the system says how many bytes are free, which then are in
+/// `free_space`.
 ///
 /// # Safety
-/// `name` views live bytes.
+/// `path` views live bytes.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_file_list_add_drive(
-    file_list: &mut FiosItems,
-    name: ByteSpan,
-) {
+pub unsafe extern "C" fn openttd_rust_fios_get_disk_free_space(
+    path: ByteSpan,
+    free_space: &mut u64,
+) -> u8 {
     // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    file_list.push(FiosItem {
-        r#type: FiosType::FIOS_TYPE_DRIVE,
-        mtime: 0,
-        title: encoded(STR_JUST_RAW_STRING, name),
-        name: NativeVec::from_vec(name.to_vec()),
-    });
+    let found = system::fios_get_disk_free_space(unsafe { path.bytes() });
+    *free_space = found.unwrap_or_default();
+    found.is_some().into()
 }
 
 /// `std::sort` of `count` items of a list, in the order of `_savegame_sort_order`.

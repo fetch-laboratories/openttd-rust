@@ -100,7 +100,7 @@ use crate::tile_type::{
 use crate::vehicle_base;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
-use crate::viewport_type::Viewport;
+use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window_func::get_main_window;
 use crate::window_gui::WindowRecord;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
@@ -950,7 +950,7 @@ pub extern "C" fn openttd_rust_end_sprite_combine() {
 /// viewport is an open one from then on.
 ///
 /// # Safety
-/// `vp` has no borrow, and lives until [`openttd_rust_close_viewport`].
+/// `vp` has no borrow, and lives until [`close_viewport`].
 #[expect(
     unsafe_code,
     reason = "a C ABI export that fills the window's viewport"
@@ -972,11 +972,10 @@ pub unsafe extern "C" fn openttd_rust_initialize_viewport(
     with_open_viewports(|open| open.viewports.push(vp));
 }
 
-/// Forget the viewport of a window that closes. `vp` may be null.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_close_viewport(vp: *const Viewport) {
-    with_open_viewports(|open| open.viewports.retain(|&open| open != vp));
+/// Forget the viewport of a window that closes, if it has one.
+pub(crate) fn close_viewport(vp: Option<ViewportRef>) {
+    let Some(vp) = vp else { return };
+    with_open_viewports(|open| open.viewports.retain(|&open| open != vp.as_ptr()));
 }
 
 /// `MarkAllViewportsDirty`.
@@ -1007,9 +1006,8 @@ pub extern "C" fn openttd_rust_mark_tile_dirty(tile: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        SERVICES, Services, mark_all_viewports_dirty, mark_tile_dirty_by_tile,
-        mark_tile_dirty_with_bridge, openttd_rust_close_viewport, testing::open_viewport,
-        viewport_draw_overlay,
+        SERVICES, Services, close_viewport, mark_all_viewports_dirty, mark_tile_dirty_by_tile,
+        mark_tile_dirty_with_bridge, testing::open_viewport, viewport_draw_overlay,
     };
     use crate::geometry_type::Rect;
     use crate::gfx_func::testing::{take_invalid_rect, watch_screen_of};
@@ -1017,7 +1015,7 @@ mod tests {
     use crate::map_func::fixture::TestMap;
     use crate::test_kit::leak;
     use crate::tile_type::TileIndex;
-    use crate::viewport_type::Viewport;
+    use crate::viewport_type::{Viewport, ViewportRef};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     const fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
@@ -1061,13 +1059,13 @@ mod tests {
         // Beside what both show.
         assert!(!mark_all_viewports_dirty(rect(400, 0, 500, 40)));
 
-        openttd_rust_close_viewport(first);
+        close_viewport(ViewportRef::from_ptr(first.cast_mut()));
         assert!(mark_all_viewports_dirty(area));
         assert_eq!(take_invalid_rect(), rect(310, 220, 322, 232));
 
-        openttd_rust_close_viewport(second);
+        close_viewport(ViewportRef::from_ptr(second.cast_mut()));
         assert!(!mark_all_viewports_dirty(area));
-        openttd_rust_close_viewport(std::ptr::null());
+        close_viewport(None);
     }
 
     /// A tile's area begins higher with the tile's height, and with that of a bridge over it.

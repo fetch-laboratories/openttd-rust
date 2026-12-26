@@ -10,6 +10,7 @@ committed one with a human's company.
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -338,7 +339,7 @@ def crash(game: Game, save: Path, folder: Path) -> bytes:
                 if time.monotonic() > deadline or process.poll() is not None:
                     raise StepExpired(f"{folder}: the pipe never filled")
                 time.sleep(0.01)
-            crash_log.abort_at_rest(peers[0], WRITE)
+            crash_log.crash_at_rest(peers[0], signal.SIGABRT, WRITE)
             code = peers[0].exited("SIGABRT")
     finally:
         os.close(reader)

@@ -80,8 +80,6 @@ pub struct Services {
     pub(crate) change_vehicle_news: extern "C" fn(u32, u32),
     /// `ChangeVehicleViewWindow(from_index, to_index)` (`vehicle_gui.cpp`).
     pub(crate) change_vehicle_view_window: extern "C" fn(u32, u32),
-    /// `ChangeVehicleViewports(from_index, to_index)` (`window.cpp`).
-    pub(crate) change_vehicle_viewports: extern "C" fn(u32, u32),
     /// `GetBestFittingSubType(v_from, v_for, dest_cargo_type)` (`vehicle_gui.cpp`).
     pub(crate) get_best_fitting_sub_type: extern "C" fn(VehicleRef, VehicleRef, CargoType) -> u8,
     /// `InvalidateAutoreplaceWindow(e, id_g)` (`autoreplace_gui.cpp`).
@@ -884,9 +882,9 @@ fn copy_head_specific_things(
         add_profit_last_year(groups, new_head);
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
+        crate::window_func::change_vehicle_viewports(old_head.index(), new_head.index());
         let from_index = old_head.index().base();
         let to_index = new_head.index().base();
-        (w.change_vehicle_viewports)(from_index, to_index);
         (w.change_vehicle_view_window)(from_index, to_index);
         (w.change_vehicle_news)(from_index, to_index);
     }
@@ -1628,7 +1626,6 @@ crate::abi::layouts! {
         vehicles,
         change_vehicle_news,
         change_vehicle_view_window,
-        change_vehicle_viewports,
         get_best_fitting_sub_type,
         invalidate_autoreplace_window,
     };

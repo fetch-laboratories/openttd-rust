@@ -52,8 +52,10 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_set_dirty(const OpenTTDNWidget *nwid
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_set_displayed_plane(OpenTTDNWidget *nwid, int32_t plane);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_set_pip(OpenTTDNWidget *nwid, uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_setup_smallest_size(OpenTTDNWidget *nwid, OpenTTDWindow *w);
+void OPENTTD_RUST_CALL openttd_rust_nwidget_unfocus_widgets(OpenTTDNWidget *nwid, Window *parent_window);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_update_multiline_widget_size(OpenTTDNWidget *nwid, OpenTTDByteSpan str, int32_t max_lines);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_update_vertical_size(OpenTTDNWidget *nwid, uint32_t min_y);
+void OPENTTD_RUST_CALL openttd_rust_nwidget_update_viewport_coordinates(OpenTTDNWidget *nwid, Window *w);
 
 /* The trees that parts describe, which the caller owns. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_is_container_widget_type(WidgetType tp);

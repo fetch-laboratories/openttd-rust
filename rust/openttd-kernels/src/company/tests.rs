@@ -1623,6 +1623,44 @@ mod startup_tests {
         });
     }
 
+    /// A key that enters the allow list is told to the client list, then marks the company's window.
+    /// One that is there tells nobody.
+    #[test]
+    fn a_new_key_of_the_allow_list_is_told_to_the_windows() {
+        use crate::window_func::testing::{Effect as Window, take};
+        colour_scope(|| {
+            let s = services(false, false);
+            do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid).unwrap();
+            let company = CompanyID::from_base(ID);
+            set_current_company(company);
+            let told = [
+                Window::InvalidateWindowData(
+                    WindowClass::WC_CLIENT_LIST,
+                    WindowNumber::from_base(0),
+                    0,
+                    false,
+                ),
+                Window::SetWindowDirty(WindowClass::WC_COMPANY, company.into()),
+            ];
+            for expected in [&told[..], &[]] {
+                take();
+                cmd_company_allow_list_ctrl(
+                    s,
+                    crate::services::Cost(std::ptr::null_mut(), &COSTS),
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
+                    CmdCompanyAllowListCtrl {
+                        action: CompanyAllowListCtrlAction::CALCA_ADD,
+                        public_key: ByteSpan::of(&[b'a'; 64]),
+                    },
+                );
+                assert_eq!(take(), expected);
+            }
+            finish();
+        });
+    }
+
     /// A network client's new company switches the local company before the face and
     /// settings sync, and only when the client asked for it.
     #[test]
@@ -1905,7 +1943,7 @@ mod evidence_tests {
     extern "C" fn objectives() -> &'static crate::objectives::Services {
         &OBJECTIVES
     }
-    extern "C" fn change_window_owner(old: Owner, new: Owner) {
+    fn change_window_owner(old: Owner, new: Owner) {
         // The stations have their new owner by now.
         let station = station_owner().base();
         trace(format!(
@@ -1914,7 +1952,7 @@ mod evidence_tests {
             new.base()
         ));
     }
-    extern "C" fn close_company_windows(c: CompanyID) {
+    fn close_company_windows(c: CompanyID) {
         trace(format!("close windows {}", c.base()));
     }
     extern "C" fn delete_company(c: *mut OpenTTDCompany) {
@@ -1928,7 +1966,12 @@ mod evidence_tests {
         trace(format!("{effect:?}"));
     }
     fn window_call(effect: &crate::window_func::testing::Effect) {
-        trace(format!("{effect:?}"));
+        use crate::window_func::testing::Effect as Window;
+        match *effect {
+            Window::ChangeWindowOwner(old, new) => change_window_owner(old, new),
+            Window::CloseCompanyWindows(company) => close_company_windows(company),
+            _ => trace(format!("{effect:?}")),
+        }
     }
 
     use crate::test_kit::leak;
@@ -2001,8 +2044,6 @@ mod evidence_tests {
                 ..COMPANY_IDENTITY
             }),
             objectives,
-            change_window_owner,
-            close_company_windows,
             delete_company,
             show_buy_company_dialog,
             network_server: no,

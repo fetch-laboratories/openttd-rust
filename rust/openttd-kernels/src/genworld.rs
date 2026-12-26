@@ -257,10 +257,6 @@ pub struct WorldServices {
     pub dedicated: extern "C" fn() -> bool,
     /// `_exit_game`.
     pub exit_game: extern "C" fn() -> bool,
-    /// `HideVitalWindows`.
-    pub hide_windows: extern "C" fn(),
-    /// `HasModalProgress`.
-    pub modal: extern "C" fn() -> bool,
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
@@ -824,7 +820,7 @@ pub(crate) fn generate_world(
     let info = GenWorldInfo::get();
     let setup = (parent.world_setup_begin)(session.frame());
     let ready = 'setup: {
-        if (s.modal)() {
+        if crate::progress::has_modal_progress() {
             break 'setup false;
         }
         info.mode.set(mode);
@@ -868,7 +864,7 @@ pub(crate) fn generate_world(
 
         (s.unshow_error)();
         (s.close_windows)();
-        (s.hide_windows)();
+        crate::window_func::hide_vital_windows();
 
         (s.show_progress)();
 
@@ -1014,8 +1010,6 @@ crate::abi::layouts! {
         close_windows,
         dedicated,
         exit_game,
-        hide_windows,
-        modal,
         prepare_progress,
         reset_windows,
         set_exit,
@@ -1092,7 +1086,6 @@ mod tests {
         true
     }
     const WORLD: WorldServices = WorldServices {
-        modal: no,
         set_modal,
         initialize,
         ..crate::test_tables::WORLD

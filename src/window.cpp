@@ -57,37 +57,9 @@ enum ViewportAutoscrolling : uint8_t {
 };
 
 static Point _drag_delta; ///< delta between mouse cursor and upper left corner of dragged window
-static Window *_mouseover_last_w = nullptr; ///< Window of the last OnMouseOver event.
-static Window *_last_scroll_window = nullptr; ///< Window of the last scroll event.
-
-/** List of windows opened at the screen sorted from the front to back. */
-WindowList _z_windows;
-
-/** List of closed windows to delete. */
-/* static */ std::vector<Window *> Window::closed_windows;
-
-/**
- * Delete all closed windows.
- */
-/* static */ void Window::DeleteClosedWindows()
-{
-	for (Window *w : Window::closed_windows) delete w;
-	Window::closed_windows.clear();
-
-	/* Remove dead entries from the window list */
-	_z_windows.remove(nullptr);
-}
-
-/*
- * Window that currently has focus. - The main purpose is to generate
- * #FocusLost events, not to give next window in z-order focus when a
- * window is closed.
- */
-Window *_focused_window;
 
 bool _scrolling_viewport;  ///< A viewport is being scrolled with the mouse.
 bool _mouse_hovering;      ///< The mouse is hovering over the same point.
-
 
 /**
  * List of all WindowDescs.
@@ -195,65 +167,6 @@ void Window::ApplyDefaults()
 }
 
 /**
- * Disable the highlighted status of all widgets.
- */
-void Window::DisableAllWidgetHighlight()
-{
-	for (auto &pair : this->widget_lookup) {
-		NWidgetBase *nwid = pair.second;
-		if (nwid->IsHighlighted()) {
-			nwid->SetHighlighted(TC_INVALID);
-			nwid->SetDirty(this);
-		}
-	}
-
-	this->flags.Reset(WindowFlag::Highlighted);
-}
-
-/**
- * Sets the highlighted status of a widget.
- * @param widget_index index of this widget in the window
- * @param highlighted_colour Colour of highlight, or TC_INVALID to disable.
- */
-void Window::SetWidgetHighlight(WidgetID widget_index, TextColour highlighted_colour)
-{
-	NWidgetBase *nwid = this->GetWidget<NWidgetBase>(widget_index);
-	if (nwid == nullptr) return;
-
-	nwid->SetHighlighted(highlighted_colour);
-	nwid->SetDirty(this);
-
-	if (highlighted_colour != TC_INVALID) {
-		/* If we set a highlight, the window has a highlight */
-		this->flags.Set(WindowFlag::Highlighted);
-	} else {
-		/* If we disable a highlight, check all widgets if anyone still has a highlight */
-		bool valid = false;
-		for (const auto &pair : this->widget_lookup) {
-			nwid = pair.second;
-			if (!nwid->IsHighlighted()) continue;
-
-			valid = true;
-		}
-		/* If nobody has a highlight, disable the flag on the window */
-		if (!valid) this->flags.Reset(WindowFlag::Highlighted);
-	}
-}
-
-/**
- * Gets the highlighted status of a widget.
- * @param widget_index index of this widget in the window
- * @return status of the widget ie: highlighted = true, not highlighted = false
- */
-bool Window::IsWidgetHighlighted(WidgetID widget_index) const
-{
-	const NWidgetBase *nwid = this->GetWidget<NWidgetBase>(widget_index);
-	if (nwid == nullptr) return false;
-
-	return nwid->IsHighlighted();
-}
-
-/**
  * A dropdown window associated to this window has been closed.
  * @param pt the point inside the window the mouse resides on after closure.
  * @param widget the widget (button) that the dropdown is associated with.
@@ -282,48 +195,6 @@ void Window::OnDropdownClose(Point pt, WidgetID widget, int index, int click_res
 		this->RaiseWidget(widget);
 	}
 	this->SetWidgetDirty(widget);
-}
-
-/**
- * Return the Scrollbar to a widget index.
- * @param widnum Scrollbar widget index
- * @return Scrollbar to the widget
- */
-const Scrollbar *Window::GetScrollbar(WidgetID widnum) const
-{
-	return this->GetWidget<NWidgetScrollbar>(widnum);
-}
-
-/**
- * Return the Scrollbar to a widget index.
- * @param widnum Scrollbar widget index
- * @return Scrollbar to the widget
- */
-Scrollbar *Window::GetScrollbar(WidgetID widnum)
-{
-	return this->GetWidget<NWidgetScrollbar>(widnum);
-}
-
-/**
- * Return the querystring associated to a editbox.
- * @param widnum Editbox widget index
- * @return QueryString or nullptr.
- */
-const QueryString *Window::GetQueryString(WidgetID widnum) const
-{
-	auto query = this->querystrings.find(widnum);
-	return query != this->querystrings.end() ? query->second : nullptr;
-}
-
-/**
- * Return the querystring associated to a editbox.
- * @param widnum Editbox widget index
- * @return QueryString or nullptr.
- */
-QueryString *Window::GetQueryString(WidgetID widnum)
-{
-	auto query = this->querystrings.find(widnum);
-	return query != this->querystrings.end() ? query->second : nullptr;
 }
 
 /**
@@ -394,46 +265,6 @@ void Window::UpdateQueryStringSize()
 }
 
 /**
- * Set the window that has the focus
- * @param w The window to set the focus on
- */
-void SetFocusedWindow(Window *w)
-{
-	if (_focused_window == w) return;
-
-	/* Don't focus a tooltip */
-	if (w != nullptr && w->window_class == WC_TOOLTIPS) return;
-
-	/* Invalidate focused widget */
-	if (_focused_window != nullptr) {
-		if (_focused_window->nested_focus != nullptr) _focused_window->nested_focus->SetDirty(_focused_window);
-	}
-
-	/* Remember which window was previously focused */
-	Window *old_focused = _focused_window;
-	_focused_window = w;
-
-	/* So we can inform it that it lost focus */
-	if (old_focused != nullptr) old_focused->OnFocusLost(false);
-	if (_focused_window != nullptr) _focused_window->OnFocus();
-}
-
-/**
- * Check if an edit box is in global focus. That is if focused window
- * has a edit box as focused widget, or if a console is focused.
- * @return returns true if an edit box is in global focus or if the focused window is a console, else false
- */
-bool EditBoxInGlobalFocus()
-{
-	if (_focused_window == nullptr) return false;
-
-	/* The console does not have an edit box so a special case is needed. */
-	if (_focused_window->window_class == WC_CONSOLE) return true;
-
-	return _focused_window->nested_focus != nullptr && _focused_window->nested_focus->type == WWT_EDITBOX;
-}
-
-/**
  * Check if a console is focused.
  * @return returns true if the focused window is a console, else false
  */
@@ -442,103 +273,10 @@ bool FocusedWindowIsConsole()
 	return _focused_window && _focused_window->window_class == WC_CONSOLE;
 }
 
-/**
- * Makes no widget on this window have focus. The function however doesn't change which window has focus.
- */
-void Window::UnfocusFocusedWidget()
-{
-	if (this->nested_focus != nullptr) {
-		if (this->nested_focus->type == WWT_EDITBOX) VideoDriver::GetInstance()->EditBoxLostFocus();
-
-		/* Repaint the widget that lost focus. A focused edit box may else leave the caret on the screen. */
-		this->nested_focus->SetDirty(this);
-		this->nested_focus = nullptr;
-	}
-}
-
-/**
- * Set focus within this window to the given widget. The function however doesn't change which window has focus.
- * @param widget_index Index of the widget in the window to set the focus to.
- * @return Focus has changed.
- */
-bool Window::SetFocusedWidget(WidgetID widget_index)
-{
-	NWidgetCore *widget = this->GetWidget<NWidgetCore>(widget_index);
-	assert(widget != nullptr); /* Setting focus to a non-existing widget is a bad idea. */
-
-	if (this->nested_focus != nullptr) {
-		/* Do nothing if widget_index is already focused. */
-		if (widget == this->nested_focus) return false;
-
-		/* Repaint the widget that lost focus. A focused edit box may else leave the caret on the screen. */
-		this->nested_focus->SetDirty(this);
-		if (this->nested_focus->type == WWT_EDITBOX) VideoDriver::GetInstance()->EditBoxLostFocus();
-	}
-
-	this->nested_focus = widget;
-	if (this->nested_focus->type == WWT_EDITBOX) VideoDriver::GetInstance()->EditBoxGainedFocus();
-	return true;
-}
-
 std::string Window::GetWidgetString([[maybe_unused]] WidgetID widget, StringID stringid) const
 {
 	if (stringid == STR_NULL) return {};
 	return GetString(stringid);
-}
-
-/**
- * Called when window gains focus
- */
-void Window::OnFocus()
-{
-	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) VideoDriver::GetInstance()->EditBoxGainedFocus();
-}
-
-/**
- * Called when window loses focus
- */
-void Window::OnFocusLost(bool)
-{
-	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) VideoDriver::GetInstance()->EditBoxLostFocus();
-}
-
-/**
- * Raise the buttons of the window.
- * @param autoraise Raise only the push buttons of the window.
- */
-void Window::RaiseButtons(bool autoraise)
-{
-	for (auto &pair : this->widget_lookup) {
-		WidgetType type = pair.second->type;
-		NWidgetCore *wid = NWidgetCast<NWidgetCore>(pair.second);
-		if (wid != nullptr && ((type & ~WWB_PUSHBUTTON) < WWT_LAST || type == NWID_PUSHBUTTON_DROPDOWN) &&
-				(!autoraise || (type & WWB_PUSHBUTTON) || type == WWT_EDITBOX) && wid->IsLowered()) {
-			wid->SetLowered(false);
-			wid->SetDirty(this);
-		}
-	}
-
-	/* Special widgets without widget index */
-	{
-		NWidgetCore *wid = this->nested_root != nullptr ? NWidgetCast<NWidgetCore>(this->nested_root->GetWidgetOfType(WWT_DEFSIZEBOX)) : nullptr;
-		if (wid != nullptr) {
-			wid->SetLowered(false);
-			wid->SetDirty(this);
-		}
-	}
-}
-
-/**
- * Invalidate a widget, i.e. mark it as being changed and in need of redraw.
- * @param widget_index the widget to redraw.
- */
-void Window::SetWidgetDirty(WidgetID widget_index) const
-{
-	/* Sometimes this function is called before the window is even fully initialized */
-	auto it = this->widget_lookup.find(widget_index);
-	if (it == std::end(this->widget_lookup)) return;
-
-	it->second->SetDirty(this);
 }
 
 /**
@@ -827,127 +565,6 @@ static void DispatchMouseWheelEvent(Window *w, NWidgetCore *nwid, int wheel)
 }
 
 /**
- * Returns whether a window may be shown or not.
- * @param w The window to consider.
- * @return True iff it may be shown, otherwise false.
- */
-static bool MayBeShown(const Window *w)
-{
-	/* If we're not modal, everything is okay. */
-	if (!HasModalProgress()) return true;
-
-	switch (w->window_class) {
-		case WC_MAIN_WINDOW:    ///< The background, i.e. the game.
-		case WC_MODAL_PROGRESS: ///< The actual progress window.
-		case WC_CONFIRM_POPUP_QUERY: ///< The abort window.
-			return true;
-
-		default:
-			return false;
-	}
-}
-
-/**
- * Generate repaint events for the visible part of window w within the rectangle.
- *
- * The function goes recursively upwards in the window stack, and splits the rectangle
- * into multiple pieces at the window edges, so obscured parts are not redrawn.
- *
- * @param w Window that needs to be repainted
- * @param left Left edge of the rectangle that should be repainted
- * @param top Top edge of the rectangle that should be repainted
- * @param right Right edge of the rectangle that should be repainted
- * @param bottom Bottom edge of the rectangle that should be repainted
- */
-static void DrawOverlappedWindow(Window *w, int left, int top, int right, int bottom)
-{
-	Window::IteratorToFront it(w);
-	++it;
-	for (; !it.IsEnd(); ++it) {
-		const Window *v = *it;
-		if (MayBeShown(v) &&
-				right > v->left &&
-				bottom > v->top &&
-				left < v->left + v->width &&
-				top < v->top + v->height) {
-			/* v and rectangle intersect with each other */
-			int x;
-
-			if (left < (x = v->left)) {
-				DrawOverlappedWindow(w, left, top, x, bottom);
-				DrawOverlappedWindow(w, x, top, right, bottom);
-				return;
-			}
-
-			if (right > (x = v->left + v->width)) {
-				DrawOverlappedWindow(w, left, top, x, bottom);
-				DrawOverlappedWindow(w, x, top, right, bottom);
-				return;
-			}
-
-			if (top < (x = v->top)) {
-				DrawOverlappedWindow(w, left, top, right, x);
-				DrawOverlappedWindow(w, left, x, right, bottom);
-				return;
-			}
-
-			if (bottom > (x = v->top + v->height)) {
-				DrawOverlappedWindow(w, left, top, right, x);
-				DrawOverlappedWindow(w, left, x, right, bottom);
-				return;
-			}
-
-			return;
-		}
-	}
-
-	/* Setup blitter, and dispatch a repaint event to window *wz */
-	DrawPixelInfo *dp = _cur_dpi;
-	dp->width = right - left;
-	dp->height = bottom - top;
-	dp->left = left - w->left;
-	dp->top = top - w->top;
-	dp->pitch = _screen.pitch;
-	dp->dst_ptr = BlitterFactory::GetCurrentBlitter()->MoveTo(_screen.dst_ptr, left, top);
-	dp->zoom = ZoomLevel::Min;
-	w->OnPaint();
-}
-
-/**
- * From a rectangle that needs redrawing, find the windows that intersect with the rectangle.
- * These windows should be re-painted.
- * @param left Left edge of the rectangle that should be repainted
- * @param top Top edge of the rectangle that should be repainted
- * @param right Right edge of the rectangle that should be repainted
- * @param bottom Bottom edge of the rectangle that should be repainted
- */
-void DrawOverlappedWindowForAll(int left, int top, int right, int bottom)
-{
-	DrawPixelInfo bk;
-	AutoRestoreBackup dpi_backup(_cur_dpi, &bk);
-
-	for (Window *w : Window::IterateFromBack()) {
-		if (MayBeShown(w) &&
-				right > w->left &&
-				bottom > w->top &&
-				left < w->left + w->width &&
-				top < w->top + w->height) {
-			/* Window w intersects with the rectangle => needs repaint */
-			DrawOverlappedWindow(w, std::max(left, w->left), std::max(top, w->top), std::min(right, w->left + w->width), std::min(bottom, w->top + w->height));
-		}
-	}
-}
-
-/**
- * Mark entire window as dirty (in need of re-paint)
- * @ingroup dirty
- */
-void Window::SetDirty() const
-{
-	AddDirtyBlock(this->left, this->top, this->left + this->width, this->top + this->height);
-}
-
-/**
  * Re-initialize a window, and optionally change its size.
  * @param rx Horizontal resize of the window.
  * @param ry Vertical resize of the window.
@@ -1019,235 +636,22 @@ void Window::SetShaded(bool make_shaded)
 }
 
 /**
- * Find the Window whose parent pointer points to this window
- * @param wc Window class of the window to find; #WC_INVALID if class does not matter
- * @return a Window pointer that is the child of this window, or \c nullptr otherwise
- */
-Window *Window::FindChildWindow(WindowClass wc) const
-{
-	for (Window *v : Window::Iterate()) {
-		if ((wc == WC_INVALID || wc == v->window_class) && v->parent == this) return v;
-	}
-
-	return nullptr;
-}
-
-/**
- * Find the Window whose parent pointer points to this window
- * @param wc Window class of the window to find.
- * @param number Window number of the window to find.
- * @return a Window pointer that is the child of this window, or \c nullptr otherwise
- */
-Window *Window::FindChildWindowById(WindowClass wc, WindowNumber number) const
-{
-	for (Window *v : Window::Iterate()) {
-		if (wc == v->window_class && number == v->window_number && v->parent == this) return v;
-	}
-
-	return nullptr;
-}
-
-/**
- * Close all children a window might have in a head-recursive manner
- * @param wc Window class of the window to remove; #WC_INVALID if class does not matter
- */
-void Window::CloseChildWindows(WindowClass wc) const
-{
-	Window *child = this->FindChildWindow(wc);
-	while (child != nullptr) {
-		child->Close();
-		child = this->FindChildWindow(wc);
-	}
-}
-
-
-/**
- * Close all children a window might have in a head-recursive manner
- * @param wc Window class of the window to remove.
- * @param number Window number of the window to remove.
- */
-void Window::CloseChildWindowById(WindowClass wc, WindowNumber number) const
-{
-	Window *child = this->FindChildWindowById(wc, number);
-	while (child != nullptr) {
-		child->Close();
-		child = this->FindChildWindowById(wc, number);
-	}
-}
-
-/**
- * Hide the window and all its child windows, and mark them for a later deletion.
- */
-void Window::Close([[maybe_unused]] int data)
-{
-	/* Don't close twice. */
-	if (*this->z_position == nullptr) return;
-
-	*this->z_position = nullptr;
-	/* From here on Window::Iterate() does not find the window, nor do the dirty marks its viewport. */
-	openttd_rust_close_viewport(this->viewport.get());
-
-	if (_thd.window_class == this->window_class &&
-			_thd.window_number == this->window_number) {
-		ResetObjectToPlace();
-	}
-
-	/* Prevent Mouseover() from resetting mouse-over coordinates on a non-existing window */
-	if (_mouseover_last_w == this) _mouseover_last_w = nullptr;
-
-	/* We can't scroll the window when it's closed. */
-	if (_last_scroll_window == this) _last_scroll_window = nullptr;
-
-	/* Make sure we don't try to access non-existing query strings. */
-	this->querystrings.clear();
-
-	/* Make sure we don't try to access this window as the focused window when it doesn't exist anymore. */
-	if (_focused_window == this) {
-		this->OnFocusLost(true);
-		_focused_window = nullptr;
-	}
-
-	this->CloseChildWindows();
-
-	this->SetDirty();
-
-	Window::closed_windows.push_back(this);
-}
-
-/**
  * Remove window and all its child windows from the window stack.
  */
 Window::~Window()
 {
-	/* Make sure the window is closed, deletion is allowed only in Window::DeleteClosedWindows(). */
-	assert(*this->z_position == nullptr);
-
+	/* Deletion is allowed only in Window::DeleteClosedWindows(). */
 	openttd_rust_window_destroy(this);
+	delete this->viewport;
 }
 
 /**
- * Find a window by its class and window number
- * @param cls Window class
- * @param number Number of the window within the window class
- * @return Pointer to the found window, or \c nullptr if not available
+ * On clicking on a window, make it the frontmost window of all windows with an equal
+ * or lower z-priority. The window is marked dirty for a repaint
+ * @param w window that is put into the relative foreground
+ * @param dirty whether to mark the window dirty
  */
-Window *FindWindowById(WindowClass cls, WindowNumber number)
-{
-	for (Window *w : Window::Iterate()) {
-		if (w->window_class == cls && w->window_number == number) return w;
-	}
-
-	return nullptr;
-}
-
-/**
- * Find any window by its class. Useful when searching for a window that uses
- * the window number as a #WindowClass, like #WC_SEND_NETWORK_MSG.
- * @param cls Window class
- * @return Pointer to the found window, or \c nullptr if not available
- */
-Window *FindWindowByClass(WindowClass cls)
-{
-	for (Window *w : Window::Iterate()) {
-		if (w->window_class == cls) return w;
-	}
-
-	return nullptr;
-}
-
-/**
- * Get the main window, i.e. FindWindowById(WC_MAIN_WINDOW, 0).
- * If the main window is not available, this function will trigger an assert.
- * @return Pointer to the main window.
- */
-Window *GetMainWindow()
-{
-	Window *w = FindWindowById(WC_MAIN_WINDOW, 0);
-	assert(w != nullptr);
-	return w;
-}
-
-/**
- * Close a window by its class and window number (if it is open).
- * @param cls Window class
- * @param number Number of the window within the window class
- * @param force force closing; if false don't close when stickied
- */
-void CloseWindowById(WindowClass cls, WindowNumber number, bool force, int data)
-{
-	Window *w = FindWindowById(cls, number);
-	if (w != nullptr && (force || !w->flags.Test(WindowFlag::Sticky))) {
-		w->Close(data);
-	}
-}
-
-/**
- * Close all windows of a given class
- * @param cls Window class of windows to delete
- */
-void CloseWindowByClass(WindowClass cls, int data)
-{
-	/* Note: the container remains stable, even when deleting windows. */
-	for (Window *w : Window::Iterate()) {
-		if (w->window_class == cls) {
-			w->Close(data);
-		}
-	}
-}
-
-/**
- * Close all windows of a company. We identify windows of a company
- * by looking at the caption colour. If it is equal to the company ID
- * then we say the window belongs to the company and should be closed
- * @param id company identifier
- */
-void CloseCompanyWindows(CompanyID id)
-{
-	/* Note: the container remains stable, even when deleting windows. */
-	for (Window *w : Window::Iterate()) {
-		if (w->owner == id) {
-			w->Close();
-		}
-	}
-
-	/* Also delete the company specific windows that don't have a company-colour. */
-	CloseWindowById(WC_BUY_COMPANY, id);
-}
-
-/**
- * Change the owner of all the windows one company can take over from another
- * company in the case of a company merger. Do not change ownership of windows
- * that need to be deleted once takeover is complete
- * @param old_owner original owner of the window
- * @param new_owner the new owner of the window
- */
-void ChangeWindowOwner(Owner old_owner, Owner new_owner)
-{
-	for (Window *w : Window::Iterate()) {
-		if (w->owner != old_owner) continue;
-
-		switch (w->window_class) {
-			case WC_COMPANY_COLOUR:
-			case WC_FINANCES:
-			case WC_STATION_LIST:
-			case WC_TRAINS_LIST:
-			case WC_ROADVEH_LIST:
-			case WC_SHIPS_LIST:
-			case WC_AIRCRAFT_LIST:
-			case WC_BUY_COMPANY:
-			case WC_COMPANY:
-			case WC_COMPANY_INFRASTRUCTURE:
-			case WC_VEHICLE_ORDERS: // Changing owner would also require changing WindowDesc, which is not possible; however keeping the old one crashes because of missing widgets etc.. See ShowOrdersWindow().
-				continue;
-
-			default:
-				w->owner = new_owner;
-				break;
-		}
-	}
-}
-
-static void BringWindowToFront(Window *w, bool dirty = true);
+static inline void BringWindowToFront(Window *w, bool dirty = true) { openttd_rust_bring_window_to_front(w, dirty); }
 
 /**
  * Find a window and make it the relative top-window on the screen.
@@ -1283,111 +687,6 @@ static inline bool IsVitalWindow(const Window *w)
 		default:
 			return false;
 	}
-}
-
-/**
- * Get the z-priority for a given window. This is used in comparison with other z-priority values;
- * a window with a given z-priority will appear above other windows with a lower value, and below
- * those with a higher one (the ordering within z-priorities is arbitrary).
- * @param wc The window class of window to get the z-priority for
- * @pre wc != WC_INVALID
- * @return The window's z-priority
- */
-static uint GetWindowZPriority(WindowClass wc)
-{
-	assert(wc != WC_INVALID);
-
-	uint z_priority = 0;
-
-	switch (wc) {
-		case WC_TOOLTIPS:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_ERRMSG:
-		case WC_CONFIRM_POPUP_QUERY:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_ENDSCREEN:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_HIGHSCORE:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_DROPDOWN_MENU:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_MAIN_TOOLBAR:
-		case WC_STATUS_BAR:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_OSK:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_QUERY_STRING:
-		case WC_SEND_NETWORK_MSG:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_NETWORK_ASK_RELAY:
-		case WC_MODAL_PROGRESS:
-		case WC_NETWORK_STATUS_WINDOW:
-		case WC_SAVE_PRESET:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_GENERATE_LANDSCAPE:
-		case WC_SAVELOAD:
-		case WC_GAME_OPTIONS:
-		case WC_CUSTOM_CURRENCY:
-		case WC_NETWORK_WINDOW:
-		case WC_GRF_PARAMETERS:
-		case WC_SCRIPT_LIST:
-		case WC_SCRIPT_SETTINGS:
-		case WC_TEXTFILE:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_CONSOLE:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_NEWS_WINDOW:
-			++z_priority;
-			[[fallthrough]];
-
-		default:
-			++z_priority;
-			[[fallthrough]];
-
-		case WC_MAIN_WINDOW:
-			return z_priority;
-	}
-}
-
-/**
- * On clicking on a window, make it the frontmost window of all windows with an equal
- * or lower z-priority. The window is marked dirty for a repaint
- * @param w window that is put into the relative foreground
- * @param dirty whether to mark the window dirty
- */
-static void BringWindowToFront(Window *w, bool dirty)
-{
-	auto priority = GetWindowZPriority(w->window_class);
-	WindowList::iterator dest = _z_windows.begin();
-	while (dest != _z_windows.end() && (*dest == nullptr || GetWindowZPriority((*dest)->window_class) <= priority)) ++dest;
-
-	if (dest != w->z_position) {
-		_z_windows.splice(dest, _z_windows, w->z_position);
-	}
-
-	if (dirty) w->SetDirty();
 }
 
 /**
@@ -1809,6 +1108,11 @@ void Window::InitNested(WindowNumber window_number)
 
 /* The entries of the handler table of every C++ window: each makes one virtual call. */
 
+static void CloseWindow(OpenTTDWindow *w, int32_t data) noexcept
+{
+	static_cast<Window *>(w)->Close(data);
+}
+
 static void DrawWindowWidget(const OpenTTDWindow *w, const Rect *r, int32_t widget) noexcept
 {
 	static_cast<const Window *>(w)->DrawWidget(*r, widget);
@@ -1828,6 +1132,31 @@ static uint8_t IsWindowNewGRFInspectable(const OpenTTDWindow *w) noexcept
 static void UpdateWindowWidgetSize(OpenTTDWindow *w, int32_t widget, OpenTTDWidgetSize *size) noexcept
 {
 	static_cast<Window *>(w)->UpdateWidgetSize(widget, size->size, size->padding, size->fill, size->resize);
+}
+
+static void WindowOnFocus(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnFocus();
+}
+
+static void WindowOnFocusLost(OpenTTDWindow *w, uint8_t closing) noexcept
+{
+	static_cast<Window *>(w)->OnFocusLost(closing != 0);
+}
+
+static void WindowOnGameTick(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnGameTick();
+}
+
+static void WindowOnInvalidateData(OpenTTDWindow *w, int32_t data, uint8_t gui_scope) noexcept
+{
+	static_cast<Window *>(w)->OnInvalidateData(data, gui_scope != 0);
+}
+
+static void WindowOnPaint(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnPaint();
 }
 
 static void WindowOnPlaceDrag(OpenTTDWindow *w, uint8_t select_method, uint8_t select_proc, Point pt) noexcept
@@ -1850,24 +1179,48 @@ static void WindowOnPlaceObjectAbort(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnPlaceObjectAbort();
 }
 
+static void WindowOnResize(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnResize();
+}
+
 static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
 {
 	static_cast<Window *>(w)->OnScrollbarScroll(widget);
 }
 
-static const OpenTTDWindowHandler _window_handler{
+/* static */ const OpenTTDWindowHandler Window::handler_table{
+	.close = CloseWindow,
+	.destroy = [](OpenTTDWindow *w) noexcept { delete static_cast<Window *>(w); },
 	.draw_widget = DrawWindowWidget,
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
+	.on_focus = WindowOnFocus,
+	.on_focus_lost = WindowOnFocusLost,
+	.on_game_tick = WindowOnGameTick,
+	.on_invalidate_data = WindowOnInvalidateData,
+	.on_paint = WindowOnPaint,
 	.on_place_drag = WindowOnPlaceDrag,
 	.on_place_mouse_up = WindowOnPlaceMouseUp,
 	.on_place_object = WindowOnPlaceObject,
 	.on_place_object_abort = WindowOnPlaceObjectAbort,
+	.on_resize = WindowOnResize,
 	.on_scrollbar_scroll = WindowOnScrollbarScroll,
 	.update_widget_size = UpdateWindowWidgetSize,
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"
-bool CheckAbi_window() { return AbiServicesComplete(_window_handler); }
+
+/** Check the handler table, and the addresses that Rust takes for others: that of the record in a window (NativeWindow in window_gui.rs) and that of the record in a viewport. */
+bool CheckAbi_window()
+{
+	alignas(Window) static std::byte place[sizeof(Window)];
+	const OpenTTDWindow *record = reinterpret_cast<const Window *>(place);
+	const ViewportData viewport{};
+	const ViewportRecord *viewport_record = &viewport;
+	return AbiServicesComplete(Window::handler_table) &&
+			reinterpret_cast<const std::byte *>(record) == place + sizeof(void *) &&
+			static_cast<const void *>(viewport_record) == static_cast<const void *>(&viewport);
+}
 
 /**
  * Initialize viewport of the window for use.
@@ -1895,7 +1248,7 @@ void InitializeWindowViewport(Window *w, int x, int y,
 	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
 	openttd_rust_initialize_viewport(vp.get(), follows_vehicle, target, to_underlying(zoom));
 
-	w->viewport = std::move(vp);
+	w->viewport = vp.release();
 }
 
 /**
@@ -1904,26 +1257,7 @@ void InitializeWindowViewport(Window *w, int x, int y,
  */
 Window::Window(WindowDesc &desc) : window_desc(desc)
 {
-	openttd_rust_window_init(this, &_window_handler);
-	this->z_position = _z_windows.insert(_z_windows.end(), this);
-}
-
-/**
- * Do a search for a window at specific coordinates. For this we start
- * at the topmost window, obviously and work our way down to the bottom
- * @param x position x to query
- * @param y position y to query
- * @return a pointer to the found window if any, nullptr otherwise
- */
-Window *FindWindowFromPt(int x, int y)
-{
-	for (Window *w : Window::IterateFromFront()) {
-		if (MayBeShown(w) && IsInsideBS(x, w->left, w->width) && IsInsideBS(y, w->top, w->height)) {
-			return w;
-		}
-	}
-
-	return nullptr;
+	openttd_rust_window_init(this, &Window::handler_table);
 }
 
 /**
@@ -1959,7 +1293,7 @@ void UnInitWindowSystem()
 
 	Window::DeleteClosedWindows();
 
-	assert(_z_windows.empty());
+	assert(_window_list.back == nullptr);
 }
 
 /**
@@ -3210,11 +2544,7 @@ void UpdateWindows()
 	CallWindowRealtimeTickEvent(delta_ms.count());
 
 	/* Process invalidations before anything else. */
-	for (Window *w : Window::Iterate()) {
-		w->ProcessScheduledResize();
-		w->ProcessScheduledInvalidations();
-		w->ProcessHighlightedInvalidations();
-	}
+	openttd_rust_process_scheduled_window_events();
 
 	/* Skip the actual drawing on dedicated servers without screen.
 	 * But still empty the invalidation queues above. */
@@ -3235,165 +2565,6 @@ void UpdateWindows()
 		 * clicked on. Reset the picker mode and invalidate the window. */
 		_newgrf_debug_sprite_picker.mode = SPM_NONE;
 		InvalidateWindowData(WC_SPRITE_ALIGNER, 0, 1);
-	}
-}
-
-/**
- * Mark window as dirty (in need of repainting)
- * @param cls Window class
- * @param number Window number in that class
- */
-void SetWindowDirty(WindowClass cls, WindowNumber number)
-{
-	for (const Window *w : Window::Iterate()) {
-		if (w->window_class == cls && w->window_number == number) w->SetDirty();
-	}
-}
-
-/**
- * Mark a particular widget in a particular window as dirty (in need of repainting)
- * @param cls Window class
- * @param number Window number in that class
- * @param widget_index Index number of the widget that needs repainting
- */
-void SetWindowWidgetDirty(WindowClass cls, WindowNumber number, WidgetID widget_index)
-{
-	for (const Window *w : Window::Iterate()) {
-		if (w->window_class == cls && w->window_number == number) {
-			w->SetWidgetDirty(widget_index);
-		}
-	}
-}
-
-/**
- * Mark all windows of a particular class as dirty (in need of repainting)
- * @param cls Window class
- */
-void SetWindowClassesDirty(WindowClass cls)
-{
-	for (const Window *w : Window::Iterate()) {
-		if (w->window_class == cls) w->SetDirty();
-	}
-}
-
-/**
- * Mark this window as resized and in need of OnResize() event.
- */
-void Window::ScheduleResize()
-{
-	this->scheduled_resize = true;
-}
-
-/**
- * Process scheduled OnResize() event.
- */
-void Window::ProcessScheduledResize()
-{
-	/* Sometimes OnResize() resizes the window again, in which case we can reprocess immediately. */
-	while (this->scheduled_resize) {
-		this->scheduled_resize = false;
-		this->OnResize();
-	}
-}
-
-/**
- * Mark this window's data as invalid (in need of re-computing)
- * @param data The data to invalidate with
- * @param gui_scope Whether the function is called from GUI scope.
- */
-void Window::InvalidateData(int data, bool gui_scope)
-{
-	this->SetDirty();
-	if (!gui_scope) {
-		/* Schedule GUI-scope invalidation for next redraw. */
-		this->scheduled_invalidation_data.push_back(data);
-	}
-	this->OnInvalidateData(data, gui_scope);
-}
-
-/**
- * Process all scheduled invalidations.
- */
-void Window::ProcessScheduledInvalidations()
-{
-	for (int data : this->scheduled_invalidation_data) {
-		if (this->window_class == WC_INVALID) break;
-		this->OnInvalidateData(data, true);
-	}
-	this->scheduled_invalidation_data.clear();
-}
-
-/**
- * Process all invalidation of highlighted widgets.
- */
-void Window::ProcessHighlightedInvalidations()
-{
-	if (!this->flags.Test(WindowFlag::Highlighted)) return;
-
-	for (const auto &pair : this->widget_lookup) {
-		if (pair.second->IsHighlighted()) pair.second->SetDirty(this);
-	}
-}
-
-/**
- * Mark window data of the window of a given class and specific window number as invalid (in need of re-computing)
- *
- * Note that by default the invalidation is not considered to be called from GUI scope.
- * That means only a part of invalidation is executed immediately. The rest is scheduled for the next redraw.
- * The asynchronous execution is important to prevent GUI code being executed from command scope.
- * When not in GUI-scope:
- *  - OnInvalidateData() may not do test-runs on commands, as they might affect the execution of
- *    the command which triggered the invalidation. (town rating and such)
- *  - OnInvalidateData() may not rely on _current_company == _local_company.
- *    This implies that no NewGRF callbacks may be run.
- *
- * However, when invalidations are scheduled, then multiple calls may be scheduled before execution starts. Earlier scheduled
- * invalidations may be called with invalidation-data, which is already invalid at the point of execution.
- * That means some stuff requires to be executed immediately in command scope, while not everything may be executed in command
- * scope. While GUI-scope calls have no restrictions on what they may do, they cannot assume the game to still be in the state
- * when the invalidation was scheduled; passed IDs may have got invalid in the mean time.
- *
- * Finally, note that invalidations triggered from commands or the game loop result in OnInvalidateData() being called twice.
- * Once in command-scope, once in GUI-scope. So make sure to not process differential-changes twice.
- *
- * @param cls Window class
- * @param number Window number within the class
- * @param data The data to invalidate with
- * @param gui_scope Whether the call is done from GUI scope
- */
-void InvalidateWindowData(WindowClass cls, WindowNumber number, int data, bool gui_scope)
-{
-	for (Window *w : Window::Iterate()) {
-		if (w->window_class == cls && w->window_number == number) {
-			w->InvalidateData(data, gui_scope);
-		}
-	}
-}
-
-/**
- * Mark window data of all windows of a given class as invalid (in need of re-computing)
- * Note that by default the invalidation is not considered to be called from GUI scope.
- * See InvalidateWindowData() for details on GUI-scope vs. command-scope.
- * @param cls Window class
- * @param data The data to invalidate with
- * @param gui_scope Whether the call is done from GUI scope
- */
-void InvalidateWindowClassesData(WindowClass cls, int data, bool gui_scope)
-{
-	for (Window *w : Window::Iterate()) {
-		if (w->window_class == cls) {
-			w->InvalidateData(data, gui_scope);
-		}
-	}
-}
-
-/**
- * Dispatch OnGameTick event over all windows
- */
-void CallWindowGameTickEvent()
-{
-	for (Window *w : Window::Iterate()) {
-		w->OnGameTick();
 	}
 }
 
@@ -3433,17 +2604,6 @@ void CloseAllNonVitalWindows()
 }
 
 /**
- * Delete all messages and close their corresponding window (if any).
- */
-void DeleteAllMessages()
-{
-	InitNewsItemStructs();
-	InvalidateWindowData(WC_STATUS_BAR, 0, SBI_NEWS_DELETED); // invalidate the statusbar
-	InvalidateWindowData(WC_MESSAGE_HISTORY, 0); // invalidate the message history
-	CloseWindowById(WC_NEWS_WINDOW, 0); // close newspaper or general message window if shown
-}
-
-/**
  * Close all windows that are used for construction of vehicle etc.
  * Once done with that invalidate the others to ensure they get refreshed too.
  */
@@ -3457,13 +2617,6 @@ void CloseConstructionWindows()
 	}
 
 	for (const Window *w : Window::Iterate()) w->SetDirty();
-}
-
-/** Close all always on-top windows to get an empty screen */
-void HideVitalWindows()
-{
-	CloseWindowById(WC_MAIN_TOOLBAR, 0);
-	CloseWindowById(WC_STATUS_BAR, 0);
 }
 
 void ReInitWindow(Window *w, bool zoom_changed)
@@ -3591,23 +2744,6 @@ int PositionNetworkChatWindow(Window *w)
 	Debug(misc, 5, "Repositioning network chat window...");
 	return PositionWindow(w, WC_SEND_NETWORK_MSG, _settings_client.gui.statusbar_pos);
 }
-
-
-/**
- * Switches viewports following vehicles, which get autoreplaced
- * @param from_index the old vehicle ID
- * @param to_index the new vehicle ID
- */
-void ChangeVehicleViewports(VehicleID from_index, VehicleID to_index)
-{
-	for (const Window *w : Window::Iterate()) {
-		if (w->viewport != nullptr && w->viewport->follow_vehicle == from_index) {
-			w->viewport->follow_vehicle = to_index;
-			w->SetDirty();
-		}
-	}
-}
-
 
 /**
  * Relocate all windows to fit the new size of the game application screen

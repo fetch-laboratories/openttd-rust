@@ -7,195 +7,261 @@
 
 //! Window functions not directly related to making/drawing windows (`window_func.h`).
 //!
-//! Each function calls the native entry point of the same name in `window.cpp`, which owns
-//! the window list until the GUI is ported. The native table is bound once for the process,
-//! as `news_func.rs` binds its table; it also carries `DeleteNewGRFInspectWindow` for
-//! `newgrf_debug.rs`. Every service is a synchronous `noexcept` call that holds no Rust
-//! borrow. Call sites write the original's default arguments out.
+//! These are the functions that other modules call. Each walks the list of windows (`window/list.rs`)
+//! and may enter handlers of windows, which can reenter game state and change the list, so no Rust
+//! borrow spans a call. Call sites write the original's default arguments out.
+//!
+//! The native table carries the two entries of `newgrf_debug.rs`, whose windows are C++. It is
+//! bound once for the process.
 
+use crate::company_type::{CompanyID, Owner};
+use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
+use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
-use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window::list::windows_from_back;
+use crate::window_gui::{WindowFlag, WindowRef};
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
-use std::sync::OnceLock;
+#[cfg(test)]
+use testing::{Effect, note};
 
 crate::abi::service_table! {
     fn abi_service_table;
     /// Native window services.
     "OpenTTDWindowServices" ["window"] => pub struct Services {
-        /// `CloseWindowByClass(cls, data)`.
-        pub close_window_by_class: extern "C" fn(u16, i32),
-        /// `CloseWindowById(cls, number, force, data)`.
-        pub close_window_by_id: extern "C" fn(u16, i32, bool, i32),
         /// `DeleteNewGRFInspectWindow(feature, index)`.
         pub delete_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `FindWindowById(cls, number)`.
-        pub find_window_by_id: extern "C" fn(u16, i32) -> *mut WindowRecord,
-        /// `FindWindowFromPt(x, y)`.
-        pub find_window_from_pt: extern "C" fn(i32, i32) -> *mut WindowRecord,
         /// `InvalidateNewGRFInspectWindow(feature, index)`.
         pub invalidate_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `InvalidateWindowClassesData(cls, data, gui_scope)`.
-        pub invalidate_window_classes_data: extern "C" fn(u16, i32, bool),
-        /// `InvalidateWindowData(cls, number, data, gui_scope)`.
-        pub invalidate_window_data: extern "C" fn(u16, i32, i32, bool),
-        /// `SetWindowClassesDirty(cls)`.
-        pub set_window_classes_dirty: extern "C" fn(u16),
-        /// `SetWindowDirty(cls, number)`.
-        pub set_window_dirty: extern "C" fn(u16, i32),
-        /// `SetWindowWidgetDirty(cls, number, widget_index)`.
-        pub set_window_widget_dirty: extern "C" fn(u16, i32, i32),
-        /// The window after `previous` in `Window::IterateFromBack()`, the first one for null, or
-        /// null at the end.
-        pub window_from_back: extern "C" fn(*const WindowRecord) -> *mut WindowRecord,
-        /// `window->viewport.get()`.
-        pub window_viewport: extern "C" fn(*const WindowRecord) -> *mut Viewport,
     }
 }
 
-extern "C" fn unbound_close_window_by_class(_: u16, _: i32) {
-    std::process::abort()
+static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
+
+/// The bound native table.
+#[expect(unsafe_code, reason = "reads the bound native table")]
+pub(crate) fn services() -> &'static Services {
+    // SAFETY: Bound before `main`, for the process.
+    unsafe { SERVICES.table() }
 }
-extern "C" fn unbound_close_window_by_id(_: u16, _: i32, _: bool, _: i32) {
-    std::process::abort()
-}
-extern "C" fn unbound_delete_newgrf_inspect_window(_: u8, _: u32) {
-    std::process::abort()
-}
-extern "C" fn unbound_find_window_by_id(_: u16, _: i32) -> *mut WindowRecord {
-    std::process::abort()
-}
-extern "C" fn unbound_find_window_from_pt(_: i32, _: i32) -> *mut WindowRecord {
-    std::process::abort()
-}
-extern "C" fn unbound_invalidate_newgrf_inspect_window(_: u8, _: u32) {
-    std::process::abort()
-}
-extern "C" fn unbound_invalidate_window_classes_data(_: u16, _: i32, _: bool) {
-    std::process::abort()
-}
-extern "C" fn unbound_invalidate_window_data(_: u16, _: i32, _: i32, _: bool) {
-    std::process::abort()
-}
-extern "C" fn unbound_set_window_classes_dirty(_: u16) {
-    std::process::abort()
-}
-extern "C" fn unbound_set_window_dirty(_: u16, _: i32) {
-    std::process::abort()
-}
-extern "C" fn unbound_set_window_widget_dirty(_: u16, _: i32, _: i32) {
-    std::process::abort()
-}
-extern "C" fn unbound_window_from_back(_: *const WindowRecord) -> *mut WindowRecord {
-    std::process::abort()
-}
-extern "C" fn unbound_window_viewport(_: *const WindowRecord) -> *mut Viewport {
-    std::process::abort()
-}
-/// Services before the native table binds; each call aborts.
-static UNBOUND: Services = Services {
-    close_window_by_class: unbound_close_window_by_class,
-    close_window_by_id: unbound_close_window_by_id,
-    delete_newgrf_inspect_window: unbound_delete_newgrf_inspect_window,
-    find_window_by_id: unbound_find_window_by_id,
-    find_window_from_pt: unbound_find_window_from_pt,
-    invalidate_newgrf_inspect_window: unbound_invalidate_newgrf_inspect_window,
-    invalidate_window_classes_data: unbound_invalidate_window_classes_data,
-    invalidate_window_data: unbound_invalidate_window_data,
-    set_window_classes_dirty: unbound_set_window_classes_dirty,
-    set_window_dirty: unbound_set_window_dirty,
-    set_window_widget_dirty: unbound_set_window_widget_dirty,
-    window_from_back: unbound_window_from_back,
-    window_viewport: unbound_window_viewport,
-};
-static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 
 /// Bind the native table during static initialization.
 ///
 /// # Safety
 /// `services` lives for the process.
-#[allow(
-    unsafe_code,
-    reason = "the binding export and its process-lifetime pointer contract"
-)]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_window_bind(services: *const Services) {
-    // SAFETY: This function's contract.
-    bind(unsafe { &*services });
+    SERVICES.exchange(services);
 }
 
-/// Bind `services` for the process; the first binding stays.
-fn bind(services: &'static Services) {
-    let _ = SERVICES.set(services);
+/// The open windows of a class and number, from the back to the front.
+fn windows_by_id(cls: WindowClass, number: WindowNumber) -> impl Iterator<Item = WindowRef> {
+    windows_from_back().filter(move |w| w.window_class() == cls && w.window_number() == number)
 }
 
-/// The bound table, or the aborting services before the native table binds.
-pub(crate) fn services() -> &'static Services {
-    SERVICES.get().copied().unwrap_or(&UNBOUND)
+/// The open windows of a class, from the back to the front.
+fn windows_by_class(cls: WindowClass) -> impl Iterator<Item = WindowRef> {
+    windows_from_back().filter(move |w| w.window_class() == cls)
 }
 
-/// `SetWindowDirty`: mark the window of the given class and number as dirty.
+/// `SetWindowDirty`: mark window as dirty (in need of repainting), by its class and its number in
+/// that class.
 pub(crate) fn set_window_dirty(cls: WindowClass, number: WindowNumber) {
-    (services().set_window_dirty)(cls.to_underlying(), number.base());
+    #[cfg(test)]
+    note(Effect::SetWindowDirty(cls, number));
+    for w in windows_by_id(cls, number) {
+        w.set_dirty();
+    }
 }
 
-/// `SetWindowWidgetDirty`: mark a particular widget in a particular window as dirty.
+/// `SetWindowWidgetDirty`: mark a particular widget in a particular window as dirty (in need of
+/// repainting).
 pub(crate) fn set_window_widget_dirty(
     cls: WindowClass,
     number: WindowNumber,
     widget_index: WidgetID,
 ) {
-    (services().set_window_widget_dirty)(cls.to_underlying(), number.base(), widget_index);
+    #[cfg(test)]
+    note(Effect::SetWindowWidgetDirty(cls, number, widget_index));
+    for w in windows_by_id(cls, number) {
+        w.set_widget_dirty(widget_index);
+    }
 }
 
-/// `SetWindowClassesDirty`: mark all windows of a particular class as dirty.
+/// `SetWindowClassesDirty`: mark all windows of a particular class as dirty (in need of
+/// repainting).
 pub(crate) fn set_window_classes_dirty(cls: WindowClass) {
-    (services().set_window_classes_dirty)(cls.to_underlying());
+    #[cfg(test)]
+    note(Effect::SetWindowClassesDirty(cls));
+    for w in windows_by_class(cls) {
+        w.set_dirty();
+    }
 }
 
-/// `InvalidateWindowData`: mark the window of the given class and number as invalid. The
-/// window's `OnInvalidateData(data, gui_scope)` runs synchronously during the call; when
-/// `gui_scope` is false, `OnInvalidateData(data, true)` is also scheduled for the next redraw.
-/// The synchronous call can reenter game state, so no Rust borrow spans this call.
+/// `InvalidateWindowData`: mark window data of the window of a given class and specific window
+/// number as invalid (in need of re-computing).
+///
+/// Unless `gui_scope` is set, the invalidation is not considered to be called from GUI scope. That
+/// means only a part of invalidation is executed immediately. The rest is scheduled for the next
+/// redraw. The asynchronous execution is important to prevent GUI code being executed from command
+/// scope. When not in GUI-scope:
+/// - `OnInvalidateData()` may not do test-runs on commands, as they might affect the execution of
+///   the command which triggered the invalidation. (town rating and such)
+/// - `OnInvalidateData()` may not rely on `_current_company == _local_company`. This implies that
+///   no `NewGRF` callbacks may be run.
+///
+/// However, when invalidations are scheduled, then multiple calls may be scheduled before
+/// execution starts. Earlier scheduled invalidations may be called with invalidation-data, which is
+/// already invalid at the point of execution. That means some stuff requires to be executed
+/// immediately in command scope, while not everything may be executed in command scope. While
+/// GUI-scope calls have no restrictions on what they may do, they cannot assume the game to still
+/// be in the state when the invalidation was scheduled; passed IDs may have got invalid in the mean
+/// time.
+///
+/// Finally, note that invalidations triggered from commands or the game loop result in
+/// `OnInvalidateData()` being called twice. Once in command-scope, once in GUI-scope. So make sure
+/// to not process differential-changes twice.
 pub(crate) fn invalidate_window_data(
     cls: WindowClass,
     number: WindowNumber,
     data: i32,
     gui_scope: bool,
 ) {
-    (services().invalidate_window_data)(cls.to_underlying(), number.base(), data, gui_scope);
+    #[cfg(test)]
+    note(Effect::InvalidateWindowData(cls, number, data, gui_scope));
+    for w in windows_by_id(cls, number) {
+        w.invalidate_data(data, gui_scope);
+    }
 }
 
-/// `InvalidateWindowClassesData`: mark all windows of a class as invalid, with the
-/// synchronous and scheduled `OnInvalidateData` calls of [`invalidate_window_data`].
+/// `InvalidateWindowClassesData`: mark window data of all windows of a given class as invalid (in
+/// need of re-computing). See [`invalidate_window_data`] for details on GUI-scope vs.
+/// command-scope.
 pub(crate) fn invalidate_window_classes_data(cls: WindowClass, data: i32, gui_scope: bool) {
-    (services().invalidate_window_classes_data)(cls.to_underlying(), data, gui_scope);
+    #[cfg(test)]
+    note(Effect::InvalidateWindowClassesData(cls, data, gui_scope));
+    for w in windows_by_class(cls) {
+        w.invalidate_data(data, gui_scope);
+    }
 }
 
-/// `CloseWindowById`: close a window by its class and window number (if it is open).
+/// `CallWindowGameTickEvent`: dispatch `OnGameTick` event over all windows.
+pub(crate) fn call_window_game_tick_event() {
+    #[cfg(test)]
+    note(Effect::CallWindowGameTickEvent);
+    for w in windows_from_back() {
+        w.on_game_tick();
+    }
+}
+
+/// The body of `CloseWindowById`.
+fn close_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
+    if let Some(w) = find_window_by_id(cls, number)
+        && (force || !w.flags().test(WindowFlag::Sticky))
+    {
+        w.close(data);
+    }
+}
+
+/// `CloseWindowById`: close a window by its class and window number (if it is open). `force` forces
+/// closing; if false don't close when stickied.
 pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
-    (services().close_window_by_id)(cls.to_underlying(), number.base(), force, data);
+    #[cfg(test)]
+    note(Effect::CloseWindowById(cls, number, force, data));
+    close_by_id(cls, number, force, data);
 }
 
 /// `CloseWindowByClass`: close all windows of a given class.
-/// @param cls Window class of windows to delete
 pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
-    // Note: the native window container remains stable, even when deleting windows.
-    (services().close_window_by_class)(cls.to_underlying(), data);
+    #[cfg(test)]
+    note(Effect::CloseWindowByClass(cls, data));
+    // Note: the container remains stable, even when deleting windows.
+    for w in windows_by_class(cls) {
+        w.close(data);
+    }
+}
+
+/// `CloseCompanyWindows`: close all windows of a company. We identify windows of a company by
+/// looking at the caption colour. If it is equal to the company ID then we say the window belongs
+/// to the company and should be closed.
+pub(crate) fn close_company_windows(id: CompanyID) {
+    #[cfg(test)]
+    note(Effect::CloseCompanyWindows(id));
+    // Note: the container remains stable, even when deleting windows.
+    for w in windows_from_back() {
+        if w.owner() == id {
+            w.close(0);
+        }
+    }
+
+    // Also delete the company specific windows that don't have a company-colour.
+    close_by_id(WindowClass::WC_BUY_COMPANY, id.into(), true, 0);
+}
+
+/// `HideVitalWindows`: close all always on-top windows to get an empty screen.
+pub(crate) fn hide_vital_windows() {
+    #[cfg(test)]
+    note(Effect::HideVitalWindows);
+    let number = WindowNumber::from_base(0);
+    close_by_id(WindowClass::WC_MAIN_TOOLBAR, number, true, 0);
+    close_by_id(WindowClass::WC_STATUS_BAR, number, true, 0);
+}
+
+/// `ChangeWindowOwner`: change the owner of all the windows one company can take over from another
+/// company in the case of a company merger. Do not change ownership of windows that need to be
+/// deleted once takeover is complete.
+pub(crate) fn change_window_owner(old_owner: Owner, new_owner: Owner) {
+    #[cfg(test)]
+    note(Effect::ChangeWindowOwner(old_owner, new_owner));
+    for w in windows_from_back() {
+        if w.owner() != old_owner {
+            continue;
+        }
+
+        match w.window_class() {
+            WindowClass::WC_COMPANY_COLOUR
+            | WindowClass::WC_FINANCES
+            | WindowClass::WC_STATION_LIST
+            | WindowClass::WC_TRAINS_LIST
+            | WindowClass::WC_ROADVEH_LIST
+            | WindowClass::WC_SHIPS_LIST
+            | WindowClass::WC_AIRCRAFT_LIST
+            | WindowClass::WC_BUY_COMPANY
+            | WindowClass::WC_COMPANY
+            | WindowClass::WC_COMPANY_INFRASTRUCTURE
+            // Changing owner would also require changing WindowDesc, which is not possible; however
+            // keeping the old one crashes because of missing widgets etc.. See ShowOrdersWindow().
+            | WindowClass::WC_VEHICLE_ORDERS => {}
+
+            _ => w.set_owner(new_owner),
+        }
+    }
+}
+
+/// `ChangeVehicleViewports`: switches viewports following vehicles, which get autoreplaced.
+pub(crate) fn change_vehicle_viewports(from_index: VehicleID, to_index: VehicleID) {
+    #[cfg(test)]
+    note(Effect::ChangeVehicleViewports(from_index, to_index));
+    for w in windows_from_back() {
+        if let Some(vp) = w.viewport()
+            && vp.follow_vehicle() == from_index
+        {
+            vp.set_follow_vehicle(to_index);
+            w.set_dirty();
+        }
+    }
 }
 
 /// `FindWindowById`: find a window by its class and window number.
 pub(crate) fn find_window_by_id(cls: WindowClass, number: WindowNumber) -> Option<WindowRef> {
-    WindowRef::from_ptr((services().find_window_by_id)(
-        cls.to_underlying(),
-        number.base(),
-    ))
+    windows_by_id(cls, number).next()
 }
 
-/// `FindWindowFromPt`: do a search for a window at specific coordinates. For this we start at the
-/// topmost window, obviously and work our way down to the bottom.
-pub(crate) fn find_window_from_pt(x: i32, y: i32) -> Option<WindowRef> {
-    WindowRef::from_ptr((services().find_window_from_pt)(x, y))
+/// `FindWindowByClass`: find any window by its class. Useful when searching for a window that uses
+/// the window number as a `WindowClass`, like `WC_SEND_NETWORK_MSG`.
+pub(crate) fn find_window_by_class(cls: WindowClass) -> Option<WindowRef> {
+    windows_by_class(cls).next()
 }
 
 /// `GetMainWindow`: get the main window, i.e. `FindWindowById(WC_MAIN_WINDOW, 0)`. If the main
@@ -206,47 +272,46 @@ pub(crate) fn get_main_window() -> WindowRef {
     w.expect("the main window is open")
 }
 
-/// The window in front of another in `Window::IterateFromBack()`, or the last one for none.
-pub(crate) fn window_in_front_of(w: Option<WindowRef>) -> Option<WindowRef> {
-    let previous = w.map_or(std::ptr::null(), |w| w.as_ptr().cast_const());
-    WindowRef::from_ptr((services().window_from_back)(previous))
-}
-
-/// `Window::Iterate()`: all windows from the back to the front. The next one is looked up after
-/// the loop is done with one, as by the original's iterator.
-pub(crate) fn windows_from_back() -> impl Iterator<Item = WindowRef> {
-    let mut previous = None;
-    std::iter::from_fn(move || {
-        previous = window_in_front_of(previous);
-        previous
-    })
-}
-
 /// The viewports of `Window::IterateFromBack()`, without the windows that have none, each
 /// copied as it is reached.
 pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
+    #[cfg(test)]
+    testing::walk_begins();
     windows_from_back()
         .filter_map(WindowRef::viewport)
         .map(ViewportRef::get)
 }
 
-/// A recording window table shared by the tests of every caller.
+/// What tests see of the calls of this module, and windows for them. Shared by the tests of every
+/// caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::Services;
+    use super::{Services, openttd_rust_window_bind};
+    use crate::company_type::{CompanyID, Owner};
     use crate::geometry_type::Rect;
     use crate::newgrf::GrfSpecFeature;
+    use crate::test_tables::noop0;
+    use crate::vehicle_type::VehicleID;
     use crate::viewport_type::Viewport;
-    use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef};
+    use crate::window::list;
+    use crate::window_gui::{
+        Services as SystemServices, WindowHandlerTable, WindowRecord, WindowRef,
+        openttd_rust_window_system_bind,
+    };
     use crate::window_type::{WidgetID, WindowClass, WindowNumber};
     use std::cell::{Cell, RefCell};
 
-    /// One native window call, in the order the code under test made it.
+    /// One call of a function of this module, in the order the code under test made it.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum Effect {
+        CallWindowGameTickEvent,
+        ChangeVehicleViewports(VehicleID, VehicleID),
+        ChangeWindowOwner(Owner, Owner),
+        CloseCompanyWindows(CompanyID),
         CloseWindowByClass(WindowClass, i32),
         CloseWindowById(WindowClass, WindowNumber, bool, i32),
         DeleteNewGRFInspectWindow(GrfSpecFeature, u32),
+        HideVitalWindows,
         InvalidateNewGRFInspectWindow(GrfSpecFeature, u32),
         InvalidateWindowClassesData(WindowClass, i32, bool),
         InvalidateWindowData(WindowClass, WindowNumber, i32, bool),
@@ -259,7 +324,8 @@ pub(crate) mod testing {
         static EFFECTS: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
         static OBSERVER: Cell<Option<fn(&Effect)>> = const { Cell::new(None) };
     }
-    fn push(effect: Effect) {
+    /// Record a call where the module begins with it.
+    pub(super) fn note(effect: Effect) {
         if let Some(observe) = OBSERVER.get() {
             observe(&effect);
         }
@@ -271,84 +337,34 @@ pub(crate) mod testing {
         OBSERVER.set(observe);
     }
 
-    extern "C" fn close_window_by_class(cls: u16, data: i32) {
-        push(Effect::CloseWindowByClass(
-            WindowClass::from_underlying(cls),
-            data,
-        ));
-    }
-    extern "C" fn close_window_by_id(cls: u16, number: i32, force: bool, data: i32) {
-        push(Effect::CloseWindowById(
-            WindowClass::from_underlying(cls),
-            WindowNumber::from_base(number),
-            force,
-            data,
-        ));
-    }
     extern "C" fn delete_newgrf_inspect_window(feature: u8, index: u32) {
-        push(Effect::DeleteNewGRFInspectWindow(
+        note(Effect::DeleteNewGRFInspectWindow(
             GrfSpecFeature::from_underlying(feature),
             index,
         ));
     }
     extern "C" fn invalidate_newgrf_inspect_window(feature: u8, index: u32) {
-        push(Effect::InvalidateNewGRFInspectWindow(
+        note(Effect::InvalidateNewGRFInspectWindow(
             GrfSpecFeature::from_underlying(feature),
             index,
         ));
     }
-    extern "C" fn invalidate_window_classes_data(cls: u16, data: i32, gui_scope: bool) {
-        push(Effect::InvalidateWindowClassesData(
-            WindowClass::from_underlying(cls),
-            data,
-            gui_scope,
-        ));
-    }
-    extern "C" fn invalidate_window_data(cls: u16, number: i32, data: i32, gui_scope: bool) {
-        push(Effect::InvalidateWindowData(
-            WindowClass::from_underlying(cls),
-            WindowNumber::from_base(number),
-            data,
-            gui_scope,
-        ));
-    }
-    extern "C" fn set_window_classes_dirty(cls: u16) {
-        push(Effect::SetWindowClassesDirty(WindowClass::from_underlying(
-            cls,
-        )));
-    }
-    extern "C" fn set_window_dirty(cls: u16, number: i32) {
-        push(Effect::SetWindowDirty(
-            WindowClass::from_underlying(cls),
-            WindowNumber::from_base(number),
-        ));
-    }
-    extern "C" fn set_window_widget_dirty(cls: u16, number: i32, widget_index: i32) {
-        push(Effect::SetWindowWidgetDirty(
-            WindowClass::from_underlying(cls),
-            WindowNumber::from_base(number),
-            widget_index,
-        ));
-    }
-    /// The window at an address that the code under test passed.
-    fn window(w: *const WindowRecord) -> WindowRef {
-        WindowRef::from_ptr(w.cast_mut()).expect("a window")
-    }
     /// A window of a test.
     #[repr(C)]
     struct TestWindow {
-        /// What the code under test sees, whose address is also the window's.
+        /// Where a `Window` has its vtable pointer.
+        vtable: usize,
+        /// What the code under test sees.
         record: WindowRecord,
         viewport: Option<Viewport>,
     }
     thread_local! {
-        /// The open windows from back to front, each at an address that stays.
-        static WINDOWS_FROM_BACK: RefCell<Vec<*mut TestWindow>> = const { RefCell::new(Vec::new()) };
-        /// What is called where a walk over them begins.
+        /// What is called where a walk over the viewports begins.
         static WALK_OBSERVER: Cell<Option<fn()>> = const { Cell::new(None) };
     }
-    /// Open a window in front of the others, at a place on the screen, on this thread. Without a
-    /// call of this there are no windows.
+    /// Open a window in front of the others, at a place on the screen. Without a call of this
+    /// there are no windows. It is never freed, but by a `destroy` that frees it itself.
+    #[expect(unsafe_code, reason = "names the members of a leaked window")]
     pub(crate) fn open_window(
         cls: WindowClass,
         number: WindowNumber,
@@ -366,13 +382,32 @@ pub(crate) mod testing {
             window_class: cls,
             ..WindowRecord::new(handler)
         };
-        let window = Box::into_raw(Box::new(TestWindow { record, viewport }));
-        WINDOWS_FROM_BACK.with_borrow_mut(|windows| windows.push(window));
-        WindowRef::from_ptr(window.cast()).expect("a box has an address")
+        let window = Box::into_raw(Box::new(TestWindow {
+            vtable: 0,
+            record,
+            viewport,
+        }));
+        // SAFETY: The window is not freed, and only the code under test changes it, through the
+        // addresses taken here.
+        let w = unsafe {
+            (*window).record.viewport = match &mut (*window).viewport {
+                Some(viewport) => viewport,
+                None => std::ptr::null_mut(),
+            };
+            WindowRef::new(&raw mut (*window).record)
+        };
+        list::push_front(w);
+        w
+    }
+    /// Take every window out of the list.
+    fn forget_windows() {
+        for w in list::windows_from_back() {
+            list::remove(w);
+        }
     }
     /// Make `window` the one window that is open, or none, with nothing in it.
     pub(crate) fn set_open(window: Option<(WindowClass, WindowNumber)>) {
-        WINDOWS_FROM_BACK.take();
+        forget_windows();
         if let Some((cls, number)) = window {
             let nowhere = Rect {
                 left: 0,
@@ -383,17 +418,22 @@ pub(crate) mod testing {
             open_window(cls, number, nowhere, None, &NO_HANDLER);
         }
     }
-    /// Close a window. Its record stays alive, as until the next `InputLoop`.
+    /// Close a window. Its record stays alive, as until the next `InputLoop`, and none of its
+    /// callbacks is called.
     pub(crate) fn close_window(w: WindowRef) {
-        WINDOWS_FROM_BACK.with_borrow_mut(|windows| {
-            windows.retain(|&window| window.cast() != w.as_ptr());
-        });
+        w.set_closed(true);
     }
-    /// Give this thread's windows, from back to front, these viewports and nothing else. `observe`
+    /// Called where a walk over the viewports begins.
+    pub(super) fn walk_begins() {
+        if let Some(observe) = WALK_OBSERVER.get() {
+            observe();
+        }
+    }
+    /// Give the open windows, from back to front, these viewports and nothing else. `observe`
     /// is called as each walk over them begins, which is where a sound with a place is played.
     /// Neither adds to the recorded calls.
     pub(crate) fn set_viewports(viewports: &[Option<Viewport>], observe: Option<fn()>) {
-        WINDOWS_FROM_BACK.take();
+        forget_windows();
         for &viewport in viewports {
             let nowhere = Rect {
                 left: 0,
@@ -414,139 +454,31 @@ pub(crate) mod testing {
     /// The callbacks of a window that gets none.
     pub(crate) static NO_HANDLER: WindowHandlerTable = WindowHandlerTable::TEST_TABLE;
 
-    /// The first window, from the back, that fits.
-    fn find(fits: impl Fn(WindowRef) -> bool) -> *mut WindowRecord {
-        WINDOWS_FROM_BACK.with_borrow(|windows| {
-            let mut windows = windows.iter().map(|window| window.cast());
-            windows
-                .find(|&w| fits(window(w)))
-                .unwrap_or(std::ptr::null_mut())
-        })
-    }
-    extern "C" fn find_window_by_id(cls: u16, number: i32) -> *mut WindowRecord {
-        find(|w| w.window_class().to_underlying() == cls && w.window_number().base() == number)
-    }
-    /// The windows of a test under one point do not overlap.
-    extern "C" fn find_window_from_pt(x: i32, y: i32) -> *mut WindowRecord {
-        find(|w| {
-            (w.left()..w.left() + w.width()).contains(&x)
-                && (w.top()..w.top() + w.height()).contains(&y)
-        })
-    }
-    extern "C" fn window_from_back(previous: *const WindowRecord) -> *mut WindowRecord {
-        if previous.is_null()
-            && let Some(observe) = WALK_OBSERVER.get()
-        {
-            observe();
-        }
-        WINDOWS_FROM_BACK.with_borrow(|windows| {
-            let next = if previous.is_null() {
-                0
-            } else {
-                let at = windows
-                    .iter()
-                    .position(|window| window.cast_const().cast() == previous);
-                at.expect("a window of the list") + 1
-            };
-            windows
-                .get(next)
-                .map_or(std::ptr::null_mut(), |window| window.cast())
-        })
-    }
-    #[expect(unsafe_code, reason = "names a member of a leaked window")]
-    extern "C" fn window_viewport(w: *const WindowRecord) -> *mut Viewport {
-        // SAFETY: Every window of a test is a `TestWindow` that is never freed, and only the code
-        // under test changes its viewport, through the address this returns.
-        let viewport = unsafe { &mut (*w.cast::<TestWindow>().cast_mut()).viewport };
-        viewport
-            .as_mut()
-            .map_or(std::ptr::null_mut(), std::ptr::from_mut)
-    }
     static WINDOWS: Services = Services {
-        close_window_by_class,
-        close_window_by_id,
         delete_newgrf_inspect_window,
-        find_window_by_id,
-        find_window_from_pt,
         invalidate_newgrf_inspect_window,
-        invalidate_window_classes_data,
-        invalidate_window_data,
-        set_window_classes_dirty,
-        set_window_dirty,
-        set_window_widget_dirty,
-        window_from_back,
-        window_viewport,
     };
 
-    /// Bind the recording table once for the process. The first binding stays, so a test that
-    /// binds another table would leave it to every later test (#1425).
+    /// The window system's calls to C++ do nothing.
+    static SYSTEM: SystemServices = SystemServices {
+        edit_box_gained_focus: noop0,
+        edit_box_lost_focus: noop0,
+        ..SystemServices::TEST_TABLE
+    };
+
+    /// Bind the recording table, and one for what the bodies of this module call in C++.
+    #[expect(unsafe_code, reason = "binds tables that live for the process")]
     pub(crate) fn bind() {
-        super::bind(&WINDOWS);
-        assert!(
-            std::ptr::eq(super::services(), &raw const WINDOWS),
-            "a test bound its own window table; record through `testing` instead"
-        );
+        // SAFETY: Both are statics.
+        unsafe {
+            openttd_rust_window_bind(&raw const WINDOWS);
+            openttd_rust_window_system_bind(&raw const SYSTEM);
+        }
     }
 
     /// [`bind`]; return and clear this thread's recorded calls.
     pub(crate) fn take() -> Vec<Effect> {
         bind();
         EFFECTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::testing::{Effect, take};
-    use crate::window_type::{WindowClass, WindowNumber};
-
-    #[test]
-    fn each_function_passes_its_arguments_to_its_entry_point() {
-        take();
-        super::set_window_dirty(WindowClass::WC_STATION_VIEW, WindowNumber::from_base(7));
-        super::set_window_widget_dirty(
-            WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from_base(-2),
-            11,
-        );
-        super::set_window_classes_dirty(WindowClass::WC_AIRCRAFT_LIST);
-        super::invalidate_window_data(
-            WindowClass::WC_TOWN_DIRECTORY,
-            WindowNumber::from_base(0),
-            1,
-            true,
-        );
-        super::invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, -3, false);
-        super::close_window_by_id(
-            WindowClass::WC_VEHICLE_DEPOT,
-            WindowNumber::from_base(-1),
-            true,
-            4,
-        );
-        assert_eq!(
-            take(),
-            [
-                Effect::SetWindowDirty(WindowClass::WC_STATION_VIEW, WindowNumber::from_base(7)),
-                Effect::SetWindowWidgetDirty(
-                    WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber::from_base(-2),
-                    11
-                ),
-                Effect::SetWindowClassesDirty(WindowClass::WC_AIRCRAFT_LIST),
-                Effect::InvalidateWindowData(
-                    WindowClass::WC_TOWN_DIRECTORY,
-                    WindowNumber::from_base(0),
-                    1,
-                    true
-                ),
-                Effect::InvalidateWindowClassesData(WindowClass::WC_TRAINS_LIST, -3, false),
-                Effect::CloseWindowById(
-                    WindowClass::WC_VEHICLE_DEPOT,
-                    WindowNumber::from_base(-1),
-                    true,
-                    4
-                ),
-            ]
-        );
     }
 }

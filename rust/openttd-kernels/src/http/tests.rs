@@ -185,11 +185,7 @@ fn transfer(port: u16, path: &str, data: &[u8]) -> (bool, Vec<u8>) {
 
 /// Bind what the worker thread of the libcurl client asks of the shared table, then start.
 fn initialize() {
-    let table = crate::services::Services {
-        init_thread: crate::test_tables::noop1,
-        ..crate::test_tables::SHARED
-    };
-    crate::services_assert::bind_test_services(&table, true);
+    crate::services_assert::bind_test_services(&crate::test_tables::SHARED, true);
     network_http_initialize(b"test-revision");
 }
 

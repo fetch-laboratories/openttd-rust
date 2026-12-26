@@ -237,16 +237,6 @@ void SurveyGameScript(JsonRef survey)
 }
 
 /**
- * Writes the gamelog data to the buffer.
- *
- * @param survey The JSON object.
- */
-void SurveyGamelog(JsonRef survey)
-{
-	openttd_rust_survey_gamelog(survey.Get());
-}
-
-/**
  * Convert compiled libraries information to JSON.
  *
  * @param survey The JSON object.
@@ -320,14 +310,11 @@ void SurveyPlugins(JsonRef survey)
 }
 
 /**
- * Change the bytes of memory into a textual version rounded up to the biggest unit.
+ * Convert information of the operating system to JSON.
  *
- * For example, 16751108096 would become 16 GiB.
- *
- * @param survey The JSON object to set to the textual representation.
- * @param memory The bytes of memory.
+ * @param survey The JSON object.
  */
-void SurveyMemoryToText(JsonRef survey, uint64_t memory)
+void SurveyOS(JsonRef survey)
 {
-	openttd_rust_survey_memory_to_text(survey.Get(), memory);
+	openttd_rust_survey_os(survey.Get());
 }

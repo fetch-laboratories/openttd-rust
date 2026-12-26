@@ -721,6 +721,17 @@ void InitNewsItemStructs()
 }
 
 /**
+ * Delete all messages and close their corresponding window (if any).
+ */
+void DeleteAllMessages()
+{
+	InitNewsItemStructs();
+	InvalidateWindowData(WC_STATUS_BAR, 0, SBI_NEWS_DELETED); // invalidate the statusbar
+	InvalidateWindowData(WC_MESSAGE_HISTORY, 0); // invalidate the message history
+	CloseWindowById(WC_NEWS_WINDOW, 0); // close newspaper or general message window if shown
+}
+
+/**
  * Are we ready to show another ticker item?
  * Only if nothing is in the newsticker is displayed
  */

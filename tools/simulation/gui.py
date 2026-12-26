@@ -18,9 +18,7 @@ import json
 import math
 import os
 import shutil
-import subprocess
 import sys
-import threading
 from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -32,7 +30,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, newgrf_drawing
+from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
@@ -911,6 +909,62 @@ SCRIPTS = {
         ),
         settings={"gui": {"smooth_scroll": "false"}},
     ),
+    # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
+    # window, where the focus goes, and the news that waits for a frame.
+    "gui-windows": Script(
+        "32bpp-optimized",
+        (
+            key("open the small map", "f4", 4),
+            key("open the town directory", "f5", 4),
+            key("open the subsidies", "f6", 4),
+            key("open the stations", "f7", 4),
+            key("open the finances", "f8", 4),
+            key("open the operating profit graph", "f10", 4),
+            key("open the company league", "f11", 4),
+            key("open the industry directory", "f12", 4),
+            key("open the trains", "shift+f1", 4),
+            key("open the road vehicles", "shift+f2", 4),
+            click("operating profit graph: raise it", 300, 71),
+            click("subsidies: raise them", 30, 440),
+            click("stations: raise them", 200, 43),
+            click("operating profit graph: raise it again", 500, 71),
+            click("subsidies: close them, in the middle", 6, 343),
+            key("industry funding: raise it, as it is open", "f12"),
+            click("main toolbar: end the pause", 10, 11),
+            click("industry funding: fund a bank", 187, 285),
+            click("main view: fail to fund it", 560, 420),
+            click("town directory: open the sort orders beside the message", 520, 43),
+            click("stations: raise them, which closes the sort orders", 200, 43),
+            click("error message: close it", 370, 160),
+            key("industry funding: raise it, whose tool is active", "f12"),
+            click("industry funding: close it with its tool", 71, 99),
+            click("town directory: raise it", 500, 29),
+            double_click("town directory: open the keyboard for its filter", 580, 43),
+            click("keyboard: type a letter into the filter", 300, 260),
+            click("town directory: show the town, so the keyboard closes", 440, 56, 60),
+            click("town directory: make it sticky", 632, 29),
+            key("close the windows that are not sticky", "delete"),
+            click("town directory: close it", 416, 29),
+            click("main view: open the town", 320, 226),
+            click("town window: open the local authority", 37, 178),
+            click("town window: rename the town", 17, 29),
+            click("town window: close it with the question", 6, 29),
+            key("close the local authority", "delete"),
+            menu("industries"),
+            click("industries menu: open the industry directory", 360, 28),
+            click("industry directory: show an industry", 60, 80, 60),
+            key("close the industry directory", "delete"),
+            click("main view: open the industry", 320, 255),
+            click("industry window: open its cargo graph", 185, 168),
+            click("industry window: close it with the graph", 6, 29),
+            pause("the game goes on without the closed windows", 90),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: open the station picker", 488, 49),
+            move("station picker: a station under the mouse", 300, 300),
+            click("rail toolbar: close it with the picker and the tool", 291, 29),
+        ),
+        settings={"gui": {"smooth_scroll": "false"}},
+    ),
     # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
     "gui-config-errors": Script(
         "8bpp-optimized",
@@ -1171,51 +1225,16 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-_BUILDING = threading.Lock()
-
-
-def library(folder: Path, env: dict[str, str]) -> Path:
-    """Compile the library once in a run. Not with Cargo, which would resolve the whole
-    workspace's crates, from the network on a machine that has none of them."""
-    finished = folder / "gui-input/libopenttd_gui_input.so"
-    with _BUILDING:
-        if finished.is_file():
-            return finished
-        finished.parent.mkdir(parents=True, exist_ok=True)
-        partial = finished.with_suffix(".partial")
-        command = [
-            *("rustc", "--edition", "2024", "--crate-name", "openttd_gui_input"),
-            *("--crate-type", "cdylib", "-O", "-C", "panic=abort"),
-            *(str(LIBRARY_SOURCE), "-o", str(partial)),
-        ]
-        built = subprocess.run(
-            command, cwd=ROOT, env=env, capture_output=True, text=True
-        )
-        if built.returncode:
-            raise RuntimeError(f"the gui input library does not build:\n{built.stderr}")
-        partial.rename(finished)
-    return finished
-
-
-def address_sanitizer(env: dict[str, str]) -> str:
-    """The full path of ASan's library, which must load before any other; the dynamic
-    linker does not find it by its bare name."""
-    found = subprocess.run(
-        ["gcc", "-print-file-name=libasan.so"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    if not Path(found).is_absolute():
-        raise RuntimeError("gcc has no libasan.so")
-    return found
-
-
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
-    libraries = [str(library(job.out, job.env))]
+    libraries = [
+        str(
+            preload.library(
+                LIBRARY_SOURCE, "openttd_gui_input", job.out / "gui-input", job.env
+            )
+        )
+    ]
     if sanitized():
-        libraries.insert(0, address_sanitizer(job.env))
+        libraries.insert(0, preload.address_sanitizer(job.env))
     save = comparable_save(scenario, job)
     if SCRIPTS[scenario["gui"]].newgrf_lookups:
         save = newgrf_drawing.lookup_save(save, save.parent)

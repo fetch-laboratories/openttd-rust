@@ -98,6 +98,13 @@ static VALID_SEARCHPATHS: GameState<NativeVec<Searchpath>> = GameState::new(Nati
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static PERSONAL_DIR: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
+/// `_personal_dir`.
+#[expect(unsafe_code, reason = "borrows a static that only the startup changes")]
+pub(crate) fn personal_dir() -> &'static [u8] {
+    // SAFETY: The module's contract.
+    unsafe { &*PERSONAL_DIR.get() }
+}
+
 /// `_do_scan_working_directory`: whether the working directory should be scanned.
 static DO_SCAN_WORKING_DIRECTORY: GameState<bool> = GameState::new(true);
 
@@ -215,14 +222,7 @@ pub(crate) fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     }
 
     // Could not find the directory, fall back to a base path
-    personal_dir()
-}
-
-/// A copy of `_personal_dir`.
-#[expect(unsafe_code, reason = "a copy of the static's path")]
-pub(crate) fn personal_dir() -> Vec<u8> {
-    // SAFETY: The module's contract: only startup writes it; the borrow ends with the copy.
-    unsafe { (*PERSONAL_DIR.get()).as_slice().to_vec() }
+    personal_dir().to_vec()
 }
 
 /// `FiosGetScreenshotDir`: the directory for screenshots, found once.

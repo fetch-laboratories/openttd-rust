@@ -12,7 +12,6 @@
 
 #include "rust/owned_bytes.h"
 #include "rust/screenshot_ffi.h"
-#include "rust/string_services.h"
 
 /** Type of requested screenshot */
 enum ScreenshotType : uint8_t {
@@ -26,7 +25,6 @@ enum ScreenshotType : uint8_t {
 };
 
 inline void MakeScreenshotWithConfirm(ScreenshotType t) { openttd_rust_make_screenshot_with_confirm(t); }
-inline bool MakeScreenshot(ScreenshotType t, std::string_view name, uint32_t width = 0, uint32_t height = 0) { return openttd_rust_make_screenshot(t, RustByteSpan(name), width, height) != 0; }
 
 extern "C" RustVector<uint8_t> _screenshot_format_name; ///< Extension of the current screenshot format: Rust's static (screenshot.rs).
 

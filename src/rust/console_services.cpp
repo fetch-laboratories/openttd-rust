@@ -25,7 +25,6 @@ static std::string_view ConsoleView(OpenTTDByteSpan span)
 
 void IConsoleInit() { openttd_rust_console_init(); }
 void IConsoleFree() { openttd_rust_console_free(); }
-bool CloseConsoleLogIfActive() { return openttd_rust_console_close_log() != 0; }
 void IConsolePrint(TextColour colour_code, std::string_view string) { openttd_rust_console_print(colour_code, ConsoleSpan(string)); }
 
 /**

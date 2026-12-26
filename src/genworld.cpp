@@ -111,8 +111,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.close_windows = []() noexcept { CloseAllNonVitalWindows(); },
 		.dedicated = RustNetworkDedicated,
 		.exit_game = RustExitGame,
-		.hide_windows = []() noexcept { HideVitalWindows(); },
-		.modal = RustHasModalProgress,
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
 		.reset_windows = RustResetWindowSystem,
 		.set_exit = RustSetExitGame,

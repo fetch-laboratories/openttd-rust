@@ -19,7 +19,7 @@ use crate::console_type::{CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO};
 use crate::debug::Bytes;
 use crate::fileio_type::{AbstractFileType, Subdirectory};
 use crate::integer::parse_integer;
-use crate::local_time::LocalTime;
+use crate::local_time::DateTime;
 use crate::map_func::World;
 use crate::network_command::CommandCallback;
 use crate::openttd::{GameMode, PauseMode, SwitchMode};
@@ -480,7 +480,7 @@ pub(super) fn con_get_sys_date(argv: &[&[u8]]) -> bool {
     iconsole_print!(
         CC_DEFAULT,
         "System Date: {}",
-        LocalTime::now().date_and_time()
+        DateTime::local().date_and_time()
     );
     true
 }

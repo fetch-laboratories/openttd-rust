@@ -19,7 +19,7 @@
 use crate::console_type::CC_DEBUG;
 use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
-use crate::local_time::LocalTime;
+use crate::local_time::DateTime;
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
@@ -398,7 +398,7 @@ pub(crate) fn get_debug_string() -> String {
 /// returns the date, otherwise it returns an empty string.
 pub(crate) fn get_log_prefix(force: bool) -> String {
     if force || settings_client().gui.show_date_in_logs.get() {
-        format!("[{}] ", LocalTime::now().date_and_time())
+        format!("[{}] ", DateTime::local().date_and_time())
     } else {
         String::new()
     }

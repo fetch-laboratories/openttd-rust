@@ -377,12 +377,12 @@ fn make_screenshot_name(default_fn: &[u8], ext: &[u8], crashlog: bool) -> Vec<u8
     let screenshot_dir = if crashlog {
         personal_dir()
     } else {
-        fios_get_screenshot_dir().to_vec()
+        fios_get_screenshot_dir()
     };
 
     let mut serial = 1_u32;
     let path = loop {
-        let path = [&*screenshot_dir, &name].concat();
+        let path = [screenshot_dir, &name].concat();
         // allow overwriting of non-automatic filenames
         if !generate || !file_exists(&path) {
             break path;
@@ -592,6 +592,11 @@ pub(crate) fn make_heightmap_screenshot(filename: &[u8]) -> bool {
     (provider.make_image)(filename, &mut draw, &picture)
 }
 
+/// `_full_screenshot_path`: the pathname of the last screenshot.
+pub(crate) fn full_screenshot_path() -> Vec<u8> {
+    with_state(|state| state.full_screenshot_path.clone())
+}
+
 /// `ScreenshotConfirmationCallback`: callback on the confirmation window for huge screenshots.
 /// `confirmed` is nonzero on confirmation.
 #[expect(unsafe_code, reason = "a C ABI export")]
@@ -776,23 +781,6 @@ fn make_minimap_world_screenshot() -> bool {
 
 /* Exports for the C++ callers. */
 
-/// `MakeScreenshot`.
-///
-/// # Safety
-/// `name` views live bytes.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_make_screenshot(
-    t: u8,
-    name: ByteSpan,
-    width: u32,
-    height: u32,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    make_screenshot(ScreenshotType::from_underlying(t), name, width, height).into()
-}
-
 /// `MakeScreenshotWithConfirm`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -815,13 +803,6 @@ pub unsafe extern "C" fn openttd_rust_real_make_screenshot(
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
     real_make_screenshot(ScreenshotType::from_underlying(t), name, width, height);
-}
-
-/// `_full_screenshot_path`, which lives until the next screenshot.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_full_screenshot_path() -> ByteSpan {
-    with_state(|state| ByteSpan::of(&state.full_screenshot_path))
 }
 
 /// Choose the format of the screenshots for a test.
