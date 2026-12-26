@@ -28,6 +28,7 @@
 #include "cargotype.h"
 #include "currency.h"
 #include "language.h"
+#include "settings_internal.h"
 #include "stringfilter_type.h"
 #include "rust/abi_ffi.h"
 #include "rust/auth_ffi.h"
