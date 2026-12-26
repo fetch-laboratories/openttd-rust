@@ -129,7 +129,7 @@ public:
 	 * breakdown_delay, breakdowns_since_last_service, breakdown_chance, spritenum,
 	 * unitnumber, random_bits, last_loading_tick, cargo_type, cargo_subtype,
 	 * trip_occupancy, load_unload_ticks, colourmap, cargo_payment, fill_percent_te_id and
-	 * the sprite cache's sprite_seq. */
+	 * the sprite cache's sprite_seq, and coord. */
 	inline Money GetProfitThisYear() const { return this->record->profit_this_year; } ///< Profit this year << 8, low 8 bits are fract.
 	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
 	inline Money GetValue() const { return this->record->value; } ///< Value of the vehicle.
@@ -146,8 +146,6 @@ public:
 	inline StationID GetLastLoadingStation() const { return StationID{this->record->last_loading_station}; }
 	inline void SetLastLoadingStation(StationID station) { this->record->last_loading_station = station.base(); }
 	inline GroupID GetGroupID() const { return GroupID{this->record->group_id}; } ///< Index of group Pool array.
-
-	mutable Rect coord{}; ///< NOSAVE: Graphical bounding box of the vehicle, i.e. what to redraw on moves.
 
 	Vehicle *hash_viewport_next = nullptr; ///< NOSAVE: Next vehicle in the visual location hash.
 	Vehicle **hash_viewport_prev = nullptr; ///< NOSAVE: Previous vehicle in the visual location hash.
@@ -197,11 +195,7 @@ public:
 	 */
 	virtual void UpdateDeltaXY() {}
 
-	/**
-	 * Play the sound associated with leaving the station
-	 * @param force Should we play the sound even if sound effects are muted? (horn hotkey)
-	 */
-	virtual void PlayLeaveStationSound([[maybe_unused]] bool force = false) const {}
+	void PlayLeaveStationSound(bool force = false) const;
 
 	/**
 	 * Whether this is the primary vehicle in the chain.

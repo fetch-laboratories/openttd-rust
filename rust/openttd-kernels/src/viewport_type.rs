@@ -7,6 +7,8 @@
 
 //! Types related to viewports (`viewport_type.h`).
 
+use crate::zoom_type::ZoomLevel;
+
 /// `ViewportScrollTarget`: target of the viewport scrolling GS method.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +21,35 @@ impl ViewportScrollTarget {
     pub const VST_COMPANY: Self = Self(1);
     /// Single player.
     pub const VST_CLIENT: Self = Self(2);
+}
+
+/// `Viewport`: data structure for viewport, display of a part of the world. C++ owns every record
+/// (`window_gui.h`) until #1404.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Viewport {
+    /// Screen coordinate left edge of the viewport
+    pub left: i32,
+    /// Screen coordinate top edge of the viewport
+    pub top: i32,
+    /// Screen width of the viewport
+    pub width: i32,
+    /// Screen height of the viewport
+    pub height: i32,
+
+    /// Virtual left coordinate
+    pub virtual_left: i32,
+    /// Virtual top coordinate
+    pub virtual_top: i32,
+    /// width << zoom
+    pub virtual_width: i32,
+    /// height << zoom
+    pub virtual_height: i32,
+
+    /// The zoom level of the viewport.
+    pub zoom: ZoomLevel,
+    /// `std::shared_ptr<LinkGraphOverlay>`, which only C++ uses.
+    pub overlay: [usize; 2],
 }
 
 /// `TrackedViewportSign`: a viewport sign that tracks whether it is valid for entering into a
@@ -53,6 +84,18 @@ impl TrackedViewportSign {
 
 crate::abi::layouts! {
     fn abi_layout;
+    "Viewport" ["scheduler"] => Viewport {
+        left,
+        top,
+        width,
+        height,
+        virtual_left,
+        virtual_top,
+        virtual_width,
+        virtual_height,
+        zoom,
+        overlay,
+    };
     "TrackedViewportSign" ["signs_base"] => TrackedViewportSign {
         center,
         top,

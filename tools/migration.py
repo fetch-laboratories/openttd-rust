@@ -133,7 +133,8 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         # only with these features. Clippy links nothing, so it needs no library.
         "--features",
         "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,"
-        "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/curl",
+        "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,"
+        "openttd-kernels/opusfile,openttd-kernels/curl",
         *options,
         "--",
         "-D",

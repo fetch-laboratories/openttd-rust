@@ -38,7 +38,6 @@ enum AirVehicleFlags : uint8_t {
 };
 
 void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
-void UpdateAircraftCache(Aircraft *v, bool update_range = false);
 
 /**
  * Aircraft, helicopters, rotors and their shadows belong to this class.

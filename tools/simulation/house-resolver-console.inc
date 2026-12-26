@@ -153,7 +153,11 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		stations.push_back(station);
 	}
 	require(stations.size() == states.size());
+#ifdef WITH_RUST
+	openttd_rust_station_recompute_catchment_for_all(&GetRustStationCatchmentServices());
+#else
 	Station::RecomputeCatchmentForAll();
+#endif
 	for (Station *station : stations) require(FixtureStationsNear(town).find(station) != FixtureStationsNear(town).end());
 	offset = 0;
 	require(run("acceptance-history", CBID_HOUSE_ANIMATION_TRIGGER_WATCHED_CARGO_ACCEPTED, 0x64, 0, false, tile) == 31);

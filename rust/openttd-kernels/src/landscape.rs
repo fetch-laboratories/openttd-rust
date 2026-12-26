@@ -8,6 +8,7 @@
 //! Slope heights, the map's water borders and the tile-loop frequency of `landscape.cpp`
 //! and `landscape.h`.
 
+use crate::geometry_type::Point;
 use crate::services_assert::native_assert;
 use crate::slope_func::{
     get_halftile_slope_corner, get_slope_max_pixel_z, is_halftile_slope, remove_halftile_slope,
@@ -15,6 +16,17 @@ use crate::slope_func::{
 };
 use crate::slope_type::{Corner, Foundation, Slope};
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE};
+use crate::zoom_type::ZOOM_BASE;
+
+/// `RemapCoords`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
+/// viewports and smallmap. `x`, `y` and `z` are world or tile coordinates, which run in SW, SE
+/// and N direction in the 2D view.
+pub(crate) fn remap_coords(x: i32, y: i32, z: i32) -> Point {
+    Point {
+        x: (y - x) * 2 * ZOOM_BASE,
+        y: (y + x - z) * ZOOM_BASE,
+    }
+}
 
 /// `GetSlopeZInCorner`: determine the Z height of a corner relative to `TileZ`.
 ///

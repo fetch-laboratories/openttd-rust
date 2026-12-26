@@ -91,6 +91,7 @@
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/vehicle_maintenance_ffi.h"
 #include "rust/vehicle_services.h"
+#include "../simulation/sound-pool-fixture.hpp"
 #include "abi-includes.inc"
 #include "tests/abi_layout.hpp"
 

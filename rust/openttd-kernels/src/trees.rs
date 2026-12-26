@@ -36,6 +36,7 @@ use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{TreePlacer, settings_client, settings_game};
+use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -1113,10 +1114,8 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
             let r = random_func::random();
 
             if chance16_i(1, 200, r) && settings.ambient {
-                (c.s.play_sound)(
-                    tile.base(),
-                    u16::from(FOREST_SOUNDS[gb(r, 16, 2) as usize].to_underlying()),
-                );
+                let sound = FOREST_SOUNDS[gb(r, 16, 2) as usize];
+                snd_play_tile_fx(c.s, sound.into(), tile);
             }
         }
 
@@ -1163,7 +1162,7 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSet
                     } else {
                         SoundFx::SND_34_ARCTIC_SNOW_1
                     };
-                    (c.s.play_sound)(tile.base(), u16::from(sound.to_underlying()));
+                    snd_play_tile_fx(c.s, sound.into(), tile);
                 }
             }
             return;

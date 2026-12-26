@@ -69,7 +69,6 @@ static_assert(GM_MENU == 0 && GM_EDITOR == 2 && SM_EDITOR == 4 && SM_MENU == 6 &
 static_assert(MAP_HEIGHT_LIMIT_AUTO_MINIMUM == 30 && DEF_SNOWLINE_HEIGHT == 10 && MAX_MAP_HEIGHT_LIMIT == 255);
 static_assert(GENERATE_NEW_SEED == UINT32_MAX && PSM_ENTER_GAMELOOP == 0 && PSM_LEAVE_GAMELOOP == 1);
 
-void StartupCompanies();
 void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settings);
 std::exception_ptr TakeTreeGenerationException() noexcept;
 
@@ -127,7 +126,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.show_grf_error = []() noexcept { ShowNewGRFError(); },
 		.show_progress = []() noexcept { ShowGenerateWorldProgress(); },
 		.show_windows = []() noexcept { ShowVitalWindows(); },
-		.startup_companies = []() noexcept { StartupCompanies(); },
 		.unshow_error = []() noexcept { UnshowCriticalError(); },
 
 		.callback = [](OpenTTDWorldFrame *f, GWDoneProc *proc) noexcept { return WorldException(f, [=] { proc(); }); },

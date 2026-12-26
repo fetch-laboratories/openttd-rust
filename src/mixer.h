@@ -10,8 +10,6 @@
 #ifndef MIXER_H
 #define MIXER_H
 
-struct MixerChannel;
-
 /**
  * Type of callback functions for supplying PCM music.
  * A music decoder/renderer implements this function and installs it with MxSetMusicSource, which also returns the sample rate used.
@@ -20,17 +18,19 @@ struct MixerChannel;
  */
 typedef void(*MxStreamCallback)(int16_t *buffer, size_t samples);
 
-bool MxInitialize(uint rate);
-void MxMixSamples(void *buffer, uint samples);
+/* The mixer is Rust's (mixer.rs). These calls serve the sound and music drivers and the volume sliders (#1448). */
+extern "C" {
+	void openttd_rust_mx_initialize(uint32_t rate);
+	void openttd_rust_mx_mix_samples(void *buffer, uint32_t samples);
+	uint32_t openttd_rust_mx_set_music_source(MxStreamCallback music_callback);
+	void openttd_rust_set_effect_volume(uint8_t volume);
+}
 
-MixerChannel *MxAllocateChannel();
-void MxSetChannelRawSrc(MixerChannel *mc, const std::shared_ptr<std::vector<std::byte>> &mem, uint rate, bool is16bit);
-void MxSetChannelVolume(MixerChannel *mc, uint volume, float pan);
-void MxActivateChannel(MixerChannel*);
-void MxCloseAllChannels();
+inline bool MxInitialize(uint rate) { openttd_rust_mx_initialize(rate); return true; }
+inline void MxMixSamples(void *buffer, uint samples) { openttd_rust_mx_mix_samples(buffer, samples); }
 
-uint32_t MxSetMusicSource(MxStreamCallback music_callback);
+inline uint32_t MxSetMusicSource(MxStreamCallback music_callback) { return openttd_rust_mx_set_music_source(music_callback); }
 
-void SetEffectVolume(uint8_t volume);
+inline void SetEffectVolume(uint8_t volume) { openttd_rust_set_effect_volume(volume); }
 
 #endif /* MIXER_H */

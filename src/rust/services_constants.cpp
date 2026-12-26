@@ -24,7 +24,6 @@
 #include "../newgrf.h"
 #include "../newgrf_callbacks.h"
 #include "../newgrf_commons.h"
-#include "../newgrf_sound.h"
 #include "../object_type.h"
 #include "../order_type.h"
 #include "../rail.h"
