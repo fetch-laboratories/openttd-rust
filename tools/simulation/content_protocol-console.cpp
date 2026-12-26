@@ -6,6 +6,7 @@
 #include "core/string_consumer.hpp"
 #include "network/core/http.h"
 #include "network/network_content.h"
+#include "network/network_coordinator.h"
 #include "network/network_func.h"
 #include "network/network_gamelist.h"
 #include "network/network_internal.h"
@@ -160,15 +161,17 @@ static void Fetch(std::string_view server, std::string_view path, std::string_vi
 	fmt::print(stderr, "CONTENT fetched {} {} {}\n", path, callback.end.empty() ? "timeout" : callback.end, callback.total);
 }
 
-/** Query the server the scenario gives under this name, as often as asked before the first answer. */
+/** Query the server the scenario gives under this name, as often as asked before the first answer, until the last
+ * query and the Game Coordinator have theirs: a second query of one invite code fails at once. */
 static void Query(std::string_view server, int count)
 {
 	std::string address = Environment(fmt::format("CONTENT_PROBE_{}", server).c_str());
 	for (int i = 0; i < count; i++) NetworkQueryServer(address);
 	const NetworkGame *item = NetworkGameListAddItem(address);
 	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-	while (item->refreshing && std::chrono::steady_clock::now() < end) Pump();
-	fmt::print(stderr, "CONTENT {} {} status={}\n", item->refreshing ? "timeout" : "queried", server, static_cast<int>(item->status));
+	auto pending = [item]() { return item->refreshing || _network_coordinator_client.connecting; };
+	while (pending() && std::chrono::steady_clock::now() < end) Pump();
+	fmt::print(stderr, "CONTENT {} {} status={}\n", pending() ? "timeout" : "queried", server, static_cast<int>(item->status));
 }
 
 /** The game's answer to each case of address/cases.txt, in the form of its lines. */
