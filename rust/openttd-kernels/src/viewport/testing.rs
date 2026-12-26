@@ -13,6 +13,7 @@ use super::{SERVICES, Services, with_open_viewports};
 use crate::geometry_type::Rect;
 use crate::services::ByteSpan;
 use crate::test_kit::leak;
+use crate::test_tables::noop0;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::Viewport;
@@ -73,7 +74,12 @@ extern "C" fn gui_show_tooltips(_: *mut WindowRecord, text: ByteSpan, _: u8) {
 extern "C" fn small_map_center_on_current_pos() {}
 static OPENERS: Openers = Openers {
     gui_show_tooltips,
+    iconsole_close: noop0,
+    init_depot_window_block_sizes: noop0,
+    network_reinit_chat_box_size: noop0,
+    show_first_error: noop0,
     small_map_center_on_current_pos,
+    unshow_critical_error: noop0,
     ..Openers::TEST_TABLE
 };
 

@@ -50,14 +50,10 @@ static void CompanyControlStop()
 	CompanyControlScreen();
 	_company_control_capture = false;
 }
-#define COMPANY_CONTROL_WRAP0(symbol, name) \
-	extern "C" void __real_##symbol(); \
-	extern "C" void __wrap_##symbol() { CompanyControlEvent(name); __real_##symbol(); }
-COMPANY_CONTROL_WRAP0(_Z24CloseConstructionWindowsv, "construction")
 #ifndef WITH_RUST
-COMPANY_CONTROL_WRAP0(_Z20MarkWholeScreenDirtyv, "screen")
+extern "C" void __real__Z20MarkWholeScreenDirtyv();
+extern "C" void __wrap__Z20MarkWholeScreenDirtyv() { CompanyControlEvent("screen"); __real__Z20MarkWholeScreenDirtyv(); }
 #endif
-#undef COMPANY_CONTROL_WRAP0
 /** The windows that notifications of company control tell, each of which records what it is told. The candidate calls them in Rust, past any wrap of the C++ functions. */
 static WindowDesc _company_control_listener_desc(WDP_MANUAL, {}, 0, 0, WC_NONE, WC_NONE, WindowDefaultFlag::NoClose, {});
 struct CompanyControlListener : Window {
@@ -66,6 +62,16 @@ struct CompanyControlListener : Window {
 	void OnInvalidateData(int data, bool gui_scope) override
 	{
 		CompanyControlEvent(gui_scope ? "gui-data" : "data", this->window_class, this->window_number, data);
+	}
+};
+/** A construction window that records each request to close it, and stays open while events are recorded. */
+static WindowDesc _company_control_construction_desc(WDP_MANUAL, {}, 0, 0, WC_NONE, WC_NONE, WindowDefaultFlag::Construction, {});
+struct CompanyControlConstruction : Window {
+	CompanyControlConstruction() : Window(_company_control_construction_desc) { this->window_class = WC_BUILD_VEHICLE; }
+	void Close(int data) override
+	{
+		CompanyControlEvent("construction");
+		if (!_company_control_capture) this->Window::Close(data);
 	}
 };
 #ifndef WITH_RUST
@@ -107,7 +113,8 @@ static void CompanyControlProbe()
 	for (Vehicle *v : Vehicle::Iterate()) { coloured = v; break; }
 	if (coloured == nullptr) FixtureAbort(__LINE__);
 	_company_control_coloured = coloured;
-	const std::array<Window *, 6> listeners{
+	const std::array<Window *, 7> listeners{
+		new CompanyControlConstruction(),
 		new CompanyControlListener(WC_SEND_NETWORK_MSG, DESTTYPE_TEAM),
 		new CompanyControlListener(WC_COMPANY, 0),
 		new CompanyControlListener(WC_SIGN_LIST, 0), new CompanyControlListener(WC_GOALS_LIST, 0),

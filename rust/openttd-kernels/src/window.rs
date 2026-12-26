@@ -7,14 +7,18 @@
 
 //! What the window system does with windows (`window.cpp`): closing, focus, highlights, news for
 //! windows and repainting. Their list is in [`list`], what other modules call in `window_func.rs`.
-//! Opening, placing and input are still C++.
+//! Descriptions, opening and placing are in [`desc`], [`opening`] and [`placing`]. Input is still
+//! C++.
 //!
 //! Every call of a handler can close, open, raise or resize any window, also its own. So no
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
 //! The safety contract is that of `window_gui.rs`.
 
+pub(crate) mod desc;
 mod exports;
 pub(crate) mod list;
+pub(crate) mod opening;
+pub(crate) mod placing;
 
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;

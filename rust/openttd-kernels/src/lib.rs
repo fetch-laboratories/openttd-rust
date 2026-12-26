@@ -495,6 +495,7 @@ mod timer_game_tick;
 mod timer_manager;
 mod timer_window;
 mod timetable;
+mod toolbar_gui;
 mod town;
 mod town_map;
 pub mod town_type;

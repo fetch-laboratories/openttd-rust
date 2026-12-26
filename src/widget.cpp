@@ -118,6 +118,7 @@ static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.edit_box_lost_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxLostFocus(); },
 	.get_toolbar_maximal_image_size = [](Dimension *size) noexcept { *size = GetToolbarMaximalImageSize(); },
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
+	.update_text_size = [](void *query) noexcept { static_cast<QueryString *>(query)->text.UpdateSize(); },
 };
 /* Bound before main, as the other tables are. */
 [[maybe_unused]] static const bool _rust_window_system_bound = (openttd_rust_window_system_bind(&_rust_window_system_services), true);

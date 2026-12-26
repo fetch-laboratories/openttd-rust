@@ -12,6 +12,7 @@ use crate::fileio_type::{Searchpath, Subdirectory};
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
 use crate::settings::config::{CONFIG_FILE, FAVS_FILE, PRIVATE_FILE, SECRETS_FILE, file_name};
+use crate::window::desc::set_windows_file;
 
 /// Receives one path.
 pub type PathCallback = extern "C" fn(ByteSpan);
@@ -30,7 +31,7 @@ crate::abi::shared_records! {
         /// The `DetermineBasePaths` of `win32.cpp`, which stores its paths through
         /// `openttd_rust_set_searchpath`; unused where Rust has the body.
         pub determine_base_paths: PathCallback => "OpenTTDPathCallback",
-        /// Set `_hotkeys_file` and `_windows_file` from the directory of the configuration, which
+        /// Set `_hotkeys_file` from the directory of the configuration, which
         /// ends in a separator unless it is empty.
         pub set_config_dir: PathCallback => "OpenTTDPathCallback",
     }
@@ -436,6 +437,7 @@ fn set_config_files(config_dir: &[u8], without_config_file: bool) {
             unsafe { *file.get() = NativeVec::from_vec([config_dir, name].concat()) };
         }
     }
+    set_windows_file([config_dir, b"windows.cfg"].concat());
 }
 
 /// `DeterminePaths`: acquire the base paths (personal dir and game data dir), fill all other

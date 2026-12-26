@@ -362,7 +362,7 @@ struct DropdownWindow : Window {
 		this->UpdateSizeAndPosition();
 		this->ReInit(0, 0);
 		this->InitializePositionSize(this->position.x, this->position.y, this->nested_root->smallest_x, this->nested_root->smallest_y);
-		this->FindWindowPlacementAndResize(this->window_desc.GetDefaultWidth(), this->window_desc.GetDefaultHeight(), true);
+		this->FindWindowPlacementAndResize(openttd_rust_window_desc_get_default_width(this->window_desc), openttd_rust_window_desc_get_default_height(this->window_desc), true);
 		this->SetDirty();
 	}
 };
