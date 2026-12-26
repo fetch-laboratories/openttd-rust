@@ -77,7 +77,7 @@ use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::{GameState, ServiceSlot};
-use crate::geometry_type::{Point, Rect, RectPadding};
+use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::screen::{add_dirty_block, cur_dpi, cur_dpi_address, dirty_block_colour};
 use crate::gfx_func::shapes::draw_box;
 use crate::gfx_type::{Colours, DrawPixelInfo, SubSprite};
@@ -119,8 +119,6 @@ crate::abi::service_table! {
         pub draw_tile: extern "C" fn(TileType, *mut TileInfo),
         /// `GetMainWindow()->viewport.get()`.
         pub main_viewport: extern "C" fn() -> *const Viewport,
-        /// `&WidgetDimensions::scaled.fullbevel`.
-        pub scaled_fullbevel: *const RectPadding = &RectPadding { left: 1, top: 1, right: 1, bottom: 1 },
     }
 }
 

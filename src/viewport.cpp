@@ -366,7 +366,6 @@ static const OpenTTDViewportServices _rust_viewport_services{
 	},
 	.draw_tile = [](uint8_t tile_type, TileInfo *ti) noexcept { _tile_type_procs[tile_type]->draw_tile_proc(ti); },
 	.main_viewport = []() noexcept -> const ViewportRecord * { return GetMainWindow()->viewport.get(); },
-	.scaled_fullbevel = &WidgetDimensions::scaled.fullbevel,
 };
 [[maybe_unused]] static const bool _rust_viewport_bound = (openttd_rust_viewport_bind(&_rust_viewport_services), true);
 #include "abi-visit-OpenTTDViewportServices.hpp"

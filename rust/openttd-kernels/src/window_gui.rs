@@ -591,3 +591,17 @@ pub unsafe extern "C" fn openttd_rust_window_get_row_from_widget(
 ) -> i32 {
     WindowRef::new(window.cast_mut()).get_row_from_widget(clickpos, widget, padding, line_height)
 }
+
+#[cfg(test)]
+pub(crate) mod testing {
+    //! What a test sets of the dimensions of widgets. Each test has a process of its own.
+
+    use super::{SCALED, WidgetDimensions};
+
+    /// Make `WidgetDimensions::scaled` the unscaled dimensions.
+    #[expect(unsafe_code, reason = "stores to the parent module's variable")]
+    pub(crate) fn install_unscaled_dimensions() {
+        // SAFETY: The parent module's contract; the store takes no reference.
+        unsafe { SCALED.get().write(WidgetDimensions::UNSCALED) };
+    }
+}

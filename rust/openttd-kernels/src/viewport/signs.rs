@@ -17,7 +17,7 @@ use crate::bitmath_func::{has_bit, set_bit};
 use crate::company_identity::company_colour;
 use crate::company_type::{CompanyID, Owner};
 use crate::fontcache::get_height;
-use crate::geometry_type::{Rect, RectPadding};
+use crate::geometry_type::Rect;
 use crate::gfx_func::text::{TextStyle, draw_string, get_string_bounding_box};
 use crate::gfx_type::{Colours, DrawPixelInfo, FontSize, StringAlignment, TextColour};
 use crate::math::align;
@@ -45,7 +45,7 @@ use crate::transparency::{
 use crate::viewport_type::{
     TrackedViewportSign, Viewport, ViewportSign, ViewportStringFlag, ViewportStringFlags,
 };
-use crate::window_gui::{FrameFlag, FrameFlags};
+use crate::window_gui::{FrameFlag, FrameFlags, widget_dimensions};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom};
 use crate::zoom_type::ZoomLevel;
 
@@ -66,13 +66,6 @@ pub(super) struct StringSpriteToDraw {
     y: i32,
 }
 
-/// `WidgetDimensions::scaled.fullbevel`: always-scaled bevel thickness.
-#[expect(unsafe_code, reason = "a load of the original's static")]
-fn fullbevel() -> RectPadding {
-    // SAFETY: C++'s static, which lives for the process and changes under the same mutex.
-    unsafe { services().scaled_fullbevel.read() }
-}
-
 /// The larger one of the heights of both fonts that signs use.
 fn max_character_height() -> i32 {
     get_height(FontSize::FS_NORMAL).max(get_height(FontSize::FS_SMALL))
@@ -84,7 +77,7 @@ fn max_character_height() -> i32 {
     reason = "the original stores the sum to the sign's `uint16_t`"
 )]
 fn sign_width(str: &[u8], fontsize: FontSize) -> u16 {
-    let bevel = fullbevel();
+    let bevel = widget_dimensions().fullbevel;
     let text = align(get_string_bounding_box(str, fontsize).width as usize, 2);
     (usize::from(bevel.left) + text + usize::from(bevel.right)) as u16
 }
@@ -117,7 +110,7 @@ impl ViewportSign {
     pub(crate) fn mark_dirty(&self, maxzoom: ZoomLevel) {
         // We don't know which size will be drawn, so mark the largest area dirty.
         let half_width = i32::from(self.width_normal.max(self.width_small)) / 2 + 1;
-        let bevel = fullbevel();
+        let bevel = widget_dimensions().fullbevel;
         let height = i32::from(bevel.top) + max_character_height() + i32::from(bevel.bottom) + 1;
 
         with_open_viewports(|open| {
@@ -169,7 +162,7 @@ const fn sign_font(small: bool) -> FontSize {
 
 /// The height of a sign on the screen.
 fn sign_height(small: bool) -> i32 {
-    let bevel = fullbevel();
+    let bevel = widget_dimensions().fullbevel;
     i32::from(bevel.top) + get_height(sign_font(small)) + i32::from(bevel.bottom)
 }
 
@@ -217,7 +210,7 @@ pub(crate) fn viewport_add_string(
 /// `ExpandRectWithViewportSignMargins`: the area with the margin in which the position of a sign
 /// is that reaches into it.
 fn expand_rect_with_viewport_sign_margins(r: Rect, zoom: ZoomLevel) -> Rect {
-    let bevel = fullbevel();
+    let bevel = widget_dimensions().fullbevel;
     let fh = max_character_height();
     let max_tw = sign_maxwidth() / 2 + 1;
     let expand_y = scale_by_zoom(i32::from(bevel.top) + fh + i32::from(bevel.bottom), zoom);
@@ -538,7 +531,7 @@ fn viewport_draw_string(ss: &StringSpriteToDraw, zoom: ZoomLevel) {
         colour = get_colour_gradient(ss.colour, ColourShade::SHADE_LIGHTER).to_text_colour();
     }
 
-    let bevel = fullbevel();
+    let bevel = widget_dimensions().fullbevel;
     let left = x.wrapping_add(bevel.left.into());
     let right = frame.right.wrapping_sub(bevel.right.into());
     let top = y.wrapping_add(bevel.top.into());

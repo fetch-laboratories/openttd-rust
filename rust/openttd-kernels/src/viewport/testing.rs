@@ -51,14 +51,16 @@ pub(crate) fn take_marked_tiles() -> Vec<TileIndex> {
     take_marks().into_iter().map(|mark| mark.tile).collect()
 }
 
-/// Bind what moving a sign or a text effect needs: a table without callbacks, which has the size
-/// of a sign's bevel, and a shared table and empty strings where the test has none.
+/// Bind what moving a sign or a text effect needs: a table without callbacks, the unscaled
+/// widget dimensions for a sign's bevel, and a shared table and empty strings where the test
+/// has none.
 pub(crate) fn bind() {
     if !crate::services_assert::is_shared_bound() {
         let not_reached = crate::test_tables::SHARED.not_reached;
         crate::services_assert::bind_test_table(not_reached, true);
     }
     crate::language::testing::install_empty_strings();
+    crate::window_gui::testing::install_unscaled_dimensions();
     SERVICES.exchange(leak(Services::TEST_TABLE));
 }
 
