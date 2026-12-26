@@ -311,9 +311,9 @@ impl StringAlignment {
     /// Horizontally center the text.
     pub const SA_HOR_CENTER: Self = Self(1 << 0);
     /// Right align the text (must be a single bit).
-    pub const SA_RIGHT: Self = Self(2 << 0);
+    pub const SA_RIGHT: Self = Self(2);
     /// Mask for horizontal alignment.
-    pub const SA_HOR_MASK: Self = Self(3 << 0);
+    pub const SA_HOR_MASK: Self = Self(3);
 
     /// Top align the text.
     pub const SA_TOP: Self = Self(0);
