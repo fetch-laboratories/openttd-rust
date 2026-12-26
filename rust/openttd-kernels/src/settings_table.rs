@@ -29,6 +29,7 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::ServiceSlot;
 use crate::gfx_func::screen::{adjust_gui_zoom, mark_whole_screen_dirty};
 use crate::industrytype::NativeVec;
+use crate::ini_type::IniLoadFile;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
 use crate::order_func::get_service_interval_clamped;
@@ -93,6 +94,10 @@ crate::abi::service_table! {
     /// What the setting callbacks and commands reach: the owners' tables, and the original
     /// bodies that are still C++.
     "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
+        /// `BadgeClassLoadConfig(ini)`.
+        pub badge_class_load_config: extern "C" fn(*const IniLoadFile),
+        /// `BadgeClassSaveConfig(ini)`.
+        pub badge_class_save_config: extern "C" fn(*mut IniLoadFile),
         /// `BuildLandLegend()`.
         pub build_land_legend: extern "C" fn(),
         /// The clocks' table.
@@ -113,6 +118,10 @@ crate::abi::service_table! {
         pub network_validate_client_name: extern "C" fn(*mut c_void) -> u8,
         /// `NetworkValidateServerName(server_name)` of a `NativeVec<u8>`, which may change the name.
         pub network_validate_server_name: extern "C" fn(*mut c_void) -> u8,
+        /// `PickerLoadConfig(ini)`, for every picker.
+        pub picker_load_config: extern "C" fn(*const IniLoadFile),
+        /// `PickerSaveConfig(ini)`, for every picker.
+        pub picker_save_config: extern "C" fn(*mut IniLoadFile),
         /// `PositionMainToolbar(nullptr)`.
         pub position_main_toolbar: extern "C" fn(),
         /// `PositionNetworkChatWindow(nullptr)`.
@@ -123,10 +132,10 @@ crate::abi::service_table! {
         pub position_statusbar: extern "C" fn(),
         /// `ResetSignalVariant()`.
         pub reset_signal_variant: extern "C" fn(),
-        /// `SaveToConfig()`.
-        pub save_to_config: extern "C" fn(),
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
+        /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg})`, both encoded.
+        pub schedule_error_message: extern "C" fn(ByteSpan, ByteSpan),
         /// The session's table.
         pub session: extern "C" fn() -> &'static crate::session::Services,
         /// The shared table.

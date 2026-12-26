@@ -103,7 +103,7 @@ crate::abi::layouts! {
     };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         engine, engines, finance,
-        generic, houses, objects, stations, types,
+        generic, houses, objects, stations,
         game_loop_pause, update_newgrf_scan_status, user_error,
         add_badge_classes_to_configuration,
         industry_legend, linkstats_legend,
@@ -341,8 +341,6 @@ pub struct Services {
     objects: *const crate::objects::ObjectServices,
     /// The station definitions' table.
     pub(crate) stations: *const crate::station_definitions::Services,
-    /// The type registry's table.
-    pub(crate) types: *const crate::type_registry::Services,
 
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
@@ -405,16 +403,6 @@ impl Services {
     pub(crate) fn engine(&self) -> &crate::engine_loading::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.engine }
-    }
-
-    /// The type registry's table.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime table the loader table names"
-    )]
-    pub(crate) fn types(&self) -> &'static crate::type_registry::Services {
-        // SAFETY: The module's contract: the table is process-lifetime.
-        unsafe { &*self.types }
     }
 }
 
@@ -659,10 +647,10 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::bridge::reset_bridges();
 
     // Reset rail type information
-    crate::type_registry::reset_rail_types(s.types());
+    crate::type_registry::reset_rail_types();
 
     // Copy/reset original road type info data
-    crate::type_registry::reset_road_types(s.types());
+    crate::type_registry::reset_road_types();
 
     // Allocate temporary refit/cargo class data
     crate::engine_loading::resize_gted(crate::engine_capabilities::get_pool_size(
@@ -3243,7 +3231,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     houses: std::ptr::null(),
     objects: std::ptr::null(),
     stations: std::ptr::null(),
-    types: std::ptr::null(),
 
     game_loop_pause: crate::test_tables::unreachable0,
     update_newgrf_scan_status: crate::test_tables::unreachable3,

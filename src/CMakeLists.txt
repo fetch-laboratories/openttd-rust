@@ -224,6 +224,7 @@ add_files(
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp
+    rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp
@@ -290,7 +291,6 @@ add_files(
     newgrf_badge_gui.h
     newgrf_badge_type.h
     newgrf_callbacks.h
-    newgrf_canal.cpp
     newgrf_canal.h
     newgrf_cargo.cpp
     newgrf_cargo.h
@@ -412,7 +412,6 @@ add_files(
     screenshot_pcx.cpp
     settingentry_gui.cpp
     settingentry_gui.h
-    settings.cpp
     settings_cmd.h
     settings_func.h
     settings_gui.cpp

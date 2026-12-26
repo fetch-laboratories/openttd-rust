@@ -190,7 +190,7 @@ impl DepotRef {
         both town_cn, set_town_cn: u16;
         get xy: TileIndex;
         both town, set_town: *mut Town;
-        set build_date, set_build_date: CalendarDate;
+        both build_date, set_build_date: CalendarDate;
     }
 }
 

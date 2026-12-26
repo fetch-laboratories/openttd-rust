@@ -790,7 +790,7 @@ static bool ConUnBan(std::span<std::string_view> argv)
 	/* Try by IP. */
 	uint index;
 	for (index = 0; index < _network_ban_list.size(); index++) {
-		if (_network_ban_list[index] == argv[1]) break;
+		if (RustBytesView(_network_ban_list[index]) == argv[1]) break;
 	}
 
 	/* Try by index. */
@@ -799,8 +799,8 @@ static bool ConUnBan(std::span<std::string_view> argv)
 	}
 
 	if (index < _network_ban_list.size()) {
-		IConsolePrint(CC_DEFAULT, "Unbanned {}.", _network_ban_list[index]);
-		_network_ban_list.erase(_network_ban_list.begin() + index);
+		IConsolePrint(CC_DEFAULT, "Unbanned {}.", RustBytesView(_network_ban_list[index]));
+		openttd_rust_string_list_erase(&_network_ban_list, index);
 	} else {
 		IConsolePrint(CC_DEFAULT, "Invalid list index or IP not in ban-list.");
 		IConsolePrint(CC_DEFAULT, "For a list of banned IP's, see the command 'banlist'.");
@@ -820,7 +820,7 @@ static bool ConBanList(std::span<std::string_view> argv)
 
 	uint i = 1;
 	for (const auto &entry : _network_ban_list) {
-		IConsolePrint(CC_DEFAULT, "  {}) {}", i, entry);
+		IConsolePrint(CC_DEFAULT, "  {}) {}", i, RustBytesView(entry));
 		i++;
 	}
 

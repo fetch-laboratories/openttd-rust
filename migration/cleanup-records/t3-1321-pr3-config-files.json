@@ -1,0 +1,69 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | settings_table::Services.badge_class_load_config": 1,
+      "rust/expanded.rs | settings_table::Services.badge_class_save_config": 1,
+      "rust/expanded.rs | settings_table::Services.picker_load_config": 1,
+      "rust/expanded.rs | settings_table::Services.picker_save_config": 1,
+      "rust/expanded.rs | settings_table::Services.schedule_error_message": 1,
+      "rust/expanded.rs | window_func::Services.is_window_open": 1
+    },
+    "existing_alternatives": "Porting the picker and badge windows, which own the lists of favs.cfg, or copying their lists across field by field; no service asks whether a window is open, and show_error_message shows an error at once where these wait in the queue. Three slots go: the file error report, load_config and save_to_config.",
+    "reason": "Rust reads and writes the four files. PickerLoadConfig, PickerSaveConfig, BadgeClassLoadConfig and BadgeClassSaveConfig read and write the lists that C++ windows own; ScheduleErrorMessage appends to the queue of the error window; FindWindowById decides whether the first queued error is shown.",
+    "retirement_condition": "The four for the pickers and badges with their windows, schedule_error_message with the error window, is_window_open with the window list.",
+    "retiring_owner": "`#1513`, `#1508`, `#1507`"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | _base_graphics_ini_data": 1,
+      "rust/expanded.rs | _config_file": 1,
+      "rust/expanded.rs | _network_ban_list": 1,
+      "rust/expanded.rs | _network_bind_list": 1,
+      "rust/expanded.rs | _network_host_list": 1,
+      "rust/expanded.rs | openttd_rust_delete_grf_preset_from_config": 1,
+      "rust/expanded.rs | openttd_rust_get_grf_preset_list": 1,
+      "rust/expanded.rs | openttd_rust_ini_load_file_load_from_disk": 1,
+      "rust/expanded.rs | openttd_rust_load_from_config": 1,
+      "rust/expanded.rs | openttd_rust_load_grf_preset_from_config": 1,
+      "rust/expanded.rs | openttd_rust_save_grf_preset_to_config": 1,
+      "rust/expanded.rs | openttd_rust_save_to_config": 1,
+      "rust/expanded.rs | openttd_rust_string_list_append": 1,
+      "rust/expanded.rs | openttd_rust_string_list_assign": 1,
+      "rust/expanded.rs | openttd_rust_string_list_erase": 1
+    },
+    "existing_alternatives": "The bodies in C++ over twelve narrower exports of the settings and the ini file, which this change deletes, or a copy of each variable for its C++ readers.",
+    "reason": "C++ still starts a load and a save and shows the presets, each through one entry for its function. It reads five variables in place and changes the network lists through three operations, one of which replaces that of the authorized keys. The windows and hotkeys files are loaded through the reader of every other file.",
+    "retirement_condition": "With the C++ callers: startup and saveconfig, the NewGRF window, the ban commands with the server and its windows, and the hotkeys and window files.",
+    "retiring_owner": "`#1400` PR 2, `#1399` PR 2, `#1518`, `#730`, `#1519`, `#1523`, `#1507`"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-base_media_graphics.h": 7,
+      "abi-table-settings_services.h": 5,
+      "abi-table-window.h": 1
+    },
+    "existing_alternatives": "A slot for each member of ini_data, which startup reads; the tables name the C++ functions of the new slots.",
+    "reason": "The startup in openttd.cpp reads the four members of BaseGraphics::ini_data in place, and the two tables grow by their slots.",
+    "retirement_condition": "The record with the startup; the entries with their slots.",
+    "retiring_owner": "`#1400` PR 2, `#1513`, `#1508`, `#1507`"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-base_media_graphics.inc": 1,
+      "generated/abi-visit-OpenTTDSettingServices.hpp": 4,
+      "generated/abi-visit-OpenTTDWindowServices.hpp": 1
+    },
+    "existing_alternatives": "None: the generator writes the layout check of each record and the completeness check of each slot.",
+    "reason": "The generated checks of the new record and the new slots.",
+    "retirement_condition": "With the record and the slots.",
+    "retiring_owner": "`#1400` PR 2, `#1513`, `#1508`, `#1507`"
+  }
+]

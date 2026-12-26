@@ -113,7 +113,6 @@ struct ObjectScopeResolver : public ScopeResolver {
 		openttd_rust_object_scope_init(&this->context, obj, spec, tile.base(), view);
 	}
 
-	uint32_t GetRandomBits() const override;
 	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
 

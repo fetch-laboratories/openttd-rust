@@ -932,7 +932,7 @@ void ShowNetworkGameWindow()
 		first = false;
 		/* Add all servers from the config file to our list. */
 		for (const auto &iter : _network_host_list) {
-			NetworkAddServer(iter);
+			NetworkAddServer(RustBytesView(iter));
 		}
 	}
 

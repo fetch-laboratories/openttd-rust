@@ -129,49 +129,8 @@ static struct SnowLineCleanup {
  */
 uint ApplyFoundationToSlope(Foundation f, Slope &s)
 {
-	if (!IsFoundation(f)) return 0;
-
-	if (IsLeveledFoundation(f)) {
-		uint dz = 1 + (IsSteepSlope(s) ? 1 : 0);
-		s = SLOPE_FLAT;
-		return dz;
-	}
-
-	if (f != FOUNDATION_STEEP_BOTH && IsNonContinuousFoundation(f)) {
-		s = HalftileSlope(s, GetHalftileFoundationCorner(f));
-		return 0;
-	}
-
-	if (IsSpecialRailFoundation(f)) {
-		s = SlopeWithThreeCornersRaised(OppositeCorner(GetRailFoundationCorner(f)));
-		return 0;
-	}
-
-	uint dz = IsSteepSlope(s) ? 1 : 0;
-	Corner highest_corner = GetHighestSlopeCorner(s);
-
-	switch (f) {
-		case FOUNDATION_INCLINED_X:
-			s = (((highest_corner == CORNER_W) || (highest_corner == CORNER_S)) ? SLOPE_SW : SLOPE_NE);
-			break;
-
-		case FOUNDATION_INCLINED_Y:
-			s = (((highest_corner == CORNER_S) || (highest_corner == CORNER_E)) ? SLOPE_SE : SLOPE_NW);
-			break;
-
-		case FOUNDATION_STEEP_LOWER:
-			s = SlopeWithOneCornerRaised(highest_corner);
-			break;
-
-		case FOUNDATION_STEEP_BOTH:
-			s = HalftileSlope(SlopeWithOneCornerRaised(highest_corner), highest_corner);
-			break;
-
-		default: NOT_REACHED();
-	}
-	return dz;
+	return openttd_rust_apply_foundation_to_slope(f, &s);
 }
-
 
 /**
  * Determines height at given coordinate of a slope.

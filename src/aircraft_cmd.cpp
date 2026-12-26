@@ -77,74 +77,9 @@ void Aircraft::UpdateDeltaXY()
 	}
 }
 
-
-static const SpriteID _aircraft_sprite[] = {
-	0x0EB5, 0x0EBD, 0x0EC5, 0x0ECD,
-	0x0ED5, 0x0EDD, 0x0E9D, 0x0EA5,
-	0x0EAD, 0x0EE5, 0x0F05, 0x0F0D,
-	0x0F15, 0x0F1D, 0x0F25, 0x0F2D,
-	0x0EED, 0x0EF5, 0x0EFD, 0x0F35,
-	0x0E9D, 0x0EA5, 0x0EAD, 0x0EB5,
-	0x0EBD, 0x0EC5
-};
-
-template <>
-bool IsValidImageIndex<VEH_AIRCRAFT>(uint8_t image_index)
-{
-	return image_index < lengthof(_aircraft_sprite);
-}
-
-/**
- * Find the nearest hangar to v
- * StationID::Invalid() is returned, if the company does not have any suitable
- * airports (like helipads only)
- * @param v vehicle looking for a hangar
- * @return the StationID if one is found, otherwise, StationID::Invalid()
- */
-
-void Aircraft::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
-{
-	uint8_t spritenum = this->Record().spritenum;
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		GetCustomVehicleSprite(this, direction, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = this->GetEngine()->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_AIRCRAFT>(spritenum));
-	result->Set(direction + _aircraft_sprite[spritenum]);
-}
-
-void GetRotorImage(const Aircraft *v, EngineImageType image_type, VehicleSpriteSeq *result)
-{
-	assert(v->Record().subtype == AIR_HELICOPTER);
-
-	const Aircraft *w = v->Next()->Next();
-	if (IsCustomVehicleSpriteNum(v->Record().spritenum)) {
-		GetCustomRotorSprite(v, image_type, result);
-		if (result->IsValid()) return;
-	}
-
-	/* Return standard rotor sprites if there are no custom sprites for this helicopter */
-	result->Set(SPR_ROTOR_STOPPED + w->Record().aircraft->state);
-}
-
 static void GetAircraftIcon(EngineID engine, EngineImageType image_type, VehicleSpriteSeq *result)
 {
-	const Engine *e = Engine::Get(engine);
-	uint8_t spritenum = e->VehInfo<AircraftVehicleInfo>().image_index;
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		GetCustomVehicleIcon(engine, DIR_W, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = e->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_AIRCRAFT>(spritenum));
-	result->Set(DIR_W + _aircraft_sprite[spritenum]);
+	openttd_rust_aircraft_icon(&GetRustVehicleResolverServices(), engine.base(), image_type, result);
 }
 
 void DrawAircraftEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type)

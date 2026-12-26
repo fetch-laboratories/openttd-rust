@@ -10,7 +10,7 @@ use crate::engine::bindings::GrfPropsRef;
 use crate::map_func::fixture::TestMap;
 use crate::newgrf_spritegroup::fixture::sprite_groups;
 use crate::newgrf_spritegroup::test_groups::{
-    adjust, calculated, callback, randomized, randomized_by, read, resolved, store,
+    adjust, calculated, callback, randomized, randomized_by, read, resolved, result, store,
 };
 use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjustOperation as Operation, RandomizedSpriteGroupCompareMode,
@@ -623,4 +623,43 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
             );
         }
     }
+}
+
+/// `GetCustomStationRelocation` takes a group without sprites, whose value is an offset, and
+/// `GetCustomStationFoundationRelocation` takes a sprite only within the set, at the offset in
+/// register 0x100, which each resolve clears.
+#[test]
+fn the_station_lookups_take_an_offset_and_a_sprite_of_the_set() {
+    let map = TestMap::new(6, 6);
+    let (_tables, _) = Tables::install(map.shared());
+    let tile = TileIndex::INVALID_TILE;
+    let spec = |group| leak(spec_with(file(8), group, CargoTypes::from_base(0)));
+    let relocation =
+        |group| get_custom_station_relocation(spec(group), std::ptr::null_mut(), tile, 0);
+    assert_eq!(relocation(result(0x42D + 9, 0)), 9);
+    assert_eq!(relocation(result(0x42D + 9, 1)), 9);
+    assert_eq!(relocation(callback(5)), 0);
+
+    let foundation = |group| {
+        get_custom_station_foundation_relocation(spec(group), std::ptr::null_mut(), tile, 7, 3)
+    };
+    let at_offset = |offset, group| {
+        let adjusts = vec![
+            crate::newgrf_spritegroup::test_groups::number(offset),
+            store(0x100),
+        ];
+        resolved(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, group)
+    };
+    assert_eq!(foundation(at_offset(2, result(700, 3))), 702);
+    assert_eq!(foundation(at_offset(3, result(700, 3))), 0);
+    assert_eq!(foundation(at_offset(2, callback(5))), 0);
+    assert_eq!(foundation(result(700, 3)), 700);
+    // Variable 10 is 2, and variable 18 the layout with the edges in its upper half.
+    let adjusts = vec![read(0x10, 0), store(0x101), read(0x18, 0), store(0x102)];
+    foundation(resolved(
+        VarSpriteGroupScope::VSG_SCOPE_SELF,
+        adjusts,
+        result(700, 1),
+    ));
+    assert_eq!([0x101, 0x102].map(get_register), [2, 0x3_0007]);
 }

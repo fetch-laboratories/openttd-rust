@@ -14,7 +14,6 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::Price;
 use crate::landscape_cmd::fixture::Commands;
 use crate::rail_type::{RailType, RailTypes};
-use crate::slope_type::{Foundation, Slope};
 use crate::table::strings::STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST;
 use crate::test_kit::{FakeCost, TestStations};
 use crate::tile_type::TileIndex;
@@ -87,12 +86,8 @@ fn a_longer_tunnel_costs_a_smaller_share_more_per_tile() {
 /// must be cleared, which `Auto` refuses.
 #[test]
 fn a_bridge_passes_over_a_tunnel_head_and_across_a_lower_bridge() {
-    extern "C" fn no_foundation(f: Foundation, slope: Slope) -> crate::services::FoundationSlope {
-        assert_eq!(f, Foundation::FOUNDATION_NONE);
-        crate::services::FoundationSlope { z: 0, slope }
-    }
     let stations = TestStations::new();
-    let c = Commands::new((7, 6), &stations, |s| s.apply_foundation = no_foundation);
+    let c = Commands::new((7, 6), &stations, |_| {});
     let (tunnel, bridge) = (at(20, 20), at(30, 20));
     let (owner, rail) = (CompanyID::from_base(0), RailType::RAILTYPE_RAIL);
     // On flat land at height 0 the bridge itself is at height 1.

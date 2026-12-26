@@ -9,7 +9,7 @@ use crate::company_type::CompanyID;
 use crate::map_func::fixture::TestMap;
 use crate::newgrf_spritegroup::fixture::use_airports;
 use crate::newgrf_spritegroup::test_groups::{
-    adjust, calculated, call, callback, read, resolved, store,
+    adjust, calculated, call, callback, number, read, resolved, result, store,
 };
 use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjust, DeterministicSpriteGroupAdjustOperation as Operation,
@@ -129,4 +129,109 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
     let stored = (11..16).map(|at| psa.get_value(at)).collect::<Vec<_>>();
     assert_eq!(stored, [1, 1, 0x0501_0100, 0, 0xFF23]);
     crate::animated_tile::delete_animated_tile(tile, true);
+}
+
+/// The airport table over the evaluator's, installed until dropped.
+fn installed(map: &TestMap) -> (Tables, Installed) {
+    let (tables, shared) = Tables::install(map.shared());
+    let services = leak(Services::with_shared(shared));
+    use_airports(services);
+    (tables, Installed(exchange(services)))
+}
+
+/// A large airport's spec whose default group is `group`.
+#[expect(unsafe_code, reason = "edits the installed specs")]
+fn spec_with(group: *const crate::newgrf_spritegroup::SpriteGroup) -> *const AirportSpec {
+    let spec = AirportSpec::get_without_override(AirportTypes::AT_LARGE.to_underlying());
+    // SAFETY: The installed specs, in a process with one test.
+    unsafe {
+        (*spec).grf_prop.props.grfid = 0x602;
+        (*spec).grf_prop.props.grffile = crate::newgrf_station::evidence_tests::file(8).cast();
+        (*spec).preview_sprite = 50;
+        (*spec)
+            .grf_prop
+            .set_sprite_group(crate::newgrf_commons::StandardSpriteGroup::Default, group);
+    }
+    spec
+}
+
+/// `GetAirportTextCallback`: a failed callback and 0x400 have no text, 0x40F takes the string in
+/// register 0x100, a result above 0x400 is reported, and any other names a text of the file.
+/// `GetCustomAirportSprite` falls back to the spec's own sprite where the group has none.
+#[test]
+fn an_airport_s_text_and_preview_come_from_its_group() {
+    let map = TestMap::new(6, 6);
+    let _installed = installed(&map);
+    let _specs = Specs::install();
+    let add = |stringid| {
+        crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
+            grfid: 0x602,
+            stringid,
+            langid_to_add: 1,
+            new_scheme: true,
+            allow_newlines: false,
+            text_to_add: b"text",
+            def_string: STR_UNDEFINED,
+        })
+    };
+    let misc = add(GRFStringID::GRFSTR_MISC_GRF_TEXT + 5);
+    let named = add(GRFStringID::from_base(0xD123));
+    assert_ne!(misc, named);
+    let named_group = resolved(
+        VarSpriteGroupScope::VSG_SCOPE_SELF,
+        vec![number(0xD123), store(0x100)],
+        callback(0x40F),
+    );
+    let lookup = |group| {
+        let id = CallbackID::CBID_AIRPORT_LAYOUT_NAME;
+        get_airport_text_callback(spec_with(group), 0, id)
+    };
+    for (group, text) in [
+        (ptr::null(), STR_UNDEFINED),
+        (result(700, 1), STR_UNDEFINED),
+        (callback(0x400), STR_UNDEFINED),
+        (callback(5), misc),
+        (named_group, named),
+    ] {
+        assert_eq!(lookup(group), text);
+    }
+    crate::newgrf_commons::callback_tests::with_config(
+        0x602,
+        crate::newgrf_config::GRFBugs::EMPTY,
+        || {
+            assert_eq!(lookup(callback(0x401)), STR_UNDEFINED);
+            // The file's name, and the callback and its result.
+            assert_eq!(crate::debug::tests::take().len(), 2);
+            assert_eq!(lookup(callback(0x400)), STR_UNDEFINED);
+            assert_eq!(crate::debug::tests::take(), []);
+        },
+    );
+
+    assert_eq!(get_custom_airport_sprite(spec_with(result(700, 1)), 0), 700);
+    assert_eq!(get_custom_airport_sprite(spec_with(result(700, 0)), 0), 50);
+    assert_eq!(get_custom_airport_sprite(spec_with(ptr::null()), 0), 50);
+}
+
+/// `AirportResolverObject::GetTown` of an object built in Rust: the parent scope is the station's
+/// town, whose index is variable 0x41, and without a station or a tile there is none.
+#[test]
+fn a_rust_airport_object_reaches_its_town() {
+    let towns = crate::town::record::fixture::TestTowns::new();
+    let town = towns.add_at(9, |_| {});
+    let (station_pool, st) = TestStations::one(StationID::from_base(3), |st| {
+        base_station_base::set_town(st, town);
+    });
+    let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
+    let _installed = installed(&map);
+    let _specs = Specs::install();
+    let parent = VarSpriteGroupScope::VSG_SCOPE_PARENT;
+    let spec = spec_with(calculated(parent, vec![read(0x41, 0)], callback(77)));
+    for (st, answer) in [(st, 9), (ptr::null_mut(), 77)] {
+        let id = CallbackID::CBID_AIRPORT_LAYOUT_NAME;
+        let mut object = AirportResolverObject::new(TileIndex::INVALID_TILE, st, spec, 0, id, 0, 0);
+        assert_eq!(
+            object.resolve_callback(RegisterSpan::from(&mut [0; 1][..])),
+            answer
+        );
+    }
 }

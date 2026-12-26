@@ -203,7 +203,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Game state, read as values.
     revision: unreachable0,
     // Map reads and writes.
-    apply_foundation: unreachable2,
     // Pools.
     station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
@@ -539,7 +538,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     has_gui: unreachable0,
     leave_survey: unreachable0,
     load_arguments: unreachable1,
-    load_config: unreachable0,
     music: unreachable0,
     network_available: unreachable0,
     network_background: unreachable0,

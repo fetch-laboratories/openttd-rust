@@ -10,6 +10,7 @@
 struct OpenTTDClockServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDEngineLoadingServices;
+struct OpenTTDIniLoadFile;
 struct OpenTTDNetworkLifecycleServices;
 struct OpenTTDScheduleServices;
 struct OpenTTDSessionServices;

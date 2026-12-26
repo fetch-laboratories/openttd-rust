@@ -891,7 +891,12 @@ mod tests {
     fn reenter(_: &Window) {
         assert!(DIRTIED.get(), "MarkDirty precedes the windows");
         // SAFETY: The test's live record.
-        unsafe { (*RECORD.get()).r#type = VehicleType::VEH_AIRCRAFT };
+        unsafe {
+            (*RECORD.get()).r#type = VehicleType::VEH_AIRCRAFT;
+            // An aircraft without a rotor.
+            (*RECORD.get()).subtype =
+                crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying();
+        }
     }
 
     /// The breakdown sound sees the zeroed speed, the started counter and the saturated count.
@@ -1150,7 +1155,6 @@ mod tests {
                             ..SHARED
                         }),
                         vehicle: base,
-                        rotor_image: crate::test_tables::noop1,
                         viewport: crate::test_tables::noop1,
                         ..crate::test_tables::AIRCRAFT_LEAVES
                     }),

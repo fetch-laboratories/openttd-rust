@@ -2,20 +2,12 @@
 //! Tests of the line ends of a written file, which only Windows changes, and of saves that fail.
 
 use super::*;
-use crate::ini_type::{
-    openttd_rust_ini_group_create_item, openttd_rust_ini_load_file_get_or_create_group,
-};
 use crate::test_kit::TestDir;
 
 /// A file with the group "g" and its item "a", which has no value.
-#[expect(unsafe_code, reason = "fills a file through the exports C++ calls")]
 fn ini() -> IniLoadFile {
     let mut ini = IniLoadFile::default();
-    // SAFETY: The names are literals, and the group is one the file holds.
-    unsafe {
-        let group = openttd_rust_ini_load_file_get_or_create_group(&mut ini, ByteSpan::of(b"g"));
-        openttd_rust_ini_group_create_item(&mut *group, ByteSpan::of(b"a"));
-    }
+    ini.get_or_create_group(b"g").create_item(b"a");
     ini
 }
 

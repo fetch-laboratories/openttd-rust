@@ -134,8 +134,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		};
 		return &revision;
 	},
-	/* Map reads and writes. */
-	.apply_foundation = RustApplyFoundation,
 	/* Pools. */
 	.station_pool = &_station_pool.descriptor,
 	.vehicle_pool = &_vehicle_pool.descriptor,
