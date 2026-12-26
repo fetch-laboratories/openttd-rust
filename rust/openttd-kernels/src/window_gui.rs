@@ -18,7 +18,7 @@
 use crate::company_type::Owner;
 use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::{Dimension, Point, RectPadding};
-use crate::gfx_func::screen::gui_scale;
+use crate::gfx_func::screen::{add_dirty_block, gui_scale};
 use crate::raw_field::record_accessors;
 use crate::settings_type::settings_client;
 use crate::strings_func::sink_into;
@@ -30,6 +30,7 @@ use crate::widget_type::{WidgetLookup, WidgetRecord, WidgetRef, find_widget};
 use crate::window_openers::openers;
 use crate::window_type::{INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
+use openttd_core::impl_enum_bitset;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -283,10 +284,21 @@ pub(crate) fn setup_widget_dimensions() {
     unsafe { TOOLBAR_IMAGE_SIZE.get().write(size) };
 }
 
-/// `WindowFlags`: window flags. Only C++ sets and tests them until the window list is ported.
+/// `WindowFlags`: window flags. Only C++ sets and tests the others until windows are ported.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowFlags(u16);
+impl_enum_bitset!(WindowFlags, WindowFlag, u16; test);
+
+/// `WindowFlag`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowFlag(u8);
+
+impl WindowFlag {
+    /// Window is made sticky by user
+    pub const Sticky: Self = Self(4);
+}
 
 crate::abi::layouts! {
     fn abi_layout;
@@ -536,6 +548,8 @@ impl WindowRef {
         get window_number: WindowNumber;
         /// Window class
         get window_class: WindowClass;
+        /// Window flags
+        get flags: WindowFlags;
         @private get handler: *const WindowHandlerTable;
         @private get nested_root: *mut WidgetRecord;
     }
@@ -625,6 +639,16 @@ impl WindowRef {
         ViewportRef::from_ptr((crate::window_func::services().window_viewport)(
             self.as_ptr(),
         ))
+    }
+
+    /// `SetDirty`: mark entire window as dirty (in need of re-paint).
+    pub(crate) fn set_dirty(self) {
+        add_dirty_block(
+            self.left(),
+            self.top(),
+            self.left().wrapping_add(self.width()),
+            self.top().wrapping_add(self.height()),
+        );
     }
 
     /// `SetWidgetDisabledState`: sets the enabled/disabled status of a widget.
