@@ -48,7 +48,6 @@ void OPENTTD_RUST_CALL openttd_rust_position_news_message(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_statusbar(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_re_init_all_windows(bool zoom_changed);
 void OPENTTD_RUST_CALL openttd_rust_relocate_all_windows(int32_t neww, int32_t newh);
-void OPENTTD_RUST_CALL openttd_rust_reset_window_system();
 void OPENTTD_RUST_CALL openttd_rust_resize_window(OpenTTDWindow *w, int32_t delta_x, int32_t delta_y, bool clamp_to_screen, bool schedule_resize);
 void OPENTTD_RUST_CALL openttd_rust_set_focused_window(Window *w);
 void OPENTTD_RUST_CALL openttd_rust_set_window_classes_dirty(WindowClass cls);

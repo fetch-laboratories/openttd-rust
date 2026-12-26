@@ -214,6 +214,16 @@ private:
 	WindowDesc& operator=(const WindowDesc &) = delete;
 };
 
+/**
+ * List of WindowDescs. WindowDesc is a self-registering class so all WindowDescs will be included in the list.
+ * @return The descriptions.
+ */
+inline std::span<const WindowDesc * const> WindowDescs()
+{
+	const RustVector<WindowDesc *> &descs = *openttd_rust_window_descs();
+	return {descs.begin(), descs.end()};
+}
+
 /** State of a sort direction button. */
 enum SortButtonState : uint8_t {
 	SBS_OFF,  ///< Do not sort (with this button).

@@ -19,16 +19,6 @@
 #include "../safeguards.h"
 
 /**
- * List of WindowDescs. WindowDesc is a self-registering class so all WindowDescs will be included in the list.
- * @return The descriptions.
- */
-static std::span<const WindowDesc * const> WindowDescs()
-{
-	const RustVector<WindowDesc *> &descs = *openttd_rust_window_descs();
-	return {descs.begin(), descs.end()};
-}
-
-/**
  * Get the parts of the widget tree of a description.
  * @param desc The description.
  * @return The parts.
