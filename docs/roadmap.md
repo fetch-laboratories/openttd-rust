@@ -80,16 +80,15 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Running beside the ports, without a slot: **#1533** (memory check: root's final run on merge 394 is going, in `.local/worktrees/root-memory-check`; its agent adds a small Valgrind part for reads of memory never written, the one kind that nothing else sees; phase 2 closes after both) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
-Being planned: **#730 PRs 2 and 3** (network: client list, chat, RCON, timers; discovery, UDP, start-up; 8,100 to 9,700 together), side by side by two implementers. PR 5 takes the 19 console commands and four hooks left of #1399, which is closed.
-
-Planned and reviewed; the first two wait only for a slot, the rest on an open port:
-- **#1507 PR 4b** (mouse and wheel; 3,350), on 4a's shared commit: next free slot. **PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
+Planned and reviewed; each waits only for a slot unless its line says otherwise:
+- **#1507 PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
+- **#730 PR 3** (discovery: game info, game list, UDP, start-up; 3,900 to 4,700) and **PR 2** (client list, chat, RCON, timers; 4,300 to 5,000), side by side, in either order. Both merge after #1406 PR 2 (#1563), whose tables they change, and can be written before. PR 4 waits on both. PR 5 takes the 19 console commands and four hooks left of #1399, which is closed.
 - **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, on the scenes of PR 2a (merged at m391). PR 3b (rail; 2,300 to 2,900) after both.
-- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), after #1405 (#1559); its scenario can start now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a and #1406 PR 2: it ends phase 4.
+- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), waits for nothing now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a and #1406 PR 2: it ends phase 4.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
-Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1405 (screenshots), #1406 (save codec) and #1400 PR 2 (startup).
+Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1406 (save codec) and #1400 PR 2 (startup).
 
 Phase plans & standing maintenance:
 - Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5), [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). The network plans may start beside phase 4 in #1505's order: #730, then #1199 and #668 after its PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1505)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
@@ -124,10 +123,10 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
-| #1507 PR 3b (placing, descriptors, the last slots of 3a; `t3/1507-pr3b-placing-descriptors`) | Nothing: PR 3a merged at m395 (#1554). Its evidence and platform run, then review |
-| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; 3,250) and PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; 3,250), side by side | 4a rebases onto 3b's `818c55eafe`, then 5a onto 4a's shared commit; they merge after 3b, which follows #1554 by the same agent |
-| #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; one PR) | Part A (filters, libraries) needs nothing; the rest is written on #1559. It changes two workflow files: root reads them and requests its bootstrap Full |
-| #1405 (screenshots, image import; 4,700 to 5,300; it closes the issue; #1559) | Its merge of m395, then the closure check and the bootstrap Full that root requests |
+| #1507 PR 3b (placing, descriptors; #1565) | Its merge of m398, preflight and `native`; reviews are accepted. It goes first |
+| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; #1562), then PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; #1567) | 3b, in this order; reviews of both are accepted. 5a adds `WindowState` and builds a dedicated game without FreeType before it queues |
+| #1507 PR 4b (mouse, wheel, input loop; 3,350; ends `window.cpp`), with the ten slots left of 3a | Written on 4a's `ad0b2b15cb`; merges after 5a |
+| #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; #1563) | Nothing: #1559 is on `rust-migration`. It changes two workflow files: root reads them and requests its bootstrap Full. #730 PRs 2 and 3 merge after it |
 
 | Work | State | Next action |
 | --- | --- | --- |

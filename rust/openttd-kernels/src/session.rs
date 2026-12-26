@@ -71,7 +71,7 @@ pub struct FrameStorage {
     /// The frame's bytes, which only C++ interprets.
     pub storage: [MaybeUninit<u8>; 4096],
 }
-/// Native world-generation frame capacity, including inline heightmap codec scratch.
+/// Native world-generation frame capacity, which each phase uses in turn.
 #[repr(C, align(16))]
 pub struct WorldFrameStorage {
     /// The frame's bytes, which only C++ interprets.
@@ -195,8 +195,6 @@ pub struct Services {
     pub desync_save: extern "C" fn(*mut Frame) -> bool,
     /// Whether the frame holds an exception.
     pub failed: extern "C" fn(*mut Frame) -> bool,
-    /// `MakeHeightmapScreenshot(_file_to_saveload.name)` in the frame.
-    pub heightmap_screenshot: extern "C" fn(*mut Frame) -> bool,
     /// `SaveOrLoad("opntitle.dat", SLO_LOAD, DFT_GAME_FILE, BASESET_DIR)` in the frame.
     pub intro_load: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
     /// `SafeLoad`'s `SaveOrLoad` or `LoadWithFilter` in the frame.
@@ -1269,7 +1267,9 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_SAVE_HEIGHTMAP => {
                 // Save heightmap.
-                complete((s.heightmap_screenshot)(self.frame))?;
+                crate::screenshot::with_file_to_saveload_name(
+                    crate::screenshot::make_heightmap_screenshot,
+                );
                 crate::window_func::close_window_by_id(
                     WindowClass::WC_SAVELOAD,
                     WindowNumber::from_base(0),
@@ -1718,7 +1718,6 @@ crate::abi::layouts! {
         console_exception,
         desync_save,
         failed,
-        heightmap_screenshot,
         intro_load,
         load,
         network_actions,

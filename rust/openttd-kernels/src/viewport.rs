@@ -572,13 +572,16 @@ fn viewport_draw_dirty_blocks() {
 /// `ViewportDoDraw`: draw the part of the world between the given virtual coordinates to
 /// `_cur_dpi`, at its place in the viewport `vp`.
 ///
+/// `of_window` says whether it is a window's, which alone can have an overlay: the original's
+/// screenshots of the world have none.
+///
 /// It is never inlined: `tools/simulation/instructions.py` counts what runs below it.
 #[expect(
     unsafe_code,
     reason = "writes the module's statics, and an area of its own that the slots reach"
 )]
 #[inline(never)]
-fn viewport_do_draw(viewport: *const Viewport, part: Rect) {
+pub(crate) fn viewport_do_draw(viewport: *const Viewport, part: Rect, of_window: bool) {
     // SAFETY: The caller's viewport is live, and nothing changes it while it is drawn.
     let vp = unsafe { viewport.read() };
     let zoom = vp.zoom;
@@ -653,7 +656,7 @@ fn viewport_do_draw(viewport: *const Viewport, part: Rect) {
     // From here on only this pointer reaches the area.
     let dp = &raw mut dp;
     let overlay_backup = CurDpiBackup::with(dp);
-    (services().draw_overlay)(viewport, dp);
+    viewport_draw_overlay(viewport, dp, of_window);
 
     // translate to world coordinates
     write_field!(dp, left, un_scale_by_zoom(left, zoom));
@@ -661,6 +664,13 @@ fn viewport_do_draw(viewport: *const Viewport, part: Rect) {
     signs::viewport_draw_strings(zoom);
     drop(overlay_backup);
     drop(dpi_backup);
+}
+
+/// Draw the overlay of a window's viewport. Only C++'s own `Viewport` has one, behind the record.
+fn viewport_draw_overlay(viewport: *const Viewport, dp: *mut DrawPixelInfo, of_window: bool) {
+    if of_window {
+        (services().draw_overlay)(viewport, dp);
+    }
 }
 
 /// `ViewportDraw`: draw the part of a viewport within `area`, in screen coordinates.
@@ -705,6 +715,7 @@ fn viewport_draw(viewport: *const Viewport, area: Rect) {
             right: across(right),
             bottom: down(bottom),
         },
+        true,
     );
 }
 
@@ -934,30 +945,6 @@ pub extern "C" fn openttd_rust_end_sprite_combine() {
     sprites::end_sprite_combine();
 }
 
-/// `ViewportDoDraw`.
-///
-/// # Safety
-/// `vp` is a live viewport.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_viewport_do_draw(
-    vp: *const Viewport,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-) {
-    viewport_do_draw(
-        vp,
-        Rect {
-            left,
-            top,
-            right,
-            bottom,
-        },
-    );
-}
-
 /// `InitializeWindowViewport` of the viewport `vp`, which has its place on the screen and its
 /// size, and is otherwise zero. `focus` is the vehicle to follow, or the tile to show. The
 /// viewport is an open one from then on.
@@ -1019,14 +1006,17 @@ pub extern "C" fn openttd_rust_mark_tile_dirty(tile: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        close_viewport, mark_all_viewports_dirty, mark_tile_dirty_by_tile,
-        mark_tile_dirty_with_bridge, testing::open_viewport,
+        SERVICES, Services, close_viewport, mark_all_viewports_dirty, mark_tile_dirty_by_tile,
+        mark_tile_dirty_with_bridge, testing::open_viewport, viewport_draw_overlay,
     };
     use crate::geometry_type::Rect;
     use crate::gfx_func::testing::{take_invalid_rect, watch_screen_of};
+    use crate::gfx_type::DrawPixelInfo;
     use crate::map_func::fixture::TestMap;
+    use crate::test_kit::leak;
     use crate::tile_type::TileIndex;
-    use crate::viewport_type::ViewportRef;
+    use crate::viewport_type::{Viewport, ViewportRef};
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     const fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
         Rect {
@@ -1035,6 +1025,24 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    /// The slot reads behind the record, where a viewport that Rust made has nothing.
+    #[test]
+    fn only_a_windows_viewport_reaches_the_overlay() {
+        static DRAWN: AtomicU32 = AtomicU32::new(0);
+        extern "C" fn draw_overlay(_: *const Viewport, _: *mut DrawPixelInfo) {
+            DRAWN.fetch_add(1, Ordering::Relaxed);
+        }
+        SERVICES.exchange(leak(Services {
+            draw_overlay,
+            ..Services::TEST_TABLE
+        }));
+        let (viewport, dp) = (std::ptr::null(), std::ptr::null_mut());
+        viewport_draw_overlay(viewport, dp, false);
+        assert_eq!(DRAWN.load(Ordering::Relaxed), 0);
+        viewport_draw_overlay(viewport, dp, true);
+        assert_eq!(DRAWN.load(Ordering::Relaxed), 1);
     }
 
     /// Every open viewport that shows the area is marked, and the result says whether there is

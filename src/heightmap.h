@@ -11,6 +11,8 @@
 #define HEIGHTMAP_H
 
 #include "fileio_type.h"
+#include "rust/services_ffi.h"
+#include "rust/string_services.h"
 
 /**
  * Order of these enums has to be the same as in lang/english.txt
@@ -20,7 +22,18 @@ enum HeightmapRotation : uint8_t {
 	HM_COUNTER_CLOCKWISE, ///< Rotate the map counter clockwise 45 degrees
 	HM_CLOCKWISE,         ///< Rotate the map clockwise 45 degrees
 };
+static_assert(HM_COUNTER_CLOCKWISE == 0 && HM_CLOCKWISE == 1); // heightmap.rs numbers these.
 
-bool GetHeightmapDimensions(DetailedFileType dft, std::string_view filename, uint *x, uint *y);
+extern "C" uint8_t openttd_rust_heightmap_dimensions(uint8_t dft, OpenTTDByteSpan filename, uint32_t *x, uint32_t *y);
+
+/**
+ * Get the dimensions of a heightmap. The body is Rust (`heightmap.rs`).
+ * @param dft Type of image file.
+ * @param filename to query
+ * @param[out] x dimension x
+ * @param[out] y dimension y
+ * @return Returns false if loading of the image failed.
+ */
+inline bool GetHeightmapDimensions(DetailedFileType dft, std::string_view filename, uint *x, uint *y) { return openttd_rust_heightmap_dimensions(dft, RustByteSpan(filename), x, y) != 0; }
 
 #endif /* HEIGHTMAP_H */
