@@ -90,19 +90,19 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def with_ctrl(act: tuple[str, ...]) -> tuple[str, ...]:
-    """Hold Ctrl during an input."""
+def with_ctrl(step: Step) -> Step:
+    """The step, with Ctrl held during its input."""
     scancode, keycode, mask = MODIFIER_KEYS["ctrl"]
     down = f"key down {scancode} {keycode} {mask}"
-    return (down, "round 1", *act, "round 1", f"key up {scancode} {keycode} 0")
+    act = (down, "round 1", *step.act, "round 1", f"key up {scancode} {keycode} 0")
+    return replace(step, what=f"ctrl+{step.what}", act=act)
 
 
 def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
     press = (f"button down {LEFT} {x} {y}", "round 2", f"button up {LEFT} {x} {y}")
-    if ctrl:
-        press = with_ctrl(press)
     approach = (f"motion {x} {y}", f"round {SETTLING}")
-    return Step(label, f"{'ctrl+' if ctrl else ''}click {x},{y}", approach, press, wait)
+    step = Step(label, f"click {x},{y}", approach, press, wait)
+    return with_ctrl(step) if ctrl else step
 
 
 def drag(
@@ -111,7 +111,6 @@ def drag(
     end: tuple[int, int],
     wait: int = 10,
     button: int = LEFT,
-    ctrl: bool = False,
 ) -> Step:
     """Hold a button from one position to another. The harness's default scroll mode
     lets the mouse move while the right button scrolls a view."""
@@ -126,12 +125,12 @@ def drag(
         *motions(path),
         f"button up {button} {to_x} {to_y}",
     )
-    held = f"{'ctrl+' if ctrl else ''}{'right ' if button == RIGHT else ''}"
+    held = "right " if button == RIGHT else ""
     return Step(
         label,
         f"{held}drag {x},{y} to {to_x},{to_y}",
         (f"motion {x} {y}", f"round {SETTLING}"),
-        with_ctrl(act) if ctrl else act,
+        act,
         wait,
     )
 
@@ -524,7 +523,7 @@ SCRIPTS = {
             move("autorail: remove, in red", 420, 200),
             click("rail toolbar: choose the demolition", 408, 49),
             drag("demolition: a rectangle", (450, 380), (450, 430)),
-            drag("demolition: a diagonal one", (420, 370), (520, 420), ctrl=True),
+            with_ctrl(drag("demolition: a diagonal one", (420, 370), (520, 420))),
             click("rail toolbar: choose the tunnel", 585, 49),
             click("tunnel: fail", 90, 350),
             click("error message: close it", 6, 95),
