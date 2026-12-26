@@ -17,9 +17,11 @@ use crate::gfx_func::screen::{press_right_button, set_ctrl_and_left_button};
 use crate::gfx_func::testing::watch_screen_of;
 use crate::services::Services;
 use crate::services_assert::isolate_test;
+use crate::session::set_game_mode;
 use crate::test_kit::{TestVehicles, leak};
 use crate::test_tables::const_default0;
 use crate::vehicle::VehicleRef;
+use crate::vehicle::lifecycle::tests::tables;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleType;
 use crate::viewport::testing::{bind_shared, bind_viewport_services, install_map, view};
@@ -129,7 +131,7 @@ fn open(
 const TOWN: WindowClass = WindowClass::WC_TOWN_VIEW;
 
 /// A map with these vehicles, a screen without a size, on which nothing is drawn, and the company
-/// of the player at work.
+/// of the player at work in a game.
 fn install(vehicles: impl IntoIterator<Item = VehicleRef>) {
     bind_viewport_services();
     let shared = leak(Services {
@@ -139,6 +141,7 @@ fn install(vehicles: impl IntoIterator<Item = VehicleRef>) {
     });
     bind_shared(shared);
     set_current_company(CompanyID::from_base(0));
+    set_game_mode(GameMode::GM_NORMAL);
 }
 
 /// The mouse goes to a place at once.
@@ -161,6 +164,7 @@ fn an_event_goes_on_after_a_followed_vehicle_is_let_go() {
         std::ptr::null_mut(),
         VehicleType::VEH_ROAD,
     ));
+    tables::set_index(v, VehicleID::from_base(0));
     v.set_xy(160, 320);
     install([v]);
     let w = open(WindowClass::WC_MAIN_WINDOW, 0, [0, 0, 400, 300], &LISTENS);
