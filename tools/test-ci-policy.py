@@ -47,8 +47,9 @@ class PolicyTests(unittest.TestCase):
         all_linux, x64 = ["clang", "sdl2", "dedicated"], ["x64"]
         for profile, checkout, event, heavy, covered, linux, windows, rust32 in (
             ("full", "merge", dispatch, "", "", all_linux, x64, True),
-            # Native adds Clang and the 32-bit Rust job before the queue (#904).
-            ("native", "merge", dispatch, "", "", ["clang", "sdl2"], [], True),
+            # Native adds Clang and the 32-bit Rust job (#904) and Dedicated (#1573)
+            # before the queue.
+            ("native", "merge", dispatch, "", "", all_linux, [], True),
             ("platform", "merge", dispatch, "", "", all_linux, x64, True),
             ("", "", dispatch, "", "", [], x64, False),
             # A covered push refreshes every cached flavour Full restores and tests nothing.
