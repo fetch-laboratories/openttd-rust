@@ -3797,8 +3797,9 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
     entered.add_argument(
         "--override",
         metavar="REASON",
-        help="pass all review checks at this head, never CI; prints what it skips "
-        "and logs REASON. For root, or an agent root authorizes",
+        help="pass every review check at this head but cleanup acceptances, which "
+        "the merge group requires, and never CI; prints what it skips and logs "
+        "REASON. For root, or an agent root authorizes",
     )
     counted = commands.add_parser(
         "failures", help=f"count failed runs, leaving out {CONTROL} negative controls"

@@ -199,8 +199,11 @@ def round_refusal(
     kind: str, earlier: list[Review], required: tuple[str, ...] = FIRST_STAGE
 ) -> str | None:
     """Why a review after the third round is refused, or None. A required
-    first-stage review belongs to the first round whenever it starts."""
-    if kind in required or rounds((r.stage for r in earlier), required) < ROUNDS:
+    first-stage review that has yet to start belongs to the first round
+    whenever it starts; a second one of its kind is a later round."""
+    stages = [r.stage for r in earlier]
+    first = kind in required and kind not in stages
+    if first or rounds(stages, required) < ROUNDS:
         return None
     return (
         f"a review after its {ROUNDS} rounds ({', '.join(r.name for r in earlier)}): "
@@ -642,6 +645,14 @@ def again(
         if kind == "recheck"
         else recheck_open(kind, earlier)
     )
+    # A start reserved past the third round, as an older CLI allowed, is
+    # printed again by no override either (ADR 0059).
+    before = next(
+        (i for i, r in enumerate(earlier) if r.name == waiting[0]["name"]),
+        len(earlier),
+    )
+    if late := round_refusal(kind, earlier[:before], facts.required):
+        pass_limit(pr, waiting[0]["name"], facts.head, late, None)
     pass_limit(pr, waiting[0]["name"], facts.head, found, override)
     print(json.dumps(waiting[0]["call"], indent=1))
     print(
@@ -696,11 +707,12 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         ]
         asked = Start(kind, name, args.commits or [], findings)
         found = refusal(pr, kind, earlier, facts.required)
-        if found and (
-            args.override is None or round_refusal(kind, earlier, facts.required)
-        ):
-            # ADR 0059 holds whatever the reason: --override passes no round.
-            pass_limit(pr, name, facts.head, found, None)
+        # ADR 0059 holds whatever the reason: --override passes no round.
+        late = round_refusal(kind, earlier, facts.required)
+        if found and (args.override is None or late):
+            pass_limit(
+                pr, name, facts.head, found if args.override is None else late, None
+            )
         if kind == "recheck" and not findings:
             raise ValueError(
                 f"PR #{pr} has no first-stage report for a re-check to check"

@@ -3023,13 +3023,46 @@ class ReviewerTests(unittest.TestCase):
                     self.assertIn("accepts any pending cleanup record itself", err)
             logged.assert_not_called()
             self.assertFalse((ledger / "170.json").exists())
-            # It still passes a stage limit, such as a second whole-PR review.
+            # A second whole-PR review at the cap is a fourth round too.
+            for kind in ("behaviour", "porting"):
+                with self.subTest(override=kind):
+                    code, out, err = self.run_reviewer(
+                        rounds, kind, "--override", "a late fix", ledger=ledger
+                    )
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn("a review after its 3 rounds", err)
+            logged.assert_not_called()
+            self.assertFalse((ledger / "170.json").exists())
+            # A start an older CLI reserved past the cap is not printed again.
+            late = ledger / "late"
+            late.mkdir()
+            (late / "170.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "name": "review-170-records-porting",
+                            "kind": "records",
+                            "at": "2099-01-01T00:00:00Z",
+                            "call": {"task": "Review PR 170", "target": {}},
+                        }
+                    ]
+                )
+            )
+            for extra in ((), ("--override", "a late fix")):
+                code, out, err = self.run_reviewer(
+                    rounds, "records", "--again", *extra, ledger=late
+                )
+                self.assertEqual((code, out), (1, ""), extra)
+                self.assertIn("a review after its 3 rounds", err)
+            logged.assert_not_called()
+            # Below the cap an override still passes a stage limit, such as a
+            # second whole-PR review.
             code, _, _ = self.run_reviewer(
-                rounds, "behaviour", "--override", " ", ledger=ledger
+                rounds[:3], "behaviour", "--override", " ", ledger=ledger
             )
             self.assertEqual(code, 1)
             code, out, err = self.run_reviewer(
-                rounds, "behaviour", "--override", "a late fix", ledger=ledger
+                rounds[:3], "behaviour", "--override", "a late fix", ledger=ledger
             )
             self.assertEqual(code, 0, err)
             self.assertIn("/root/review-170-behaviour-2,", json.loads(out)["task"])
