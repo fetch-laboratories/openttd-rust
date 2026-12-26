@@ -757,7 +757,7 @@ pub(crate) fn tables(folder: &Path, dedicated: bool) -> Result<String, String> {
                 .replace("MISC_SETTINGS: ", "MISC_SETTINGS_WITH_FONTS: ")
                 .replace(
                     "/// `_misc_settings`.",
-                    "/// `_misc_settings` with every font row.\n#[cfg(test)]",
+                    "/// `_misc_settings` with every font row.\n#[cfg(all(test, target_os = \"linux\"))]",
                 );
             out.push_str(&copy);
         }
