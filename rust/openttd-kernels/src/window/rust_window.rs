@@ -226,25 +226,11 @@ impl WindowRef {
     /// window becomes this; another window, a C++ one too, gives none.
     ///
     /// The closure may enter windows: only what is in a cell can change meanwhile.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "#1507 PR 5b: the first window that others look into"
-        )
-    )]
     pub(crate) fn with_state<T: WindowHandler, R>(self, read: impl FnOnce(&T) -> R) -> Option<R> {
         self.state_of_type().map(read)
     }
 
     /// The window's own data, if it is of type `T`. It lasts until the window is freed.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "#1507 PR 5b: the first window that others look into"
-        )
-    )]
     #[expect(unsafe_code, reason = "borrows the data that `new_window` boxed")]
     fn state_of_type<'a, T: WindowHandler>(self) -> Option<&'a T> {
         let state = self.state();

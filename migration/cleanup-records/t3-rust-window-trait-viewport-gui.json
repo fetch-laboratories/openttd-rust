@@ -28,32 +28,6 @@
   {
     "kind": "suppression",
     "tool": "rust",
-    "site": "rust/openttd-kernels/src/window/rust_window.rs | impl WindowRef > fn with_state | allow dead_code",
-    "before": 0,
-    "after": 1,
-    "operation": "WindowRef::with_state",
-    "source_contract": "The `dynamic_cast`s and `static_cast`s from `Window *` to a window class, as `static_cast<SignListWindow *>(w)` in window files.",
-    "existing_alternatives": "Leaving it out: the guide for the window owners in this module describes it, and PR 5b and the owners would each add it.",
-    "reason": "Nothing looks into the extra viewport. The unit tests of another type, of a C++ window and of a closed window's data use it. The first window that others look into makes the expectation fail, which removes it.",
-    "retiring_owner": "#1507 PR 5b, or else the first of #1508 to #1519 whose window others cast to",
-    "retirement_condition": "With its first production caller."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "site": "rust/openttd-kernels/src/window/rust_window.rs | impl WindowRef > fn state_of_type | allow dead_code",
-    "before": 0,
-    "after": 1,
-    "operation": "WindowRef::with_state",
-    "source_contract": "The `dynamic_cast`s and `static_cast`s from `Window *` to a window class, as `static_cast<SignListWindow *>(w)` in window files.",
-    "existing_alternatives": "Leaving it out: the guide for the window owners in this module describes it, and PR 5b and the owners would each add it.",
-    "reason": "Nothing looks into the extra viewport. The unit tests of another type, of a C++ window and of a closed window's data use it. The first window that others look into makes the expectation fail, which removes it.",
-    "retiring_owner": "#1507 PR 5b, or else the first of #1508 to #1519 whose window others cast to",
-    "retirement_condition": "With its first production caller."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
     "site": "rust/openttd-kernels/src/window/rust_window.rs | fn allocate_window_desc_front | allow dead_code",
     "before": 0,
     "after": 1,
