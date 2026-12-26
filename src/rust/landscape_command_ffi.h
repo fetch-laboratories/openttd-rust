@@ -10,7 +10,6 @@
 struct OpenTTDLandscapeCommandServices {
 	const OpenTTDCommandServices *commands;
 	const OpenTTDCommandCostServices *costs;
-	void (*mark_dirty_height)(uint32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty_height);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDLandscapeTileServices *tile_procs;
 };

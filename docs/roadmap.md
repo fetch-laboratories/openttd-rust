@@ -64,7 +64,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Every port has merged, the last at merge 368 (#1527). Left: the memory check (#1533) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 77 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506, #1520 and #1501 PR 1a have merged, #1501 PR 1b runs; phase 4's ready items keep precedence |
+| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 77 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506, #1520 and #1501 PR 1 have merged; #1501 PR 2 and #1507 PR 1b run; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
@@ -81,12 +81,12 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
-2. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
+1. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
+
+Being planned: **#730** (the network core) anew, since its plan is of merge 177.
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
-- **#1404 PR 2** (movement, highlighting) needs its own plan now that PR 1a runs.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
@@ -120,15 +120,16 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): five are taken, and the sixth stays free until a build waits less than about 20 minutes (48 at merge 374, 20 at merge 375).
+An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): all are taken. A build waited 48 minutes at merge 374 and hardly any at merge 378.
 
 | Port | Waits on |
 | --- | --- |
-| #1501 PR 1b (command posting; #1536) | Reviewed; an MSVC error threw it out of the queue once, and it queues again when its repair has passed the local checks. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
-| #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`; #1540) | #1541's merge, so that it takes one last base after all it conflicts with. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
+| #1501 PR 2 (`Do` and the 145 command facades; about 3,500, nearly all deletion) | Nothing. It touches nearly every command file, so it merges early. PR 1b merged at m379 |
+| #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`; #1540) | Its last base update, after merge 380; it is next in line. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
 | #1507 PR 1b (window system core: widgets, containers, the Rust window's record and trait; about 5,000), a lead and one partner | Nothing: #1403 closed at merge 378. Eleven window owners build on it |
-| #1404 PR 1a (viewport drawing, sprite sorting; #1541) | Its last CI run, then the queue. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
-| #1404 PR 1b (signs, text effects; about 3,000) | Written from PR 1a's branch; merges after PR 1a |
+| #1523 PR 1a (delete the macOS and BeOS files; about 5,900 lines, nearly all deletion; [ADR 0044](adr/0044-supported-targets-no-releases.md)) | Nothing |
+| #1404 PR 1b (signs, text effects; about 3,000; #1544) | Its writing. PR 1a merged at m380 |
+| #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | #1404 PR 1b and #1507 PR 1b to merge first. #1507 PRs 4 and 5 wait for it |
 
 | Work | State | Next action |
 | --- | --- | --- |

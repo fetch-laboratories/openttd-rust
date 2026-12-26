@@ -38,6 +38,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 
@@ -458,7 +459,7 @@ pub(crate) unsafe fn tile_loop_station(
                 m.asserted(s.shared, move |m| {
                     crate::station_map::toggle_road_waypoint_on_snow_or_desert(m, tile)
                 });
-                (s.shared.mark_dirty)(tile.base());
+                mark_tile_dirty_by_tile(s.shared, tile);
             }
             let t = crate::town::spatial::closest_town_from_tile(s.shared, tile, u32::MAX);
             let new_zone = if t.is_null() {
@@ -488,7 +489,7 @@ pub(crate) unsafe fn tile_loop_station(
                         },
                     )
                 });
-                (s.shared.mark_dirty)(tile.base());
+                mark_tile_dirty_by_tile(s.shared, tile);
             }
             trigger_road_stop_animation();
         }

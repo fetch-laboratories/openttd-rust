@@ -96,6 +96,8 @@ macro_rules! loads {
     )+};
 }
 loads! {
+    /// `_dirty_block_colour`: the colour of the dirty blocks that are shown.
+    dirty_block_colour: u32 = DIRTY_BLOCK_COLOUR;
     /// `_font_zoom`: sprite font zoom level (not clamped).
     font_zoom: ZoomLevel = FONT_ZOOM;
     /// `_gui_scale`: GUI scale, 100 is 100%.
@@ -110,6 +112,14 @@ loads! {
     shift_pressed: bool = SHIFT_PRESSED;
     /// `_support8bpp`.
     support8bpp: Support8bpp = SUPPORT8BPP;
+}
+
+/// Press or release Shift for a test.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_shift_pressed(pressed: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { SHIFT_PRESSED.get().write(pressed) }
 }
 
 /// The address of `_screen`, of which a reader loads one field at a time.
@@ -130,6 +140,20 @@ pub(crate) fn cur_dpi() -> DrawPixelInfo {
     // SAFETY: The contract of `gfx_func`: `_cur_dpi` points at a live record whenever anything
     // is drawn; the copy takes no reference.
     unsafe { CUR_DPI.get().read().read() }
+}
+
+/// `_cur_dpi`: the address of the record the drawing goes to.
+#[expect(unsafe_code, reason = "a load of this module's variable")]
+pub(crate) fn cur_dpi_address() -> *mut DrawPixelInfo {
+    // SAFETY: The contract of `gfx_func`; one load.
+    unsafe { CUR_DPI.get().read() }
+}
+
+/// Point `_cur_dpi` at a record that lives until it points elsewhere, and return the old one.
+#[expect(unsafe_code, reason = "a store to this module's variable")]
+pub(crate) fn replace_cur_dpi(dpi: *mut DrawPixelInfo) -> *mut DrawPixelInfo {
+    // SAFETY: The contract of `gfx_func`.
+    unsafe { CUR_DPI.get().replace(dpi) }
 }
 
 /// `_cur_dpi = &_screen`.
@@ -269,12 +293,18 @@ impl DirtyBlocks {
     }
 }
 
+/// The rectangle for repaint, which is left as [`draw_dirty_blocks`] does; the blocks stay marked.
+#[cfg(any(test, feature = "native-test-support"))]
+pub(crate) fn take_invalid_rect() -> Rect {
+    let empty = empty_invalid_rect();
+    with_dirty_blocks(|dirty| std::mem::replace(&mut dirty.invalid_rect, empty))
+}
+
 /// Whether the whole screen was marked since the last call. The rectangle for repaint is left as
 /// [`draw_dirty_blocks`] does, and the blocks stay marked.
 #[cfg(any(test, feature = "native-test-support"))]
 pub(crate) fn take_whole_screen_dirty() -> bool {
-    let empty = empty_invalid_rect();
-    let marked = with_dirty_blocks(|dirty| std::mem::replace(&mut dirty.invalid_rect, empty));
+    let marked = take_invalid_rect();
     let (right, bottom) = screen_size();
     let whole = Rect {
         left: 0,

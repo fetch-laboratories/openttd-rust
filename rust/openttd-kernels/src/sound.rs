@@ -489,7 +489,11 @@ pub(crate) mod testing {
             virtual_width,
             virtual_height,
             zoom,
-            overlay: [0; 2],
+            follow_vehicle: crate::vehicle_type::VehicleID::Invalid,
+            scrollpos_x: virtual_left,
+            scrollpos_y: virtual_top,
+            dest_scrollpos_x: virtual_left,
+            dest_scrollpos_y: virtual_top,
         }
     }
 

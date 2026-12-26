@@ -8,7 +8,6 @@
 //! Inline cargo-source representation from `source_type.h`.
 
 use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter};
-#[cfg(test)]
 use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
@@ -32,7 +31,6 @@ impl CommandArg for Source {
         self.r#type.write(w);
     }
 }
-#[cfg(test)]
 impl ReadArg<'_> for Source {
     const TYPE: &'static str = "Source";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {

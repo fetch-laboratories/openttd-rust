@@ -47,6 +47,7 @@ use crate::sprites::{MAX_SPRITES, SPR_NEWGRFS_BASE, SPR_OPENTTD_BASE};
 use crate::table::landscape_sprite::{
     LANDSCAPE_SPRITEINDEXES_ARCTIC, LANDSCAPE_SPRITEINDEXES_TOYLAND, LANDSCAPE_SPRITEINDEXES_TROPIC,
 };
+use crate::transparency::is_displayed;
 use crate::zoom_type::ZoomLevel;
 
 crate::abi::service_table! {
@@ -535,10 +536,7 @@ fn switch_new_grf_blitter() -> bool {
     };
     let depth_wanted_by_grf = get_depth_wanted_by_grf();
 
-    let animation_wanted = crate::bitmath_func::has_bit(
-        (grf_services().display_opt)(),
-        DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
-    );
+    let animation_wanted = is_displayed(DisplayOptions::DO_FULL_ANIMATION);
     let cur_blitter = current_blitter().name();
     let blitters = crate::blitter::services();
 

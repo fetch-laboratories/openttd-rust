@@ -81,7 +81,7 @@ CommandCost CmdClearOrderBackup(DoCommandFlags flags, TileIndex tile, ClientID u
  */
 /* static */ void OrderBackup::ResetUser(uint32_t user)
 {
-	openttd_rust_backup_reset(user, &GetRustOrdersLeaves());
+	openttd_rust_backup_reset(user);
 }
 
 /**
@@ -92,5 +92,5 @@ CommandCost CmdClearOrderBackup(DoCommandFlags flags, TileIndex tile, ClientID u
  */
 /* static */ void OrderBackup::Reset(TileIndex t, bool from_gui)
 {
-	openttd_rust_backup_tile_clear(t.base(), from_gui, &GetRustOrdersLeaves());
+	openttd_rust_backup_tile_clear(t.base(), from_gui);
 }

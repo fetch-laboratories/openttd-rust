@@ -301,7 +301,7 @@ fn debug_no_longer_available() {
 /// `_game_mode == GM_MENU || (_networking && !_network_server)`.
 fn is_menu_or_client() -> bool {
     crate::session::game_mode() == GameMode::GM_MENU
-        || crate::ai::is_client(crate::script_instance::services().companies())
+        || crate::ai::is_client(crate::command_post::company())
 }
 
 /// `SaveReal_GSDT`: the row of the `GameScript`.

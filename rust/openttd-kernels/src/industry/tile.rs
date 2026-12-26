@@ -43,6 +43,7 @@ use crate::strings_type::StringID;
 use crate::table::industry_land::INDUSTRY_ANIM_OFFS_TOFFEE;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
+use crate::viewport::mark_tile_dirty_by_tile;
 
 #[repr(C)]
 pub struct TileAcceptance {
@@ -97,9 +98,6 @@ pub(super) fn ambient_sound(tile: TileIndex, sound: SoundFx, s: &Services) {
         snd_play_tile_fx(s.shared(), sound.into(), tile);
     }
 }
-fn mark_tile_dirty_by_tile(tile: TileIndex, s: &Services) {
-    (s.shared().mark_dirty)(tile.base());
-}
 fn delete_animated_tile(tile: TileIndex) {
     crate::animated_tile::delete_animated_tile(tile, false);
 }
@@ -118,7 +116,7 @@ fn animate_sugar_sieve(tile: TileIndex, s: &Services, world: &World<'_>) {
         delete_animated_tile(tile);
     }
     world.set_animation_frame(tile, m);
-    mark_tile_dirty_by_tile(tile, s);
+    mark_tile_dirty_by_tile(s.shared(), tile);
 }
 /// `AnimateToffeeQuarry`.
 fn animate_toffee_quarry(tile: TileIndex, s: &Services, world: &World<'_>) {
@@ -134,7 +132,7 @@ fn animate_toffee_quarry(tile: TileIndex, s: &Services, world: &World<'_>) {
         delete_animated_tile(tile);
     }
     world.set_animation_frame(tile, m);
-    mark_tile_dirty_by_tile(tile, s);
+    mark_tile_dirty_by_tile(s.shared(), tile);
 }
 /// `AnimateBubbleCatcher`.
 fn animate_bubble_catcher(tile: TileIndex, s: &Services, world: &World<'_>) {
@@ -144,7 +142,7 @@ fn animate_bubble_catcher(tile: TileIndex, s: &Services, world: &World<'_>) {
         delete_animated_tile(tile);
     }
     world.set_animation_frame(tile, m);
-    mark_tile_dirty_by_tile(tile, s);
+    mark_tile_dirty_by_tile(s.shared(), tile);
 }
 /// `AnimatePowerPlantSparks`.
 fn animate_power_plant_sparks(tile: TileIndex, s: &Services, world: &World<'_>) {
@@ -155,7 +153,7 @@ fn animate_power_plant_sparks(tile: TileIndex, s: &Services, world: &World<'_>) 
     } else {
         world.set_animation_frame(tile, m.wrapping_add(1));
     }
-    mark_tile_dirty_by_tile(tile, s);
+    mark_tile_dirty_by_tile(s.shared(), tile);
 }
 /// `AnimateToyFactory`.
 #[allow(
@@ -181,7 +179,7 @@ fn animate_toy_factory(tile: TileIndex, s: &Services, world: &World<'_>) {
         }
     }
     world.set_animation_frame(tile, m);
-    mark_tile_dirty_by_tile(tile, s);
+    mark_tile_dirty_by_tile(s.shared(), tile);
 }
 /// `AnimatePlasticFountain`.
 fn animate_plastic_fountain(tile: TileIndex, gfx: IndustryGfx, s: &Services, world: &World<'_>) {
@@ -191,7 +189,7 @@ fn animate_plastic_fountain(tile: TileIndex, gfx: IndustryGfx, s: &Services, wor
         IndustryGfx::GFX_PLASTIC_FOUNTAIN_ANIMATED_1
     };
     world.set_industry_gfx(tile, gfx);
-    mark_tile_dirty_by_tile(tile, s);
+    mark_tile_dirty_by_tile(s.shared(), tile);
 }
 /// `AnimateOilWell`.
 fn animate_oil_well(tile: TileIndex, mut gfx: IndustryGfx, svc: &Services, world: &World<'_>) {
@@ -216,7 +214,7 @@ fn animate_oil_well(tile: TileIndex, mut gfx: IndustryGfx, svc: &Services, world
         world.set_animation_frame(tile, m);
         world.set_industry_gfx(tile, gfx);
     }
-    mark_tile_dirty_by_tile(tile, svc);
+    mark_tile_dirty_by_tile(svc.shared(), tile);
 }
 /// `AnimateMineTower`.
 fn animate_mine_tower(tile: TileIndex, s: &Services, world: &World<'_>) {
@@ -242,7 +240,7 @@ fn animate_mine_tower(tile: TileIndex, s: &Services, world: &World<'_>) {
             m = 0xc0;
         }
         world.set_animation_frame(tile, m);
-        mark_tile_dirty_by_tile(tile, s);
+        mark_tile_dirty_by_tile(s.shared(), tile);
     } else if (0x200..0x3a0).contains(&state) {
         let i = if (0x220..0x380).contains(&state) {
             3
@@ -257,7 +255,7 @@ fn animate_mine_tower(tile: TileIndex, s: &Services, world: &World<'_>) {
             m = 0x82;
         }
         world.set_animation_frame(tile, m);
-        mark_tile_dirty_by_tile(tile, s);
+        mark_tile_dirty_by_tile(s.shared(), tile);
     }
 }
 /// `AnimateNewIndustryTile` (`newgrf_industrytiles.cpp`).
@@ -371,7 +369,7 @@ fn make_industry_tile_bigger(
     if i32::from(stage) == INDUSTRY_COMPLETED {
         world.set_industry_completed(tile);
     }
-    mark_tile_dirty_by_tile(tile, s);
+    mark_tile_dirty_by_tile(s.shared(), tile);
     if !world.is_industry_completed(tile) {
         return;
     }
@@ -507,7 +505,7 @@ pub(crate) unsafe fn tile_loop(
                 world.reset_industry_construction_stage(tile);
                 world.set_industry_completed(tile);
                 world.set_industry_gfx(tile, newgfx);
-                mark_tile_dirty_by_tile(tile, prod);
+                mark_tile_dirty_by_tile(prod.shared(), tile);
                 return;
             }
         }
@@ -526,7 +524,7 @@ pub(crate) unsafe fn tile_loop(
     if newgfx != IndustryGfx::INDUSTRYTILE_NOANIM {
         world.reset_industry_construction_stage(tile);
         world.set_industry_gfx(tile, newgfx);
-        mark_tile_dirty_by_tile(tile, prod);
+        mark_tile_dirty_by_tile(prod.shared(), tile);
         return;
     }
     let mut gfx = world.get_industry_gfx(tile);
@@ -573,7 +571,7 @@ pub(crate) unsafe fn tile_loop(
                 world.set_industry_completed(tile);
                 world.set_industry_construction_stage(tile, 3);
                 delete_animated_tile(tile);
-                mark_tile_dirty_by_tile(tile, prod);
+                mark_tile_dirty_by_tile(prod.shared(), tile);
             }
         }
         IndustryGfx::GFX_POWERPLANT_SPARKS => {

@@ -46,6 +46,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle) \
 	X(vehicle_cmd) \
 	X(vehiclelist) \
+	X(viewport) \
 	X(widget) \
 	X(window) \
 	X(engine) \

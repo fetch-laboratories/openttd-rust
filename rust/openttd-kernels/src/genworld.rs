@@ -25,8 +25,9 @@ use crate::landscape_generation;
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
 use crate::settings_type::settings_game;
-use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileIndex, TileType};
+use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileType};
 use crate::timer_game_tick::{set_tick_counter, tick_counter};
+use crate::viewport::mark_tile_dirty_by_tile;
 use std::cell::Cell;
 
 /// Constants related to world generation (`LandscapeGenerator : uint8_t`). Order of these
@@ -250,12 +251,8 @@ pub struct WorldServices {
     pub place_cursor: extern "C" fn(),
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
-    /// `ResetObjectToPlace`.
-    pub reset_object: extern "C" fn(),
     /// `ResetWindowSystem`.
     pub reset_windows: extern "C" fn(),
-    /// `ScrollMainWindowToTile(tile, true)`.
-    pub scroll: extern "C" fn(TileIndex),
     /// `_exit_game = true`.
     pub set_exit: extern "C" fn(),
     /// `SetModalProgress(modal)`.
@@ -514,8 +511,8 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                         crate::town::founding::FoundTownContext {
                             s: s.town,
                             road: call.road,
-                            frame: call.frame,
                         },
+                        call.frame,
                         settings_game().economy.town_layout.get(),
                         None,
                         &mut result,
@@ -600,7 +597,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             false,
         );
 
-        (s.reset_object)();
+        crate::window_func::reset_object_to_place();
         cur_company.trash();
         // `_current_company = _local_company = GenWorldInfo::lc`.
         let company = parent.company();
@@ -858,7 +855,10 @@ pub(crate) fn generate_world(
         /* Centre the view on the map */
         let view = crate::map_func::World::new(parent.shared());
         let map = view.dimensions;
-        (s.scroll)(map.tile_xy(map.size_x() / 2, view.size_y() / 2));
+        crate::window_func::scroll_main_window_to_tile(
+            map.tile_xy(map.size_x() / 2, view.size_y() / 2),
+            true,
+        );
         true
     };
     crate::session::complete((parent.world_setup_end)(session.frame()))?;
@@ -951,7 +951,7 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
             let mut j = gb(r, 16, 4) + 5;
             'get_out: loop {
                 ClearTile::new(&view, tile).set_clear_ground_density(ClearGround::CLEAR_ROCKS, 3);
-                (shared.mark_dirty)(tile.base());
+                mark_tile_dirty_by_tile(shared, tile);
                 loop {
                     j -= 1;
                     if j == 0 {
@@ -1002,9 +1002,7 @@ crate::abi::layouts! {
         modal,
         place_cursor,
         prepare_progress,
-        reset_object,
         reset_windows,
-        scroll,
         set_exit,
         set_modal,
         setup_windows,

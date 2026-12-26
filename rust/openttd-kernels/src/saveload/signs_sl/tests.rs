@@ -117,8 +117,8 @@ fn sign_owners_and_names_follow_the_version() {
         FILE_TYPE.set(file_type);
         initialize_old_names();
         with_old_names(|names| names[5] = b"Old".to_vec());
+        crate::command_post::bind(command_post());
         let shared = crate::services::Services {
-            command_post,
             ..crate::services::fixture()
         };
         let services = OpenTTDSaveLoadServices {

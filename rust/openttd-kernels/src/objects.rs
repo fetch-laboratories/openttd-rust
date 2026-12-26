@@ -20,6 +20,7 @@
 //! and stores through an address at the original's point and holds no reference across a
 //! call, and no address is used after the deletion of its object.
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
 use crate::company_func::{current_company, set_current_company};
@@ -67,6 +68,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
 use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
@@ -345,6 +347,10 @@ fn dirty_town_authority(t: *const Town) {
 }
 
 impl<'a> Ctx<'a> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        Self::new(table(crate::command_post::tile_owners().objects))
+    }
     /// The context of the object table `s`.
     fn new(s: &'a ObjectServices) -> Self {
         Self {
@@ -621,7 +627,7 @@ pub(crate) fn build_object(
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
         }
-        (c.shared.mark_dirty)(t.base());
+        mark_tile_dirty_by_tile(c.shared, t);
     }
 
     inc_type_count(r#type);
@@ -654,7 +660,7 @@ fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
         // We encode the company HQ size in the animation state.
         let map = c.map();
         map.set_animation_frame(t, map.get_animation_frame(t).wrapping_add(1));
-        (c.shared.mark_dirty)(t.base());
+        mark_tile_dirty_by_tile(c.shared, t);
     }
     crate::witness::hit(crate::witness::OBJECT_HQ_GROW);
 }
@@ -866,7 +872,37 @@ fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileI
 command_args!(CMD_BUILD_OBJECT_AREA: CmdBuildObjectArea {
     tile, start_tile, r#type, view, diagonal,
 });
+
+impl PostedCommand for CmdBuildObjectArea {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        with_costs(out.1, |[ret, tmp, aux, last]| {
+            let costs = BuildObjectAreaCosts {
+                out: out.0,
+                ret: ret.0,
+                tmp: tmp.0,
+                aux: aux.0,
+                last: last.0,
+            };
+            cmd_build_object_area(Ctx::of_tables(), &costs, flags, self);
+        });
+    }
+}
+
 command_args!(CMD_BUILD_OBJECT: CmdBuildObject { tile, r#type, view });
+
+impl PostedCommand for CmdBuildObject {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        with_costs(out.1, |[tmp, aux]| {
+            let c = Ctx::of_tables();
+            let costs = BuildObjectCosts {
+                out: out.0,
+                tmp: tmp.0,
+                aux: aux.0,
+            };
+            cmd_build_object(c, Costs::of(c, &costs), flags, self);
+        });
+    }
+}
 
 /// `CmdBuildObject`: build an object object. `flags` is the type of operation; the result is
 /// the cost of this operation or an error.

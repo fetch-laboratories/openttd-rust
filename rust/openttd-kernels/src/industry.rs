@@ -59,6 +59,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_tick::tick_counter;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
@@ -1771,7 +1772,7 @@ fn plant_farm_field(
         if is_suitable_for_farm_field(&world, cur_tile, true, true) {
             world.make_field(cur_tile, field_type, industry);
             world.set_clear_counter(cur_tile, counter);
-            (svc.shared().mark_dirty)(cur_tile.base());
+            mark_tile_dirty_by_tile(svc.shared(), cur_tile);
         }
     }
     let mut kind = 3;
@@ -1827,6 +1828,11 @@ fn plant_random_farm_field(
     if tile != TileIndex::INVALID_TILE {
         plant_farm_field(tile, id, map, s, landscape);
     }
+}
+/// `GetIndustryRustServices()`.
+fn production() -> &'static Services {
+    // SAFETY: The table lives for the process.
+    unsafe { &*crate::command_post::world().industry }
 }
 pub(crate) fn tick_map(s: &Services) -> Map {
     let world = crate::map_func::World::new(s.shared());
@@ -1893,7 +1899,6 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
             tile::ambient_sound(tile, SoundFx::SND_38_LUMBER_MILL_1, s);
 
             crate::landscape_cmd::landscape_clear_as(
-                s.shared(),
                 tile,
                 CompanyID::OWNER_NONE,
                 DoCommandFlags::from_element(DoCommandFlag::Execute),

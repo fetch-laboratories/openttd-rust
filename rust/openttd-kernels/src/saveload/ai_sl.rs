@@ -223,12 +223,12 @@ fn debug_no_longer_available() {
 
 /// `_networking && !_network_server`.
 fn is_client() -> bool {
-    crate::ai::is_client(crate::script_instance::services().companies())
+    crate::ai::is_client(crate::command_post::company())
 }
 
 /// `Company::IsValidAiID(index)`.
 fn is_valid_ai_id(index: CompanyID) -> bool {
-    crate::company_base::is_valid_ai_id(crate::script_instance::services().companies(), index)
+    crate::company_base::is_valid_ai_id(crate::command_post::company(), index)
 }
 
 /// `SaveReal_AIPL`: the row of company `index`.

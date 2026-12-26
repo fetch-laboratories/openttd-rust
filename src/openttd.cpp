@@ -66,7 +66,6 @@
 #include "subsidy_func.h"
 #include "gfx_layout.h"
 #include "viewport_func.h"
-#include "viewport_sprite_sorter.h"
 #include "framerate_type.h"
 #include "industry.h"
 #include "network/network_gui.h"
@@ -707,8 +706,6 @@ int openttd_main(std::span<std::string_view> arguments)
 
 	if (videodriver.empty() && !_ini_videodriver.empty()) videodriver = _ini_videodriver;
 	DriverFactoryBase::SelectDriver(videodriver, Driver::DT_VIDEO);
-
-	InitializeSpriteSorter();
 
 	/* Initialize the zoom level of the screen to normal */
 	_screen.zoom = ZoomLevel::Min;

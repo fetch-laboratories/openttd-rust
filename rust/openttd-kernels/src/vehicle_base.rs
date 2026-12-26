@@ -494,7 +494,7 @@ pub(crate) unsafe fn next_vehicle(
 
 /// The vehicle pool of the shared table, read in place.
 #[expect(unsafe_code, reason = "the shared table's process-lifetime descriptor")]
-fn pool(shared: &crate::services::Services) -> Pool {
+pub(crate) fn pool(shared: &crate::services::Services) -> Pool {
     // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
     unsafe { Pool::from_descriptor(*shared.vehicle_pool) }
 }

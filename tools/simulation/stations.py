@@ -1231,10 +1231,14 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             # The definitions check records what the two drawing consumers draw.
             "_Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb",
             "_Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb",
-            "openttd_rust_draw_sprite"
-            if link_target(build) == "openttd-rust"
-            else "_Z10DrawSpritejjiiPK9SubSprite9ZoomLevel",
-            "_Z16DrawGroundSpritejjPK9SubSpriteii",
+            *(
+                ("openttd_rust_draw_sprite", "openttd_rust_draw_ground_sprite_at")
+                if link_target(build) == "openttd-rust"
+                else (
+                    "_Z10DrawSpritejjiiPK9SubSprite9ZoomLevel",
+                    "_Z16DrawGroundSpritejjPK9SubSpriteii",
+                )
+            ),
         ),
         replace_objects=("/src/station_cmd.cpp.o",),
         native_test_support=True,

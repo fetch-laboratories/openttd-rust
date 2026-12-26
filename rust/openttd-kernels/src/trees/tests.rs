@@ -166,8 +166,8 @@ pub(crate) fn growth(tile: TileIndex) -> TreeGrowthStage {
     TreeGrowthStage::from_underlying(fields(tile).m5 & 7)
 }
 
-extern "C" fn dirty(tile: u32) {
-    log(Event::Dirty(tile, fields(TileIndex::from_base(tile))));
+fn dirty(tile: TileIndex) {
+    log(Event::Dirty(tile.base(), fields(tile)));
 }
 /// A sound begins; [`events`] adds its ID.
 fn sound() {
@@ -238,6 +238,7 @@ fn set_settings() {
     settings.economy.dist_local_authority.set(20);
 }
 pub(crate) fn shared() -> &'static Services {
+    crate::viewport::testing::observe_marks(dirty);
     crate::sound::testing::listen(Some(sound));
     let fixture = crate::services::fixture();
     Box::leak(Box::new(Services {
@@ -246,7 +247,6 @@ pub(crate) fn shared() -> &'static Services {
             shared: crate::test_kit::leak(crate::services::fixture()),
             ..crate::test_tables::MOVEMENT
         })),
-        mark_dirty: dirty,
         water_services,
         company_identity,
         ..fixture

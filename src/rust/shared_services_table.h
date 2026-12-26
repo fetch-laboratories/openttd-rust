@@ -40,8 +40,7 @@ enum class RoadTileType : uint8_t;
 
 /* Immutable table of world services. Map predicates take a TileIndex value and return the original accessor's
  * underlying type (TileType, TropicZone and Slope are uint8_t, GetTileZ is int). Train reservation
- * services can reenter the Rust train owners.
- * mark_dirty is MarkTileDirtyByTile and industry_gfx GetIndustryGfx. */
+ * services can reenter the Rust train owners. */
 enum Foundation : uint8_t;
 enum DiagDirection : uint8_t;
 struct OpenTTDVehicle;
@@ -55,12 +54,10 @@ struct CargoSpec;
 struct OpenTTDPbsServices;
 struct OpenTTDMovementServices;
 struct GRFFile;
-struct OpenTTDCommandPostServices;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDVehicleServices;
 struct OpenTTDSharedServices {
 	/* Tables of other owners. */
-	const OpenTTDCommandPostServices &(*command_post)() noexcept OPENTTD_SERVICE_DEFAULT(command_post);
 	const OpenTTDCompanyIdentityServices *(*company_identity)() noexcept OPENTTD_SERVICE_DEFAULT(company_identity);
 	OpenTTDMapStorage *map = nullptr;
 	const OpenTTDMovementServices *movement = nullptr;
@@ -90,10 +87,8 @@ struct OpenTTDSharedServices {
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);
 	size_t (*utf8_length)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(utf8_length);
-	/* Presentation: dirty marks and cost animation. */
+	/* Presentation: cost animation. */
 	void (*cost_animation)(int32_t, int32_t, int32_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(cost_animation);
-	void (*mark_dirty)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty);
-	void (*mark_dirty_height)(uint32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty_height);
 	/* Fatal and diagnostic paths. */
 	void (*bad_variant_access)() noexcept OPENTTD_SERVICE_DEFAULT(bad_variant_access);
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);

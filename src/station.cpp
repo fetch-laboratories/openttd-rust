@@ -91,11 +91,6 @@ void BaseStation::PostDestructor(size_t)
 }
 
 
-bool StationRect::PtInExtendedRect(int x, int y, int distance) const
-{
-	return openttd_rust_station_rect_pt_in_extended_rect(reinterpret_cast<const OpenTTDStationRect *>(this), x, y, distance);
-}
-
 bool StationRect::IsEmpty() const
 {
 	return openttd_rust_station_rect_empty(reinterpret_cast<const OpenTTDStationRect *>(this));

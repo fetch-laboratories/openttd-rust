@@ -90,14 +90,6 @@ crate::abi::service_table! {
         pub shared: *const crate::services::Services,
     }
 }
-impl Services {
-    /// The shared table.
-    #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    pub(crate) fn shared(&self) -> &crate::services::Services {
-        // SAFETY: C++ fills the field with the process-lifetime shared table.
-        unsafe { &*self.shared }
-    }
-}
 
 /// The registry of each kind's one scanner, by [`ScriptInfoKind`]: `AI::scanner_info`,
 /// `Game::scanner_info`, `AI::scanner_library` and `Game::scanner_library`. `AI::Initialize`

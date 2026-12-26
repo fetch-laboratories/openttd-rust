@@ -8,13 +8,11 @@
 /** @file services.cpp Direct shared-world leaves for Rust game owners. */
 #include "../stdafx.h"
 #include "cargo_registry_ffi.h"
-#include "command_post_ffi.h"
 #include "environment_services.h"
 #include "services_ffi.h"
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
-#include "services_viewport.h"
 #include "station_command_ffi.h"
 #include "station_catchment_ffi.h"
 #include "road_command_ffi.h"
@@ -122,7 +120,6 @@ static void RustBadVariantAccess() noexcept
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Tables of other owners. */
-	.command_post = GetRustCommandPostServices,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
 	.map = &_rust_map,
 	.movement = &_rust_movement_services,
@@ -167,10 +164,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		return reinterpret_cast<const uint8_t *>(str.data());
 	},
 	.utf8_length = RustUtf8Length,
-	/* Presentation: dirty marks and cost animation. */
+	/* Presentation: cost animation. */
 	.cost_animation = RustCostOrIncomeAnimation,
-	.mark_dirty = RustMarkTileDirty,
-	.mark_dirty_height = RustMarkTileDirtyHeight,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,

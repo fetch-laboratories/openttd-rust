@@ -260,9 +260,7 @@ fn a_road_waypoint_takes_the_ground_of_its_climate_and_town() {
     let map = TestMap::new(6, 6);
     let (_tables, _) = Tables::install(map.shared());
     crate::type_registry::reset_types();
-    let mut site = Site::new(TileIndex::from_base(20 * 64 + 26), |s| {
-        s.mark_dirty = tt::noop1;
-    });
+    let mut site = Site::new(TileIndex::from_base(20 * 64 + 26), |_| {});
     site.station(0, |st| {
         base_station_base::add_facilities(
             st,

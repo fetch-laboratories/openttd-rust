@@ -21,6 +21,7 @@
 
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
@@ -52,6 +53,7 @@ use crate::tree_map::{
     TREE_COUNT_TOYLAND, TreeGround, TreeGrowthStage, TreeType, get_tree_count, get_tree_density,
     get_tree_ground, get_tree_growth, get_tree_type,
 };
+use crate::viewport::mark_tile_dirty_by_tile;
 
 /// Where to place trees while in-game?
 #[repr(transparent)]
@@ -157,6 +159,20 @@ crate::abi::shared_records! {
 
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
 
+impl PostedCommand for CmdPlantTree {
+    #[expect(unsafe_code, reason = "the process-lifetime tables")]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The tables live for the process.
+        let trees = unsafe {
+            Trees::new(
+                crate::command_post::tile_procs().trees,
+                crate::command_post::shared(),
+            )
+        };
+        cmd_plant_tree(&trees, crate::command_post::command(), flags, self, out);
+    }
+}
+
 /// The immutable service tables of one entry. They are C++ statics, never world storage, so
 /// holding them across reentrant services is sound.
 pub(crate) struct Trees<'a> {
@@ -177,7 +193,7 @@ impl Trees<'_> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.s, tile);
     }
     /// `ChangeTownRating(t, add, max, flags)` for `_current_company`; `t` is not null.
     fn change_town_rating(&self, t: *const Town, add: i32, max: i32, flags: DoCommandFlags) {

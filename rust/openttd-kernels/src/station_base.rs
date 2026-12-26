@@ -25,6 +25,7 @@ use crate::services_assert::native_assert;
 use crate::station_type::{RoadStopType, StationID};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
+use crate::viewport::mark_tile_dirty_by_tile;
 
 /// `INITIAL_STATION_RATING`: the initial rating of a cargo at a station.
 pub const INITIAL_STATION_RATING: u8 = 175;
@@ -694,7 +695,7 @@ pub(crate) fn mark_tiles_dirty(
     let belongs = crate::newgrf_station::RailStationTiles::of(&world, st);
     for tile in train_station.tiles(shared.map()) {
         if belongs.tile_belongs_to_rail_station(tile) {
-            (shared.mark_dirty)(tile.base());
+            mark_tile_dirty_by_tile(shared, tile);
         }
     }
 }

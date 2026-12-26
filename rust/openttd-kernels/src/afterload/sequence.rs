@@ -1779,7 +1779,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
      */
     if (session.scripts_enabled)() {
         // `#ifndef DEBUG_DUMP_COMMANDS`; the callee tests `_networking` and `SLV_192`.
-        super::clear_order_backups(orders);
+        super::clear_order_backups();
     }
 
     if version_before(SaveLoadVersion::SLV_198) {

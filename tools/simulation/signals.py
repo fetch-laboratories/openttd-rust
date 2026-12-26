@@ -125,22 +125,12 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
 def boundary_profile(counts: dict[str, int] | None) -> dict[str, Any] | None:
     if counts is None:
         return None
-    total = sum(
-        counts[name]
-        for name in (
-            "entries",
-            "services",
-            "occupancy_accessors",
-        )
-    )
-    copied = counts["bytes"] + counts["occupancy_accessors"]
+    copied = counts["occupancy_accessors"]
+    total = counts["entries"] + copied
     return {
         "counts": counts,
         "total_crossings": total,
         "returned_bytes": copied,
-        "top_level_services_per_tile": counts["services"] / counts["tiles"]
-        if counts["tiles"]
-        else None,
         "total_crossings_per_tile": total / counts["tiles"]
         if counts["tiles"]
         else None,
@@ -153,7 +143,7 @@ def boundary_profile(counts: dict[str, int] | None) -> dict[str, Any] | None:
         "returned_bytes_per_update": copied / counts["updates"]
         if counts["updates"]
         else None,
-        "scope": "ordinary facade entries, signal world services, direct occupancy GetTrack reads; returned typed records/scalars include padding; excludes call arguments and witness reporting; counters disabled during timing",
+        "scope": "ordinary facade entries, direct occupancy GetTrack reads; returned typed records/scalars include padding; excludes call arguments and witness reporting; counters disabled during timing",
     }
 
 

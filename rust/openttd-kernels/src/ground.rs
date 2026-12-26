@@ -38,6 +38,7 @@ use crate::slope_type::Foundation;
 use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::track_type::TrackBits;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
 
 /// `CheckBuildAbove_Clear`: can always build above clear tiles.
@@ -107,7 +108,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         ClearGround::CLEAR_GRASS,
         if crate::genworld::generating() { 3 } else { 0 },
     );
-    (s.mark_dirty)(tile.base());
+    mark_tile_dirty_by_tile(s, tile);
     if remove {
         // SAFETY: the native getter supplies the process-lifetime station table.
         unsafe { crate::station_cmd::remove_docking_tile((s.station_commands)(), tile) };
@@ -225,7 +226,7 @@ impl<'a> TileLoop<'a> {
         tile + self.world.dimensions.tile_offs_by_diag_dir(dir)
     }
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s().mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.s(), tile);
     }
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
         self.world

@@ -21,6 +21,7 @@
 //! `on_tick_companies` returns to a caller-owned C++ frame before it.
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
@@ -42,6 +43,7 @@ use crate::endian_buffer::command_args;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
+use crate::network_command::CommandCallback;
 use crate::network_type::{self, ClientID, DestType, NetworkAction, NetworkAuthorizedKeys};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};
@@ -1668,8 +1670,8 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
 }
 
 /// The network frame table, through the command post table.
-fn network_frame(s: &Services) -> &'static crate::network_frame::Services {
-    (((s.shared.command_post)().network)().network)()
+fn network_frame() -> &'static crate::network_frame::Services {
+    ((crate::command_post::services().network)().network)()
 }
 
 crate::abi::shared_records! {
@@ -1689,6 +1691,31 @@ crate::abi::shared_records! {
 }
 
 command_args!(CMD_COMPANY_CTRL: CmdCompanyCtrl { cca, company_id, reason, client_id });
+
+impl PostedCommand for CmdCompanyCtrl {
+    /// The caller starts no AI, so nothing raises.
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let _ = self.proc_unwinding(out, flags, std::ptr::null_mut());
+    }
+
+    fn proc_unwinding(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        unwind: *mut ScriptUnwind,
+    ) -> Unwound {
+        crate::tile_owner::with_context(out.1, |ownership| {
+            cmd_company_ctrl(
+                crate::command_post::company(),
+                ownership,
+                out,
+                unwind,
+                flags,
+                *self,
+            )
+        })
+    }
+}
 
 /// `CmdCompanyCtrl`: control the companies: add, delete, etc. The command's result is in
 /// `out`; `Err` when `CCA_NEW_AI`'s `AI::StartNew` raised into `unwind`.
@@ -1755,7 +1782,7 @@ pub(crate) fn cmd_company_ctrl(
                     // We check for "ci != nullptr" as a client could have left by the time we
                     // execute this command.
                     if (s.network_server)() && !ci.is_null() {
-                        let f = network_frame(s);
+                        let f = network_frame();
                         let lifecycle = f.lifecycle;
                         (lifecycle.set_info_company)(
                             ci.as_ptr(),
@@ -1769,7 +1796,7 @@ pub(crate) fn cmd_company_ctrl(
                     let c = CompanyRef(c);
                     let index = c.index();
                     (s.network_admin_company_new)(c.company());
-                    let f = network_frame(s);
+                    let f = network_frame();
                     // SAFETY: `ci` is null or the pool's record of the client, which the call
                     // keeps.
                     unsafe { crate::network_server::new_company(f.lifecycle, f, c, ci) };
@@ -1788,7 +1815,11 @@ pub(crate) fn cmd_company_ctrl(
                         // currently in the execution of a command, we have to circumvent the
                         // normal ::Post logic for commands and just send the command.
                         if let Some(cmf) = favourite_face(s) {
-                            crate::command_post::send_company_manager_face(s.shared, index, &cmf);
+                            crate::company_identity::CmdSetCompanyManagerFace {
+                                style: cmf.style,
+                                bits: cmf.bits,
+                            }
+                            .send_net(crate::table::strings::STR_NULL, index);
                         }
 
                         // Now that we have a new company, broadcast our company settings to
@@ -1831,7 +1862,7 @@ pub(crate) fn cmd_company_ctrl(
                 if !c.is_null() {
                     let c = CompanyRef(c);
                     (s.network_admin_company_new)(c.company());
-                    let f = network_frame(s);
+                    let f = network_frame();
                     // SAFETY: No client: `nullptr`.
                     unsafe {
                         crate::network_server::new_company(
@@ -1967,6 +1998,20 @@ command_args!(CMD_COMPANY_ALLOW_LIST_CTRL: for<'a> CmdCompanyAllowListCtrl<&'a [
     action, public_key,
 });
 
+impl PostedCommand for CmdCompanyAllowListCtrl<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_company_allow_list_ctrl(
+            crate::command_post::company(),
+            out,
+            flags,
+            CmdCompanyAllowListCtrl {
+                action: self.action,
+                public_key: ByteSpan::of(self.public_key),
+            },
+        );
+    }
+}
+
 /// `CmdCompanyAllowListCtrl`: add or remove the given public key to the allow list of this
 /// company.
 #[expect(unsafe_code, reason = "reads the command's borrowed key")]
@@ -2067,6 +2112,12 @@ pub(crate) struct CmdGiveMoney {
 }
 
 command_args!(CMD_GIVE_MONEY: CmdGiveMoney { money, dest_company });
+
+impl PostedCommand for CmdGiveMoney {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_give_money(crate::command_post::company(), out, flags, *self);
+    }
+}
 
 /// `CmdGiveMoney`: transfer funds (money) from one company to another. To prevent abuse in
 /// multiplayer games you can only send money to other companies if you have paid off your
@@ -2986,7 +3037,13 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
                 // time that changing the current company is okay. In case of single player we
                 // are sure (the above check) that we are not the local company and thus we
                 // won't be moved.
-                crate::command_post::delete_company(s.shared, c.index());
+                CmdCompanyCtrl {
+                    cca: CompanyCtrlAction::CCA_DELETE,
+                    company_id: c.index(),
+                    reason: CompanyRemoveReason::CRR_BANKRUPT,
+                    client_id: ClientID::INVALID_CLIENT_ID,
+                }
+                .post(StringID::from_base(0), CommandCallback::NONE);
                 return;
             }
         }
@@ -3601,6 +3658,14 @@ pub(crate) struct CmdBuyCompany {
 
 command_args!(CMD_BUY_COMPANY: CmdBuyCompany { target_company, hostile_takeover });
 
+impl PostedCommand for CmdBuyCompany {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        crate::tile_owner::with_context(out.1, |ownership| {
+            cmd_buy_company(crate::command_post::company(), ownership, out, flags, *self);
+        });
+    }
+}
+
 /// `CmdBuyCompany`: buy up another company. When a competing company is gone bankrupt you get
 /// the chance to purchase that company.
 #[expect(
@@ -3721,6 +3786,12 @@ pub(crate) struct CmdIncreaseLoan {
 
 command_args!(CMD_INCREASE_LOAN: CmdIncreaseLoan { cmd, amount });
 
+impl PostedCommand for CmdIncreaseLoan {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_increase_loan(crate::command_post::company(), out, flags, *self);
+    }
+}
+
 /// Arguments of `CmdDecreaseLoan`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDecreaseLoan {
@@ -3733,6 +3804,12 @@ pub(crate) struct CmdDecreaseLoan {
 }
 
 command_args!(CMD_DECREASE_LOAN: CmdDecreaseLoan { cmd, amount });
+
+impl PostedCommand for CmdDecreaseLoan {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_decrease_loan(crate::command_post::company(), out, flags, *self);
+    }
+}
 
 /// `CmdIncreaseLoan`: increase the loan of your company.
 #[expect(
@@ -3933,6 +4010,12 @@ pub(crate) struct CmdSetCompanyMaxLoan {
 
 command_args!(CMD_SET_COMPANY_MAX_LOAN: CmdSetCompanyMaxLoan { company, amount });
 
+impl PostedCommand for CmdSetCompanyMaxLoan {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_max_loan(crate::command_post::company(), out, flags, *self);
+    }
+}
+
 /// `CmdSetCompanyMaxLoan`: sets the max loan amount of your company. Does not respect the
 /// global loan setting.
 #[expect(
@@ -4016,6 +4099,12 @@ pub(crate) struct CmdChangeBankBalance {
 command_args!(CMD_CHANGE_BANK_BALANCE: CmdChangeBankBalance {
     tile, delta, company, expenses_type,
 });
+
+impl PostedCommand for CmdChangeBankBalance {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_bank_balance(crate::command_post::company(), out, flags, *self);
+    }
+}
 
 /// `CmdChangeBankBalance`: change the bank bank balance of a company by inserting or removing
 /// money without affecting the loan.

@@ -29,6 +29,7 @@
 //! valid only until the record or socket address changes or is deleted, and no borrow survives a
 //! leaf call.
 #![allow(unsafe_code, missing_docs)]
+use crate::command::PostedCommand;
 use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;
 use crate::debug::{Bytes, debug};
@@ -244,12 +245,15 @@ pub(crate) fn reset_lag(socket: *mut socket::GameSocket) {
 /// and the pause mode is set the game will be unpaused. In the other
 /// cases nothing happens to the pause state.
 /// `pause` is whether we'd like to pause and `pm` the mode which we would like to pause with.
-fn check_pause_helper(session: &crate::session::Services, pause: bool, pm: PauseMode) {
+fn check_pause_helper(pause: bool, pm: PauseMode) {
     if pause == crate::session::pause_mode().test(pm) {
         return;
     }
 
-    crate::command_post::pause(unsafe { &*session.shared }, pm, pause);
+    crate::session::CmdPause { mode: pm, pause }.post(
+        crate::strings_type::StringID::from_base(0),
+        crate::network_command::CommandCallback::NONE,
+    );
 }
 
 /// `NetworkCountActiveClients`: counts the number of active clients connected.
@@ -291,7 +295,6 @@ pub(crate) fn check_min_active_clients(session: &crate::session::Services, f: &F
         return;
     }
     check_pause_helper(
-        session,
         network_count_active_clients(f) < u32::from(settings.network.min_active_clients.get()),
         PauseMode::ActiveClients,
     );
@@ -312,7 +315,7 @@ fn network_has_joining_client(f: &FrameServices) -> bool {
 }
 
 /// `CheckPauseOnJoin`: check whether we should pause on join.
-pub(crate) fn check_pause_on_join(session: &crate::session::Services, f: &FrameServices) {
+pub(crate) fn check_pause_on_join(_session: &crate::session::Services, f: &FrameServices) {
     let settings = settings_client();
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
@@ -320,7 +323,7 @@ pub(crate) fn check_pause_on_join(session: &crate::session::Services, f: &FrameS
     {
         return;
     }
-    check_pause_helper(session, network_has_joining_client(f), PauseMode::Join);
+    check_pause_helper(network_has_joining_client(f), PauseMode::Join);
 }
 
 /// `ServerNetworkGameSocketHandler::SendWelcome`: send the client a welcome message with some

@@ -27,10 +27,3 @@ macro_rules! feature {
 feature!(has_sse2, "sse2", "1, 3, 26");
 feature!(has_ssse3, "ssse3", "1, 2, 9");
 feature!(has_sse4_1, "sse4.1", "1, 2, 19");
-
-/// [`has_sse4_1`] for `ViewportSortParentSpritesSSE41Checker`.
-#[expect(unsafe_code, reason = "exports the test under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cpu_has_sse4_1() -> u8 {
-    u8::from(has_sse4_1())
-}

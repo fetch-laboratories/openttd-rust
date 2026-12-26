@@ -14,7 +14,7 @@ use super::staged_texts::StagedTexts;
 use super::strings_sl::copy_from_old_name;
 use super::{
     OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
-    shared_services, version_before, version_before_minor,
+    version_before, version_before_minor,
 };
 use crate::company_type::Owner;
 use crate::fileio_type::AbstractFileType;
@@ -163,7 +163,7 @@ impl RustChunkHandler for SignChunkHandler {
             /* Signs placed in scenario editor shall now be OWNER_DEITY */
             if version_before(SaveLoadVersion::SLV_171)
                 && si.owner() == Owner::OWNER_NONE
-                && file_type(services) == AbstractFileType::FT_SCENARIO
+                && file_type() == AbstractFileType::FT_SCENARIO
             {
                 si.set_owner(Owner::OWNER_DEITY);
             }
@@ -173,8 +173,8 @@ impl RustChunkHandler for SignChunkHandler {
 }
 
 /// `_file_to_saveload.ftype.abstract`.
-fn file_type(services: &OpenTTDSaveLoadServices) -> AbstractFileType {
-    ((shared_services(services).command_post)().session)().file_to_saveload_abstract()
+fn file_type() -> AbstractFileType {
+    (crate::command_post::services().session)().file_to_saveload_abstract()
 }
 
 #[cfg(test)]

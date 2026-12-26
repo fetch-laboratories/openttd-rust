@@ -49,7 +49,7 @@ impl GameOptionsInvalidationData {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowClass(u16);
-crate::enum_type::impl_underlying!(WindowClass, u16; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(WindowClass, u16; to_underlying, from_underlying);
 
 impl WindowClass {
     /// No window, redirects to `WC_MAIN_WINDOW`.

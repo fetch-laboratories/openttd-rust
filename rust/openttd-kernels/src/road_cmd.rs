@@ -14,6 +14,7 @@
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
@@ -85,6 +86,7 @@ use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
@@ -102,6 +104,20 @@ pub struct CommandContext {
     pub services: *const RoadCommandServices,
     pub cost: *mut CommandCost,
     pub ret: *mut CommandCost,
+}
+/// `RustRoadCommandContext`: runs `body` with the context a called road command takes, its two
+/// scratch results constructed in order and destroyed in reverse.
+pub(crate) fn with_context<T>(
+    costs: &CommandCostServices,
+    body: impl FnOnce(&CommandContext) -> T,
+) -> T {
+    with_costs(costs, |[cost, ret]| {
+        body(&CommandContext {
+            services: crate::command_post::roads(),
+            cost: cost.0,
+            ret: ret.0,
+        })
+    })
 }
 #[allow(
     unsafe_code,
@@ -218,6 +234,13 @@ pub(crate) struct CmdBuildRoad {
 
 command_args!(CMD_BUILD_ROAD: CmdBuildRoad { tile, pieces, rt, toggle_drd, town_id });
 
+impl PostedCommand for CmdBuildRoad {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[ret]| x.cmd_build_road(out, ret, flags, *self));
+    }
+}
+
 /// `CmdBuildLongRoad`'s parameters.
 #[derive(Clone, Copy)]
 #[allow(
@@ -253,6 +276,15 @@ command_args!(CMD_BUILD_LONG_ROAD: CmdBuildLongRoad {
     end_tile, start_tile, rt, axis, drd, start_half, end_half, is_ai,
 });
 
+impl PostedCommand for CmdBuildLongRoad {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[last_error, ret]| {
+            x.cmd_build_long_road(out, last_error, ret, flags, *self);
+        });
+    }
+}
+
 /// `CmdRemoveLongRoad`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveLongRoad {
@@ -274,6 +306,15 @@ command_args!(CMD_REMOVE_LONG_ROAD: CmdRemoveLongRoad {
     end_tile, start_tile, rt, axis, start_half, end_half,
 } -> (i64,));
 
+impl PostedCommand for CmdRemoveLongRoad {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        (with_costs(out.1, |[last_error, ret, scratch]| {
+            x.cmd_remove_long_road(out, last_error, ret, scratch, flags, *self)
+        }),)
+    }
+}
+
 /// `CmdBuildRoadDepot`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRoadDepot {
@@ -286,6 +327,15 @@ pub(crate) struct CmdBuildRoadDepot {
 }
 
 command_args!(CMD_BUILD_ROAD_DEPOT: CmdBuildRoadDepot { tile, rt, dir });
+
+impl PostedCommand for CmdBuildRoadDepot {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            x.cmd_build_road_depot(out, ret, flags, *self);
+        });
+    }
+}
 
 /// `CmdConvertRoad`'s parameters.
 #[derive(Clone, Copy)]
@@ -301,6 +351,15 @@ pub(crate) struct CmdConvertRoad {
 }
 
 command_args!(CMD_CONVERT_ROAD: CmdConvertRoad { tile, area_start, to_type, diagonal });
+
+impl PostedCommand for CmdConvertRoad {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[error, ret]| {
+            x.cmd_convert_road(out, error, ret, flags, *self);
+        });
+    }
+}
 
 /// `CheckAllowRemoveRoad`'s parameters, less its command flags.
 #[derive(Clone, Copy)]
@@ -359,6 +418,14 @@ struct Ctx<'a> {
     command: &'a CommandServices,
     train: &'a crate::train::Leaves,
     world: World<'a>,
+}
+
+impl Ctx<'_> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        w::hit(w::ROAD_COMMANDS_ENTRIES);
+        Self::new(crate::command_post::roads())
+    }
 }
 
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
@@ -495,7 +562,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared, tile);
     }
     /// `SetRoadBits`.
     fn set_road_bits(&self, tile: TileIndex, r: RoadBits, rtt: RoadTramType) {

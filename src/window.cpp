@@ -1094,6 +1094,8 @@ void Window::Close([[maybe_unused]] int data)
 	if (*this->z_position == nullptr) return;
 
 	*this->z_position = nullptr;
+	/* From here on Window::Iterate() does not find the window, nor do the dirty marks its viewport. */
+	openttd_rust_close_viewport(this->viewport.get());
 
 	if (_thd.window_class == this->window_class &&
 			_thd.window_number == this->window_number) {

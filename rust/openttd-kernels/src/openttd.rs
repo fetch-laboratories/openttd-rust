@@ -71,7 +71,7 @@ impl DisplayOptions {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseMode(u8);
-crate::enum_type::impl_underlying!(PauseMode, u8; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(PauseMode, u8; to_underlying, from_underlying);
 impl PauseMode {
     /// A game normally paused
     pub const Normal: Self = Self(0);

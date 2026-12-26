@@ -16,6 +16,7 @@
 mod tests;
 
 use crate::base_station_base;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -35,6 +36,7 @@ use crate::order_func::{
 };
 use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
+use crate::services::Cost;
 use crate::services::{ByteSpan, CommandCost};
 use crate::session::game_mode;
 use crate::settings_type::{
@@ -728,6 +730,20 @@ pub(crate) struct CmdChangeSetting<T = ByteSpan> {
 
 command_args!(CMD_CHANGE_SETTING: for<'a> CmdChangeSetting<&'a [u8]> { name, value });
 
+impl PostedCommand for CmdChangeSetting<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_setting(
+            crate::command_post::settings(),
+            out.0,
+            flags,
+            CmdChangeSetting {
+                name: ByteSpan::of(self.name),
+                value: self.value,
+            },
+        );
+    }
+}
+
 /// `CmdChangeSetting`: network-safe changing of settings (server-only). The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
 /// returns it, and keeps the facade's `CommandCost()` otherwise.
@@ -779,6 +795,20 @@ pub(crate) struct CmdChangeCompanySetting<T = ByteSpan> {
 command_args!(CMD_CHANGE_COMPANY_SETTING: for<'a> CmdChangeCompanySetting<&'a [u8]> {
     name, value,
 });
+
+impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_company_setting(
+            crate::command_post::settings(),
+            out.0,
+            flags,
+            CmdChangeCompanySetting {
+                name: ByteSpan::of(self.name),
+                value: self.value,
+            },
+        );
+    }
+}
 
 /// `CmdChangeCompanySetting`: change one of the per-company settings. The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original

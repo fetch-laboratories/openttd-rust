@@ -13,6 +13,7 @@
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
 //! game-state mutex; Rust holds no reference to native state across a call, and every
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
@@ -50,6 +51,7 @@ use crate::tile_map::{get_tropic_zone, tile_height_in};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileIterator;
 use crate::town::make_default_name;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
@@ -101,9 +103,30 @@ pub(crate) struct CmdBuildCanal {
 
 command_args!(CMD_BUILD_SHIP_DEPOT: CmdBuildShipDepot { tile, axis });
 
+impl PostedCommand for CmdBuildShipDepot {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        x.cmd_build_ship_depot(out, flags, *self);
+    }
+}
+
 command_args!(CMD_BUILD_LOCK: CmdBuildLock { tile });
 
+impl PostedCommand for CmdBuildLock {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        x.cmd_build_lock(out, flags, *self);
+    }
+}
+
 command_args!(CMD_BUILD_CANAL: CmdBuildCanal { tile, start_tile, wc, diagonal });
+
+impl PostedCommand for CmdBuildCanal {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        x.cmd_build_canal(out, flags, *self);
+    }
+}
 
 /// `GetLockPartMinimalBridgeHeight`: get the minimal height required for a bridge above a
 /// lock part.
@@ -153,6 +176,11 @@ struct Ctx<'a> {
     reason = "the native tables, company infrastructure and scratch results of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        // SAFETY: The table lives for the process.
+        Self::new(unsafe { &*crate::command_post::tile_owners().water })
+    }
     /// The entry's context over the water command table and the tables it names.
     fn new(a: &'a WaterCommandServices) -> Self {
         // SAFETY: native immutable process-lifetime tables.
@@ -232,7 +260,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared, tile);
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
