@@ -25,7 +25,6 @@ inline const OpenTTDObjectivesServices &GetRustObjectivesServices() noexcept
 	};
 	return services;
 }
-/** The table, for the company table's getter. */
 inline const OpenTTDObjectivesServices *RustObjectivesServices() noexcept { return &GetRustObjectivesServices(); }
 static_assert(COLOUR_END == 16 && SPBC_END == 55);
 static_assert(VEH_INVALID == 255 && VEH_COMPANY_END == 4);

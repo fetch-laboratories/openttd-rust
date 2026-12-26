@@ -68,7 +68,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_calendar::CalendarTime;
-use crate::timer_game_tick::{DAY_TICKS, TICKS_PER_SECOND};
+use crate::timer_game_tick::{DAY_TICKS, Priority, TICKS_PER_SECOND, TPeriod, TimeoutTimer};
 use crate::town_type::RATING_INITIAL;
 use crate::track_type::TrackBits;
 use crate::vehicle::VehicleRef;
@@ -231,12 +231,9 @@ crate::abi::service_table! {
         pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
     }
 
-    /// The tables and the native callees of the company bodies. Every service is a typed
-    /// noexcept C++ call; environmental failures terminate inside it. Services that reenter or
-    /// delete (`delete_*`, `allocate_company`) run after Rust has ended every raw field access
-    /// they may invalidate. A slot that takes a company takes the live `Company` its caller
-    /// resolved.
-    "OpenTTDCompanyServices" ["company"] => pub struct Services {
+    /// The tables and the native callees the company bodies use. A slot that takes a company
+    /// takes the live `Company` its caller resolved.
+    "OpenTTDCompanyServices" ["company_services"] => pub struct Services {
         /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
         /// `company`: the new company's bound record.
         pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
@@ -268,10 +265,6 @@ crate::abi::service_table! {
         pub network_clients_to_spectators: extern "C" fn(CompanyID),
         /// `_network_server`.
         pub network_server: extern "C" fn() -> bool,
-        /// `_new_competitor_timeout.HasFired()`.
-        pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
-        /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
-        pub new_competitor_timeout_reset: extern "C" fn(u32),
         /// The objectives table, resolved at the call.
         pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
         /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
@@ -1357,14 +1350,19 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     true
 }
 
-/// `_new_competitor_timeout`'s callback; `true` asks the caller to `Post` `CCA_NEW_AI`.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_competitor_timeout_abi(s: &Services) -> u8 {
-    u8::from(new_competitor_timeout(s))
+/// `_new_competitor_timeout`: start a new competitor company if possible.
+pub(crate) static NEW_COMPETITOR_TIMEOUT: TimeoutTimer =
+    TimeoutTimer::new(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 0), |session| {
+        if new_competitor_timeout(session.services().company()) {
+            session.post_ai()?;
+        }
+        Ok(())
+    });
+
+/// `StartupCompanies`: start of a new game.
+pub(crate) fn startup_companies() {
+    // Ensure the timeout is aborted, so it doesn't fire based on information of the last game.
+    NEW_COMPETITOR_TIMEOUT.abort();
 }
 
 /// `c->group_all[type].num_vehicle`.
@@ -1546,7 +1544,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         }
 
         t.stage = TICK_END;
-        if (s.new_competitor_timeout_has_fired)()
+        if NEW_COMPETITOR_TIMEOUT.has_fired()
             && crate::session::game_mode() != GameMode::GM_MENU
             && crate::ai::can_start_new(s)
         {
@@ -1610,7 +1608,10 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             )
             .wrapping_sub(timeout / 8);
 
-        (s.new_competitor_timeout_reset)(t.timeout.max(1).cast_unsigned());
+        NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(
+            Priority::COMPETITOR_TIMEOUT,
+            t.timeout.max(1).cast_unsigned(),
+        ));
     }
 
     t.stage = TICK_END;

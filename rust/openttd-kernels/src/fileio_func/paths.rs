@@ -474,6 +474,7 @@ fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
     debug!(misc, 1, "{} found as config directory", Bytes(&config_dir));
 
     (setup.set_config_dir)(ByteSpan::of(&config_dir));
+    crate::highscore::set_highscore_file([&*config_dir, b"hs.dat"].concat());
 
     let personal_dir = if config_home.as_ref() == Some(&config_dir) {
         // We are using the XDG configuration home for the config file, then store the rest in

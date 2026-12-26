@@ -21,7 +21,6 @@
 #include "../road_func.h"
 #include "../settings_func.h"
 #include "../table/strings.h"
-#include "../timer/timer.h"
 #include "../timer/timer_game_tick.h"
 #include "../vehicle_base.h"
 #include "../waypoint_base.h"
@@ -43,7 +42,6 @@
 #include "../safeguards.h"
 
 extern void CompanyAdminRemove(CompanyID, CompanyRemoveReason);
-extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 
 /* Constants Rust names as its own definitions. */
 static_assert(Ticks::DAY_TICKS == 74 && Ticks::TICKS_PER_SECOND == 37);
@@ -98,11 +96,9 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.engines = []() noexcept { return &EngineServices(); },
 		.finance = &GetRustCompanyFinanceServices(),
 		.identity = &GetRustCompanyIdentityServices(),
-		.network_admin_company_new = [](OpenTTDCompany *c) noexcept { NetworkAdminCompanyNew(reinterpret_cast<Company *>(c)); },
+		.network_admin_company_new = [](OpenTTDCompany *c) noexcept { NetworkAdminCompanyNew(reinterpret_cast<const Company *>(c)); },
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
-		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
-		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
 		.objectives = RustObjectivesServices,
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.settings = []() noexcept { return &GetRustSettingServices(); },

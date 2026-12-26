@@ -5,9 +5,5 @@
 #include "company_ffi.h"
 #include "service_defaults.hpp"
 #include "abi-table-company_finance.h"
-
-struct CompanySettings;
-struct OpenTTDCompanyRecord;
-struct RustPoolDescriptor;
-#include "abi-table-company.h"
+#include "abi-table-company_services.h"
 #endif /* RUST_COMPANY_TABLE_H */

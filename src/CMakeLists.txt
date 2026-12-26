@@ -83,7 +83,6 @@ add_files(
     bridge_map.h
     bridge_type.h
     build_vehicle_gui.cpp
-    cachecheck.cpp
     cargo_type.h
     cargopacket.cpp
     cargopacket.h
@@ -113,8 +112,6 @@ add_files(
     console_gui.h
     console_internal.h
     console_type.h
-    cpu.cpp
-    cpu.h
     crashlog.cpp
     crashlog.h
     currency.cpp
@@ -210,7 +207,6 @@ add_files(
     heightmap.h
     help_gui.cpp
     help_gui.h
-    highscore.cpp
     highscore.h
     highscore_gui.cpp
     hotkeys.cpp
@@ -232,6 +228,8 @@ add_files(
     rust/console_ffi.h
     rust/console_services.cpp
     rust/console_table.h
+    rust/cpu_ffi.h
+    rust/highscore_ffi.h
     rust/news_table.h
     rust/string_sink_ffi.h
     rust/services_constants.cpp
@@ -522,7 +520,6 @@ add_files(
     toolbar_gui.cpp
     toolbar_gui.h
     town.h
-    town_cache_snapshot.h
     town_cmd.cpp
     town_cmd.h
     town_gui.cpp

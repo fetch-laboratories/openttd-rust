@@ -553,7 +553,7 @@ pub extern "C" fn openttd_rust_vehicle_reset_colour_map(
 crate::abi::shared_records! {
     fn abi_record;
     /// Cached often queried (`NewGRF`) values.
-    #[derive(Default)]
+    #[derive(Clone, Copy, Default, PartialEq, Eq)]
     "NewGRFCache" ["vehicle"] => pub struct NewGRFCache {
         /* Values calculated when they are requested for the first time after invalidating the NewGRF cache. */
         /// Cache for `NewGRF` var 40.

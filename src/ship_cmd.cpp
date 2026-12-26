@@ -119,15 +119,6 @@ void Ship::GetImage(Direction direction, EngineImageType image_type, VehicleSpri
 	result->Set(_ship_sprites[spritenum] + direction);
 }
 
-
-/**
- * Update the caches of this ship.
- */
-void Ship::UpdateCache()
-{
-	openttd_rust_ship_cache(RustVehicle(this), &GetRustShipServices(), &GetRustSharedServices());
-}
-
 void Ship::UpdateDeltaXY()
 {
 	static constexpr SpriteBounds ship_bounds[DIR_END] = {

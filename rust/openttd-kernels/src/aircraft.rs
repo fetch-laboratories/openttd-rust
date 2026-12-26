@@ -3156,17 +3156,6 @@ pub(crate) fn set_aircraft_position(leaves: &Leaves, id: Vehicle, x: i32, y: i32
         w.set_aircraft_position(id, x, y, z);
     });
 }
-/// `UpdateAircraftCache`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_cache(
-    leaves: *const Leaves,
-    id: Vehicle,
-    range: bool,
-) {
-    unsafe { update_aircraft_cache(leaves, id, range) };
-}
 /// `GetAircraftFlightLevelBounds(v, min_level, max_level)`, for Rust callers: an aircraft,
 /// or a disaster vehicle, whose record has no aircraft link.
 pub(crate) fn get_aircraft_flight_level_bounds(
