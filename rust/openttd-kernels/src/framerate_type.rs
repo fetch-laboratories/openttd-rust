@@ -387,11 +387,13 @@ pub(crate) mod testing {
         accumulator_begin,
         accumulator_end,
         accumulator_reset,
+        con_print_framerate: super::discard,
         measurer_begin,
         measurer_end,
         measurer_paused,
         measurer_set_expected_rate,
         measurer_set_inactive,
+        show_framerate_window: super::discard,
     };
 
     thread_local! {

@@ -15,6 +15,7 @@
 
 use crate::byte_strings::{native_str_equals_ignore_case, native_str_starts_with_ignore_case};
 use crate::command_post::{network_server, networking};
+use crate::console::IConsoleCmdProc::{Rust, RustCaller};
 use crate::console::{
     self, ConsoleHookResult, IConsoleCmdProc, IConsoleHook, Threw, alias_get, cmd_get, services,
 };
@@ -754,166 +755,155 @@ fn con_framerate_window(argv: &[&[u8]]) -> bool {
  * console command registration
  *******************************/
 
+/// A command: its name, its process and its hook.
+type Command = (&'static [u8], IConsoleCmdProc, Option<IConsoleHook>);
+
+/// The commands of `IConsoleStdLibRegister` that are Rust's.
+const COMMANDS: [Command; 64] = [
+    (b"help", RustCaller(con_help), None),
+    (b"debug_level", Rust(con_debug_level), None),
+    (b"info_cmd", Rust(con_info_cmd), None),
+    (b"list_cmds", Rust(con_list_commands), None),
+    (b"list_aliases", Rust(con_list_aliases), None),
+    (b"script", Rust(con_script), None),
+    (b"alias", Rust(con_alias), None),
+    (
+        b"newgrf_profile",
+        Rust(con_newgrf_profile),
+        Some(con_hook_newgrf_developer_tool),
+    ),
+    (b"echo", Rust(con_echo), None),
+    (b"echoc", Rust(con_echo_c), None),
+    (b"exec", RustCaller(scripts::con_exec), None),
+    (b"schedule", Rust(scripts::con_schedule), None),
+    (b"exit", Rust(game::con_exit), None),
+    (b"part", Rust(game::con_part), None),
+    (b"newgame", Rust(game::con_new_game), None),
+    (b"restart", Rust(game::con_restart), None),
+    (b"reload", Rust(game::con_reload), None),
+    (b"getseed", Rust(game::con_get_seed), None),
+    (b"getdate", Rust(game::con_get_date), None),
+    (b"getsysdate", Rust(game::con_get_sys_date), None),
+    (b"quit", Rust(game::con_exit), None),
+    (
+        b"resetengines",
+        Rust(game::con_reset_engines),
+        Some(con_hook_no_network),
+    ),
+    (
+        b"reset_enginepool",
+        Rust(game::con_reset_engine_pool),
+        Some(con_hook_no_network),
+    ),
+    (b"return", Rust(scripts::con_return), None),
+    (b"screenshot", Rust(game::con_screen_shot), None),
+    (b"zoomto", Rust(game::con_zoom_to_level), None),
+    (b"scrollto", Rust(game::con_scroll_to_tile), None),
+    (b"load", Rust(files::con_load), None),
+    (b"load_save", Rust(files::con_load), None),
+    (b"load_scenario", Rust(files::con_load_scenario), None),
+    (b"load_heightmap", Rust(files::con_load_heightmap), None),
+    (b"rm", Rust(files::con_remove), None),
+    (b"save", Rust(files::con_save), None),
+    (b"saveconfig", Rust(files::con_save_config), None),
+    (b"ls", Rust(files::con_list_files), None),
+    (b"list_saves", Rust(files::con_list_files), None),
+    (b"list_scenarios", Rust(files::con_list_scenarios), None),
+    (b"list_heightmaps", Rust(files::con_list_heightmaps), None),
+    (b"cd", Rust(files::con_change_directory), None),
+    (b"pwd", Rust(files::con_print_working_directory), None),
+    (b"clear", Rust(con_clear_buffer), None),
+    (b"font", Rust(con_font), None),
+    (b"setting", Rust(con_setting), None),
+    (b"setting_newgame", Rust(con_setting_newgame), None),
+    (b"list_settings", Rust(con_list_settings), None),
+    (b"gamelog", Rust(con_gamelog_print), None),
+    (b"rescan_newgrf", Rust(game::con_rescan_newgrf), None),
+    (b"list_dirs", Rust(files::con_list_dirs), None),
+    (b"list_ai_libs", Rust(ai::con_list_ai_libs), None),
+    (b"list_ai", Rust(ai::con_list_ai), None),
+    (b"reload_ai", RustCaller(ai::con_reload_ai), None),
+    (b"rescan_ai", RustCaller(ai::con_rescan_ai), None),
+    (b"start_ai", RustCaller(ai::con_start_ai), None),
+    (b"stop_ai", Rust(ai::con_stop_ai), None),
+    (b"list_game", Rust(ai::con_list_game), None),
+    (b"list_game_libs", Rust(ai::con_list_game_libs), None),
+    (b"rescan_game", RustCaller(ai::con_rescan_game), None),
+    (b"companies", Rust(game::con_companies), None),
+    (
+        b"pause",
+        Rust(game::con_pause_game),
+        Some(con_hook_server_or_no_network),
+    ),
+    (
+        b"unpause",
+        Rust(game::con_unpause_game),
+        Some(con_hook_server_or_no_network),
+    ),
+    (b"fps", Rust(con_framerate), None),
+    (b"fps_wnd", Rust(con_framerate_window), None),
+    (
+        b"reload_newgrfs",
+        RustCaller(game::con_newgrf_reload),
+        Some(con_hook_newgrf_developer_tool),
+    ),
+    (b"dump_info", Rust(dump_info::con_dump_info), None),
+];
+
+/// The aliases of `IConsoleStdLibRegister`, and the command lines they stand for. Some are of
+/// commands that are C++'s.
+const ALIASES: [(&[u8], &[u8]); 32] = [
+    (b"dir", b"ls"),
+    (b"del", b"rm %+"),
+    (b"newmap", b"newgame"),
+    (b"patch", b"setting %+"),
+    (b"set", b"setting %+"),
+    (b"set_newgame", b"setting_newgame %+"),
+    (b"list_patches", b"list_settings %+"),
+    (b"developer", b"setting developer %+"),
+    (b"players", b"companies"),
+    (b"say_player", b"say_company %+"),
+    (b"info", b"server_info"),
+    (b"spectate", b"join 255"),
+    (b"clean_company", b"reset_company %A"),
+    (b"ak", b"authorized_key %+"),
+    (b"net_frame_freq", b"setting frame_freq %+"),
+    (b"net_sync_freq", b"setting sync_freq %+"),
+    (b"server_pw", b"setting server_password %+"),
+    (b"server_password", b"setting server_password %+"),
+    (b"rcon_pw", b"setting rcon_password %+"),
+    (b"rcon_password", b"setting rcon_password %+"),
+    (b"name", b"setting client_name %+"),
+    (b"server_name", b"setting server_name %+"),
+    (b"server_port", b"setting server_port %+"),
+    (b"max_clients", b"setting max_clients %+"),
+    (b"max_companies", b"setting max_companies %+"),
+    (b"max_join_time", b"setting max_join_time %+"),
+    (b"pause_on_join", b"setting pause_on_join %+"),
+    (b"autoclean_companies", b"setting autoclean_companies %+"),
+    (b"autoclean_protected", b"setting autoclean_protected %+"),
+    (b"restart_game_year", b"setting restart_game_year %+"),
+    (b"min_players", b"setting min_active_clients %+"),
+    (b"reload_cfg", b"setting reload_cfg %+"),
+];
+
 /// `IConsoleStdLibRegister`: register the commands and aliases, but for the commands that C++ keeps
 /// (`std_lib_register`), and the timer of `schedule`.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one line for each command and alias, as the original"
-)]
 pub(crate) fn iconsole_std_lib_register() {
-    let register = |name: &[u8], proc, hook: Option<IConsoleHook>| {
-        console::cmd_register(name, IConsoleCmdProc::Rust(proc), hook);
-    };
-    let caller = |name: &[u8], proc, hook: Option<IConsoleHook>| {
-        console::cmd_register(name, IConsoleCmdProc::RustCaller(proc), hook);
-    };
-    let alias = console::alias_register;
-
-    caller(b"help", con_help, None);
-    register(b"debug_level", con_debug_level, None);
-    register(b"info_cmd", con_info_cmd, None);
-    register(b"list_cmds", con_list_commands, None);
-    register(b"list_aliases", con_list_aliases, None);
-    register(b"script", con_script, None);
-    register(b"alias", con_alias, None);
-    register(
-        b"newgrf_profile",
-        con_newgrf_profile,
-        Some(con_hook_newgrf_developer_tool),
-    );
-
-    register(b"echo", con_echo, None);
-    register(b"echoc", con_echo_c, None);
-    caller(b"exec", scripts::con_exec, None);
-    register(b"schedule", scripts::con_schedule, None);
-    register(b"exit", game::con_exit, None);
-    register(b"part", game::con_part, None);
-    register(b"newgame", game::con_new_game, None);
-    register(b"restart", game::con_restart, None);
-    register(b"reload", game::con_reload, None);
-    register(b"getseed", game::con_get_seed, None);
-    register(b"getdate", game::con_get_date, None);
-    register(b"getsysdate", game::con_get_sys_date, None);
-    register(b"quit", game::con_exit, None);
-    register(
-        b"resetengines",
-        game::con_reset_engines,
-        Some(con_hook_no_network),
-    );
-    register(
-        b"reset_enginepool",
-        game::con_reset_engine_pool,
-        Some(con_hook_no_network),
-    );
-    register(b"return", scripts::con_return, None);
-    register(b"screenshot", game::con_screen_shot, None);
-    register(b"zoomto", game::con_zoom_to_level, None);
-    register(b"scrollto", game::con_scroll_to_tile, None);
-    register(b"load", files::con_load, None);
-    register(b"load_save", files::con_load, None);
-    register(b"load_scenario", files::con_load_scenario, None);
-    register(b"load_heightmap", files::con_load_heightmap, None);
-    register(b"rm", files::con_remove, None);
-    register(b"save", files::con_save, None);
-    register(b"saveconfig", files::con_save_config, None);
-    register(b"ls", files::con_list_files, None);
-    register(b"list_saves", files::con_list_files, None);
-    register(b"list_scenarios", files::con_list_scenarios, None);
-    register(b"list_heightmaps", files::con_list_heightmaps, None);
-    register(b"cd", files::con_change_directory, None);
-    register(b"pwd", files::con_print_working_directory, None);
-    register(b"clear", con_clear_buffer, None);
-    register(b"font", con_font, None);
-    register(b"setting", con_setting, None);
-    register(b"setting_newgame", con_setting_newgame, None);
-    register(b"list_settings", con_list_settings, None);
-    register(b"gamelog", con_gamelog_print, None);
-    register(b"rescan_newgrf", game::con_rescan_newgrf, None);
-    register(b"list_dirs", files::con_list_dirs, None);
-
-    alias(b"dir", b"ls");
-    alias(b"del", b"rm %+");
-    alias(b"newmap", b"newgame");
-    alias(b"patch", b"setting %+");
-    alias(b"set", b"setting %+");
-    alias(b"set_newgame", b"setting_newgame %+");
-    alias(b"list_patches", b"list_settings %+");
-    alias(b"developer", b"setting developer %+");
-
-    register(b"list_ai_libs", ai::con_list_ai_libs, None);
-    register(b"list_ai", ai::con_list_ai, None);
-    caller(b"reload_ai", ai::con_reload_ai, None);
-    caller(b"rescan_ai", ai::con_rescan_ai, None);
-    caller(b"start_ai", ai::con_start_ai, None);
-    register(b"stop_ai", ai::con_stop_ai, None);
-
-    register(b"list_game", ai::con_list_game, None);
-    register(b"list_game_libs", ai::con_list_game_libs, None);
-    caller(b"rescan_game", ai::con_rescan_game, None);
-
-    register(b"companies", game::con_companies, None);
-    alias(b"players", b"companies");
-
-    /* networking functions */
-
-    /*** Networking commands ***/
-    alias(b"say_player", b"say_company %+");
-
-    alias(b"info", b"server_info");
-
-    alias(b"spectate", b"join 255");
-    alias(b"clean_company", b"reset_company %A");
-
-    register(
-        b"pause",
-        game::con_pause_game,
-        Some(con_hook_server_or_no_network),
-    );
-    register(
-        b"unpause",
-        game::con_unpause_game,
-        Some(con_hook_server_or_no_network),
-    );
-
-    alias(b"ak", b"authorized_key %+");
-
-    alias(b"net_frame_freq", b"setting frame_freq %+");
-    alias(b"net_sync_freq", b"setting sync_freq %+");
-    alias(b"server_pw", b"setting server_password %+");
-    alias(b"server_password", b"setting server_password %+");
-    alias(b"rcon_pw", b"setting rcon_password %+");
-    alias(b"rcon_password", b"setting rcon_password %+");
-    alias(b"name", b"setting client_name %+");
-    alias(b"server_name", b"setting server_name %+");
-    alias(b"server_port", b"setting server_port %+");
-    alias(b"max_clients", b"setting max_clients %+");
-    alias(b"max_companies", b"setting max_companies %+");
-    alias(b"max_join_time", b"setting max_join_time %+");
-    alias(b"pause_on_join", b"setting pause_on_join %+");
-    alias(b"autoclean_companies", b"setting autoclean_companies %+");
-    alias(b"autoclean_protected", b"setting autoclean_protected %+");
-    alias(b"restart_game_year", b"setting restart_game_year %+");
-    alias(b"min_players", b"setting min_active_clients %+");
-    alias(b"reload_cfg", b"setting reload_cfg %+");
+    for (name, proc, hook) in COMMANDS {
+        console::cmd_register(name, proc, hook);
+    }
+    for (name, cmd) in ALIASES {
+        console::alias_register(name, cmd);
+    }
 
     /* debugging stuff */
     #[cfg(feature = "native-debug")]
     {
-        register(b"resettile", game::con_reset_tile, None);
-        alias(b"dbg_echo", b"echo %A; echo %B");
-        alias(b"dbg_echo2", b"echo %!");
+        console::cmd_register(b"resettile", Rust(game::con_reset_tile), None);
+        console::alias_register(b"dbg_echo", b"echo %A; echo %B");
+        console::alias_register(b"dbg_echo2", b"echo %!");
     }
-    register(b"fps", con_framerate, None);
-    register(b"fps_wnd", con_framerate_window, None);
-
-    /* NewGRF development stuff */
-    caller(
-        b"reload_newgrfs",
-        game::con_newgrf_reload,
-        Some(con_hook_newgrf_developer_tool),
-    );
-
-    register(b"dump_info", dump_info::con_dump_info, None);
 
     scripts::SCHEDULED_MONTHLY_TIMER.register_calendar();
 }

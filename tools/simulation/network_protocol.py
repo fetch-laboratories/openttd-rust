@@ -448,6 +448,13 @@ def check_reconnect_seen(joiner: Peer, welcomes: list[int]) -> None:
         raise RuntimeError("joiner received a quit for an unknown client")
 
 
+def reconnect(issuer: Peer) -> None:
+    """Let a joined client try what only a server may run, and then join anew."""
+    issuer.trigger(REFUSED)
+    issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
+    issuer.trigger("reconnect 1")
+
+
 def refused_lines(issuer: Peer) -> list[str]:
     """What the issuer's console said of the commands that only a server may run: one line for
     each, which names the command it refuses."""
@@ -645,9 +652,7 @@ def session(
             joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             rejected = invalid_admission(server, host, port)
-            issuer.trigger(REFUSED)
-            issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
-            issuer.trigger("reconnect 1")
+            reconnect(issuer)
             issuer.wait("NET574 ready issuer", 2, SEND_ERROR, connecting=True)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
             assert server.process.stdin is not None

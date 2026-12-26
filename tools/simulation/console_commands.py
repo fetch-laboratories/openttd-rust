@@ -17,6 +17,7 @@ import subprocess
 import zlib
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -462,25 +463,27 @@ def scenarios(_soak: bool) -> list[Scenario]:
     ]
 
 
-def start(
-    role: str,
-    run: Path,
-    contents: Mapping[str, bytes],
-    options: tuple[str, ...],
-    job: core.Job,
-    env: Mapping[str, str],
-) -> files.Observation:
+@dataclass(frozen=True)
+class Start:
+    """What both games start with: their files, the options, and the environment."""
+
+    contents: Mapping[str, bytes]
+    options: tuple[str, ...]
+    env: Mapping[str, str] = field(default_factory=dict)
+
+
+def start(role: str, run: Path, setup: Start, job: core.Job) -> files.Observation:
     """One game in a tree of its own: its exit, what its console logged, and the tree."""
     build = job.builds[role]
     game = files.personal_name(run, job.binaries[role], job.timeout, job.env)
-    files.lay_out(files.Case(NAME, (), contents), run, job.binaries[role], game)
+    files.lay_out(files.Case(NAME, (), setup.contents), run, job.binaries[role], game)
     # Beside the game's binary it looks for what a build brings along.
     for name in ("baseset", "lang"):
         (run / "bin" / name).symlink_to(build / name)
-    for name in contents:
+    for name in setup.contents:
         os.utime(run / name, ns=(WHEN, WHEN))
     completed = subprocess.run(
-        [str(run / "bin/openttd"), "-snull", "-mnull", *options],
+        [str(run / "bin/openttd"), "-snull", "-mnull", *setup.options],
         cwd=run / "work",
         env=job.env
         | {
@@ -488,7 +491,7 @@ def start(
             "XDG_DATA_HOME": str(run / "data"),
             "XDG_CONFIG_HOME": str(run / "config"),
         }
-        | env,
+        | setup.env,
         capture_output=True,
         timeout=job.timeout,
         check=False,
@@ -514,17 +517,12 @@ def start(
 
 
 def start_both(
-    folder: Path,
-    contents: Mapping[str, bytes],
-    options: tuple[str, ...],
-    job: core.Job,
-    env: Mapping[str, str],
+    folder: Path, setup: Start, job: core.Job
 ) -> tuple[files.Observation, files.Observation]:
     """The original and the candidate, side by side."""
     with ThreadPoolExecutor() as pool:
         reference, candidate = pool.map(
-            lambda role: start(role, folder / role, contents, options, job, env),
-            core.ROLES,
+            lambda role: start(role, folder / role, setup, job), core.ROLES
         )
     return reference, candidate
 
@@ -594,8 +592,8 @@ def run_steps(folder: Path, job: core.Job) -> tuple[dict[str, int], list[str]]:
             for name, text in {**SCRIPTS, **step_scripts()}.items()
         },
     }
-    options = (f"-vnull:ticks={TICKS}",)
-    reference, candidate = start_both(folder, contents, options, job, {})
+    setup = Start(contents, (f"-vnull:ticks={TICKS}",))
+    reference, candidate = start_both(folder, setup, job)
     problems = [
         f"the original did not log {text!r}"
         for text in MARKERS
@@ -628,8 +626,8 @@ def run_exit(folder: Path, job: core.Job) -> list[str]:
         "work/scripts/game_start.scr": EXIT_SCRIPT.encode(),
     }
     options = (*EXIT_OPTIONS, "-g", "-G", "1399")
-    env = {"SDL_VIDEODRIVER": "dummy"}
-    reference, candidate = start_both(folder, contents, options, job, env)
+    setup = Start(contents, options, {"SDL_VIDEODRIVER": "dummy"})
+    reference, candidate = start_both(folder, setup, job)
     seen = {role: pictures(folder / role) for role in core.ROLES}
     problems = compare("exit", reference, candidate)
     if [*seen["reference"]] != ["picture.bmp"]:

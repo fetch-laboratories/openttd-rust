@@ -7,20 +7,15 @@
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 
-/// `ScreenshotType`: type of requested screenshot.
+/// `ScreenshotType`: type of requested screenshot. `SC_CRASHLOG`, 1, joins
+/// with its first Rust user.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ScreenshotType(u8);
 crate::enum_type::impl_underlying!(ScreenshotType, u8; to_underlying);
-#[expect(
-    dead_code,
-    reason = "the original's whole set; only a crash takes the raw screenshot"
-)]
 impl ScreenshotType {
     /// Screenshot of viewport.
     pub(crate) const SC_VIEWPORT: Self = Self(0);
-    /// Raw screenshot from blitter buffer.
-    pub(crate) const SC_CRASHLOG: Self = Self(1);
     /// Fully zoomed in screenshot of the visible area.
     pub(crate) const SC_ZOOMEDIN: Self = Self(2);
     /// Zoomed to default zoom level screenshot of the visible area.
