@@ -12,7 +12,7 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 | Native comparisons & sim | no | yes | no | yes | no |
 | Linux GCC SDL2 | no | yes | yes | yes | no |
 | Linux Clang | no | yes | yes | yes | no |
-| Linux GCC Dedicated | no | no | yes | yes | no |
+| Linux GCC Dedicated | no | yes | yes | yes | no |
 | `Rust tests (32-bit)` | no | yes | yes | yes | no |
 | Windows x64 | no | yes (free runner) | yes | yes | yes |
 | Platform comparison | no | no | no | no | yes |
