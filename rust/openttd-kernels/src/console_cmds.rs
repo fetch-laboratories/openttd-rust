@@ -756,10 +756,10 @@ fn con_framerate_window(argv: &[&[u8]]) -> bool {
  *******************************/
 
 /// A command: its name, its process and its hook.
-type Command = (&'static [u8], IConsoleCmdProc, Option<IConsoleHook>);
+type CommandRow = (&'static [u8], IConsoleCmdProc, Option<IConsoleHook>);
 
 /// The commands of `IConsoleStdLibRegister` that are Rust's.
-const COMMANDS: [Command; 64] = [
+const COMMANDS: [CommandRow; 64] = [
     (b"help", RustCaller(con_help), None),
     (b"debug_level", Rust(con_debug_level), None),
     (b"info_cmd", Rust(con_info_cmd), None),
