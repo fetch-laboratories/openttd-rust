@@ -404,8 +404,9 @@ mod tests {
             self.assertRegex(
                 source or "",
                 r"(?m)^\t*(?:static (?:inline )?)?"
-                # `NetworkAddressList` is the original's name for a `std::vector`.
-                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+>|NetworkAddressList|std::string) {name};",
+                # `NetworkAddressList` and `ErrorList` are the original's names for a
+                # `std::vector` and a `std::list`.
+                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+>|NetworkAddressList|ErrorList|std::string) {name};",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:

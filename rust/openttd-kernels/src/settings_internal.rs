@@ -134,7 +134,7 @@ crate::abi::shared_records! {
     }
     /// The two parameters of `IntSettingDesc::GetValueParams`.
     #[derive(Debug)]
-    "OpenTTDSettingValueParams" ["setting_desc"] => pub struct SettingValueParams {
+    "OpenTTDSettingValueParams" ["setting_value_params"] => pub struct SettingValueParams {
         /// The string that describes the value.
         pub str: StringID => "StringID",
         /// The number in the string.

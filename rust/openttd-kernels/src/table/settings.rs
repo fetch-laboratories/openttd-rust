@@ -267,6 +267,11 @@ const fn uint(value: i64) -> u32 {
     value as u32
 }
 
+/// `static_assert(holds)`: evaluating a row, a constant, stops the build at an index past the end.
+const fn require(holds: bool) {
+    let () = [()][!holds as usize];
+}
+
 /// `static_assert(max <= MAX_$type)`: the maximum of a row fits its variable.
 const fn valid_max(max: i64, conv: VarTypes) -> i64 {
     let bits = match var_size(conv) {
@@ -278,10 +283,8 @@ const fn valid_max(max: i64, conv: VarTypes) -> i64 {
         conv,
         VarTypes::SLE_INT8 | VarTypes::SLE_INT16 | VarTypes::SLE_INT32
     );
-    assert!(
-        max < 1 << (bits - signed as u32),
-        "a setting's maximum exceeds its storage size"
-    );
+    // The maximum exceeds its storage size.
+    require(max < 1 << (bits - signed as u32));
     max
 }
 
@@ -367,11 +370,12 @@ const fn save(
     let fits = match cmd {
         SaveLoadType::SL_VAR => var_size(conv) == place.size,
         // Partial load of array is permitted.
-        SaveLoadType::SL_ARR => var_size(conv) * length <= place.size,
+        SaveLoadType::SL_ARR => var_size(conv) > 0 && var_size(conv) * length <= place.size,
         SaveLoadType::SL_RUSTSTR => size_of::<NativeVec<u8>>() == place.size,
         _ => false,
     };
-    assert!(fits, "a setting's type does not match its variable");
+    // The type does not match its variable.
+    require(fits);
     setting_save(
         name,
         cmd,

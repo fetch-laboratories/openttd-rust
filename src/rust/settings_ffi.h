@@ -5,9 +5,9 @@
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
 #include "../strings_type.h"
+#include "abi-record-setting_value_params.h"
 struct OpenTTDIniLoadFile;
 struct OpenTTDSettingDesc;
-struct OpenTTDSettingValueParams;
 struct OpenTTDWindowPreferences;
 enum SettingType : uint8_t;
 struct OpenTTDSettingRange { int32_t min; uint32_t max; };

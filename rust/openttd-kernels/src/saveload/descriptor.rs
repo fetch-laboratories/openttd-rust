@@ -826,13 +826,14 @@ pub(super) const fn sle_savebyte(name: &'static [u8], offset: usize) -> SaveLoad
     )
 }
 
-/// `SlVarSize` of a scalar type: return expect size in bytes of a `VarType`.
+/// `SlVarSize` of a scalar type of at most 32 bits: return expect size in bytes of a `VarType`.
+/// Zero for any other type, which the tables refuse at compile time.
 pub(crate) const fn var_size(conv: VarTypes) -> usize {
     match mem_type(conv.0 as VarType) {
         VarTypes::SLE_VAR_BL | VarTypes::SLE_VAR_I8 | VarTypes::SLE_VAR_U8 => 1,
         VarTypes::SLE_VAR_I16 | VarTypes::SLE_VAR_U16 => 2,
         VarTypes::SLE_VAR_I32 | VarTypes::SLE_VAR_U32 => 4,
-        _ => panic!("a setting is at most 32 bits wide"),
+        _ => 0,
     }
 }
 
