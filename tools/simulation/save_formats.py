@@ -448,14 +448,14 @@ class Formats:
 def write_and_load(formats: Formats) -> list[str]:
     """Every format written, and loaded by the other game."""
     problems: list[str] = []
-    bundled = dict.fromkeys(core.ROLES, formats.world)
+    bundled: dict[str, Path] = dict.fromkeys(core.ROLES, formats.world)
     for value in FORMATS:
         files, found = formats.written(value, False, bundled)
         problems += found
         if len(files) < len(core.ROLES):
             continue
         first, second = core.ROLES
-        crossed = {first: files[second], second: files[first]}
+        crossed: dict[str, Path] = {first: files[second], second: files[first]}
         problems += formats.written(value, True, crossed)[1]
     for value in WRONG_FORMATS:
         problems += formats.written(value, False, bundled)[1]
