@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -18,7 +18,7 @@ from validation_execution import file_lock
 from . import candidate_alone, configuration, continuation, reference_stops
 from .game import copy_runtime, link_or_copy
 from .instructions import Profiling, digest
-from .models import ROOT, Scenario
+from .models import ROOT, Result, Scenario
 from .registry import (
     adapter_modules,
     scenario_list,
@@ -157,6 +157,17 @@ def check_instructions(
         parser.error("--instructions conflicts with --benchmark/--soak")
 
 
+def check_sanitized(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, sanitize: bool
+) -> None:
+    if sanitize and (args.instructions or args.benchmark or args.frozen_runtimes):
+        parser.error(
+            "sanitized games take no --instructions, --benchmark or --frozen-runtimes"
+        )
+    if args.candidate_alone and (not sanitize or args.self):
+        parser.error("--candidate-alone requires --sanitize, without --self")
+
+
 def check_run_dir(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """A continued run compares plain games; profiles and fixtures are one call's."""
     if args.deadline is not None and args.run_dir is None:
@@ -199,14 +210,7 @@ def main(driver: ModuleType | None = None) -> int:
         parser.error("--benchmark requires --jobs 1")
 
     check_instructions(parser, args)
-    if migration.SANITIZE and (
-        args.instructions or args.benchmark or args.frozen_runtimes
-    ):
-        parser.error(
-            "sanitized games take no --instructions, --benchmark or --frozen-runtimes"
-        )
-    if args.candidate_alone and (not migration.SANITIZE or args.self):
-        parser.error("--candidate-alone requires --sanitize, without --self")
+    check_sanitized(parser, args, migration.SANITIZE)
     check_pass_count(parser, args)
     check_run_dir(parser, args)
     every = scenario_list(args.soak)
@@ -515,9 +519,7 @@ def run_simulation(
 
     started = time.monotonic()
     results = []
-    runner = partial(reference_stops.run, run_scenario)
-    if args.candidate_alone:
-        runner = partial(candidate_alone.run, runner)
+    runner = scenario_runner(args)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         futures = {
             pool.submit(
@@ -566,6 +568,11 @@ def run_simulation(
     if run and run.record:
         report["calls"] = run.record["calls"]
     return report
+
+
+def scenario_runner(args: argparse.Namespace) -> Callable[..., Result]:
+    pair = partial(reference_stops.run, run_scenario)
+    return partial(candidate_alone.run, pair) if args.candidate_alone else pair
 
 
 def report_mode(args: argparse.Namespace) -> str:

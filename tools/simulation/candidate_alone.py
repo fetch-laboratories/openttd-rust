@@ -88,13 +88,12 @@ def run(
     binaries: dict[str, Path],
     builds: dict[str, Path],
     out: Path,
-    limit: int,
-    timeout: int,
-    env: dict[str, str],
     *options: object,
 ) -> Result:
     """The candidate's own result when it is clean, or else `pair`'s, which runs
-    both games. `options` are the pair's own after its environment."""
+    both games. `options` are the pair's own from its limit on: the limit, the
+    timeout, the environment and the rest."""
+    timeout, env = cast(int, options[1]), cast(dict[str, str], options[2])
     started = time.monotonic()
     name = scenario["name"]
     folder = out / FOLDER / name
@@ -133,7 +132,7 @@ def run(
         result["passed"] = True
         result["seconds"] = round(time.monotonic() - started, 3)
         return result
-    paired = pair(scenario, binaries, builds, out, limit, timeout, env, *options)
+    paired = pair(scenario, binaries, builds, out, *options)
     paired["candidate_alone"] = record
     paired["problems"] += unexplained(record, paired)
     paired["passed"] = not paired["differences"] and not paired["problems"]

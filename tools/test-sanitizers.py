@@ -145,21 +145,10 @@ class CandidateAloneTests(unittest.TestCase):
         if self.prepare_error is not None:
             raise self.prepare_error
         scenario["prepared"] = True
-        return cast(
-            core.Scenario,
-            {**scenario, "role_inputs": {"candidate": {"save": "candidate.sav"}}},
-        )
+        return {**scenario, "role_inputs": {"candidate": {"save": "candidate.sav"}}}
 
-    def game(
-        self,
-        scenario: core.Scenario,
-        binary: Path,
-        build: Path,
-        folder: Path,
-        timeout: int,
-        env: dict[str, str],
-        desync: bool,
-    ) -> dict[str, Any]:
+    def game(self, scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
+        binary, folder, desync = arguments[0], cast(Path, arguments[2]), arguments[5]
         self.assertEqual(scenario["save"], "candidate.sav")
         self.assertEqual(desync, folder.parent.name == "snapshots")
         self.games.append((str(binary), folder.parent.name))
@@ -260,7 +249,7 @@ class CandidateAloneTests(unittest.TestCase):
                 "==7==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
                 "    #0 0x55 in tile::hash ../rust/a.rs:5\n"
             )
-            return cast(core.Scenario, {**scenario, "save": "candidate.sav"})
+            return {**scenario, "save": "candidate.sav"}
 
         with patch.object(candidate_alone, "prepare_scenario", prepare):
             result = self.run_one()
