@@ -1828,6 +1828,11 @@ fn plant_random_farm_field(
         plant_farm_field(tile, id, map, s, landscape);
     }
 }
+/// `GetIndustryRustServices()`.
+fn production() -> &'static Services {
+    // SAFETY: The table lives for the process.
+    unsafe { &*crate::command_post::world().industry }
+}
 pub(crate) fn tick_map(s: &Services) -> Map {
     let world = crate::map_func::World::new(s.shared());
     Map {
@@ -1893,7 +1898,6 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
             tile::ambient_sound(tile, SoundFx::SND_38_LUMBER_MILL_1, s);
 
             crate::landscape_cmd::landscape_clear_as(
-                s.shared(),
                 tile,
                 CompanyID::OWNER_NONE,
                 DoCommandFlags::from_element(DoCommandFlag::Execute),

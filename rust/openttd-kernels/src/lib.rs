@@ -62,6 +62,7 @@ mod clear_map;
 mod command;
 mod command_func;
 mod command_post;
+mod command_table;
 pub mod command_type;
 mod company;
 mod company_base;

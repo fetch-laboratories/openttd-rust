@@ -111,6 +111,14 @@ loads! {
     support8bpp: Support8bpp = SUPPORT8BPP;
 }
 
+/// Press or release Shift for a test.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_shift_pressed(pressed: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { SHIFT_PRESSED.get().write(pressed) }
+}
+
 /// The address of `_screen`, of which a reader loads one field at a time.
 pub(crate) const fn screen_address() -> *mut DrawPixelInfo {
     SCREEN.get()

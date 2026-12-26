@@ -81,12 +81,17 @@ pub(crate) struct CmdPlaceSign<T = ByteSpan> {
 
 command_args!(CMD_PLACE_SIGN: for<'a> CmdPlaceSign<&'a [u8]> { tile, text } -> (SignID,));
 
-/// `Command<CMD_PLACE_SIGN>::Post`.
 impl PostedCommand for CmdPlaceSign<&[u8]> {
-    type Context = Services;
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        let (tile, text) = (self.tile, ByteSpan::of(self.text));
-        cmd_place_sign(context, out, flags, CmdPlaceSign { tile, text });
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        (cmd_place_sign(
+            (crate::command_post::services().signs)(),
+            out,
+            flags,
+            CmdPlaceSign {
+                tile: self.tile,
+                text: ByteSpan::of(self.text),
+            },
+        ),)
     }
 }
 
@@ -159,6 +164,20 @@ pub(crate) struct CmdRenameSign<T = ByteSpan> {
 
 command_args!(CMD_RENAME_SIGN: for<'a> CmdRenameSign<&'a [u8]> { sign_id, text });
 
+impl PostedCommand for CmdRenameSign<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_sign(
+            (crate::command_post::services().signs)(),
+            out,
+            flags,
+            CmdRenameSign {
+                sign_id: self.sign_id,
+                text: ByteSpan::of(self.text),
+            },
+        );
+    }
+}
+
 /// `CmdRenameSign`: rename a sign. If the new name of the sign is empty, we assume the user
 /// wanted to delete it. So delete it. Ownership of signs has no meaning/effect whatsoever
 /// except for eyecandy. `out` starts as `CommandCost()`; only errors are written.
@@ -226,6 +245,12 @@ pub(crate) struct CmdMoveSign {
 }
 
 command_args!(CMD_MOVE_SIGN: CmdMoveSign { sign_id, tile });
+
+impl PostedCommand for CmdMoveSign {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_move_sign((crate::command_post::services().signs)(), out, flags, *self);
+    }
+}
 
 /// `CmdMoveSign`: move a sign to the given coordinates. Ownership of signs has no
 /// meaning/effect whatsoever except for eyecandy. `out` starts as `CommandCost()`; only errors

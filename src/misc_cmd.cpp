@@ -105,12 +105,13 @@ CommandCost CmdPause(DoCommandFlags flags, PauseMode mode, bool pause)
 
 /**
  * Change the financial flow of your company.
+ * @param flags type of operation
  * @param amount the amount of money to receive (if positive), or spend (if negative)
  * @return the cost of this operation or an error
  */
-CommandCost CmdMoneyCheat(DoCommandFlags, Money amount)
+CommandCost CmdMoneyCheat(DoCommandFlags flags, Money amount)
 {
-	return CommandCost(EXPENSES_OTHER, -amount);
+	return RustCommandProc<CMD_MONEY_CHEAT>(flags, {amount});
 }
 
 /**

@@ -317,7 +317,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.growth = &GetRustTownServices(),
 		.increase_progress = [](void *frame) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
-		.money_deficit = [](void *frame, const CommandCost *cost) noexcept { static_cast<OpenTTDTownFoundingFrame *>(frame)->extra_money = cost->GetCost(); },
 		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.shared = &GetRustSharedServices(),
 		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
@@ -327,11 +326,11 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 
 std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIndex tile, TownSize size, bool city, TownLayout layout, bool random_location, uint32_t townnameparts, const std::string &text)
 {
-	OpenTTDTownFoundingFrame frame;
+	int64_t extra_money = 0;
 	CommandCost cost;
 	RustRoadCommandContext road;
-	TownID town_id{openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, RustByteSpan(text), flags.base())};
-	return {std::move(cost), frame.extra_money, town_id};
+	TownID town_id{openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &extra_money, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, RustByteSpan(text), flags.base())};
+	return {std::move(cost), Money(extra_money), town_id};
 }
 uint GetDefaultTownsForMapSize()
 {

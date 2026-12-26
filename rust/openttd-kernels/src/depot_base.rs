@@ -148,7 +148,7 @@ impl DepotRef {
         }
 
         /* Clear the order backup. */
-        crate::orders::order_backup_reset(xy, false, orders);
+        crate::orders::order_backup_reset(xy, false);
 
         /* Clear the depot from all order-lists */
         crate::orders::remove_order_from_all_vehicles(

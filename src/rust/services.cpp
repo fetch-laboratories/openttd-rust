@@ -8,7 +8,6 @@
 /** @file services.cpp Direct shared-world leaves for Rust game owners. */
 #include "../stdafx.h"
 #include "cargo_registry_ffi.h"
-#include "command_post_ffi.h"
 #include "environment_services.h"
 #include "services_ffi.h"
 #include "shared_services_table.h"
@@ -122,7 +121,6 @@ static void RustBadVariantAccess() noexcept
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Tables of other owners. */
-	.command_post = GetRustCommandPostServices,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
 	.map = &_rust_map,
 	.movement = &_rust_movement_services,

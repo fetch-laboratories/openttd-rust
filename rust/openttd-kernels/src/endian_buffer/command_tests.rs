@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Every command's arguments and results against the pinned original's traits.
 
-use super::{EndianBufferReader, EndianBufferWriter, UnpackCommand, UnpackTuple, packed};
+use super::{CommandResults, EndianBufferReader, EndianBufferWriter, UnpackCommand, packed};
 use crate::command_type::Commands;
 use crate::oracle;
 use crate::strings_type::EncodedStr;
@@ -53,7 +53,7 @@ fn name(tokens: &'static str) -> &'static str {
 
 fn traits<'a, C: UnpackCommand<'a>>() -> String {
     let mut row = format!("{} {}", name(C::NAME), u8::from(C::LOCATION));
-    for (field, r#type) in C::FIELDS.iter().zip(unpack::<C>(&[]).types()) {
+    for (field, r#type) in C::FIELDS.iter().zip(C::TYPES) {
         let _ = write!(row, " {}:{type}", name(field));
     }
     row += " ->";
@@ -64,7 +64,9 @@ fn traits<'a, C: UnpackCommand<'a>>() -> String {
 }
 
 fn results<'a, C: UnpackCommand<'a>>(buffer: &'a [u8]) -> Vec<u8> {
-    EndianBufferWriter::from_value(|w| C::Results::repack(&mut EndianBufferReader::new(buffer), w))
+    EndianBufferWriter::from_value(|w| {
+        C::Results::read(&mut EndianBufferReader::new(buffer)).write(w);
+    })
 }
 
 /// Each argument struct, observed.
@@ -83,7 +85,7 @@ macro_rules! commands {
             client_ids: |buffer| {
                 let mut args = unpack::<$args>(buffer);
                 let set_before = super::PackCommand::all_client_ids_set(&args);
-                super::PackCommand::set_client_ids(&mut args);
+                super::PackCommand::edit_client_ids(&mut args, &super::set_client_id);
                 ClientIds {
                     set_before,
                     set_after: super::PackCommand::all_client_ids_set(&args),
@@ -95,153 +97,7 @@ macro_rules! commands {
 }
 
 /// Every command, in the order of `CMD_*`.
-static COMMANDS: [Observed; 145] = commands![
-    crate::rail_cmd::CmdBuildRailroadTrack,
-    crate::rail_cmd::CmdRemoveRailroadTrack,
-    crate::rail_cmd::CmdBuildSingleRail,
-    crate::rail_cmd::CmdRemoveSingleRail,
-    crate::landscape_cmd::CmdLandscapeClear,
-    crate::tunnelbridge_cmd::CmdBuildBridge,
-    crate::station_cmd::CmdBuildRailStation,
-    crate::rail_cmd::CmdBuildTrainDepot,
-    crate::rail_cmd::CmdBuildSingleSignal,
-    crate::rail_cmd::CmdRemoveSingleSignal,
-    crate::landscape_cmd::CmdTerraformLand,
-    crate::objects::CmdBuildObject,
-    crate::objects::CmdBuildObjectArea,
-    crate::tunnelbridge_cmd::CmdBuildTunnel,
-    crate::station_cmd::CmdRemoveFromRailStation,
-    crate::rail_cmd::CmdConvertRail,
-    crate::station_cmd::waypoint::CmdBuildRailWaypoint,
-    crate::station_cmd::waypoint::CmdRenameWaypoint<&[u8]>,
-    crate::station_cmd::waypoint::CmdMoveWaypointName,
-    crate::station_cmd::CmdRemoveFromRailWaypoint,
-    crate::station_cmd::waypoint::CmdBuildRoadWaypoint,
-    crate::station_cmd::CmdRemoveFromRoadWaypoint,
-    crate::station_cmd::CmdBuildRoadStop,
-    crate::station_cmd::CmdRemoveRoadStop,
-    crate::road_cmd::CmdBuildLongRoad,
-    crate::road_cmd::CmdRemoveLongRoad,
-    crate::road_cmd::CmdBuildRoad,
-    crate::road_cmd::CmdBuildRoadDepot,
-    crate::road_cmd::CmdConvertRoad,
-    crate::station_cmd::CmdBuildAirport,
-    crate::station_cmd::CmdBuildDock,
-    crate::water_cmd::CmdBuildShipDepot,
-    crate::station_cmd::waypoint::CmdBuildBuoy,
-    crate::trees::CmdPlantTree,
-    crate::vehicle_transactions::build::CmdBuildVehicle,
-    crate::vehicle_transactions::CmdSellVehicle,
-    crate::vehicle_transactions::refit::CmdRefitVehicle,
-    crate::vehicle_transactions::mass::CmdSendVehicleToDepot,
-    crate::engine::CmdSetVehicleVisibility,
-    crate::vehicle_transactions::rail::CmdMoveRailVehicle,
-    crate::train::CmdForceTrainProceed,
-    crate::train::CmdReverseTrainDirection,
-    crate::orders::CmdClearOrderBackup,
-    crate::orders::CmdModifyOrder,
-    crate::orders::CmdSkipToOrder,
-    crate::orders::CmdDeleteOrder,
-    crate::orders::CmdInsertOrder,
-    crate::vehicle_transactions::CmdChangeServiceInt,
-    crate::industry::transaction::CmdBuildIndustry,
-    crate::industry::commands::CmdIndustrySetFlags,
-    crate::industry::commands::CmdIndustrySetExclusivity,
-    crate::industry::commands::CmdIndustrySetText<EncodedStr<'_>>,
-    crate::industry::commands::CmdIndustrySetProduction<EncodedStr<'_>>,
-    crate::company_identity::CmdSetCompanyManagerFace,
-    crate::company_identity::CmdSetCompanyColour,
-    crate::company::CmdIncreaseLoan,
-    crate::company::CmdDecreaseLoan,
-    crate::company::CmdSetCompanyMaxLoan,
-    crate::engine::CmdWantEnginePreview,
-    crate::engine::CmdEngineCtrl,
-    crate::vehicle_transactions::CmdRenameVehicle<&[u8]>,
-    crate::engine::CmdRenameEngine<'_>,
-    crate::company_identity::CmdRenameCompany<'_>,
-    crate::company_identity::CmdRenamePresident<'_>,
-    crate::station_cmd::CmdRenameStation<&[u8]>,
-    crate::station_cmd::CmdMoveStationName,
-    crate::depot_cmd::CmdRenameDepot<&[u8]>,
-    crate::signs_cmd::CmdPlaceSign<&[u8]>,
-    crate::signs_cmd::CmdRenameSign<&[u8]>,
-    crate::signs_cmd::CmdMoveSign,
-    crate::road::CmdTurnRoadVeh,
-    crate::session::CmdPause,
-    crate::company::CmdBuyCompany,
-    crate::town::founding::CmdFoundTown<&[u8]>,
-    crate::town::founding::CmdRenameTown<&[u8]>,
-    crate::town::commands::CmdDoTownAction,
-    crate::town::commands::CmdTownCargoGoal,
-    crate::town::commands::CmdTownGrowthRate,
-    crate::town::commands::CmdTownRating,
-    crate::town::commands::CmdTownSetText<EncodedStr<'_>>,
-    crate::town::commands::CmdExpandTown,
-    crate::town::commands::CmdDeleteTown,
-    crate::town::house::CmdPlaceHouse,
-    crate::orders::CmdOrderRefit,
-    crate::orders::CmdCloneOrder,
-    crate::landscape_cmd::CmdClearArea,
-    crate::misc_cmd::CmdMoneyCheat,
-    crate::company::CmdChangeBankBalance,
-    crate::water_cmd::CmdBuildCanal,
-    crate::subsidy::CmdCreateSubsidy,
-    crate::company::CmdCompanyCtrl,
-    crate::company::CmdCompanyAllowListCtrl<&[u8]>,
-    crate::news_cmd::CmdCustomNewsItem<'_>,
-    crate::objectives::CmdCreateGoal<EncodedStr<'_>>,
-    crate::objectives::CmdRemoveGoal,
-    crate::objectives::CmdSetGoalDestination,
-    crate::objectives::CmdSetGoalText<EncodedStr<'_>>,
-    crate::objectives::CmdSetGoalProgress<EncodedStr<'_>>,
-    crate::objectives::CmdSetGoalCompleted,
-    crate::objectives::CmdGoalQuestion<EncodedStr<'_>>,
-    crate::objectives::CmdGoalQuestionAnswer,
-    crate::objectives::CmdCreateStoryPage<EncodedStr<'_>>,
-    crate::objectives::CmdCreateStoryPageElement<EncodedStr<'_>>,
-    crate::objectives::CmdUpdateStoryPageElement<EncodedStr<'_>>,
-    crate::objectives::CmdSetStoryPageTitle<EncodedStr<'_>>,
-    crate::objectives::CmdSetStoryPageDate,
-    crate::objectives::CmdShowStoryPage,
-    crate::objectives::CmdRemoveStoryPage,
-    crate::objectives::CmdRemoveStoryPageElement,
-    crate::viewport_cmd::CmdScrollViewport,
-    crate::objectives::CmdStoryPageButton,
-    crate::landscape_cmd::CmdLevelLand,
-    crate::water_cmd::CmdBuildLock,
-    crate::rail_cmd::CmdBuildSignalTrack,
-    crate::rail_cmd::CmdRemoveSignalTrack,
-    crate::company::CmdGiveMoney,
-    crate::settings_table::CmdChangeSetting<&[u8]>,
-    crate::settings_table::CmdChangeCompanySetting<&[u8]>,
-    crate::fleet::transactions::CmdSetAutoReplace,
-    crate::vehicle_transactions::clone::CmdCloneVehicle,
-    crate::vehicle_transactions::CmdStartStopVehicle,
-    crate::vehicle_transactions::mass::CmdMassStartStopVehicle,
-    crate::fleet::transactions::CmdAutoreplaceVehicle,
-    crate::vehicle_transactions::mass::CmdDepotSellAllVehicles,
-    crate::vehicle_transactions::mass::CmdDepotMassAutoReplace,
-    crate::fleet::CmdCreateGroup,
-    crate::fleet::CmdDeleteGroup,
-    crate::fleet::CmdAlterGroup<'_>,
-    crate::fleet::CmdAddVehicleGroup,
-    crate::fleet::CmdAddSharedVehicleGroup,
-    crate::fleet::CmdRemoveAllVehiclesGroup,
-    crate::fleet::CmdSetGroupFlag,
-    crate::fleet::CmdSetGroupLivery,
-    crate::orders::CmdMoveOrder,
-    crate::orders::CmdChangeTimetable,
-    crate::orders::CmdBulkChangeTimetable,
-    crate::orders::CmdSetVehicleOnTime,
-    crate::orders::CmdAutofillTimetable,
-    crate::orders::CmdSetTimetableStart,
-    crate::station_cmd::CmdOpenCloseAirport,
-    crate::objectives::CmdCreateLeagueTable<EncodedStr<'_>>,
-    crate::objectives::CmdCreateLeagueTableElement<EncodedStr<'_>>,
-    crate::objectives::CmdUpdateLeagueTableElementData<EncodedStr<'_>>,
-    crate::objectives::CmdUpdateLeagueTableElementScore<EncodedStr<'_>>,
-    crate::objectives::CmdRemoveLeagueTableElement,
-];
+static COMMANDS: [Observed; 145] = crate::command_table::every_command!(commands);
 
 /// The bytes a hexadecimal field of the oracle stands for.
 fn bytes(field: &str) -> Vec<u8> {

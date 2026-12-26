@@ -19,6 +19,7 @@ use crate::bridge::{
 };
 use crate::bridge_map::MakeRoadBridgeRamp;
 use crate::bridge_type::{BridgePieces, BridgeType};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, price};
@@ -124,6 +125,12 @@ command_args!(CMD_BUILD_BRIDGE: CmdBuildBridge {
     tile_end, tile_start, transport_type, bridge_type, road_rail_type,
 });
 
+impl PostedCommand for CmdBuildBridge {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        Ctx::of_tables().build_bridge(out, flags, *self);
+    }
+}
+
 /// `CmdBuildTunnel`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildTunnel {
@@ -136,6 +143,12 @@ pub(crate) struct CmdBuildTunnel {
 }
 
 command_args!(CMD_BUILD_TUNNEL: CmdBuildTunnel { start_tile, transport_type, road_rail_type });
+
+impl PostedCommand for CmdBuildTunnel {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        Ctx::of_tables().build_tunnel(out, flags, *self);
+    }
+}
 
 /// `Company::Get(id)`, resolved at its first access in the entry.
 struct CompanyGet {
@@ -163,6 +176,31 @@ struct Ctx<'a> {
     world: World<'a>,
 }
 
+impl Ctx<'_> {
+    /// `CmdBuildBridge` with its scratch results.
+    fn build_bridge(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildBridge) {
+        with_costs(
+            self.cost,
+            |[ret, terraform_cost_north, terraform_cost_south]| {
+                self.cmd_build_bridge(
+                    cost,
+                    ret,
+                    terraform_cost_north,
+                    terraform_cost_south,
+                    flags,
+                    args,
+                );
+            },
+        );
+    }
+    /// `CmdBuildTunnel` with its scratch result.
+    fn build_tunnel(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildTunnel) {
+        with_costs(self.cost, |[ret]| {
+            self.cmd_build_tunnel(cost, ret, flags, args);
+        });
+    }
+}
+
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
 /// entry: company counters, scratch results, towns and the nested commands of other
 /// owners.
@@ -171,6 +209,11 @@ struct Ctx<'a> {
     reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        // SAFETY: The table lives for the process.
+        Self::new(unsafe { &*crate::command_post::tile_owners().tunnel_bridge })
+    }
     /// The entry's context over the tunnel/bridge table and the tables it names.
     fn new(s: &'a TunnelBridgeServices) -> Self {
         // SAFETY: native immutable process-lifetime tables.
@@ -187,11 +230,6 @@ impl<'a> Ctx<'a> {
             company: unsafe { &*s.company },
             world: World::new(shared),
         }
-    }
-    /// A native `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
-        // SAFETY: the result lives only for the synchronous body.
-        unsafe { crate::command::with_cost(self.cost, body) }
     }
     /// `c->infrastructure.rail[rt] += delta` of the live company record `c`.
     fn add_rail_infrastructure(c: *mut CompanyInfrastructure, rt: RailType, delta: u32) {
@@ -2025,20 +2063,7 @@ pub extern "C" fn openttd_rust_build_bridge(
         bridge_type,
         road_rail_type,
     };
-    x.with_cost(|ret| {
-        x.with_cost(|terraform_cost_north| {
-            x.with_cost(|terraform_cost_south| {
-                x.cmd_build_bridge(
-                    x.c(cost),
-                    ret,
-                    terraform_cost_north,
-                    terraform_cost_south,
-                    DoCommandFlags::from_base(flags),
-                    args,
-                );
-            });
-        });
-    });
+    x.build_bridge(x.c(cost), DoCommandFlags::from_base(flags), args);
 }
 
 /// `CmdBuildTunnel`.
@@ -2058,7 +2083,7 @@ pub extern "C" fn openttd_rust_build_tunnel(
         transport_type: TransportType::from_underlying(transport_type),
         road_rail_type,
     };
-    x.with_cost(|ret| x.cmd_build_tunnel(x.c(cost), ret, DoCommandFlags::from_base(flags), args));
+    x.build_tunnel(x.c(cost), DoCommandFlags::from_base(flags), args);
 }
 
 crate::abi::layouts! {

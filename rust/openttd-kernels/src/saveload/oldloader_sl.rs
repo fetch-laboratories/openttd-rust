@@ -1474,7 +1474,7 @@ fn convert_ttd_company(c: CompanyRef, num: i32, string_id: u16, string_id_2: u16
 
 /// `LoadOldCompany`: the company `num`, which goes again without a name.
 fn load_old_company(ls: State, num: i32) -> Result<bool, Threw> {
-    let s = crate::command_post::company(ls.shared());
+    let s = crate::command_post::company();
     let Ok(c) = new_company_at(s, num) else {
         return Err(Threw);
     };
@@ -1500,8 +1500,8 @@ fn load_old_company(ls: State, num: i32) -> Result<bool, Threw> {
 
 /// `FixTTOCompanies`.
 #[expect(unsafe_code, reason = "field-sized stores to the live records")]
-fn fix_tto_companies(ls: State) {
-    let s = crate::command_post::company(ls.shared());
+fn fix_tto_companies(_ls: State) {
+    let s = crate::command_post::company();
     for c in CompanyRef::iterate(s) {
         write_field!(
             c.finances(),
