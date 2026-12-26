@@ -30,9 +30,9 @@ through `clang++ -fsyntax-only -Wmissing-field-initializers` with the build's
 other flags (#933); any Clang diagnostic there fails the check, as CI's Clang
 annotation check would. When the change removes an `#include` from a header
 under src/, every source whose own text has a condition on an option of CI's
-Dedicated job also compiles for syntax with those options, since `native` leaves
-that job to the merge queue (#1357). Sources that see the options only through a
-header are too many to compile here, so only the queue finds an error in one.
+Dedicated job also compiles for syntax with those options (#1357), before
+`native` runs that job (#1573). Sources that see the options only through a
+header are too many to compile here, so only CI finds an error in one.
 A warning in a changed file under src/ of a kind that MSVC reports too fails the
 check, since CI's annotation check fails on MSVC's (#1553). The warnings are the
 build's own: its cache replays each compile (`warning_pass`), so build first.
