@@ -3,8 +3,8 @@
 A console command makes a window of its own class with each registered `WindowDesc` and never shows
 it. It gives the panels, lists and empty widgets a size and steps that follow from their IDs, as the
 windows of the game do from their contents. It lays out each window at its smallest size and at four
-larger ones, shaded, with each plane of each selection, and with several numbers of elements in each
-matrix, at three interface scales, from left to right and from right to left. The small map and the
+larger ones, shaded, with each plane of each selection, with several numbers of elements in each
+matrix, and with other paddings, at three interface scales, from left to right and from right to left. The small map and the
 NewGRF settings hold widgets that insist on their own window, so the command opens these.
 
 Each line has a digest of all widgets with an ID and one of the widgets found on a grid of points.
@@ -34,7 +34,15 @@ LAYOUTS = (
 )
 MAIN_VIEW = ("main_gui.cpp#0", "smallest")
 # Parts of the names of layouts that some description must have.
-VARIANTS = ("shaded", "plane/", "matrix/", "/scrolled", "/clicked", "read-only/")
+VARIANTS = (
+    "shaded",
+    "plane/",
+    "matrix/",
+    "/scrolled",
+    "/clicked",
+    "padded/",
+    "read-only/",
+)
 
 
 class Scenario(core.Scenario):

@@ -251,6 +251,29 @@ static void PrintMatrices(Window *w)
 	}
 }
 
+/**
+ * Give each widget another padding on each side. In the original few widgets have that, and none in a selection.
+ * A panel or a frame sets the padding of its content itself.
+ */
+static void PrintPadded(Window *w)
+{
+	std::set<NWidgetBase *> padded;
+	for (const auto &[_, first] : w->widget_lookup) {
+		/* Most containers have no ID, but a widget knows its parent. */
+		for (NWidgetBase *wid = first; wid->parent != nullptr; wid = wid->parent) {
+			const WidgetType parent = wid->parent->type;
+			if (parent == WWT_PANEL || parent == WWT_FRAME || parent == WWT_INSET) continue;
+			if (!padded.insert(wid).second) continue;
+			const uint8_t n = static_cast<uint8_t>(padded.size() % 4);
+			wid->SetPadding(n, 9 - n, 2 * n + 1, n + 1);
+		}
+	}
+	LayOutSmallest(w);
+	Print(w, "padded/smallest");
+	LayOutLarger(w, MIDDLE.width, MIDDLE.height);
+	Print(w, "padded/larger");
+}
+
 /** Every layout of a description that needs no window of its own class. */
 static void PrintDescription(WindowDesc &desc)
 {
@@ -269,6 +292,7 @@ static void PrintDescription(WindowDesc &desc)
 	}
 	PrintPlanes(w);
 	PrintMatrices(w);
+	PrintPadded(w);
 	w->Close();
 	Window::DeleteClosedWindows();
 }
