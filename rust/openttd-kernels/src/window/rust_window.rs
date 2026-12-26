@@ -253,8 +253,11 @@ pub(super) fn receiver<'a, T: WindowHandler>(w: *const WindowRecord) -> (&'a T, 
 #[expect(unsafe_code, reason = "frees the data that `new_window` boxed")]
 pub(super) extern "C" fn destroy<T: WindowHandler>(w: *mut WindowRecord) {
     let w = WindowRef::new(w);
+    let state = w.state().cast::<StateBox<T>>();
+    // From here on `with_state` finds none, also when a `Drop` of the data looks for it.
+    w.set_state(std::ptr::null_mut());
     // SAFETY: The module's contract: the box is of this type, and nothing uses it afterwards.
-    drop(unsafe { Box::from_raw(w.state().cast::<StateBox<T>>()) });
+    drop(unsafe { Box::from_raw(state) });
     (services().delete_window)(w.as_ptr());
 }
 

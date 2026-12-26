@@ -305,9 +305,14 @@ fn desc_entries() -> Vec<WindowDescEntry> {
         file: ByteSpan::of(file),
         place,
     };
+    // MSVC writes the paths of source files with backslashes.
+    let is_same = |file: &str, path: &[u8]| {
+        let path = path.iter().map(|&c| if c == b'\\' { b'/' } else { c });
+        path.eq(file.bytes())
+    };
     let is_rust = |file: &[u8], place| {
         let mut rows = RUST_WINDOW_DESCS.iter();
-        rows.any(|row| (row.0.as_bytes(), row.1) == (file, place))
+        rows.any(|row| row.1 == place && is_same(row.0, file))
     };
     let mut entries: Vec<_> = RUST_WINDOW_DESCS
         .iter()

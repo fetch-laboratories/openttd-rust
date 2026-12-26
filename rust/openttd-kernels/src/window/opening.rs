@@ -309,6 +309,7 @@ pub(crate) fn reset_window_system() {
 /// Non-vital windows are windows other than the game selection, main toolbar, status bar, toolbar
 /// menu, and tooltip windows. Stickied windows are also considered vital.
 pub(super) fn close_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose)
             && !w.flags().test(WindowFlag::Sticky)

@@ -466,7 +466,7 @@ impl<T: WindowHandler> Table<T> {
                                     count: usize|
          -> u8 {
             // SAFETY: As above.
-            let vehicles = unsafe { crate::game_state::ffi_slice(vehicles, count) };
+            let vehicles = unsafe { crate::services::ffi_slice(vehicles, count) };
             this.on_vehicles_select(w, vehicles).into()
         }),
         show_newgrf_inspect_window: entry!(|this, w: ConstWindow| {

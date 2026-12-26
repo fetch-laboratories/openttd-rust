@@ -38,6 +38,7 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_func::is_company_buildable_vehicle_type;
 use crate::vehicle_gui::{show_vehicle_view_window, start_stop_vehicle, vehicle_clicked};
 use crate::viewport_type::{Viewport, ViewportRef};
+use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{
     SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,
 };
@@ -559,6 +560,7 @@ pub(crate) fn set_object_to_place(
     window_class: WindowClass,
     window_num: WindowNumber,
 ) {
+    assert_none_borrowed();
     if THD.window_class() != WindowClass::WC_INVALID {
         // Undo clicking on button and drag & drop
         let w = THD.get_callback_wnd();

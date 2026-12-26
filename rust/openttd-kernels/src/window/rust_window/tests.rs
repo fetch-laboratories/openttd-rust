@@ -12,6 +12,7 @@ use super::{Services, WindowCell, new_window, openttd_rust_rust_window_bind};
 use crate::company_type::CompanyID;
 use crate::geometry_type::{Point, Rect};
 use crate::services_assert::{failure_count, isolate_test};
+use crate::viewport::placing::reset_object_to_place;
 use crate::window::desc::{RustWindowDesc, WindowDefaultFlags, WindowDesc, WindowPosition};
 use crate::window::handler::WindowHandler;
 use crate::window::list::delete_closed_windows;
@@ -164,7 +165,7 @@ fn a_closure_refuses_each_way_into_a_window() {
     };
     let cls = WindowClass::WC_TOWN_VIEW;
 
-    let entering: [(&str, &dyn Fn()); 12] = [
+    let entering: [(&str, &dyn Fn()); 15] = [
         ("a callback", &|| w.on_game_tick()),
         ("invalidate", &|| {
             invalidate_window_data(cls, NUMBER, 0, true);
@@ -180,6 +181,9 @@ fn a_closure_refuses_each_way_into_a_window() {
         ("vital", &hide_vital_windows),
         ("not vital", &close_all_non_vital_windows),
         ("construction", &close_construction_windows),
+        ("children", &|| w.close_child_windows(cls)),
+        ("a child", &|| w.close_child_window_by_id(cls, NUMBER)),
+        ("placing an object", &reset_object_to_place),
         ("focus", &|| set_focused_window(None)),
         ("a window of C++", &small_map_center_on_current_pos),
         ("a new window", &|| {

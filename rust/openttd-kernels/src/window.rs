@@ -338,6 +338,7 @@ impl WindowRef {
     /// `CloseChildWindows`: close all children a window might have in a head-recursive manner. `wc`
     /// is the window class of the window to remove; `WC_INVALID` if class does not matter.
     pub(crate) fn close_child_windows(self, wc: WindowClass) {
+        assert_none_borrowed();
         while let Some(child) = self.find_child_window(wc) {
             child.close(0);
         }
@@ -346,6 +347,7 @@ impl WindowRef {
     /// `CloseChildWindowById`: close all children a window might have in a head-recursive manner,
     /// by their class and window number.
     pub(crate) fn close_child_window_by_id(self, wc: WindowClass, number: WindowNumber) {
+        assert_none_borrowed();
         while let Some(child) = self.find_child_window_by_id(wc, number) {
             child.close(0);
         }
