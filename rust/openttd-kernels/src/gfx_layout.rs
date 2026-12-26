@@ -173,11 +173,12 @@ impl FontState {
     fn set_colour(&mut self, c: TextColour) {
         const COLOUR_MASK: u16 = TextColour::TC_COLOUR_MASK.to_underlying();
         const COLOUR_AND_FLAGS: u16 = COLOUR_MASK | TextColour::TC_FLAGS_MASK.to_underlying();
+        const BLUE: u16 = TextColour::TC_BLUE.to_underlying();
         const BLACK: u16 = TextColour::TC_BLACK.to_underlying();
         const INVALID: u16 = TextColour::TC_INVALID.to_underlying();
         native_assert!(matches!(
             c.to_underlying() & COLOUR_MASK,
-            0..=BLACK | INVALID
+            BLUE..=BLACK | INVALID
         ));
         native_assert!(c.to_underlying() & COLOUR_AND_FLAGS == c.to_underlying());
         if self.cur_colour.to_underlying() & TextColour::TC_FORCED.to_underlying() == 0 {

@@ -172,7 +172,8 @@ impl Buffer {
         script: Option<&CStr>,
         language: &CStr,
     ) {
-        // SAFETY: The module's contract; the names are terminated, and none is null.
+        // SAFETY: The module's contract; the names are terminated, and the library takes a null
+        // name of a script for an invalid one.
         unsafe {
             hb_buffer_set_direction(self.0, direction);
             let script = script.map_or(ptr::null(), CStr::as_ptr);
