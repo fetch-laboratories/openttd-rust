@@ -1,0 +1,556 @@
+"""Drawn NewGRF sprites: which sprite each lookup gives a tile, a vehicle and a window (#1447).
+
+A lookup's answer reaches no save, so the frames show it. The first-party file `lookups()`
+binds sprite groups to the original's own rail and road types, canal features and engines, and
+defines a station and an airport. Nearly every group ends in `hashed`, which takes each
+variable that its lookup can ask for into one number and picks a sprite set by it. Each set is
+of blocks with a colour and a size of their own, so that a wrong variable, random bit, group or
+register shows as wrong pixels.
+
+`draw-newgrf-lookups` draws a whole map with that file. `gui-newgrf-lookups` (`gui.py`) opens
+the windows that ask for a sprite without a tile or a vehicle, and builds the station.
+`draw-community-newgrf-arctic` draws a map played with the pinned community sets, which stay
+out of Git and are fetched where it runs (ADR 0015).
+"""
+
+import hashlib
+import struct
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import community_ai, community_newgrf, core, drawing, newgrf_sets, savegame
+from .core import ROOT
+from .newgrf_loading import (
+    Real,
+    Sprite,
+    change,
+    dword,
+    grf,
+    grf_property,
+    info,
+    sprite_binding,
+    word,
+)
+
+Scenario = dict[str, Any]
+
+NAME = "draw-newgrf-lookups"
+COMMUNITY = "draw-community-newgrf-arctic"
+SAVE = ROOT / "migration/saves/padhattan-ridge-2016.sav"
+BLITTERS = {NAME: "32bpp-optimized", COMMUNITY: "8bpp-optimized"}
+GRFID = b"NL47"
+FILENAME = "newgrf-lookups.grf"
+
+# GrfSpecFeature.
+TRAINS, ROADVEHICLES, SHIPS, AIRCRAFT, STATIONS, CANALS = range(6)
+GLOBAL, AIRPORTS, RAILTYPES, ROADTYPES, TRAMTYPES = 8, 13, 16, 18, 19
+
+# Variables of `hashed`: number, shift and mask.
+CALLBACK_PARAMETER_1 = (0x10, 0, 0xFFFFFFFF)
+CALLBACK_PARAMETER_2 = (0x18, 0, 0xFFFFFFFF)
+RANDOM_BITS = (0x5F, 8, 0xFFFFFF)
+TYPE_VARIABLES = (
+    CALLBACK_PARAMETER_1,
+    CALLBACK_PARAMETER_2,
+    RANDOM_BITS,
+    *((variable, 0, 0xFFFFFFFF) for variable in range(0x40, 0x46)),
+)
+CANAL_VARIABLES = (
+    RANDOM_BITS,
+    *((variable, 0, 0xFFFFFFFF) for variable in range(0x80, 0x84)),
+)
+VEHICLE_VARIABLES = (
+    CALLBACK_PARAMETER_1,
+    RANDOM_BITS,
+    (0x40, 0, 0xFFFFFF),
+    (0x43, 0, 0xFFFFFFFF),
+    (0x9F, 0, 0xFF),  # `direction`, which `rotor_in_gui` replaces.
+)
+STATION_VARIABLES = (
+    CALLBACK_PARAMETER_1,
+    CALLBACK_PARAMETER_2,
+    RANDOM_BITS,
+    (0x40, 0, 0xFFFFFFFF),
+    (0x42, 0, 0xFFFFFFFF),
+)
+
+# DeterministicSpriteGroupAdjustOperation.
+ADD, UMOD, MUL, STORE, RESULT = 0x00, 0x09, 0x0A, 0x0E, 0x0F
+CONSTANT = 0x1A  # The variable of all ones.
+CONTINUE_STACK = 1 << 31
+FAILED = 0x7FFF  # No group of this file: a lookup that finds nothing.
+PALETTE_RECOLOUR_START = 775
+
+
+def adjusts(*terms: tuple[int, int, int, int]) -> bytes:
+    """Variable adjustments of an operation, a variable, a shift and a mask each. The first
+    one's operation is always an addition to zero and is not written."""
+    encoded = b""
+    for index, (operation, variable, shift, mask) in enumerate(terms):
+        more = 0x20 if index + 1 < len(terms) else 0
+        encoded += bytes((operation,)) if index else b""
+        encoded += bytes((variable, shift | more)) + dword(mask)
+    return encoded
+
+
+def choice(
+    feature: int, setid: int, terms: bytes, groups: Mapping[int, int], default: int
+) -> bytes:
+    """A deterministic group of double words over the self scope."""
+    return (
+        bytes((2, feature, setid, 0x89))
+        + terms
+        + bytes((len(groups),))
+        + b"".join(word(g) + dword(v) + dword(v) for v, g in groups.items())
+        + word(default)
+    )
+
+
+def hashed(
+    feature: int,
+    setid: int,
+    variables: Sequence[tuple[int, int, int]],
+    groups: Sequence[int],
+) -> bytes:
+    """One of the groups, by every variable: h = h * 31 + variable, then h modulo their
+    number, to which 31 must be prime."""
+    first, *others = variables
+    terms = [(ADD, *first)]
+    for variable in others:
+        terms += [(MUL, CONSTANT, 0, 31), (ADD, *variable)]
+    terms.append((UMOD, CONSTANT, 0, len(groups)))
+    return choice(feature, setid, adjusts(*terms), dict(enumerate(groups)), groups[-1])
+
+
+def result(feature: int, setid: int, sprite_set: int) -> bytes:
+    """A group of one sprite set of the last Action 1."""
+    return bytes((2, feature, setid, 1, 0)) + word(sprite_set)
+
+
+@dataclass
+class File:
+    """The sprites of a file, in order."""
+
+    actions: list[Sprite] = field(default_factory=list)
+    drawn: int = 0
+
+    def add(self, *actions: Sprite) -> None:
+        self.actions += actions
+
+    def sets(self, feature: int, count: int, sprites: int, at: tuple[int, int]) -> None:
+        """Action 1 with sets of blocks, no two of which look the same nearby: the colour
+        goes through the palette from one block to the next, and the size has other periods."""
+        self.add(bytes((1, feature, count, sprites)))
+        for _ in range(count * sprites):
+            n = self.drawn
+            self.drawn += 1
+            # Colours of the palette's fixed part, without its company colours and the blue
+            # of its transparent index.
+            self.add(Real(1 + n * 7 % 0xC5, 4 + n % 11, 3 + n % 7, *at))
+
+    def lookup(
+        self,
+        feature: int,
+        variables: Sequence[tuple[int, int, int]],
+        sprites: int,
+        at: tuple[int, int] = (-4, 8),
+        first: int = 0,
+    ) -> int:
+        """Five sets of sprites, in groups from `first` on, and their choice by every
+        variable; returns the choice's ID."""
+        self.sets(feature, 5, sprites, at)
+        self.add(*(result(feature, first + i, i) for i in range(5)))
+        chosen = first + 5
+        self.add(hashed(feature, chosen, variables, range(first, chosen)))
+        return chosen
+
+
+# RailTypeSpriteGroup and the number of sprites that the original draws of it. The fences take
+# a number modulo that of the set, so theirs is not eight, the default's.
+RAIL_GROUPS = {
+    0: 16,  # RTSG_CURSORS
+    1: 16,  # RTSG_OVERLAY
+    2: 16,  # RTSG_GROUND
+    3: 8,  # RTSG_TUNNEL
+    4: 28,  # RTSG_WIRES
+    5: 8,  # RTSG_PYLONS
+    6: 12,  # RTSG_BRIDGE
+    7: 10,  # RTSG_CROSSING
+    8: 8,  # RTSG_DEPOT
+    9: 5,  # RTSG_FENCES
+    10: 8,  # RTSG_TUNNEL_PORTAL
+    11: 16,  # RTSG_SIGNALS
+    12: 16,  # RTSG_GROUND_COMPLETE
+}
+# RoadTypeSpriteGroup, likewise.
+ROAD_GROUPS = {
+    0: 12,  # ROTSG_CURSORS
+    1: 19,  # ROTSG_OVERLAY
+    2: 19,  # ROTSG_GROUND
+    3: 4,  # ROTSG_TUNNEL
+    4: 19,  # ROTSG_CATENARY_FRONT
+    5: 19,  # ROTSG_CATENARY_BACK
+    6: 6,  # ROTSG_BRIDGE
+    8: 8,  # ROTSG_DEPOT
+    10: 8,  # ROTSG_ROADSTOP
+    11: 6,  # ROTSG_ONEWAY
+}
+
+
+def track_types(file: File) -> None:
+    """The original's rail, electric rail and monorail types, its road and its tram type. The
+    file's translation tables leave out electric rail and tram (0xFE of variable 0x45).
+    Monorail has no ground group, so that its track is drawn whole."""
+    file.add(
+        change(GLOBAL, 0, 2, [(0x12, b"MONORAIL")]),
+        change(GLOBAL, 0, 2, [(0x16, b"HWAYROAD")]),
+        change(GLOBAL, 0, 1, [(0x17, b"TRAM")]),
+    )
+    for local, (label, groups) in enumerate(
+        (
+            (b"RAIL", RAIL_GROUPS),
+            (b"ELRL", RAIL_GROUPS),
+            (b"MONO", {g: RAIL_GROUPS[g] for g in (0, 8, 9, 10, 11)}),
+        )
+    ):
+        track_type(file, RAILTYPES, local, label, groups)
+    track_type(file, ROADTYPES, 0, b"ROAD", ROAD_GROUPS)
+    file.add(grf_property(ROADTYPES, 0, 0x10, b"\x01"))  # With catenary.
+    track_type(file, TRAMTYPES, 0, b"ELRL", ROAD_GROUPS)
+
+
+def track_type(
+    file: File, feature: int, local: int, label: bytes, groups: Mapping[int, int]
+) -> None:
+    file.add(grf_property(feature, local, 0x08, label))
+    for group, sprites in groups.items():
+        at = (-24 + group % 4 * 12, 4 + group % 3 * 6)
+        chosen = file.lookup(feature, TYPE_VARIABLES, sprites, at)
+        file.add(sprite_binding(feature, [local], [(group, chosen)], chosen))
+
+
+def canals(file: File) -> None:
+    """Each canal feature. The dikes and the locks have the sprite offset callback, which
+    turns a tile's edges by its variables; the slopes start with a flat sprite."""
+    counts = {0: 5, 1: 24, 2: 24, 3: 1, 4: 4, 5: 5, 6: 60, 7: 5, 8: 1}
+    offsets = 100
+    callbacks = [0x8000 + offset for offset in range(3)]
+    file.add(
+        hashed(CANALS, offsets, (*CANAL_VARIABLES, CALLBACK_PARAMETER_1), callbacks)
+    )
+    for feature, sprites in counts.items():
+        called = feature in (1, 2)
+        chosen = file.lookup(
+            CANALS, CANAL_VARIABLES, sprites + 3 * called, (-20 + feature * 4, 6)
+        )
+        if called:
+            is_callback = adjusts((ADD, 0x0C, 0, 0xFFFF))
+            root = chosen + 1
+            file.add(choice(CANALS, root, is_callback, {0x147: offsets}, chosen))
+            file.add(grf_property(CANALS, feature, 0x08, b"\x01"))
+            chosen = root
+        if feature in (0, 5):
+            file.add(grf_property(CANALS, feature, 0x09, b"\x01"))
+        file.add(sprite_binding(CANALS, [feature], [], chosen))
+
+
+# Engines by their local IDs, which are the original's: those of vehicles of the save, but for
+# the last multihead engine and bus, which the purchase lists still show.
+SPRITE_PROPERTY = {TRAINS: 0x12, ROADVEHICLES: 0x0E, SHIPS: 0x08, AIRCRAFT: 0x08}
+FLAGS_PROPERTY = {TRAINS: 0x27, ROADVEHICLES: 0x1C, SHIPS: 0x17, AIRCRAFT: 0x17}
+SPRITE_STACK = 0x80
+FIRST_ENGINE = {TRAINS: 0, ROADVEHICLES: 116, SHIPS: 204, AIRCRAFT: 215}
+MULTIHEAD, HEAD, OVERRIDDEN_WAGON, LOADED_WAGON, FAILED_WAGON = 22, 26, 31, 57, 33
+SOLD_MULTIHEAD = 25
+STACKED_BUS, TRUCK, SOLD_BUS = 2, 23, 3
+FERRY, STACKED_SHIP = 3, 4
+PLANE, HELICOPTER, STACKED_HELICOPTER, PLAIN_HELICOPTER = 9, 39, 32, 38
+# Local engine IDs whose vehicles show a sprite of the file.
+CUSTOM_ENGINES = {
+    TRAINS: (
+        *(MULTIHEAD, HEAD, OVERRIDDEN_WAGON, LOADED_WAGON, FAILED_WAGON),
+        SOLD_MULTIHEAD,
+    ),
+    ROADVEHICLES: (STACKED_BUS, TRUCK, SOLD_BUS),
+    SHIPS: (FERRY, STACKED_SHIP),
+    AIRCRAFT: (PLANE, HELICOPTER, STACKED_HELICOPTER, PLAIN_HELICOPTER),
+}
+
+
+def stack(file: File, feature: int) -> int:
+    """A stack of three sprites in four layers: the first and the last recoloured through
+    register 0x100, the second empty, which must not end the stack."""
+    layers = []
+    for layer, (register, sets) in enumerate(
+        (
+            (CONTINUE_STACK | PALETTE_RECOLOUR_START + 3, 5),
+            (CONTINUE_STACK, 0),
+            (CONTINUE_STACK, 5),
+            (PALETTE_RECOLOUR_START + 9, 5),
+        )
+    ):
+        first = layer * 10
+        target = FAILED
+        if sets:
+            at = (-9 + layer * 5, -12 + layer * 3)
+            target = file.lookup(feature, VEHICLE_VARIABLES, 8, at, first=first)
+        store = adjusts(
+            (ADD, CONSTANT, 0, register),
+            (STORE, CONSTANT, 0, 0x100),
+            (RESULT, CONSTANT, 0, 0),
+        )
+        layers.append(first + 9)
+        file.add(choice(feature, first + 9, store, {0: target}, target))
+    chosen = 60
+    by_layer = adjusts((ADD, 0x10, 8, 0xFF))
+    file.add(
+        choice(feature, chosen, by_layer, dict(enumerate(layers)), layers[-1]),
+    )
+    return chosen
+
+
+def vehicles(file: File) -> None:
+    for feature, engines in CUSTOM_ENGINES.items():
+        for local in engines:
+            file.add(grf_property(feature, local, SPRITE_PROPERTY[feature], b"\xfd"))
+    # Eight directions, four, or three, which the direction is taken modulo.
+    for feature, local, sprites in (
+        (TRAINS, MULTIHEAD, 8),
+        (TRAINS, SOLD_MULTIHEAD, 8),
+        (ROADVEHICLES, TRUCK, 3),
+        (ROADVEHICLES, SOLD_BUS, 8),
+        (SHIPS, FERRY, 4),
+        (AIRCRAFT, PLANE, 8),
+        (AIRCRAFT, PLAIN_HELICOPTER, 8),
+    ):
+        chosen = file.lookup(feature, VEHICLE_VARIABLES, sprites, (-6, -9))
+        file.add(sprite_binding(feature, [local], [], chosen))
+    for feature, local in (
+        (ROADVEHICLES, STACKED_BUS),
+        (SHIPS, STACKED_SHIP),
+        (AIRCRAFT, STACKED_HELICOPTER),
+    ):
+        file.add(
+            grf_property(
+                feature, local, FLAGS_PROPERTY[feature], bytes((SPRITE_STACK,))
+            )
+        )
+        file.add(sprite_binding(feature, [local], [], stack(file, feature)))
+    # A lookup that finds nothing: the original's sprite is drawn.
+    file.sets(TRAINS, 1, 1, (0, 0))
+    file.add(choice(TRAINS, 0, adjusts((ADD, 0x10, 0, 0)), {0: FAILED}, FAILED))
+    file.add(sprite_binding(TRAINS, [FAILED_WAGON], [], 0))
+    # The wagon's own sprites, and those that the engine at its head gives it.
+    chosen = file.lookup(TRAINS, VEHICLE_VARIABLES, 8, (-6, -9))
+    file.add(sprite_binding(TRAINS, [OVERRIDDEN_WAGON], [], chosen))
+    chosen = file.lookup(TRAINS, VEHICLE_VARIABLES, 8, (-6, -9))
+    file.add(sprite_binding(TRAINS, [HEAD], [], chosen))
+    chosen = file.lookup(TRAINS, VEHICLE_VARIABLES, 8, (-3, -14))
+    file.add(sprite_binding(TRAINS, [OVERRIDDEN_WAGON], [], chosen, override=True))
+    # Two loads, moving and at a station.
+    file.sets(TRAINS, 4, 8, (-6, -9))
+    file.add(bytes((2, TRAINS, 0, 2, 2)) + b"".join(map(word, range(4))))
+    file.add(sprite_binding(TRAINS, [LOADED_WAGON], [], 0))
+    # Rotors: an override of the helicopter by itself. The stacked one's has a stack too.
+    chosen = file.lookup(AIRCRAFT, VEHICLE_VARIABLES, 8, (-6, -9))
+    file.add(sprite_binding(AIRCRAFT, [HELICOPTER], [], chosen))
+    chosen = file.lookup(AIRCRAFT, VEHICLE_VARIABLES, 3, (-10, -16))
+    file.add(sprite_binding(AIRCRAFT, [HELICOPTER], [], chosen, override=True))
+    file.add(sprite_binding(AIRCRAFT, [STACKED_HELICOPTER], [], stack(file, AIRCRAFT)))
+    rotor = stack(file, AIRCRAFT)
+    file.add(sprite_binding(AIRCRAFT, [STACKED_HELICOPTER], [], rotor, override=True))
+
+
+def texts(first: int, *values: bytes) -> bytes:
+    """Action 4: English texts of the file, from an ID on."""
+    ends = b"".join(value + b"\0" for value in values)
+    return bytes((4, 0x48, 0x81, len(values))) + word(first) + ends
+
+
+# CBID_AIRPORT_ADDITIONAL_TEXT and CBID_AIRPORT_LAYOUT_NAME.
+ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
+
+
+def airport(file: File) -> None:
+    """An airport of the original's large class with two layouts, a preview sprite for each, a
+    layout name that a callback gives by its number, and an additional text that one gives by
+    register 0x100 (0x40F). It is not built, so one tile is enough of a layout."""
+    layouts = b"".join(bytes((turn, 0, 0, 5, 0, 0x80)) for turn in (0, 2))
+    file.add(
+        texts(
+            0xD000, b"Lookup name", b"Lookup layout", b"Lookup text", b"Lookup airport"
+        ),
+        grf_property(AIRPORTS, 0, 0x08, b"\x01"),
+        grf_property(AIRPORTS, 0, 0x0A, b"\x02" + dword(len(layouts)) + layouts),
+        grf_property(AIRPORTS, 0, 0x10, word(0xD003)),
+    )
+    preview = file.lookup(AIRPORTS, (CALLBACK_PARAMETER_1, (0x40, 0, 0xFF)), 1, (0, 0))
+    additional = adjusts(
+        (ADD, CONSTANT, 0, 0xD002),
+        (STORE, CONSTANT, 0, 0x100),
+        (RESULT, CONSTANT, 0, 0),
+    )
+    by_callback = adjusts((ADD, 0x0C, 0, 0xFFFF))
+    root = {ADDITIONAL_TEXT: 20, LAYOUT_NAME: 0x8001}
+    file.add(
+        choice(AIRPORTS, 20, additional, {0: 0x840F}, 0x840F),
+        choice(AIRPORTS, 21, by_callback, root, preview),
+        sprite_binding(AIRPORTS, [0], [(0xFF, 21)], 21),
+    )
+
+
+def station(file: File) -> None:
+    """A station in a class of its own, with the original's tile layouts, whose ground sprite
+    is looked up by itself, and with foundations of its own. Variable 0x10 tells the three
+    lookups apart; a foundation adds register 0x100."""
+    file.add(
+        texts(0xD010, b"Lookup class", b"Lookup station"),
+        grf_property(STATIONS, 0, 0x08, b"NL47"),
+        grf_property(STATIONS, 0, 0x09, bytes((8,)) + station_layouts()),
+        # Separate ground sprites and foundations of its own.
+        grf_property(STATIONS, 0, 0x13, b"\x09"),
+        grf_property(STATIONS, 0, 0x1C, word(0xD011)),
+        grf_property(STATIONS, 0, 0x1D, word(0xD010)),
+    )
+    # The purchase list asks without a station, whose groups are of another cargo type.
+    bought = file.lookup(STATIONS, STATION_VARIABLES, 12, (-10, -4))
+    built = file.lookup(STATIONS, STATION_VARIABLES, 12, (-10, -4), first=10)
+    foundation = file.lookup(STATIONS, STATION_VARIABLES, 12, (-16, 2), first=20)
+    offset = adjusts(
+        (ADD, CONSTANT, 0, 2),
+        (STORE, CONSTANT, 0, 0x100),
+        (RESULT, CONSTANT, 0, 0),
+    )
+    by_lookup = adjusts((ADD, 0x10, 0, 0xFF))
+    file.add(
+        choice(STATIONS, 30, offset, {0: foundation}, foundation),
+        choice(STATIONS, 31, by_lookup, {2: 30}, built),
+        sprite_binding(STATIONS, [0], [(0xFF, bought)], 31),
+    )
+
+
+def station_layouts() -> bytes:
+    """Eight layouts of a ground sprite and one building, both of the file: bit 15 of the
+    colour says so of a ground sprite, and the opposite of a building."""
+    layouts = b""
+    for tile in range(8):
+        layouts += word(0x42D + tile % 2) + word(0x8000)
+        layouts += bytes((0, 0, 0, 16, 5, 2)) + word(0x42D + 2 + tile) + word(0)
+        layouts += b"\x80"
+    return layouts
+
+
+def lookups() -> bytes:
+    """The file of the first two scenarios."""
+    file = File([info(GRFID)])
+    track_types(file)
+    canals(file)
+    vehicles(file)
+    airport(file)
+    station(file)
+    return grf(file.actions, 2)
+
+
+def md5sum(contents: bytes) -> bytes:
+    """`CalcGRFMD5Sum`: of the header and the data section of a version 2 container."""
+    end = 14 + struct.unpack_from("<I", contents, 10)[0]
+    return hashlib.md5(contents[:end], usedforsecurity=False).digest()
+
+
+CUSTOM, CUSTOM_REVERSED = 0xFD, 0xFE  # CUSTOM_VEHICLE_SPRITENUM and its reversed one.
+SHADOW, ROTOR, ARTICULATED = 4, 6, 1
+
+
+def vehicle_changes(chunks: core.Chunks) -> dict[int, dict[str, int]]:
+    """Every vehicle of CUSTOM_ENGINES shows custom sprites; the rear head reversed ones."""
+    changes = {}
+    for index, row in core.rows(chunks).items():
+        found = {path.rsplit("/", 1)[-1]: path for path in row}
+        if "engine_type" not in found:
+            continue
+        feature = row["type"]
+        local = row[found["engine_type"]] - FIRST_ENGINE[feature]
+        if local not in CUSTOM_ENGINES[feature]:
+            continue
+        subtype = row[found["subtype"]]
+        if feature == AIRCRAFT and subtype in (SHADOW, ROTOR):
+            continue
+        rear = feature == TRAINS and local == MULTIHEAD and row[found["spritenum"]] % 2
+        path = found["spritenum"]
+        changes[index] = {path: CUSTOM_REVERSED if rear else CUSTOM}
+    kinds = {core.rows(chunks)[index]["type"] for index in changes}
+    if kinds != set(CUSTOM_ENGINES):
+        raise RuntimeError(f"the save has custom vehicles of types {kinds} alone")
+    return changes
+
+
+def lookup_save(save: Path, folder: Path) -> Path:
+    """The save as if it had been played with the file."""
+    chunks = core.read_save(save)
+    patched = folder / "patched.sav"
+    core.patch(save, patched, {"VEHS": vehicle_changes(chunks)})
+    contents = lookups()
+    row = savegame.NewGRFRow(FILENAME, GRFID, md5sum(contents))
+    target = folder / "lookups.sav"
+    target.write_bytes(savegame.set_newgrfs(patched.read_bytes(), [row]))
+    return target
+
+
+def install_lookups(run_dir: Path) -> None:
+    contents = lookups()
+    for personal in newgrf_sets.PERSONAL_FOLDERS:
+        target = run_dir / personal / "newgrf"
+        target.mkdir(parents=True, exist_ok=True)
+        (target / FILENAME).write_bytes(contents)
+
+
+def scenarios(soak: bool) -> list[Scenario]:
+    drawn = drawing.scenarios(soak)[0]
+    return [
+        {**drawn, "name": NAME, "save": str(SAVE)},
+        {**drawn, "name": COMMUNITY, "save": str(community_newgrf.FIXTURE)},
+    ]
+
+
+def install(scenario: Scenario, run_dir: Path) -> None:
+    if scenario["name"] == NAME:
+        install_lookups(run_dir)
+        return
+    # The save's AIs too, whose absence would replace them. Both games are paused.
+    community_ai.install({**scenario, "community_ai": "reload"}, run_dir)
+    newgrf_sets.install_sets(run_dir)
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    return [*drawing.arguments(BLITTERS[scenario["name"]]), "-d", "grf=1"]
+
+
+def game_environment(scenario: Scenario) -> dict[str, str]:
+    return drawing.game_environment(scenario)
+
+
+def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
+    save = drawing.comparable_save(scenario, job)
+    if scenario["name"] == NAME:
+        save = lookup_save(save, save.parent)
+    return dict(scenario, save=str(save))
+
+
+def check_loaded(run: Mapping[str, Any]) -> None:
+    """A game without the save's files draws the original's sprites in both roles."""
+    missing = [line for line in run["log"] if "NewGRF" in line and "not found" in line]
+    if missing:
+        raise RuntimeError(f"{run['dir']}: {missing[0]}")
+
+
+def check(
+    scenario: Scenario,
+    run: dict[str, Any],
+    mode: str,
+    role: str,
+    result: dict[str, Any],
+) -> None:
+    check_loaded(run)
+    drawing.check_images(run, mode, role, result, BLITTERS[scenario["name"]])
