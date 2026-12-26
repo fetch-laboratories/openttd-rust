@@ -15,7 +15,7 @@ A Rust game-code change is ready for review when nothing remains on the [porting
 - Run the fixtures calling the changed functions (comparison probes and ABI probes under `tools/migration/windows-abi/`). Preflight only compiles them; only a run catches a fixture relying on a replaced service read.
 - Run here only the few scenarios that directly exercise the changed bodies ([local simulations](workflow.md#checks)); the rest of the plan's Evidence is observed by the `native` run.
 - Count no speed, even where the plan asks ([speed](speed.md#policy)).
-- Write each test and scenario observation in the plan's Evidence. If one cannot be built from in-scope fixtures, record the departure in the PR body and list the gap on the sub-issue of #156 that fits it (not in a comment on #156).
+- Write each test and scenario observation in the plan's Evidence. Work you leave, such as an observation in-scope fixtures cannot build (on the sub-issue of #156 that fits it) or a stay the plan did not place, goes in a comment on the open issue that will do it, linked from the PR's Residue; `ci.py enqueue` refuses an item without one.
 - For an ownership port, run `python3 tools/port-metrics.py` for the PR body's Metrics section and keep the owning Rust module's `//!` doc comment current.
 
 ## Messaging root

@@ -16,7 +16,7 @@ Agent: <agent path> | Model: <exact model> | Reasoning effort: <effort>
 
 ## Residue
 
-<!-- Each item this PR leaves for later, with its reason and a link to the comment on its owner issue that holds it (docs/planning.md#issue-placement-and-deferral), or "None". -->
+<!-- Each item this PR leaves for later (a stay, an untested path, a divergence to fix), with its reason and a link to the comment on the open issue that will do it (docs/planning.md#issue-placement-and-deferral), or "None". ci.py enqueue refuses an item without such a link. -->
 
 ## Checks
 
@@ -28,7 +28,7 @@ Agent: <agent path> | Model: <exact model> | Reasoning effort: <effort>
 
 ## Known limits
 
-<!-- List divergences, uncovered domains and follow-up issues, or write "None". -->
+<!-- Notes that hand no work on, such as a quirk the original shares or a departure from the plan, or "None". Work for an issue or a phase goes under Residue. -->
 
 <!--
 Review report (reviewer posts it as a separate comment):

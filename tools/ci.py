@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import quote, urlsplit
@@ -26,6 +26,7 @@ import ci_review_gate
 import cleanup_contract
 import joined_check
 import preflight_stamp
+import residue_holders
 import review_report
 import review_report_comment
 import review_start
@@ -704,6 +705,81 @@ def require_attribution(pr: int, body: str | None) -> None:
             f"PR #{pr}'s body has no attribution line; add one in the form "
             "`Agent: <path> | Model: <exact model> | Reasoning effort: <effort>`"
         )
+
+
+# GitHub closes an issue a body names after one of these words (any form).
+# GitHub closes an issue a body names after one of these words (any form, an
+# optional colon); an issue linked by hand in the sidebar closes too.
+CLOSING_WORD = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)", re.I
+)
+MISSING = re.compile(r"HTTP 404|Not Found")
+
+
+def residue_read(repository: str, path: str) -> dict | None:
+    """What GitHub holds at path, or None when it says there is nothing; a read
+    that fails otherwise raises, since the gate cannot then verify a holder."""
+    try:
+        return api(repository, path)
+    except subprocess.CalledProcessError as error:
+        if MISSING.search(f"{error.stderr or ''} {error.output or ''}"):
+            return None
+        raise ValueError(
+            f"cannot verify the PR's residue: reading {path} failed; run enqueue again"
+        ) from error
+
+
+def closing_issues(repository: str, pr: int, body: str) -> set[int]:
+    """The issues the merge closes: named after a closing word, or linked."""
+    linked = json.loads(
+        gh("pr", "view", str(pr), "--repo", repository, "--json",
+           "closingIssuesReferences")
+    )["closingIssuesReferences"]  # fmt: skip
+    return {int(n) for n in CLOSING_WORD.findall(body)} | {
+        int(issue["number"]) for issue in linked
+    }
+
+
+def unheld_residue(repository: str, pr: int, body: str) -> list[str]:
+    """The items of the body's Residue and Known limits that no comment on an
+    open issue holds (#1441, docs/planning.md#issue-placement-and-deferral)."""
+    if not residue_holders.items(body):
+        return []
+
+    @cache
+    def comment_issue(comment: int) -> int | None:
+        found = residue_read(repository, f"issues/comments/{comment}")
+        return int(found["issue_url"].rsplit("/", 1)[1]) if found else None
+
+    @cache
+    def ref(number: int) -> residue_holders.Ref | None:
+        found = residue_read(repository, f"issues/{number}")
+        if found is None:
+            return None
+        subs = (found.get("sub_issues_summary") or {}).get("total") or 0
+        return residue_holders.Ref(
+            "pull_request" in found,
+            found["state"] == "open",
+            subs >= residue_holders.TRACKER_SUB_ISSUES,
+        )
+
+    return residue_holders.problems(
+        body,
+        closing_issues(repository, pr, body),
+        residue_holders.part_of(body),
+        comment_issue,
+        ref,
+    )
+
+
+def residue_gate(
+    repository: str, pr: int, body: str, override: str | None
+) -> list[str]:
+    """Refuse residue no open issue holds; under --override, return it as skipped."""
+    unheld = unheld_residue(repository, pr, body)
+    if unheld and override is None:
+        raise ValueError(residue_holders.message(pr, unheld))
+    return ["work no open issue holds: " + "; ".join(unheld)] if unheld else []
 
 
 def still_at(repository: str, pr: int, head: str) -> dict:
@@ -2372,6 +2448,7 @@ def checked_gate(
         repository, pr, pull, head, files, review_facts.reports, read.comparison
     )
     skipped = review_demands(ctx, review_facts, options, (comments, reviews))
+    skipped += residue_gate(repository, pr, pull.get("body") or "", options.override)
     return head, read, review_facts.reports, skipped
 
 
