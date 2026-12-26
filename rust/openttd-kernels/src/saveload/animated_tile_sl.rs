@@ -114,7 +114,7 @@ mod tests {
         false
     }
 
-    /// A Rust table's vector asks the native `std::vector::reserve` check for its length
+    /// A vector field asks the native `std::vector::reserve` check for its length
     /// before it reserves, and a length it refuses fails the load with the native status,
     /// before any element is read.
     #[test]

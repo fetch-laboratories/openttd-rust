@@ -423,7 +423,7 @@ fn link_graph_job_desc() -> &'static [SaveLoad] {
                     .relocated(offset_of!(LinkGraphJob, settings) + member)
             })
             .collect();
-        saveloads.extend(JOB_DESC.iter().map(SaveLoad::copy));
+        saveloads.extend(JOB_DESC.iter().cloned());
         saveloads
     })
 }
