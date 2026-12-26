@@ -201,6 +201,28 @@ class CandidateAloneTests(unittest.TestCase):
             )
         )
 
+    def test_a_report_in_a_shared_preparation_folder_is_read(self) -> None:
+        """`disasters`, `effects` and `aircraft` prepare beside the scenario."""
+        roots = []
+
+        def prepare(
+            scenario: core.Scenario, job: core.Job, result: core.Result
+        ) -> core.Scenario:
+            roots.append(job.out)
+            folder = job.out / "disaster-fixtures/world/sanitizer"
+            folder.mkdir(parents=True)
+            (folder / "report.7").write_text(
+                "==7==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
+                "    #0 0x55 in tile::hash ../rust/a.rs:5\n"
+            )
+            raise RuntimeError("the fixture's game failed")
+
+        with patch.object(candidate_alone, "prepare_scenario", prepare):
+            result = self.run_one()
+        self.assertEqual(roots, [self.folder()])
+        self.assertFalse(result["passed"])
+        self.assertIn("heap-use-after-free", result["problems"][0])
+
     def folder(self) -> Path:
         return self.out / candidate_alone.FOLDER / "one"
 

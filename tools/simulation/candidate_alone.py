@@ -28,7 +28,9 @@ from .models import (
     empty_stats,
 )
 
-# The games of the candidate alone, beside the scenarios' own folders.
+# The games of the candidate alone, beside the scenarios' own folders: a root for each
+# scenario, since some modules prepare in a folder that a run's scenarios share, and
+# a report there must reach every scenario that uses it.
 FOLDER = "candidate-alone"
 MODES: tuple[tuple[Mode, bool], ...] = (("snapshots", True), ("plain", False))
 
@@ -96,6 +98,7 @@ def run(
     folder = out / FOLDER / name
     # A call cut off earlier may have left game folders: read only this call's.
     shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
     result: Result = {
         "scenario": name,
         "plain_speed": {"samples": [], "median_candidate_reference_ratio": None},
@@ -108,7 +111,7 @@ def run(
     job = Job(
         {role: binaries["candidate"] for role in ROLES},
         {role: builds["candidate"] for role in ROLES},
-        out / FOLDER,
+        folder,
         timeout,
         {**env, CANDIDATE_BOTH: "1"},
     )
