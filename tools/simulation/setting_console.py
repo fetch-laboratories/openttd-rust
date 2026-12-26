@@ -11,6 +11,7 @@ A callback that draws or moves a window has no display here; what it changes is 
 """
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -94,10 +95,11 @@ MARKERS = {
         "All settings with their current value:",
         "'no_such_setting' is an unknown setting.",
         "'company.engine_renew' is an unknown setting.",
+        "Current value for 'difficulty.max_loan' is '200000'",
     ),
     "change": (
         "'many' is not a valid value for this setting.",
-        "Current value for 'difficulty.max_loan' is '200000'",
+        "Current value for 'network.server_name' is 'made up'",
     ),
 }
 
@@ -148,20 +150,25 @@ def run(
 ) -> tuple[dict[str, list[str]], list[str]]:
     """Both games' console logs of a script at a place, and every departure."""
     logs: dict[str, list[str]] = {}
-    seen: dict[str, ini_files.Observation] = {}
-    for role in core.ROLES:
+
+    def start(role: str) -> ini_files.Observation:
         home = folder / role
         (home / "scripts").mkdir(parents=True)
         (home / "openttd.cfg").write_bytes(CONFIG)
         lines = [f"script {home / LOG}", *script, "script"]
         (home / "scripts" / place.script).write_text("\n".join(lines) + "\n")
         options = (*ini_files.OPTIONS, *place.options)
-        seen[role] = ini_files.start(games, role, home, {}, options)
+        seen = ini_files.start(games, role, home, {}, options)
         text = (home / LOG).read_bytes().decode(errors="surrogateescape")
         logs[role] = [
             MASKED.sub(r"\1<MASKED>", DATE.sub("", line.replace(str(home), "<run>")))
             for line in text.splitlines()
         ]
+        return seen
+
+    # Each change writes the configuration files, so a start mostly waits for the disk.
+    with ThreadPoolExecutor() as pool:
+        seen = dict(zip(core.ROLES, pool.map(start, core.ROLES), strict=True))
     where = f"{place.name}, {folder.name}"
     problems = ini_files.compare(where, seen["reference"], seen["candidate"])
     if logs["reference"] != logs["candidate"]:
