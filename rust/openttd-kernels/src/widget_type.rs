@@ -728,18 +728,6 @@ crate::abi::shared_records! {
         /// The widget.
         pub second: *mut WidgetRecord => "NWidgetBase *",
     }
-    /// The offsets of a matrix that are influenced by scrolling.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDNWidgetScrollOffsets" ["widget"] => pub struct ScrollOffsets {
-        /// The start position in columns (index of the left-most column, swapped in RTL).
-        pub start_x: i32,
-        /// The start position in rows.
-        pub start_y: i32,
-        /// The base horizontal offset in pixels (X position of the column `start_x`).
-        pub base_offs_x: i32,
-        /// The base vertical offset in pixels (Y position of the column `start_y`).
-        pub base_offs_y: i32,
-    }
     /// The cached sizes of the boxes of a window's title bar and of the drop-down button. A width
     /// of zero marks one that is still to be measured.
     #[derive(Clone, Copy, Debug)]
@@ -780,6 +768,19 @@ crate::abi::service_table! {
         /// `SetupSmallestSize(w)`.
         pub setup_smallest_size: extern "C" fn(*mut WidgetRecord, *mut WindowRecord),
     }
+}
+
+/// The offsets of a matrix that are influenced by scrolling.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScrollOffsets {
+    /// The start position in columns (index of the left-most column, swapped in RTL).
+    pub(crate) start_x: i32,
+    /// The start position in rows.
+    pub(crate) start_y: i32,
+    /// The base horizontal offset in pixels (X position of the column `start_x`).
+    pub(crate) base_offs_x: i32,
+    /// The base vertical offset in pixels (Y position of the column `start_y`).
+    pub(crate) base_offs_y: i32,
 }
 
 impl LeafDimensions {

@@ -27,11 +27,8 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_delete(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_background(OpenTTDNWidget *nwid, WidgetType tp, Colours colour, WidgetID index);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_base(OpenTTDNWidget *nwid, NWidgetClass widget_class, WidgetType tp, WidgetID index);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_leaf(OpenTTDNWidget *nwid, WidgetType tp, Colours colour, WidgetID index, const WidgetData *data, uint32_t tip);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_init_matrix(OpenTTDNWidget *nwid, Colours colour, WidgetID index);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_pip_container(OpenTTDNWidget *nwid, NWidgetClass widget_class, WidgetType tp, uint8_t flags, WidgetID index);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_init_scrollbar(OpenTTDNWidget *nwid, WidgetType tp, Colours colour, WidgetID index);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_spacer(OpenTTDNWidget *nwid, int32_t width, int32_t height);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_init_viewport(OpenTTDNWidget *nwid, WidgetID index);
 
 /* The operations of widgets. Those of a class that a window file may override have a second entry, "base", for the body of the class below. */
 void OPENTTD_RUST_CALL openttd_rust_nwidget_add(OpenTTDNWidget *nwid, OpenTTDNWidget *wid);
@@ -54,7 +51,6 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_matrix_set_count(OpenTTDNWidget *nwi
 void OPENTTD_RUST_CALL openttd_rust_nwidget_set_dirty(const OpenTTDNWidget *nwid, const OpenTTDWindow *w);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_set_displayed_plane(OpenTTDNWidget *nwid, int32_t plane);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_set_pip(OpenTTDNWidget *nwid, uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_set_pip_ratio(OpenTTDNWidget *nwid, uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_setup_smallest_size(OpenTTDNWidget *nwid, OpenTTDWindow *w);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_update_multiline_widget_size(OpenTTDNWidget *nwid, OpenTTDByteSpan str, int32_t max_lines);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_update_vertical_size(OpenTTDNWidget *nwid, uint32_t min_y);

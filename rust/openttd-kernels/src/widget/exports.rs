@@ -115,21 +115,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_init_pip_container(
     unsafe { nwid.write(WidgetRecord::pip_container(widget_class, tp, flags, index)) };
 }
 
-/// The constructor of `NWidgetMatrix`: write the record.
-///
-/// # Safety
-/// `nwid` is the memory of a widget under construction.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_init_matrix(
-    nwid: *mut WidgetRecord,
-    colour: Colours,
-    index: WidgetID,
-) {
-    // SAFETY: This function's contract: the memory is the caller's and holds no record yet.
-    unsafe { nwid.write(WidgetRecord::matrix(colour, index)) };
-}
-
 /// The constructor of `NWidgetSpacer`: write the record.
 ///
 /// # Safety
@@ -159,36 +144,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_init_background(
 ) {
     // SAFETY: This function's contract: the memory is the caller's and holds no record yet.
     unsafe { nwid.write(WidgetRecord::background(tp, colour, index)) };
-}
-
-/// The constructor of `NWidgetViewport`: write the record.
-///
-/// # Safety
-/// `nwid` is the memory of a widget under construction.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_init_viewport(
-    nwid: *mut WidgetRecord,
-    index: WidgetID,
-) {
-    // SAFETY: This function's contract: the memory is the caller's and holds no record yet.
-    unsafe { nwid.write(WidgetRecord::viewport(index)) };
-}
-
-/// The constructor of `NWidgetScrollbar`: write the record.
-///
-/// # Safety
-/// `nwid` is the memory of a widget under construction.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_init_scrollbar(
-    nwid: *mut WidgetRecord,
-    tp: WidgetType,
-    colour: Colours,
-    index: WidgetID,
-) {
-    // SAFETY: This function's contract: the memory is the caller's and holds no record yet.
-    unsafe { nwid.write(WidgetRecord::scrollbar(tp, colour, index)) };
 }
 
 /// The constructor of `NWidgetLeaf`: write the record.
@@ -454,21 +409,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_set_pip(
     pip_post: u8,
 ) {
     live(nwid).set_pip(pip_pre, pip_inter, pip_post);
-}
-
-/// `SetPIPRatio` of a container or a background.
-///
-/// # Safety
-/// `nwid` is a live widget.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_set_pip_ratio(
-    nwid: *mut WidgetRecord,
-    pip_ratio_pre: u8,
-    pip_ratio_inter: u8,
-    pip_ratio_post: u8,
-) {
-    live(nwid).set_pip_ratio(pip_ratio_pre, pip_ratio_inter, pip_ratio_post);
 }
 
 /// `NWidgetStacked::SetDisplayedPlane`.

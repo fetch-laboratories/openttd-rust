@@ -651,7 +651,8 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Stacked;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Stacked;
 
-	NWidgetStacked(WidgetID index) : NWidgetContainer(NWidgetClass::Stacked, NWID_SELECTION, index) {}
+	/** Only the parser of parts makes one. */
+	NWidgetStacked() = delete;
 
 	bool SetDisplayedPlane(int plane) { return openttd_rust_nwidget_set_displayed_plane(this, plane) != 0; }
 };
@@ -665,7 +666,8 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Layer;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Layer;
 
-	NWidgetLayer(WidgetID index) : NWidgetContainer(NWidgetClass::Layer, NWID_LAYER, index) {}
+	/** Only the parser of parts makes one. */
+	NWidgetLayer() = delete;
 };
 
 /** Container with pre/inter/post child space. */
@@ -675,7 +677,6 @@ public:
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Matrix;
 
 	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post) { openttd_rust_nwidget_set_pip(this, pip_pre, pip_inter, pip_post); }
-	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post) { openttd_rust_nwidget_set_pip_ratio(this, pip_ratio_pre, pip_ratio_inter, pip_ratio_post); }
 
 protected:
 	NWidgetPIPContainer() {}
@@ -734,7 +735,8 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Matrix;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Matrix;
 
-	NWidgetMatrix(Colours colour, WidgetID index) { openttd_rust_nwidget_init_matrix(this, colour, index); }
+	/** Only the parser of parts makes one. */
+	NWidgetMatrix() = delete;
 
 	void SetClicked(int clicked) { openttd_rust_nwidget_matrix_set_clicked(this, clicked); }
 	void SetCount(int count) { openttd_rust_nwidget_matrix_set_count(this, count); }
@@ -768,8 +770,6 @@ public:
 	NWidgetBackground(WidgetType tp, Colours colour, WidgetID index) { openttd_rust_nwidget_init_background(this, tp, colour, index); }
 
 	void Add(std::unique_ptr<NWidgetBase> &&nwid) { openttd_rust_nwidget_add(this, nwid.release()); }
-	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post) { openttd_rust_nwidget_set_pip(this, pip_pre, pip_inter, pip_post); }
-	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post) { openttd_rust_nwidget_set_pip_ratio(this, pip_ratio_pre, pip_ratio_inter, pip_ratio_post); }
 };
 
 /**
@@ -786,7 +786,8 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Viewport;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Viewport;
 
-	NWidgetViewport(WidgetID index) { openttd_rust_nwidget_init_viewport(this, index); }
+	/** Only the parser of parts makes one. */
+	NWidgetViewport() = delete;
 
 	void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
 	void UpdateViewportCoordinates(Window *w);
@@ -887,7 +888,8 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Scrollbar;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Scrollbar;
 
-	NWidgetScrollbar(WidgetType tp, Colours colour, WidgetID index) { openttd_rust_nwidget_init_scrollbar(this, tp, colour, index); }
+	/** Only the parser of parts makes one. */
+	NWidgetScrollbar() = delete;
 
 	static void InvalidateDimensionCache() { openttd_rust_scrollbar_invalidate_dimension_cache(); }
 
@@ -954,7 +956,6 @@ public:
 	/** Reset the cached dimensions. */
 	static void InvalidateDimensionCache() { openttd_rust_nwidget_leaf_invalidate_dimension_cache(); }
 
-	static constexpr Dimension &dropdown_dimension = _nwidget_leaf_dimensions.dropdown; ///< Cached size of a dropdown widget.
 	static constexpr Dimension &resizebox_dimension = _nwidget_leaf_dimensions.resizebox; ///< Cached size of a resizebox widget.
 	static constexpr Dimension &closebox_dimension = _nwidget_leaf_dimensions.closebox; ///< Cached size of a closebox widget.
 };
