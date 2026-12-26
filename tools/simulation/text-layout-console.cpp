@@ -93,9 +93,16 @@ static void PrintLayout(std::string_view name, std::string_view text, int width,
 			fmt::print(stderr, "LAYOUT run {} colour {:X}{}\n", FontSizeToName(font.fc->GetSize()), to_underlying(font.colour), glyphs);
 		}
 	}
+	/* The character that a click on each line finds, with a position before the line and a line after the last one. */
+	if (layout.size() < 2) return;
+	std::string clicks;
+	for (size_t line = 0; line <= layout.size(); line++) {
+		for (int x = -1; x <= static_cast<int>(bounds.width) + 4; x += 5) format_append(clicks, " {}", layout.GetCharAtPosition(x, line));
+	}
+	fmt::print(stderr, "LAYOUT clicks{}\n", clicks);
 }
 
-/** Where each byte of a one-line text is, and which character is at each position. */
+/** Where each byte of a text of one line is, and which character is at each position. */
 static void PrintCharacters(std::string_view name, std::string_view text, FontSize fs)
 {
 	std::string line;
@@ -115,7 +122,7 @@ static void PrintTexts()
 	for (FontSize fs : {FS_NORMAL, FS_MONO}) {
 		for (const SampleText &text : Texts()) {
 			for (int width : text.widths) PrintLayout(text.name, text.text, width, fs);
-			if (text.text.find('\n') == std::string::npos) PrintCharacters(text.name, text.text, fs);
+			PrintCharacters(text.name, std::string_view{text.text}.substr(0, text.text.find('\n')), fs);
 		}
 	}
 }
