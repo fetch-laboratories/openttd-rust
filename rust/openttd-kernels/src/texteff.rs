@@ -255,11 +255,8 @@ pub(crate) fn hide_filling_percent(v: VehicleRef) {
 
 /// `AddTextEffect` of a text that rises over a world position for a day.
 fn add_rising_text(msg: EncodedString, pt: Point) {
-    const DURATION: u8 = {
-        assert!(DAY_TICKS <= u8::MAX as i32);
-        DAY_TICKS as u8
-    };
-    add_text_effect(msg, pt.x, pt.y, DURATION, TextEffectMode::TE_RISING);
+    let duration = u8::try_from(DAY_TICKS).expect("the constant is 74");
+    add_text_effect(msg, pt.x, pt.y, duration, TextEffectMode::TE_RISING);
 }
 
 /// `ShowCostOrIncomeAnimation`: display animated income or costs on the map. Does nothing if

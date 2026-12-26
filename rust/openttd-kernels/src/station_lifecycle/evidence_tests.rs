@@ -78,7 +78,6 @@ impl Site {
                 station: &raw const *world,
                 ..tt::CATCHMENT
             }),
-            ..Services::TEST_TABLE
         })
     }
 }

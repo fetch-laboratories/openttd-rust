@@ -13,6 +13,7 @@
 use super::kdtree::{ItemID, find_contained, sign_maxwidth};
 use super::{mark_viewport_dirty, services, with_drawer, with_open_viewports};
 use crate::base_station_base::{self, BaseStation, Station};
+use crate::bitmath_func::{has_bit, set_bit};
 use crate::company_identity::company_colour;
 use crate::company_type::{CompanyID, Owner};
 use crate::fontcache::get_height;
@@ -344,16 +345,8 @@ fn viewport_add_station_strings(dpi: &DrawPixelInfo, stations: &[*mut BaseStatio
 
 /// What the display options and the transparency show of the signs.
 struct ShownSigns {
-    /// The names of stations.
-    stations: bool,
-    /// The names of waypoints.
-    waypoints: bool,
-    /// The names of towns.
-    towns: bool,
-    /// The signs that players or scripts placed.
-    signs: bool,
-    /// The names and signs of competitors.
-    competitors: bool,
+    /// The kinds of signs that are shown, as bits of `_display_opt`.
+    kinds: u32,
     /// `_local_company`.
     local_company: CompanyID,
 }
@@ -370,12 +363,42 @@ struct FoundSigns {
 }
 
 impl ShownSigns {
+    /// The kinds that the display options show, among those `possible`.
+    fn new(s: &Shared, possible: impl Fn(DisplayOptions) -> bool) -> Self {
+        let mut kinds = 0;
+        for option in [
+            DisplayOptions::DO_SHOW_TOWN_NAMES,
+            DisplayOptions::DO_SHOW_STATION_NAMES,
+            DisplayOptions::DO_SHOW_SIGNS,
+            DisplayOptions::DO_SHOW_WAYPOINT_NAMES,
+            DisplayOptions::DO_SHOW_COMPETITOR_SIGNS,
+        ] {
+            if is_displayed(option) && possible(option) {
+                set_bit(&mut kinds, option.to_underlying());
+            }
+        }
+        Self {
+            kinds,
+            local_company: local_company(s),
+        }
+    }
+
+    /// Whether a kind of signs is shown.
+    fn shows(&self, option: DisplayOptions) -> bool {
+        has_bit(self.kinds, option.to_underlying())
+    }
+
+    /// Whether the names and signs of competitors are shown.
+    fn shows_competitors(&self) -> bool {
+        self.shows(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS)
+    }
+
     /// Whether a station or waypoint is shown whose names are.
     fn shows_owner(&self, st: *const BaseStation) -> bool {
         // Don't draw if station is owned by another company and competitor station names are
         // hidden. Stations owned by none are never ignored.
         let owner = base_station_base::owner(st);
-        self.competitors || self.local_company == owner || owner == Owner::OWNER_NONE
+        self.shows_competitors() || self.local_company == owner || owner == Owner::OWNER_NONE
     }
 
     /// Whether a station of these facilities is shown.
@@ -395,7 +418,7 @@ impl ShownSigns {
         let mut found = FoundSigns::default();
         find_contained(search_rect, |id| match id {
             ItemID::Station(id) => {
-                if self.stations {
+                if self.shows(DisplayOptions::DO_SHOW_STATION_NAMES) {
                     let st = BaseStation::get(s, id);
                     if Self::shows_facilities(st) && self.shows_owner(st) {
                         found.stations.push(st);
@@ -403,7 +426,7 @@ impl ShownSigns {
                 }
             }
             ItemID::Waypoint(id) => {
-                if self.waypoints {
+                if self.shows(DisplayOptions::DO_SHOW_WAYPOINT_NAMES) {
                     let st = BaseStation::get(s, id);
                     if self.shows_owner(st) {
                         found.stations.push(st);
@@ -411,19 +434,19 @@ impl ShownSigns {
                 }
             }
             ItemID::Town(id) => {
-                if self.towns {
+                if self.shows(DisplayOptions::DO_SHOW_TOWN_NAMES) {
                     found.towns.push(TOWN_POOL.get(id));
                 }
             }
             ItemID::Sign(id) => {
-                if self.signs {
+                if self.shows(DisplayOptions::DO_SHOW_SIGNS) {
                     let si = SignRef::get(id);
                     // Don't draw if sign is owned by another company and competitor signs should
                     // be hidden.
                     // Note: It is intentional that also signs owned by OWNER_NONE are hidden.
                     // Bankrupt companies can leave OWNER_NONE signs after them.
                     let owner = si.owner();
-                    if self.competitors
+                    if self.shows_competitors()
                         || self.local_company == owner
                         || owner == Owner::OWNER_DEITY
                     {
@@ -445,14 +468,11 @@ fn local_company(s: &Shared) -> CompanyID {
 pub(super) fn viewport_add_kdtree_signs(s: &Shared, dpi: &DrawPixelInfo) {
     let in_game = game_mode() != GameMode::GM_MENU;
     let signs_invisible = is_invisibility_set(TransparencyOption::TO_SIGNS);
-    let shown = ShownSigns {
-        stations: is_displayed(DisplayOptions::DO_SHOW_STATION_NAMES) && in_game,
-        waypoints: is_displayed(DisplayOptions::DO_SHOW_WAYPOINT_NAMES) && in_game,
-        towns: is_displayed(DisplayOptions::DO_SHOW_TOWN_NAMES) && in_game,
-        signs: is_displayed(DisplayOptions::DO_SHOW_SIGNS) && !signs_invisible,
-        competitors: is_displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS),
-        local_company: local_company(s),
-    };
+    let shown = ShownSigns::new(s, |option| match option {
+        DisplayOptions::DO_SHOW_SIGNS => !signs_invisible,
+        DisplayOptions::DO_SHOW_COMPETITOR_SIGNS => true,
+        _ => in_game,
+    });
 
     // Collect all the items first and draw afterwards, to ensure layering
     let area = Rect {
@@ -580,14 +600,10 @@ fn sign_at(s: &Shared, vp: &Viewport, x: i32, y: i32) -> Option<ItemID> {
     let y = scale_by_zoom(y.wrapping_sub(vp.top), vp.zoom).wrapping_add(vp.virtual_top);
 
     let signs_visible = !is_invisibility_set(TransparencyOption::TO_SIGNS);
-    let shown = ShownSigns {
-        stations: is_displayed(DisplayOptions::DO_SHOW_STATION_NAMES) && signs_visible,
-        waypoints: is_displayed(DisplayOptions::DO_SHOW_WAYPOINT_NAMES) && signs_visible,
-        towns: is_displayed(DisplayOptions::DO_SHOW_TOWN_NAMES),
-        signs: is_displayed(DisplayOptions::DO_SHOW_SIGNS) && signs_visible,
-        competitors: is_displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS),
-        local_company: local_company(s),
-    };
+    let shown = ShownSigns::new(s, |option| match option {
+        DisplayOptions::DO_SHOW_TOWN_NAMES | DisplayOptions::DO_SHOW_COMPETITOR_SIGNS => true,
+        _ => signs_visible,
+    });
 
     // See viewport_add_kdtree_signs() for details on the search logic
     let found = shown.find(

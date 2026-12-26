@@ -332,7 +332,11 @@ mod financial_command_tests {
                 _ => unreachable!(),
             }
             // The animation of a changed balance is over tile 1, not over tile 0.
-            if self.op == 25 && self.execute && result.error == CLEAR.error && variant % 2 != 0 {
+            if self.op == 25
+                && self.execute
+                && result.error == CLEAR.error
+                && !variant.is_multiple_of(2)
+            {
                 trace_animation(super::super::neg(self.amount));
             }
             assert_eq!(crate::texteff::testing::take(), []);

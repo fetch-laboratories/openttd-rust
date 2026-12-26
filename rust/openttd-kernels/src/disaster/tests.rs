@@ -299,7 +299,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
             owners: leak(crate::tile_owner::Services::TEST_TABLE),
             ..crate::test_tables::LANDSCAPE_TILES
         }),
-        ..crate::test_tables::LANDSCAPE
     }));
     shared.command_post = command_post;
     let vehicles = vehicles();

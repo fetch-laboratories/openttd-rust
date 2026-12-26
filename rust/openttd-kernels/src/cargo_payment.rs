@@ -974,7 +974,7 @@ mod settlement_tests {
     use crate::openttd::GameMode;
     use crate::session::set_game_mode;
     use crate::strings_func::get_encoded_string;
-    use crate::strings_type::StringParameterData::Integer;
+    use crate::strings_type::{EncodedString, StringParameterData::Integer};
     use crate::table::strings::{STR_FEEDER_COST, STR_INCOME_FLOAT_COST};
     use crate::test_tables::{CARGO, FINANCE, SHARED, VEHICLE};
     use std::cell::{Cell, RefCell};
@@ -1076,6 +1076,27 @@ mod settlement_tests {
         order
     }
 
+    /// The texts over the map, with the position of each.
+    fn shown_texts() -> Vec<(Point, EncodedString)> {
+        crate::texteff::testing::take()
+            .into_iter()
+            .map(|te| {
+                let (x, y) = te.position;
+                (Point { x, y }, te.msg)
+            })
+            .collect()
+    }
+
+    /// The feeder's share and the cost of a transfer, or the cost alone.
+    fn settled_text(transfer: bool) -> EncodedString {
+        let most = Integer(i64::MAX.cast_unsigned());
+        if transfer {
+            get_encoded_string(STR_FEEDER_COST, &[most; 2])
+        } else {
+            get_encoded_string(STR_INCOME_FLOAT_COST, &[most])
+        }
+    }
+
     /// One fixture case: settle (or clean up) a payment whose route and visual profits are
     /// `INT64_MIN`, with a maximal or no transfer.
     #[allow(
@@ -1152,24 +1173,7 @@ mod settlement_tests {
                     [usize::from(ExpensesType::EXPENSES_TRAIN_REVENUE.to_underlying())],
             )
         };
-        let shown: Vec<_> = crate::texteff::testing::take()
-            .into_iter()
-            .map(|te| {
-                (
-                    Point {
-                        x: te.position.0,
-                        y: te.position.1,
-                    },
-                    te.msg,
-                )
-            })
-            .collect();
-        // The feeder's share and the cost, or the cost alone.
-        let text = if transfer {
-            get_encoded_string(STR_FEEDER_COST, &[Integer(i64::MAX as u64); 2])
-        } else {
-            get_encoded_string(STR_INCOME_FLOAT_COST, &[Integer(i64::MAX as u64)])
-        };
+        let shown = shown_texts();
         if cleaning {
             assert!(settlement.is_empty(), "{inputs}: cleanup settles nothing");
             assert_eq!(shown, [], "{inputs}: cleanup shows nothing");
@@ -1189,7 +1193,7 @@ mod settlement_tests {
         );
         assert_eq!(
             shown,
-            vec![(remap_coords(11, 22, 33), text)],
+            [(remap_coords(11, 22, 33), settled_text(transfer))],
             "{inputs}: animated income"
         );
         assert_eq!(current_company().base(), 17, "{inputs}: restored company");

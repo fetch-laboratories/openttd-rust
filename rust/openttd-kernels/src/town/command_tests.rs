@@ -169,7 +169,6 @@ impl Fixture {
                 owners: leak(owners),
                 ..tables::LANDSCAPE_TILES
             }),
-            ..tables::LANDSCAPE
         }));
         let growth = leak(Leaves {
             houses: leak(house::HouseServices {
