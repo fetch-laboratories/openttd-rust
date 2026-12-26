@@ -70,6 +70,7 @@ pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
+pub(crate) mod settings_sl;
 pub(crate) mod signs_sl;
 mod staged_texts;
 pub(crate) mod station_sl;
@@ -85,8 +86,7 @@ pub(crate) mod vehicle_sl;
 pub(crate) mod water_regions_sl;
 pub(crate) mod waypoint_sl;
 
-use chunks::{Chunk, ChunkHandler};
-use descriptor::{CompatDescriptor, CompatTable, CompatView, Descriptor, Table, View};
+use descriptor::{CompatTable, Descriptor, Table, View};
 
 /// `SaveOrLoadResult` in `saveload.h`.
 #[repr(transparent)]
@@ -185,7 +185,7 @@ impl ChunkType {
 pub struct SaveLoadType(u8);
 impl SaveLoadType {
     /// Save/load a variable.
-    const SL_VAR: Self = Self(0);
+    pub(crate) const SL_VAR: Self = Self(0);
     /// Save/load a reference.
     const SL_REF: Self = Self(1);
     /// Save/load a struct.
@@ -193,7 +193,7 @@ impl SaveLoadType {
     /// Save/load a `std::string`.
     const SL_STDSTR: Self = Self(4);
     /// Save/load a fixed-size array of `SL_VAR` elements.
-    const SL_ARR: Self = Self(5);
+    pub(crate) const SL_ARR: Self = Self(5);
     /// Save/load a deque of `SL_VAR` elements.
     const SL_DEQUE: Self = Self(6);
     /// Save/load a vector of `SL_VAR` elements.
@@ -210,7 +210,7 @@ impl SaveLoadType {
     const SL_REFVECTOR: Self = Self(12);
     /// Save/load the bytes of a Rust-owned string that a native table names, a `NativeVec<u8>`,
     /// as `SL_STDSTR` saves a `std::string`.
-    const SL_RUSTSTR: Self = Self(13);
+    pub(crate) const SL_RUSTSTR: Self = Self(13);
 
     /// `SL_STRUCT` or `SL_STRUCTLIST`: an entry with a handler and a sub-table.
     fn is_struct(self) -> bool {
@@ -225,7 +225,7 @@ pub struct SaveLoadVersion(u16);
 crate::enum_type::impl_underlying!(SaveLoadVersion, u16; to_underlying);
 impl SaveLoadVersion {
     /// First savegame version.
-    const SL_MIN_VERSION: Self = Self(0);
+    pub(crate) const SL_MIN_VERSION: Self = Self(0);
     /// 1.0 0.1.x, 0.2.x
     pub(crate) const SLV_1: Self = Self(1);
     /// 2.0         0.3.0
@@ -278,6 +278,8 @@ impl SaveLoadVersion {
     pub(crate) const SLV_21: Self = Self(21);
     /// 22    3726
     pub(crate) const SLV_22: Self = Self(22);
+    /// 23  3915
+    pub(crate) const SLV_23: Self = Self(23);
     /// 24 4150
     pub(crate) const SLV_24: Self = Self(24);
     /// 25    4259
@@ -286,10 +288,16 @@ impl SaveLoadVersion {
     pub(crate) const SLV_26: Self = Self(26);
     /// 27    4757
     const SLV_27: Self = Self(27);
+    /// 28 4987
+    pub(crate) const SLV_28: Self = Self(28);
+    /// 30 5946
+    pub(crate) const SLV_30: Self = Self(30);
     /// 31    5999
     pub(crate) const SLV_31: Self = Self(31);
     /// 32 6001
     pub(crate) const SLV_32: Self = Self(32);
+    /// 33 6440
+    pub(crate) const SLV_33: Self = Self(33);
     /// 34 6455
     pub(crate) const SLV_34: Self = Self(34);
     /// 35    6602
@@ -300,8 +308,10 @@ impl SaveLoadVersion {
     const SLV_37: Self = Self(37);
     /// 38 7195
     pub(crate) const SLV_38: Self = Self(38);
+    /// 39 7269
+    pub(crate) const SLV_39: Self = Self(39);
     /// 40    7326
-    const SLV_40: Self = Self(40);
+    pub(crate) const SLV_40: Self = Self(40);
     /// 42    7573
     pub(crate) const SLV_42: Self = Self(42);
     /// 43 7642
@@ -312,6 +322,8 @@ impl SaveLoadVersion {
     pub(crate) const SLV_45: Self = Self(45);
     /// 46    8705
     pub(crate) const SLV_46: Self = Self(46);
+    /// 47 8735
+    pub(crate) const SLV_47: Self = Self(47);
     /// 48 8935
     pub(crate) const SLV_48: Self = Self(48);
     /// 49 8969
@@ -325,7 +337,7 @@ impl SaveLoadVersion {
     /// 53 9316
     pub(crate) const SLV_53: Self = Self(53);
     /// 54   9613
-    const SLV_54: Self = Self(54);
+    pub(crate) const SLV_54: Self = Self(54);
     /// 55    9638
     const SLV_55: Self = Self(55);
     /// 56   9667
@@ -351,7 +363,7 @@ impl SaveLoadVersion {
     /// 66   10211
     const SLV_66: Self = Self(66);
     /// 67   10236
-    const SLV_67: Self = Self(67);
+    pub(crate) const SLV_67: Self = Self(67);
     /// 68   10266
     const SLV_68: Self = Self(68);
     /// 69   10319
@@ -366,10 +378,16 @@ impl SaveLoadVersion {
     const SLV_73: Self = Self(73);
     /// 74 11030
     pub(crate) const SLV_74: Self = Self(74);
+    /// 75 11107
+    pub(crate) const SLV_75: Self = Self(75);
     /// 76   11139
     pub(crate) const SLV_76: Self = Self(76);
+    /// 77 11172
+    pub(crate) const SLV_77: Self = Self(77);
     /// 78   11176
     pub(crate) const SLV_78: Self = Self(78);
+    /// 79 11188
+    pub(crate) const SLV_79: Self = Self(79);
     /// 80   11228
     const SLV_80: Self = Self(80);
     /// 81 11244
@@ -404,6 +422,8 @@ impl SaveLoadVersion {
     pub(crate) const SLV_95: Self = Self(95);
     /// 96 13226
     pub(crate) const SLV_96: Self = Self(96);
+    /// 97 13256
+    pub(crate) const SLV_97: Self = Self(97);
     /// 98 13375
     pub(crate) const SLV_98: Self = Self(98);
     /// 99 13838
@@ -419,15 +439,17 @@ impl SaveLoadVersion {
     /// 104   14735
     pub(crate) const SLV_104: Self = Self(104);
     /// 105   14803
-    const SLV_105: Self = Self(105);
+    pub(crate) const SLV_105: Self = Self(105);
     /// 106 14919
     pub(crate) const SLV_106: Self = Self(106);
     /// 107 15027
-    const SLV_107: Self = Self(107);
+    pub(crate) const SLV_107: Self = Self(107);
     /// 108   15045
     const SLV_108: Self = Self(108);
     /// 109   15075
     const SLV_109: Self = Self(109);
+    /// 110 15148
+    pub(crate) const SLV_110: Self = Self(110);
     /// 111 15190
     pub(crate) const SLV_111: Self = Self(111);
     /// 112 15290
@@ -436,8 +458,12 @@ impl SaveLoadVersion {
     pub(crate) const SLV_113: Self = Self(113);
     /// 114 15601
     pub(crate) const SLV_114: Self = Self(114);
+    /// 115 15695
+    pub(crate) const SLV_115: Self = Self(115);
     /// 117 16037
     pub(crate) const SLV_117: Self = Self(117);
+    /// 118 16129
+    pub(crate) const SLV_118: Self = Self(118);
     /// 119 16242
     pub(crate) const SLV_119: Self = Self(119);
     /// 120   16439
@@ -460,8 +486,12 @@ impl SaveLoadVersion {
     pub(crate) const SLV_128: Self = Self(128);
     /// 129   18292
     const SLV_129: Self = Self(129);
+    /// 130 18404
+    pub(crate) const SLV_130: Self = Self(130);
     /// 131   18481
     pub(crate) const SLV_131: Self = Self(131);
+    /// 132 18522
+    pub(crate) const SLV_132: Self = Self(132);
     /// 133 18674
     pub(crate) const SLV_133: Self = Self(133);
     /// 134 18703
@@ -504,6 +534,8 @@ impl SaveLoadVersion {
     pub(crate) const SLV_152: Self = Self(152);
     /// 153 21263
     pub(crate) const SLV_153: Self = Self(153);
+    /// 154 21426
+    pub(crate) const SLV_154: Self = Self(154);
     /// 155   21453
     const SLV_155: Self = Self(155);
     /// 156 21728
@@ -520,6 +552,8 @@ impl SaveLoadVersion {
     pub(crate) const SLV_161: Self = Self(161);
     /// 162   22713
     const SLV_162: Self = Self(162);
+    /// 163 22767
+    pub(crate) const SLV_163: Self = Self(163);
     /// 164   23290
     pub(crate) const SLV_164: Self = Self(164);
     /// 165   23304
@@ -546,6 +580,8 @@ impl SaveLoadVersion {
     const SLV_176: Self = Self(176);
     /// 177 24619
     pub(crate) const SLV_177: Self = Self(177);
+    /// 178 24789
+    pub(crate) const SLV_178: Self = Self(178);
     /// 179   24810
     const SLV_179: Self = Self(179);
     /// 180   24998   1.3.x
@@ -579,7 +615,7 @@ impl SaveLoadVersion {
     /// 194   26881 v1.5
     pub(crate) const SLV_194: Self = Self(194);
     /// 197   27978 v1.8
-    const SLV_197: Self = Self(197);
+    pub(crate) const SLV_197: Self = Self(197);
     /// 198 PR#6763 Switch town growth rate and counter to actual game ticks
     pub(crate) const SLV_198: Self = Self(198);
     /// 199  PR#6802 Extend cargotypes to 64
@@ -602,16 +638,24 @@ impl SaveLoadVersion {
     const SLV_FIX_CARGO_MONITOR: Self = Self(207);
     /// 208 PR#6965 New algorithms for town building cargo generation.
     pub(crate) const SLV_TOWN_CARGOGEN: Self = Self(208);
+    /// 209 PR#7289 Configurable ship curve penalties.
+    pub(crate) const SLV_SHIP_CURVE_PENALTY: Self = Self(209);
     /// 210  PR#7234 Company stations can serve industries with attached neutral stations.
     pub(crate) const SLV_SERVE_NEUTRAL_INDUSTRIES: Self = Self(210);
     /// 211  PR#7261 Add path cache for road vehicles.
     const SLV_ROADVEH_PATH_CACHE: Self = Self(211);
+    /// 212 PR#7245 Remove OPF.
+    pub(crate) const SLV_REMOVE_OPF: Self = Self(212);
     /// 213 PR#7405 `WaterClass` update for tree tiles.
     pub(crate) const SLV_TREES_WATER_CLASS: Self = Self(213);
     /// 214 PR#6811 `NewGRF` road types.
     pub(crate) const SLV_ROAD_TYPES: Self = Self(214);
+    /// 215 PR#7516 Limit on AI/GS memory consumption.
+    pub(crate) const SLV_SCRIPT_MEMLIMIT: Self = Self(215);
     /// 216  PR#7380 Multiple docks per station.
     pub(crate) const SLV_MULTITILE_DOCKS: Self = Self(216);
+    /// 217 PR#7780 Configurable company trading age.
+    pub(crate) const SLV_TRADING_AGE: Self = Self(217);
     /// 218 PR#7747 v1.10 Configurable ending year.
     pub(crate) const SLV_ENDING_YEAR: Self = Self(218);
     /// 219  PR#8258 Remove town cargo acceptance and production caches.
@@ -622,10 +666,12 @@ impl SaveLoadVersion {
     const SLV_VEH_MOTION_COUNTER: Self = Self(288);
     /// 289  PR#8576 v1.11.0-RC1  Additional GS text for industries.
     const SLV_INDUSTRY_TEXT: Self = Self(289);
+    /// 290 PR#8891 v1.11 Revamp of some mapgen settings (snow coverage, desert coverage, heightmap height, custom terrain type).
+    pub(crate) const SLV_MAPGEN_SETTINGS_REVAMP: Self = Self(290);
     /// 291 PR#7441 Per-group wagon removal flag.
     pub(crate) const SLV_GROUP_REPLACE_WAGON_REMOVAL: Self = Self(291);
     /// 292  PR#9081 Configurable subsidy duration.
-    const SLV_CUSTOM_SUBSIDY_DURATION: Self = Self(292);
+    pub(crate) const SLV_CUSTOM_SUBSIDY_DURATION: Self = Self(292);
     /// 293  PR#9374 Consistency in list length with `SL_STRUCT` / `SL_STRUCTLIST` /
     /// `SL_DEQUE` / `SL_REFLIST`.
     const SLV_SAVELOAD_LIST_LENGTH: Self = Self(293);
@@ -756,7 +802,7 @@ impl SaveLoadVersion {
     /// `SL_MAX_VERSION` (363).
     pub(crate) const SAVEGAME_VERSION: Self = Self(362);
     /// Highest possible saveload version.
-    const SL_MAX_VERSION: Self = Self(363);
+    pub(crate) const SL_MAX_VERSION: Self = Self(363);
 }
 
 /// `SLRefType` in `saveload.h`. `SlSaveLoadRef` narrows its `VarType` to this byte.
@@ -803,7 +849,7 @@ impl VarTypes {
     const SLE_FILE_END: Self = Self(0);
     const SLE_FILE_I8: Self = Self(1);
     const SLE_FILE_U8: Self = Self(2);
-    const SLE_FILE_I16: Self = Self(3);
+    pub(crate) const SLE_FILE_I16: Self = Self(3);
     const SLE_FILE_U16: Self = Self(4);
     pub(crate) const SLE_FILE_I32: Self = Self(5);
     const SLE_FILE_U32: Self = Self(6);
@@ -821,45 +867,51 @@ impl VarTypes {
     const SLE_FILE_HAS_LENGTH_FIELD: Self = Self(1 << 4);
 
     /* 4 bits allocated a maximum of 16 types for NumberType */
-    const SLE_VAR_BL: Self = Self(0 << 4);
-    const SLE_VAR_I8: Self = Self(1 << 4);
-    const SLE_VAR_U8: Self = Self(2 << 4);
-    const SLE_VAR_I16: Self = Self(3 << 4);
-    const SLE_VAR_U16: Self = Self(4 << 4);
-    const SLE_VAR_I32: Self = Self(5 << 4);
-    const SLE_VAR_U32: Self = Self(6 << 4);
+    pub(crate) const SLE_VAR_BL: Self = Self(0 << 4);
+    pub(crate) const SLE_VAR_I8: Self = Self(1 << 4);
+    pub(crate) const SLE_VAR_U8: Self = Self(2 << 4);
+    pub(crate) const SLE_VAR_I16: Self = Self(3 << 4);
+    pub(crate) const SLE_VAR_U16: Self = Self(4 << 4);
+    pub(crate) const SLE_VAR_I32: Self = Self(5 << 4);
+    pub(crate) const SLE_VAR_U32: Self = Self(6 << 4);
     pub(crate) const SLE_VAR_I64: Self = Self(7 << 4);
     const SLE_VAR_U64: Self = Self(8 << 4);
     /// Useful to write zeros in savegame.
-    const SLE_VAR_NULL: Self = Self(9 << 4);
+    pub(crate) const SLE_VAR_NULL: Self = Self(9 << 4);
     /// String pointer.
-    const SLE_VAR_STR: Self = Self(12 << 4);
+    pub(crate) const SLE_VAR_STR: Self = Self(12 << 4);
     /// String pointer enclosed in quotes.
-    const SLE_VAR_STRQ: Self = Self(13 << 4);
+    pub(crate) const SLE_VAR_STRQ: Self = Self(13 << 4);
     /// Old custom name to be converted to a string pointer.
     const SLE_VAR_NAME: Self = Self(14 << 4);
 
     /* Default combinations of variables. As savegames change, so can variables and thus
      * it is possible that the saved value and internal size do not match and you need to
      * specify custom combo. The defaults are listed here. */
-    const SLE_BOOL: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_BL);
+    pub(crate) const SLE_BOOL: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_BL);
     /// `SLE_VAR_CHAR`: a `char`, `SLE_VAR_I8`.
     const SLE_VAR_CHAR: Self = Self::SLE_VAR_I8;
     /// `SLE_CHAR`.
     pub(crate) const SLE_CHAR: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_CHAR);
-    const SLE_INT8: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_I8);
+    pub(crate) const SLE_INT8: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_I8);
     pub(crate) const SLE_UINT8: Self = Self::SLE_FILE_U8.or(Self::SLE_VAR_U8);
-    const SLE_INT16: Self = Self::SLE_FILE_I16.or(Self::SLE_VAR_I16);
-    const SLE_UINT16: Self = Self::SLE_FILE_U16.or(Self::SLE_VAR_U16);
-    const SLE_INT32: Self = Self::SLE_FILE_I32.or(Self::SLE_VAR_I32);
-    const SLE_UINT32: Self = Self::SLE_FILE_U32.or(Self::SLE_VAR_U32);
+    pub(crate) const SLE_INT16: Self = Self::SLE_FILE_I16.or(Self::SLE_VAR_I16);
+    pub(crate) const SLE_UINT16: Self = Self::SLE_FILE_U16.or(Self::SLE_VAR_U16);
+    pub(crate) const SLE_INT32: Self = Self::SLE_FILE_I32.or(Self::SLE_VAR_I32);
+    pub(crate) const SLE_UINT32: Self = Self::SLE_FILE_U32.or(Self::SLE_VAR_U32);
     pub(crate) const SLE_INT64: Self = Self::SLE_FILE_I64.or(Self::SLE_VAR_I64);
     const SLE_UINT64: Self = Self::SLE_FILE_U64.or(Self::SLE_VAR_U64);
     const SLE_STRINGID: Self = Self::SLE_FILE_STRINGID.or(Self::SLE_VAR_U32);
     const SLE_STRING: Self = Self::SLE_FILE_STRING.or(Self::SLE_VAR_STR);
 
     /* Shortcut values */
-    const SLE_STR: Self = Self::SLE_STRING;
+    pub(crate) const SLE_STR: Self = Self::SLE_STRING;
+    /// `SLE_STRQ`: a string with quotes in the configuration file.
+    pub(crate) const SLE_STRQ: Self = Self::SLE_FILE_STRING.or(Self::SLE_VAR_STRQ);
+    /// `SLE_INT`.
+    pub(crate) const SLE_INT: Self = Self::SLE_INT32;
+    /// `SLE_UINT`.
+    pub(crate) const SLE_UINT: Self = Self::SLE_UINT32;
 
     /* 8 bits allocated for a maximum of 8 flags.
      * Flags directing saving/loading of a variable */
@@ -887,7 +939,7 @@ impl From<VarTypes> for VarType {
 }
 
 /// `GetVarMemType`: the `SLE_VAR_*` part of a variable-type description.
-const fn mem_type(conv: VarType) -> VarTypes {
+pub(crate) const fn mem_type(conv: VarType) -> VarTypes {
     // The result fits the enum's `uint16_t`.
     VarTypes((gb(conv, 4, 4) << 4) as u16)
 }
@@ -997,12 +1049,6 @@ pub struct OpenTTDSaveLoadServices {
     /// `max_size()`, for the integer `T` of `element_size` bytes, or `std::string` where that is
     /// the size of a `Vec<u8>`; false when it threw.
     pub vector_length_check: extern "C" fn(element_size: usize, length: usize) -> bool,
-
-    /* Chunk frames: each calls the `ChunkHandler` virtual; false when it threw. */
-    pub chunk_fix_pointers: extern "C" fn(ch: *const ChunkHandler) -> bool,
-    pub chunk_load: extern "C" fn(ch: *const ChunkHandler) -> bool,
-    pub chunk_load_check: extern "C" fn(ch: *const ChunkHandler, len: usize) -> bool,
-    pub chunk_save: extern "C" fn(ch: *const ChunkHandler) -> bool,
 
     /* The strides of the descriptor tables and the offsets of their `name` members. */
     pub compat_name: usize,
@@ -1691,7 +1737,7 @@ fn copy_bytes(services: &OpenTTDSaveLoadServices, ptr: *mut u8, length: usize) -
 /// type, e.g. one with other flags, because it is parsed.
 ///
 /// The game passes a `ptr` that points to a value of the memory type of `conv`.
-fn read_value(services: &OpenTTDSaveLoadServices, ptr: *const c_void, conv: VarType) -> i64 {
+pub(crate) fn read_value(ptr: *const c_void, conv: VarType) -> i64 {
     // SAFETY: The pointer the game passes, as documented above.
     unsafe {
         match mem_type(conv) {
@@ -1705,21 +1751,17 @@ fn read_value(services: &OpenTTDSaveLoadServices, ptr: *const c_void, conv: VarT
             VarTypes::SLE_VAR_I64 => ptr.cast::<i64>().read_unaligned(),
             VarTypes::SLE_VAR_U64 => ptr.cast::<u64>().read_unaligned() as i64,
             VarTypes::SLE_VAR_NULL => 0,
-            _ => not_reached(services),
+            _ => crate::services_assert::not_reached(),
         }
     }
 }
 
-/// `WriteValue`: write the value of a setting. `conv` can be a non-clean type, e.g. with
-/// other flags; it is parsed upon read.
+/// `WriteValue` of an integer or Boolean: write the value of a setting. `conv` can be a
+/// non-clean type, e.g. with other flags; it is parsed upon read. False, with nothing written,
+/// for another type.
 ///
 /// The game passes a `ptr` that points to a value of the memory type of `conv`.
-fn write_value(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut c_void,
-    conv: VarType,
-    val: i64,
-) -> Status {
+pub(crate) fn write_integer(ptr: *mut c_void, conv: VarType, val: i64) -> bool {
     // SAFETY: The pointer the game passes, as documented above.
     unsafe {
         match mem_type(conv) {
@@ -1732,18 +1774,35 @@ fn write_value(
             VarTypes::SLE_VAR_U32 => ptr.cast::<u32>().write_unaligned(val as u32),
             VarTypes::SLE_VAR_I64 => ptr.cast::<i64>().write_unaligned(val),
             VarTypes::SLE_VAR_U64 => ptr.cast::<u64>().write_unaligned(val as u64),
-            VarTypes::SLE_VAR_NAME => {
-                let name = strings_sl::copy_from_old_name(StringID::from_base(val as u32));
-                let mut data = std::ptr::null_mut();
-                if !(services.string_resize)(ptr, name.len(), &raw mut data) {
-                    return Err(SL_STATUS_NATIVE);
-                }
-                std::ptr::copy_nonoverlapping(name.as_ptr(), data, name.len());
-            }
             VarTypes::SLE_VAR_NULL => {}
-            _ => not_reached(services),
+            _ => return false,
         }
     }
+    true
+}
+
+/// `WriteValue`: [`write_integer`], and the string of an old name.
+///
+/// The game passes a `ptr` that points to a value of the memory type of `conv`.
+fn write_value(
+    services: &OpenTTDSaveLoadServices,
+    ptr: *mut c_void,
+    conv: VarType,
+    val: i64,
+) -> Status {
+    if write_integer(ptr, conv, val) {
+        return Ok(());
+    }
+    if mem_type(conv) != VarTypes::SLE_VAR_NAME {
+        not_reached(services);
+    }
+    let name = strings_sl::copy_from_old_name(StringID::from_base(val as u32));
+    let mut data = std::ptr::null_mut();
+    if !(services.string_resize)(ptr, name.len(), &raw mut data) {
+        return Err(SL_STATUS_NATIVE);
+    }
+    // SAFETY: The native string has `name.len()` writable bytes at `data`.
+    unsafe { std::ptr::copy_nonoverlapping(name.as_ptr(), data, name.len()) };
     Ok(())
 }
 
@@ -1755,7 +1814,7 @@ fn write_value(
 fn save_load_conv(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: VarType) -> Status {
     match action() {
         SaveLoadAction::SLA_SAVE => {
-            let x = read_value(services, ptr, conv);
+            let x = read_value(ptr, conv);
             // Write the value to the file and check if its value is in the desired range.
             match file_type(conv) {
                 VarTypes::SLE_FILE_I8 => {
@@ -2644,32 +2703,13 @@ pub extern "C" fn openttd_rust_saveload_flush(
     status(flush(services, writer))
 }
 
-/// `SlIterateArray`.
-///
-/// # Safety
-/// `index` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_iterate_array(
-    services: &OpenTTDSaveLoadServices,
-    index: *mut i32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(iterate_array(services).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *index = v }
-    }))
-}
-
 /// `ReadValue`.
 ///
 /// # Safety
 /// `ptr` points to a value of the memory type of `conv`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_read_value(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *const c_void,
-    conv: u32,
-) -> i64 {
-    read_value(services, ptr, conv)
+pub unsafe extern "C" fn openttd_rust_saveload_read_value(ptr: *const c_void, conv: u32) -> i64 {
+    read_value(ptr, conv)
 }
 
 /// `WriteValue`.
@@ -2726,205 +2766,78 @@ pub unsafe extern "C" fn openttd_rust_saveload_object(
     ))
 }
 
-/// `SlTableHeader`: when loading, `saveloads` (a `std::vector<SaveLoad>`) receives the table
-/// to load with; `key` is a `std::string` the field names are read into.
-///
-/// # Safety
-/// `data` holds `count` live descriptors at the published stride; `saveloads` and `key` are
-/// live native objects of those types.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_table_header(
-    services: &OpenTTDSaveLoadServices,
-    data: *const Descriptor,
-    count: usize,
-    saveloads: *mut c_void,
-    key: *mut c_void,
-) -> OpenTTDRustSaveLoadStatus {
-    status(header::table_header(
-        services,
-        View::Native(Table { data, count }),
-        &mut header::Out::Native { saveloads, key },
-    ))
-}
-
-/// `SlCompatTableHeader`, with the results of [`openttd_rust_saveload_table_header`].
-///
-/// # Safety
-/// As [`openttd_rust_saveload_table_header`]; `compat` holds `compat_count` live compat
-/// descriptors at the published stride.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_compat_table_header(
-    services: &OpenTTDSaveLoadServices,
-    data: *const Descriptor,
-    count: usize,
-    compat: *const CompatDescriptor,
-    compat_count: usize,
-    saveloads: *mut c_void,
-    key: *mut c_void,
-) -> OpenTTDRustSaveLoadStatus {
-    status(header::compat_table_header(
-        services,
-        View::Native(Table { data, count }),
-        CompatView::Native(CompatTable {
-            data: compat,
-            count: compat_count,
-        }),
-        &mut header::Out::Native { saveloads, key },
-    ))
-}
-
-/// The registry of `count` chunk records at `chunks`.
-///
-/// # Safety
-/// `chunks` holds `count` records that live, unchanged, for the process (`ChunkHandlers()`).
-unsafe fn registry<'a>(chunks: *const Chunk, count: usize) -> &'a [Chunk] {
-    // SAFETY: The caller's contract.
-    unsafe { std::slice::from_raw_parts(chunks, count) }
-}
-
 /// `SlSaveChunks`.
-///
-/// # Safety
-/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_save_chunks(
+pub extern "C" fn openttd_rust_saveload_save_chunks(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(chunks::save_chunks(services, unsafe {
-        registry(chunks, count)
-    }))
+    status(chunks::save_chunks(services))
 }
 
 /// `SlLoadChunks`.
-///
-/// # Safety
-/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_load_chunks(
+pub extern "C" fn openttd_rust_saveload_load_chunks(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(chunks::load_chunks(services, unsafe {
-        registry(chunks, count)
-    }))
+    status(chunks::load_chunks(services))
 }
 
 /// `SlLoadCheckChunks`.
-///
-/// # Safety
-/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_load_check_chunks(
+pub extern "C" fn openttd_rust_saveload_load_check_chunks(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(chunks::load_check_chunks(services, unsafe {
-        registry(chunks, count)
-    }))
+    status(chunks::load_check_chunks(services))
 }
 
 /// `SlFixPointers`.
-///
-/// # Safety
-/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_fix_pointers(
+pub extern "C" fn openttd_rust_saveload_fix_pointers(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(chunks::fix_pointers(services, unsafe {
-        registry(chunks, count)
-    }))
+    status(chunks::fix_pointers(services))
 }
 
 /// `SlNullPointers`.
-///
-/// # Safety
-/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_null_pointers(
+pub extern "C" fn openttd_rust_saveload_null_pointers(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(chunks::null_pointers(services, unsafe {
-        registry(chunks, count)
-    }))
+    status(chunks::null_pointers(services))
 }
 
-/// The chunk `id` of the registry over the `count` native records at `chunks`. A probe names
-/// only a registered chunk.
-///
-/// # Safety
-/// As [`registry`].
-unsafe fn registered<'a>(
+/// The registered chunk `id`. A probe names only a registered chunk.
+fn registered(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
     id: u32,
-) -> chunks::Registered<'a> {
-    // SAFETY: The caller's contract.
-    chunks::find_chunk_handler(unsafe { registry(chunks, count) }, id)
-        .unwrap_or_else(|| not_reached(services))
+) -> &'static dyn chunks::RustChunkHandler {
+    chunks::find_chunk_handler(id).unwrap_or_else(|| not_reached(services))
 }
 
 /// `SlLoadChunk` on the registered chunk `id`, for the native chunk probes alone.
-///
-/// # Safety
-/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_load_chunk(
+pub extern "C" fn openttd_rust_saveload_load_chunk(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
     id: u32,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(chunks::load_chunk(services, unsafe {
-        registered(services, chunks, count, id)
-    }))
+    status(chunks::load_chunk(services, registered(services, id)))
 }
 
 /// `SlSaveChunk` on the registered chunk `id`, for the native chunk probes alone.
-///
-/// # Safety
-/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_save_chunk(
+pub extern "C" fn openttd_rust_saveload_save_chunk(
     services: &OpenTTDSaveLoadServices,
-    chunks: *const Chunk,
-    count: usize,
     id: u32,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(chunks::save_chunk(services, unsafe {
-        registered(services, chunks, count, id)
-    }))
+    status(chunks::save_chunk(services, registered(services, id)))
 }
 
-/// The ID of the registry's entry `index`, 0 past its end, and in `*native` whether the
-/// entry names a native handler; for the native test that holds the registry to the records
-/// of `ChunkHandlers()`.
-///
-/// # Safety
-/// `native` addresses a writable byte.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_chunk_entry(index: usize, native: *mut u8) -> u32 {
-    let (id, is_native) = chunks::entry(index);
-    // SAFETY: The caller's contract.
-    unsafe { native.write(u8::from(is_native)) };
-    id
-}
+/// `_savegame_format`: how to compress savegames. C++ reads it in place, under the game-state
+/// mutex.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_savegame_format")]
+pub(crate) static SAVEGAME_FORMAT: GameState<crate::industrytype::NativeVec<u8>> =
+    GameState::new(crate::industrytype::NativeVec::new());
 
 crate::abi::layouts! {
     fn abi_layout;
@@ -2955,10 +2868,6 @@ crate::abi::layouts! {
         replay_encoded,
         string_length_check,
         vector_length_check,
-        chunk_fix_pointers,
-        chunk_load,
-        chunk_load_check,
-        chunk_save,
         compat_name,
         compat_stride,
         date_addresses,
@@ -3016,12 +2925,6 @@ mod tests {
     ) -> bool {
         unreachable!("unused service")
     }
-    extern "C" fn unused_chunk(_: *const ChunkHandler) -> bool {
-        unreachable!("unused service")
-    }
-    extern "C" fn unused_chunk_len(_: *const ChunkHandler, _: usize) -> bool {
-        unreachable!("unused service")
-    }
     extern "C" fn unused_compat(_: *const Descriptor, _: *mut CompatTable) -> bool {
         unreachable!("unused service")
     }
@@ -3074,10 +2977,6 @@ mod tests {
         replay_encoded: unused_replay,
         string_length_check: within_length,
         vector_length_check: within_vector_length,
-        chunk_fix_pointers: unused_chunk,
-        chunk_load: unused_chunk,
-        chunk_load_check: unused_chunk_len,
-        chunk_save: unused_chunk,
         compat_name: 0,
         compat_stride: 0,
         date_addresses: std::ptr::null(),
@@ -3285,6 +3184,15 @@ mod tests {
     /// `SlLoadChunk` on a table chunk whose data starts with the array terminator, read
     /// from an in-place buffer: its status and the corruption message.
     fn load_table_without_header() -> (Status, Vec<u8>) {
+        struct Unreached;
+        impl chunks::RustChunkHandler for Unreached {
+            chunks::chunk!(b"SIGN", CH_TABLE);
+
+            fn load(&self, _: &OpenTTDSaveLoadServices) -> Status {
+                unreachable!("the chunk is corrupt before its handler runs")
+            }
+        }
+
         let mut bytes = [ChunkType::CH_TABLE.0, 0];
         let start = bytes.as_mut_ptr();
         shared(|s| {
@@ -3293,13 +3201,7 @@ mod tests {
             s.read_end = unsafe { start.add(bytes.len()) };
             s.next_offs = 0;
         });
-        let chunk = Chunk {
-            id: u32::from_be_bytes(*b"SIGN"),
-            r#type: ChunkType::CH_TABLE,
-            load_check: false,
-            handler: std::ptr::null(),
-        };
-        let result = chunks::load_chunk(&SERVICES, chunks::Registered::Native(&chunk));
+        let result = chunks::load_chunk(&SERVICES, &Unreached);
         shared(|s| (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut()));
         (result, codec(|c| std::mem::take(&mut c.error)))
     }

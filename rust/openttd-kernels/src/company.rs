@@ -248,8 +248,6 @@ crate::abi::service_table! {
         pub close_construction_windows: extern "C" fn(),
         /// `CompanyAdminRemove(company_id, reason)`.
         pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
-        /// `_company_manager_face`: the setting's bytes, borrowed until it changes.
-        pub company_manager_face: extern "C" fn() -> ByteSpan,
         /// The command result table.
         pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         /// `delete c`.
@@ -270,11 +268,6 @@ crate::abi::service_table! {
         pub network_server: extern "C" fn() -> bool,
         /// The objectives table, resolved at the call.
         pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
-        /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
-        /// company's record's settings Rust resolved.
-        pub set_default_company_settings: extern "C" fn(CompanyID, *mut crate::settings_type::CompanySettings),
-        /// The settings table, resolved at the call.
-        pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
         /// The shared table.
         pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
         /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
@@ -283,9 +276,6 @@ crate::abi::service_table! {
         pub show_company_finances: extern "C" fn(CompanyID),
         /// The station lifecycle table, resolved at the call.
         pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
-        /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
-        /// Rust resolved, with the client's.
-        pub sync_company_settings: extern "C" fn(*const crate::settings_type::CompanySettings),
     }
 }
 
@@ -1177,10 +1167,8 @@ pub extern "C" fn openttd_rust_company_check_ownership(
 
 /// `ParseCompanyManagerFaceCode(_company_manager_face)`: the favourite company manager face,
 /// when one is set and its code is valid.
-#[expect(unsafe_code, reason = "reads the setting's native bytes")]
-fn favourite_face(s: &Services) -> Option<CompanyManagerFace> {
-    // SAFETY: The setting's live bytes; nothing changes it before the parse returns.
-    parse_company_manager_face_code(unsafe { (s.company_manager_face)().bytes() })
+fn favourite_face() -> Option<CompanyManagerFace> {
+    parse_company_manager_face_code(&crate::company_func::company_manager_face())
 }
 
 /// `DoStartupNewCompany`: create a new company and sets all company variables default values.
@@ -1248,7 +1236,7 @@ pub(crate) fn do_startup_new_company(
     let mut randomise_face = true;
     if !is_ai
         && !(s.finance.networking)()
-        && let Some(cmf) = favourite_face(s)
+        && let Some(cmf) = favourite_face()
     {
         randomise_face = false;
         c.edit_face(|face| *face = cmf);
@@ -1262,7 +1250,7 @@ pub(crate) fn do_startup_new_company(
         });
     }
 
-    (s.set_default_company_settings)(c.index(), c.settings());
+    crate::settings::set_default_company_settings(c.index(), c.settings());
     // SAFETY: The process-lifetime engine table.
     crate::engine::clear_engines_hidden_flag_of_company(unsafe { &*(s.engines)() }, c.index());
 
@@ -1814,7 +1802,7 @@ pub(crate) fn cmd_company_ctrl(
                         // over the network, only the client knows its configuration and we are
                         // currently in the execution of a command, we have to circumvent the
                         // normal ::Post logic for commands and just send the command.
-                        if let Some(cmf) = favourite_face(s) {
+                        if let Some(cmf) = favourite_face() {
                             crate::company_identity::CmdSetCompanyManagerFace {
                                 style: cmf.style,
                                 bits: cmf.bits,
@@ -1824,7 +1812,9 @@ pub(crate) fn cmd_company_ctrl(
 
                         // Now that we have a new company, broadcast our company settings to
                         // all clients so everything is in sync
-                        (s.sync_company_settings)(CompanyRef::get(s, current_company()).settings());
+                        crate::settings::sync_company_settings(
+                            CompanyRef::get(s, current_company()).settings(),
+                        );
 
                         mark_whole_screen_dirty();
                     }
@@ -2707,8 +2697,6 @@ pub(crate) fn change_ownership_of_company_items(
     {
         let new_company =
             (new_owner != Owner::INVALID_OWNER).then(|| CompanyRef::get(s, new_owner));
-        let settings = (s.settings)();
-
         // Override company settings to new company defaults in case we need to convert them.
         // This is required as the CmdChangeServiceInt doesn't copy the supplied value when it
         // is non-custom
@@ -2758,7 +2746,7 @@ pub(crate) fn change_ownership_of_company_items(
                     // query the default value itself. However, do not rely on that behaviour.
                     let interval = company_service_interval(Some(new_company), v.r#type());
                     let is_percent = read_field!(new_company.vehicle_defaults(), servint_ispercent);
-                    let transactions = settings.transactions;
+                    let transactions = crate::settings_table::services().transactions;
                     // SAFETY: The nested result lives on this stack for the synchronous
                     // command; its result is dropped as the original drops it.
                     unsafe {

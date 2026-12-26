@@ -50,4 +50,5 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [build-dependencies]
+openttd-core = { workspace = true }
 openttd-strgen = { workspace = true }

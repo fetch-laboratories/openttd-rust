@@ -345,7 +345,7 @@ public:
 	size_t Prev(IterType what) override { return openttd_rust_string_iterator_prev(this->iterator, what); }
 };
 
-#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
+#if defined(WITH_COCOA)
 /* static */ std::unique_ptr<StringIterator> StringIterator::Create()
 {
 	std::unique_ptr<StringIterator> i = OSXStringIterator::Create();
@@ -358,7 +358,7 @@ public:
 {
 	return std::make_unique<RustStringIterator>();
 }
-#endif /* defined(WITH_COCOA) && !defined(SETTINGSGEN) */
+#endif /* defined(WITH_COCOA) */
 
 #endif
 

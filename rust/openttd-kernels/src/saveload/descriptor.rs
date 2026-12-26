@@ -267,7 +267,7 @@ fn reference_file_type() -> VarTypes {
 }
 
 /// `SaveLoadAddrProc` of a member: the address `extra` bytes into `base`.
-extern "C" fn member_address(base: *mut c_void, extra: usize) -> *mut c_void {
+pub(crate) extern "C" fn member_address(base: *mut c_void, extra: usize) -> *mut c_void {
     base.wrapping_byte_add(extra)
 }
 
@@ -826,6 +826,33 @@ pub(super) const fn sle_savebyte(name: &'static [u8], offset: usize) -> SaveLoad
     )
 }
 
+/// `SlVarSize` of a scalar type of at most 32 bits: return expect size in bytes of a `VarType`.
+/// Zero for any other type, which the tables refuse at compile time.
+pub(crate) const fn var_size(conv: VarTypes) -> usize {
+    match mem_type(conv.0 as VarType) {
+        VarTypes::SLE_VAR_BL | VarTypes::SLE_VAR_I8 | VarTypes::SLE_VAR_U8 => 1,
+        VarTypes::SLE_VAR_I16 | VarTypes::SLE_VAR_U16 => 2,
+        VarTypes::SLE_VAR_I32 | VarTypes::SLE_VAR_U32 => 4,
+        _ => 0,
+    }
+}
+
+/// `SaveLoad{name, cmd, conv, length, from, to, address_proc, extra}` of a setting between the
+/// versions `from` and `to`, whose variable is at `address_proc(object, extra)`.
+pub(crate) const fn setting_save(
+    name: &'static [u8],
+    cmd: SaveLoadType,
+    conv: VarTypes,
+    length: usize,
+    (from, to): (SaveLoadVersion, SaveLoadVersion),
+    (address_proc, extra): (SaveLoadAddrProc, usize),
+) -> SaveLoad {
+    let mut sld = entry(name, cmd, extra, conv, from, to);
+    sld.base.length = length as u16;
+    sld.base.address_proc = Some(address_proc);
+    sld
+}
+
 /// `SLC_VAR`: the field `name` of the table, in its original position.
 pub(crate) const fn slc_var(name: &'static [u8]) -> SaveLoadCompat {
     SaveLoadCompat {
@@ -857,6 +884,57 @@ pub(crate) const fn slc_null(
 }
 
 impl SaveLoad {
+    /// `name`.
+    pub(crate) fn name(&self) -> &[u8] {
+        &self.name
+    }
+
+    /// `conv`.
+    pub(crate) fn conv(&self) -> VarType {
+        self.base.conv
+    }
+
+    /// `GetVarMemType(conv)`.
+    pub(crate) fn mem_type(&self) -> VarTypes {
+        mem_type(self.base.conv)
+    }
+
+    /// `length`.
+    pub(crate) fn length(&self) -> u16 {
+        self.base.length
+    }
+
+    /// The fields the capture of the setting tables prints; a string has no length there, and the
+    /// original's type.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn oracle_fields(&self) -> String {
+        let Descriptor {
+            mut cmd,
+            conv,
+            mut length,
+            version_from,
+            version_to,
+            ..
+        } = self.base;
+        if cmd == SaveLoadType::SL_RUSTSTR {
+            (cmd, length) = (SaveLoadType::SL_STDSTR, 0);
+        }
+        let cmd = cmd.0;
+        format!("{cmd} {conv} {length} {} {}", version_from.0, version_to.0)
+    }
+
+    /// `SlIsObjectCurrentlyValid(version_from, version_to)`: is the object valid in the current
+    /// savegame version?
+    pub(crate) fn is_currently_valid(&self) -> bool {
+        self.base.version_from <= SaveLoadVersion::SAVEGAME_VERSION
+            && SaveLoadVersion::SAVEGAME_VERSION < self.base.version_to
+    }
+
+    /// `GetVariableAddress(object, *this)`.
+    pub(crate) fn address(&self, object: *mut c_void) -> *mut c_void {
+        variable_address(object, Sld(&raw const self.base))
+    }
+
     /// A header entry for a field the file declares: `std::move(key)`, `cmd` and `conv`, one
     /// element, every version, with a new `SlSkipHandler` when `skip_handler`.
     pub(super) fn unknown(
@@ -909,28 +987,28 @@ impl SaveLoad {
         }
     }
 
-    /// A copy of the native table's member `member`, its scalars and name, whose address is
-    /// its extra data past `offset` into the object: `sl.address_proc = proc` of a row of the
-    /// settings tables, whose extra data is the setting's offset in its settings struct.
-    pub(super) fn relocated(
-        services: &OpenTTDSaveLoadServices,
-        member: Member<'_>,
-        offset: usize,
-    ) -> Self {
-        let sld = member.sld();
-        Self {
-            base: Descriptor {
-                cmd: sld.cmd(),
-                conv: sld.conv(),
-                length: sld.length(),
-                version_from: sld.version_from(),
-                version_to: sld.version_to(),
-                address_proc: Some(member_address),
-                extra_data: offset.wrapping_add(sld.extra_data()),
-            },
-            name: std::borrow::Cow::Owned(member.name_bytes(services)),
-            handler: Handler::None,
-        }
+    /// A copy of the entry of a member of the object, with the member at `offset`.
+    pub(super) fn relocated(&self, offset: usize) -> Self {
+        let mut sld = self.copy();
+        sld.base.address_proc = Some(member_address);
+        sld.base.extra_data = offset;
+        sld
+    }
+
+    /// `extra_data`: the offset of a member.
+    pub(super) fn offset(&self) -> usize {
+        self.base.extra_data
+    }
+
+    /// The entry with the variable's file type alone, which a load skips:
+    /// `GetVarFileType(conv) | SLE_VAR_NULL` and no address.
+    pub(super) fn skipped(&self) -> Self {
+        let mut sld = self.copy();
+        let conv = super::file_type(self.base.conv).or(VarTypes::SLE_VAR_NULL);
+        sld.base.conv = conv.into();
+        sld.base.address_proc = None;
+        sld.base.extra_data = 0;
+        sld
     }
 
     /// `push_back(*sld)`: a copy of the entry, sharing its handler.

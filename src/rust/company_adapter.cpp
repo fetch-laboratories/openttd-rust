@@ -89,7 +89,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.close_company_windows = [](uint8_t company) noexcept { CloseCompanyWindows(CompanyID(company)); },
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
-		.company_manager_face = []() noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(_company_manager_face.data()), _company_manager_face.size()}; },
 		.cost = &GetRustCommandCostServices(),
 		.delete_company = [](OpenTTDCompany *c) noexcept { delete reinterpret_cast<Company *>(c); },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
@@ -100,13 +99,10 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
 		.objectives = RustObjectivesServices,
-		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
-		.settings = []() noexcept { return &GetRustSettingServices(); },
 		.shared = &GetRustSharedServices(),
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
 		.station_lifecycle = RustStationLifecycleServices,
-		.sync_company_settings = [](const CompanySettings *settings) noexcept { SyncCompanySettings(settings); },
 	};
 	return services;
 }

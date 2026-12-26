@@ -87,7 +87,7 @@ impl StationType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationFacility(u8);
-crate::enum_type::impl_underlying!(StationFacility, u8; #[cfg(test)] to_underlying);
+crate::enum_type::impl_underlying!(StationFacility, u8; to_underlying);
 
 impl StationFacility {
     /// Station with train station
