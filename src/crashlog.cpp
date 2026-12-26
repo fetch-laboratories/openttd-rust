@@ -20,11 +20,8 @@
 #include "news_func.h"
 #include "news_gui.h"
 #include "fileio_type.h"
-#include "gfx_func.h"
 #include "timer/timer_game_calendar.h"
 
-#include "3rdparty/fmt/chrono.h"
-#include "3rdparty/fmt/std.h"
 #include "core/format.hpp"
 
 #include "rust/owned_bytes.h"
@@ -109,9 +106,6 @@ static uint8_t WriteCrashDump(OpenTTDByteSpan filename) noexcept
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.has_gui = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI(); },
 	.make_screenshot = [](OpenTTDByteSpan name, void *path) noexcept -> uint8_t {
-		/* Don't draw when we have invalid screen size */
-		if (_screen.width < 1 || _screen.height < 1 || _screen.dst_ptr == nullptr) return 0;
-
 		if (!MakeScreenshot(SC_CRASHLOG, std::string{RustByteSpanView(name)})) return 0;
 		RustBytesAssign(*static_cast<RustVector<uint8_t> *>(path), _full_screenshot_path);
 		return 1;

@@ -17,7 +17,7 @@ pub(super) fn fios_is_root(path: &[u8]) -> bool {
     if cfg!(windows) {
         path.len() == 3 // C:\...
     } else {
-        path == b"/"
+        path == [crate::fileio_func::PATHSEPCHAR]
     }
 }
 

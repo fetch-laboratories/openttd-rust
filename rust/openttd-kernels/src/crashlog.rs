@@ -57,6 +57,7 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::industrytype::NativeVec;
 use crate::json::Value;
 use crate::local_time::DateTime;
+use crate::map_func::Map;
 use crate::openttd::GameMode;
 use crate::services::{ByteSpan, Services as Shared};
 use crate::{gamelog, stdio, survey};
@@ -72,7 +73,7 @@ crate::abi::service_table! {
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// `VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI()`.
         pub has_gui: extern "C" fn() -> u8,
-        /// `CrashLog::WriteScreenshot` for a name without its folder and extension; assigns
+        /// `MakeScreenshot(SC_CRASHLOG, name)`: whether it was made; assigns
         /// `_full_screenshot_path` to the last argument, a `RustVector<uint8_t>`, on success.
         pub make_screenshot: extern "C" fn(ByteSpan, *mut c_void) -> u8,
         /// `SaveOrLoad(filename, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK`, and
@@ -569,12 +570,10 @@ fn write_crash_dump(log: *mut CrashLog) -> bool {
 
 /// `CrashLog::WriteSavegame`: write the (crash) savegame to a file. The filename will be written
 /// to `savegame_filename`. Returns true when the crash save was successfully made.
-#[expect(unsafe_code, reason = "a load of the map's static")]
 fn write_savegame(log: *mut CrashLog) -> bool {
     /* If the map doesn't exist, saving will fail too. If the map got
      * initialised, there is a big chance the rest is initialised too. */
-    // SAFETY: The module's contract: `map` names the process-lifetime map record.
-    if unsafe { (*services().shared.map).base }.is_null() {
+    if !Map::is_initialized(services().shared) {
         return false;
     }
 
@@ -590,6 +589,12 @@ fn write_savegame(log: *mut CrashLog) -> bool {
 /// `CrashLog::WriteScreenshot`: write the (crash) screenshot to a file. The filename will be
 /// written to `screenshot_filename`. Returns whether the crash screenshot could be made.
 fn write_screenshot(log: *mut CrashLog) -> bool {
+    /* Don't draw when we have invalid screen size */
+    let screen = crate::gfx_func::screen::screen();
+    if screen.width < 1 || screen.height < 1 || screen.dst_ptr.is_null() {
+        return false;
+    }
+
     let filename = create_file_name("", false);
     let mut path = NativeVec::<u8>::new();
     let res = (services().make_screenshot)(ByteSpan::of(&filename), (&raw mut path).cast()) != 0;

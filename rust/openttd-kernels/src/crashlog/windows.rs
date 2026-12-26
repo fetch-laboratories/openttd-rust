@@ -269,14 +269,10 @@ impl ProcPtrs {
         message.extend_from_slice(format!(" {pc:X}").as_bytes());
 
         /* Get symbol name and line info if possible. */
-        let mut sym_info = SymbolInfo {
-            symbol: IMAGEHLP_SYMBOL64 {
-                SizeOfStruct: size_of_record::<IMAGEHLP_SYMBOL64>(),
-                MaxNameLength: size_of_record::<[c_char; MAX_SYMBOL_LEN]>(),
-                ..Default::default()
-            },
-            name: [0; MAX_SYMBOL_LEN],
-        };
+        // SAFETY: All zeros are such a record, and its padding, which the name may reach, is zero.
+        let mut sym_info: SymbolInfo = unsafe { std::mem::zeroed() };
+        sym_info.symbol.SizeOfStruct = size_of_record::<IMAGEHLP_SYMBOL64>();
+        sym_info.symbol.MaxNameLength = size_of_record::<[c_char; MAX_SYMBOL_LEN]>();
         // Of the whole space, as the name runs from the first member into the second.
         let symbol = (&raw mut sym_info).cast::<IMAGEHLP_SYMBOL64>();
         let mut offset = 0;
