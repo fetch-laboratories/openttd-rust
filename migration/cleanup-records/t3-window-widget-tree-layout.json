@@ -108,7 +108,7 @@
       "abi-table-widget.h": 11,
       "abi-table-window_gui.h": 11
     },
-    "reason": "The declarations of the widget and window records, of their nested records and of the two tables, which generate-abi.py writes from the Rust definitions.",
+    "reason": "The declarations of the widget and window records, of their nested records and of the three tables, which generate-abi.py writes from the Rust definitions.",
     "existing_alternatives": "A second, handwritten C++ copy of each record and table.",
     "retirement_condition": "With the last C++ code that reads a widget or a window in place.",
     "retiring_owner": "#1507 and the window owners of #1505"

@@ -59,8 +59,14 @@ fn button_dimension(vertical: bool) -> Dimension {
         )
     };
     let dimension = padded(sprites, padding_size(padding));
-    // SAFETY: As above.
-    unsafe { (*BUTTON_DIMENSIONS.get())[index] = dimension };
+    // SAFETY: The contract of `widget_type.rs`; `index` is 0 or 1, and the store takes no reference.
+    unsafe {
+        BUTTON_DIMENSIONS
+            .get()
+            .cast::<Dimension>()
+            .add(index)
+            .write(dimension);
+    };
     dimension
 }
 
