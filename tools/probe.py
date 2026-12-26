@@ -169,6 +169,44 @@ def shadowing(paths: set[str], asked: set[str], outside: set[Path]) -> list[str]
     )
 
 
+# Options whose next argument, or whose own remainder, is a path, and options
+# whose next argument is anything else; every other argument without a dash is
+# a path too.
+PATH_OPTIONS = (*INCLUDE_FLAGS, "-include", "-imacros", "-o", "-MF")
+VALUE_OPTIONS = ("-x", "-MT", "-MQ", "-Xpreprocessor", "-Xassembler")
+
+
+def compile_folder(argv: Sequence[str], cwd: Path) -> Path:
+    """Where a compile through ccache runs: from the worktree when it would run
+    outside it and names every path absolutely, so nothing it reads moves.
+
+    ccache's base_dir writes the worktree's paths relative to the folder a
+    compile runs in; from outside the worktree each one names the worktree, so
+    no other worktree's entry ever matched (#1572)."""
+    if cwd.resolve().is_relative_to(ROOT.resolve()):
+        return cwd
+    # The launcher and the compiler: PATH finds a bare name, the folder any other.
+    programs = 2 if Path(argv[0]).name == "ccache" else 1
+    if any("/" in name and not os.path.isabs(name) for name in argv[:programs]):
+        return cwd
+    arguments = iter(argv[programs:])
+    for argument in arguments:
+        if argument in PATH_OPTIONS:
+            path = next(arguments, "")
+        elif argument in VALUE_OPTIONS:
+            next(arguments, None)
+            continue
+        elif flag := next((f for f in PATH_OPTIONS if argument.startswith(f)), ""):
+            path = argument.removeprefix(flag)
+        elif argument.startswith("-"):
+            continue
+        else:
+            path = argument
+        if not os.path.isabs(path):
+            return cwd
+    return ROOT
+
+
 def cached(
     command: Sequence[Argument],
     env: Mapping[str, str],
@@ -208,12 +246,14 @@ def cached(
         asked.update(listings[folder].asked)
     text = "\n".join(shadowing(paths, asked, outside)).encode()
     result = migration.compiler_cache_environment(env, "check")
-    # ccache hashes CPATH as it stands, and it names a folder of this worktree,
-    # so no other worktree's entry ever matched (#1572). GCC searches CPATH's
-    # folders as -I folders after the command's own, so the same folders named
-    # last on the command find the same files, and base_dir makes them relative.
+    # ccache hashes CPATH as it stands in the direct key, and it names a folder
+    # of this worktree, so no other worktree's entry hit without preprocessing
+    # (#1572). GCC searches CPATH's folders as -I folders after the command's
+    # own, so the same folders named last on the command, each from `cwd` as
+    # GCC would read it there, find the same files, and base_dir makes the
+    # worktree's relative.
     if folders := result.pop("CPATH", None):
-        argv += [f"-I{folder or '.'}" for folder in folders.split(os.pathsep)]
+        argv += [f"-I{cwd / folder}" for folder in folders.split(os.pathsep)]
     # The listing changes whenever a port adds or deletes a game source that
     # the reference also has, as 44 of 74 merges of 2026-12-24 to 26 did. In
     # CCACHE_EXTRAFILES, part of every key, it compiled each probe again on

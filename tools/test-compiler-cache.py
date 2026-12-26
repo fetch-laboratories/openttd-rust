@@ -372,6 +372,51 @@ class CompileCheckCacheTests(unittest.TestCase):
                 found.append(self.uses())
         self.assertEqual(found, ["cache_miss", "direct_cache_hit"])
 
+    def test_an_adapter_reads_a_relative_folder_from_its_build(self) -> None:
+        # The review of #1585: run from the worktree, a relative CPATH folder
+        # named the worktree's header, not the build's.
+        from simulation import console_adapter
+
+        build = self.root / "build-reference"
+        for path, text in (
+            ("src/console_gui.cpp", ""),
+            ("overlay/record.h", "struct R {};\n"),
+        ):
+            (build / path).parent.mkdir(parents=True, exist_ok=True)
+            (build / path).write_text(text)
+        (build / "compile_commands.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "directory": str(build),
+                        "file": str(build / "src/console_gui.cpp"),
+                        "command": "g++ -o CMakeFiles/console_gui.cpp.o -c "
+                        + str(build / "src/console_gui.cpp"),
+                    }
+                ]
+            )
+        )
+        root = self.worktree("one")
+        (root / "overlay").mkdir()
+        (root / "overlay/record.h").write_text("#error the worktree's\n")
+        self.enterContext(patch.dict(os.environ, PROBE_COMPILE_ONLY="fresh"))
+        console_adapter.console_adapter(
+            build,
+            root / ".local/adapter",
+            self.env | {"CPATH": "overlay"},
+            root / "tools/fixture.cpp",
+            "fixture",
+        )
+        # A relative path in the command itself keeps the build's folder too.
+        self.assertEqual(
+            probe.compile_folder(["ccache", "g++", "-Ioverlay", "/a.cpp"], build),
+            build,
+        )
+        self.assertEqual(
+            probe.compile_folder(["ccache", "g++", f"-I{build}", "/a.cpp"], build),
+            root,
+        )
+
     def test_a_warning_is_replayed_on_a_hit(self) -> None:
         self.write("tools/fixture.cpp", "int main() { int unused; }\n")
         command = ["g++", "-Wall", "-fsyntax-only", "tools/fixture.cpp"]
