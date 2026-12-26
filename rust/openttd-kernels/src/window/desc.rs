@@ -117,6 +117,9 @@ pub(crate) struct RustWindowDesc(GameState<WindowDesc>);
 impl RustWindowDesc {
     /// The constructor of `WindowDesc`, for a window without hotkeys. `default_size_trad` is the
     /// preferred initial width and height.
+    ///
+    /// The constructor for a window with a `HotkeyList` comes with the first such list of Rust, that
+    /// of the sign list (#1507 PR 5b). Until then such a window cannot be ported.
     pub(crate) const fn new(
         default_pos: WindowPosition,
         ini_key: &'static str,
