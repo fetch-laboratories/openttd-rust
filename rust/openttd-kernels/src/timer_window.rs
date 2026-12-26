@@ -21,7 +21,6 @@ use crate::timer_manager::{NativeTimer, TimerBinding, periods_passed, timeout_pa
 use crate::window::update::CORE_TIMERS;
 use crate::window_gui::WindowRef;
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::num::Wrapping;
 use std::rc::{Rc, Weak};
@@ -58,12 +57,55 @@ enum Timer {
     Native(NativeTimer<Milliseconds, Wrapping<Milliseconds>>),
 }
 
-/// `TimerManager<TimerWindow>::GetTimers()`.
-static TIMERS: GameState<BTreeMap<(Milliseconds, Place), Timer>> = GameState::new(BTreeMap::new());
+/// What the set sorts a timer by: its period, then its place.
+type Key = (Milliseconds, Place);
+
+/// `TimerManager<TimerWindow>::GetTimers()`: the timers, sorted by their keys. Every frame copies
+/// them, and few windows have one, so they lie in a row.
+struct TimerSet {
+    timers: Vec<(Key, Timer)>,
+    /// Whether the timers of the window system are among them.
+    has_core_timers: bool,
+}
+
+impl TimerSet {
+    /// Where a key is, or would be.
+    fn find(&self, key: Key) -> Result<usize, usize> {
+        self.timers.binary_search_by_key(&key, |&(key, _)| key)
+    }
+
+    /// `insert`, which leaves a timer that is there.
+    fn insert(&mut self, key: Key, timer: Timer) {
+        if let Err(place) = self.find(key) {
+            self.timers.insert(place, (key, timer));
+        }
+    }
+
+    /// `erase`.
+    fn erase(&mut self, key: Key) {
+        if let Ok(place) = self.find(key) {
+            self.timers.remove(place);
+        }
+    }
+
+    /// The original's static timers register before `main`; here nothing runs before it.
+    #[cold]
+    fn insert_core_timers(&mut self) {
+        for (place, timer) in CORE_TIMERS.iter().enumerate() {
+            self.insert((timer.period, Place::Core(place)), Timer::Core(timer));
+        }
+        self.has_core_timers = true;
+    }
+}
+
+static TIMERS: GameState<TimerSet> = GameState::new(TimerSet {
+    timers: Vec::new(),
+    has_core_timers: false,
+});
 
 /// The set, for a call that runs no callback.
 #[expect(unsafe_code, reason = "borrows the serialised timer set")]
-fn with_timers<R>(action: impl FnOnce(&mut BTreeMap<(Milliseconds, Place), Timer>) -> R) -> R {
+fn with_timers<R>(action: impl FnOnce(&mut TimerSet) -> R) -> R {
     // SAFETY: The module's contract: the borrow ends with the closure, which runs no callback.
     action(unsafe { &mut *TIMERS.get() })
 }
@@ -200,7 +242,7 @@ impl<T: WindowState> BaseTimer<T> {
     /// `UnregisterTimer`.
     fn leave(&self) {
         let key = (self.period.get(), Place::Rust(self.serial));
-        with_timers(|timers| timers.remove(&key));
+        with_timers(|timers| timers.erase(key));
     }
 
     /// `ChangeRegisteredTimerPeriod`.
@@ -343,17 +385,14 @@ fn native_elapsed(timer: NativeTimer<Milliseconds, Wrapping<Milliseconds>>, delt
 )]
 pub(crate) fn elapsed(delta: Milliseconds) {
     // Make a temporary copy of the timers, as a timer's callback might add/remove other timers.
-    let timers: Vec<_> = with_timers(|timers| {
-        // The original's static timers register before `main`; here nothing runs before it.
-        if !timers.contains_key(&(CORE_TIMERS[0].period, Place::Core(0))) {
-            for (place, timer) in CORE_TIMERS.iter().enumerate() {
-                timers.insert((timer.period, Place::Core(place)), Timer::Core(timer));
-            }
+    let timers = with_timers(|timers| {
+        if !timers.has_core_timers {
+            timers.insert_core_timers();
         }
-        timers.values().cloned().collect()
+        timers.timers.clone()
     });
 
-    for timer in timers {
+    for (_, timer) in timers {
         match timer {
             Timer::Core(timer) => {
                 let (delta, period) = (Wrapping(delta), Wrapping(timer.period));
@@ -409,7 +448,7 @@ pub unsafe extern "C" fn openttd_rust_window_unregister(
 ) {
     // SAFETY: This function's contract.
     let key = (unsafe { period.read() }, Place::Native(timer.addr()));
-    with_timers(|timers| timers.remove(&key));
+    with_timers(|timers| timers.erase(key));
 }
 
 #[cfg(test)]
