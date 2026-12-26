@@ -9,7 +9,6 @@
 #include "../core/backup_type.hpp"
 #include "../rust/session_native.hpp"
 #include "../rust/framerate_ffi.h"
-#include "../saveload/saveload_internal.h"
 #include "../animated_tile_map.h"
 #include "../rust/clock_ffi.h"
 #include "../rust/shared_services_table.h"
@@ -71,39 +70,6 @@ TEST_CASE("Session pause - native callback sees live state and can reenter")
 	CHECK(SessionPause(PauseMode::Normal, true));
 	CHECK(_pause_mode.base() == 0x21); CHECK(session_nested);
 }
-static SaveOrLoadResult session_load_result;
-static bool session_dedicated;
-TEST_CASE("Session load - original restoration and callback partial effects")
-{
-	AutoRestoreBackup<GameMode> mode(_game_mode, GM_NORMAL);
-	AutoRestoreBackup<SwitchMode> switching(_switch_mode, SM_NONE);
-	AutoRestoreBackup<PauseModes> paused(_pause_mode, {});
-	struct RestoreExit { bool value; ~RestoreExit() { _exit_game = this->value; } } exit{_exit_game.load()};
-	_exit_game = false;
-	auto services = GetRustSessionServices();
-	static OpenTTDWorldServices world;
-	world = *services.world();
-	world.dedicated = []() noexcept { return session_dedicated; };
-	services.world = []() noexcept -> const OpenTTDWorldServices * { return &world; };
-	/* The current file is a savegame load, as SafeLoad asserts. */
-	services.load_arguments = [](OpenTTDSessionLoad *) noexcept { return OpenTTDSessionLoadArguments{SLO_LOAD, DFT_GAME_FILE, false}; };
-	services.load = [](OpenTTDSessionFrame *, OpenTTDSessionLoad *) noexcept {
-		CHECK(_game_mode == GM_EDITOR);
-		_game_mode = GM_BOOTSTRAP; _switch_mode = SM_EDITOR; _pause_mode = PauseMode::LinkGraph;
-		return session_load_result;
-	};
-	OpenTTDSessionFrame frame;
-	session_dedicated = false; session_load_result = SL_ERROR;
-	CHECK_FALSE(openttd_rust_session_safe_load(&services, &frame, nullptr, GM_EDITOR));
-	CHECK(_game_mode == GM_NORMAL); CHECK(_switch_mode == SM_EDITOR); CHECK(_pause_mode == PauseMode::LinkGraph);
-	session_load_result = SL_OK;
-	CHECK(openttd_rust_session_safe_load(&services, &frame, nullptr, GM_EDITOR));
-	CHECK(_game_mode == GM_BOOTSTRAP);
-	_game_mode = GM_MENU; session_dedicated = true; session_load_result = SL_ERROR;
-	CHECK_FALSE(openttd_rust_session_safe_load(&services, &frame, nullptr, GM_EDITOR));
-	CHECK(_game_mode == GM_BOOTSTRAP); CHECK(_exit_game.load());
-}
-
 /* The game's framerate table is bound before main: binding it again returns it, where an
  * unbound game returns null for the discarding table. Retires with framerate_gui.cpp's port. */
 TEST_CASE("Session framerate - the game binds the native table")

@@ -128,6 +128,31 @@ impl FileToSaveLoad {
     }
 }
 
+/// [`FileToSaveLoad::set_mode`] for its C++ callers.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_file_to_saveload_set_mode(
+    file: &mut FileToSaveLoad,
+    r#abstract: AbstractFileType,
+    detailed: DetailedFileType,
+    fop: SaveLoadOperation,
+) {
+    file.set_mode(
+        FiosType {
+            r#abstract,
+            detailed,
+        },
+        fop,
+    );
+}
+
+/// [`FileToSaveLoad::set`] for its C++ callers.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_file_to_saveload_set(file: &mut FileToSaveLoad, item: &FiosItem) {
+    file.set(item);
+}
+
 /// `_savegame_type`: type of savegame we are loading.
 static SAVEGAME_TYPE: GameState<SavegameType> = GameState::new(SavegameType::SGT_TTD);
 

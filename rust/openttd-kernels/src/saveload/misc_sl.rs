@@ -523,9 +523,7 @@ mod tests {
         CH_TABLE, FILE_STRING, FILE_U8, FILE_U16, TestCodec, array, field, gamma, riff,
     };
     use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};
-    use super::{
-        AGE_CARGO_SKIP_COUNTER, DATE, SAVED_SCROLLPOS, SavedScrollPosition, VIEW,
-    };
+    use super::{AGE_CARGO_SKIP_COUNTER, DATE, SAVED_SCROLLPOS, SavedScrollPosition, VIEW};
     use crate::fios::load_check_data;
     use crate::landscape_type::LandscapeType;
     use crate::random_func::{Randomizer, testing::GAME};

@@ -16,6 +16,10 @@
 #include "network/core/tcp_content_type.h"
 #include "rust/fios_ffi.h"
 #include "timer/timer_game_calendar.h"
+#include "rust/owned_bytes.h"
+#include "abi-record-load_check_data.h"
+
+extern "C" void openttd_rust_load_check_data_clear();
 
 
 /** Special values for save-load window for the data parameter of #InvalidateWindowData. */
@@ -26,23 +30,9 @@ enum SaveLoadInvalidateWindowData : uint8_t {
 };
 
 /**
- * Container for loading in mode SL_LOAD_CHECK.
+ * Container for loading in mode SL_LOAD_CHECK; Rust's record (fios.rs).
  */
-struct LoadCheckData {
-	bool checkable = false; ///< True if the savegame could be checked by SL_LOAD_CHECK. (Old savegames are not checkable.)
-	StringID error{}; ///< Error message from loading. INVALID_STRING_ID if no error.
-	std::string error_msg{}; ///< Data to pass to string parameters when displaying #error.
-
-	uint32_t map_size_x = 0;
-	uint32_t map_size_y = 0;
-	TimerGameCalendar::Date current_date{};
-
-	LandscapeType landscape{}; ///< Landscape type.
-	TimerGameCalendar::Year starting_year{}; ///< Starting date.
-
-	OwnedGRFConfigList grfconfig{}; ///< NewGrf configuration from save.
-	GRFListCompatibility grf_compatibility = GLC_NOT_FOUND; ///< Summary state of NewGrfs, whether missing files or only compatible found.
-
+struct LoadCheckData : OpenTTDLoadCheckData {
 	/**
 	 * Check whether loading the game resulted in errors.
 	 * @return true if errors were encountered.
@@ -61,10 +51,11 @@ struct LoadCheckData {
 		return this->checkable && this->error == INVALID_STRING_ID && !this->grfconfig.empty();
 	}
 
-	void Clear();
+	/** Reset read data. */
+	void Clear() { openttd_rust_load_check_data_clear(); }
 };
 
-extern LoadCheckData _load_check_data;
+extern "C" LoadCheckData _load_check_data; ///< Data loaded from save during SL_LOAD_CHECK.
 
 /** List of file information, whose items Rust owns (`fios.rs`). */
 class FileList : public RustVector<FiosItem> {
@@ -114,8 +105,7 @@ struct FiosNumberedSaveName : private OpenTTDFiosNumberedSaveName {
 	FiosNumberedSaveName(const FiosNumberedSaveName &) = delete;
 	FiosNumberedSaveName &operator=(const FiosNumberedSaveName &) = delete;
 	~FiosNumberedSaveName() { openttd_rust_fios_numbered_save_name_free(this); }
-	std::string Filename();
-	std::string Extension();
+	friend void DoAutoOrNetsave(FiosNumberedSaveName &counter);
 };
 
 #endif /* FIOS_H */

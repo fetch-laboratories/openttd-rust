@@ -14,7 +14,6 @@
 #include "music/music_driver.hpp"
 #include "sound/sound_driver.hpp"
 #include "video/video_driver.hpp"
-#include "saveload/saveload.h"
 #include "screenshot.h"
 #include "network/network_survey.h"
 #include "news_func.h"
@@ -109,14 +108,6 @@ static const OpenTTDCrashLogServices _rust_crash_log_services{
 		if (!MakeScreenshot(SC_CRASHLOG, std::string{RustByteSpanView(name)})) return 0;
 		RustBytesAssign(*static_cast<RustVector<uint8_t> *>(path), _full_screenshot_path);
 		return 1;
-	},
-	.save_game = [](OpenTTDByteSpan filename) noexcept -> uint8_t {
-		try {
-			/* Don't do a threaded saveload. */
-			return SaveOrLoad(RustByteSpanView(filename), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK;
-		} catch (...) {
-			return 0;
-		}
 	},
 	.shared = &GetRustSharedServices(),
 	.stop_drivers = []() noexcept {

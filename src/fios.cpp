@@ -198,23 +198,10 @@ FiosNumberedSaveName::FiosNumberedSaveName(const std::string &prefix) : OpenTTDF
 }
 
 /**
- * Generate a savegame name and number according to _settings_client.gui.max_num_autosaves.
- * @return A filename in format "<prefix><number>.sav".
+ * Create an autosave or netsave.
+ * @param counter A reference to the counter variable to be used for rotating the file name.
  */
-std::string FiosNumberedSaveName::Filename()
+void DoAutoOrNetsave(FiosNumberedSaveName &counter)
 {
-	std::string filename;
-	openttd_rust_fios_numbered_save_name_filename(this, _settings_client.gui.max_num_autosaves, RustStringAppend, &filename);
-	return filename;
-}
-
-/**
- * Generate an extension for a savegame name.
- * @return An extension in format "-<prefix>.sav".
- */
-std::string FiosNumberedSaveName::Extension()
-{
-	std::string extension;
-	openttd_rust_fios_numbered_save_name_extension(this, RustStringAppend, &extension);
-	return extension;
+	openttd_rust_do_auto_or_netsave(&counter);
 }

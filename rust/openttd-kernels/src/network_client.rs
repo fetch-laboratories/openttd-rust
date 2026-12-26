@@ -518,6 +518,12 @@ impl LoadFilter for MapReader {
     }
 }
 
+/// Free the bytes of a `savegame`, whose C++ owner ends.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_map_free(buffer: &mut NativeVec<u8>) {
+    *buffer = NativeVec::new();
+}
+
 /// `this->savegame != nullptr`.
 fn map_exists(s: &Services, game: *mut socket::GameSocket) -> bool {
     !(s.map_buffer)(socket::shell(game)).is_null()

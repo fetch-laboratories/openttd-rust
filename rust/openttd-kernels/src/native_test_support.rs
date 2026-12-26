@@ -20,17 +20,21 @@ use crate::clear_map::{
     get_industry_index_of_field, is_clear_ground, is_snow_tile, require_field,
 };
 use crate::direction_type::DiagDirection;
+use crate::fileio_type::{DetailedFileType, SaveLoadOperation, Subdirectory};
 use crate::genworld::GWAbortProc;
 use crate::gfx_type::SpriteType;
 use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::GenerationServices;
 use crate::map_func::{MapStorage, TileTypeAccess, World};
 use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
-use crate::services::Services;
+use crate::openttd::GameMode;
+use crate::services::{ByteSpan, Services};
+use crate::session::LoadInput;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
 };
+use std::sync::OnceLock;
 
 /// `CommandCost(message)` into `out` through the production cost writer, for the native
 /// observation that the `error` callback receives all 32 bits of a string.
@@ -41,6 +45,60 @@ pub extern "C" fn openttd_test_command_cost_error(
     message: u32,
 ) {
     crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
+}
+
+/// `SafeLoad(filename, fop, dft, newgm, subdir)`, for `session-console.cpp`: 1 when it loaded, and
+/// 0 also where the frame then holds an exception or a continuation.
+///
+/// # Safety
+/// `filename` views live bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_safe_load(
+    s: &crate::session::Services,
+    frame: *mut crate::session::Frame,
+    filename: ByteSpan,
+    fop: SaveLoadOperation,
+    dft: DetailedFileType,
+    newgm: GameMode,
+    subdir: Subdirectory,
+) -> u8 {
+    let input = LoadInput::File {
+        // SAFETY: This function's contract.
+        filename: unsafe { filename.bytes() }.to_vec(),
+        fop,
+        dft,
+        subdir,
+    };
+    let loaded = crate::session::Session::new(s, frame).safe_load(input, newgm);
+    u8::from(loaded == Ok(true))
+}
+
+/// `GetSaveLoadErrorMessage()`, its encoded bytes sunk into the target, for `session-console.cpp`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_save_load_error_message(
+    sink: crate::news_func::Sink,
+    target: *mut std::ffi::c_void,
+) {
+    let message = crate::saveload::control::get_save_load_error_message();
+    let bytes = message.as_bytes();
+    sink(target, bytes.as_ptr(), bytes.len());
+}
+
+/// What [`after_load_game`](crate::afterload::sequence::after_load_game) calls with 1 on entry
+/// and with 0 on every return.
+static AFTER_LOAD_OBSERVER: OnceLock<extern "C" fn(u8)> = OnceLock::new();
+
+/// Have every later `AfterLoadGame` call `observer`, for `orders-console.cpp`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_observe_after_load(observer: extern "C" fn(u8)) {
+    AFTER_LOAD_OBSERVER.get_or_init(|| observer);
+}
+
+/// Tell the observer, if any, that `AfterLoadGame` starts or returns.
+pub(crate) fn observe_after_load(entering: bool) {
+    if let Some(observer) = AFTER_LOAD_OBSERVER.get() {
+        observer(entering.into());
+    }
 }
 
 /// Whether the whole screen was marked for repaint since the last call.

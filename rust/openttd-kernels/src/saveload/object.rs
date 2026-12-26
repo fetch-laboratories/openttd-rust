@@ -361,9 +361,8 @@ mod tests {
     use super::super::header::sl_table_header;
     use super::super::test_codec::{TestCodec, gamma};
     use super::super::{
-        ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction,
-        SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, corrupt, iterate_array,
-        set_array_index,
+        ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadType,
+        SaveLoadVersion, Status, VarType, VarTypes, corrupt, iterate_array, set_array_index,
     };
     use super::sl_object;
     use crate::game_state::GameState;
@@ -416,10 +415,11 @@ mod tests {
 
     /// Load one string field from `bytes` into `string` with `flags`.
     fn load(codec: &TestCodec, string: &mut Vec<u8>, flags: VarTypes, bytes: &[u8]) -> Status {
-        codec.read(SaveLoadAction::SLA_LOAD, bytes, |services| {
-            sl_object(services, std::ptr::null_mut(), &table(string, flags))
-        })
-        .status
+        codec
+            .read(SaveLoadAction::SLA_LOAD, bytes, |services| {
+                sl_object(services, std::ptr::null_mut(), &table(string, flags))
+            })
+            .status
     }
 
     /// A saved string is its gamma length and its bytes, and loads back unchanged.

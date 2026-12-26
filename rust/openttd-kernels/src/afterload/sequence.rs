@@ -1913,6 +1913,8 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 /// `AfterLoadGame`: [`convert`] with the signal handlers that explain a crash of it, which stay
 /// installed after an `SlError`. `frame` is the session frame that loads.
 pub(crate) fn after_load_game(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
+    #[cfg(feature = "native-test-support")]
+    crate::native_test_support::observe_after_load(true);
     super::signals::set_signal_handlers();
 
     let result = convert(a, frame);
@@ -1920,6 +1922,8 @@ pub(crate) fn after_load_game(a: &Services, frame: &session::Session<'_>) -> Res
         /* Restore the signals */
         super::signals::reset_signal_handlers();
     }
+    #[cfg(feature = "native-test-support")]
+    crate::native_test_support::observe_after_load(false);
     result
 }
 

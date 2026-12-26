@@ -18,7 +18,6 @@
 #include "../company_base.h"
 #include "../command_func.h"
 #include "../saveload/saveload.h"
-#include "../saveload/saveload_filter.h"
 #include "../station_base.h"
 #include "../genworld.h"
 #include "../company_func.h"
@@ -42,7 +41,8 @@
 #include "../rust/company_services.h"
 #include "../rust/presentation_services.h"
 #include "../rust/network_auth_ffi.h"
-#include "../rust/network_connection_table.h"
+#include "../rust/network_connection_ffi.h"
+#include "abi-table-network_connection.h"
 #include "../rust/session_native.hpp"
 #include "../rust/owned_bytes.h"
 
@@ -65,7 +65,7 @@ static NetworkAuthenticationDefaultAuthorizedKeyHandler _authorized_key_handler(
 static NetworkAuthenticationDefaultAuthorizedKeyHandler _rcon_authorized_key_handler(_settings_client.network.rcon_authorized_keys); ///< Provides the authorized key validation for rcon.
 
 /** Writing a savegame directly to a number of packets. */
-struct PacketWriter : SaveFilter {
+struct PacketWriter {
 	ServerNetworkGameSocketHandler *cs; ///< Socket we are associated with.
 	std::unique_ptr<Packet> current; ///< The packet we're currently writing to.
 	size_t total_size;                  ///< Total size of the compressed savegame.
@@ -77,7 +77,7 @@ struct PacketWriter : SaveFilter {
 	 * Create the packet writer.
 	 * @param cs The socket handler we're making the packets for.
 	 */
-	PacketWriter(ServerNetworkGameSocketHandler *cs) : SaveFilter(nullptr), cs(cs), total_size(0)
+	PacketWriter(ServerNetworkGameSocketHandler *cs) : cs(cs), total_size(0)
 	{
 	}
 
@@ -119,16 +119,21 @@ struct PacketWriter : SaveFilter {
 		WaitTillSaved();
 	}
 
-	void Write(uint8_t *buf, size_t size) override
+	/**
+	 * Write a given number of bytes into the packets.
+	 * @param to_write The bytes to write.
+	 * @return Whether the socket is still open.
+	 */
+	bool Write(std::span<const uint8_t> to_write)
 	{
 		std::lock_guard<std::mutex> lock(this->mutex);
 
 		/* We want to abort the saving when the socket is closed. */
-		if (this->cs == nullptr) SlError(STR_NETWORK_ERROR_LOSTCONNECTION);
+		if (this->cs == nullptr) return false;
 
 		if (this->current == nullptr) this->current = std::make_unique<Packet>(this->cs, PACKET_SERVER_MAP_DATA, TCP_MTU);
 
-		std::span<const uint8_t> to_write(buf, size);
+		this->total_size += to_write.size();
 		while (!to_write.empty()) {
 			to_write = this->current->Send_bytes(to_write);
 
@@ -138,15 +143,19 @@ struct PacketWriter : SaveFilter {
 			}
 		}
 
-		this->total_size += size;
+		return true;
 	}
 
-	void Finish() override
+	/**
+	 * Prepare everything to finish writing the savegame.
+	 * @return Whether the socket is still open.
+	 */
+	bool Finish()
 	{
 		std::lock_guard<std::mutex> lock(this->mutex);
 
 		/* We want to abort the saving when the socket is closed. */
-		if (this->cs == nullptr) SlError(STR_NETWORK_ERROR_LOSTCONNECTION);
+		if (this->cs == nullptr) return false;
 
 		/* Make sure the last packet is flushed. */
 		if (this->current != nullptr) this->packets.push_back(std::move(this->current));
@@ -158,6 +167,7 @@ struct PacketWriter : SaveFilter {
 		auto p = std::make_unique<Packet>(this->cs, PACKET_SERVER_MAP_SIZE);
 		p->Send_uint32((uint32_t)this->total_size);
 		this->packets.push_front(std::move(p));
+		return true;
 	}
 };
 
@@ -1175,7 +1185,10 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 		.map_destroy = [](void *socket) noexcept { auto *cs = static_cast<NetworkClientSocket *>(socket); cs->savegame->Destroy(); cs->savegame = nullptr; },
 		.map_end = [](PacketWriter *writer) noexcept { writer->mutex.unlock(); },
 		.map_enqueue = [](PacketWriter *writer) noexcept { writer->cs->EnqueuePreparedPacket(std::move(writer->packets.front())); writer->packets.pop_front(); },
+		.map_finish = [](void *writer) noexcept -> uint8_t { return (*static_cast<std::shared_ptr<PacketWriter> *>(writer))->Finish(); },
 		.map_front = [](PacketWriter *writer) noexcept -> Packet * { return writer->packets.empty() ? nullptr : writer->packets.front().get(); },
+		.map_release = [](void *writer) noexcept { delete static_cast<std::shared_ptr<PacketWriter> *>(writer); },
+		.map_write = [](void *writer, OpenTTDByteSpan data) noexcept -> uint8_t { return (*static_cast<std::shared_ptr<PacketWriter> *>(writer))->Write({data.data, data.size}); },
 		.peer_public_key = [](void *socket) noexcept {
 			std::string_view key = static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey();
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
@@ -1197,7 +1210,7 @@ bool CheckAbi_network_connection() { return AbiServicesComplete(GetRustNetworkCo
 void RustNetworkCompleteActions(OpenTTDSessionFrame *frame)
 {
 	while (auto *socket = openttd_rust_network_actions_save(&frame->network_actions)) {
-		if (SaveWithFilter(static_cast<NetworkClientSocket *>(socket)->savegame, true) != SL_OK) UserError("network savedump failed");
+		if (openttd_rust_network_save_map(&GetRustNetworkConnectionServices(), new std::shared_ptr<PacketWriter>(static_cast<NetworkClientSocket *>(socket)->savegame)) == 0) UserError("network savedump failed");
 		openttd_rust_network_actions_resume(&frame->network_actions);
 	}
 }

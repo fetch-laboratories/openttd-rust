@@ -208,9 +208,10 @@ static void ShowHelp()
 #endif
 }
 
+extern "C" const uint16_t _sl_version; ///< The major savegame version identifier: Rust's static (saveload.rs).
+
 static void WriteSavegameInfo(const std::string &name)
 {
-	extern SaveLoadVersion _sl_version;
 	uint32_t last_ottd_rev = 0;
 	uint8_t ever_modified = 0;
 	bool removed_newgrfs = false;
@@ -453,7 +454,6 @@ static std::vector<OptionData> CreateOptions()
 int openttd_main(std::span<std::string_view> arguments)
 {
 	_game_session_stats.start_time = std::chrono::steady_clock::now();
-	_game_session_stats.savegame_size = std::nullopt;
 
 	std::string musicdriver;
 	std::string sounddriver;
@@ -574,7 +574,7 @@ int openttd_main(std::span<std::string_view> arguments)
 				fmt::print(stderr, "Failed to open savegame\n");
 				if (_load_check_data.HasErrors()) {
 					InitializeLanguagePacks(); // A language pack is needed for GetString()
-					fmt::print(stderr, "{}\n", GetString(_load_check_data.error, _load_check_data.error_msg));
+					fmt::print(stderr, "{}\n", GetString(_load_check_data.error, RustBytesView(_load_check_data.error_msg)));
 				}
 				return 1;
 			}
@@ -774,25 +774,6 @@ void HandleExitGameRequest()
 	}
 }
 
-
-/**
- * Load the specified savegame but on error do different things.
- * If loading fails due to corrupt savegame, bad version, etc. go back to
- * a previous correct state. In the menu for example load the intro game again.
- * @param filename file to be loaded
- * @param fop mode of loading, always SLO_LOAD
- * @param newgm switch to this mode of loading fails due to some unknown error
- * @param subdir default directory to look for filename, set to 0 if not needed
- * @param lf Load filter to use, if nullptr: use filename + subdir.
- */
-bool SafeLoad(const std::string &filename, SaveLoadOperation fop, DetailedFileType dft, GameMode newgm, Subdirectory subdir, std::shared_ptr<LoadFilter> lf = nullptr)
-{
-	OpenTTDSessionLoad input{filename, fop, dft, subdir, std::move(lf)};
-	OpenTTDSessionFrame frame;
-	bool result = openttd_rust_session_safe_load(&GetRustSessionServices(), &frame, &input, newgm);
-	frame.Rethrow();
-	return result;
-}
 
 void SwitchToMode(SwitchMode new_mode)
 {

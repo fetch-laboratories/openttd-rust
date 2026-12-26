@@ -7,11 +7,6 @@
 #include "network_frame_ffi.h"
 #include "engine_loading_ffi.h"
 #include "abi-visit-OpenTTDSessionServices.hpp"
-void RustSaveDesyncGame()
-{
-	std::string name = fmt::format("dmp_cmds_{:08x}_{:08x}.sav", _settings_game.game_creation.generation_seed, TimerGameEconomy::date);
-	SaveOrLoad(name, SLO_SAVE, DFT_GAME_FILE, AUTOSAVE_DIR, false);
-}
 /** The encoded bytes of an EncodedString, which Rust reads as its own encoded string. */
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept
 {
@@ -33,29 +28,23 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.visits = &GetRustVehicleVisits(),
 		.world = []() noexcept { return &GetRustWorldServices(); },
 
-		.file_to_saveload_abstract = &_file_to_saveload.ftype.abstract,
 		.is_network_server = &_is_network_server,
 
 		.ask_survey = []() noexcept { ShowNetworkAskSurvey(); },
 		.autosave_frequency = [](bool reset) noexcept { ChangeAutosaveFrequency(reset); },
 		.fix_title_zoom = []() noexcept { FixTitleGameZoom(); },
 		.generate_id = []() noexcept { GenerateSavegameId(); },
-		.get_save_load_error_message = [](OpenTTDRustStringSink sink, void *target) noexcept { EncodedString message = GetSaveLoadErrorMessage(); std::string_view bytes = RustEncodedBytes(message); sink(target, reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()); },
-		.get_save_load_error_type = [](OpenTTDRustStringSink sink, void *target) noexcept { EncodedString type = GetSaveLoadErrorType(); std::string_view bytes = RustEncodedBytes(type); sink(target, reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()); },
 		.has_gui = []() noexcept { return VideoDriver::GetInstance()->HasGUI(); },
 		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
-		.load_arguments = [](OpenTTDSessionLoad *load) noexcept { return load == nullptr ? OpenTTDSessionLoadArguments{_file_to_saveload.file_op, _file_to_saveload.ftype.detailed, false} : OpenTTDSessionLoadArguments{load->operation, load->type, load->filter != nullptr}; },
 		.music = []() noexcept { MusicLoop(); },
 		.network_available = RustNetworkAvailable,
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },
 		.news = []() noexcept { NewsLoop(); },
 		.pause_change = [](uint8_t prev, PauseMode mode) noexcept { NetworkHandlePauseChange(PauseModes{prev}, mode); },
 		.pause_query = RustAskUnsafeUnpause,
-		.process_async_save = []() noexcept { ProcessAsyncSaveFinish(); },
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
 		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },
-		.reset_file_mode = []() noexcept { _file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID); },
-		.reset_session_stats = []() noexcept { _game_session_stats.start_time = std::chrono::steady_clock::now(); _game_session_stats.savegame_size = std::nullopt; },
+		.reset_session_stats = []() noexcept { _game_session_stats.start_time = std::chrono::steady_clock::now(); },
 		.road_gui = []() noexcept { InitializeRoadGUI(); },
 		.scripts_enabled = []() noexcept {
 #ifdef DEBUG_DUMP_COMMANDS
@@ -70,16 +59,12 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.window_tick = []() noexcept { CallWindowGameTickEvent(); },
 
 		.console_exception = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<OpenTTDConsoleException *>(&f->exception); },
-		.desync_save = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, RustSaveDesyncGame); },
 		.failed = [](OpenTTDSessionFrame *f) noexcept { return f->exception != nullptr; },
 		.heightmap_screenshot = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [=] { MakeHeightmapScreenshot(_file_to_saveload.name); }); },
-		.intro_load = [](OpenTTDSessionFrame *f) noexcept { SaveOrLoadResult result = SL_ERROR; SessionException(f, [&] { result = SaveOrLoad("opntitle.dat", SLO_LOAD, DFT_GAME_FILE, BASESET_DIR); }); return result; },
-		.load = [](OpenTTDSessionFrame *f, OpenTTDSessionLoad *load) noexcept { SaveOrLoadResult result = SL_ERROR; SessionException(f, [&] { result = load == nullptr ? SaveOrLoad(_file_to_saveload.name, _file_to_saveload.file_op, _file_to_saveload.ftype.detailed, NO_DIRECTORY) : load->filter == nullptr ? SaveOrLoad(load->filename, load->operation, load->type, load->subdir) : LoadWithFilter(std::move(load->filter)); }); return result; },
 		.network_actions = [](OpenTTDSessionFrame *f) noexcept { return &f->network_actions; },
 		.newgrfs_scanned = [](OpenTTDSessionFrame *f, NewGRFScanCallback *callback) noexcept { return SessionException(f, [=] { callback->OnNewGRFsScanned(); }); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },
 		.road_end = [](OpenTTDSessionFrame *f) noexcept { f->road.reset(); },
-		.save = [](OpenTTDSessionFrame *f) noexcept { SaveOrLoadResult result = SL_ERROR; SessionException(f, [&] { result = SaveOrLoad(_file_to_saveload.name, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY); }); return result; },
 		.script_unwind = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->exception); },
 		.state_frame_begin = [](OpenTTDSessionFrameStorage *storage) noexcept { return new (storage) OpenTTDSessionFrame; },
 		.state_frame_end = [](OpenTTDSessionFrame *parent, OpenTTDSessionFrame *f) noexcept { parent->exception = f->exception; std::destroy_at(f); return !parent->exception; },

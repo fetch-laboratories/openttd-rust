@@ -96,15 +96,18 @@ def adapter(
     name: str = "orders",
     afterload: bool = True,
 ) -> Path:
-    from .console_adapter import console_adapter
+    from .console_adapter import console_adapter, link_target
 
+    # The candidate's observer of `AfterLoadGame` is in the test archive.
+    wrapped = afterload and link_target(build) != "openttd-rust"
     return console_adapter(
         build,
         folder,
         env,
         source,
         name,
-        ("_Z13AfterLoadGamev",) if afterload else (),
+        ("_Z13AfterLoadGamev",) if wrapped else (),
+        native_test_support=afterload,
     )
 
 

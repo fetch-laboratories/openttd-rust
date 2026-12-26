@@ -13,7 +13,6 @@
 #include "../3rdparty/fmt/format.h"
 #include "../strings_type.h"
 
-[[noreturn]] void SlError(StringID string, const std::string &extra_msg = {});
 [[noreturn]] void SlErrorCorrupt(const std::string &msg);
 
 /**

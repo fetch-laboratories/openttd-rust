@@ -1239,30 +1239,5 @@ pub extern "C" fn openttd_rust_fios_numbered_save_name_free(save_name: &mut Fios
     save_name.prefix = NativeVec::new();
 }
 
-/// [`FiosNumberedSaveName::filename`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_filename(
-    save_name: &mut FiosNumberedSaveName,
-    max_num_autosaves: u8,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let filename = save_name.filename(max_num_autosaves);
-    sink(target, filename.as_ptr(), filename.len());
-}
-
-/// [`FiosNumberedSaveName::extension`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_extension(
-    save_name: &FiosNumberedSaveName,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let extension = save_name.extension();
-    sink(target, extension.as_ptr(), extension.len());
-}
-
 #[cfg(test)]
 mod tests;
