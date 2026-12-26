@@ -133,7 +133,7 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Platform cadence | Passed at merge 385 ([51937423623](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51937423623)) | Runs at merge 395 ([51974431474](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51974431474)); next at 405 ([every 10th](root-workflow.md#cadences)) |
+| Platform cadence | Passed at merge 395 ([51974431474](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51974431474)) | Next at merge 405 ([every 10th](root-workflow.md#cadences)) |
 | Tools batch | [#1553](https://github.com/fetch-laboratories/openttd-rust/issues/1553): both items picked, dispatched to its agent; it holds no slot | Next pick at the stocktake after merge 406 |
 | Speed set & stocktake | Counts at merge 394; profile at merge 382, the next runs on merge 394 after the memory check (`.local/worktrees/root-stocktake-345`) | Next stocktake after merge 406 |
 
