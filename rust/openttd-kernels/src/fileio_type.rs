@@ -137,6 +137,7 @@ impl FiosType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Subdirectory(u8);
+crate::enum_type::impl_underlying!(Subdirectory, u8; to_underlying);
 impl Subdirectory {
     /// Base directory for all subdirectories
     pub const BASE_DIR: Self = Self(0);

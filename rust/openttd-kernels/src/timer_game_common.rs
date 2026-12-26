@@ -636,6 +636,49 @@ pub(crate) static CALENDAR: GameState<Registry> = GameState::new(Timers::new());
 /// `TimerManager<TimerGameEconomy>::GetTimers()`.
 pub(crate) static ECONOMY: GameState<Registry> = GameState::new(Timers::new());
 
+/// An `IntervalTimer` of a clock that Rust declares: a static, which its clock's set holds from
+/// its registration to the end of the process.
+pub(crate) struct IntervalTimer {
+    /// `period`.
+    period: TPeriod,
+    /// `callback`.
+    binding: Binding,
+}
+// SAFETY: Nothing changes a timer, and its null pointers name no memory.
+#[expect(unsafe_code, reason = "an immutable static of null pointers")]
+unsafe impl Sync for IntervalTimer {}
+impl IntervalTimer {
+    /// Create a new interval timer: `callback` is called when `interval` has passed. It returns 0
+    /// when an exception, which the slot then holds, stopped it.
+    pub(crate) const fn new(
+        interval: TPeriod,
+        callback: unsafe extern "C" fn(*const c_void, *mut ConsoleException) -> u8,
+    ) -> Self {
+        Self {
+            period: interval,
+            binding: Binding {
+                callback: Callback {
+                    invoke: callback,
+                    context: std::ptr::null(),
+                },
+                fired: std::ptr::null_mut(),
+            },
+        }
+    }
+
+    /// `TimerManager<TimerGameCalendar>::RegisterTimer(*this)`.
+    #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
+    pub(crate) fn register_calendar(&'static self) {
+        register_timer(
+            // SAFETY: The module's contract: the timer set is serialised.
+            unsafe { &mut *CALENDAR.get() },
+            std::ptr::from_ref(self).cast(),
+            &raw const self.period,
+            &raw const self.binding,
+        );
+    }
+}
+
 /// `TimerManager<T>::Validate`: whether `period` may register. [`register_timer`] asserts the
 /// result.
 #[allow(unsafe_code, reason = "reads each registered timer's live period")]

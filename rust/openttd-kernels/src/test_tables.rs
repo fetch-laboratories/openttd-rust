@@ -564,7 +564,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     load: unreachable2,
     network_actions: unreachable1,
     newgrfs_scanned: unreachable2,
-    post_ai: unreachable1,
     road_begin: unreachable1,
     road_end: unreachable1,
     save: unreachable1,

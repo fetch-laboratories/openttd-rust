@@ -222,7 +222,7 @@ static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST =
 static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
 static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
 static_assert(WC_BUILD_SIGNAL == 7 && WC_BUILD_STATION == 56 && WC_FOUND_TOWN == 61 && WC_CHEATS == 93 && WC_SPRITE_ALIGNER == 101);
-static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_SCRIPT_DEBUG == 99);
+static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_CONSOLE == 95 && WC_SCRIPT_DEBUG == 99);
 static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST == 68 && WC_NETWORK_STATUS_WINDOW == 69 && WC_SEND_NETWORK_MSG == 72 && WC_COMPANY_LEAGUE == 81);
 static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
 static_assert(WC_MAIN_WINDOW == 0 && WC_SMALLMAP == 8 && WC_ERRMSG == 9 && WC_TOOLTIPS == 10 && WC_INVALID == 0xFFFF && WC_INCOME_GRAPH == 76 && WC_OPERATING_PROFIT == 77 && WC_DELIVERED_CARGO == 78 && WC_PERFORMANCE_HISTORY == 79 && WC_COMPANY_VALUE == 80 && WC_LINKGRAPH_LEGEND == 102);
@@ -256,15 +256,19 @@ static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && 
 static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
 static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
 
+extern void ConPrintFramerate(); // framerate_gui.cpp
+
 static const OpenTTDFramerateServices _rust_framerate_services{
 	.accumulator_begin = [](OpenTTDPerformanceAccumulator *storage, uint8_t elem) noexcept { new (storage) PerformanceAccumulator(static_cast<PerformanceElement>(elem)); },
 	.accumulator_end = [](OpenTTDPerformanceAccumulator *storage) noexcept { reinterpret_cast<PerformanceAccumulator *>(storage)->~PerformanceAccumulator(); },
 	.accumulator_reset = [](uint8_t elem) noexcept { PerformanceAccumulator::Reset(static_cast<PerformanceElement>(elem)); },
+	.con_print_framerate = []() noexcept { ConPrintFramerate(); },
 	.measurer_begin = [](OpenTTDPerformanceMeasurer *storage, uint8_t elem) noexcept { new (storage) PerformanceMeasurer(static_cast<PerformanceElement>(elem)); },
 	.measurer_end = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->~PerformanceMeasurer(); },
 	.measurer_paused = [](uint8_t elem) noexcept { PerformanceMeasurer::Paused(static_cast<PerformanceElement>(elem)); },
 	.measurer_set_expected_rate = [](OpenTTDPerformanceMeasurer *storage, double rate) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->SetExpectedRate(rate); },
 	.measurer_set_inactive = [](uint8_t elem) noexcept { PerformanceMeasurer::SetInactive(static_cast<PerformanceElement>(elem)); },
+	.show_framerate_window = []() noexcept { ShowFramerateWindow(); },
 };
 const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _rust_framerate_services; }
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);

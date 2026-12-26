@@ -39,8 +39,6 @@ public:
 	/** Start the log of a new game: its revision, mode and NewGRFs. */
 	void StartNewGame() const { openttd_rust_gamelog_start_new_game(&GetRustSharedServices()); }
 
-	void PrintConsole() const { openttd_rust_gamelog_print_console(); }
-
 	void Emergency() const { openttd_rust_gamelog_emergency(); }
 	bool TestEmergency() const { return openttd_rust_gamelog_test_emergency() != 0; }
 

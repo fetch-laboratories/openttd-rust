@@ -76,7 +76,6 @@ public:
 
 	void clear() { openttd_rust_file_list_clear(this); }
 	void BuildFileList(AbstractFileType abstract_filetype, SaveLoadOperation fop, bool show_dirs);
-	const FiosItem *FindItem(std::string_view file);
 };
 
 enum SortingBits : uint8_t {
