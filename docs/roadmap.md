@@ -19,7 +19,7 @@ The tip and the counts are merge 370 (`c6b5567b61`). Phase 2 is current: its las
 | Exports / callback slots | 2,031 / 666 |
 
 - **Baselines (m358):** 3 shared-accessor hits, 4 rebound-callee, 14 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
-- **Closed cleanup inventories (m370):** 137 missing comment lines, 56 bare-integer sites outside export shims and 412 in them, 38 export-only >7-param functions (`migration/clippy-debt.json`: 1,394 rows / 3,727 diagnostics).
+- **Closed cleanup inventories (m370):** 137 missing comment lines (counted in one function at a time, so a comment that moved into a helper with its lines counts; the porting reviewer judges each), 56 bare-integer sites outside export shims and 412 in them, 38 export-only >7-param functions (`migration/clippy-debt.json`: 1,394 rows / 3,727 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); #1533's memory check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
@@ -81,11 +81,13 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
-2. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
+1. **#1404 PR 1a** (viewport drawing and sprite sorting; about 4,800, for a lead and one partner), on #1403 PR 1's reviewed head 14d0e06cbb. It is next on the longest chain: #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it.
+2. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
+3. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a and #1400 PR 1.
+- **#1404 PR 1b** (signs, text effects; about 3,000), written from PR 1a's shared commit; it merges after PR 1a and #1403 PR 2. **#1404 PR 2** (movement, highlighting) needs its own plan once PR 1a runs.
 - **#1403 PR 2** (drawing text; about 1,400), on #1402 PR 2's reviewed head with PR 1 merged or queued. #1507 PR 1 needs it, but can be written against the interface that the plan fixes.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
@@ -129,7 +131,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | #1520 PR B (HTTP; PR A merged as #1532) | #1320 (the same CI files); then root's bootstrap Full |
 | #1402 PR 2 (text layout; #1534) | Its first review round. #1403 PR 2 waits for it |
 | #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`), with up to two partners once its shared commit is pushed | Nothing. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1403 PR 1 (screen, cursor, shapes, sprites; #1535) | Its first review round. #1404 PR 1 waits for it |
+| #1403 PR 1 (screen, cursor, shapes, sprites; #1535) | Its first review round. #1404 PR 1a waits for it |
 | #1320 (sound, mixer, sound loaders; #1525) | #1400 PR 1, with which it conflicts; then a second bootstrap Full |
 
 | Work | State | Next action |
