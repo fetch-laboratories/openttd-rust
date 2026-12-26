@@ -183,8 +183,6 @@ inline FontCacheSubSetting *GetFontCacheSubSetting(FontSize fs)
 	}
 }
 
-void SetFont(FontSize fontsize, const std::string &font, uint size);
-
 /** Initialize the glyph map. */
 inline void InitializeUnicodeGlyphMap() { openttd_rust_initialize_unicode_glyph_map(); }
 

@@ -27,7 +27,7 @@ import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from . import core, savegame
 from .savegame import (
@@ -526,12 +526,28 @@ def load_check(game: Game, stream: Path, run_dir: Path) -> tuple[str, bytes]:
     return outcome, b"" if outcome.startswith(("assertion", "crash")) else result.stdout
 
 
-def load(game: Game, stream: Path, pristine: Path, run_dir: Path) -> core.Run:
+def pair(job: core.Job) -> dict[str, Game]:
+    """Each role's game of `job`."""
+    return {
+        role: Game(job.binaries[role], job.builds[role], job.timeout, job.env)
+        for role in core.ROLES
+    }
+
+
+def load(
+    game: Game,
+    stream: Path,
+    pristine: Path,
+    run_dir: Path,
+    changes: Mapping[str, Any] | None = None,
+) -> core.Run:
     """Start a game on `stream`; `game_start.scr` saves what it loaded, and the
-    unmutated save is the intro game a rejection falls back to."""
+    unmutated save is the intro game a rejection falls back to. `changes` replaces keys of
+    the scenario."""
     scenario = cast(
         core.Scenario,
-        {"name": NAME, "kind": "save", "ticks": 1, "console": ["save loaded"]},
+        {"name": NAME, "kind": "save", "ticks": 1, "console": ["save loaded"]}
+        | dict(changes or {}),
     )
     core.prepare_run_dir(scenario, game.build, run_dir)
     (run_dir / "baseset").mkdir()
@@ -562,34 +578,37 @@ def load(game: Game, stream: Path, pristine: Path, run_dir: Path) -> core.Run:
         "timeout": game.timeout,
         "isolate": False,
         "instructions": None,
-        "native_threads": False,
+        # The launcher forbids threads unless the scenario asks for them.
+        "native_threads": scenario.get("native_threads", False),
     }
     return core.read_game(core.execute_game(plan))
 
 
 def load_outcome(run: core.Run) -> str:
-    """The load's outcome: `loaded`, `SaveOrLoad`'s error line, or the exit status."""
+    """The load's outcome: `loaded`, the codec's error lines (`SaveOrLoad`'s last), or the
+    exit status. An error of the recovery is one more line than the frozen outcome."""
     errors = [line for line in run["log"] if "[sl:0]" in line]
     if (kind := crash(run["dir"])) is not None:
         return kind
     if run["exit"] != 0:
         return f"exit {run['exit']}"
     if errors:
-        return "rejected: " + errors[0].split("[sl:0] ", 1)[1]
+        return "rejected: " + " / ".join(line.split("[sl:0] ", 1)[1] for line in errors)
     return "loaded" if (run["dir"] / "save/loaded.sav").is_file() else "no save"
 
 
 def recovered(run: core.Run, pristine: bytes) -> bool:
     """After the rejection, the intro game loads the unmutated save through the same
-    codec: every chunk in order, with no further error."""
+    codec: every chunk in order. The frozen outcome holds every error line, so that a
+    further error of the recovery is a departure from it."""
     lines = codec_lines(run)
-    error = next(i for i, line in enumerate(lines) if "[sl:0]" in line)
+    error = max(i for i, line in enumerate(lines) if "[sl:0]" in line)
     after = lines[error + 1 :]
     loaded = [
         line.split("Loading chunk ", 1)[1] for line in after if "Loading chunk " in line
     ]
     order = [cid for cid, _ in iter_chunks(pristine)]
-    return loaded == order and not any("[sl:0]" in line for line in after)
+    return loaded == order
 
 
 def recovered_world(
@@ -624,7 +643,10 @@ def codec_lines(run: core.Run) -> list[str]:
 
 
 def run_stream(
-    stream: Stream, games: Mapping[str, Game], folder: Path
+    stream: Stream,
+    games: Mapping[str, Game],
+    folder: Path,
+    frozen: Mapping[str, Outcome] = OUTCOMES,
 ) -> tuple[Outcome, list[str]]:
     """Both games on one stream: the original's outcome, and every departure."""
     source = uncompressed(stream.source)
@@ -647,9 +669,9 @@ def run_stream(
         problems.append(f"{stream.name}: LoadCheck output differs")
     if lines["candidate"] != lines["reference"]:
         problems.append(f"{stream.name}: codec debug lines differ")
-    if OUTCOMES.get(stream.name) != original:
+    if frozen.get(stream.name) != original:
         problems.append(
-            f"{stream.name}: original outcome {original} is not the frozen {OUTCOMES.get(stream.name)}"
+            f"{stream.name}: original outcome {original} is not the frozen {frozen.get(stream.name)}"
         )
     if outcomes["candidate"].load != original.load:
         return original, problems  # The games left no two saves to compare.
@@ -670,10 +692,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         return scenario
     folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
-    games: dict[str, Game] = {
-        role: Game(job.binaries[role], job.builds[role], job.timeout, job.env)
-        for role in core.ROLES
-    }
+    games = pair(job)
     observed: dict[str, list[str]] = {}
     problems: list[str] = []
     for stream in STREAMS:

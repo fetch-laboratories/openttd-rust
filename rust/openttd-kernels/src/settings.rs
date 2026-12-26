@@ -35,7 +35,7 @@ use crate::network_internal::{NETWORK_BAN_LIST, NETWORK_BIND_LIST, NETWORK_HOST_
 use crate::openttd::{GameMode, save_config};
 use crate::owned_bytes;
 use crate::saveload::descriptor::var_size;
-use crate::saveload::{VarTypes, read_value, write_integer};
+use crate::saveload::{VarTypes, read_value, write_value};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::game_mode;
@@ -274,7 +274,7 @@ fn load_int_list(str: Option<&[u8]>, array: *mut c_void, nelems: usize, r#type: 
 
     for (i, item) in items.into_iter().enumerate() {
         let p = array.wrapping_byte_add(i * elem_size);
-        write_integer(p, r#type.into(), i64::from(item));
+        write_value(p, r#type.into(), i64::from(item));
     }
     true
 }
@@ -423,7 +423,7 @@ impl SettingDesc {
 
     /// `IntSettingDesc::Write`: set the value of a setting.
     fn write_int(&self, object: *mut c_void, val: i32) {
-        write_integer(self.save.address(object), self.save.conv(), i64::from(val));
+        write_value(self.save.address(object), self.save.conv(), i64::from(val));
     }
 
     /// `IntSettingDesc::Read`: read the integer from the the actual setting.
@@ -1083,7 +1083,7 @@ pub(crate) fn sync_company_settings(settings: *const CompanySettings) {
 }
 
 /// `IConsoleSetSetting(name, value, force_newgame)`.
-fn iconsole_set_setting(name: &[u8], value: &[u8], force_newgame: bool) {
+pub(crate) fn iconsole_set_setting(name: &[u8], value: &[u8], force_newgame: bool) {
     /* Company settings are not in "list_settings", so don't try to modify them. */
     let Some(sd) = get_setting_from_name(name).filter(|sd| !sd.test(SettingFlag::PerCompany))
     else {
@@ -1124,7 +1124,7 @@ fn iconsole_set_setting(name: &[u8], value: &[u8], force_newgame: bool) {
 
 /// `IConsoleGetSetting`: output value of a specific setting to the console. `force_newgame`
 /// forces the newgame settings.
-fn iconsole_get_setting(name: &[u8], force_newgame: bool) {
+pub(crate) fn iconsole_get_setting(name: &[u8], force_newgame: bool) {
     /* Company settings are not in "list_settings", so don't try to read them. */
     let Some(sd) = get_setting_from_name(name).filter(|sd| !sd.test(SettingFlag::PerCompany))
     else {
@@ -1164,7 +1164,7 @@ fn iconsole_get_setting(name: &[u8], force_newgame: bool) {
 
 /// `IConsoleListSettings`: list all settings and their value to the console. A `prefilter` that
 /// is not empty only lists settings with names that contain it.
-fn iconsole_list_settings(prefilter: &[u8]) {
+pub(crate) fn iconsole_list_settings(prefilter: &[u8]) {
     iconsole_print!(CC_HELP, "All settings with their current value:");
 
     let tables = GENERIC_SETTING_TABLES
@@ -1311,44 +1311,6 @@ pub unsafe extern "C" fn openttd_rust_set_string_setting(
 }
 
 /* The functions of settings_func.h. */
-
-/// `IConsoleSetSetting` with the text of a value.
-///
-/// # Safety
-/// `name` and `value` denote live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_iconsole_set_setting(
-    name: ByteSpan,
-    value: ByteSpan,
-    force_newgame: u8,
-) {
-    // SAFETY: This function's contract.
-    let (name, value) = unsafe { (name.bytes(), value.bytes()) };
-    iconsole_set_setting(name, value, force_newgame != 0);
-}
-
-/// `IConsoleGetSetting`.
-///
-/// # Safety
-/// `name` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_iconsole_get_setting(name: ByteSpan, force_newgame: u8) {
-    // SAFETY: This function's contract.
-    iconsole_get_setting(unsafe { name.bytes() }, force_newgame != 0);
-}
-
-/// `IConsoleListSettings`.
-///
-/// # Safety
-/// `prefilter` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_iconsole_list_settings(prefilter: ByteSpan) {
-    // SAFETY: This function's contract.
-    iconsole_list_settings(unsafe { prefilter.bytes() });
-}
 
 /// `IniLoadWindowSettings`: load a `WindowDesc` from config.
 ///

@@ -2,9 +2,9 @@
 //! List-like members from `saveload.cpp`: `SlStorageHelper`, `SlRefList`, `SlRefVector`,
 //! `SlVector` and their length functions.
 //!
-//! Only Rust tables have such members: a native table with one is not reached. Their lists
-//! and vectors are `VecDeque`s and `Vec`s the codec reaches through their addresses; their
-//! vectors of references are the `NativeVec`s of the records, which C++ also reads. A vector is
+//! The lists and vectors that a table names are `VecDeque`s and `Vec`s the codec reaches
+//! through their addresses; its vectors of references are the `NativeVec`s of the records,
+//! which C++ also reads. A vector is
 //! walked in place over its contiguous elements. Nothing a member conversion calls changes the
 //! container it walks, as in the original's range loops. Reserving for a corrupt length throws
 //! in the original, so that check runs in a native frame.
@@ -104,7 +104,7 @@ fn save_load_member(
     match cmd {
         SaveLoadType::SL_VAR => save_load_conv(services, item, conv),
         SaveLoadType::SL_REF => save_load_ref(services, item, conv),
-        // An element of the `Vec<Vec<u8>>` a Rust table addresses.
+        // An element of the `Vec<Vec<u8>>` a table addresses.
         SaveLoadType::SL_STDSTR => super::object::rust_string(services, item.cast(), conv),
         _ => not_reached(services),
     }
@@ -252,7 +252,7 @@ pub(super) fn ref_vector(
     save_load(services, helper, vector, conv, SaveLoadType::SL_REF)
 }
 
-/// The operations of a vector of a Rust table: a `Vec<T>` of integers or strings (`Vec<u8>`), or
+/// The operations of a vector of a table: a `Vec<T>` of integers or strings (`Vec<u8>`), or
 /// a `NativeVec` of record pointers.
 /// `vector` addresses a live vector that no other borrow reaches while the codec works on
 /// it; each operation's borrow ends before it returns.
@@ -267,12 +267,12 @@ pub(super) struct RustVector {
     size: fn(vector: *const c_void) -> usize,
 }
 
-/// The operations of a `Vec<T>` a Rust table addresses.
+/// The operations of a `Vec<T>` a table addresses.
 struct VecOps<T>(std::marker::PhantomData<T>);
 
-#[allow(
+#[expect(
     unsafe_code,
-    reason = "the vector a Rust table addresses, reached through its address"
+    reason = "the vector a table addresses, reached through its address"
 )]
 impl<T: Default> VecOps<T> {
     fn clear(vector: *mut c_void) {
@@ -320,13 +320,13 @@ impl<T: Default> VecOps<T> {
     }
 }
 
-/// The operations of the `NativeVec` of record pointers a Rust table addresses, whatever the
+/// The operations of the `NativeVec` of record pointers a table addresses, whatever the
 /// record: every pointer has the same layout.
 struct RefVectorOps;
 
 #[expect(
     unsafe_code,
-    reason = "the vector a Rust table addresses, reached through its address"
+    reason = "the vector a table addresses, reached through its address"
 )]
 impl RefVectorOps {
     fn clear(vector: *mut c_void) {
@@ -376,7 +376,7 @@ impl RefVectorOps {
     }
 }
 
-/// `std::list<T *>`'s operations over the `VecDeque<*mut T>` a Rust table addresses, for the
+/// `std::list<T *>`'s operations over the `VecDeque<*mut T>` a table addresses, for the
 /// record type `T` of one reference type. `list` addresses a live `VecDeque` that no other
 /// borrow reaches while the codec works on it; each operation's borrow ends before it
 /// returns, and an element's address lasts until the next operation on the list.
@@ -389,12 +389,12 @@ pub(super) struct RustRefList {
     size: fn(list: *const c_void) -> usize,
 }
 
-/// The operations of a `VecDeque<*mut T>` a Rust table addresses.
+/// The operations of a `VecDeque<*mut T>` a table addresses.
 struct DequeOps<T>(std::marker::PhantomData<T>);
 
 #[expect(
     unsafe_code,
-    reason = "the list a Rust table addresses, reached through its address"
+    reason = "the list a table addresses, reached through its address"
 )]
 impl<T> DequeOps<T> {
     fn at(list: *mut c_void, index: usize) -> *mut c_void {
@@ -436,7 +436,7 @@ impl<T> DequeOps<T> {
     }
 }
 
-/// `SlRefList`'s `VecDeque` of the records of reference type `conv`: a Rust table holds
+/// `SlRefList`'s `VecDeque` of the records of reference type `conv`: a table holds
 /// lists of cargo packets, vehicles, link graphs and link graph jobs alone.
 fn rust_ref_list(services: &OpenTTDSaveLoadServices, conv: VarType) -> RustRefList {
     // `(SLRefType)conv` narrows to the enum's byte.
@@ -449,7 +449,7 @@ fn rust_ref_list(services: &OpenTTDSaveLoadServices, conv: VarType) -> RustRefLi
     }
 }
 
-/// The `Vec` of the integer memory type of `conv` for a Rust table, or none for another
+/// The `Vec` of the integer memory type of `conv` for a table, or none for another
 /// type.
 fn rust_integer_vector(conv: VarType) -> Option<RustVector> {
     Some(match mem_type(conv) {

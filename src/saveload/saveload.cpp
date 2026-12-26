@@ -119,8 +119,7 @@ static OpenTTDRustSaveLoadCodec &_codec = [] () -> OpenTTDRustSaveLoadCodec & {
 	static_assert(SLV_101 == 101 && SLV_108 == 108 && SLV_136 == 136 && SLV_151 == 151 && SLV_SCRIPT_INT64 == 296 && SLV_AI_LOCAL_CONFIG == 332);
 	static_assert(SLV_EXTEND_CARGOTYPES == 199 && SLV_FIX_CARGO_MONITOR == 207 && SLV_RIFF_TO_ARRAY == 294 && SLV_EXTEND_ENTITY_MAPPING == 311);
 	static_assert(SLF_ALLOW_CONTROL == 1 << 8 && SLF_ALLOW_NEWLINE == 1 << 9 && SLF_REPLACE_TABCRLF == 1 << 10);
-	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12 && SL_RUSTSTR == 13);
-	static_assert(SLE_FILE_STRUCT == 11 && SLE_FILE_HAS_LENGTH_FIELD == 1 << 4 && CH_TYPE_MASK == 0xf && CH_READONLY == 0x10);
+	static_assert(CH_TYPE_MASK == 0xf && CH_READONLY == 0x10);
 	static_assert(sizeof(size_t) == sizeof(void *));
 	OpenTTDRustSaveLoadCodec &codec = *openttd_rust_saveload_codec();
 	codec.version = reinterpret_cast<uint16_t *>(&_sl_version);
@@ -139,55 +138,11 @@ static bool SlNativeFrame(F &&operation) noexcept
 	return true;
 }
 
-/**
- * Handler that is assigned when there is a struct read in the savegame which
- * is not known to the code. This means we are going to skip it. The codec
- * recognises its descriptor (SL_STRUCTLIST with SLE_VAR_NULL) and skips the
- * struct list itself; this class holds the load description.
- */
-class SlSkipHandler : public SaveLoadHandler {
-	void Save(void *) const override
-	{
-		NOT_REACHED();
-	}
-
-	virtual SaveLoadTable GetDescription() const override
-	{
-		return {};
-	}
-
-	virtual SaveLoadCompatTable GetCompatDescription() const override
-	{
-		NOT_REACHED();
-	}
-};
-
 /** Throw as std::vector<T>::reserve(length) does when length exceeds max_size(). */
 template <typename T>
 static void SlCheckVectorLength(size_t length)
 {
 	if (length > std::vector<T>().max_size()) std::vector<T>().reserve(length);
-}
-
-/* The descriptors derive from their Rust-defined bases, which sit at offset 0. The derived
- * structs are not standard-layout, so offsetof is conditionally supported; Itanium and MSVC
- * place a single non-virtual base first. */
-#if defined(__GNUC__)
-#	pragma GCC diagnostic push
-#	pragma GCC diagnostic ignored "-Winvalid-offsetof"
-#endif
-static_assert(offsetof(SaveLoad, cmd) == offsetof(OpenTTDSaveLoadDescriptor, cmd) && offsetof(SaveLoad, extra_data) == offsetof(OpenTTDSaveLoadDescriptor, extra_data));
-static_assert(offsetof(SaveLoadCompat, null_type) == offsetof(OpenTTDSaveLoadCompatDescriptor, null_type) && offsetof(SaveLoadCompat, version_to) == offsetof(OpenTTDSaveLoadCompatDescriptor, version_to));
-static constexpr size_t SL_DESCRIPTOR_NAME = offsetof(SaveLoad, name);
-static constexpr size_t SL_COMPAT_NAME = offsetof(SaveLoadCompat, name);
-#if defined(__GNUC__)
-#	pragma GCC diagnostic pop
-#endif
-
-/** The SaveLoad that derives from @p sld. */
-static const SaveLoad &SlDescriptor(const OpenTTDSaveLoadDescriptor *sld)
-{
-	return *static_cast<const SaveLoad *>(sld);
 }
 
 /** The DATE chunk's global that C++ still stores. */
@@ -199,19 +154,14 @@ const OpenTTDDateAddresses _sl_date_addresses = {
 };
 
 static const OpenTTDSaveLoadServices _sl_services = {
-	.shared = &GetRustSharedServices(),
-	.read = [](void *filter, uint8_t *buf, size_t len, size_t *read) noexcept { return SlNativeFrame([&] { *read = static_cast<LoadFilter *>(filter)->Read(buf, len); }); },
-	.write = [](void *filter, const uint8_t *buf, size_t len) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Write(const_cast<uint8_t *>(buf), len); }); },
+	.date_addresses = &_sl_date_addresses,
 	.finish = [](void *filter) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Finish(); }); },
+	.load_check_grfconfig = &_load_check_data.grfconfig,
+	.load_check_map_size_x = &_load_check_data.map_size_x,
+	.load_check_map_size_y = &_load_check_data.map_size_y,
+	.native_exception = reinterpret_cast<ScriptUnwind *>(&_sl_native_exception),
 	.orders = &GetRustOrdersLeaves(),
-	.schedule = &LinkGraphSchedule::services,
-	.string_resize = [](void *ptr, size_t length, uint8_t **data) noexcept {
-		return SlNativeFrame([&] {
-			std::string &str = *static_cast<std::string *>(ptr);
-			str.resize(length);
-			*data = reinterpret_cast<uint8_t *>(str.data());
-		});
-	},
+	.read = [](void *filter, uint8_t *buf, size_t len, size_t *read) noexcept { return SlNativeFrame([&] { *read = static_cast<LoadFilter *>(filter)->Read(buf, len); }); },
 	.replay_encoded = [](const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics) noexcept {
 		return SlNativeFrame([&] {
 			std::string_view str(reinterpret_cast<const char *>(input), length);
@@ -219,6 +169,8 @@ static const OpenTTDSaveLoadServices _sl_services = {
 			AssertRustEncoded(*view, str);
 		});
 	},
+	.schedule = &LinkGraphSchedule::services,
+	.shared = &GetRustSharedServices(),
 	.string_length_check = [](size_t length) noexcept { return SlNativeFrame([&] { if (length > std::string().max_size()) std::string().resize(length); }); },
 	.vector_length_check = [](size_t element_size, size_t length) noexcept {
 		return SlNativeFrame([&] {
@@ -232,60 +184,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 			}
 		});
 	},
-
-
-	.compat_name = SL_COMPAT_NAME,
-	.compat_stride = sizeof(SaveLoadCompat),
-	.date_addresses = &_sl_date_addresses,
-	.descriptor_name = SL_DESCRIPTOR_NAME,
-	.descriptor_stride = sizeof(SaveLoad),
-	.load_check_grfconfig = &_load_check_data.grfconfig,
-	.load_check_map_size_x = &_load_check_data.map_size_x,
-	.load_check_map_size_y = &_load_check_data.map_size_y,
-	.native_exception = reinterpret_cast<ScriptUnwind *>(&_sl_native_exception),
-
-	.handler_compat_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadCompatTable *table) noexcept {
-		return SlNativeFrame([&] {
-			SaveLoadCompatTable slct = SlDescriptor(sld).handler->GetCompatDescription();
-			*table = {slct.data(), slct.size()};
-		});
-	},
-	.handler_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadTable *table) noexcept {
-		return SlNativeFrame([&] {
-			SaveLoadTable slt = SlDescriptor(sld).handler->GetDescription();
-			*table = {slt.data(), slt.size()};
-		});
-	},
-	.handler_fix_pointers = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->FixPointers(object); }); },
-	.handler_load = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->Load(object); }); },
-	.handler_load_check = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->LoadCheck(object); }); },
-	.handler_load_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadTable *table) noexcept {
-		SaveLoadTable slt = SlDescriptor(sld).handler->GetLoadDescription();
-		*table = {slt.data(), slt.size()};
-	},
-	.handler_save = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->Save(object); }); },
-
-	.header_append = [](void *saveloads, const OpenTTDSaveLoadDescriptor *sld) noexcept { return SlNativeFrame([&] { static_cast<std::vector<SaveLoad> *>(saveloads)->push_back(SlDescriptor(sld)); }); },
-	.header_append_null = [](void *saveloads, VarType conv, uint16_t length, SaveLoadVersion version_from, SaveLoadVersion version_to) noexcept {
-		return SlNativeFrame([&] { static_cast<std::vector<SaveLoad> *>(saveloads)->emplace_back("", SL_NULL, conv, length, version_from, version_to, nullptr, 0, nullptr); });
-	},
-	.header_append_unknown = [](void *saveloads, void *key, SaveLoadType cmd, VarType conv, uint8_t skip_handler) noexcept {
-		return SlNativeFrame([&] {
-			std::shared_ptr<SaveLoadHandler> handler = nullptr;
-			if (skip_handler != 0) handler = std::make_shared<SlSkipHandler>();
-			static_cast<std::vector<SaveLoad> *>(saveloads)->emplace_back(std::move(*static_cast<std::string *>(key)), cmd, conv, 1, SL_MIN_VERSION, SL_MAX_VERSION, nullptr, 0, std::move(handler));
-		});
-	},
-	.header_items = [](void *saveloads, OpenTTDSaveLoadTable *table) noexcept {
-		std::vector<SaveLoad> &items = *static_cast<std::vector<SaveLoad> *>(saveloads);
-		*table = {items.data(), items.size()};
-	},
-	.header_sub_table = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadSubTableBuild *build, void *context) noexcept {
-		std::vector<SaveLoad> saveloads;
-		OpenTTDRustSaveLoadStatus status = build(context, &saveloads);
-		if (status == OPENTTD_RUST_SL_OK) SlDescriptor(sld).handler->load_description = std::move(saveloads);
-		return status;
-	},
+	.write = [](void *filter, const uint8_t *buf, size_t len) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Write(const_cast<uint8_t *>(buf), len); }); },
 };
 
 static void SlRaise(OpenTTDRustSaveLoadStatus status);
@@ -383,11 +282,6 @@ void ProcessAsyncSaveFinish()
 	}
 }
 
-void SlSetArrayIndex(uint index)
-{
-	openttd_rust_saveload_set_array_index(index);
-}
-
 /**
  * Return a signed-long version of the value of a setting
  * @param ptr pointer to the variable
@@ -409,36 +303,40 @@ int64_t ReadValue(const void *ptr, VarType conv)
  */
 void WriteValue(void *ptr, VarType conv, int64_t val)
 {
-	SlRaise(openttd_rust_saveload_write_value(&_sl_services, ptr, conv, val));
-}
-
-/**
- * Copy a list of SL_VARs to/from a savegame.
- * These entries are copied as-is, and you as caller have to make sure things
- * like length-fields are calculated correctly.
- * @param object The object being manipulated.
- * @param length The length of the object in elements
- * @param conv VarType type of the items.
- */
-void SlCopy(void *object, size_t length, VarType conv)
-{
-	SlRaise(openttd_rust_saveload_copy(&_sl_services, object, length, conv));
-}
-
-/**
- * Main SaveLoad function.
- * @param object The object that is being saved or loaded.
- * @param slt The SaveLoad table with objects to save/load.
- */
-void SlObject(void *object, const SaveLoadTable &slt)
-{
-	SlRaise(openttd_rust_saveload_object(&_sl_services, object, slt.data(), slt.size()));
+	openttd_rust_saveload_write_value(ptr, conv, val);
 }
 
 /** ScriptInstance::SaveEmpty: store a value as an empty savegame. */
 void SlScriptSaveEmpty()
 {
-	SlRaise(openttd_rust_script_instance_save_empty(&_sl_services));
+	openttd_rust_script_instance_save_empty(&_sl_services);
+}
+
+/**
+ * Save one byte of a script's data.
+ * @param script_sl_byte The byte.
+ */
+void SlScriptByte(uint8_t script_sl_byte)
+{
+	openttd_rust_script_instance_save_byte(&_sl_services, script_sl_byte);
+}
+
+/**
+ * Save the value of an integer in a script's data.
+ * @param value The integer.
+ */
+void SlScriptInteger(int64_t value)
+{
+	openttd_rust_script_instance_save_integer(&_sl_services, value);
+}
+
+/**
+ * Save the length and the text of a string in a script's data, with its terminating zero.
+ * @param view The string, of at most 253 bytes.
+ */
+void SlScriptString(std::string_view view)
+{
+	openttd_rust_script_instance_save_string(&_sl_services, reinterpret_cast<const uint8_t *>(view.data()), view.size());
 }
 
 
@@ -1510,10 +1408,4 @@ void FileToSaveLoad::Set(const FiosItem &item)
 	this->SetMode(item.type);
 	this->name = RustBytesView(item.name);
 	this->title = item.title;
-}
-
-SaveLoadTable SaveLoadHandler::GetLoadDescription() const
-{
-	assert(this->load_description.has_value());
-	return *this->load_description;
 }

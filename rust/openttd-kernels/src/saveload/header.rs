@@ -2,212 +2,26 @@
 //! Table headers from `saveload.cpp`: `SlCalcTableHeader`, `SlTableHeader` and
 //! `SlCompatTableHeader`.
 //!
-//! Rust reads and writes the header and decides each entry, over a native table or a Rust
-//! one ([`View`]); the result has the table's form ([`Out`]). A native table's result stays
-//! a native `std::vector<SaveLoad>` that native leaves append to, since its entries own a
-//! `std::string` and a `std::shared_ptr`. Each append can throw, so each is a native frame,
-//! and what was appended or stored before a throw stays, as in the original. A native
-//! sub-table is built in a native vector scoped to the build, as the original's recursive
-//! call builds its local vector, and moved into its handler's `load_description` only once
-//! complete, as the original assigns the vector the recursive call returns. The caller's
-//! `key` is a native `std::string` the header's field names are read into. A Rust table's
-//! result is a `Vec` of Rust entries and its key a `Vec<u8>`; its native calls are the
+//! A header read returns the load description in the file's field order. The description of
+//! each struct field goes into the `load_description` of its handler once it is complete, as
+//! the original assigns the vector its recursive call returns. The native calls are the
 //! capacity check of `std::string::resize`, the frames of the codec's reader and the debug
 //! output for an unknown field.
 
 #![deny(unsafe_code)]
-use super::descriptor::{
-    self, CompatMember, CompatTable, CompatView, Handler, Member, SaveLoad, Sld, Table, View,
-};
+use super::descriptor::{self, Handler, SaveLoad, SaveLoadCompat};
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
-    SaveLoadVersion, Status, VarType, VarTypes, action, block_mode, calc_conv_file_len,
-    calc_std_string_len, copy_bytes, corrupt, file_type, find_string, gamma_length, make_valid_in,
-    native, need_length, not_reached, read_bytes, read_simple_gamma, save_load_conv, set_length,
-    shared, status, std_string, string_bytes, write_simple_gamma,
+    Status, VarType, VarTypes, action, block_mode, calc_conv_file_len, copy_bytes, corrupt,
+    file_type, gamma_length, make_valid, native, need_length, not_reached, read_bytes,
+    read_simple_gamma, save_load_conv, set_length, shared, write_simple_gamma,
 };
 use crate::debug::{Bytes, debug};
 use crate::services_assert::native_assert;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 
-/// The result of a header and the key its field names are read into: native for a native
-/// table, Rust for a Rust one.
-pub(super) enum Out<'o> {
-    /// A native `std::vector<SaveLoad>` and `std::string`.
-    Native {
-        saveloads: *mut c_void,
-        key: *mut c_void,
-    },
-    /// A Rust load description and key.
-    Rust {
-        saveloads: &'o mut Vec<SaveLoad>,
-        key: &'o mut Vec<u8>,
-    },
-}
-
-impl Out<'_> {
-    /// `SlStdString(&key, SLE_STR)` when loading: read the next field name into the key.
-    fn read_key(&mut self, services: &OpenTTDSaveLoadServices) -> Status {
-        match self {
-            Self::Native { key, .. } => {
-                std_string(services, *key, VarType::from(VarTypes::SLE_STR))
-            }
-            Self::Rust { key, .. } => load_key(services, key),
-        }
-    }
-
-    /// A copy of the key's bytes.
-    fn key_bytes(&self, services: &OpenTTDSaveLoadServices) -> Vec<u8> {
-        match self {
-            Self::Native { key, .. } => string_bytes(services, *key),
-            Self::Rust { key, .. } => (*key).clone(),
-        }
-    }
-
-    /// `key_lookup.find(key)`.
-    fn find<'m, V>(
-        &self,
-        services: &OpenTTDSaveLoadServices,
-        map: &'m BTreeMap<Vec<u8>, V>,
-    ) -> Option<&'m V> {
-        match self {
-            Self::Native { key, .. } => find_string(services, map, *key),
-            Self::Rust { key, .. } => map.get(key.as_slice()),
-        }
-    }
-
-    /// `saveloads.push_back(sld)`.
-    fn append(&mut self, services: &OpenTTDSaveLoadServices, member: Member<'_>) -> Status {
-        match (self, member) {
-            (Self::Native { saveloads, .. }, Member::Native(sld)) => {
-                native((services.header_append)(*saveloads, sld.0))
-            }
-            (Self::Rust { saveloads, .. }, Member::Rust(sld)) => {
-                saveloads.push(sld.copy());
-                Ok(())
-            }
-            _ => not_reached(services),
-        }
-    }
-
-    /// `saveloads.emplace_back("", SL_NULL, conv, length, version_from, version_to, nullptr,
-    /// 0, nullptr)`.
-    fn append_null(
-        &mut self,
-        services: &OpenTTDSaveLoadServices,
-        conv: VarType,
-        length: u16,
-        version_from: SaveLoadVersion,
-        version_to: SaveLoadVersion,
-    ) -> Status {
-        match self {
-            Self::Native { saveloads, .. } => native((services.header_append_null)(
-                *saveloads,
-                conv,
-                length,
-                version_from,
-                version_to,
-            )),
-            Self::Rust { saveloads, .. } => {
-                saveloads.push(SaveLoad::null(conv, length, version_from, version_to));
-                Ok(())
-            }
-        }
-    }
-
-    /// `saveloads.emplace_back(std::move(key), cmd, conv, 1, SL_MIN_VERSION, SL_MAX_VERSION,
-    /// nullptr, 0, handler)`, with a new `SlSkipHandler` as the handler when `skip_handler`.
-    fn append_unknown(
-        &mut self,
-        services: &OpenTTDSaveLoadServices,
-        cmd: SaveLoadType,
-        conv: VarType,
-        skip_handler: bool,
-    ) -> Status {
-        match self {
-            Self::Native { saveloads, key } => native((services.header_append_unknown)(
-                *saveloads,
-                *key,
-                cmd,
-                conv,
-                u8::from(skip_handler),
-            )),
-            Self::Rust { saveloads, key } => {
-                saveloads.push(SaveLoad::unknown(
-                    std::mem::take(*key),
-                    cmd,
-                    conv,
-                    skip_handler,
-                ));
-                Ok(())
-            }
-        }
-    }
-
-    /// `for (auto &sld : saveloads) if (sld.cmd is a struct) sld.handler->load_description =
-    /// build(sub, sld)`, over the entries `include` accepts, where `build` returns the
-    /// sub-table's header and compat header in the form of this result.
-    fn store_sub_tables(
-        &mut self,
-        services: &OpenTTDSaveLoadServices,
-        include: impl Fn(Sld) -> bool,
-        build: impl Fn(Member<'_>, &mut Out<'_>) -> Status,
-    ) -> Status {
-        match self {
-            Self::Native { saveloads, key } => {
-                for sld in View::Native(items(services, *saveloads)).entries(services) {
-                    let Member::Native(raw) = sld else {
-                        not_reached(services)
-                    };
-                    if !include(raw) || !raw.cmd().is_struct() {
-                        continue;
-                    }
-                    store_sub_table(services, raw, |sub_saveloads| {
-                        build(
-                            sld,
-                            &mut Out::Native {
-                                saveloads: sub_saveloads,
-                                key: *key,
-                            },
-                        )
-                    })?;
-                }
-                Ok(())
-            }
-            Self::Rust { saveloads, key } => {
-                for sld in saveloads.iter() {
-                    let raw = Member::Rust(sld).sld();
-                    if !include(raw) || !raw.cmd().is_struct() {
-                        continue;
-                    }
-                    let mut sub_saveloads = Vec::new();
-                    build(
-                        Member::Rust(sld),
-                        &mut Out::Rust {
-                            saveloads: &mut sub_saveloads,
-                            key,
-                        },
-                    )?;
-                    match &sld.handler {
-                        // The handler is new and its description unset.
-                        Handler::Skip(handler) => {
-                            let _ = handler.load_description.set(sub_saveloads);
-                        }
-                        // The shared handler takes this header's description in place of
-                        // the last one.
-                        Handler::Rust(handler) => handler.load_description().set(sub_saveloads),
-                        Handler::None => not_reached(services),
-                    }
-                }
-                Ok(())
-            }
-        }
-    }
-}
-
-/// `SlStdString(&key, SLE_STR)` when loading, into a Rust key: read the length and the
-/// bytes and make them valid in place.
+/// `SlStdString(&key, SLE_STR)` when loading: read the length and the bytes and make them
+/// valid in place.
 fn load_key(services: &OpenTTDSaveLoadServices, key: &mut Vec<u8>) -> Status {
     let len = read_simple_gamma(services)? as usize;
     // The capacity check of the original's `std::string::resize`. Where the `Vec` cannot hold
@@ -220,7 +34,7 @@ fn load_key(services: &OpenTTDSaveLoadServices, key: &mut Vec<u8>) -> Status {
     }
     key.resize(len, 0);
     read_bytes(services, key.as_mut_ptr(), len)?;
-    let written = make_valid_in(
+    let written = make_valid(
         services,
         key.as_mut_ptr(),
         len,
@@ -231,107 +45,53 @@ fn load_key(services: &OpenTTDSaveLoadServices, key: &mut Vec<u8>) -> Status {
 }
 
 /// `SlStdString(&name, SLE_STR)` when saving: the length and the bytes of a field name.
-fn save_name(services: &OpenTTDSaveLoadServices, member: Member<'_>) -> Status {
-    match member {
-        Member::Native(sld) => std_string(
-            services,
-            sld.name(services),
-            VarType::from(VarTypes::SLE_STR),
-        ),
-        Member::Rust(sld) => {
-            write_simple_gamma(sld.name.len());
-            copy_bytes(services, sld.name.as_ptr().cast_mut(), sld.name.len())
-        }
-    }
+fn save_name(services: &OpenTTDSaveLoadServices, sld: &SaveLoad) -> Status {
+    write_simple_gamma(sld.name.len());
+    copy_bytes(services, sld.name.as_ptr().cast_mut(), sld.name.len())
 }
 
 /// `SlCalcStdStringLen(&name)`: calculate the gross length of the string that it will
 /// occupy in the savegame. This includes the real length, returned by `SlCalcNetStringLen`
 /// and the length that the index will occupy.
-fn calc_name_len(services: &OpenTTDSaveLoadServices, member: Member<'_>) -> usize {
-    match member {
-        Member::Native(sld) => calc_std_string_len(services, sld.name(services)),
-        Member::Rust(sld) => sld.name.len() + gamma_length(sld.name.len()) as usize,
+fn calc_name_len(sld: &SaveLoad) -> usize {
+    sld.name.len() + gamma_length(sld.name.len()) as usize
+}
+
+/// `sld.handler->GetDescription()`. `SlSkipHandler` describes no field.
+fn description(services: &OpenTTDSaveLoadServices, sld: &SaveLoad) -> &'static [SaveLoad] {
+    match &sld.handler {
+        Handler::Skip(_) => &[],
+        Handler::Rust(handler) => handler.description(),
+        Handler::None => not_reached(services),
     }
 }
 
-/// `sld.handler->GetDescription()`. `SlSkipHandler` describes no field; a Rust handler
-/// returns its static table; any other native handler runs in its native frame.
-fn description<'a>(
+/// `sld.handler->GetCompatDescription()`. `SlSkipHandler::GetCompatDescription` is
+/// `NOT_REACHED`.
+fn compat_description(
     services: &OpenTTDSaveLoadServices,
-    member: Member<'_>,
-) -> Result<View<'a>, OpenTTDRustSaveLoadStatus> {
-    if member.is_skip() {
-        return Ok(View::Rust(&[]));
+    sld: &SaveLoad,
+) -> &'static [SaveLoadCompat] {
+    match &sld.handler {
+        Handler::Rust(handler) => handler.compat_description(),
+        Handler::Skip(_) | Handler::None => not_reached(services),
     }
-    let sld = match member {
-        Member::Native(sld) => sld,
-        Member::Rust(SaveLoad {
-            handler: Handler::Rust(handler),
-            ..
-        }) => return Ok(View::Rust(handler.description())),
-        Member::Rust(_) => not_reached(services),
-    };
-    let mut table = Table {
-        data: std::ptr::null(),
-        count: 0,
-    };
-    native((services.handler_description)(sld.0, &raw mut table))?;
-    Ok(View::Native(table))
 }
 
-/// `sld.handler->GetCompatDescription()`: a Rust handler's static table, or the native
-/// handler's in its native frame.
-fn compat_description<'a>(
+/// `sld.handler->load_description = saveloads`.
+fn store_load_description(
     services: &OpenTTDSaveLoadServices,
-    member: Member<'_>,
-) -> Result<CompatView<'a>, OpenTTDRustSaveLoadStatus> {
-    let sld = match member {
-        Member::Native(sld) => sld,
-        Member::Rust(SaveLoad {
-            handler: Handler::Rust(handler),
-            ..
-        }) => return Ok(CompatView::Rust(handler.compat_description())),
-        Member::Rust(_) => not_reached(services),
-    };
-    let mut table = CompatTable {
-        data: std::ptr::null(),
-        count: 0,
-    };
-    native((services.handler_compat_description)(sld.0, &raw mut table))?;
-    Ok(CompatView::Native(table))
-}
-
-/// The entries of the native `std::vector<SaveLoad>` `saveloads`, which nothing grows while
-/// they are walked.
-fn items(services: &OpenTTDSaveLoadServices, saveloads: *mut c_void) -> Table {
-    let mut table = Table {
-        data: std::ptr::null(),
-        count: 0,
-    };
-    (services.header_items)(saveloads, &raw mut table);
-    table
-}
-
-/// `sld.handler->load_description = <the vector build fills>`: `build` fills a native
-/// vector scoped to the call, which is assigned only when `build` returns normally.
-fn store_sub_table<F: FnMut(*mut c_void) -> Status>(
-    services: &OpenTTDSaveLoadServices,
-    sld: Sld,
-    mut build: F,
-) -> Status {
-    #[allow(unsafe_code, reason = "turns the context back into the build closure")]
-    extern "C" fn trampoline<F: FnMut(*mut c_void) -> Status>(
-        context: *mut c_void,
-        saveloads: *mut c_void,
-    ) -> OpenTTDRustSaveLoadStatus {
-        // SAFETY: `context` is the `build` closure below, live and unaliased for the call.
-        status(unsafe { &mut *context.cast::<F>() }(saveloads))
-    }
-    let result = (services.header_sub_table)(sld.0, trampoline::<F>, (&raw mut build).cast());
-    match result {
-        super::SL_STATUS_OK => Ok(()),
-        failure => Err(failure),
+    sld: &SaveLoad,
+    saveloads: Vec<SaveLoad>,
+) {
+    match &sld.handler {
+        // The handler is new and its description unset.
+        Handler::Skip(handler) => {
+            let _ = handler.load_description.set(saveloads);
+        }
+        // The shared handler takes this header's description in place of the last one.
+        Handler::Rust(handler) => handler.load_description().set(saveloads),
+        Handler::None => not_reached(services),
     }
 }
 
@@ -347,12 +107,12 @@ fn save_type(services: &OpenTTDSaveLoadServices, mut file_type: u8) -> Status {
 /// `SlCalcTableHeader`: calculate the size of the table header.
 fn calc_table_header(
     services: &OpenTTDSaveLoadServices,
-    slt: View<'_>,
+    slt: &[SaveLoad],
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
     let mut length: usize = 0;
 
-    for member in slt.entries(services) {
-        if !descriptor::is_object_valid_in_savegame(member.sld()) {
+    for sld in slt {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
 
@@ -360,7 +120,7 @@ fn calc_table_header(
             services,
             VarType::from(VarTypes::SLE_UINT8),
         )?));
-        length = length.wrapping_add(calc_name_len(services, member));
+        length = length.wrapping_add(calc_name_len(sld));
     }
 
     // End-of-list entry.
@@ -369,12 +129,12 @@ fn calc_table_header(
         VarType::from(VarTypes::SLE_UINT8),
     )?));
 
-    for member in slt.entries(services) {
-        if !descriptor::is_object_valid_in_savegame(member.sld()) {
+    for sld in slt {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
-        if member.sld().cmd().is_struct() {
-            let sub = description(services, member)?;
+        if sld.cmd.is_struct() {
+            let sub = description(services, sld);
             length = length.wrapping_add(calc_table_header(services, sub)?);
         }
     }
@@ -383,41 +143,43 @@ fn calc_table_header(
 }
 
 /// `SlTableHeader`: save or load a table header. A table-header can never contain more than
-/// 65535 fields. When loading, `out` receives the ordered `SaveLoad` array to use.
-pub(super) fn table_header(
+/// 65535 fields. Returns the ordered `SaveLoad` array to use when loading; otherwise an empty
+/// one. The names of the fields are read into `key`.
+fn table_header(
     services: &OpenTTDSaveLoadServices,
-    slt: View<'_>,
-    out: &mut Out<'_>,
-) -> Status {
+    slt: &[SaveLoad],
+    key: &mut Vec<u8>,
+) -> Result<Vec<SaveLoad>, OpenTTDRustSaveLoadStatus> {
     // You can only use SlTableHeader if you are a CH_TABLE.
     native_assert!(block_mode().is_table());
 
     match action() {
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
-            load_table_header(services, slt, out)
+            load_table_header(services, slt, key)
         }
-        SaveLoadAction::SLA_SAVE => save_table_header(services, slt, out),
+        SaveLoadAction::SLA_SAVE => save_table_header(services, slt).map(|()| Vec::new()),
         _ => not_reached(services),
     }
 }
 
-/// `SlTableHeader` when loading: read the header and fill `out`.
+/// `SlTableHeader` when loading: read the header and its sub-tables.
 fn load_table_header(
     services: &OpenTTDSaveLoadServices,
-    slt: View<'_>,
-    out: &mut Out<'_>,
-) -> Status {
+    slt: &[SaveLoad],
+    key: &mut Vec<u8>,
+) -> Result<Vec<SaveLoad>, OpenTTDRustSaveLoadStatus> {
+    let mut saveloads = Vec::new();
+
     // Build a key lookup mapping based on the available fields.
-    let mut key_lookup = BTreeMap::new();
-    for member in slt.entries(services) {
-        if !descriptor::is_object_valid_in_savegame(member.sld()) {
+    let mut key_lookup: BTreeMap<&[u8], &SaveLoad> = BTreeMap::new();
+    for sld in slt {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
 
-        let name = member.name_bytes(services);
         // Check that there is only one active SaveLoad for a given name.
-        native_assert!(!key_lookup.contains_key(&name));
-        key_lookup.insert(name, member);
+        native_assert!(!key_lookup.contains_key(sld.name()));
+        key_lookup.insert(sld.name(), sld);
     }
 
     loop {
@@ -431,10 +193,9 @@ fn load_table_header(
             break;
         }
 
-        out.read_key(services)?;
-        let found = out.find(services, &key_lookup).copied();
+        load_key(services, key)?;
 
-        let Some(member) = found else {
+        let Some(&sld) = key_lookup.get(key.as_slice()) else {
             // SLA_LOADCHECK triggers this debug statement a lot and is perfectly
             // normal.
             let level = if action() == SaveLoadAction::SLA_LOAD {
@@ -446,7 +207,7 @@ fn load_table_header(
                 sl,
                 level,
                 "Field '{}' of type 0x{:02x} not found, skipping",
-                Bytes(&out.key_bytes(services)),
+                Bytes(key.as_slice()),
                 file_type
             );
 
@@ -474,7 +235,12 @@ fn load_table_header(
             // We don't know this field, so read to nothing.
             let conv = (VarType::from(file_type) & VarType::from(VarTypes::SLE_FILE_TYPE_MASK))
                 | VarType::from(VarTypes::SLE_VAR_NULL);
-            out.append_unknown(services, saveload_type, conv, skip_handler)?;
+            saveloads.push(SaveLoad::unknown(
+                std::mem::take(key),
+                saveload_type,
+                conv,
+                skip_handler,
+            ));
             continue;
         };
 
@@ -482,37 +248,32 @@ fn load_table_header(
         // been bumped so we know how to do the conversion. If this error triggers,
         // that clearly didn't happen and this is a friendly poke to the developer to
         // bump the savegame version and add conversion code.
-        let correct_type = descriptor::savegame_file_type(services, member.sld());
+        let correct_type = descriptor::savegame_file_type(services, sld);
         if correct_type != file_type {
             debug!(
                 sl,
                 1,
                 "Field type for '{}' was expected to be 0x{:02x} but 0x{:02x} was found",
-                Bytes(&out.key_bytes(services)),
+                Bytes(key.as_slice()),
                 correct_type,
                 file_type
             );
             return Err(corrupt("Field type is different than expected"));
         }
-        out.append(services, member)?;
+        saveloads.push(sld.clone());
     }
 
-    out.store_sub_tables(
-        services,
-        |_| true,
-        |member, sub_out| {
-            let sub = description(services, member)?;
-            table_header(services, sub, sub_out)
-        },
-    )
+    for sld in &saveloads {
+        if sld.cmd.is_struct() {
+            let sub = table_header(services, description(services, sld), key)?;
+            store_load_description(services, sld, sub);
+        }
+    }
+    Ok(saveloads)
 }
 
 /// `SlTableHeader` when saving: write the header and its sub-tables.
-fn save_table_header(
-    services: &OpenTTDSaveLoadServices,
-    slt: View<'_>,
-    out: &mut Out<'_>,
-) -> Status {
+fn save_table_header(services: &OpenTTDSaveLoadServices, slt: &[SaveLoad]) -> Status {
     // Automatically calculate the length?
     if need_length() != NeedLength::NL_NONE {
         let length = calc_table_header(services, slt)?;
@@ -522,36 +283,35 @@ fn save_table_header(
         }
     }
 
-    for member in slt.entries(services) {
-        if !descriptor::is_object_valid_in_savegame(member.sld()) {
+    for sld in slt {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
         // Make sure we are not storing empty keys.
-        native_assert!(member.name_len(services) != 0);
+        native_assert!(!sld.name.is_empty());
 
-        let file_type = descriptor::savegame_file_type(services, member.sld());
+        let file_type = descriptor::savegame_file_type(services, sld);
         native_assert!(VarTypes(u16::from(file_type)) != VarTypes::SLE_FILE_END);
 
         save_type(services, file_type)?;
-        save_name(services, member)?;
+        save_name(services, sld)?;
     }
 
     // Add an end-of-header marker.
     save_type(services, VarTypes::SLE_FILE_END.0 as u8)?;
 
     // After the table, write down any sub-tables we might have.
-    for member in slt.entries(services) {
-        if !descriptor::is_object_valid_in_savegame(member.sld()) {
+    for sld in slt {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
-        if member.sld().cmd().is_struct() {
+        if sld.cmd.is_struct() {
             // SlCalcTableHeader already looks in sub-lists, so avoid the length being
             // added twice.
             let old_need_length =
                 shared(|s| std::mem::replace(&mut s.need_length, NeedLength::NL_NONE.0));
 
-            let sub = description(services, member)?;
-            table_header(services, sub, out)?;
+            save_table_header(services, description(services, sld))?;
 
             shared(|s| s.need_length = old_need_length);
         }
@@ -566,80 +326,73 @@ fn save_table_header(
 ///
 /// You only have to call this function if the chunk existed as a non-table type before
 /// converting it to a table. New chunks created as table can call `SlTableHeader()` directly.
-pub(super) fn compat_table_header(
+fn compat_table_header(
     services: &OpenTTDSaveLoadServices,
-    slt: View<'_>,
-    compat: CompatView<'_>,
-    out: &mut Out<'_>,
-) -> Status {
+    slt: &[SaveLoad],
+    compat: &[SaveLoadCompat],
+    key: &mut Vec<u8>,
+) -> Result<Vec<SaveLoad>, OpenTTDRustSaveLoadStatus> {
     native_assert!(
         action() == SaveLoadAction::SLA_LOAD || action() == SaveLoadAction::SLA_LOAD_CHECK
     );
     // CH_TABLE / CH_SPARSE_TABLE always have a header.
     if block_mode().is_table() {
-        return table_header(services, slt, out);
+        return table_header(services, slt, key);
     }
+
+    let mut saveloads = Vec::new();
 
     // Build a key lookup mapping based on the available fields.
-    let mut key_lookup: BTreeMap<Vec<u8>, Vec<Member<'_>>> = BTreeMap::new();
-    for member in slt.entries(services) {
-        let name = member.name_bytes(services);
+    let mut key_lookup: BTreeMap<&[u8], Vec<&SaveLoad>> = BTreeMap::new();
+    for sld in slt {
         // All entries should have a name; otherwise the entry should just be removed.
-        native_assert!(!name.is_empty());
+        native_assert!(!sld.name.is_empty());
 
-        key_lookup.entry(name).or_default().push(member);
+        key_lookup.entry(sld.name()).or_default().push(sld);
     }
 
-    for slc in compat.entries(services) {
-        if slc.name_len(services) == 0 {
+    for slc in compat {
+        if slc.name.is_empty() {
             // In old savegames there can be data we no longer care for. We skip this by
             // simply reading the amount of bytes indicated and send those to /dev/null.
-            let raw = slc.slc();
-            let conv = file_type(VarType::from(raw.null_type())).or(VarTypes::SLE_VAR_NULL);
-            out.append_null(
-                services,
+            let conv = file_type(VarType::from(slc.null_type)).or(VarTypes::SLE_VAR_NULL);
+            saveloads.push(SaveLoad::null(
                 VarType::from(conv),
-                raw.null_length(),
-                raw.version_from(),
-                raw.version_to(),
-            )?;
+                slc.null_length,
+                slc.version_from,
+                slc.version_to,
+            ));
         } else {
             // If this branch triggers, it means that an entry in the SaveLoadCompat list is
             // not mentioned in the SaveLoad list. Did you rename a field in one and not in
             // the other?
-            let entries = match slc {
-                CompatMember::Native(native_slc) => {
-                    find_string(services, &key_lookup, native_slc.name(services))
-                }
-                CompatMember::Rust(rust_slc) => key_lookup.get(rust_slc.name),
-            };
-            let Some(entries) = entries else {
+            let Some(entries) = key_lookup.get(slc.name) else {
                 // This isn't an assert, as that leaves no information what field was to
                 // blame. This way at least we have breadcrumbs.
-                let name = slc.name_bytes(services);
                 debug!(
                     sl,
                     0,
                     "internal error: saveload compatibility field '{}' not found",
-                    Bytes(&name)
+                    Bytes(slc.name)
                 );
                 return Err(corrupt("Internal error with savegame compatibility"));
             };
-            for &member in entries {
-                out.append(services, member)?;
-            }
+            saveloads.extend(entries.iter().map(|&sld| sld.clone()));
         }
     }
 
-    out.store_sub_tables(
-        services,
-        descriptor::is_object_valid_in_savegame,
-        |member, sub_out| {
-            let sub = description(services, member)?;
-            let sub_compat = compat_description(services, member)?;
-            compat_table_header(services, sub, sub_compat, sub_out)
-        },
-    )
+    for sld in &saveloads {
+        if descriptor::is_object_valid_in_savegame(sld) && sld.cmd.is_struct() {
+            let sub = compat_table_header(
+                services,
+                description(services, sld),
+                compat_description(services, sld),
+                key,
+            )?;
+            store_load_description(services, sld, sub);
+        }
+    }
+    Ok(saveloads)
 }
 
 /// `SlTableHeader({})` with its result discarded, as `ChunkHandler::LoadCheck` and the
@@ -649,44 +402,23 @@ pub(super) fn skip_table_header(services: &OpenTTDSaveLoadServices) -> Status {
     sl_table_header(services, &[]).map(drop)
 }
 
-/// `SlTableHeader` over a Rust table: when loading, the load description to use; otherwise
+/// `SlTableHeader` of a chunk's table: when loading, the load description to use; otherwise
 /// an empty one.
 pub(super) fn sl_table_header(
     services: &OpenTTDSaveLoadServices,
     slt: &[SaveLoad],
 ) -> Result<Vec<SaveLoad>, OpenTTDRustSaveLoadStatus> {
-    let mut saveloads = Vec::new();
-    let mut key = Vec::new();
-    table_header(
-        services,
-        View::Rust(slt),
-        &mut Out::Rust {
-            saveloads: &mut saveloads,
-            key: &mut key,
-        },
-    )?;
-    Ok(saveloads)
+    table_header(services, slt, &mut Vec::new())
 }
 
-/// `SlCompatTableHeader` over a Rust table and its compat table: the load description to
+/// `SlCompatTableHeader` of a chunk's table and its compat table: the load description to
 /// use.
 pub(super) fn sl_compat_table_header(
     services: &OpenTTDSaveLoadServices,
     slt: &[SaveLoad],
-    compat: &[descriptor::SaveLoadCompat],
+    compat: &[SaveLoadCompat],
 ) -> Result<Vec<SaveLoad>, OpenTTDRustSaveLoadStatus> {
-    let mut saveloads = Vec::new();
-    let mut key = Vec::new();
-    compat_table_header(
-        services,
-        View::Rust(slt),
-        CompatView::Rust(compat),
-        &mut Out::Rust {
-            saveloads: &mut saveloads,
-            key: &mut key,
-        },
-    )?;
-    Ok(saveloads)
+    compat_table_header(services, slt, compat, &mut Vec::new())
 }
 
 #[cfg(test)]
@@ -774,7 +506,7 @@ mod tests {
         assert_eq!(*CHECKED.lock().unwrap(), [0x8000_0000, usize::MAX]);
     }
 
-    /// A header over a Rust table skips the fields the file declares and the table does not
+    /// A table header skips the fields the file declares and the table does not
     /// know: a scalar, a string, and a struct with a field and a nested struct, whose headers
     /// follow the table's. Each row's known field after them holds the file's value, and
     /// the reader stops at the chunk's last byte.
