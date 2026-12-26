@@ -90,12 +90,17 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
+def with_ctrl(act: tuple[str, ...]) -> tuple[str, ...]:
+    """Hold Ctrl during an input."""
     scancode, keycode, mask = MODIFIER_KEYS["ctrl"]
+    down = f"key down {scancode} {keycode} {mask}"
+    return (down, "round 1", *act, "round 1", f"key up {scancode} {keycode} 0")
+
+
+def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
     press = (f"button down {LEFT} {x} {y}", "round 2", f"button up {LEFT} {x} {y}")
     if ctrl:
-        down = f"key down {scancode} {keycode} {mask}"
-        press = (down, "round 1", *press, "round 1", f"key up {scancode} {keycode} 0")
+        press = with_ctrl(press)
     approach = (f"motion {x} {y}", f"round {SETTLING}")
     return Step(label, f"{'ctrl+' if ctrl else ''}click {x},{y}", approach, press, wait)
 
@@ -106,6 +111,7 @@ def drag(
     end: tuple[int, int],
     wait: int = 10,
     button: int = LEFT,
+    ctrl: bool = False,
 ) -> Step:
     """Hold a button from one position to another. The harness's default scroll mode
     lets the mouse move while the right button scrolls a view."""
@@ -114,16 +120,18 @@ def drag(
         (x + (to_x - x) * i // DRAGGING, y + (to_y - y) * i // DRAGGING)
         for i in range(1, DRAGGING + 1)
     ]
+    act = (
+        f"button down {button} {x} {y}",
+        "round 2",
+        *motions(path),
+        f"button up {button} {to_x} {to_y}",
+    )
+    held = f"{'ctrl+' if ctrl else ''}{'right ' if button == RIGHT else ''}"
     return Step(
         label,
-        f"{'right ' if button == RIGHT else ''}drag {x},{y} to {to_x},{to_y}",
+        f"{held}drag {x},{y} to {to_x},{to_y}",
         (f"motion {x} {y}", f"round {SETTLING}"),
-        (
-            f"button down {button} {x} {y}",
-            "round 2",
-            *motions(path),
-            f"button up {button} {to_x} {to_y}",
-        ),
+        with_ctrl(act) if ctrl else act,
         wait,
     )
 
@@ -223,6 +231,30 @@ MENUS = {
 
 def menu(name: str) -> Step:
     return click(f"main toolbar: open the {name} menu", MENUS[name], 11, 4)
+
+
+# What each number key makes transparent, with Ctrl, or invisible, with Shift as well.
+TRANSPARENCY = (
+    *("signs", "trees", "houses", "industries", "buildings"),
+    *("bridges", "structures", "catenary", "loading indicators"),
+)
+
+
+def autorail_pieces(where: str, x: int, y: int) -> tuple[Step, ...]:
+    """The six places in a tile, whose north corner is at a position, where autorail takes
+    another direction on flat land. On a slope some of them fall elsewhere."""
+    places = {
+        "upper": (0, 6),
+        "lower": (0, 26),
+        "left": (-22, 16),
+        "right": (22, 16),
+        "along the X axis": (12, 8),
+        "along the Y axis": (-12, 8),
+    }
+    return tuple(
+        move(f"autorail: {direction}, over {where}", x + across, y + down, 4)
+        for direction, (across, down) in places.items()
+    )
 
 
 SCRIPTS = {
@@ -394,6 +426,127 @@ SCRIPTS = {
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
+    ),
+    # What `viewport.cpp` draws. The view starts at 2x out, two levels from the last.
+    "gui-viewport": Script(
+        "32bpp-anim",
+        (
+            wheel("main view: zoom out to 4x", 320, 240, -1),
+            drag("main view: scroll at 4x", (400, 300), (300, 200), button=RIGHT),
+            wheel("main view: zoom out to 8x", 320, 240, -1),
+            key("main view: scroll left at 8x", "left", held=15),
+            key("main view: scroll up at 8x, past the north corner", "up", held=30),
+            key("main view: scroll down at 8x", "down", held=30),
+            wheel("main view: zoom in to 4x", 320, 240, 1),
+            wheel("main view: zoom in to 2x", 320, 240, 1),
+            wheel("main view: zoom in to 1x", 320, 240, 1),
+            drag("main view: scroll at 1x", (400, 300), (330, 210), button=RIGHT),
+            wheel("main view: zoom in to 2x in", 320, 240, 1),
+            wheel("main view: zoom in to 4x in", 320, 240, 1),
+            key("main view: scroll at 4x in", "right", held=15),
+            wheel("main view: zoom out to 2x again", 320, 240, -3),
+            menu("towns"),
+            click("towns menu: open the town directory", 160, 28),
+            click("town directory: show the town of Runtston", 60, 94, 90),
+            key("close the town directory", "delete"),
+            key("main view: show bounding boxes", "ctrl+b"),
+            wheel("main view: zoom in with bounding boxes", 320, 240, 1),
+            wheel("main view: zoom out with bounding boxes", 320, 240, -1),
+            key("main view: hide bounding boxes", "ctrl+b"),
+            menu("map"),
+            click("map menu: open an extra viewport", 130, 38),
+            drag("extra viewport: move it over the main view", (120, 30), (330, 120)),
+            click("extra viewport: zoom out", 235, 355),
+            drag("extra viewport: scroll", (330, 220), (280, 190), button=RIGHT),
+            drag("main view: scroll below it", (100, 400), (160, 340), button=RIGHT),
+            drag("main view: scroll back", (160, 340), (20, 400), button=RIGHT),
+            key("close the extra viewport", "delete"),
+            *(
+                unseen(step) if number in unseen_here else step
+                for held, word, unseen_here, last in (
+                    ("ctrl", "transparent", {6, 8, 9}, 9),
+                    ("ctrl+shift", "invisible", {6, 8}, 8),
+                )
+                for number, what in enumerate(TRANSPARENCY[:last], 1)
+                for step in (key(f"make {what} {word}", f"{held}+{number}", 6),)
+            ),
+            key("main view: make everything opaque", "x"),
+            click("main toolbar: end the pause", 10, 11),
+            pause("vehicles and moving tiles are drawn again", 60),
+        ),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+    ),
+    # What `viewport.cpp` draws over the tiles that a tool, a station or a town selects.
+    # Trees are invisible, as they would hide it.
+    "gui-highlight": Script(
+        "32bpp-anim",
+        (
+            drag("main view: scroll", (400, 400), (100, 200), button=RIGHT),
+            key("make trees invisible", "ctrl+shift+2"),
+            click("main view: open the town", 155, 350),
+            click("town window: show its coverage", 125, 178),
+            click("town window: open the local authority", 37, 178),
+            click("local authority: show the zone", 531, 28),
+            click("local authority: hide the zone", 531, 28),
+            click("town window: hide its coverage", 125, 178),
+            key("close the town's windows", "delete"),
+            click("main view: open the station", 192, 335),
+            click("station window: show its coverage", 125, 142),
+            key("close the station", "delete"),
+            wheel("main view: zoom in", 450, 200, 1),
+            click("main toolbar: end the pause", 10, 11, 4),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 560, 28),
+            click("landscaping: choose to raise land", 515, 49),
+            move("raise land: over flat land", 330, 250),
+            move("raise land: over a slope", 165, 215),
+            click("raise land: raise a corner", 321, 290),
+            click("raise land: raise another corner", 257, 386),
+            click("raise land: raise it again, for steep slopes", 257, 380),
+            move("raise land: over the top", 257, 372),
+            move("raise land: over a steep slope", 257, 395),
+            move("raise land: over a steep slope's side", 240, 390),
+            key("close the landscaping toolbar", "delete"),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose autorail", 386, 49),
+            click("autorail: build on half a tile", 321, 285),
+            *autorail_pieces("flat land", 385, 194),
+            *autorail_pieces("the half tile", 321, 276),
+            *autorail_pieces("the steep slope", 257, 370),
+            *autorail_pieces("the inclined slope", 175, 340),
+            drag("autorail: along the X axis", (420, 200), (260, 280)),
+            drag("autorail: along the Y axis", (240, 230), (360, 290)),
+            drag("autorail: to the right, upper", (200, 330), (380, 330)),
+            drag("autorail: to the right, lower", (200, 352), (380, 352)),
+            drag("autorail: down, on the right", (340, 220), (340, 400)),
+            drag("autorail: down, on the left", (300, 220), (300, 400)),
+            click("rail toolbar: remove", 607, 49),
+            move("autorail: remove, in red", 420, 200),
+            click("rail toolbar: choose the demolition", 408, 49),
+            drag("demolition: a rectangle", (450, 380), (450, 430)),
+            drag("demolition: a diagonal one", (420, 370), (520, 420), ctrl=True),
+            click("rail toolbar: choose the tunnel", 585, 49),
+            click("tunnel: fail", 90, 350),
+            click("error message: close it", 6, 95),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: show the coverage", 390, 222),
+            move("station picker: over flat land", 250, 400),
+            move("station picker: over a slope", 170, 215),
+            click("rail toolbar: remove", 607, 49),
+            move("station picker: remove, in red", 250, 390),
+            key("close the rail toolbar", "delete"),
+            wheel("main view: zoom out", 320, 240, -1),
+            drag("main view: scroll to the edge", (100, 100), (400, 400), button=RIGHT),
+            menu("landscaping"),
+            click("landscaping menu: open it at the edge", 560, 28),
+            click("landscaping: choose to level land", 537, 49),
+            move("level land: beyond the edge", 100, 200),
+            move("level land: at the edge", 200, 290),
+            drag("level land: over the edge", (220, 300), (160, 230)),
+            click("landscaping: choose to raise land again", 515, 49),
+            click("raise land: fail, for the red square", 387, 373, 30),
+        ),
+        ("CmdLevelLand", "CmdBuildSingleRail", "CmdBuildRailroadTrack", "CmdClearArea"),
     ),
 }
 
