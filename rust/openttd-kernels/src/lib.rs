@@ -42,6 +42,7 @@ mod binaryheap;
 mod bitmap_type;
 mod bitmath_func;
 pub mod blitter;
+mod bmp;
 mod bridge;
 mod bridge_map;
 mod bridge_type;
@@ -303,6 +304,8 @@ mod palette_func;
 mod pathfinder_func;
 mod pathfinder_type;
 mod pbs;
+#[cfg(feature = "zlib")]
+mod png;
 pub mod pool;
 mod progress;
 mod rail;
@@ -327,6 +330,10 @@ pub mod roadstop_base;
 mod roadveh;
 mod saveload;
 mod screenshot;
+mod screenshot_bmp;
+mod screenshot_pcx;
+#[cfg(feature = "zlib")]
+mod screenshot_png;
 mod script_airport;
 mod script_base;
 mod script_basestation;
@@ -460,6 +467,7 @@ pub mod subsidy_type;
 mod survey;
 pub mod table;
 mod tar_type;
+mod tcp_connect;
 mod tcp_content_type;
 pub mod tcp_game;
 #[cfg(test)]
@@ -550,6 +558,8 @@ mod yapf_costbase;
 mod yapf_node;
 mod yapf_river_builder;
 mod yapf_type;
+#[cfg(feature = "zlib")]
+mod zlib;
 pub mod zoom_func;
 pub mod zoom_type;
 

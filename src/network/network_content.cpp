@@ -156,29 +156,6 @@ ClientNetworkContentSocketHandler::ClientNetworkContentSocketHandler()
 	openttd_rust_content_init(&S());
 }
 
-/** Connect to the content server. */
-class NetworkContentConnecter : public TCPConnecter {
-public:
-	/**
-	 * Initiate the connecting.
-	 * @param address The address of the server.
-	 */
-	NetworkContentConnecter(std::string_view connection_string) : TCPConnecter(connection_string, NETWORK_CONTENT_SERVER_PORT) {}
-
-	void OnFailure() override
-	{
-		openttd_rust_content_connected(&S(), false);
-	}
-
-	void OnConnect(SOCKET s) override
-	{
-		assert(_network_content_client.sock == INVALID_SOCKET);
-		_network_content_client.sock = s;
-		_network_content_client.Reopen();
-		openttd_rust_content_connected(&S(), true);
-	}
-};
-
 void ClientNetworkContentSocketHandler::Connect() { openttd_rust_content_connect(&S()); }
 void ClientNetworkContentSocketHandler::SendReceive() { openttd_rust_content_send_receive(&S()); }
 void ClientNetworkContentSocketHandler::Cancel() { openttd_rust_content_cancel(&S()); }
@@ -222,7 +199,6 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.callback_receive = [](ContentCallback *cb, const OpenTTDContentInfo *ci) noexcept { cb->OnReceiveContentInfo(static_cast<const ContentInfo &>(*ci)); },
 		.client = &_network_content_client,
 		.close_socket = []() noexcept { c.CloseSocket(); },
-		.connect = []() noexcept { TCPConnecter::Create<NetworkContentConnecter>(NetworkContentServerConnectionString()); },
 		.content_version = []() noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(_openttd_content_version.data()), _openttd_content_version.size()}; },
 		.dependencies = [](const OpenTTDContentInfo *ci) noexcept { auto &d = static_cast<const ContentInfo *>(ci)->dependencies; return OpenTTDContentIdSpan{d.data(), d.size()}; },
 		.dependency_push = [](OpenTTDContentInfo *ci, ContentID id) noexcept { Info(ci).dependencies.push_back(id); },
@@ -242,9 +218,13 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.list_get = [](void *cv, size_t i) noexcept -> OpenTTDContentInfo * { return (*static_cast<ContentVector *>(cv))[i].get(); },
 		.list_release = [](void *cv, size_t i) noexcept -> OpenTTDContentInfo * { return (*static_cast<ContentVector *>(cv))[i].release(); },
 		.list_size = [](const void *cv) noexcept { return static_cast<const ContentVector *>(cv)->size(); },
-		.mirror_uri = []() noexcept { std::string_view uri = NetworkContentMirrorUriString(); return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(uri.data()), uri.size()}; },
 		.name = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).name; },
 		.queue_reset = []() noexcept { _request_queue_timeout.Reset(); },
+		.socket_open = [](intptr_t s) noexcept {
+			assert(c.sock == INVALID_SOCKET);
+			c.sock = static_cast<SOCKET>(s);
+			c.Reopen();
+		},
 		.string_assign = [](void *to, const void *from) noexcept { *static_cast<std::string *>(to) = *static_cast<const std::string *>(from); },
 		.string_empty = [](const void *text) noexcept -> uint8_t { return static_cast<const std::string *>(text)->empty(); },
 		.tag = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).tags.emplace_back(); },

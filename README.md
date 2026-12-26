@@ -201,6 +201,9 @@ See `src/3rdparty/fmt/LICENSE.rst` for the complete license text.
 The JSON parser and writer in `rust/openttd-kernels/src/json.rs` and `rust/openttd-kernels/src/json/dtoa.rs` are ported from the nlohmann json implementation, which is licensed under the MIT license.
 See the start of these files for the complete license text.
 
+The reader and writer of PNG files in `rust/openttd-kernels/src/png.rs` and `rust/openttd-kernels/src/png` are an altered version of parts of libpng, which is licensed under the PNG Reference Library License.
+See the start of `rust/openttd-kernels/src/png.rs` for the complete license text.
+
 The OpenGL API in `src/3rdparty/opengl` is licensed under the MIT license.
 See `src/3rdparty/opengl/khrplatform.h` for the complete license text.
 

@@ -95,5 +95,5 @@ fn a_file_in_a_tar_starts_at_its_member_and_reads_on_after_it() {
 fn a_missing_file_does_not_open() {
     let _paths = TestSearchPaths::new(&[]);
     let status = RandomAccessFile::new(b"missing", Subdirectory::NEWGRF_DIR);
-    assert_eq!(status.map(|_| ()), Err(OpenStatus::CANNOT_OPEN));
+    assert_eq!(status.map(|_| ()), Err(OpenError::CannotOpen));
 }

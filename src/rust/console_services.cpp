@@ -14,7 +14,6 @@
 #include "../network/network_func.h"
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_error.hpp"
-#include "../screenshot.h"
 #include <exception>
 #include "../safeguards.h"
 
@@ -87,7 +86,6 @@ static const OpenTTDConsoleServices _rust_console_services{
 	.gui_init = []() noexcept { IConsoleGUIInit(); },
 	.gui_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept { IConsoleGUIPrint(static_cast<TextColour>(colour_code), std::string{ConsoleView(string)}); },
 	.is_valid_console_colour = [](uint16_t colour_code) noexcept { return IsValidConsoleColour(static_cast<TextColour>(colour_code)); },
-	.make_screenshot = [](uint8_t t, OpenTTDByteSpan name, uint32_t width, uint32_t height) noexcept { MakeScreenshot(static_cast<ScreenshotType>(t), std::string{ConsoleView(name)}, width, height); },
 	.network_dedicated = &_network_dedicated,
 	.raise_corrupt = RaiseCorrupt,
 	.run_command = RunConsoleCommand,

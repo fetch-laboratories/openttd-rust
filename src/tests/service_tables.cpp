@@ -73,6 +73,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(network_lifecycle) \
 	X(network_survey) \
 	X(network_tcp) \
+	X(tcp_connect) \
 	X(packet) \
 	X(landscape) \
 	X(fios) \
@@ -86,6 +87,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(console) \
 	X(process) \
 	X(grf_loading) \
+	X(screenshot) \
 	X(settings) \
 	X(script_instance) \
 	X(script_scanner)

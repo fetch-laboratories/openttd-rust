@@ -10,6 +10,9 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+# What an adapter that includes resolver-order.hpp wraps.
+RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo")
+
 
 def link_target(build: Path) -> str:
     """The game the tree links: the Rust build's, else the original's."""
