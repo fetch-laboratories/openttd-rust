@@ -80,7 +80,6 @@ fn row(sd: &SettingDesc) -> String {
 
 /// Every descriptor of every table, in order. The capture holds the rows of a Linux build with
 /// a true type font.
-#[cfg(target_os = "linux")]
 #[test]
 fn every_descriptor_matches_the_original() {
     let oracle = oracle::parse(include_str!("../settings-oracle.txt"));

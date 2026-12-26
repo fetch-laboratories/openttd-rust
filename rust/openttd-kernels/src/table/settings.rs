@@ -384,5 +384,6 @@ const fn save(
 
 include!(concat!(env!("OUT_DIR"), "/settings.rs"));
 
-#[cfg(test)]
+// The capture holds the rows of a Linux build.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

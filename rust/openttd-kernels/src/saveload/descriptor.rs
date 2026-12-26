@@ -905,7 +905,7 @@ impl SaveLoad {
 
     /// The fields the capture of the setting tables prints; a string has no length there, and the
     /// original's type.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn oracle_fields(&self) -> String {
         let Descriptor {
             mut cmd,
