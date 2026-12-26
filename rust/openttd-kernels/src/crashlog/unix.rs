@@ -21,7 +21,7 @@ use libc::{SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGQUIT, SIGSEGV, sigset_t};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
 
 /// The signals we want our crash handler to handle.
 const SIGNALS_TO_HANDLE: [c_int; 6] = [SIGSEGV, SIGABRT, SIGFPE, SIGBUS, SIGILL, SIGQUIT];
@@ -29,14 +29,14 @@ const SIGNALS_TO_HANDLE: [c_int; 6] = [SIGSEGV, SIGABRT, SIGFPE, SIGBUS, SIGILL,
 /// Signal that has been thrown.
 pub(super) type Cause = c_int;
 
-/// `pthread_self()` of the thread that writes the log.
-static OWNER: AtomicUsize = AtomicUsize::new(0);
+/// `gettid()` of the thread that writes the log.
+static OWNER: AtomicI32 = AtomicI32::new(0);
 
-/// `pthread_self()`, as the number or address that it is.
+/// `gettid()`.
 #[expect(unsafe_code, reason = "a system call without arguments")]
-fn this_thread() -> usize {
+fn this_thread() -> libc::pid_t {
     // SAFETY: The module's contract.
-    unsafe { libc::pthread_self() as usize }
+    unsafe { libc::gettid() }
 }
 
 /// The system's text at `text`.

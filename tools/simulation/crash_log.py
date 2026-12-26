@@ -556,7 +556,7 @@ def crash_both(
 ) -> dict[str, Crashed]:
     """Crash a server of each build alike and compare what they leave."""
     folder = job.out / NAME / name
-    crashed = {
+    crashed: dict[str, Crashed] = {
         role: crash(
             Server(job.binaries[role], save, folder / role, host), how, name == SCRIPTS
         )
