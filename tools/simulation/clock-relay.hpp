@@ -1,9 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file clock_native.hpp Native clock invocation and the scheduled-console exception relay. */
-#ifndef RUST_CLOCK_NATIVE_HPP
-#define RUST_CLOCK_NATIVE_HPP
-#include "clock_ffi.h"
-#include "../script/script_fatalerror.hpp"
+/** @file clock-relay.hpp A C++ timer callback that can throw, as the console's schedule was one. */
+#ifndef SIMULATION_CLOCK_RELAY_HPP
+#define SIMULATION_CLOCK_RELAY_HPP
+#include "rust/clock_ffi.h"
+#include "script/script_fatalerror.hpp"
 #include <exception>
 inline uint8_t RustClockRelayScheduledConsole(void (*run)(), void *exception) noexcept
 {

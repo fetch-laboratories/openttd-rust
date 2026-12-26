@@ -1080,6 +1080,11 @@ ORIGINAL_STATICS = (
         "SETTINGS_ERROR_LIST",
         "src/settings.cpp: _settings_error_list",
     ),
+    OriginalStatic(
+        f"{RUST}/console_cmds/scripts.rs",
+        "SCHEDULED_MONTHLY_SCRIPT",
+        "src/console_cmds.cpp: _scheduled_monthly_script",
+    ),
 )
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)

@@ -43,7 +43,6 @@ struct OpenTTDAircraftLeaves;
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
 extern "C" {
 int32_t openttd_rust_apply_foundation_to_slope(Foundation, Slope *);
-void openttd_rust_clear_square(uint32_t, const OpenTTDSharedServices *);
 uint8_t openttd_rust_is_watered_tile(uint32_t, Direction);
 }
 #endif /* RUST_GROUND_FFI_H */

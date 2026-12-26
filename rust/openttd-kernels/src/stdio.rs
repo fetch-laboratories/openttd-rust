@@ -194,6 +194,16 @@ pub(crate) fn read_line(file: *mut c_void, buffer: &mut [u8]) -> Option<&[u8]> {
     (!line.is_null()).then(|| until_nul(buffer))
 }
 
+/// `ferror(file) != 0`: whether a read or a write of the file has failed.
+#[expect(unsafe_code, reason = "a C runtime call on an open file")]
+pub(crate) fn file_error(file: *mut c_void) -> bool {
+    unsafe extern "C" {
+        fn ferror(file: *mut c_void) -> c_int;
+    }
+    // SAFETY: The module's contract: `file` is open.
+    unsafe { ferror(file) != 0 }
+}
+
 /// `ftell(file)`.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
 pub(crate) fn tell_file(file: *mut c_void) -> c_long {

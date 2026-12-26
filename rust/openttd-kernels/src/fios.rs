@@ -195,7 +195,7 @@ fn select_fios_path(browser: Browser, subdir: Subdirectory) {
 }
 
 /// `GetDecodedString` of an item's title.
-fn decoded(title: &NativeVec<u8>) -> Vec<u8> {
+pub(crate) fn decoded(title: &NativeVec<u8>) -> Vec<u8> {
     EncodedString::from_encoded(title.as_slice().to_vec()).get_decoded_string()
 }
 
@@ -237,7 +237,7 @@ fn sort_items(items: &mut [FiosItem], order: SortingBits) {
 /// `FileList::BuildFileList`: construct a file list with the given kind of files, for the stated
 /// purpose. `abstract_filetype` is the kind of files to collect, `fop` the purpose of the
 /// collection, either `SLO_LOAD` or `SLO_SAVE`, and `show_dirs` whether to show directories.
-fn build_file_list(
+pub(crate) fn build_file_list(
     file_list: &mut FiosItems,
     abstract_filetype: AbstractFileType,
     fop: SaveLoadOperation,
@@ -259,7 +259,7 @@ fn build_file_list(
 /// `FileList::FindItem`: find file information of a file by its name from the file list. `file`
 /// can be the actual name or a numbered entry into the filename list. Returns the information on
 /// the file, or `None` if the file is not available.
-fn find_item<'a>(file_list: &'a [FiosItem], file: &[u8]) -> Option<&'a FiosItem> {
+pub(crate) fn find_item<'a>(file_list: &'a [FiosItem], file: &[u8]) -> Option<&'a FiosItem> {
     let named = |file: &[u8]| {
         file_list
             .iter()
@@ -288,7 +288,7 @@ fn find_item<'a>(file_list: &'a [FiosItem], file: &[u8]) -> Option<&'a FiosItem>
 
 /// `FiosBrowseTo`: browse to a new path based on the type and the name of an item, starting at
 /// `_fios_path`. Returns `true` when the path got changed.
-fn fios_browse_to(detailed: DetailedFileType, name: &[u8]) -> bool {
+pub(crate) fn fios_browse_to(detailed: DetailedFileType, name: &[u8]) -> bool {
     let is_separator = |&c: &u8| c == PATHSEPCHAR;
     match detailed {
         DetailedFileType::DFT_FIOS_DRIVE => {
@@ -321,6 +321,11 @@ fn fios_browse_to(detailed: DetailedFileType, name: &[u8]) -> bool {
     }
 
     true
+}
+
+/// `FiosGetCurrentPath`: get the current path/working directory.
+pub(crate) fn fios_get_current_path() -> Vec<u8> {
+    edit_fios_path(|path| path.clone())
 }
 
 /// `FiosMakeFilename`: construct a filename from its components: the directory `path`, may be
@@ -993,20 +998,6 @@ pub extern "C" fn openttd_rust_file_list_build(
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_file_list_clear(file_list: &mut FiosItems) {
     *file_list = FiosItems::new();
-}
-
-/// `FileList::FindItem`: null for none.
-///
-/// # Safety
-/// `file` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_file_list_find_item(
-    file_list: &FiosItems,
-    file: ByteSpan,
-) -> *const FiosItem {
-    // SAFETY: This function's contract.
-    find_item(file_list, unsafe { file.bytes() }).map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
 /// Add the drive `name` to a list, for the `FiosGetDrives` of Windows.
