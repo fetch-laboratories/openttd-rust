@@ -93,7 +93,6 @@ void MusicLoop();
 void CallWindowGameTickEvent();
 bool HandleBootstrap();
 
-extern void CheckCaches();
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
 extern void OSOpenBrowser(const std::string &url);
 extern void ShowOSErrorBox(std::string_view buf, bool system);

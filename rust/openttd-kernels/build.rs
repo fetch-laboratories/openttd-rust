@@ -85,13 +85,21 @@ fn main() -> io::Result<()> {
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }
-    // The functions that `freetype.rs` and `fontconfig.rs` bind.
+    // The functions that `freetype.rs`, `fontconfig.rs` and `harfbuzz.rs` bind.
     for (feature, library) in [
         ("CARGO_FEATURE_FREETYPE", "freetype"),
         ("CARGO_FEATURE_FONTCONFIG", "fontconfig"),
+        ("CARGO_FEATURE_HARFBUZZ", "harfbuzz"),
     ] {
         if env::var_os(feature).is_some() {
             println!("cargo:rustc-link-lib={library}");
+        }
+    }
+    if env::var_os("CARGO_FEATURE_OPUSFILE").is_some() {
+        // soundloader/opus.rs binds the installed library. On Windows Rust.cmake links it, because
+        // vcpkg's library is on no search path.
+        if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+            println!("cargo:rustc-link-lib=opusfile");
         }
     }
     let mut found = Vec::new();

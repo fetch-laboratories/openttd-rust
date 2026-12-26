@@ -26,7 +26,6 @@
 #include "../newgrf_callbacks.h"
 #include "../newgrf_commons.h"
 #include "../newgrf_debug.h"
-#include "../newgrf_sound.h"
 #include "../object_type.h"
 #include "../order_type.h"
 #include "../palette_func.h"
@@ -56,6 +55,14 @@
 #ifdef WITH_FONTCONFIG
 #include <fontconfig/fontconfig.h>
 #endif /* WITH_FONTCONFIG */
+#ifdef WITH_HARFBUZZ
+#include <hb.h>
+#endif /* WITH_HARFBUZZ */
+#ifdef WITH_ICU_I18N
+#include <unicode/ubidi.h>
+#include <unicode/ubrk.h>
+#include <unicode/uscript.h>
+#endif /* WITH_ICU_I18N */
 #include "../table/sprites.h"
 #include "../safeguards.h"
 
@@ -160,3 +167,17 @@ static_assert(FcResultMatch == 0 && FcMatchPattern == 0 && std::is_same_v<FcBool
 static_assert(offsetof(FcFontSet, nfont) == 0 && offsetof(FcFontSet, fonts) == 8);
 #	endif
 #endif /* WITH_FONTCONFIG */
+
+#ifdef WITH_HARFBUZZ
+/* The library's values and records of harfbuzz.rs. */
+static_assert(HB_DIRECTION_LTR == 4 && HB_DIRECTION_RTL == 5 && HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES == 0);
+static_assert(sizeof(hb_direction_t) == 4 && sizeof(hb_script_t) == 4 && sizeof(hb_buffer_cluster_level_t) == 4);
+static_assert(sizeof(hb_glyph_info_t) == 20 && offsetof(hb_glyph_info_t, codepoint) == 0 && offsetof(hb_glyph_info_t, cluster) == 8);
+static_assert(sizeof(hb_glyph_position_t) == 20 && offsetof(hb_glyph_position_t, x_advance) == 0 && offsetof(hb_glyph_position_t, x_offset) == 8 && offsetof(hb_glyph_position_t, y_offset) == 12);
+#endif /* WITH_HARFBUZZ */
+
+#ifdef WITH_ICU_I18N
+/* The library's values for the text layout, of icu.rs and scriptrun.rs. */
+static_assert(UBRK_LINE == 2 && UBIDI_LTR == 0 && UBIDI_RTL == 1 && std::is_same_v<UBiDiLevel, uint8_t>);
+static_assert(USCRIPT_COMMON == 0 && USCRIPT_INHERITED == 1 && sizeof(UScriptCode) == 4);
+#endif /* WITH_ICU_I18N */

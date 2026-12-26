@@ -6,7 +6,7 @@ each comparison driver's case lines and MASKS. The tree must match it, so every
 removal shows in the diff. Against --base-ref, MASKS gains no entry. A scenario
 key that no tool reads fails. run-comparisons.py checks reported case counts at run time.
 
-Native CTest case names are read from the registered src/tests sources at the
+Native CTest case names are read from the test sources registered under src/ at the
 tree and at --base-ref: a case that disappears needs a ctest: record naming it
 exactly, unless a source: record retires its whole file, and a new ctest: record
 names a case that exists at --base-ref and no longer exists in the tree (#856).
@@ -125,6 +125,34 @@ def unread_keys(scenarios: Iterable[object], sources: Iterable[Path]) -> list[st
     )
 
 
+def registered_tests(directory: str, ref: str | None) -> list[str]:
+    """The test sources that a directory's CMakeLists.txt registers."""
+    path = f"{directory}/CMakeLists.txt"
+    cmake = git("show", f"{ref}:{path}") if ref else (ROOT / path).read_text()
+    return [
+        f"{directory}/{name}"
+        for block in re.findall(r"add_test_files\((.*?)\)", cmake, re.S)
+        for name in block.split()
+        if Path(name).suffix in replacements.NATIVE_SUFFIXES
+    ]
+
+
+def library_tests(ref: str | None) -> list[str]:
+    """The registered test sources of bundled libraries, which native_tests does not count."""
+    listed = (
+        git("ls-tree", "-r", "--name-only", ref, "--", "src/3rdparty")
+        if ref
+        else git("ls-files", "--", "src/3rdparty")
+    )
+    return [
+        source
+        for path in listed.splitlines()
+        if path.endswith("/tests/CMakeLists.txt")
+        and (ref is not None or (ROOT / path).is_file())
+        for source in registered_tests(path.removesuffix("/CMakeLists.txt"), ref)
+    ]
+
+
 def native_inventory(ref: str | None = None) -> NativeInventory:
     """Census tracked evidence and its existing CMake registration, without builds."""
     paths = (
@@ -140,17 +168,7 @@ def native_inventory(ref: str | None = None) -> NativeInventory:
         if Path(path).suffix in replacements.NATIVE_SUFFIXES
         and (ref is not None or (ROOT / path).is_file())
     ]
-    test_cmake = (
-        git("show", f"{ref}:src/tests/CMakeLists.txt")
-        if ref
-        else (ROOT / "src/tests/CMakeLists.txt").read_text()
-    )
-    tests = [
-        f"src/tests/{name}"
-        for block in re.findall(r"add_test_files\((.*?)\)", test_cmake, re.S)
-        for name in block.split()
-        if Path(name).suffix in replacements.NATIVE_SUFFIXES
-    ]
+    tests = registered_tests("src/tests", ref)
     # Existing literal CMake executable/library targets, including native Rust
     # test support. Component Python probes are covered by source/driver IDs.
     cmake_paths = [
@@ -201,11 +219,11 @@ def native_cases(ref: str | None = None) -> tuple[dict[str, str], list[str]]:
     cases: dict[str, str] = {}
     found = []
     present = (
-        set(git("ls-tree", "-r", "--name-only", ref, "--", "src/tests").split())
+        set(git("ls-tree", "-r", "--name-only", ref, "--", "src").split())
         if ref
         else None
     )
-    for path in native_inventory(ref)["native_tests"]:
+    for path in [*native_inventory(ref)["native_tests"], *library_tests(ref)]:
         if not path.endswith(".cpp") or (present is not None and path not in present):
             continue
         text = git("show", f"{ref}:{path}") if ref else (ROOT / path).read_text()

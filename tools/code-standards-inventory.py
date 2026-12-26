@@ -1051,6 +1051,11 @@ ORIGINAL_STATICS = (
         "src/blitter/8bpp_optimized.cpp: temp_buffer",
     ),
     OriginalStatic(
+        f"{RUST}/highscore.rs",
+        "HIGHSCORE_FILE",
+        "src/highscore.cpp: _highscore_file",
+    ),
+    OriginalStatic(
         f"{RUST}/host.rs",
         "BROADCAST_LIST",
         "src/network/network.cpp: _broadcast_list",
@@ -1074,7 +1079,7 @@ ORIGINAL_STATICS = (
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)
 # Standard-library calls named like raw adapters, which no pass can retire.
-STD_RAW = re.compile(r"(?:std::boxed::)?Box::(?:into|from)_raw")
+STD_RAW = re.compile(r"(?:(?:std::boxed::)?Box|(?:std::rc::)?Rc)::(?:into|from)_raw")
 
 
 def export_shim(node: Node, data: bytes) -> bool:

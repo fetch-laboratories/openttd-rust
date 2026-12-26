@@ -29,6 +29,8 @@ impl WindowNumberEnum {
     pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
     /// `NewGRF` settings.
     pub const WN_GAME_OPTIONS_NEWGRF_STATE: Self = Self(3);
+    /// Game options.
+    pub const WN_GAME_OPTIONS_GAME_OPTIONS: Self = Self(4);
 }
 
 /// Native `GameOptionsInvalidationData`: the data of `InvalidateData` for the game options and

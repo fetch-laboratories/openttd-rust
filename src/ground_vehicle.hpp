@@ -20,8 +20,6 @@
 
 #include "abi-record-ground.h"
 
-extern "C" uint8_t openttd_rust_ground_cache_equal(const GroundVehicleCache *, const GroundVehicleCache *);
-
 /** Ground vehicle flags. */
 enum GroundVehicleFlags : uint8_t {
 	GVF_GOINGUP_BIT              = 0,  ///< Vehicle is currently going uphill. (Cached track information for acceleration)

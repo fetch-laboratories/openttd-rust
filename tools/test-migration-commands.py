@@ -569,6 +569,82 @@ class SlotsCommandTests(unittest.TestCase):
                 self.assertEqual(migration.command_slots(["--reviewed"]), code)
 
 
+class SanitizedTestsTests(unittest.TestCase):
+    """`migration.py sanitized-tests` (#1533)."""
+
+    def run_command(self, *argv: str) -> tuple[int, list[str], dict[str, str]]:
+        """Its exit status, and the Cargo command and environment it ran."""
+        run = mock.Mock(return_value=subprocess.CompletedProcess([], 101))
+        with (
+            mock.patch.object(migration, "driver_environment", return_value={}),
+            mock.patch.object(
+                migration.subprocess, "check_output", return_value="host: a-b-c\n"
+            ),
+            mock.patch.object(migration.subprocess, "run", run),
+            mock.patch.object(
+                migration, "build_slot", return_value=contextlib.nullcontext()
+            ),
+            mock.patch.object(migration, "slot_environment", side_effect=dict),
+        ):
+            code = migration.command_sanitized_tests(list(argv))
+        return code, run.call_args.args[0], run.call_args.kwargs["env"]
+
+    def test_it_runs_every_test_sanitized_and_returns_cargos_status(self) -> None:
+        code, command, env = self.run_command("--jobs", "3")
+        self.assertEqual(code, 101)
+        self.assertEqual(command[:3], ["cargo", "test", "--workspace"])
+        self.assertIn("--no-fail-fast", command)
+        self.assertEqual(command[command.index("--target") + 1], "a-b-c")
+        # The tree `build --sanitize` fills, so neither compiles the other's again.
+        self.assertEqual(
+            command[command.index("--target-dir") + 1],
+            str(migration.ROOT / "build-rust-sanitized/cargo-tests"),
+        )
+        self.assertEqual(command[-3:], ["--", "--test-threads", "3"])
+        self.assertEqual(env["RUSTFLAGS"], migration.RUST_SANITIZER_FLAGS)
+        self.assertEqual(env["RUSTC_BOOTSTRAP"], "1")
+        self.assertEqual(env["CARGO_BUILD_JOBS"], "3")
+        self.assertIn("detect_leaks=0", env["ASAN_OPTIONS"])
+
+    def test_filters_reach_the_tests_and_options_are_refused(self) -> None:
+        _, command, _ = self.run_command("--jobs", "1", "pool::", "orders::")
+        self.assertEqual(command[-2:], ["pool::", "orders::"])
+        for argv in (["--jobs", "0"], ["--", "--shuffle"]):
+            with (
+                self.subTest(argv),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.run_command(*argv)
+
+    def test_a_symbolizer_off_the_path_is_found(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            system = Path(scratch)
+            with mock.patch.object(migration.shutil, "which", return_value=None):
+                self.assertNotIn(
+                    "ASAN_SYMBOLIZER_PATH", migration.sanitized_test_environment(system)
+                )
+                for version in ("9", "18"):
+                    folder = system / f"llvm-{version}/bin"
+                    folder.mkdir(parents=True)
+                    (folder / "llvm-symbolizer").touch()
+                self.assertEqual(
+                    migration.sanitized_test_environment(system)[
+                        "ASAN_SYMBOLIZER_PATH"
+                    ],
+                    str(system / "llvm-18/bin/llvm-symbolizer"),
+                )
+            with mock.patch.object(
+                migration.shutil, "which", return_value="/bin/llvm-symbolizer"
+            ):
+                self.assertEqual(
+                    migration.sanitized_test_environment(system)[
+                        "ASAN_SYMBOLIZER_PATH"
+                    ],
+                    "/bin/llvm-symbolizer",
+                )
+
+
 class SimulateSelectionTests(unittest.TestCase):
     """A bare simulate runs the default set without `--all`, while empty
     selectors and `--pass-count` without names still refuse before the

@@ -1,5 +1,7 @@
 #pragma once
 #include "rust/clock_ffi.h"
+#include "timer/timer_game_realtime.h"
+#include "timer/timer_game_tick.h"
 static void ClockLayouts()
 {
 #include "abi-layout-clocks.inc"

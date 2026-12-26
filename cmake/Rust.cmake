@@ -174,6 +174,10 @@ if(Harfbuzz_FOUND AND Freetype_FOUND AND ICU_i18n_FOUND)
     list(APPEND RUST_FEATURES "harfbuzz")
     add_compile_definitions(OPENTTD_RUST_HARFBUZZ)
 endif()
+# And whether soundloader/opus.rs calls the installed opusfile library.
+if(OpusFile_FOUND)
+    list(APPEND RUST_FEATURES "opusfile")
+endif()
 # Local builds compile the crate once: the game links the archive that also holds the native
 # oracles, which add code only. CI and instruction builds keep a game archive without them.
 set(RUST_SHARED_TEST_ARCHIVE OFF)
@@ -322,6 +326,10 @@ else()
     if(RUST_FRAMEWORK_NEXT)
         message(FATAL_ERROR "Incomplete Rust framework link flag")
     endif()
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND OpusFile_FOUND)
+    # vcpkg's static library is on no search path and needs opus and ogg, which its target names.
+    target_link_libraries(openttd_rust INTERFACE OpusFile::opusfile)
 endif()
 target_compile_definitions(openttd_rust INTERFACE WITH_RUST)
 
