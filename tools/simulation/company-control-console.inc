@@ -114,8 +114,7 @@ static void CompanyControlProbe()
 		new CompanyControlListener(WC_SEND_NETWORK_MSG, DESTTYPE_TEAM),
 		new CompanyControlListener(WC_COMPANY, 0),
 		new CompanyControlListener(WC_SIGN_LIST, 0), new CompanyControlListener(WC_GOALS_LIST, 0),
-		new CompanyControlListener(WC_COMPANY_COLOUR, 0),
-		new CompanyControlListener(WC_CLIENT_LIST, 0),
+		new CompanyControlListener(WC_COMPANY_COLOUR, 0), new CompanyControlListener(WC_CLIENT_LIST, 0),
 	};
 	for (CompanyID target : {CompanyID(0), CompanyID(1), COMPANY_SPECTATOR, COMPANY_SPECTATOR, OWNER_NONE, CompanyID(0)}) {
 		bool switching = _local_company != target;
