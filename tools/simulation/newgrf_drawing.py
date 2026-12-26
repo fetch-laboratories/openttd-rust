@@ -525,11 +525,14 @@ def lookup_save(save: Path, folder: Path) -> Path:
 
 
 def install_lookups(run_dir: Path) -> None:
-    contents = lookups()
+    install_file(run_dir, FILENAME, lookups())
+
+
+def install_file(run_dir: Path, filename: str, contents: bytes) -> None:
     for personal in newgrf_sets.PERSONAL_FOLDERS:
         target = run_dir / personal / "newgrf"
         target.mkdir(parents=True, exist_ok=True)
-        (target / FILENAME).write_bytes(contents)
+        (target / filename).write_bytes(contents)
 
 
 def scenarios(soak: bool) -> list[Scenario]:

@@ -510,6 +510,26 @@ def set_elements(
     return prepared
 
 
+def set_map_arrays(data: Buffer, arrays: Mapping[str, Buffer]) -> bytes:
+    """Replace raw chunks by ones of the same size; other chunks keep every byte."""
+    chunks = parse_save(data)
+    prepared = bytearray(data)
+    for cid, array in arrays.items():
+        if chunks[cid]["kind"] != 0 or len(chunks[cid]["raw"]) != len(array):
+            raise RuntimeError(f"{cid} is not a raw chunk of {len(array)} bytes")
+        end = chunks[cid]["span"][1]
+        prepared[end - len(array) : end] = array
+    after = parse_save(prepared)
+    if set(after) != set(chunks) or any(
+        after[cid].get("raw", b"") != arrays[cid]
+        if cid in arrays
+        else data[slice(*chunks[cid]["span"])] != prepared[slice(*after[cid]["span"])]
+        for cid in chunks
+    ):
+        raise RuntimeError("the new map arrays changed another chunk")
+    return bytes(prepared)
+
+
 def set_ai_slots(data: Buffer, slots: Mapping[int, Buffer]) -> bytes:
     """Replace AIPL elements by company index."""
     header: list[Field] = [
