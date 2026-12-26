@@ -50,7 +50,6 @@
 #include "rust/company_adapter.h"
 #include "rust/road_command_services.h"
 #include "rust/services_rail.h"
-#include "rust/services_viewport.h"
 
 #include "safeguards.h"
 

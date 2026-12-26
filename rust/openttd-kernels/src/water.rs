@@ -48,6 +48,7 @@ use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehState;
 use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::{WaterClass, is_non_flooding_water_tile};
 use crate::witness as w;
 
@@ -232,7 +233,7 @@ pub(crate) fn make_water_keeping_class(
     if wc != WaterClass::Invalid {
         WaterServices::check_for_docking_tile(s, tile);
     }
-    (s.mark_dirty)(tile.base());
+    mark_tile_dirty_by_tile(s, tile);
     w::hit(w::WATER_CMD_RESTORE);
 }
 
@@ -345,7 +346,7 @@ impl<'a> Flood<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared().mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared(), tile);
     }
 
     /// `MarkTileDirtyIfCanalOrRiver`: marks tile dirty if it is a canal or river tile.

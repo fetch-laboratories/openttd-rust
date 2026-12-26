@@ -282,13 +282,9 @@ pub struct Services {
     pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `Utf8StringLength`.
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
-    // Presentation: sound, dirty marks and cost animation.
+    // Presentation: sound and cost animation.
     /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
     pub cost_animation: extern "C" fn(i32, i32, i32, i64),
-    /// `MarkTileDirtyByTile` with the default bridge offset.
-    pub mark_dirty: extern "C" fn(u32),
-    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
-    pub mark_dirty_height: extern "C" fn(u32, i32),
     /// `SndPlayTileFx(sound, tile)`.
     pub play_sound: extern "C" fn(u32, u16),
     /// `PlayTileSound(file, sound_id, tile)`.
@@ -431,10 +427,8 @@ crate::abi::layouts! {
         network_client_info,
         string_data,
         utf8_length,
-        // Presentation: sound, dirty marks and cost animation.
+        // Presentation: sound and cost animation.
         cost_animation,
-        mark_dirty,
-        mark_dirty_height,
         play_sound,
         play_tile_sound,
         // Fatal and diagnostic paths.
@@ -455,8 +449,6 @@ crate::abi::layouts! {
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture() -> Services {
-    extern "C" fn tile(_: u32) {}
-    extern "C" fn tile_offset(_: u32, _: i32) {}
     extern "C" fn play_sound(_: u32, _: u16) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
@@ -507,10 +499,8 @@ pub fn fixture() -> Services {
         network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,
-        // Presentation: sound, dirty marks and cost animation.
+        // Presentation: sound and cost animation.
         cost_animation: crate::test_tables::unreachable4,
-        mark_dirty: tile,
-        mark_dirty_height: tile_offset,
         play_sound,
         play_tile_sound: crate::test_tables::unreachable3,
         // Fatal and diagnostic paths.

@@ -6,16 +6,12 @@ use super::testing::{bind_blitters, install, record, select, table, take, text};
 use super::*;
 use crate::gfx_type::SpriteType;
 use crate::spritecache::testing::{is_loaded, set_sprite};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static AUTODETECTED: AtomicBool = AtomicBool::new(true);
-static DISPLAY_OPT: AtomicU8 = AtomicU8::new(0);
 /// How many of the next calls of `AfterBlitterChange` fail.
 static REFUSALS: AtomicU32 = AtomicU32::new(0);
 
-extern "C" fn display_opt() -> u8 {
-    DISPLAY_OPT.load(Ordering::Relaxed)
-}
 /// `BlitterFactory::SelectBlitter`, whose choice the registry keeps.
 extern "C" fn select_blitter(name: ByteSpan) -> u8 {
     record(format!("select {}", text(name)));
@@ -49,7 +45,6 @@ fn install_tables() {
         },
         &crate::test_tables::SHARED,
         |grf| {
-            grf.display_opt = display_opt;
             grf.user_error = user_error;
         },
     );
@@ -71,9 +66,8 @@ fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
     bind_blitters(case.opengl, case.sse);
     select(current);
     crate::gfx_func::screen::set_support8bpp(case.support8bpp);
-    DISPLAY_OPT.store(
+    crate::transparency::set_display_opt(
         u8::from(case.animation) << DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
-        Ordering::Relaxed,
     );
     let mut set = GraphicsSet::new();
     set.blitter = case.base;

@@ -44,6 +44,7 @@ use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train::{Handle, VehicleRailFlag};
 use crate::transport_type::TransportType;
 use crate::vehicle::{VehicleServices, maintenance};
+use crate::viewport::mark_tile_dirty_by_tile;
 
 /// The tables of one reservation entry: a train entry's pair and the map descriptor. It
 /// holds no vehicle field.
@@ -256,7 +257,7 @@ impl<'a> Game<'a> {
     }
     /// `MarkTileDirtyByTile(tile)`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.services.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.services, tile);
     }
     /// `MarkBridgeDirty(tile)`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
@@ -1462,8 +1463,10 @@ mod tests {
         PBS_TABLE.get()
     }
     /// `MarkTileDirtyByTile`: the marked tile, with the line's state at the call.
-    extern "C" fn mark(tile: u32) {
-        current().log.push(("mark", ordinal(tile), line_state()));
+    fn mark(tile: TileIndex) {
+        current()
+            .log
+            .push(("mark", ordinal(tile.base()), line_state()));
     }
     /// The three tiles ahead of the train on the installed map: each one's reserved track
     /// (`X`, `Y` or `-`), then its signal, `g`reen, `r`ed or none (`.`).
@@ -1509,11 +1512,11 @@ mod tests {
     impl Line {
         fn new() -> Box<Self> {
             settings_client().gui.show_track_reservation.set(true);
+            crate::viewport::testing::observe_marks(mark);
             crate::type_registry::reset_types();
             let mut line = Box::new(Self {
                 shared: Services {
                     pbs_services,
-                    mark_dirty: mark,
                     ..crate::services::fixture()
                 },
                 pbs: PbsServices {
@@ -1753,7 +1756,7 @@ mod tests {
     /// `ReserveTrackUnderConsist` continues on the state the nested entry left.
     #[test]
     fn plain_rail_reservation_can_reenter_the_same_owner() {
-        extern "C" fn nested(_: u32) {
+        fn nested(_: TileIndex) {
             let line_reverse = false;
             settings_game()
                 .difficulty
@@ -1773,7 +1776,7 @@ mod tests {
         let mut m = Mock::new(0);
         let h = m.handle();
         let mut line = Line::new();
-        line.shared.mark_dirty = nested;
+        crate::viewport::testing::observe_marks(nested);
         // The train's tile, which its track names, is plain rail with `TRACK_BIT_UPPER`.
         line.base[index(0).base() as usize].m5 = TrackBits::TRACK_BIT_UPPER.to_underlying();
         line.install(h);

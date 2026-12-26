@@ -69,6 +69,7 @@ use crate::track_func::{axis_to_track, diag_dir_to_diag_track};
 use crate::train::Handle;
 use crate::transport_type::TransportType;
 use crate::tunnelbridge::get_tunnel_bridge_length;
+use crate::viewport::mark_tile_dirty_with_bridge;
 use crate::witness as w;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -341,7 +342,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
-        (self.shared.mark_dirty_height)(tile.base(), bridge_level_offset);
+        mark_tile_dirty_with_bridge(self.shared, tile, bridge_level_offset);
     }
     /// `TileHeight(tile)`.
     fn tile_height(&self, tile: TileIndex) -> u32 {

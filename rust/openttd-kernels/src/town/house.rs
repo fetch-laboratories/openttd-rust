@@ -79,6 +79,7 @@ use crate::timer_game_tick::tick_counter;
 use crate::town_type::{
     RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes,
 };
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::witness;
 use std::cell::{OnceCell, RefCell};
 
@@ -248,7 +249,7 @@ impl<'a> House<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.s, tile);
     }
     fn get_house_north_part(&self, house: &mut HouseID) -> TileIndexDiff {
         get_house_north_part(house, self.map())
@@ -323,15 +324,15 @@ impl<'a> House<'a> {
         unsafe {
             crate::station::for_each_station(list, |near| {
                 let st = near.station;
-                let mut covers_area = crate::station::tile_is_in_catchment(st, tile, &c);
+                let mut covers_area = crate::station::tile_is_in_catchment(st, tile, c.map);
                 if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, below, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, below, c.map);
                 }
                 if flags.any(BuildingFlags::BUILDING_2_TILES_X) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, right, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, right, c.map);
                 }
                 if flags.any(BuildingFlags::BUILDING_HAS_4_TILES) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, diagonal, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, diagonal, c.map);
                 }
                 if covers_area && !crate::station::catchment_covers_town(st, super::index(town), &c)
                 {

@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `core/backup_type.hpp`: the class for backupping variables and making sure they are restored
-//! later, for `_current_company`, the one variable Rust backs up with it.
+//! later, for the variables Rust backs up with it: `_current_company` and `_cur_dpi`.
 //!
 //! A body that no exception leaves saves, sets and restores the company with plain calls
 //! instead.
@@ -9,6 +9,8 @@
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::CompanyID;
 use crate::debug::debug;
+use crate::gfx_func::screen::replace_cur_dpi;
+use crate::gfx_type::DrawPixelInfo;
 use crate::services_assert::native_assert;
 use std::panic::Location;
 
@@ -95,5 +97,28 @@ impl Drop for CompanyBackup {
             );
             self.restore_in_place();
         }
+    }
+}
+
+/// `AutoRestoreBackup<DrawPixelInfo *>` of `_cur_dpi`: restores it when it goes out of scope.
+#[must_use]
+pub(crate) struct CurDpiBackup {
+    /// The backed-up value.
+    original_value: *mut DrawPixelInfo,
+}
+
+impl CurDpiBackup {
+    /// `AutoRestoreBackup(_cur_dpi, new_value)`: backup variable and switch to new value, a record
+    /// that outlives the backup.
+    pub(crate) fn with(new_value: *mut DrawPixelInfo) -> Self {
+        Self {
+            original_value: replace_cur_dpi(new_value),
+        }
+    }
+}
+
+impl Drop for CurDpiBackup {
+    fn drop(&mut self) {
+        replace_cur_dpi(self.original_value);
     }
 }

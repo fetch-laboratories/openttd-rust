@@ -8,7 +8,53 @@
 //! `tile_cmd.h`: vehicle tile-admission results and the tile-type cargo procedures.
 #![allow(unsafe_code)]
 use crate::cargo_type::{CargoArray, CargoTypes};
+use crate::slope_type::Slope;
+use crate::sprite::Coord3D;
 use crate::tile_type::{TileIndex, TileType};
+
+/// `TileInfo`: tile information, used while rendering the tile, with the members of its base
+/// `Coord3D<int>`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TileInfo {
+    /// X position (world coordinates) of the northern corner.
+    pub x: i32,
+    /// Y position (world coordinates) of the northern corner.
+    pub y: i32,
+    /// Z position (world coordinates).
+    pub z: i32,
+    /// Slope of the tile
+    pub tileh: Slope,
+    /// Tile index
+    pub tile: TileIndex,
+}
+
+impl TileInfo {
+    /// The zero-initialized object.
+    pub(crate) const fn new() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            z: 0,
+            tileh: Slope::SLOPE_FLAT,
+            tile: TileIndex::from_base(0),
+        }
+    }
+
+    /// The base object.
+    pub(crate) const fn position(&self) -> Coord3D<i32> {
+        Coord3D {
+            x: self.x,
+            y: self.y,
+            z: self.z,
+        }
+    }
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "TileInfo" ["sprite"] => TileInfo { x, y, z, tileh, tile };
+}
 
 /// `MayAnimateTile`: test if a tile may be animated: whether the type of the tile has a
 /// handler for tile animation.

@@ -231,6 +231,13 @@ pub(crate) fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut Town {
     TOWN_POOL.get(world.get_town_index(tile))
 }
 
+/// `t->show_zone` of the live town `t`: whether the zone of its local authority is shown.
+#[expect(unsafe_code, reason = "one field-sized load of the live town")]
+pub(crate) fn show_zone(t: *const Town) -> bool {
+    // SAFETY: The module's contract.
+    unsafe { (*t).show_zone }
+}
+
 /// `t->index` of the live town `t`.
 #[expect(unsafe_code, reason = "one field-sized load of the live town")]
 pub(crate) fn index(t: *const Town) -> TownID {

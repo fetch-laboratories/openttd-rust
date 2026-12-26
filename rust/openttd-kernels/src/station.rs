@@ -390,12 +390,8 @@ pub(crate) unsafe fn for_each_industry_near(
 /// `TileIsInCatchment`.
 /// # Safety
 /// `st` is a live station.
-pub(crate) unsafe fn tile_is_in_catchment(
-    st: *mut BaseStation,
-    tile: TileIndex,
-    c: &Ctx<'_>,
-) -> bool {
-    unsafe { (*catchment(st)).tiles.has_tile(tile, c.map) }
+pub(crate) unsafe fn tile_is_in_catchment(st: *mut BaseStation, tile: TileIndex, map: Map) -> bool {
+    unsafe { (*catchment(st)).tiles.has_tile(tile, map) }
 }
 /// `rect.IsEmpty()` of a live station owner.
 /// # Safety
@@ -839,7 +835,7 @@ pub(crate) fn for_all_stations_around_tiles(
         for tile in ta.tiles(c.map) {
             /* Test if the tile is within the station's catchment */
             // SAFETY: Live owner; the membership borrow ends before `func`.
-            if unsafe { tile_is_in_catchment(st, tile, c) }
+            if unsafe { tile_is_in_catchment(st, tile, c.map) }
                 && func(StationListEntry { station: st, id }, tile)
             {
                 break;
@@ -897,7 +893,7 @@ fn add_nearby_stations_by_catchment(
     // SAFETY: Live town owner; the membership reads do not mutate the set.
     unsafe {
         for_each_station(nearby, |st| {
-            if tile_is_in_catchment(st.station, tile, c) {
+            if tile_is_in_catchment(st.station, tile, c.map) {
                 stations.insert(st.station, st.id);
             }
         });

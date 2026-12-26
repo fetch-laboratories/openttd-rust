@@ -54,7 +54,6 @@ impl Tables {
         crate::type_registry::reset_types();
         let shared: &'static Shared = leak(Shared {
             sprite_groups,
-            mark_dirty: crate::test_tables::noop1,
             ..*shared
         });
         let tables = Self {

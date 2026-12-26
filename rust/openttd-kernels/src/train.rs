@@ -74,6 +74,7 @@ use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
@@ -686,7 +687,7 @@ impl<'a> Game<'a> {
     }
     /// `MarkTileDirtyByTile(tile)`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.services.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.services, tile);
     }
     /// `SndPlayTileFx(sound, tile)`.
     fn snd_play_tile_fx(&self, sound: SoundFx, tile: TileIndex) {

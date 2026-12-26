@@ -30,11 +30,6 @@ add_subdirectory(video)
 add_subdirectory(widgets)
 
 add_files(
-    viewport_sprite_sorter_sse4.cpp
-    CONDITION SSE_FOUND
-)
-
-add_files(
     gfx_layout_icu.cpp
     gfx_layout_icu.h
     CONDITION ICU_i18n_FOUND AND HARFBUZZ_FOUND
@@ -233,7 +228,6 @@ add_files(
     rust/console_ffi.h
     rust/console_services.cpp
     rust/console_table.h
-    rust/cpu_ffi.h
     rust/highscore_ffi.h
     rust/news_table.h
     rust/string_sink_ffi.h
@@ -245,6 +239,8 @@ add_files(
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
+    rust/viewport_ffi.h
+    rust/viewport_table.h
     rust/clock_ffi.h
     rust/clock_native.hpp
     rust/clock_registration.hpp
@@ -535,7 +531,6 @@ add_files(
     town_cmd.cpp
     town_cmd.h
     town_gui.cpp
-    town_kdtree.h
     town_map.h
     town_type.h
     townname.cpp
@@ -578,7 +573,6 @@ add_files(
     viewport_func.h
     viewport_gui.cpp
     viewport_kdtree.h
-    viewport_sprite_sorter.h
     viewport_type.h
     void_cmd.cpp
     void_map.h

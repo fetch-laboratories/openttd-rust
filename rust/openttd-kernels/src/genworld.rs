@@ -27,6 +27,7 @@ use crate::random_func;
 use crate::settings_type::settings_game;
 use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileIndex, TileType};
 use crate::timer_game_tick::{set_tick_counter, tick_counter};
+use crate::viewport::mark_tile_dirty_by_tile;
 use std::cell::Cell;
 
 /// Constants related to world generation (`LandscapeGenerator : uint8_t`). Order of these
@@ -951,7 +952,7 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
             let mut j = gb(r, 16, 4) + 5;
             'get_out: loop {
                 ClearTile::new(&view, tile).set_clear_ground_density(ClearGround::CLEAR_ROCKS, 3);
-                (shared.mark_dirty)(tile.base());
+                mark_tile_dirty_by_tile(shared, tile);
                 loop {
                     j -= 1;
                     if j == 0 {

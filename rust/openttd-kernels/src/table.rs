@@ -11,6 +11,7 @@ pub(crate) mod airport_defaults;
 pub(crate) mod airport_movement;
 pub(crate) mod airporttile_ids;
 pub(crate) mod airporttiles;
+pub(crate) mod autorail;
 pub(crate) mod bridge_land;
 pub(crate) mod build_industry;
 pub(crate) mod cargo_const;

@@ -1088,7 +1088,6 @@ static CallBackFunction ToolbarHelpClick(Window *w)
  */
 void ToggleBoundingBoxes()
 {
-	extern bool _draw_bounding_boxes;
 	/* Always allow to toggle them off */
 	if (_settings_client.gui.newgrf_developer_tools || _draw_bounding_boxes) {
 		_draw_bounding_boxes = !_draw_bounding_boxes;
@@ -1105,7 +1104,6 @@ void ToggleBoundingBoxes()
  */
 void ToggleDirtyBlocks()
 {
-	extern bool _draw_dirty_blocks;
 	/* Always allow to toggle them off */
 	if (_settings_client.gui.newgrf_developer_tools || _draw_dirty_blocks) {
 		_draw_dirty_blocks = !_draw_dirty_blocks;

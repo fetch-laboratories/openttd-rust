@@ -95,6 +95,8 @@ macro_rules! loads {
     )+};
 }
 loads! {
+    /// `_dirty_block_colour`: the colour of the dirty blocks that are shown.
+    dirty_block_colour: u32 = DIRTY_BLOCK_COLOUR;
     /// `_font_zoom`: sprite font zoom level (not clamped).
     font_zoom: ZoomLevel = FONT_ZOOM;
     /// `_gui_scale`: GUI scale, 100 is 100%.
@@ -129,6 +131,20 @@ pub(crate) fn cur_dpi() -> DrawPixelInfo {
     // SAFETY: The contract of `gfx_func`: `_cur_dpi` points at a live record whenever anything
     // is drawn; the copy takes no reference.
     unsafe { CUR_DPI.get().read().read() }
+}
+
+/// `_cur_dpi`: the address of the record the drawing goes to.
+#[expect(unsafe_code, reason = "a load of this module's variable")]
+pub(crate) fn cur_dpi_address() -> *mut DrawPixelInfo {
+    // SAFETY: The contract of `gfx_func`; one load.
+    unsafe { CUR_DPI.get().read() }
+}
+
+/// Point `_cur_dpi` at a record that lives until it points elsewhere, and return the old one.
+#[expect(unsafe_code, reason = "a store to this module's variable")]
+pub(crate) fn replace_cur_dpi(dpi: *mut DrawPixelInfo) -> *mut DrawPixelInfo {
+    // SAFETY: The contract of `gfx_func`.
+    unsafe { CUR_DPI.get().replace(dpi) }
 }
 
 /// `_cur_dpi = &_screen`.

@@ -9,6 +9,7 @@
 //! `services.cpp` asserts every value.
 
 /// Compatibility types and constants from the original type header.
+use crate::landscape::SLOPE_TO_SPRITE_OFFSET;
 pub use crate::slope_type::{Corner, Foundation, Slope};
 
 use crate::direction_type::{Axis, DiagDirection};
@@ -220,6 +221,11 @@ pub const fn is_special_rail_foundation(f: Foundation) -> bool {
         Foundation::FOUNDATION_RAIL_W.to_underlying() as usize,
         Foundation::FOUNDATION_RAIL_N.to_underlying() as usize + 1,
     )
+}
+
+/// `SlopeToSpriteOffset`: returns the sprite offset for a given slope.
+pub(crate) fn slope_to_sprite_offset(s: Slope) -> u32 {
+    SLOPE_TO_SPRITE_OFFSET[usize::from(s.to_underlying())].into()
 }
 
 #[cfg(test)]

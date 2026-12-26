@@ -25,6 +25,7 @@ use crate::newgrf_spritegroup::{ResolverObjectMethods, VarSpriteGroupScope};
 use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
@@ -197,7 +198,7 @@ unsafe fn do_trigger_industry_tile_randomisation(
     random_bits &= !(own as u8);
     random_bits |= new_random_bits & own as u8;
     map.set_industry_random_bits(tile, random_bits);
-    (s.shared().mark_dirty)(tile.base());
+    mark_tile_dirty_by_tile(s.shared(), tile);
 
     object.reseed(VarSpriteGroupScope::VSG_SCOPE_PARENT)
 }

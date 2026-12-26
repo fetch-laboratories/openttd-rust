@@ -51,6 +51,7 @@ use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
+use crate::viewport::mark_tile_dirty_by_tile;
 
 use crate::station_type::{
     StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
@@ -1266,7 +1267,7 @@ pub(crate) fn trigger_road_stop_randomisation(
                 random_bits |= (random_func::random() & reseed) as u8;
                 base_station_base::set_road_stop_random_bits(st, cur_tile, random_bits);
 
-                (shared.mark_dirty)(cur_tile.base());
+                mark_tile_dirty_by_tile(shared, cur_tile);
             }
         }
     };

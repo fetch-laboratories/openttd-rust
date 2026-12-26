@@ -1,0 +1,170 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! Types related to highlighting tiles (`tilehighlight_type.h`).
+
+use crate::geometry_type::Point;
+use crate::tile_type::TileIndex;
+use crate::window_type::{WindowClass, WindowNumber};
+
+/// `HighLightStyle`: highlighting draw styles.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HighLightStyle(u16);
+crate::enum_type::impl_underlying!(HighLightStyle, u16; to_underlying, #[cfg(test)] from_underlying);
+
+impl HighLightStyle {
+    /// default
+    pub const HT_NONE: Self = Self(0x000);
+    /// rectangle (stations, depots, ...)
+    pub const HT_RECT: Self = Self(0x010);
+    /// point (lower land, raise land, level land, ...)
+    pub const HT_POINT: Self = Self(0x020);
+    /// used for autorail highlighting (longer stretches), lower bits: direction
+    pub const HT_LINE: Self = Self(0x008);
+    /// autorail (one piece), lower bits: direction
+    pub const HT_RAIL: Self = Self(0x080);
+    /// Mask for the tile drag-type modes.
+    pub const HT_DRAG_MASK: Self = Self(0x0F8);
+
+    // lower bits (used with HT_LINE and HT_RAIL):
+    // (see ASCII art in table/autorail.rs for a visual interpretation)
+    /// X direction
+    pub const HT_DIR_X: Self = Self(0);
+    /// Y direction
+    pub const HT_DIR_Y: Self = Self(1);
+    /// horizontal upper
+    pub const HT_DIR_HU: Self = Self(2);
+    /// horizontal lower
+    pub const HT_DIR_HL: Self = Self(3);
+    /// vertical left
+    pub const HT_DIR_VL: Self = Self(4);
+    /// vertical right
+    pub const HT_DIR_VR: Self = Self(5);
+    /// end marker
+    pub const HT_DIR_END: Self = Self(6);
+    /// masks the drag-direction
+    pub const HT_DIR_MASK: Self = Self(0x7);
+
+    /// Whether a flag of `flags` is set.
+    pub(crate) const fn any(self, flags: Self) -> bool {
+        self.0 & flags.0 != 0
+    }
+}
+
+impl std::ops::BitAnd for HighLightStyle {
+    type Output = Self;
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
+    }
+}
+
+/// `ViewportPlaceMethod`: viewport place method (type of highlighted area and placed objects).
+/// Only C++ names its values.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportPlaceMethod(u8);
+crate::enum_type::impl_underlying!(ViewportPlaceMethod, u8; from_underlying);
+
+/// `ViewportDragDropSelectionProcess`: drag and drop selection process, or, what to do with an
+/// area of land when you've selected it. Only C++ names its values.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportDragDropSelectionProcess(u8);
+crate::enum_type::impl_underlying!(ViewportDragDropSelectionProcess, u8; from_underlying);
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `TileHighlightData`: metadata about the current highlighting.
+    #[derive(Debug)]
+    "TileHighlightRecord" ["tilehighlight"] => pub struct TileHighlightData {
+        /// Location, in tile "units", of the northern tile of the selected area.
+        pub pos: Point => "Point",
+        /// Size, in tile "units", of the white/red selection area.
+        pub size: Point => "Point",
+        /// Offset, in tile "units", for the blue coverage area from the selected area's northern
+        /// tile.
+        pub offs: Point => "Point",
+        /// Size, in tile "units", of the blue coverage area excluding the side of the selected
+        /// area.
+        pub outersize: Point => "Point",
+        /// Whether the dragged area is a 45 degrees rotated rectangle.
+        pub diagonal: bool,
+
+        /// Freeze highlight in place.
+        pub freeze: bool,
+
+        /// New value for `pos`; used to determine whether to redraw the selection.
+        pub new_pos: Point => "Point",
+        /// New value for `size`; used to determine whether to redraw the selection.
+        pub new_size: Point => "Point",
+        /// New value for `outersize`; used to determine whether to redraw the selection.
+        pub new_outersize: Point => "Point",
+        /// Whether the build station window needs to redraw due to the changed selection.
+        pub dirty: u8,
+
+        /// The location where the dragging started.
+        pub selstart: Point => "Point",
+        /// The location where the drag currently ends.
+        pub selend: Point => "Point",
+        /// Whether the selection is limited in length, and what the maximum length is.
+        pub sizelimit: u8,
+
+        /// Lower bits 0-3 are reserved for detailed highlight information.
+        pub drawstyle: HighLightStyle => "HighLightStyle",
+        /// Queued, but not yet drawn style.
+        pub next_drawstyle: HighLightStyle => "HighLightStyle",
+
+        /// Method which is used to place the selection.
+        pub place_mode: HighLightStyle => "HighLightStyle",
+        /// The `WindowClass` of the window that is responsible for the selection mode.
+        pub window_class: WindowClass => "WindowClass",
+        /// The `WindowNumber` of the window that is responsible for the selection mode.
+        pub window_number: WindowNumber => "WindowNumber",
+
+        /// Whether to give a tile a red selection.
+        pub make_square_red: bool,
+        /// The tile that has to get a red selection.
+        pub redsq: TileIndex => "TileIndex",
+
+        /// The method which governs how tiles are selected.
+        pub select_method: ViewportPlaceMethod => "ViewportPlaceMethod",
+        /// The procedure that has to be called when the selection is done.
+        pub select_proc: ViewportDragDropSelectionProcess => "ViewportDragDropSelectionProcess",
+    }
+}
+
+impl TileHighlightData {
+    /// The zero-initialized object that C++ declares.
+    pub(crate) const fn new() -> Self {
+        const ZERO: Point = Point { x: 0, y: 0 };
+        Self {
+            pos: ZERO,
+            size: ZERO,
+            offs: ZERO,
+            outersize: ZERO,
+            diagonal: false,
+            freeze: false,
+            new_pos: ZERO,
+            new_size: ZERO,
+            new_outersize: ZERO,
+            dirty: 0,
+            selstart: ZERO,
+            selend: ZERO,
+            sizelimit: 0,
+            drawstyle: HighLightStyle::HT_NONE,
+            next_drawstyle: HighLightStyle::HT_NONE,
+            place_mode: HighLightStyle::HT_NONE,
+            window_class: WindowClass::from_underlying(0),
+            window_number: WindowNumber::from_base(0),
+            make_square_red: false,
+            redsq: TileIndex::from_base(0),
+            select_method: ViewportPlaceMethod::from_underlying(0),
+            select_proc: ViewportDragDropSelectionProcess::from_underlying(0),
+        }
+    }
+}

@@ -5,22 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file town_kdtree.h Declarations for accessing the k-d tree of towns */
-
-#ifndef TOWN_KDTREE_H
-#define TOWN_KDTREE_H
-
-#include "core/kdtree.hpp"
-#include "town.h"
-
-struct Kdtree_TownXYFunc {
-	inline uint16_t operator()(TownID tid, int dim)
-	{
-		return (dim == 0) ? TileX(_town_pool.Get(tid.base())->xy) : TileY(_town_pool.Get(tid.base())->xy);
-	}
-};
-
-using TownKdtree = Kdtree<TownID, Kdtree_TownXYFunc, uint16_t, int>;
-extern TownKdtree _town_local_authority_kdtree;
-
-#endif
+/** @file viewport_table.h The table C++ fills for the viewports (`viewport.rs`), and its entry; only the C++ that fills it includes this header. */
+#ifndef RUST_VIEWPORT_TABLE_H
+#define RUST_VIEWPORT_TABLE_H
+#include "call_ffi.h"
+struct DrawPixelInfo;
+struct TileInfo;
+struct ViewportRecord;
+#include "abi-table-viewport.h"
+extern "C" void openttd_rust_viewport_bind(const OpenTTDViewportServices *services);
+#endif /* RUST_VIEWPORT_TABLE_H */

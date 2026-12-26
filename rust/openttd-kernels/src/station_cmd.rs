@@ -112,6 +112,7 @@ use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
 use crate::train::Handle;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water_map::{LockPart, WaterClass};
 use crate::widgets::station_widget::StationViewWidgets;
@@ -3540,7 +3541,7 @@ impl Ctx<'_> {
                     crate::cargo_type::CargoType::INVALID_CARGO,
                 );
             }
-            (self.shared.mark_dirty)(cur_tile.base());
+            mark_tile_dirty_by_tile(self.shared, cur_tile);
         }
         if !st.is_null() {
             self.after_station_tile_set_change(st, true, station_type);
@@ -5211,7 +5212,7 @@ impl Ctx<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             crate::ground::do_clear_square(tile1, self.shared);
-            (self.shared.mark_dirty)(tile1.base());
+            mark_tile_dirty_by_tile(self.shared, tile1);
             // SAFETY: The water table lives for the process.
             unsafe {
                 crate::water::make_water_keeping_class(

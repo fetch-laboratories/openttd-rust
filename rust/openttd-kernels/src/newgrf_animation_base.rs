@@ -24,6 +24,7 @@ use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::tile_type::TileIndex;
 use crate::timer_game_tick::tick_counter;
+use crate::viewport::mark_tile_dirty_by_tile;
 
 /// The animation frame get/set helper of an `AnimationBase` (`Tframehelper`).
 pub trait AnimationFrameHelper<Tobj> {
@@ -215,7 +216,7 @@ pub trait AnimationBase {
 
         let changed = Self::Tframehelper::set(obj, tile, frame);
         if changed {
-            (shared.mark_dirty)(tile.base());
+            mark_tile_dirty_by_tile(shared, tile);
         }
     }
 
@@ -515,8 +516,8 @@ mod step_tests {
             EVENTS.with_borrow_mut(|e| e.push(Event::Random));
         }
     }
-    extern "C" fn dirty(tile: u32) {
-        assert_eq!(tile, TILE.base());
+    fn dirty(tile: TileIndex) {
+        assert_eq!(tile, TILE);
         record(Event::Dirty(state()));
     }
     extern "C" fn sound(file: *const GRFFile, sound: u16, tile: u32) {
@@ -528,7 +529,7 @@ mod step_tests {
     /// Run `f` with an object tile on the map, the services above and one config of [`GRFID`].
     fn run(f: impl FnOnce()) {
         let mut map = TestMap::new(6, 6).with_shared(|s| {
-            s.mark_dirty = dirty;
+            crate::viewport::testing::observe_marks(dirty);
             s.play_tile_sound = sound;
         });
         map.set_tile_type(TILE, TileType::MP_OBJECT);

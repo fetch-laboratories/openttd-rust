@@ -39,6 +39,7 @@ use crate::town_type::{
     RATING_BRIBE_DOWN_TO, RATING_BRIBE_MAXIMUM, RATING_BRIBE_UP_STEP, RATING_MAXIMUM,
     RATING_MINIMUM,
 };
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_classes_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
@@ -397,7 +398,7 @@ impl<'a> Commands<'a> {
                 statues.set(company);
                 (*t).statues = statues;
             }
-            (self.shared.mark_dirty)(best_position.base());
+            mark_tile_dirty_by_tile(self.shared, best_position);
             w::hit(w::TOWN_COMMAND_STATUE);
         }
         true

@@ -41,8 +41,7 @@ enum class RoadTileType : uint8_t;
 
 /* Immutable table of world services. Map predicates take a TileIndex value and return the original accessor's
  * underlying type (TileType, TropicZone and Slope are uint8_t, GetTileZ is int). Train reservation
- * services can reenter the Rust train owners.
- * mark_dirty is MarkTileDirtyByTile and industry_gfx GetIndustryGfx. */
+ * services can reenter the Rust train owners. */
 enum Foundation : uint8_t;
 enum DiagDirection : uint8_t;
 struct OpenTTDVehicle;
@@ -95,10 +94,8 @@ struct OpenTTDSharedServices {
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);
 	size_t (*utf8_length)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(utf8_length);
-	/* Presentation: sound, dirty marks and cost animation. */
+	/* Presentation: sound and cost animation. */
 	void (*cost_animation)(int32_t, int32_t, int32_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(cost_animation);
-	void (*mark_dirty)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty);
-	void (*mark_dirty_height)(uint32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty_height);
 	void (*play_sound)(uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(play_sound);
 	void (*play_tile_sound)(const GRFFile *, uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(play_tile_sound);
 	/* Fatal and diagnostic paths. */
