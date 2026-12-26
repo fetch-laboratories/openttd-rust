@@ -29,7 +29,7 @@ typedef struct OpenTTDRustEncodedParameter {
 } OpenTTDRustEncodedParameter;
 
 /** Immutable borrowed output, valid until its Rust owner is destroyed. */
-typedef struct {
+typedef struct OpenTTDRustEncodedView {
 	const uint8_t *bytes;
 	size_t length;
 	size_t diagnostic_count;
@@ -41,7 +41,7 @@ typedef struct {
 } OpenTTDRustEncodedView;
 
 /** All offsets refer to the operation's complete original encoded input. */
-typedef struct {
+typedef struct OpenTTDRustEncodedDiagnostic {
 	size_t offset;
 	size_t length;
 	size_t tail_length; ///< Original following preview, <=4, bounded by its record/input.

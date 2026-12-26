@@ -58,15 +58,6 @@ enum ViewportAutoscrolling : uint8_t {
 
 static Point _drag_delta; ///< delta between mouse cursor and upper left corner of dragged window
 
-/** If false, highlight is white, otherwise the by the widget defined colour. */
-bool _window_highlight_colour = false;
-
-Point _cursorpos_drag_start;
-
-int _scrollbar_start_pos;
-int _scrollbar_size;
-uint8_t _scroller_click_timeout = 0;
-
 bool _scrolling_viewport;  ///< A viewport is being scrolled with the mouse.
 bool _mouse_hovering;      ///< The mouse is hovering over the same point.
 
@@ -1122,6 +1113,11 @@ static void CloseWindow(OpenTTDWindow *w, int32_t data) noexcept
 	static_cast<Window *>(w)->Close(data);
 }
 
+static void DrawWindowWidget(const OpenTTDWindow *w, const Rect *r, int32_t widget) noexcept
+{
+	static_cast<const Window *>(w)->DrawWidget(*r, widget);
+}
+
 static void GetWindowWidgetString(const OpenTTDWindow *w, int32_t widget, uint32_t stringid, OpenTTDRustStringSink sink, void *target) noexcept
 {
 	const std::string text = static_cast<const Window *>(w)->GetWidgetString(widget, StringID{stringid});
@@ -1188,9 +1184,15 @@ static void WindowOnResize(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnResize();
 }
 
+static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnScrollbarScroll(widget);
+}
+
 /* static */ const OpenTTDWindowHandler Window::handler_table{
 	.close = CloseWindow,
 	.destroy = [](OpenTTDWindow *w) noexcept { delete static_cast<Window *>(w); },
+	.draw_widget = DrawWindowWidget,
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
 	.on_focus = WindowOnFocus,
@@ -1203,6 +1205,7 @@ static void WindowOnResize(OpenTTDWindow *w) noexcept
 	.on_place_object = WindowOnPlaceObject,
 	.on_place_object_abort = WindowOnPlaceObjectAbort,
 	.on_resize = WindowOnResize,
+	.on_scrollbar_scroll = WindowOnScrollbarScroll,
 	.update_widget_size = UpdateWindowWidgetSize,
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"
@@ -1246,14 +1249,6 @@ void InitializeWindowViewport(Window *w, int x, int y,
 	openttd_rust_initialize_viewport(vp.get(), follows_vehicle, target, to_underlying(zoom));
 
 	w->viewport = vp.release();
-}
-
-/**
- * Draw the viewport of this window.
- */
-void Window::DrawViewport() const
-{
-	openttd_rust_draw_window_viewport(this->viewport, this->left, this->top);
 }
 
 /**

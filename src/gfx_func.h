@@ -151,7 +151,8 @@ inline void DrawSpriteViewport(SpriteID img, PaletteID pal, int x, int y, const 
  * @param zoom Zoom level of sprite
  */
 inline void DrawSprite(SpriteID img, PaletteID pal, int x, int y, const SubSprite *sub = nullptr, ZoomLevel zoom = _gui_zoom) { openttd_rust_draw_sprite(img, pal, x, y, sub, to_underlying(zoom)); }
-void DrawSpriteIgnorePadding(SpriteID img, PaletteID pal, const Rect &r, StringAlignment align); /* widget.cpp */
+/** Draw a sprite aligned in a rectangle, without the empty space of its offset. */
+inline void DrawSpriteIgnorePadding(SpriteID img, PaletteID pal, const Rect &r, StringAlignment align) { openttd_rust_draw_sprite_ignore_padding(img, pal, &r, align); }
 
 /**
  * Draw string, possibly truncated to make it fit in its allocated space

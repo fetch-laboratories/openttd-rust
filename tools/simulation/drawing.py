@@ -84,12 +84,17 @@ def file_digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def comparable_save(scenario: Mapping[str, Any], job: core.Job) -> Path:
-    """Copy a save without GLOG history, which would make only the candidate append
-    a load-revision event; both roles must draw with identical base graphics."""
+def check_base_graphics(job: core.Job) -> None:
+    """Both roles must draw with identical base graphics."""
     sets = [tree_digest(job.builds[role] / "baseset") for role in job.builds]
     if not sets[0] or sets[0] != sets[-1]:
         raise RuntimeError("reference and candidate base graphics differ")
+
+
+def comparable_save(scenario: Mapping[str, Any], job: core.Job) -> Path:
+    """Copy a save without GLOG history, which would make only the candidate append
+    a load-revision event."""
+    check_base_graphics(job)
     save, _ = normalize(Path(scenario["save"]), job.out / scenario["name"] / "source")
     return save
 

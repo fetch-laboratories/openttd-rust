@@ -1486,7 +1486,7 @@ const TICK_RESET: u8 = 2;
 /// `OnTick_Companies`' stage: the tick index advances.
 const TICK_END: u8 = 3;
 
-/// The locals of `OnTick_Companies` that live across the native `CCA_NEW_AI` `Post`. The
+/// The locals of `OnTick_Companies` that live across the `CCA_NEW_AI` `Post`. The
 /// settings are read on each pass of the loop, as the original reads them.
 #[derive(Default)]
 pub(crate) struct Tick {

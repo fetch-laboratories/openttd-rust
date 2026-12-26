@@ -49,15 +49,13 @@ using IConsoleHook = ConsoleHookResult(bool);
 struct IConsole
 {
 	static void CmdRegister(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook = nullptr);
-	static void AliasRegister(const std::string &name, std::string_view cmd);
 };
 
 /* console functions */
 void IConsoleClearBuffer();
 
-/* console std lib (register ingame commands/aliases) */
+/* console std lib (register the ingame commands that are left to C++) */
 void IConsoleStdLibRegister();
-ConsoleHookResult ConHookNewGRFDeveloperTool(bool echo);
 
 void IConsoleGUIInit();
 void IConsoleGUIFree();

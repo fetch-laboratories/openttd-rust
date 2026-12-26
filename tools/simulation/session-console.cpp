@@ -41,7 +41,7 @@ template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
 template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
 #ifdef WITH_RUST
-#include "rust/clock_native.hpp"
+#include "clock-relay.hpp"
 #include "rust/script_core_ffi.h"
 #include "rust/script_host_ffi.h"
 #include "rust/script_instance_table.h"

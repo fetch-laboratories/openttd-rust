@@ -453,7 +453,7 @@ impl RailTypeInfoRef {
     }
 }
 
-/// `RailTypeFlag`: railtype flag bit numbers. `NoSpriteCombine` joins with its first Rust user.
+/// `RailTypeFlag`: railtype flag bit numbers.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeFlag(u8);
@@ -466,6 +466,8 @@ impl RailTypeFlag {
     pub const NoLevelCrossing: Self = Self(1);
     /// Bit number for hiding from selection.
     pub const Hidden: Self = Self(2);
+    /// Bit number for using non-combined junctions.
+    pub const NoSpriteCombine: Self = Self(3);
     /// Bit number for always allowed 90 degree turns, regardless of setting.
     pub const Allow90Deg: Self = Self(4);
     /// Bit number for never allowed 90 degree turns, regardless of setting.

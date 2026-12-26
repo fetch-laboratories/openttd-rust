@@ -212,7 +212,8 @@ impl WindowRef {
         for widget in self.widgets() {
             let tp = widget.r#type();
             if widget.widget_class().is_core()
-                && (tp.is_ordinary() || tp == WidgetType::NWID_PUSHBUTTON_DROPDOWN)
+                && (tp.masked() < WidgetType::WWT_LAST
+                    || tp == WidgetType::NWID_PUSHBUTTON_DROPDOWN)
                 && (!autoraise || tp.is_push_button() || tp == WidgetType::WWT_EDITBOX)
                 && widget.is_lowered()
             {

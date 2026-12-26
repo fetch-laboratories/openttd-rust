@@ -12,6 +12,7 @@
 
 #include "gfx_type.h"
 #include "dropdown_type.h"
+#include "widget_type.h"
 
 /** Width of setting buttons */
 #define SETTING_BUTTON_WIDTH  ((int)NWidgetScrollbar::GetHorizontalDimension().width * 2)
@@ -21,7 +22,17 @@
 void DrawArrowButtons(int x, int y, Colours button_colour, uint8_t state, bool clickable_left, bool clickable_right);
 void DrawUpDownButtons(int x, int y, Colours button_colour, uint8_t state, bool clickable_up, bool clickable_down);
 void DrawDropDownButton(int x, int y, Colours button_colour, bool state, bool clickable);
-void DrawBoolButton(int x, int y, Colours button_colour, Colours background, bool state, bool clickable);
+
+/**
+ * Draw a toggle button.
+ * @param x the x position to draw
+ * @param y the y position to draw
+ * @param button_colour the colour of the button.
+ * @param background background colour.
+ * @param state true = lowered
+ * @param clickable is the button clickable?
+ */
+inline void DrawBoolButton(int x, int y, Colours button_colour, Colours background, bool state, bool clickable) { openttd_rust_draw_bool_button(x, y, button_colour, background, state, clickable); }
 
 template <class T>
 DropDownList BuildSetDropDownList(int *selected_index);

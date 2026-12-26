@@ -69,11 +69,6 @@
 	Game::GetScannerInfo()->GetConsoleList(output, newest_only);
 }
 
-/* static */ void Game::GetConsoleLibraryList(std::string &output)
-{
-	Game::GetScannerLibrary()->GetConsoleList(output, true);
-}
-
 /* static */ const ScriptInfoList *Game::GetInfoList()
 {
 	return Game::GetScannerInfo()->GetInfoList();

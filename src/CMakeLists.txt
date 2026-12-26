@@ -236,7 +236,6 @@ add_files(
     rust/window_openers.cpp
     rust/window_openers_table.h
     rust/clock_ffi.h
-    rust/clock_native.hpp
     rust/clock_registration.hpp
     rust/clock_state.h
     rust/clock_table.h
@@ -432,7 +431,6 @@ add_files(
     signs_func.h
     signs_gui.cpp
     signs_type.h
-    slider.cpp
     slider_func.h
     slope_func.h
     slope_type.h

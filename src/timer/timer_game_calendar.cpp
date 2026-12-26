@@ -26,7 +26,7 @@
 #include "timer_game_calendar.h"
 #include "../vehicle_base.h"
 
-#include "../rust/clock_native.hpp"
+#include "../rust/clock_ffi.h"
 
 #include "../safeguards.h"
 

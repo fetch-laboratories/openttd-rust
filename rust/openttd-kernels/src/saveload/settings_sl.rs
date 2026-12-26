@@ -120,7 +120,7 @@ fn get_settings_desc(
             continue;
         }
 
-        saveloads.push(sd.save.copy());
+        saveloads.push(sd.save.clone());
     }
 
     saveloads

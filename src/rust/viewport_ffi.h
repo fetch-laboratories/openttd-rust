@@ -33,7 +33,6 @@ void OPENTTD_RUST_CALL openttd_rust_add_sortable_sprite(uint32_t image, uint32_t
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq(const Coord3D<int32_t> *ti, const std::span<const DrawTileSeqStruct> *seq, uint8_t to, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq_in_gui(int32_t x, int32_t y, const std::span<const DrawTileSeqStruct> *seq, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_ground_sprite_at(uint32_t image, uint32_t pal, const Coord3D<int32_t> *offset, const SubSprite *sub, int32_t extra_offs_x, int32_t extra_offs_y);
-void OPENTTD_RUST_CALL openttd_rust_draw_window_viewport(const ViewportRecord *vp, int32_t x, int32_t y);
 void OPENTTD_RUST_CALL openttd_rust_end_sprite_combine();
 /** Fill a viewport that has its place and size, and is otherwise zero; it is marked dirty from then on. */
 void OPENTTD_RUST_CALL openttd_rust_initialize_viewport(ViewportRecord *vp, bool follows_vehicle, uint32_t focus, int8_t zoom);
