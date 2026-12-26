@@ -217,7 +217,7 @@ static const OpenTTDStringServices _rust_string_services{
 #include "abi-visit-OpenTTDStringServices.hpp"
 
 static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);
-static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
+static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SUBSIDIES_LIST == 33 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
 static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
 static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
@@ -238,7 +238,7 @@ static const OpenTTDWindowServices _rust_window_services{
 };
 [[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
 #include "abi-visit-OpenTTDWindowServices.hpp"
-static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_DRAWWORLD == 9 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
+static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_DRAWING == 8 && PFE_DRAWWORLD == 9 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
 static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
 static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
 

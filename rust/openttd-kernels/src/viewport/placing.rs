@@ -37,7 +37,8 @@ use crate::tilehighlight_type::{
 use crate::vehicle::VehicleRef;
 use crate::vehicle_func::is_company_buildable_vehicle_type;
 use crate::vehicle_gui::{show_vehicle_view_window, start_stop_vehicle, vehicle_clicked};
-use crate::viewport_type::{Viewport, ViewportRef};
+use crate::viewport_type::ViewportRef;
+use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{
     SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,
 };
@@ -247,7 +248,7 @@ fn line_drawstyle(pt: Point) -> Style {
 /// `_thd.pos` and `_thd.size`. Also `drawstyle` is determined. Uses `_thd.new_*` as a buffer and
 /// calls [`set_selection_tiles_dirty`] twice, once for the old and once for the new selection.
 #[inline(never)] // Callgrind names it.
-fn update_tile_selection() {
+pub(crate) fn update_tile_selection() {
     let tile_corner = |pt: Point| Point {
         x: pt.x & !UNIT_MASK,
         y: pt.y & !UNIT_MASK,
@@ -354,7 +355,7 @@ fn place_object() {
 }
 
 /// `TileVirtXY` of a place.
-fn tile_virt_xy(pt: Point) -> TileIndex {
+pub(crate) fn tile_virt_xy(pt: Point) -> TileIndex {
     shared()
         .map()
         .tile_virt_xy(pt.x.cast_unsigned(), pt.y.cast_unsigned())
@@ -370,7 +371,7 @@ fn check_click_on_landscape(vp: ViewportRef, x: i32, y: i32) -> bool {
 
 /// `HandleViewportClicked`: handle a click at a place on the screen that is in the viewport.
 /// Returns whether something was clicked, so that the view does not scroll.
-fn handle_viewport_clicked(vp: ViewportRef, x: i32, y: i32) -> bool {
+pub(crate) fn handle_viewport_clicked(vp: ViewportRef, x: i32, y: i32) -> bool {
     let v = NonNull::new((services().check_click_on_vehicle)(vp.as_ptr(), x, y)).map(VehicleRef);
 
     if THD.place_mode().any(Style::HT_VEHICLE)
@@ -474,7 +475,7 @@ fn vp_start_pre_sizing() {
 
 /// `VpHandlePlaceSizingDrag`: handle the mouse while dragging for placement/resizing. Returns
 /// whether the event was handled.
-fn vp_handle_place_sizing_drag() -> bool {
+pub(crate) fn vp_handle_place_sizing_drag() -> bool {
     let mode = special_mouse_mode();
     if mode != SpecialMouseMode::WSM_SIZING && mode != SpecialMouseMode::WSM_DRAGGING {
         return false;
@@ -559,6 +560,7 @@ pub(crate) fn set_object_to_place(
     window_class: WindowClass,
     window_num: WindowNumber,
 ) {
+    assert_none_borrowed();
     if THD.window_class() != WindowClass::WC_INVALID {
         // Undo clicking on button and drag & drop
         let w = THD.get_callback_wnd();
@@ -618,24 +620,36 @@ pub(crate) fn reset_object_to_place() {
     );
 }
 
+/// `_thd.GetCallbackWnd()`: the window that started the current highlighting, if it is available.
+pub(crate) fn callback_window() -> Option<WindowRef> {
+    THD.get_callback_wnd()
+}
+
+/// `HandlePlacePresize`: tell the window of a tool whose selection has a size of its own, as that
+/// of a dock, over which tile the mouse is.
+pub(crate) fn handle_place_presize() {
+    if special_mouse_mode() != SpecialMouseMode::WSM_PRESIZE {
+        return;
+    }
+
+    let Some(w) = THD.get_callback_wnd() else {
+        return;
+    };
+
+    let Some(pt) = get_tile_below_cursor() else {
+        THD.set_selend(Point {
+            x: -1,
+            ..THD.selend()
+        });
+        return;
+    };
+
+    w.on_place_presize(pt, tile_virt_xy(pt));
+}
+
 /// Whether a window started the current highlighting, by its class and number.
 pub(crate) fn is_callback_window(cls: WindowClass, number: WindowNumber) -> bool {
     THD.window_class() == cls && THD.window_number() == number
-}
-
-/// `HandleViewportClicked`.
-///
-/// # Safety
-/// `vp` is the viewport of a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_handle_viewport_clicked(
-    vp: *const Viewport,
-    x: i32,
-    y: i32,
-) -> u8 {
-    let vp = ViewportRef::from_ptr(vp.cast_mut()).expect("a live viewport");
-    handle_viewport_clicked(vp, x, y).into()
 }
 
 /// `ResetObjectToPlace`.
@@ -740,13 +754,6 @@ pub extern "C" fn openttd_rust_set_tile_select_size(w: i32, h: i32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_update_tile_selection() {
     update_tile_selection();
-}
-
-/// `VpHandlePlaceSizingDrag`; returns whether the event was handled.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vp_handle_place_sizing_drag() -> u8 {
-    vp_handle_place_sizing_drag().into()
 }
 
 /// `VpSetPlaceSizingLimit`: the callers' -1, for no limit, becomes 255.

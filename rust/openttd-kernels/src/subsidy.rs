@@ -48,6 +48,8 @@ use crate::tile_type::TileType;
 use crate::town::Town;
 use crate::town::record::TOWN_POOL;
 use crate::town_type::TownID;
+use crate::window_func::invalidate_window_data;
+use crate::window_type::{WindowClass, WindowNumber};
 use crate::{industry, services::Services as Shared, town};
 use crate::{
     subsidy_base::{
@@ -66,11 +68,19 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables and leaves of the subsidies.
     "OpenTTDSubsidyServices" ["subsidy"] => pub struct Services {
-        pub dirty: extern "C" fn(),
         pub industry: *const crate::industry::Services,
         pub shared: *const crate::services::Services,
         pub town: *const crate::town::Leaves,
     }
+}
+/// `InvalidateWindowData(WC_SUBSIDIES_LIST, 0)`.
+fn invalidate_subsidies_list() {
+    invalidate_window_data(
+        WindowClass::WC_SUBSIDIES_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
 }
 /// `Industry::Get(index)->part_of_subsidy`.
 fn industry_part_of_subsidy(index: IndustryID) -> PartsOfSubsidy {
@@ -228,7 +238,7 @@ impl Services {
         Self::set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
         crate::ai::broadcast_new_event(&ScriptEvent::subsidy_offer(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_offer(id));
-        (self.dirty)();
+        invalidate_subsidies_list();
         crate::witness::hit(crate::witness::SUBSIDY_CREATE);
     }
     /// Marks subsidy as awarded, creates news and AI event
@@ -236,7 +246,7 @@ impl Services {
         clippy::cast_sign_loss,
         reason = "the int months are stored into the uint16_t remaining"
     )]
-    fn award_to(&self, s: *mut Subsidy, company: CompanyID) {
+    fn award_to(s: *mut Subsidy, company: CompanyID) {
         // This private callee is reached after the original IsAwarded test.
         // SAFETY: A live subsidy; one field-sized store.
         unsafe { (*s).awarded = company };
@@ -271,7 +281,7 @@ impl Services {
         Self::add_news_item(&headline, src, dst);
         crate::ai::broadcast_new_event(&ScriptEvent::subsidy_awarded(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_awarded(id));
-        (self.dirty)();
+        invalidate_subsidies_list();
         crate::witness::hit(crate::witness::SUBSIDY_AWARD);
     }
     /// Tries to create a passenger subsidy between two towns.
@@ -596,12 +606,12 @@ impl Services {
             }
         }
         if modified {
-            (self.dirty)();
+            invalidate_subsidies_list();
         }
     }
     /// Original `DeleteSubsidyWith`: delete the subsidies associated with a given cargo source
     /// type and id.
-    pub(crate) fn delete_with(&self, source: Source) {
+    pub(crate) fn delete_with(source: Source) {
         let mut dirty = false;
         for s in SUBSIDY_POOL.iter() {
             // SAFETY: A live subsidy, not read after its deletion.
@@ -613,7 +623,7 @@ impl Services {
             }
         }
         if dirty {
-            (self.dirty)();
+            invalidate_subsidies_list();
             Self::rebuild_subsidised_source_and_destination_cache();
         }
     }
@@ -718,7 +728,7 @@ impl Services {
                                 );
                                 subsidised = true;
                                 if !(*s).is_awarded() {
-                                    self.award_to(s, company);
+                                    Self::award_to(s, company);
                                 }
                             }
                             true
@@ -732,7 +742,7 @@ impl Services {
                         subsidised = true;
                         // SAFETY: The live subsidy; one field-sized read.
                         if unsafe { !(*s).is_awarded() } {
-                            self.award_to(s, company);
+                            Self::award_to(s, company);
                         }
                     }
                 }
@@ -837,13 +847,11 @@ mod tests {
                 )
             })
     }
-    extern "C" fn nothing() {}
     fn services() -> Services {
         settings_game().difficulty.subsidy_multiplier.set(3);
         settings_game().difficulty.subsidy_duration.set(2);
         let shared = leak(crate::test_tables::SHARED);
         Services {
-            dirty: nothing,
             shared,
             ..Services::TEST_TABLE
         }
@@ -929,7 +937,7 @@ mod tests {
     /// parameters and the duration, then the award events.
     #[test]
     fn award_to_announces_the_original_news_and_events() {
-        let s = services();
+        services();
         let _names = cargo_names(&[5]);
         let id = SubsidyID::from_base(42);
         let subsidies = TestSubsidies::new();
@@ -943,7 +951,7 @@ mod tests {
             1,
         )]);
         take();
-        s.award_to(subsidy, CompanyID::from_base(2));
+        Services::award_to(subsidy, CompanyID::from_base(2));
         let name = formatted(STR_COMPANY_NAME.base(), &[2]);
         let awarded = ScriptEvent::subsidy_awarded(id);
         assert_eq!(

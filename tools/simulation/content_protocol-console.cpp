@@ -78,7 +78,11 @@ struct ProbeCallback : ContentCallback {
 static void Pump()
 {
 	NetworkBackgroundLoop();
+#ifdef WITH_RUST
+	openttd_rust_window_elapsed(10);
+#else
 	TimerManager<TimerWindow>::Elapsed(std::chrono::milliseconds(10));
+#endif
 	std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 

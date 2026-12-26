@@ -175,6 +175,7 @@ inline Point AlignInitialConstructionToolbar(int window_width)
 }
 
 struct HotkeyList;
+struct OpenTTDHotkeyList;
 
 struct WindowDesc;
 #include "abi-record-window_desc.h"
@@ -182,10 +183,10 @@ extern "C" {
 int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_height(const OpenTTDWindowDesc *desc);
 int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_width(const OpenTTDWindowDesc *desc);
 void OPENTTD_RUST_CALL openttd_rust_window_desc_load_from_config();
-void OPENTTD_RUST_CALL openttd_rust_window_desc_register(WindowDesc *desc);
+void OPENTTD_RUST_CALL openttd_rust_window_desc_register(WindowDesc *desc, OpenTTDByteSpan file);
 void OPENTTD_RUST_CALL openttd_rust_window_desc_save_to_config();
 void OPENTTD_RUST_CALL openttd_rust_window_desc_unregister(WindowDesc *desc);
-const RustVector<WindowDesc *> *OPENTTD_RUST_CALL openttd_rust_window_descs(); ///< List of all WindowDescs.
+const RustVector<OpenTTDWindowDescEntry> *OPENTTD_RUST_CALL openttd_rust_window_descs(); ///< List of the descriptions of both languages, valid until the next call.
 }
 
 /**
@@ -200,11 +201,6 @@ struct WindowDesc : OpenTTDWindowDesc {
 
 	~WindowDesc() { openttd_rust_window_desc_unregister(this); }
 
-	const std::source_location source_location; ///< Source location of this definition
-
-	/** Get the nested widget parts describing the window. */
-	std::span<const NWidgetPart> Parts() const { return {this->nwid_parts, this->nwid_part_count}; }
-
 	static void LoadFromConfig() { openttd_rust_window_desc_load_from_config(); }
 	static void SaveToConfig() { openttd_rust_window_desc_save_to_config(); }
 
@@ -218,12 +214,12 @@ private:
 };
 
 /**
- * List of WindowDescs. WindowDesc is a self-registering class so all WindowDescs will be included in the list.
- * @return The descriptions.
+ * List of the descriptions of windows. Those of C++ register themselves, and those of Rust stand in RUST_WINDOW_DESCS (window/desc.rs).
+ * @return The descriptions, each with its source file and its place there. They are valid until the next call.
  */
-inline std::span<const WindowDesc * const> WindowDescs()
+inline std::span<const OpenTTDWindowDescEntry> WindowDescs()
 {
-	const RustVector<WindowDesc *> &descs = *openttd_rust_window_descs();
+	const RustVector<OpenTTDWindowDescEntry> &descs = *openttd_rust_window_descs();
 	return {descs.begin(), descs.end()};
 }
 
@@ -253,7 +249,6 @@ enum class WindowFlag : uint8_t {
 using WindowFlags = EnumBitSet<WindowFlag, uint16_t>;
 
 static const int TIMEOUT_DURATION = 7; ///< The initial timeout value for WindowFlag::Timeout.
-static const int WHITE_BORDER_DURATION = 3; ///< The initial timeout value for WindowFlag::WhiteBorder.
 
 /**
  * Data structure for a window viewport.
@@ -410,15 +405,6 @@ public:
 		this->timeout_timer = TIMEOUT_DURATION;
 	}
 
-	/**
-	 * Set the timeout flag of the window and initiate the timer.
-	 */
-	inline void SetWhiteBorder()
-	{
-		this->flags.Set(WindowFlag::WhiteBorder);
-		this->white_border_timer = WHITE_BORDER_DURATION;
-	}
-
 	/** Disable the highlighted status of all widgets. */
 	void DisableAllWidgetHighlight() { openttd_rust_window_disable_all_widget_highlight(this); }
 
@@ -566,7 +552,9 @@ public:
 	EventState HandleEditBoxKey(WidgetID wid, char32_t key, uint16_t keycode);
 	virtual void InsertTextString(WidgetID wid, std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end);
 
-	void HandleButtonClick(WidgetID widget);
+	/** Do all things to make a button look clicked and mark it to be unclicked in a few ticks. */
+	void HandleButtonClick(WidgetID widget) { openttd_rust_window_handle_button_click(this, widget); }
+
 	int GetRowFromWidget(int clickpos, WidgetID widget, int padding, int line_height = -1) const { return openttd_rust_window_get_row_from_widget(this, clickpos, widget, padding, line_height); }
 
 	/**
@@ -774,7 +762,12 @@ public:
 	 */
 	virtual EventState OnKeyPress([[maybe_unused]] char32_t key, [[maybe_unused]] uint16_t keycode) { return ES_NOT_HANDLED; }
 
-	virtual EventState OnHotkey(int hotkey);
+	/**
+	 * A hotkey has been pressed.
+	 * @param hotkey  Hotkey index, by default a widget index of a button or editbox.
+	 * @return #ES_HANDLED if the key press has been handled, and the hotkey is not unavailable for some reason.
+	 */
+	virtual EventState OnHotkey(int hotkey) { return openttd_rust_window_base_on_hotkey(this, hotkey); }
 
 	/**
 	 * The state of the control key has changed
@@ -800,13 +793,6 @@ public:
 	 *         tooltip if tooltip-on-right-click is enabled.
 	 */
 	virtual bool OnRightClick([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) { return false; }
-
-	/**
-	 * The mouse is hovering over a widget in the window, perform an action for it.
-	 * @param pt     The point where the mouse is hovering.
-	 * @param widget The widget where the mouse is hovering.
-	 */
-	virtual void OnHover([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) {}
 
 	/**
 	 * Event to display a custom tooltip.
@@ -893,7 +879,14 @@ public:
 	 */
 	virtual void OnDropdownSelect([[maybe_unused]] WidgetID widget, [[maybe_unused]] int index, [[maybe_unused]] int click_result) {}
 
-	virtual void OnDropdownClose(Point pt, WidgetID widget, int index, int click_result, bool instant_close);
+	/**
+	 * A dropdown window associated to this window has been closed.
+	 * @param pt the point inside the window the mouse resides on after closure.
+	 * @param widget the widget (button) that the dropdown is associated with.
+	 * @param index the element in the dropdown that is selected.
+	 * @param instant_close whether the dropdown was configured to close on mouse up.
+	 */
+	virtual void OnDropdownClose(Point pt, WidgetID widget, int index, int click_result, bool instant_close) { openttd_rust_window_base_on_dropdown_close(this, pt, widget, index, click_result, instant_close); }
 
 	/**
 	 * The text in an editbox has been edited.
@@ -991,11 +984,7 @@ public:
 	 */
 	virtual void ShowNewGRFInspectWindow() const { NOT_REACHED(); }
 
-	/**
-	 * Iterator to iterate all valid Windows
-	 * @tparam TtoBack whether we iterate towards the back.
-	 */
-	template <bool TtoBack>
+	/** Iterator to iterate all valid Windows, in Z order from back to front. */
 	struct WindowIterator {
 		typedef Window *value_type;
 		typedef value_type *pointer;
@@ -1004,17 +993,10 @@ public:
 		typedef std::forward_iterator_tag iterator_category;
 
 		WindowIterator() = default;
-		/**
-		 * Begin at a window, even a closed one.
-		 * @param w The window, or \c nullptr to begin at the end.
-		 */
-		explicit WindowIterator(const Window *w) : it(const_cast<Window *>(w)) {}
 
 		bool operator==(const WindowIterator &other) const { return this->it == other.it; }
 		Window * operator*() const { return static_cast<Window *>(this->it); }
-		WindowIterator & operator++() { this->Next(); this->Validate(); return *this; }
-
-		bool IsEnd() const { return this->it == nullptr; }
+		WindowIterator & operator++() { this->it = this->it->z_next; this->Validate(); return *this; }
 
 		/**
 		 * Begin where the iteration over all windows does.
@@ -1023,7 +1005,7 @@ public:
 		static WindowIterator Begin()
 		{
 			WindowIterator begin;
-			begin.it = TtoBack ? _window_list.front : _window_list.back;
+			begin.it = _window_list.back;
 			begin.Validate();
 			return begin;
 		}
@@ -1032,26 +1014,15 @@ public:
 		OpenTTDWindow *it = nullptr;
 		void Validate()
 		{
-			while (!this->IsEnd() && this->it->closed) this->Next();
+			while (this->it != nullptr && this->it->closed) this->it = this->it->z_next;
 		}
-		void Next() { this->it = TtoBack ? this->it->z_previous : this->it->z_next; }
 	};
-	using IteratorToFront = WindowIterator<false>; //!< Iterate in Z order towards front.
-	using IteratorToBack = WindowIterator<true>; //!< Iterate in Z order towards back.
 
-	/**
-	 * Iterable ensemble of all valid Windows
-	 * @tparam Tfront Whether we iterate from front
-	 */
-	template <bool Tfront>
-	struct AllWindows {
-		AllWindows() {}
-		WindowIterator<Tfront> begin() { return WindowIterator<Tfront>::Begin(); }
-		WindowIterator<Tfront> end() { return WindowIterator<Tfront>(); }
+	/** Iterable ensemble of all valid Windows. */
+	struct Iterate {
+		WindowIterator begin() { return WindowIterator::Begin(); }
+		WindowIterator end() { return {}; }
 	};
-	using Iterate = AllWindows<false>; //!< Iterate all windows in whatever order is easiest.
-	using IterateFromBack = AllWindows<false>; //!< Iterate all windows in Z order from back to front.
-	using IterateFromFront = AllWindows<true>; //!< Iterate all windows in Z order from front to back.
 };
 
 /**
@@ -1140,8 +1111,6 @@ inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_set
  */
 inline void NWidgetBase::SetDirty(const Window *w) const { openttd_rust_nwidget_set_dirty(this, w); }
 
-void InitializeWindowViewport(Window *w, int x, int y, int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-
 /**
  * Initialize the viewport of the window.
  * @param w            Window owning the viewport.
@@ -1150,7 +1119,9 @@ void InitializeWindowViewport(Window *w, int x, int y, int width, int height, st
  */
 inline void NWidgetViewport::InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
 {
-	InitializeWindowViewport(w, this->pos_x, this->pos_y, this->current_x, this->current_y, focus, zoom);
+	const bool follows_vehicle = std::holds_alternative<VehicleID>(focus);
+	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
+	openttd_rust_nwidget_initialize_viewport(this, w, follows_vehicle, target, to_underlying(zoom));
 }
 
 /**
@@ -1245,17 +1216,7 @@ inline WidgetID GetWidgetFromPos(const Window *w, int x, int y)
 	return (nw != nullptr) ? nw->GetIndex() : INVALID_WIDGET;
 }
 
-extern "C" {
-extern Point _cursorpos_drag_start;
-
-extern int _scrollbar_start_pos;
-extern int _scrollbar_size;
-extern uint8_t _scroller_click_timeout;
-
-extern bool _draw_widget_outlines; ///< Whether to outline all widgets.
-extern bool _window_highlight_colour; ///< If false, highlight is white, otherwise the by the widget defined colour.
-}
-
+extern "C" bool _draw_widget_outlines; ///< Whether to outline all widgets.
 extern "C" bool _scrolling_viewport; ///< A viewport is being scrolled with the mouse.
 extern "C" bool _mouse_hovering;     ///< The mouse is hovering over the same point.
 
@@ -1270,9 +1231,6 @@ enum SpecialMouseMode : uint8_t {
 extern "C" SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse, which Rust stores.
 
 inline void SetFocusedWindow(Window *w) { openttd_rust_set_focused_window(w); }
-
-/** Handle a click at a position of a scrollbar: its buttons and other scrolling. */
-inline void ScrollbarClickHandler(Window *w, NWidgetCore *nw, int x, int y) { openttd_rust_scrollbar_click_handler(w, nw, x, y); }
 
 /**
  * Apply 'scroll' to a rect to be drawn in.
@@ -1295,13 +1253,7 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
  */
 inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
 
-inline Point GetTileZoomCenterWindow(bool in, Window *w)
-{
-	Point pt;
-	openttd_rust_get_tile_zoom_center_window(in, w, &pt);
-	return pt;
-}
-
+inline void ZoomInOrOutToCursorWindow(bool in, Window *w) { openttd_rust_zoom_in_or_out_to_cursor_window(in, w); }
 inline void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out) { openttd_rust_handle_zoom_message(w, &vp, widget_zoom_in, widget_zoom_out); }
 
 /**

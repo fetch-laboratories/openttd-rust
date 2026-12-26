@@ -34,7 +34,7 @@ pub(crate) fn set_start_stop_dirty(v: crate::vehicle::VehicleRef) {
     crate::window_func::set_window_widget_dirty(
         WindowClass::WC_VEHICLE_VIEW,
         crate::window_type::WindowNumber::from(v.index()),
-        crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
+        crate::widgets::WID_VV_START_STOP,
     );
 }
 

@@ -353,7 +353,6 @@ mod tests {
     ) -> bool {
         true
     }
-    unsafe extern "C" fn directory_dirty(_: u8) {}
     extern "C" fn commands() -> &'static crate::services::CommandServices {
         const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
@@ -416,11 +415,7 @@ mod tests {
             shared,
             ..crate::test_tables::INDUSTRY_RESOLVER
         });
-        let services = Services {
-            directory_dirty,
-            resolver,
-            shared,
-        };
+        let services = Services { resolver, shared };
         let generation = GenerationServices {
             set_progress: crate::test_tables::unreachable3,
             increase_progress,

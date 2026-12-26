@@ -101,7 +101,6 @@ fn the_orders_of_every_vehicle_decide_who_services_an_industry() {
             shared,
             ..tables::INDUSTRY_RESOLVER
         }),
-        ..Services::TEST_TABLE
     };
     let industries = TestIndustries::new();
     let industry = industries.add_at(0, |i| {

@@ -2,7 +2,10 @@
 //! Town commands, authority actions and ordered deletion. Post-destruction code never
 //! resolves an ID.
 use super::founding::FoundingServices;
-use super::{Engine, TOWN_POOL, Town, TownAction, TownActions, TownID, engine};
+use super::{
+    Engine, TOWN_POOL, Town, TownAction, TownActions, TownDirectoryInvalidateWindowData, TownID,
+    engine,
+};
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -53,8 +56,6 @@ crate::abi::service_table! {
         pub assertions: bool,
         /// The founding table.
         pub founding: *const FoundingServices,
-        /// `InvalidateWindowData(WC_TOWN_VIEW, town)`.
-        pub invalidate_view: extern "C" fn(u16),
         /// The object table.
         pub objects: *const ObjectServices,
         /// The subsidy table.
@@ -717,7 +718,12 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
             (*t).goal[usize::from(effect.to_underlying())] = goal;
         }
         c.growth(t).update_town_growth(town_id);
-        (s.invalidate_view)(town_id.base());
+        invalidate_window_data(
+            WindowClass::WC_TOWN_VIEW,
+            WindowNumber::from(town_id),
+            0,
+            false,
+        );
         w::hit(w::TOWN_COMMAND_GOAL);
     }
     (c.cost.zero)(out);
@@ -772,7 +778,12 @@ pub(crate) unsafe fn cmd_town_set_text(
         unsafe {
             set_town_text(t, text);
         }
-        (s.invalidate_view)(town_id.base());
+        invalidate_window_data(
+            WindowClass::WC_TOWN_VIEW,
+            WindowNumber::from(town_id),
+            0,
+            false,
+        );
         w::hit(w::TOWN_COMMAND_TEXT);
     }
     (c.cost.zero)(out);
@@ -816,7 +827,12 @@ pub(crate) unsafe fn cmd_town_growth_rate(
     };
     if flags.test(DoCommandFlag::Execute) {
         c.growth(t).town_growth_rate(town_id, rate);
-        (s.invalidate_view)(town_id.base());
+        invalidate_window_data(
+            WindowClass::WC_TOWN_VIEW,
+            WindowNumber::from(town_id),
+            0,
+            false,
+        );
         w::hit(w::TOWN_COMMAND_RATE);
     }
     (c.cost.zero)(out);
@@ -1224,8 +1240,7 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
         }
         (*t).psa_list.clear();
     }
-    // SAFETY: The canonical subsidy owner table outlives the synchronous call.
-    unsafe { &*s.subsidies }.delete_with(crate::source_type::Source::town(super::index(t)));
+    crate::subsidy::Services::delete_with(crate::source_type::Source::town(super::index(t)));
     delete_newgrf_inspect_window(
         GrfSpecFeature::GSF_FAKE_TOWNS,
         u32::from(super::index(t).base()),
@@ -1242,7 +1257,12 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
 pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
     // Invalidating the nearest town cache has to be done after removing the item from the pool.
     let c = unsafe { Commands::new(s) };
-    (c.f.directory_rebuild)();
+    invalidate_window_data(
+        WindowClass::WC_TOWN_DIRECTORY,
+        WindowNumber::from_base(0),
+        TownDirectoryInvalidateWindowData::TDIWD_FORCE_REBUILD.to_underlying(),
+        false,
+    );
     // SAFETY: Road owner tables live for this call, and no town borrow exists after pool removal.
     unsafe {
         crate::road_cmd::update_nearest_town_for_road_tiles(&*(c.shared.road_commands)(), false);
@@ -1280,12 +1300,9 @@ pub(super) mod fixture {
         ROAD.get()
     }
 
-    /// The town command table over the map of `shared`, with `PostDestructor`'s first call.
-    /// Every table is leaked.
-    pub(in crate::town) fn deletion_commands(
-        shared: &Services,
-        directory_rebuild: extern "C" fn(),
-    ) -> &'static CommandServices {
+    /// The town command table over the map of `shared`. Every table is
+    /// leaked.
+    pub(in crate::town) fn deletion_commands(shared: &Services) -> &'static CommandServices {
         let shared = leak(Services {
             road_commands,
             ..*shared
@@ -1304,7 +1321,6 @@ pub(super) mod fixture {
         }));
         let founding = leak(FoundingServices {
             cost,
-            directory_rebuild,
             growth,
             shared,
             ..FoundingServices::TEST_TABLE

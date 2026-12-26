@@ -10,8 +10,10 @@ openttd_rust_badge_get_or_create | tools/simulation/grf-file-fixture.hpp | #736
 openttd_rust_cargo_build_inverse | tools/simulation/cargo-registry-console.inc | #736
 openttd_rust_cargo_finalise | tools/simulation/cargo-registry-console.inc | #736
 openttd_rust_cargo_list_action_count | tools/simulation/orders-console.cpp | #736
+openttd_rust_cursor_tick | tools/simulation/drawing-primitives-console.cpp | #736
 openttd_rust_depot_delete | tools/simulation/depot-sign-fixture.hpp | #736
 openttd_rust_depot_new | tools/simulation/depot-sign-fixture.hpp | #736
+openttd_rust_draw_mouse_cursor | tools/simulation/drawing-primitives-console.cpp | #736
 openttd_rust_encoded_legacy | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/windows-abi.cpp | #736
@@ -63,3 +65,4 @@ openttd_rust_train_reservation_free | src/tests/train.cpp | #736
 openttd_rust_tree_counter | tools/migration/windows-abi/trees.inc | #736
 openttd_rust_vehicle_delete | tools/simulation/vehicle-record-fixture.hpp | #736
 openttd_rust_vehicle_set_next | tools/simulation/vehicle-record-fixture.hpp | #736
+openttd_rust_window_elapsed | tools/simulation/content_protocol-console.cpp | #736

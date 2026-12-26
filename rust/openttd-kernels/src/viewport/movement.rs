@@ -27,7 +27,7 @@ use crate::tile_type::{TILE_PIXELS, TILE_SIZE, TileIndex};
 use crate::vehicle_type::VehicleID;
 use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::{Viewport, ViewportRef, ZoomStateChange};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_LOCATION;
 use crate::window::find_window_from_pt;
 use crate::window::list::{window_in_front_of, windows_from_back};
 use crate::window_func::{find_window_by_id, get_main_window};
@@ -36,11 +36,6 @@ use crate::window_openers::small_map_center_on_current_pos;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
-
-/// The viewport of a window that has one.
-fn viewport_of(w: WindowRef) -> ViewportRef {
-    w.viewport().expect("the window has a viewport")
-}
 
 /// `DoSetViewportPosition`: move the pixels of a rectangle of a viewport by `offs`, but for what
 /// the window `above` and those in front of it cover, and repaint what comes into view.
@@ -177,7 +172,7 @@ fn set_viewport_position(w: WindowRef, vp: ViewportRef, x: i32, y: i32) {
 
 /// `IsPtInWindowViewport`: whether a place on the screen is inside the viewport.
 #[expect(clippy::cast_sign_loss, reason = "IsInsideMM compares `size_t`s")]
-fn is_pt_in_viewport(vp: ViewportRef, x: i32, y: i32) -> bool {
+pub(crate) fn is_pt_in_viewport(vp: ViewportRef, x: i32, y: i32) -> bool {
     let inside = |at: i32, start: i32, size: i32| {
         is_inside_mm(
             at as usize,
@@ -223,15 +218,15 @@ fn get_tile_from_screen_xy(at: Point, zoomed: Point) -> Option<Point> {
 }
 
 /// `GetTileBelowCursor`: the place on the map below the cursor, if there is one.
-pub(super) fn get_tile_below_cursor() -> Option<Point> {
+pub(crate) fn get_tile_below_cursor() -> Option<Point> {
     let pos = cursor().pos.get();
     get_tile_from_screen_xy(pos, pos)
 }
 
 /// `GetTileZoomCenterWindow`: the place on the map that is the centre of the viewport of `w`
 /// after zooming in, or out, on the cursor.
-fn get_tile_zoom_center_window(zoom_in: bool, w: WindowRef) -> Option<Point> {
-    let vp = viewport_of(w).get();
+pub(crate) fn get_tile_zoom_center_window(zoom_in: bool, w: WindowRef) -> Option<Point> {
+    let vp = w.viewport_data().get();
     let pos = cursor().pos.get();
     let from_corner = Point {
         x: pos.x.wrapping_sub(vp.left),
@@ -260,7 +255,7 @@ fn get_tile_zoom_center_window(zoom_in: bool, w: WindowRef) -> Option<Point> {
 /// `HandleZoomMessage`: update the status of the zoom-buttons according to the zoom-level of the
 /// viewport. This will update their status and invalidate accordingly. `w` is the window that has
 /// the zoom buttons, whose widgets are `widget_zoom_in` and `widget_zoom_out`.
-fn handle_zoom_message(
+pub(crate) fn handle_zoom_message(
     w: WindowRef,
     vp: ViewportRef,
     widget_zoom_in: WidgetID,
@@ -358,7 +353,7 @@ fn clamp_smooth_scroll(
 /// and `delta_ms` is the milliseconds since the last update.
 #[inline(never)] // Callgrind names it.
 pub(crate) fn update_viewport_position(w: WindowRef, delta_ms: u32) {
-    let vp = viewport_of(w);
+    let vp = w.viewport_data();
 
     if vp.follow_vehicle() != VehicleID::Invalid {
         let pt = super::vehicle_place(&vp.get(), vp.follow_vehicle());
@@ -447,7 +442,7 @@ pub(crate) fn constrain_all_viewports_zoom() {
 
 /// `ViewportData::CancelFollow`: cancel viewport vehicle following, and raise follow location
 /// widget if needed. `window_class` is that of the window of this viewport.
-fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
+pub(crate) fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
     if vp.follow_vehicle() == VehicleID::Invalid {
         return;
     }
@@ -457,8 +452,7 @@ fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
         // window to raise the location follow widget.
         let number = WindowNumber::from(vp.follow_vehicle());
         if let Some(vehicle_window) = find_window_by_id(WindowClass::WC_VEHICLE_VIEW, number) {
-            vehicle_window
-                .raise_widget_when_lowered(VehicleViewWidgets::WID_VV_LOCATION.to_underlying());
+            vehicle_window.raise_widget_when_lowered(WID_VV_LOCATION);
         }
     }
 
@@ -471,7 +465,7 @@ fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
 /// for `z` to scroll to the height of the map at the `x`, `y` location. With `instant` jump to the
 /// location instead of slowly moving to it. Returns whether the destination of the viewport was
 /// changed (to activate other actions when the viewport is already at the desired position).
-fn scroll_window_to(x: i32, y: i32, mut z: i32, w: WindowRef, instant: bool) -> bool {
+pub(crate) fn scroll_window_to(x: i32, y: i32, mut z: i32, w: WindowRef, instant: bool) -> bool {
     // The slope cannot be acquired outside of the map, so make sure we are always within the map.
     if z == -1 {
         let world = World::new(shared());
@@ -484,7 +478,7 @@ fn scroll_window_to(x: i32, y: i32, mut z: i32, w: WindowRef, instant: bool) -> 
         };
     }
 
-    let vp = viewport_of(w);
+    let vp = w.viewport_data();
     let pt = map_xyz_to_viewport(&vp.get(), x, y, z);
     cancel_follow(vp, w.window_class());
 
@@ -514,7 +508,7 @@ fn corner_of(tile: TileIndex) -> Point {
 
 /// `ScrollMainWindowTo` (`smallmap_gui.cpp`): scrolls the main window to given coordinates. Use
 /// -1 for `z` to scroll to terrain height. Returns whether the viewport position changed.
-fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
+pub(crate) fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
     let res = scroll_window_to(x, y, z, get_main_window(), instant);
 
     // If a user scrolls to a tile (via what way what so ever) and already is on that tile (e.g.:
@@ -610,20 +604,6 @@ pub unsafe extern "C" fn openttd_rust_viewport_cancel_follow(vp: *mut Viewport, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_get_tile_below_cursor(pt: *mut Point) {
     store_place(get_tile_below_cursor(), pt);
-}
-
-/// `GetTileZoomCenterWindow`.
-///
-/// # Safety
-/// `w` is a live window with a viewport, and `pt` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_tile_zoom_center_window(
-    zoom_in: bool,
-    w: *mut WindowRecord,
-    pt: *mut Point,
-) {
-    store_place(get_tile_zoom_center_window(zoom_in, window_ref(w)), pt);
 }
 
 /// `GetViewportStationMiddle`.

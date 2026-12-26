@@ -72,9 +72,6 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
 extern "C" fn build_table() -> &'static build::Services {
     BUILD.get().expect("bound by the test")
 }
-extern "C" fn presentation(_: *mut VehicleRecord, _: VehicleType) {
-    unreachable!("nothing is built")
-}
 
 /// The tables of a train whose head's file has `version`.
 fn context(version: u8) -> Ctx {
@@ -135,10 +132,6 @@ fn context(version: u8) -> Ctx {
         construct: leak(construct::Services {
             articulated: leak(super::super::articulated::Services { refit }),
         }),
-        rail: leak(Services {
-            depot_changed: crate::test_tables::unreachable1,
-        }),
-        presentation,
     });
     BUILD.set(Some(build));
     Ctx::new(build)

@@ -26,7 +26,7 @@ inline int GetMainViewBottom() { return openttd_rust_get_main_view_bottom(); }
 inline void InitWindowSystem() { openttd_rust_init_window_system(); }
 inline void UnInitWindowSystem() { openttd_rust_uninit_window_system(); }
 void SetupColoursAndInitialWindow();
-void InputLoop();
+inline void InputLoop() { openttd_rust_input_loop(); }
 
 inline void InvalidateWindowData(WindowClass cls, WindowNumber number, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_data(cls, number, data, gui_scope); }
 void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowData(cls, number, data.base(), gui_scope); }
@@ -53,7 +53,8 @@ inline void CloseWindowById(WindowClass cls, WindowNumber number, bool force = t
 inline void CloseWindowByClass(WindowClass cls, int data = 0) { openttd_rust_close_window_by_class(cls, data); }
 
 inline bool EditBoxInGlobalFocus() { return openttd_rust_edit_box_in_global_focus() != 0; }
-bool FocusedWindowIsConsole();
+inline bool FocusedWindowIsConsole() { return openttd_rust_focused_window_is_console() != 0; }
+inline bool CanContinueRealtimeTick() { return openttd_rust_can_continue_realtime_tick() != 0; }
 Point GetCaretPosition();
 
 #endif /* WINDOW_FUNC_H */

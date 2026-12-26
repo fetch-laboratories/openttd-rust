@@ -26,8 +26,6 @@ const OpenTTDVehicleArticulatedServices &GetRustVehicleArticulatedServices() noe
 struct OpenTTDVehicleConstructServices {
 	const OpenTTDVehicleArticulatedServices *articulated;
 };
-#include "abi-table-rail_construction.h"
-const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcept;
 #include "abi-table-vehicle_build.h"
 struct OpenTTDVehicleCloneServices {
 	const OpenTTDVehicleBuildServices *build;

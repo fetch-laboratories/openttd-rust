@@ -101,16 +101,26 @@ macro_rules! loads {
 loads! {
     /// `_ctrl_pressed`: is Ctrl pressed?
     ctrl_pressed: bool = CTRL_PRESSED;
+    /// `_dirkeys`: 1 = left, 2 = up, 4 = right, 8 = down
+    dirkeys: u8 = DIRKEYS;
     /// `_dirty_block_colour`: the colour of the dirty blocks that are shown.
     dirty_block_colour: u32 = DIRTY_BLOCK_COLOUR;
     /// `_font_zoom`: sprite font zoom level (not clamped).
     font_zoom: ZoomLevel = FONT_ZOOM;
+    /// `_fullscreen`.
+    fullscreen: bool = FULLSCREEN;
     /// `_gui_scale`: GUI scale, 100 is 100%.
     gui_scale: i32 = GUI_SCALE;
     /// `_gui_zoom`: GUI zoom level.
     gui_zoom: ZoomLevel = GUI_ZOOM;
+    /// `_left_button_clicked`: is left mouse button clicked?
+    left_button_clicked: bool = LEFT_BUTTON_CLICKED;
     /// `_left_button_down`: is left mouse button pressed?
     left_button_down: bool = LEFT_BUTTON_DOWN;
+    /// `_right_button_clicked`: is right mouse button clicked?
+    right_button_clicked: bool = RIGHT_BUTTON_CLICKED;
+    /// `_right_button_down`: is right mouse button pressed?
+    right_button_down: bool = RIGHT_BUTTON_DOWN;
     /// A copy of `_screen`, for the thread that draws alone, which also stores its `dst_ptr`.
     screen: DrawPixelInfo = SCREEN;
     /// `_screen_disable_anim`.
@@ -121,6 +131,20 @@ loads! {
     support8bpp: Support8bpp = SUPPORT8BPP;
 }
 
+/// `_left_button_clicked = clicked`.
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_left_button_clicked(clicked: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { LEFT_BUTTON_CLICKED.get().write(clicked) };
+}
+
+/// `_right_button_clicked = clicked`.
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_right_button_clicked(clicked: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { RIGHT_BUTTON_CLICKED.get().write(clicked) };
+}
+
 /// Press or release Ctrl and the left mouse button for a test.
 #[cfg(test)]
 #[expect(unsafe_code, reason = "stores of variables of this module")]
@@ -129,6 +153,17 @@ pub(crate) fn set_ctrl_and_left_button(ctrl: bool, left_button: bool) {
     unsafe {
         CTRL_PRESSED.get().write(ctrl);
         LEFT_BUTTON_DOWN.get().write(left_button);
+    }
+}
+
+/// Press or release the right mouse button for a test.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "stores of variables of this module")]
+pub(crate) fn press_right_button(down: bool) {
+    // SAFETY: The contract of `gfx_func`; the stores take no reference.
+    unsafe {
+        RIGHT_BUTTON_DOWN.get().write(down);
+        RIGHT_BUTTON_CLICKED.get().write(down);
     }
 }
 

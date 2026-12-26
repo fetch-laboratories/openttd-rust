@@ -622,17 +622,10 @@ pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services
 pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
     crate::industry::resolver::ResolverServices {
         shared: ptr::null(),
-        lifecycle: ptr::null(),
         tile: ptr::null(),
         unhandled: unreachable4,
         existing_town: unreachable1,
         make_town: unreachable3,
-    };
-
-/// `crate::industry::LifecycleServices` with every callback unreachable.
-pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
-    crate::industry::LifecycleServices {
-        subsidies: unreachable0,
     };
 
 /// `crate::orders::Leaves` with every callback unreachable.
@@ -694,10 +687,6 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
 /// `crate::vehicle::visits::Services` with every callback unreachable.
 pub(crate) const VISITS: crate::vehicle::visits::Services =
     crate::vehicle::visits::Services::TEST_TABLE;
-
-/// `crate::vehicle_transactions::rail::Services` with every callback unreachable.
-pub(crate) const RAIL_CONSTRUCTION: crate::vehicle_transactions::rail::Services =
-    crate::vehicle_transactions::rail::Services::TEST_TABLE;
 
 /// `crate::vehicle_transactions::construct::Services` naming the refit table.
 pub(crate) const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Services =

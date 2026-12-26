@@ -40,7 +40,9 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
 use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::window_func::close_window_by_id;
+use crate::window_func::{
+    close_window_by_id, invalidate_window_classes_data, set_window_classes_dirty,
+};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
 
@@ -349,7 +351,6 @@ pub(crate) fn add_facility(
     facil_xy: TileIndex,
     s: &Services,
 ) {
-    let c = s.commands();
     if base_station_base::facilities(st) == StationFacilities::EMPTY {
         crate::station::spatial::station_move_sign(s.shared, st, facil_xy);
         base_station_base::set_random_bits(st, random_func::random() as u16);
@@ -357,7 +358,7 @@ pub(crate) fn add_facility(
     base_station_base::add_facilities(st, StationFacilities::from_element(new_facility_bit));
     base_station_base::set_owner(st, current_company());
     base_station_base::set_build_date(st, crate::timer_game_common::calendar_date());
-    (c.orders_dirty)();
+    set_window_classes_dirty(WindowClass::WC_VEHICLE_ORDERS);
 }
 
 /// `AnimateTile_Station`: animate the custom rail station, airport or road stop tile `tile`.
@@ -600,7 +601,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     crate::newgrf_storage::delete_storage(crate::station_base::Airport::psa(st));
     if base_station_base::owner(st) == CompanyID::OWNER_NONE {
         /* Invalidate all in case of oil rigs. */
-        (c.station_list_classes_invalidate)();
+        invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
     } else {
         crate::station_cmd::station_list_invalidation(st, 0);
     }

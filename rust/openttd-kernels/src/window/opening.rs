@@ -10,13 +10,14 @@
 
 use super::desc::{WindowDefaultFlag, WindowPosition};
 use super::list::{bring_window_to_front, delete_closed_windows, is_empty, windows_from_back};
+use super::mouse::clear_mouse_state;
 use super::placing::{by_step, relocate_all_windows, resize_window, rtl};
+use super::rust_window::assert_none_borrowed;
 use super::{
     FOCUSED_WINDOW, LAST_SCROLL_WINDOW, MOUSEOVER_LAST_W, edit_box_in_global_focus, focused_window,
     set_focused_window, store,
 };
 use crate::company_type::Owner;
-use crate::game_state::GameState;
 use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::{gui_scale, gui_zoom, mark_whole_screen_dirty, screen_size};
 use crate::gfxinit;
@@ -34,15 +35,6 @@ use crate::window_gui::{ResizeInfo, WindowFlag, WindowRef, setup_widget_dimensio
 use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
-
-/// `_scrolling_viewport`: a viewport is being scrolled with the mouse. C++ reads and stores it.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_scrolling_viewport")]
-static SCROLLING_VIEWPORT: GameState<bool> = GameState::new(false);
-/// `_mouse_hovering`: the mouse is hovering over the same point. C++ reads and stores it.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_mouse_hovering")]
-static MOUSE_HOVERING: GameState<bool> = GameState::new(false);
 
 impl WindowRef {
     /// `CreateNestedTree`: perform the first part of the initialization of a nested widget tree.
@@ -282,16 +274,6 @@ pub(super) fn init_window_system() {
     (openers().show_first_error)();
 }
 
-/// No viewport is being scrolled, and the mouse does not hover.
-#[expect(unsafe_code, reason = "stores to the module's statics")]
-fn clear_mouse_state() {
-    // SAFETY: The module's contract.
-    unsafe {
-        SCROLLING_VIEWPORT.get().write(false);
-        MOUSE_HOVERING.get().write(false);
-    }
-}
-
 /// `UnInitWindowSystem`: close down the windowing system.
 pub(super) fn uninit_window_system() {
     (openers().unshow_critical_error)();
@@ -318,6 +300,7 @@ pub(crate) fn reset_window_system() {
 /// Non-vital windows are windows other than the game selection, main toolbar, status bar, toolbar
 /// menu, and tooltip windows. Stickied windows are also considered vital.
 pub(super) fn close_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose)
             && !w.flags().test(WindowFlag::Sticky)
@@ -334,6 +317,7 @@ pub(super) fn close_non_vital_windows() {
 /// the gaming area. You cannot close it then; except with this function. Note that standard
 /// windows (status bar, etc.) are not stickied, so these aren't affected.
 pub(crate) fn close_all_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose) {
             w.close(0);
@@ -346,6 +330,7 @@ pub(crate) fn close_all_non_vital_windows() {
 pub(crate) fn close_construction_windows() {
     #[cfg(test)]
     note(Effect::CloseConstructionWindows);
+    assert_none_borrowed();
     for w in windows_from_back() {
         if w.window_desc()
             .flags()

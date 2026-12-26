@@ -269,7 +269,7 @@ pub(crate) fn get_by_tile(m: &TileTypeAccess, tile: TileIndex) -> *mut Industry 
 pub(crate) unsafe fn delete_industry(i: *mut Industry, s: &Services) {
     // SAFETY: The caller's contract.
     unsafe {
-        super::lifecycle::industry_destruct(i, s, s.resolver().lifecycle());
+        super::lifecycle::industry_destruct(i, s);
         INDUSTRY_POOL.delete(i);
     }
     post_destructor();
@@ -433,11 +433,7 @@ mod tests {
         let shared = crate::test_kit::leak(crate::test_tables::SHARED);
         let s = Services {
             shared,
-            resolver: crate::test_kit::leak(super::super::resolver::ResolverServices {
-                lifecycle: &crate::test_tables::INDUSTRY_LIFECYCLE,
-                ..crate::test_tables::INDUSTRY_RESOLVER
-            }),
-            ..Services::TEST_TABLE
+            resolver: &crate::test_tables::INDUSTRY_RESOLVER,
         };
         let industries = TestIndustries::new();
         windows::take();

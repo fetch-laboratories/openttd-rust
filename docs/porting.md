@@ -24,7 +24,7 @@
 ## Fidelity
 
 - The pinned original defines correct behavior over its whole reachable input domain, quirks included ([ADR 0002](adr/0002-original-game-is-the-specification.md)). Track known existing divergences as issues.
-- Add no guards, assertions, rejections or fatal paths absent from the original, and drop none it has (`tile + offset` is not `TileAdd`).
+- Add no guards, assertions, rejections or fatal paths absent from the original, and drop none it has (`tile + offset` is not `TileAdd`). Sole exception: an assertion about a borrow that only Rust has, in builds that assert (`assert_none_borrowed` in `window/rust_window.rs`).
 - Keep native error boxes and crash reasons on native fatal paths (do not use `panic!`/`unreachable!`/`assert!` in production; use `.expect("reason")` only for unreachable invariants the original cannot violate). A `switch` with `NOT_REACHED` stays a `match` taking the native unreachable path.
 - Match original operators and control flow: use `wrapping_*` or `as` casts where C++ wraps or truncates. Release builds keep `overflow-checks = true` and `panic = "abort"` to catch missing explicit wraps and may only back up operations that cannot overflow in the original.
 - Keep the exact RNG draw sequence (and widths) and every state write at its original observation point. Reads with no write, call or random draw between them may be reordered or shared.
@@ -116,7 +116,7 @@ Changed bodies call each callee through its single shared binding, even while a 
 
 ### Original vocabulary
 
-- Define each original enum, flag set, ID and named constant once in the module named after its original header (`track_type.rs` for `track_type.h`) as a `#[repr(transparent)]` wrapper over the original integer with associated constants and only the original's operators — never a Rust `enum` (unlisted C++ values are UB in Rust `enum`).
+- Define each original enum, flag set, ID and named constant once in the module named after its original header (`track_type.rs` for `track_type.h`) as a `#[repr(transparent)]` wrapper over the original integer with associated constants and only the original's operators — never a Rust `enum` (unlisted C++ values are UB in Rust `enum`). Widget IDs are the exception: plain `WidgetID` constants that the build writes from `src/widgets/*.h` (`widgets.rs`), as the original's callbacks take a `WidgetID` and several windows add an index to one.
 - Use named constants where the original does; keep literals the original writes as literals. Import `table::strings` constants by name (never raw string IDs).
 - Access the raw integer through wrapper accessors only at ABI, save, bitfield or integer-arithmetic boundaries.
 - Name record field accessors after the original member (`cur_speed()` / `set_cur_speed()` for `cur_speed`, not `speed()`).

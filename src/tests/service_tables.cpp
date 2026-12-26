@@ -4,12 +4,10 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/services_ffi.h"
 #include "../rust/shared_services_table.h"
-#include "../rust/subsidy_table.h"
 #include "../rust/service_table_check.hpp"
 #include "../company_type.h"
 #include "../core/geometry_type.hpp"
 #include "../newgrf_text_type.h"
-#include "abi-visit-OpenTTDSubsidyServices.hpp"
 #include "../settings_type.h"
 #include "../rust/settings_ffi.h"
 #include "../rust/settings_table_ffi.h"
@@ -27,6 +25,7 @@
 #include "../rust/vehicle_services.h"
 #include "../rust/vehicle_services_table.h"
 #include "abi-visit-OpenTTDVehicleResolverServices.hpp"
+#include "abi-visit-OpenTTDVehicleSchedulerServices.hpp"
 #include "abi_layout.hpp"
 static_assert(!OPENTTD_SERVICE_RETURN_TYPE<CompanyID>);
 static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
@@ -42,13 +41,13 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(order_cmd) \
 	X(tree_cmd) \
 	X(economy) \
-	X(train_cmd) \
 	X(ship_cmd) \
 	X(group_cmd) \
 	X(vehicle) \
 	X(vehicle_cmd) \
 	X(vehiclelist) \
 	X(viewport) \
+	X(rust_window) \
 	X(window_openers) \
 	X(widget) \
 	X(window) \
@@ -82,7 +81,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(session) \
 	X(object_cmd) \
 	X(oldloader) \
-	X(subsidy) \
 	X(spritegroup) \
 	X(console) \
 	X(process) \
@@ -109,13 +107,13 @@ TEST_CASE("Rust ABI - actual production callback tables are complete")
 }
 TEST_CASE("Rust ABI - omitted and explicit null callbacks fail completeness")
 {
-	static_assert(std::is_standard_layout_v<OpenTTDSubsidyServices>);
-	static_assert(std::is_trivially_copyable_v<OpenTTDSubsidyServices>);
-	OpenTTDSubsidyServices table{};
+	static_assert(std::is_standard_layout_v<OpenTTDVehicleSchedulerServices>);
+	static_assert(std::is_trivially_copyable_v<OpenTTDVehicleSchedulerServices>);
+	OpenTTDVehicleSchedulerServices table{};
 	CHECK_FALSE(AbiServicesComplete(table));
-	table.dirty = []() noexcept {};
+	table.new_vehicle_at = [](uint8_t, uint32_t) noexcept -> OpenTTDVehicle * { return nullptr; };
 	CHECK(AbiServicesComplete(table));
-	table.dirty = nullptr;
+	table.new_vehicle_at = nullptr;
 	CHECK_FALSE(AbiServicesComplete(table));
 }
 TEST_CASE("Rust ABI - setting callback records")

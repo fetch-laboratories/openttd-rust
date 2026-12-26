@@ -41,6 +41,7 @@ use crate::table::strings::{
     STR_ERROR_NOT_ALLOWED_WHILE_PAUSED, STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
 };
 use crate::tile_type::{TILE_SIZE, TileIndex};
+use crate::window::rust_window::assert_none_borrowed;
 
 /// The context the steps of one `Execute` share.
 struct Execution {
@@ -961,6 +962,8 @@ fn internal_post_local(
     callback: CommandCallback,
     unwind: *mut ScriptUnwind,
 ) -> Result<bool, Raised> {
+    // A command can change what any window shows, and its callback open one.
+    assert_none_borrowed();
     let post = Post {
         err_message,
         callback,

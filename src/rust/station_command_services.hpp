@@ -28,12 +28,9 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.new_station_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Station(TileIndex{tile}))->record; },
 		.new_waypoint = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Waypoint(TileIndex{tile}))->record; },
 		.new_waypoint_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Waypoint(TileIndex{tile}))->record; },
-		.orders_dirty = []() noexcept { SetWindowClassesDirty(WC_VEHICLE_ORDERS); },
 		.rail = &GetRustRailCommandServices(),
 		.shared = &GetRustSharedServices(),
 		.station = &GetRustStationServices(),
-		.station_list_classes_invalidate = RustStationListClassesInvalidate,
-		.town_view_dirty = [](const Town *town) noexcept { SetWindowDirty(WC_TOWN_VIEW, town->index); },
 		.train = &GetTrainServices(),
 		.vehicle = &GetRustVehicleServices(),
 	};

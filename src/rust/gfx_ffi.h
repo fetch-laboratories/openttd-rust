@@ -54,6 +54,9 @@ void OPENTTD_RUST_CALL openttd_rust_gfx_draw_line(int32_t x, int32_t y, int32_t 
 void OPENTTD_RUST_CALL openttd_rust_gfx_fill_polygon(const Point *shape, size_t count, uint32_t colour, uint8_t mode);
 void OPENTTD_RUST_CALL openttd_rust_gfx_fill_rect(int32_t left, int32_t top, int32_t right, int32_t bottom, uint32_t colour, uint8_t mode);
 void OPENTTD_RUST_CALL openttd_rust_gfx_scroll(int32_t left, int32_t top, int32_t width, int32_t height, int32_t xo, int32_t yo);
+void OPENTTD_RUST_CALL openttd_rust_handle_ctrl_changed();
+void OPENTTD_RUST_CALL openttd_rust_handle_keypress(uint32_t keycode, uint32_t key);
+void OPENTTD_RUST_CALL openttd_rust_handle_mouse_events();
 void OPENTTD_RUST_CALL openttd_rust_mark_whole_screen_dirty();
 void OPENTTD_RUST_CALL openttd_rust_redraw_screen_rect(int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_screen_size_changed();
@@ -65,5 +68,6 @@ void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor_busy(bool busy);
 void OPENTTD_RUST_CALL openttd_rust_undraw_mouse_cursor();
 uint8_t OPENTTD_RUST_CALL openttd_rust_update_cursor_position(int32_t x, int32_t y);
 void OPENTTD_RUST_CALL openttd_rust_update_gui_zoom();
+void OPENTTD_RUST_CALL openttd_rust_update_windows();
 }
 #endif /* RUST_GFX_FFI_H */

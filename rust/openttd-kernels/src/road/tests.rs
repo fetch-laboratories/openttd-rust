@@ -869,8 +869,7 @@ mod controller {
                     Effect::SetWindowWidgetDirty(
                         WindowClass::WC_VEHICLE_VIEW,
                         WindowNumber::from(VEHICLE_ID),
-                        crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
-                            .to_underlying(),
+                        crate::widgets::WID_VV_START_STOP,
                     ),
                     Effect::SetWindowDirty(
                         WindowClass::WC_VEHICLE_DETAILS,
@@ -980,8 +979,7 @@ mod controller {
             [crate::window_func::testing::Effect::SetWindowWidgetDirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                 crate::window_type::WindowNumber::from(VEHICLE_ID),
-                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
-                    .to_underlying(),
+                crate::widgets::WID_VV_START_STOP,
             )]
         );
         // SAFETY: The live owners and record.
@@ -1054,8 +1052,7 @@ mod controller {
             (
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                 index,
-                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
-                    .to_underlying()
+                crate::widgets::WID_VV_START_STOP
             )
         );
         let order = v.current_order();
