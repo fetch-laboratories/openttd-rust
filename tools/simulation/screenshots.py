@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar, cast
+from typing import TypeVar
 
 from . import core, crash_log, drawing
 from .network_protocol import Peer, StepExpired, clean_up
@@ -178,10 +178,7 @@ class Game:
             {"misc": {"screenshot_format": case.format}, "gui": {"errmsg_duration": 0}},
         )
         plan = core.prepare_game(
-            cast(
-                core.Scenario,
-                {**scenario, "save": str(save), "video": "-vsdl:no_threads"},
-            ),
+            {**scenario, "save": str(save), "video": "-vsdl:no_threads"},
             self.binary,
             self.build,
             folder,
