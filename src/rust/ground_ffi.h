@@ -40,5 +40,4 @@ struct OpenTTDRoadLeaves;
 struct OpenTTDAircraftLeaves;
 /** The table (abi-table-water_ground.h) is defined only where C++ fills or checks it. */
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
-extern "C" void openttd_rust_clear_square(uint32_t, const OpenTTDSharedServices *);
 #endif /* RUST_GROUND_FFI_H */

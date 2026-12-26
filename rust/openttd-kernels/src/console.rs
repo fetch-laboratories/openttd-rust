@@ -24,6 +24,9 @@ use crate::timer_game_common::ConsoleException;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
+/// `ICON_CMDLN_SIZE`: maximum length of a typed in command.
+pub(crate) const ICON_CMDLN_SIZE: usize = 1024;
+
 /// Return values of console hooks ([`IConsoleHook`]).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +40,7 @@ impl ConsoleHookResult {
     pub const CHR_HIDE: Self = Self(2);
 }
 
-/// `IConsoleHook *`: a C++ hook, whose argument is whether to tell why it disallows.
+/// `IConsoleHook *`: a hook, whose argument is whether to tell why it disallows.
 pub type IConsoleHook = extern "C" fn(bool) -> ConsoleHookResult;
 
 /// A command stopped on a native exception, which the caller's [`ConsoleException`] slot holds:
@@ -289,6 +292,12 @@ crate::abi::service_table! {
         /// Whether an active admin has automatic updates of `ADMIN_UPDATE_CONSOLE`: the loop of
         /// `DebugReconsiderSendRemoteMessages`.
         pub admin_console_updates: extern "C" fn() -> bool,
+        /// `IConsoleClearBuffer()`.
+        pub clear_buffer: extern "C" fn(),
+        /// `IConsoleClose()`.
+        pub close: extern "C" fn(),
+        /// `DoZoomInOutWindow(how, w)`.
+        pub do_zoom_in_out_window: extern "C" fn(u8, *mut crate::window_func::Window),
         /// `IConsoleGUIFree`.
         pub gui_free: extern "C" fn(),
         /// `IConsoleGUIInit`.
@@ -297,20 +306,28 @@ crate::abi::service_table! {
         pub gui_print: extern "C" fn(u16, ByteSpan),
         /// `IsValidConsoleColour(c)`, which only an assertion asks.
         pub is_valid_console_colour: extern "C" fn(u16) -> bool,
+        /// `MakeScreenshot(t, name, width, height)`.
+        pub make_screenshot: extern "C" fn(u8, ByteSpan, u32, u32),
         /// `_network_dedicated`.
         pub network_dedicated: *const bool,
-        /// `ConHookNewGRFDeveloperTool(echo)`, the hook of `newgrf_profile`.
-        pub newgrf_developer_tool_hook: extern "C" fn(bool) -> ConsoleHookResult,
+        /// `SlErrorCorrupt(msg)`, whose exception goes to the slot, a [`ConsoleException`].
+        pub raise_corrupt: extern "C" fn(ByteSpan, *mut c_void),
         /// `proc(argv)` of a C++ command: 0 for false, 1 for true, and 2 when it threw, with the
         /// exception in the slot, a [`ConsoleException`].
         pub run_command:
             extern "C" fn(*const c_void, *const ByteSpan, usize, *mut c_void) -> u8,
+        /// `SaveOrLoad(filename, SLO_SAVE, DFT_GAME_FILE, sb)`.
+        pub save_or_load: extern "C" fn(ByteSpan, u8) -> u8,
         /// `NetworkServerSendAdminRcon(admin_index, colour_code, string)`.
         pub server_send_admin_rcon: extern "C" fn(u8, u16, ByteSpan),
         /// `NetworkServerSendRcon(client_id, colour_code, string)`.
         pub server_send_rcon: extern "C" fn(u32, u16, ByteSpan),
+        /// `_file_to_saveload.Set(item)`.
+        pub set_file_to_saveload: extern "C" fn(*const crate::fios::FiosItem),
         /// The shared table, for the settings and the tick counter.
         pub shared: *const crate::services::Services,
+        /// `StartNewGameWithoutGUI(seed)`.
+        pub start_new_game_without_gui: extern "C" fn(u32),
         /// `IConsoleStdLibRegister`: the commands that are C++'s.
         pub std_lib_register: extern "C" fn(),
     }
@@ -382,18 +399,6 @@ pub unsafe extern "C" fn openttd_rust_console_cmd_register(
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
     cmd_register(name, IConsoleCmdProc::Native(proc), hook);
-}
-
-/// `IConsole::AliasRegister` for C++.
-///
-/// # Safety
-/// `name` and `cmd` view live bytes.
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_console_alias_register(name: ByteSpan, cmd: ByteSpan) {
-    // SAFETY: This function's contract.
-    let (name, cmd) = unsafe { (name.bytes(), cmd.bytes()) };
-    alias_register(name, cmd);
 }
 
 /// The names of the commands, then of the aliases, that start with `query`, each in the order of

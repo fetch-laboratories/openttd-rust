@@ -19,7 +19,7 @@ use crate::base_media_base::Set;
 use crate::base_media_sounds::SoundsSet;
 use crate::command::PostedCommand;
 use crate::command_type::DoCommandFlags;
-use crate::company_type::{CompanyID, MAX_COMPANIES};
+use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyRemoveReason, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
@@ -209,8 +209,6 @@ pub struct Services {
     pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
     /// `callback->OnNewGRFsScanned()` in the frame.
     pub newgrfs_scanned: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
-    /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, ...)` of `OnTick_Companies` in the frame.
-    pub post_ai: extern "C" fn(*mut Frame) -> bool,
     /// The road command context of `OnTick_Town`, built in the frame.
     pub road_begin: extern "C" fn(*mut Frame) -> *const crate::road_cmd::CommandContext,
     /// Release the frame's road command context.
@@ -657,7 +655,19 @@ impl<'a> Session<'a> {
     /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, CompanyID::Invalid(), CRR_NONE,
     /// INVALID_CLIENT_ID)` of `OnTick_Companies`, which can unwind.
     pub(crate) fn post_ai(&self) -> Outcome {
-        complete((self.s.post_ai)(self.frame))
+        crate::company::CmdCompanyCtrl {
+            cca: CompanyCtrlAction::CCA_NEW_AI,
+            company_id: CompanyID::Invalid,
+            reason: CompanyRemoveReason::CRR_NONE,
+            client_id: crate::network_type::ClientID::INVALID_CLIENT_ID,
+        }
+        .post_unwinding(
+            crate::strings_type::StringID::from_base(0),
+            crate::network_command::CommandCallback::NONE,
+            (self.s.script_unwind)(self.frame),
+        )
+        .map(|_| ())
+        .map_err(|crate::script_instance::Raised| ())
     }
     /// `GetSaveLoadErrorType()`: the error type of the last save or load.
     fn get_save_load_error_type(&self) -> EncodedString {
@@ -1719,7 +1729,6 @@ crate::abi::layouts! {
         load,
         network_actions,
         newgrfs_scanned,
-        post_ai,
         road_begin,
         road_end,
         save,

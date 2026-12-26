@@ -793,17 +793,9 @@ mod control_tests {
 mod competitor_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
-    use std::cell::Cell;
 
-    thread_local! {
-        static POSTS: Cell<u32> = const { Cell::new(0) };
-    }
     extern "C" fn no() -> bool {
         false
-    }
-    extern "C" fn post_ai(_: *mut crate::session::Frame) -> bool {
-        POSTS.set(POSTS.get() + 1);
-        POSTS.get() != 1
     }
     use crate::test_kit::leak;
     fn services() -> Services {
@@ -882,35 +874,6 @@ mod competitor_tests {
             );
         }
         crate::session::set_game_mode(saved_mode);
-    }
-
-    /// The tick clock posts for the timeout in its session, once: a post that throws leaves the
-    /// timeout due, and one that returns fires it.
-    #[test]
-    fn the_timeout_posts_through_the_session() {
-        crate::session::set_game_mode(GameMode::GM_NORMAL);
-        settings_game().difficulty.max_no_competitors.set(1);
-        settings_game().difficulty.competitors_interval.set(1);
-        let services = crate::session::Services {
-            company: leak(services()),
-            post_ai,
-            ..crate::test_tables::SESSION
-        };
-        let session = crate::session::Session::new(&services, std::ptr::null_mut());
-        NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 2));
-        let steps = [1, 2, 3, 4].map(|_| {
-            let result = crate::timer_game_tick::elapsed(&session, 1, std::ptr::null_mut());
-            (result, POSTS.get(), NEW_COMPETITOR_TIMEOUT.has_fired())
-        });
-        assert_eq!(
-            steps,
-            [
-                (Ok(()), 0, false),
-                (Err(()), 1, false),
-                (Ok(()), 2, true),
-                (Ok(()), 2, true)
-            ]
-        );
     }
 }
 
@@ -1384,6 +1347,75 @@ mod startup_tests {
                 .map(str::to_owned),
             );
             assert_eq!(traced(), control_expected);
+            disarm_start(info);
+            finish();
+        });
+    }
+
+    /// The tick clock posts for the timeout in its session, once: a post that throws leaves the
+    /// timeout due, and one that returns fires it.
+    #[test]
+    fn the_timeout_posts_through_the_session() {
+        extern "C" fn script_unwind(_: *mut crate::session::Frame) -> *mut ScriptUnwind {
+            std::ptr::null_mut()
+        }
+        colour_scope(|| {
+            let s = services(false, false);
+            crate::session::set_game_mode(GameMode::GM_NORMAL);
+            settings_game().difficulty.max_no_competitors.set(1);
+            settings_game().difficulty.competitors_interval.set(1);
+            let info = arm_start(s);
+            let services = crate::session::Services {
+                company: s,
+                script_unwind,
+                ..crate::test_tables::SESSION
+            };
+            let session = crate::session::Session::new(&services, std::ptr::null_mut());
+            NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 2));
+            let elapse = || {
+                let result = crate::timer_game_tick::elapsed(&session, 1, std::ptr::null_mut());
+                let started = crate::company_base::is_valid_id(s, CompanyID::from_base(ID));
+                (result, started, NEW_COMPETITOR_TIMEOUT.has_fired())
+            };
+            assert_eq!(elapse(), (Ok(()), false, false));
+            crate::script_instance::tests::raise("ai_initialize");
+            assert_eq!(elapse(), (Err(()), true, false), "the start raises");
+            disarm_start(info);
+            pool().remove(CompanyID::from_base(ID));
+
+            let info = arm_start(s);
+            assert_eq!(elapse(), (Ok(()), true, true));
+            assert_eq!(elapse(), (Ok(()), true, true));
+            disarm_start(info);
+            finish();
+        });
+    }
+
+    /// `start_ai` whose AI raises has thrown: what follows it in its line does not run.
+    #[test]
+    fn a_raised_start_ai_ends_its_line() {
+        colour_scope(|| {
+            let s = services(false, false);
+            crate::session::set_game_mode(GameMode::GM_NORMAL);
+            crate::console_cmds::iconsole_std_lib_register();
+            crate::console::alias_register(b"both", b"start_ai; echo after");
+            crate::news_func::testing::observe(None);
+            let both = || {
+                crate::news_func::testing::take();
+                let result =
+                    crate::console_func::iconsole_cmd_exec(b"both", 0, std::ptr::null_mut());
+                let echoed = crate::news_func::testing::take()
+                    .contains(&Effect::IConsolePrint(1, b"after".to_vec()));
+                (result, echoed)
+            };
+            let info = arm_start(s);
+            crate::script_instance::tests::raise("ai_initialize");
+            assert_eq!(both(), (Err(crate::console::Threw), false));
+            disarm_start(info);
+            pool().remove(CompanyID::from_base(ID));
+
+            let info = arm_start(s);
+            assert_eq!(both(), (Ok(()), true));
             disarm_start(info);
             finish();
         });

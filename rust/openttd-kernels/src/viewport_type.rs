@@ -10,6 +10,18 @@
 use crate::vehicle_type::VehicleID;
 use crate::zoom_type::ZoomLevel;
 
+/// `ZoomStateChange`: directions of zooming. `ZOOM_NONE` joins with its first Rust user.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ZoomStateChange(u8);
+crate::enum_type::impl_underlying!(ZoomStateChange, u8; to_underlying);
+impl ZoomStateChange {
+    /// Zoom in (get more detailed view).
+    pub(crate) const ZOOM_IN: Self = Self(0);
+    /// Zoom out (get helicopter view).
+    pub(crate) const ZOOM_OUT: Self = Self(1);
+}
+
 /// `ViewportScrollTarget`: target of the viewport scrolling GS method.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

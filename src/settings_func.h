@@ -15,10 +15,7 @@
 #include "newgrf_config.h"
 
 
-void IConsoleSetSetting(std::string_view name, std::string_view value, bool force_newgame = false);
 void IConsoleSetSetting(std::string_view name, int32_t value);
-void IConsoleGetSetting(std::string_view name, bool force_newgame = false);
-void IConsoleListSettings(std::string_view prefilter);
 
 void LoadFromConfig(bool minimal = false);
 void SaveToConfig();

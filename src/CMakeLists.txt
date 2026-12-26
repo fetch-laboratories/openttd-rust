@@ -231,7 +231,6 @@ add_files(
     rust/viewport_ffi.h
     rust/viewport_table.h
     rust/clock_ffi.h
-    rust/clock_native.hpp
     rust/clock_registration.hpp
     rust/clock_state.h
     rust/clock_table.h

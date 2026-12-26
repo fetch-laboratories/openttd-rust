@@ -705,7 +705,29 @@ pub(crate) trait PostedCommand: PackCommand {
         };
         /* Where to show the message? */
         let tile = self.tile();
-        internal_post_local(&mut Posting::new(self), tile, err_message, callback)
+        internal_post_local(
+            &mut Posting::new(self),
+            tile,
+            err_message,
+            callback,
+            std::ptr::null_mut(),
+        )
+        .unwrap_or(false)
+    }
+
+    /// [`PostedCommand::post`] of a command that can raise, as the one that starts an AI: `Err`
+    /// when it did, with the exception in `unwind`.
+    fn post_unwinding(
+        self,
+        err_message: StringID,
+        callback: CommandCallback,
+        unwind: *mut ScriptUnwind,
+    ) -> Result<bool, Raised>
+    where
+        Self: Sized,
+    {
+        let tile = self.tile();
+        internal_post_local(&mut Posting::new(self), tile, err_message, callback, unwind)
     }
 
     /// `Post(err_message, callback, location, args...)`: [`PostedCommand::post`] of a command
@@ -728,7 +750,14 @@ pub(crate) trait PostedCommand: PackCommand {
                 "a command without a location is posted with post"
             );
         };
-        internal_post_local(&mut Posting::new(self), location, err_message, callback)
+        internal_post_local(
+            &mut Posting::new(self),
+            location,
+            err_message,
+            callback,
+            std::ptr::null_mut(),
+        )
+        .unwrap_or(false)
     }
 
     /// `Do(flags, args...)`: [`command_do`] of this command. `take` gets its `CommandCost` and
@@ -924,22 +953,23 @@ struct Post {
 }
 
 /// `Post`'s `InternalPost(err_message, callback, true, false, tile, args)` for a Rust caller.
-/// A Rust caller starts no AI, so it passes no exception slot.
+/// `unwind` is the caller's exception slot, or null where the command may not raise.
 fn internal_post_local(
     posting: &mut dyn CommandPosting,
     tile: TileIndex,
     err_message: StringID,
     callback: CommandCallback,
-) -> bool {
+    unwind: *mut ScriptUnwind,
+) -> Result<bool, Raised> {
     let post = Post {
         err_message,
         callback,
         my_cmd: true,
         network_command: false,
         tile,
-        unwind: std::ptr::null_mut(),
+        unwind,
     };
-    internal_post(posting, post).unwrap_or(false)
+    internal_post(posting, post)
 }
 
 /// `PostFromNet`: execute the queued command `cp` coming from the network. The packet is the

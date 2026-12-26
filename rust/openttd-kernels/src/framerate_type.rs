@@ -87,6 +87,8 @@ crate::abi::service_table! {
         pub accumulator_end: extern "C" fn(*mut PerformanceAccumulatorStorage),
         /// `PerformanceAccumulator::Reset(elem)`.
         pub accumulator_reset: extern "C" fn(u8),
+        /// `ConPrintFramerate()`.
+        pub con_print_framerate: extern "C" fn(),
         /// `new (storage) PerformanceMeasurer(elem)`.
         pub measurer_begin: extern "C" fn(*mut PerformanceMeasurerStorage, u8),
         /// `~PerformanceMeasurer()` on the object in `storage`.
@@ -97,6 +99,8 @@ crate::abi::service_table! {
         pub measurer_set_expected_rate: extern "C" fn(*mut PerformanceMeasurerStorage, f64),
         /// `PerformanceMeasurer::SetInactive(elem)`.
         pub measurer_set_inactive: extern "C" fn(u8),
+        /// `ShowFramerateWindow()`.
+        pub show_framerate_window: extern "C" fn(),
     }
 }
 
@@ -110,16 +114,19 @@ extern "C" fn discard_storage<T>(_: *mut T) {}
 extern "C" fn discard_begin<T>(_: *mut T, _: u8) {}
 extern "C" fn discard_element(_: u8) {}
 extern "C" fn discard_rate(_: *mut PerformanceMeasurerStorage, _: f64) {}
+extern "C" fn discard() {}
 /// Services before the native table binds: each measurement is discarded.
 static DISCARD: Services = Services {
     accumulator_begin: discard_begin,
     accumulator_end: discard_storage,
     accumulator_reset: discard_element,
+    con_print_framerate: discard,
     measurer_begin: discard_begin,
     measurer_end: discard_storage,
     measurer_paused: discard_element,
     measurer_set_expected_rate: discard_rate,
     measurer_set_inactive: discard_element,
+    show_framerate_window: discard,
 };
 static SERVICES: AtomicPtr<Services> = AtomicPtr::new((&raw const DISCARD).cast_mut());
 
@@ -152,6 +159,16 @@ pub unsafe extern "C" fn openttd_rust_framerate_bind(services: *const Services) 
 fn services() -> &'static Services {
     // SAFETY: Either `DISCARD` or a process-lifetime table from `openttd_rust_framerate_bind`.
     unsafe { &*SERVICES.load(Ordering::Acquire) }
+}
+
+/// `ConPrintFramerate`: print performance statistics to game console.
+pub(crate) fn con_print_framerate() {
+    (services().con_print_framerate)();
+}
+
+/// `ShowFramerateWindow`: open the general framerate window.
+pub(crate) fn show_framerate_window() {
+    (services().show_framerate_window)();
 }
 
 /// RAII class for measuring simple elements of performance (`PerformanceMeasurer`).

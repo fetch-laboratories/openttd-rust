@@ -21,7 +21,7 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
-use crate::raw_field::{record_accessors, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
@@ -407,6 +407,11 @@ impl RailTypeInfoRef {
         }
     }
 
+    /// `RailTypeInfo::grffile[rtsg]`.
+    pub(crate) fn grffile(self, rtsg: u8) -> *const GRFFile {
+        read_field!(self.0, grffile[usize::from(rtsg)])
+    }
+
     /// Store `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.
     pub(crate) fn set_grffile(self, rtsg: u8, grffile: *const GRFFile) {
         write_field!(self.0, grffile[usize::from(rtsg)], grffile);
@@ -430,7 +435,7 @@ impl RailTypeInfoRef {
     }
 }
 
-/// `RailTypeFlag`: railtype flag bit numbers. `NoSpriteCombine` joins with its first Rust user.
+/// `RailTypeFlag`: railtype flag bit numbers.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeFlag(u8);
@@ -443,6 +448,8 @@ impl RailTypeFlag {
     pub const NoLevelCrossing: Self = Self(1);
     /// Bit number for hiding from selection.
     pub const Hidden: Self = Self(2);
+    /// Bit number for using non-combined junctions.
+    pub const NoSpriteCombine: Self = Self(3);
     /// Bit number for always allowed 90 degree turns, regardless of setting.
     pub const Allow90Deg: Self = Self(4);
     /// Bit number for never allowed 90 degree turns, regardless of setting.

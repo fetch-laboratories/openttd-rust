@@ -500,7 +500,7 @@ impl SettingDesc {
         }
 
         if save_config() {
-            (services().save_to_config)();
+            crate::settings_table::save_to_config();
         }
     }
 }
@@ -559,7 +559,7 @@ impl SettingDesc {
         }
 
         if save_config() {
-            (services().save_to_config)();
+            crate::settings_table::save_to_config();
         }
     }
 }
@@ -1065,7 +1065,7 @@ pub(crate) fn sync_company_settings(settings: *const CompanySettings) {
 }
 
 /// `IConsoleSetSetting(name, value, force_newgame)`.
-fn iconsole_set_setting(name: &[u8], value: &[u8], force_newgame: bool) {
+pub(crate) fn iconsole_set_setting(name: &[u8], value: &[u8], force_newgame: bool) {
     /* Company settings are not in "list_settings", so don't try to modify them. */
     let Some(sd) = get_setting_from_name(name).filter(|sd| !sd.test(SettingFlag::PerCompany))
     else {
@@ -1106,7 +1106,7 @@ fn iconsole_set_setting(name: &[u8], value: &[u8], force_newgame: bool) {
 
 /// `IConsoleGetSetting`: output value of a specific setting to the console. `force_newgame`
 /// forces the newgame settings.
-fn iconsole_get_setting(name: &[u8], force_newgame: bool) {
+pub(crate) fn iconsole_get_setting(name: &[u8], force_newgame: bool) {
     /* Company settings are not in "list_settings", so don't try to read them. */
     let Some(sd) = get_setting_from_name(name).filter(|sd| !sd.test(SettingFlag::PerCompany))
     else {
@@ -1146,7 +1146,7 @@ fn iconsole_get_setting(name: &[u8], force_newgame: bool) {
 
 /// `IConsoleListSettings`: list all settings and their value to the console. A `prefilter` that
 /// is not empty only lists settings with names that contain it.
-fn iconsole_list_settings(prefilter: &[u8]) {
+pub(crate) fn iconsole_list_settings(prefilter: &[u8]) {
     iconsole_print!(CC_HELP, "All settings with their current value:");
 
     let tables = GENERIC_SETTING_TABLES
@@ -1293,44 +1293,6 @@ pub unsafe extern "C" fn openttd_rust_set_string_setting(
 }
 
 /* The functions of settings_func.h. */
-
-/// `IConsoleSetSetting` with the text of a value.
-///
-/// # Safety
-/// `name` and `value` denote live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_iconsole_set_setting(
-    name: ByteSpan,
-    value: ByteSpan,
-    force_newgame: u8,
-) {
-    // SAFETY: This function's contract.
-    let (name, value) = unsafe { (name.bytes(), value.bytes()) };
-    iconsole_set_setting(name, value, force_newgame != 0);
-}
-
-/// `IConsoleGetSetting`.
-///
-/// # Safety
-/// `name` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_iconsole_get_setting(name: ByteSpan, force_newgame: u8) {
-    // SAFETY: This function's contract.
-    iconsole_get_setting(unsafe { name.bytes() }, force_newgame != 0);
-}
-
-/// `IConsoleListSettings`.
-///
-/// # Safety
-/// `prefilter` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_iconsole_list_settings(prefilter: ByteSpan) {
-    // SAFETY: This function's contract.
-    iconsole_list_settings(unsafe { prefilter.bytes() });
-}
 
 /// `IniLoadWindowSettings`: load a `WindowDesc` from config.
 ///

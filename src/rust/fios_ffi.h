@@ -13,7 +13,6 @@ extern "C" {
 void openttd_rust_file_list_add_drive(RustVector<FiosItem> *file_list, OpenTTDByteSpan name);
 void openttd_rust_file_list_build(RustVector<FiosItem> *file_list, AbstractFileType abstract_filetype, SaveLoadOperation fop, bool show_dirs);
 void openttd_rust_file_list_clear(RustVector<FiosItem> *file_list);
-const FiosItem *openttd_rust_file_list_find_item(const RustVector<FiosItem> *file_list, OpenTTDByteSpan file);
 /** The filename, which lives for the process, or null data where no scenario matches. */
 OpenTTDByteSpan openttd_rust_find_scenario(const OpenTTDContentInfo &ci, bool md5sum);
 void openttd_rust_fios_bind(const OpenTTDFiosServices *services);

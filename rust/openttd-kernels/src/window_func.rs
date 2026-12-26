@@ -32,6 +32,8 @@ crate::abi::service_table! {
         pub close_window_by_id: extern "C" fn(u16, i32, bool, i32),
         /// `DeleteNewGRFInspectWindow(feature, index)`.
         pub delete_newgrf_inspect_window: extern "C" fn(u8, u32),
+        /// `GetMainWindow()`.
+        pub get_main_window: extern "C" fn() -> *mut Window,
         /// `InvalidateNewGRFInspectWindow(feature, index)`.
         pub invalidate_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `InvalidateWindowClassesData(cls, data, gui_scope)`.
@@ -63,6 +65,9 @@ extern "C" fn unbound_close_window_by_id(_: u16, _: i32, _: bool, _: i32) {
     std::process::abort()
 }
 extern "C" fn unbound_delete_newgrf_inspect_window(_: u8, _: u32) {
+    std::process::abort()
+}
+extern "C" fn unbound_get_main_window() -> *mut Window {
     std::process::abort()
 }
 extern "C" fn unbound_invalidate_newgrf_inspect_window(_: u8, _: u32) {
@@ -100,6 +105,7 @@ static UNBOUND: Services = Services {
     close_window_by_class: unbound_close_window_by_class,
     close_window_by_id: unbound_close_window_by_id,
     delete_newgrf_inspect_window: unbound_delete_newgrf_inspect_window,
+    get_main_window: unbound_get_main_window,
     invalidate_newgrf_inspect_window: unbound_invalidate_newgrf_inspect_window,
     invalidate_window_classes_data: unbound_invalidate_window_classes_data,
     invalidate_window_data: unbound_invalidate_window_data,
@@ -197,6 +203,19 @@ pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: 
 pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
     // Note: the native window container remains stable, even when deleting windows.
     (services().close_window_by_class)(cls.to_underlying(), data);
+}
+
+/// `GetMainWindow`: get the main window, i.e. the one with number 0 of its class.
+pub(crate) fn get_main_window() -> *mut Window {
+    (services().get_main_window)()
+}
+
+/// `w->viewport->zoom`, of a live window that has a viewport.
+#[expect(unsafe_code, reason = "a field-sized load of the window's viewport")]
+pub(crate) fn viewport_zoom(w: *const Window) -> crate::zoom_type::ZoomLevel {
+    let viewport = (services().window_viewport)(w);
+    // SAFETY: The caller's live window owns its viewport.
+    unsafe { (*viewport).zoom }
 }
 
 /// The viewports of `Window::IterateFromBack()`, without the windows that have none, each
@@ -361,10 +380,14 @@ pub(crate) mod testing {
         let viewport = window.expect("a window of the list").as_ref();
         viewport.map_or(std::ptr::null(), std::ptr::from_ref)
     }
+    extern "C" fn get_main_window() -> *mut Window {
+        unreachable!("no test has a main window")
+    }
     static WINDOWS: Services = Services {
         close_window_by_class,
         close_window_by_id,
         delete_newgrf_inspect_window,
+        get_main_window,
         invalidate_newgrf_inspect_window,
         invalidate_window_classes_data,
         invalidate_window_data,

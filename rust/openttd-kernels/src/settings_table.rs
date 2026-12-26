@@ -934,6 +934,11 @@ pub(crate) fn reinit_all_windows(zoom_changed: bool) {
     (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
 }
 
+/// `SaveToConfig`.
+pub(crate) fn save_to_config() {
+    (services().save_to_config)();
+}
+
 /// `SetupWidgetDimensions`.
 pub(crate) fn setup_widget_dimensions() {
     (crate::gfxinit::services().setup_widget_dimensions)();

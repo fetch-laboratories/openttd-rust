@@ -303,6 +303,11 @@ impl RoadTypeInfoRef {
         }
     }
 
+    /// `RoadTypeInfo::grffile[rotsg]`.
+    pub(crate) fn grffile(self, rotsg: u8) -> *const GRFFile {
+        read_field!(self.0, grffile[usize::from(rotsg)])
+    }
+
     /// Store `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.
     pub(crate) fn set_grffile(self, rotsg: u8, grffile: *const GRFFile) {
         write_field!(self.0, grffile[usize::from(rotsg)], grffile);

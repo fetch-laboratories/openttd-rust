@@ -28,9 +28,6 @@ uint8_t openttd_rust_set_string_setting(const OpenTTDSettingDesc &sd, OpenTTDByt
 /** Calls append(target, sd) for each setting with SettingFlag::Sandbox. */
 void openttd_rust_sandbox_settings(void *target, void (OPENTTD_RUST_CALL *append)(void *, const OpenTTDSettingDesc *) noexcept);
 /* The functions of settings_func.h. */
-void openttd_rust_iconsole_set_setting(OpenTTDByteSpan name, OpenTTDByteSpan value, uint8_t force_newgame);
-void openttd_rust_iconsole_get_setting(OpenTTDByteSpan name, uint8_t force_newgame);
-void openttd_rust_iconsole_list_settings(OpenTTDByteSpan prefilter);
 void openttd_rust_ini_load_window_settings(const OpenTTDIniLoadFile &ini, OpenTTDByteSpan grpname, OpenTTDWindowPreferences *desc);
 void openttd_rust_ini_save_window_settings(OpenTTDIniLoadFile &ini, OpenTTDByteSpan grpname, OpenTTDWindowPreferences *desc);
 /* The tables' part of settings.cpp's configuration files. The three files may be one when loading. */

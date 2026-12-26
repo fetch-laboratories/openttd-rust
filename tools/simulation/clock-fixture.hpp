@@ -2,7 +2,7 @@
 #ifndef SIMULATION_CLOCK_FIXTURE_HPP
 #define SIMULATION_CLOCK_FIXTURE_HPP
 #ifdef WITH_RUST
-#include "rust/clock_native.hpp"
+#include "rust/clock_ffi.h"
 #include "rust/debug_ffi.h"
 #include "session-fixture.hpp"
 extern "C" OpenTTDDebugPrint *openttd_test_debug_print_exchange(OpenTTDDebugPrint *print);

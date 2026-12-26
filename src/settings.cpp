@@ -875,21 +875,12 @@ static_assert(MIN_SERVINT_MINUTES == 1 && MAX_SERVINT_MINUTES == 30);
 static_assert(DEF_SERVINT_PERCENT == 50 && MIN_SERVINT_PERCENT == 5 && MAX_SERVINT_PERCENT == 90 && AM_ORIGINAL == 0 && CCF_TRACK.base() == 0);
 static_assert(CalendarTime::DEF_MINUTES_PER_YEAR == 12 && CalendarTime::FROZEN_MINUTES_PER_YEAR == 0 && CalendarTime::MAX_MINUTES_PER_YEAR == 10080);
 
-/** Set a setting with the text of its value. */
-void IConsoleSetSetting(std::string_view name, std::string_view value, bool force_newgame) { openttd_rust_iconsole_set_setting(RustByteSpan(name), RustByteSpan(value), force_newgame); }
-
 void IConsoleSetSetting(std::string_view name, int value)
 {
 	const SettingDesc *sd = GetSettingFromName(name);
 	assert(sd != nullptr);
 	SetSettingValue(sd->AsIntSetting(), value);
 }
-
-/** Output value of a specific setting to the console. */
-void IConsoleGetSetting(std::string_view name, bool force_newgame) { openttd_rust_iconsole_get_setting(RustByteSpan(name), force_newgame); }
-
-/** List all settings, or those whose name contains the prefilter, and their value to the console. */
-void IConsoleListSettings(std::string_view prefilter) { openttd_rust_iconsole_list_settings(RustByteSpan(prefilter)); }
 
 std::vector<const SettingDesc *> GetSandboxSettings()
 {
