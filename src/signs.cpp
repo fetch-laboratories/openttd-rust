@@ -12,9 +12,6 @@
 #include "company_func.h"
 #include "signs_base.h"
 #include "signs_func.h"
-#include "strings_func.h"
-
-#include "table/strings.h"
 
 #include "safeguards.h"
 

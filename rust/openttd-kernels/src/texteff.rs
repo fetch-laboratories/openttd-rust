@@ -17,7 +17,7 @@ use crate::geometry_type::Point;
 use crate::gfx_type::{Colours, DrawPixelInfo};
 use crate::landscape::remap_coords;
 use crate::openttd::GameMode;
-use crate::services::{ByteSpan, ffi_slice};
+use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::session::{game_mode, pause_mode};
 use crate::settings_type::{settings_client, settings_game};
@@ -336,7 +336,7 @@ pub(crate) fn update_filling_percent(te_id: TextEffectID, percent: u8, string: S
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_add_rising_text(msg: ByteSpan, center: i32, y: i32) {
     // SAFETY: This function's contract.
-    let msg = unsafe { ffi_slice(msg.data, msg.size) }.to_vec();
+    let msg = unsafe { msg.bytes() }.to_vec();
     add_rising_text(EncodedString::from_encoded(msg), Point { x: center, y });
 }
 

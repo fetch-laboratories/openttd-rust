@@ -692,6 +692,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     drop(recording);
 
     assert_eq!(drain(), deletion_steps());
+    assert_eq!(crate::texteff::testing::shown(), []);
     assert_eq!(crate::services_assert::failure_count(), 0);
 }
 

@@ -77,27 +77,26 @@ fn with_tree<R>(access: impl FnOnce(&mut ViewportSignKdtree) -> R) -> R {
     access(unsafe { &mut *VIEWPORT_SIGN_KDTREE.get() })
 }
 
-impl ViewportSignKdtree {
-    /// `ViewportSignKdtreeItem::MakeStation`, `MakeWaypoint`, `MakeTown` or `MakeSign`.
-    fn make(&mut self, id: ItemID, sign: &TrackedViewportSign) -> ViewportSignKdtreeItem {
-        native_assert!(sign.kdtree_valid);
+/// `ViewportSignKdtreeItem::MakeStation`, `MakeWaypoint`, `MakeTown` or `MakeSign`, with
+/// `_viewport_sign_maxwidth`.
+fn make(maxwidth: &mut i32, id: ItemID, sign: &TrackedViewportSign) -> ViewportSignKdtreeItem {
+    native_assert!(sign.kdtree_valid);
 
-        // Assume the sign can be a candidate for drawing, so measure its width
-        let width = sign.base.width_normal.max(sign.base.width_small);
-        self.maxwidth = self.maxwidth.max(width.into());
+    // Assume the sign can be a candidate for drawing, so measure its width
+    let width = sign.base.width_normal.max(sign.base.width_small);
+    *maxwidth = (*maxwidth).max(width.into());
 
-        ViewportSignKdtreeItem {
-            id,
-            center: sign.base.center,
-            top: sign.base.top,
-        }
+    ViewportSignKdtreeItem {
+        id,
+        center: sign.base.center,
+        top: sign.base.top,
     }
 }
 
 /// `_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::Make...(id))` of a live sign.
 pub(crate) fn insert(id: ItemID, sign: &TrackedViewportSign) {
     with_tree(|signs| {
-        let item = signs.make(id, sign);
+        let item = make(&mut signs.maxwidth, id, sign);
         signs.tree.insert(item, &coordinate);
     });
 }
@@ -107,7 +106,7 @@ pub(crate) fn insert(id: ItemID, sign: &TrackedViewportSign) {
 pub(crate) fn remove(id: ItemID, sign: &TrackedViewportSign) {
     if sign.kdtree_valid {
         with_tree(|signs| {
-            let item = signs.make(id, sign);
+            let item = make(&mut signs.maxwidth, id, sign);
             signs.tree.remove(item, &coordinate);
         });
     }
@@ -153,14 +152,11 @@ pub(crate) fn rebuild_viewport_kdtree(s: &Shared) {
     signs.extend(iterate_signs().map(|si| (ItemID::Sign(si.index()), si.sign())));
     signs.retain(|(_, sign)| sign.kdtree_valid);
 
-    with_tree(|tree| {
+    with_tree(|ViewportSignKdtree { tree, maxwidth }| {
         // Reset biggest size sign seen
-        tree.maxwidth = 0;
-        let items: Vec<_> = signs
-            .iter()
-            .map(|(id, sign)| tree.make(*id, sign))
-            .collect();
-        tree.tree.build(items, &coordinate);
+        *maxwidth = 0;
+        let items = signs.iter().map(|(id, sign)| make(maxwidth, *id, sign));
+        tree.build(items, &coordinate);
     });
 }
 
