@@ -1,18 +1,25 @@
-"""Configuration files that both games read and write back, compared as bytes (#1394).
+"""Configuration files that both games read and write back, compared as bytes (#1394, #1321).
 
-No other scenario compares a written configuration file. Each case here is a folder of
-made-up files that each game gets in its own place: a start reaches the title screen, ends
-after a tick and saves every configuration file as it does so, and a second start reads what
-the first wrote. A last case ends a file inside a tar without a newline.
+Each case here is a folder of made-up files that each game gets in its own place: a start
+reaches the title screen, ends after a tick and saves every configuration file as it does so,
+and a second start reads what the first wrote. The cases hold files of every older version,
+damaged and missing ones, and ones that cannot be written. A case with a console is a
+dedicated server instead, which reads its files again when it starts another game, and logs
+every critical error then. A last case ends a file inside a tar without a newline.
 """
 
+import hashlib
 import re
+import stat
 import subprocess
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import core, files
+from .console import DATE
+from .newgrf_loading import grf
 
 NAME = "ini-round-trip"
 
@@ -33,6 +40,7 @@ MASKED = re.compile(
     rb"|version_string) = .*$",
     re.MULTILINE,
 )
+REVISION = re.compile(r"^(OpenTTD Game Console Revision 7 - ).*$")
 VERSION_NUMBER = re.compile(rb"^(version_number) = ([0-9A-F]{8})$", re.MULTILINE)
 # The bit of `_openttd_newgrf_version` that only a build of a release tag sets.
 RELEASE_BIT = 1 << 19
@@ -120,6 +128,15 @@ class Case:
     # What it must report in that start.
     reports: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
+    # Folders beside the files, the rights of files, and files that are links to another.
+    folders: tuple[str, ...] = ()
+    modes: Mapping[str, int] = field(default_factory=dict)
+    links: Mapping[str, str] = field(default_factory=dict)
+    # What a dedicated server reads from its console, and what the original must log there.
+    console: tuple[str, ...] = ()
+    logs: tuple[str, ...] = ()
+    # The second start reads what the first wrote.
+    starts: int = 2
 
 
 # Where the game looks for the locale; a start has only the case's own.
@@ -248,6 +265,394 @@ CASES = (
 )
 
 
+def versioned(contents: bytes, version: str) -> bytes:
+    return contents + f"[version]\nini_version = {version}\n".encode()
+
+
+# One item for each conversion of an older version, and for each part that a save removes.
+OLD_ITEMS = (
+    b"[patches]\nmax_loan = 1\n[yapf]\nb = 2\n[gameopt]\nunits = metric\n"
+    b"[linkgraph]\nrecalc_interval = 9\nrecalc_time = 40\n"
+    b"[network]\nserver_advertise = true\nuse_relay_service = never\n"
+    b"client_name = Generic\nserver_password = generic\n"
+    b"[gui]\nautosave = quarterly\nright_mouse_wnd_close = true\n"
+    b"[game_creation]\ngeneration_seed = 1\nmap_x = 7\ngeneration_seed = 2\n"
+    b"[server_bind_addresses]\n127.0.0.1\n[servers]\ngeneric.invalid:3979\n"
+    b"[bans]\n192.0.2.1\n[server_authorized_keys]\nAA11\n"
+)
+# Their new names, which a conversion must leave alone.
+NEW_ITEMS = (
+    b"[network]\nserver_advertise = true\nserver_game_type = invite-only\n"
+    b"[gui]\nautosave = quarterly\nautosave_interval = 7\n"
+    b"right_mouse_wnd_close = true\nright_click_wnd_close = sticky\n"
+)
+PRIVATE = (
+    b"[private]\n[network]\nclient_name = Private\nserver_name = Private too\n"
+    b"use_relay_service = ask\n[servers]\nprivate.invalid:3979\n[bans]\n192.0.2.3\n"
+)
+SECRETS = b"[secrets]\n[network]\nserver_password = secret\nrcon_password = too\n"
+FAVOURITES = b"[fav_stations]\n01020304|5\n[badges_trains]\npower = ?!2\n"
+FULL = {
+    "openttd.cfg": versioned(b"[gui]\nautosave_interval = 11\n", "7"),
+    "private.cfg": versioned(PRIVATE, "7"),
+    "secrets.cfg": versioned(SECRETS, "7"),
+    "favs.cfg": versioned(FAVOURITES, "7"),
+}
+
+
+def older(
+    name: str, version: str, *expects: tuple[str, bytes], items: bytes = OLD_ITEMS
+) -> Case:
+    """A file of a version, beside a private and a secrets file that differ from it."""
+    contents = FULL | {"openttd.cfg": versioned(items, version)}
+    return Case(f"version-{name}", contents, expects, starts=1)
+
+
+SEED = ("openttd.cfg", b"\ngeneration_seed = 1\n")
+MADE_PRIVATE = ("private.cfg", b"\nclient_name = Private\n")
+MADE_GENERIC = ("private.cfg", b"\nclient_name = Generic\n")
+CLOSES = ("openttd.cfg", b"\nright_click_wnd_close = yes\n")
+SAVES = ("openttd.cfg", b"\nautosave_interval = 30\n")
+NEVER = ("private.cfg", b"\nuse_relay_service = never\n")
+SECONDS = ("openttd.cfg", b"\nrecalc_interval = 18\nrecalc_time = 80\n")
+PUBLIC = ("openttd.cfg", b"\nserver_game_type = public\n")
+VERSIONS = (
+    older("0", "0", MADE_GENERIC, PUBLIC, SECONDS, NEVER, SAVES, CLOSES),
+    older("1", "1", MADE_PRIVATE, PUBLIC, SECONDS, NEVER, SAVES, CLOSES),
+    older("2", "2", MADE_PRIVATE, SECONDS, NEVER, SAVES, CLOSES),
+    older("3", "3", MADE_PRIVATE, NEVER, SAVES, CLOSES),
+    older("4", "4", MADE_PRIVATE, SAVES, CLOSES),
+    older("5", "5", MADE_PRIVATE, CLOSES),
+    older("6", "6", MADE_PRIVATE),
+    older("7", "7", MADE_PRIVATE, SEED),
+    older("later", "8", MADE_PRIVATE, SEED),
+    older("then-letters", "7x", MADE_PRIVATE, SEED),
+    older("letters", "x", MADE_GENERIC),
+    older("signed", "-1", MADE_GENERIC),
+    older("positive", "+7", MADE_GENERIC),
+    older("too-large", "99999999999", MADE_GENERIC),
+    older("empty", "", MADE_GENERIC),
+    # The defaults of the link graph are multiplied too.
+    older("defaults", "1", ("openttd.cfg", b"\nrecalc_interval = 16\n"), items=b""),
+    *(
+        older(
+            f"new-names-{version}",
+            str(version),
+            ("openttd.cfg", b"\nserver_game_type = invite-only\n"),
+            ("openttd.cfg", b"\nautosave_interval = 7\n"),
+            ("openttd.cfg", b"\nright_click_wnd_close = sticky\n"),
+            items=NEW_ITEMS,
+        )
+        for version in range(6)
+    ),
+)
+
+
+def old_words(
+    autosave: str, interval: int, relay: str, taken: str, boolean: str, public: str
+) -> Case:
+    """The words of the old settings, and what the original makes of them."""
+    items = (
+        f"[network]\nserver_advertise = {boolean}\nuse_relay_service = {relay}\n"
+        f"[gui]\nautosave = {autosave}\nright_mouse_wnd_close = {boolean}\n"
+    )
+    closes = "yes" if public == "public" else "no"
+    return older(
+        f"words-{autosave}".replace(" ", "-"),
+        "1",
+        ("openttd.cfg", f"\nautosave_interval = {interval}\n".encode()),
+        ("openttd.cfg", f"\nserver_game_type = {public}\n".encode()),
+        ("openttd.cfg", f"\nright_click_wnd_close = {closes}\n".encode()),
+        ("private.cfg", f"\nuse_relay_service = {taken}\n".encode()),
+        items=items.encode(),
+    )
+
+
+# A bad word leaves what the setting has: the default, or the private file's `ask`.
+WORDS = (
+    old_words("off", 0, "never", "never", "true", "public"),
+    old_words("monthly", 10, "ask", "ask", "false", "local"),
+    old_words("quarterly", 30, "allow", "allow", "on", "public"),
+    old_words("half year", 60, "Never", "ask", "off", "local"),
+    old_words("yearly", 120, "", "ask", "1", "public"),
+    old_words("weekly", 10, "0", "ask", "0", "local"),
+    # A number stands for the word at its place.
+    old_words("4", 120, "often", "ask", "True", "local"),
+    old_words("5", 10, "never", "never", "2", "local"),
+)
+
+# The 18 numbers of the old difficulty; the fifth is the maximum loan in thousands.
+DIFFICULTY = "2,1,3,2,400,3,1,2,0,2,3,2,1,1,0,1,1,2"
+OTHER_ROWS = (
+    b"currency = USD\nunits = metric\ntown_name = french\nlandscape = arctic\n"
+    b"snow_line_height = 56\nroad_side = left\n"
+)
+OWN_GROUPS = (
+    b"[locale]\ncurrency = CHF\n[game_creation]\ntown_name = german\n"
+    b"landscape = tropic\nsnow_line_height = 5\n[vehicle]\nroad_side = right\n"
+)
+MAX_LOAN = b"\nmax_loan = %d\n"
+
+
+def game_options(name: str, version: str, rows: bytes, *expects: bytes) -> Case:
+    contents = versioned(rows, version)
+    return Case(
+        f"gameopt-{name}-{version}",
+        {"openttd.cfg": contents},
+        tuple(("openttd.cfg", text) for text in expects),
+        starts=1,
+    )
+
+
+GAME_OPTIONS = tuple(
+    case
+    for version in ("0", "7")
+    for case in (
+        game_options(
+            "difficulty",
+            version,
+            f"[difficulty]\nmax_loan = 100000\n[gameopt]\ndiff_custom = {DIFFICULTY}\n".encode(),
+            MAX_LOAN % 400000,
+        ),
+        game_options(
+            "zeros",
+            version,
+            b"[difficulty]\nmax_loan = 100000\n[gameopt]\ndiff_custom = "
+            + b",".join([b"0"] * 18)
+            + b"\n",
+            MAX_LOAN % 100000,
+        ),
+        # A list of another length is an error, which the title screen queues.
+        game_options(
+            "short",
+            version,
+            b"[difficulty]\nmax_loan = 100000\n[gameopt]\ndiff_custom = 1,2,3\n",
+            MAX_LOAN % 100000,
+        ),
+        game_options("rows", version, b"[gameopt]\n" + OTHER_ROWS),
+        game_options("own-groups", version, OWN_GROUPS + b"[gameopt]\n" + OTHER_ROWS),
+        # Only the original land generator takes no custom sea level.
+        game_options(
+            "sea-level",
+            version,
+            b"[game_creation]\nland_generator = 0\n"
+            b"[difficulty]\nquantity_sea_lakes = 4\n",
+            b"\nquantity_sea_lakes = 1\n",
+        ),
+    )
+)
+
+
+def without(name: str) -> dict[str, bytes]:
+    return {file: contents for file, contents in FULL.items() if file != name}
+
+
+CUT = b"[gui]\nautosave_interval = 11\n[network]\nserver_po"
+DAMAGED = (
+    # The private and the secret settings go with the version of the missing file.
+    Case(
+        "missing-openttd",
+        without("openttd.cfg"),
+        (("private.cfg", b"\nclient_name = \n"), ("secrets.cfg", b"_password = \n")),
+    ),
+    *(
+        Case(
+            f"missing-{name}", without(f"{name}.cfg"), ((f"{name}.cfg", b"[version]"),)
+        )
+        for name in ("private", "secrets", "favs")
+    ),
+    *(
+        Case(
+            f"cut-{name}",
+            FULL | {f"{name}.cfg": FULL[f"{name}.cfg"][:length]},
+            ((f"{name}.cfg", b"[version]"),),
+        )
+        for name, length in (("private", 40), ("secrets", 33), ("favs", 25))
+    ),
+    Case("cut-openttd", FULL | {"openttd.cfg": CUT}, (("openttd.cfg", b"server_po"),)),
+    # Without its group a file gets no warning.
+    Case(
+        "no-warnings",
+        FULL
+        | {
+            "private.cfg": FULL["private.cfg"].removeprefix(b"[private]\n"),
+            "secrets.cfg": FULL["secrets.cfg"].removeprefix(b"[secrets]\n"),
+        },
+        (("private.cfg", b"[network]\nclient_name = Private\n"),),
+    ),
+    # A save that cannot make one file goes on with the next.
+    *(
+        Case(
+            f"unwritable-{name}",
+            FULL,
+            (("favs.cfg", b"[version]"),),
+            folders=(f"{name}.cfg.new",),
+        )
+        for name in ("openttd", "private", "secrets", "favs")
+    ),
+    Case(
+        "failed-rename",
+        without("private.cfg") | {"private.cfg/inside": b""},
+        (("secrets.cfg", b"[version]"),),
+        ("private.cfg failed; configuration not saved: ",),
+    ),
+    # Each save makes new files: rights and links are lost.
+    Case(
+        "rights-and-links",
+        without("private.cfg") | {"elsewhere": FULL["private.cfg"]},
+        (MADE_PRIVATE,),
+        modes={"secrets.cfg": 0o600},
+        links={"private.cfg": "elsewhere"},
+    ),
+)
+
+
+def made_grf(
+    identifier: bytes, name: bytes, *actions: bytes, version: int = 8
+) -> bytes:
+    """A NewGRF that has a name and, with an action, a purpose."""
+    action8 = b"\x08" + bytes((version,)) + identifier + name + b"\0Made up\0"
+    return grf([action8, *actions], 2)
+
+
+# To forbid another file is unsafe in a static one.
+FORBIDS = b"\x0e\x01NONE"
+GRFS = {
+    "newgrf/one.grf": made_grf(b"CF01", b"One"),
+    "newgrf/two.grf": made_grf(b"CF02", b"Two"),
+    "newgrf/two-again.grf": made_grf(b"CF02", b"Two again"),
+    "newgrf/unsafe.grf": made_grf(b"CF03", b"Unsafe", FORBIDS),
+    "newgrf/system.grf": made_grf(b"\xffF04", b"System"),
+    "newgrf/invalid.grf": made_grf(b"CF05", b"Invalid", version=9),
+    "newgrf/still.grf": made_grf(b"CF06", b"Still"),
+    "newgrf/moved.grf": made_grf(b"CF07", b"Moved"),
+}
+MANY = {f"newgrf/{i:03}.grf": made_grf(b"M%03d" % i, b"Many") for i in range(257)}
+
+
+def listed(name: str, checksum: str = "") -> bytes:
+    """The item of a file under a name that does not exist."""
+    contents = GRFS[f"newgrf/{name}.grf"]
+    identifier = contents[contents.index(b"\x08\x08CF") + 2 :][:4].hex().upper()
+    checksum = checksum or md5_of_data(contents)
+    return f"{identifier}|{checksum}|gone.grf".encode()
+
+
+def md5_of_data(contents: bytes) -> str:
+    """The checksum of a file is over its data section."""
+    size = int.from_bytes(contents[10:14], "little")
+    return hashlib.md5(contents[: 14 + size]).hexdigest().upper()
+
+
+SERVER = (
+    b"[network]\nreload_cfg = true\nserver_port = 0\nserver_admin_port = 0\n"
+    b"[game_creation]\nmap_x = 6\nmap_y = 6\nstarting_year = 1950\ntown_name = english\n"
+    b"[difficulty]\nmax_no_competitors = 0\nnumber_towns = 0\nindustry_density = 0\n"
+)
+BOUND = versioned(PRIVATE + b"[server_bind_addresses]\n127.0.0.1\n127.0.0.2\n", "7")
+NEWGRFS = (
+    b"[newgrf]\none.grf = 1 2,3\n"
+    + listed("two")
+    + b" = 4\ntwo-again.grf =\n"
+    + listed("moved", "00" * 16)
+    + b"\nmissing.grf = 1\n12345678|also-missing.grf =\n12|short.grf =\n"
+    b"43463036|not-a-checksum|still.grf = 5 x\n"
+    b"unsafe.grf =\nsystem.grf =\ninvalid.grf =\none.grf =\n= 7\n"
+    b"[newgrf-static]\nunsafe.grf =\nstill.grf = 6,,7\nabsent-static.grf =\n"
+)
+AI_INFO = b"""class Made extends AIInfo {
+	function GetAuthor() { return "Made up"; }
+	function GetName() { return "MadeAI"; }
+	function GetDescription() { return "Made up"; }
+	function GetVersion() { return 1; }
+	function GetDate() { return "2026-12-26"; }
+	function CreateInstance() { return "Made"; }
+	function GetShortName() { return "MADE"; }
+	function GetAPIVersion() { return "15"; }
+	function GetSettings() {
+		AddSetting({name = "a", description = "A", min_value = 0, max_value = 9,
+			default_value = 1, flags = 0});
+	}
+}
+RegisterAI(Made());
+"""
+AIS = {
+    "ai/made/info.nut": AI_INFO,
+    "ai/made/main.nut": b"class Made extends AIController { function Start() {} }\n",
+}
+AI_PLAYERS = (
+    b"[ai_players]\nnone = b=2\nMadeAI = a=1\nAbsentAI = a=2\nMadeAI = a=3 a=x\nMadeAI =\n"
+    + b"".join(b"MadeAI = a=%d\n" % (i % 10) for i in range(4, 18))
+    + b"[game_scripts]\nAbsentGS = b=2\nnone =\n"
+)
+# A line may be read before there are commands. The second game reads the files that
+# `saveconfig` left.
+PLAYED = (
+    *(
+        "",
+        "",
+        "banlist",
+        "ban 192.0.2.9",
+        "banlist",
+        "saveconfig",
+        "ban 192.0.2.8",
+        "newgame",
+    ),
+    *("", "", "banlist", "unban 192.0.2.3", "unban 1", "unban 9", "banlist"),
+    *("setting server_name Renamed", "saveconfig", "exit"),
+)
+RELOADED = ("", "", "newgame", "", "", "exit")
+SERVERS = (
+    Case(
+        "played",
+        FULL
+        | {"openttd.cfg": versioned(SERVER + AI_PLAYERS, "7"), "private.cfg": BOUND}
+        | AIS,
+        (
+            ("private.cfg", b"\n[server_bind_addresses]\n127.0.0.1 = \n127.0.0.2 = \n"),
+            ("openttd.cfg", b"\n[ai_players]\nnone = \nMadeAI = a=1\nMadeAI = "),
+        ),
+        ("The AI by the name 'AbsentAI' was no longer found",),
+        console=PLAYED,
+        logs=("  1) 192.0.2.3", "Unbanned 192.0.2.3.", "Unbanned 192.0.2.9."),
+    ),
+    Case(
+        "newgrfs",
+        FULL
+        | {"openttd.cfg": versioned(SERVER + NEWGRFS, "7"), "private.cfg": BOUND}
+        | GRFS,
+        (("openttd.cfg", b"\n[newgrf-static]\n43463036|"),),
+        console=RELOADED,
+        logs=(
+            "'missing.grf': not found",
+            "'unsafe.grf': unsafe for static use",
+            "'system.grf': system NewGRF",
+            "incompatible to this version",
+            "duplicate",
+            "error in array",
+        ),
+    ),
+    Case(
+        "too-many-newgrfs",
+        FULL
+        | {
+            "openttd.cfg": versioned(
+                SERVER
+                + b"[newgrf]\n"
+                + b"".join(b"%03d.grf =\n" % i for i in range(257)),
+                "7",
+            ),
+            "private.cfg": BOUND,
+        }
+        | MANY,
+        (("openttd.cfg", b"|254.grf = \n[version]\n"),),
+        console=RELOADED,
+        logs=("Too many NewGRFs",),
+    ),
+)
+CASES += (*VERSIONS, *WORDS, *GAME_OPTIONS, *DAMAGED, *SERVERS)
+
+
 def filler(length: int) -> bytes:
     """The comment that fills a block of a tar beside `length` bytes."""
     return b";" + b"-" * (512 - length - 2) + b"\n"
@@ -313,11 +718,14 @@ def shared(contents: bytes) -> bytes:
 
 @dataclass(frozen=True)
 class Observation:
-    """What one start did: its exit, the reader's reports, and the files it leaves."""
+    """What one start did: its exit, its reports, the files it leaves with the kind and the
+    rights of each, and what a server logged on its console."""
 
     exit: int
     reports: list[str]
     files: dict[str, bytes]
+    kinds: list[str]
+    log: list[str]
 
 
 @dataclass(frozen=True)
@@ -332,6 +740,10 @@ class Games:
 
 # A start that ends after a tick and saves the configuration.
 OPTIONS = ("-snull", "-mnull", "-vnull:ticks=1")
+# A server on any free port of this machine, which the cases' own files ask for.
+SERVE = ("-snull", "-mnull", "-G", "1321", "-D", "127.0.0.1")
+# The lines of the debug output that are compared.
+REPORTS = ("ini [", "configuration not saved: ", "was no longer found")
 
 
 def start(
@@ -340,8 +752,10 @@ def start(
     run: Path,
     locale: Mapping[str, str],
     options: tuple[str, ...] = OPTIONS,
+    console: tuple[str, ...] = (),
 ) -> Observation:
-    """Reach the title screen, with every folder of the user's below `run`."""
+    """Reach the title screen, or serve a game that reads `console`, with every folder of the
+    user's below `run`."""
     environment = {key: value for key, value in games.env.items() if key not in LOCALE}
     environment |= {
         "HOME": str(run),
@@ -353,16 +767,29 @@ def start(
         [str(games.binaries[role]), "-c", str(run / "openttd.cfg"), *options],
         cwd=games.builds[role],
         env=environment,
+        # The server takes a line a tick, also of a pipe that is closed.
+        input="".join(f"{line}\n" for line in console).encode(),
         capture_output=True,
         timeout=games.timeout,
         check=False,
     )
-    output = completed.stderr.decode(errors="surrogateescape").splitlines()
-    written = {
-        path.name: shared(path.read_bytes()) for path in sorted(run.glob("*.cfg*"))
-    }
-    reports = [line for line in output if "ini [" in line]
-    return Observation(completed.returncode, reports, written)
+
+    def lines(output: bytes) -> list[str]:
+        text = output.decode(errors="surrogateescape").replace(str(run), "<run>")
+        return [DATE.sub("", line) for line in text.splitlines()]
+
+    paths = sorted(run.glob("*.cfg*"))
+    written = {path.name: shared(path.read_bytes()) for path in paths if path.is_file()}
+    kinds = [f"{path.name}: {stat.filemode(path.lstat().st_mode)}" for path in paths]
+    reports = [
+        line
+        for line in lines(completed.stderr)
+        if any(report in line for report in REPORTS)
+    ]
+    log = [REVISION.sub(r"\1<MASKED>", line) for line in lines(completed.stdout)]
+    return Observation(
+        completed.returncode, reports, written, kinds, log if console else []
+    )
 
 
 def compare(where: str, reference: Observation, candidate: Observation) -> list[str]:
@@ -372,7 +799,8 @@ def compare(where: str, reference: Observation, candidate: Observation) -> list[
         problems.append(f"{where}: exits {reference.exit} and {candidate.exit}")
     pairs: list[tuple[str, list[str] | list[bytes], list[str] | list[bytes]]] = [
         ("reports", reference.reports, candidate.reports),
-        ("names of the files", [*reference.files], [*candidate.files]),
+        ("files", reference.kinds, candidate.kinds),
+        ("console logs", reference.log, candidate.log),
     ]
     pairs += [
         (
@@ -390,35 +818,58 @@ def compare(where: str, reference: Observation, candidate: Observation) -> list[
     return problems
 
 
+def arrange(case: Case, run: Path) -> None:
+    """Make the case's files in a game's folder."""
+    for name, contents in case.files.items():
+        (run / name).parent.mkdir(parents=True, exist_ok=True)
+        (run / name).write_bytes(contents)
+    for name in case.folders:
+        (run / name).mkdir()
+    for name, mode in case.modes.items():
+        (run / name).chmod(mode)
+    for name, target in case.links.items():
+        (run / name).symlink_to(target)
+
+
+def unmet(case: Case, original: Observation) -> list[str]:
+    """What the original's first start did not do, though the case is there for it."""
+    problems = [
+        f"the original's {name} does not hold {text!r}"
+        for name, text in case.expects
+        if text not in original.files.get(name, b"")
+    ]
+    for where, texts, lines in (
+        ("report", case.reports, original.reports),
+        ("log", case.logs, original.log),
+    ):
+        problems += [
+            f"the original did not {where} {text!r}"
+            for text in texts
+            if not any(text in line for line in lines)
+        ]
+    return problems
+
+
 def run_case(games: Games, case: Case, folder: Path) -> tuple[int, list[str]]:
-    """Two starts of both games: the bytes the original wrote, and every departure."""
+    """The case's starts of both games: the bytes the original wrote, and every departure."""
     problems: list[str] = []
     for role in core.ROLES:
-        run = folder / case.name / role
-        run.mkdir(parents=True)
-        for name, contents in case.files.items():
-            (run / name).write_bytes(contents)
+        arrange(case, folder / case.name / role)
     size = 0
-    for number in ("first", "second"):
+    options = SERVE if case.console else OPTIONS
+    for number in ("first", "second")[: case.starts]:
         seen = {
-            role: start(games, role, folder / case.name / role, case.env)
+            role: start(
+                games, role, folder / case.name / role, case.env, options, case.console
+            )
             for role in core.ROLES
         }
-        written = seen["reference"].files
         where = f"{case.name}, {number} start"
         problems += compare(where, seen["reference"], seen["candidate"])
-        size = sum(map(len, written.values()))
+        size = sum(map(len, seen["reference"].files.values()))
         if number == "first":
-            problems += [
-                f"{where}: the original's {name} does not hold {text!r}"
-                for name, text in case.expects
-                if text not in written.get(name, b"")
-            ]
-            problems += [
-                f"{where}: the original did not report {text!r}"
-                for text in case.reports
-                if not any(text in line for line in seen["reference"].reports)
-            ]
+            found = unmet(case, seen["reference"])
+            problems += [f"{where}: {problem}" for problem in found]
     return size, problems
 
 
@@ -429,9 +880,12 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     games = Games(job.binaries, job.builds, job.timeout, job.env)
     observed: dict[str, int] = {}
     problems: list[str] = []
-    for case in CASES:
-        observed[case.name], found = run_case(games, case, folder)
-        problems += found
+    # A start mostly waits, for the disk and for its next tick.
+    with ThreadPoolExecutor() as pool:
+        ran = pool.map(lambda case: run_case(games, case, folder), CASES)
+        for case, (size, found) in zip(CASES, ran, strict=True):
+            observed[case.name] = size
+            problems += found
     for listing in (PAST_THE_END, QUOTED_EMPTY):
         _, found = files.run_case(listing, job.binaries, folder, job.timeout, job.env)
         problems += found

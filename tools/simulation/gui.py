@@ -547,6 +547,21 @@ SCRIPTS = {
         ),
         ("CmdLevelLand", "CmdBuildSingleRail", "CmdBuildRailroadTrack", "CmdClearArea"),
     ),
+    # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
+    "gui-config-errors": Script(
+        "8bpp-optimized",
+        (
+            click("the missing NewGRF's error: close it", 188, 210),
+            click("the first setting's error: close it", 188, 210),
+            click("the second setting's error: close it", 188, 210),
+            click("the list's error: close it", 188, 210),
+        ),
+        settings={
+            "gui": {"autosave_interval": "many", "window_snap_radius": "3x"},
+            "music": {"custom_1": "1,2,3"},
+            "newgrf": {"missing.grf": "1"},
+        },
+    ),
 }
 
 
