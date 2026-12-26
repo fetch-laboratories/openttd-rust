@@ -25,6 +25,8 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 - Keep warm-cache Full within ~15 min (parallelize, don't serialize).
 - Drafts skip Quick until ready/requested. Quick-checker, debt, `clippy.toml`, and [docs-only](workflow.md#change-types) PRs run Quick alone in Full. `Full validation` publishes only when every selected job succeeds.
 
+- Each workflow that checks out sets `GIT_HTTP_LOW_SPEED_*` and `RUSTUP_DOWNLOAD_TIMEOUT`, so a transfer that stands still fails after a minute and is retried (`actions/checkout` tries three times) instead of holding its job to the limit (#1528). A new workflow with a checkout needs them too; `tools/test-ci-workflows.py` checks.
+
 ## Requesting CI
 
 Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#checks).

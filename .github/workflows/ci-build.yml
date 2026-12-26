@@ -60,6 +60,11 @@ permissions:
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
+  # A stalled transfer fails after a minute instead of hanging to the job's limit, and
+  # actions/checkout, our fetch loops and rustup then retry it (#1528).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  RUSTUP_DOWNLOAD_TIMEOUT: 60
 
 # Protected pushes queue without cancelling the running validation; a newer
 # push replaces a pending one, so a burst of merges validates the newest tip.

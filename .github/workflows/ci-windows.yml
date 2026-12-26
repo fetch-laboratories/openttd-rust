@@ -21,6 +21,11 @@ on:
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
+  # A stalled transfer fails after a minute instead of hanging to the job's limit, and
+  # actions/checkout, our fetch loops and rustup then retry it (#1528).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  RUSTUP_DOWNLOAD_TIMEOUT: 60
 
 jobs:
   windows:
@@ -44,6 +49,13 @@ jobs:
 
     - name: Setup vcpkg
       id: vcpkg
+      continue-on-error: true
+      uses: OpenTTD/actions/setup-vcpkg@v6
+
+    # The action clones vcpkg once; git removes the folder of a clone that failed.
+    - name: Setup vcpkg again after a failure
+      id: vcpkg-again
+      if: steps.vcpkg.outcome == 'failure'
       uses: OpenTTD/actions/setup-vcpkg@v6
 
     - name: Install OpenGFX
@@ -131,7 +143,7 @@ jobs:
       shell: bash
       run: |
         v=4.14.1
-        curl -fsSL -o ccache.zip "https://github.com/ccache/ccache/releases/download/v$v/ccache-$v-windows-x86_64.zip"
+        curl -fsSL --retry 3 --connect-timeout 30 --speed-time 60 -o ccache.zip "https://github.com/ccache/ccache/releases/download/v$v/ccache-$v-windows-x86_64.zip"
         echo "6219f3865ca59aec41ee4b678df171d5d35855ecb2b6dbbbd20690b3a68af7b4  ccache.zip" | sha256sum -c -
         unzip -q -j ccache.zip "ccache-$v-windows-x86_64/ccache.exe" -d "$RUNNER_TEMP/ccache-bin"
         rm ccache.zip
@@ -180,7 +192,7 @@ jobs:
         cmake -S . -B build \
           -GNinja \
           -DVCPKG_TARGET_TRIPLET=${{ inputs.arch }}-windows-static \
-          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake }}" \
+          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake || steps.vcpkg-again.outputs.vcpkg-cmake }}" \
           "${rust_parameters[@]}"
         echo "::endgroup::"
 
@@ -315,7 +327,7 @@ jobs:
           -DOPTION_USE_ASSERTS=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
           -DVCPKG_TARGET_TRIPLET=${{ inputs.arch }}-windows-static \
           -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/build/vcpkg_installed" \
-          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake }}"
+          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake || steps.vcpkg-again.outputs.vcpkg-cmake }}"
         cmake --build .local/build-tools-windows --target tools --parallel 4 -- -d keeprsp
 
     - name: Validate refusals and actual archive freshness
@@ -378,6 +390,6 @@ jobs:
       with:
         name: windows-vcpkg-${{ inputs.arch }}-logs
         path: |
-          ${{ steps.vcpkg.outputs.vcpkg-location }}/buildtrees/**/*.log
+          ${{ steps.vcpkg.outputs.vcpkg-location || steps.vcpkg-again.outputs.vcpkg-location }}/buildtrees/**/*.log
           build/vcpkg-manifest-install.log
           build/CMakeFiles/CMakeConfigureLog.yaml

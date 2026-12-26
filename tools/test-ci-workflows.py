@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -1521,6 +1522,86 @@ class AptInstallTests(unittest.TestCase):
             after["blacksmith-ubuntu-mirrors.txt"],
             "http://azure.archive.ubuntu.com/ubuntu/\n",
         )
+
+
+class StalledNetworkTests(unittest.TestCase):
+    """#1528: a fetch in actions/checkout stood still for 25 minutes in run 51837924499,
+    until its job's limit, and the queue dropped the PR."""
+
+    def test_every_workflow_that_checks_out_limits_a_stalled_transfer(self) -> None:
+        limits = {
+            "GIT_HTTP_LOW_SPEED_LIMIT": 1,
+            "GIT_HTTP_LOW_SPEED_TIME": 60,
+            "RUSTUP_DOWNLOAD_TIMEOUT": 60,
+        }
+        checked = 0
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            if "uses: actions/checkout@" not in path.read_text():
+                continue
+            checked += 1
+            environment = workflow(path.name).get("env", {})
+            self.assertEqual(environment, environment | limits, path.name)
+        self.assertGreater(checked, 0)
+
+    def test_git_gives_up_on_a_server_that_stands_still(self) -> None:
+        limits = workflow("ci-quick.yml")["env"]
+        environment: dict[str, str] = {str(k): str(v) for k, v in limits.items()}
+        environment |= {"PATH": os.environ["PATH"], "GIT_HTTP_LOW_SPEED_TIME": "1"}
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            # The connection opens, as the system accepts it, and nothing answers.
+            done = subprocess.run(
+                ["git", "ls-remote", f"http://127.0.0.1:{server.getsockname()[1]}/x"],
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("too slow", done.stderr)
+
+    def test_only_an_audit_that_ran_out_of_time_is_retried(self) -> None:
+        steps = {s.get("name"): s for s in job("ci-quick.yml", "rust")["steps"]}
+        script = cast(str, steps["Audit Rust dependencies"]["run"])
+        for results, code, runs in (
+            ([0], 0, 1),
+            ([1], 1, 1),
+            ([124, 0], 0, 2),
+            ([124, 1], 1, 2),
+            ([124, 124, 124], 124, 3),
+        ):
+            with (
+                self.subTest(results=results),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory)
+                answers = root / "answers"
+                answers.write_text("".join(f"{result}\n" for result in results))
+                for name, text in (
+                    ("curl", ""),
+                    ("sha256sum", "cat > /dev/null\n"),
+                    ("tar", ""),
+                    (
+                        "timeout",
+                        'read -r code < "$ANSWERS"\nsed -i 1d "$ANSWERS"\nexit "$code"\n',
+                    ),
+                ):
+                    (root / name).write_text(f"#!/bin/bash\n{text}")
+                    (root / name).chmod(0o755)
+                done = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-e", "-c", script],
+                    env={
+                        "PATH": f"{root}:{os.environ['PATH']}",
+                        "ANSWERS": str(answers),
+                        "TMPDIR": directory,
+                    },
+                    capture_output=True,
+                    check=False,
+                    timeout=60,
+                )
+                self.assertEqual(done.returncode, code, done.stderr)
+                left = len(answers.read_text().splitlines())
+                self.assertEqual(len(results) - left, runs)
 
 
 if __name__ == "__main__":
