@@ -465,7 +465,9 @@ crate::abi::shared_records! {
         pub pip: PipRecord,
         /// Type of the widget / nested widget.
         pub r#type: WidgetType => "WidgetType",
-        /// Class of the widget.
+        /// Class of the widget, which decides what C++ can cast it to and which body of an
+        /// operation is its own. What differs within a class, such as the kinds of buttons, goes
+        /// by `type`. Only the constructors write either, so that they always agree.
         pub widget_class: NWidgetClass => "NWidgetClass",
         /// Which dimensions can be resized.
         pub aspect_flags: AspectFlags => "AspectFlags",

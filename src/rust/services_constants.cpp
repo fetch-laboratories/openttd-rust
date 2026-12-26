@@ -63,6 +63,16 @@ static_assert(ES_HANDLED == 0 && ES_NOT_HANDLED == 1 && WC_NONE == 0 && SA_CENTE
 static_assert(SPR_WINDOW_RESIZE_RIGHT == SPR_OPENTTD_BASE + 44 && SPR_ARROW_DOWN == SPR_OPENTTD_BASE + 45 && SPR_ARROW_UP == SPR_OPENTTD_BASE + 46 && SPR_ARROW_LEFT == SPR_OPENTTD_BASE + 47 && SPR_ARROW_RIGHT == SPR_OPENTTD_BASE + 48);
 static_assert(SPR_PIN_UP == SPR_OPENTTD_BASE + 51 && SPR_PIN_DOWN == SPR_OPENTTD_BASE + 52 && SPR_WINDOW_RESIZE_LEFT == SPR_OPENTTD_BASE + 149 && SPR_WINDOW_SHADE == SPR_OPENTTD_BASE + 151 && SPR_WINDOW_UNSHADE == SPR_OPENTTD_BASE + 152);
 static_assert(SPR_WINDOW_DEBUG == SPR_OPENTTD_BASE + 153 && SPR_IMG_DELETE_LEFT == SPR_OPENTTD_BASE + 166 && SPR_IMG_DELETE_RIGHT == SPR_OPENTTD_BASE + 167 && SPR_WINDOW_DEFSIZE == SPR_OPENTTD_BASE + 168 && SPR_CLOSEBOX == 143);
+/** Whether the range of classes that a cast to \a Base accepts holds \a NWID exactly when \a NWID derives from it. */
+template <class Base, class NWID>
+static constexpr bool CLASS_RANGE_AGREES = std::is_base_of_v<Base, NWID> == (NWID::FIRST_CLASS >= Base::FIRST_CLASS && NWID::LAST_CLASS <= Base::LAST_CLASS);
+template <class NWID>
+static constexpr bool CLASS_RANGES_AGREE = CLASS_RANGE_AGREES<NWidgetBase, NWID> && CLASS_RANGE_AGREES<NWidgetContainer, NWID> && CLASS_RANGE_AGREES<NWidgetStacked, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetLayer, NWID> && CLASS_RANGE_AGREES<NWidgetPIPContainer, NWID> && CLASS_RANGE_AGREES<NWidgetHorizontal, NWID> && CLASS_RANGE_AGREES<NWidgetHorizontalLTR, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetVertical, NWID> && CLASS_RANGE_AGREES<NWidgetMatrix, NWID> && CLASS_RANGE_AGREES<NWidgetResizeBase, NWID> && CLASS_RANGE_AGREES<NWidgetSpacer, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetCore, NWID> && CLASS_RANGE_AGREES<NWidgetBackground, NWID> && CLASS_RANGE_AGREES<NWidgetViewport, NWID> && CLASS_RANGE_AGREES<NWidgetScrollbar, NWID> && CLASS_RANGE_AGREES<NWidgetLeaf, NWID>;
+static_assert(CLASS_RANGES_AGREE<NWidgetStacked> && CLASS_RANGES_AGREE<NWidgetLayer> && CLASS_RANGES_AGREE<NWidgetHorizontal> && CLASS_RANGES_AGREE<NWidgetHorizontalLTR> && CLASS_RANGES_AGREE<NWidgetVertical> && CLASS_RANGES_AGREE<NWidgetMatrix>);
+static_assert(CLASS_RANGES_AGREE<NWidgetSpacer> && CLASS_RANGES_AGREE<NWidgetBackground> && CLASS_RANGES_AGREE<NWidgetViewport> && CLASS_RANGES_AGREE<NWidgetScrollbar> && CLASS_RANGES_AGREE<NWidgetLeaf>);
 /* The record of a window is a base without padding at its end, behind the vtable pointer of Window. */
 static_assert(sizeof(OpenTTDWindow) == offsetof(OpenTTDWindow, unused) + sizeof(OpenTTDWindow::unused) && sizeof(OpenTTDWindow::unused) < alignof(OpenTTDWindow));
 

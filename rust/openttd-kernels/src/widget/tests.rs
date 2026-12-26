@@ -134,3 +134,92 @@ fn keys_move_through_a_list_and_stop_at_its_ends() {
     }
     assert_eq!(press(10, 4, 5, Key::WKC_LEFT), (false, 5));
 }
+
+/// Each constructor gives its widget the class that belongs to its type, and the 'real' widgets are
+/// those from the background on. `services_constants.cpp` checks the ranges of the C++ casts
+/// against the bases of the C++ classes.
+#[test]
+fn every_constructor_gives_the_class_of_its_type() {
+    use NWidgetClass as Class;
+    let grey = Colours::COLOUR_GREY;
+    let background = |tp| WidgetRecord::background(tp, grey, 0);
+    let scrollbar = |tp| WidgetRecord::scrollbar(tp, grey, 0);
+    let leaf = |tp| WidgetRecord::leaf(tp, grey, 0, WidgetData::NONE, STR_NULL);
+    let records = [
+        (
+            WidgetRecord::matrix(grey, 0),
+            WidgetType::NWID_MATRIX,
+            Class::Matrix,
+            false,
+        ),
+        (
+            WidgetRecord::spacer(1, 1),
+            WidgetType::NWID_SPACER,
+            Class::Spacer,
+            false,
+        ),
+        (
+            background(WidgetType::WWT_PANEL),
+            WidgetType::WWT_PANEL,
+            Class::Background,
+            true,
+        ),
+        (
+            background(WidgetType::WWT_INSET),
+            WidgetType::WWT_INSET,
+            Class::Background,
+            true,
+        ),
+        (
+            background(WidgetType::WWT_FRAME),
+            WidgetType::WWT_FRAME,
+            Class::Background,
+            true,
+        ),
+        (
+            WidgetRecord::viewport(0),
+            WidgetType::NWID_VIEWPORT,
+            Class::Viewport,
+            true,
+        ),
+        (
+            scrollbar(WidgetType::NWID_HSCROLLBAR),
+            WidgetType::NWID_HSCROLLBAR,
+            Class::Scrollbar,
+            true,
+        ),
+        (
+            scrollbar(WidgetType::NWID_VSCROLLBAR),
+            WidgetType::NWID_VSCROLLBAR,
+            Class::Scrollbar,
+            true,
+        ),
+        (
+            leaf(WidgetType::WWT_MATRIX),
+            WidgetType::WWT_MATRIX,
+            Class::Leaf,
+            true,
+        ),
+        (
+            leaf(WidgetType::WWT_DROPDOWN),
+            WidgetType::WWT_DROPDOWN,
+            Class::Leaf,
+            true,
+        ),
+    ];
+    for (record, tp, class, core) in records {
+        assert_eq!((record.r#type, record.widget_class), (tp, class));
+        assert_eq!(class.is_core(), core, "{class:?}");
+    }
+    // The containers, whose C++ constructors name both.
+    for class in [
+        Class::Container,
+        Class::Stacked,
+        Class::Layer,
+        Class::Horizontal,
+        Class::HorizontalLTR,
+        Class::Vertical,
+    ] {
+        assert!(!class.is_core(), "{class:?}");
+    }
+}
