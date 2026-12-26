@@ -82,6 +82,8 @@ fn contents(dir: &TestDir, name: &str) -> String {
 fn a_save_writes_four_files_that_a_load_reads() {
     let dir = TestDir::new();
     install(&dir);
+    // Without a search path no file is opened.
+    let _paths = TestSearchPaths::new(&[&dir]);
     let network = &settings_client().network;
     let (name, password) = (&network.client_name, &network.server_password);
     name.set(NativeVec::from_vec(b"Somebody".to_vec()));
@@ -177,20 +179,20 @@ fn deleting_a_preset_deletes_those_whose_names_it_starts() {
 fn a_configuration_that_a_list_leaves_out_is_freed_once() {
     let dir = TestDir::new();
     install(&dir);
-    let mut group = String::from("[newgrf]\nmissing.grf =\n");
+    let mut group = vec![String::from("[newgrf]\nmissing.grf =\n")];
     for number in 0..=NETWORK_MAX_GRF_COUNT {
         dir.write(
             &format!("newgrf/{number}.grf"),
             &grf(format!("N{number:03}").as_bytes()),
         );
-        group += &format!("{number}.grf =\n");
+        group.push(format!("{number}.grf =\n"));
         if number == 0 {
             dir.write("newgrf/again.grf", &grf(b"N000"));
-            group += "again.grf =\n";
+            group.push("again.grf =\n".into());
         }
     }
     let _paths = TestSearchPaths::new(&[&dir]);
-    dir.write("openttd.cfg", group.as_bytes());
+    dir.write("openttd.cfg", group.concat().as_bytes());
     let ini = config_ini_file(&file_name(&CONFIG_FILE));
     let before = LIVE_CONFIGS.load(Ordering::Relaxed);
     let list = grf_load_config(&ini, b"newgrf", false);

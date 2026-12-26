@@ -157,10 +157,6 @@ fn ini_save_setting_list(ini: &mut IniLoadFile, grpname: &[u8], list: *const Str
 
 /// `ValidateSettings`: checks if any settings are set to incorrect values, and sets them to
 /// correct values in that case.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "`uint8_t quantity_sea_lakes = CUSTOM_SEA_LEVEL_MIN_PERCENTAGE`"
-)]
 fn validate_settings() {
     /* Do not allow a custom sea level with the original land generator. */
     let settings = settings_newgame();
@@ -640,11 +636,6 @@ fn old_value(item: &IniItem) -> &[u8] {
 
 /// The conversions of the settings by the version of `openttd.cfg`, which `LoadFromConfig` makes
 /// after it has read the settings.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "`uint16_t *= CalendarTime::SECONDS_PER_DAY`"
-)]
 fn convert_old_settings(generic_ini: &IniLoadFile, generic_version: IniFileVersion) {
     let client = settings_client();
 
