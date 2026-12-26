@@ -193,9 +193,9 @@ static const SaveLoad &SlDescriptor(const OpenTTDSaveLoadDescriptor *sld)
 /** The DATE chunk's global that C++ still stores. */
 extern const OpenTTDDateAddresses _sl_date_addresses;
 const OpenTTDDateAddresses _sl_date_addresses = {
-	.load_check_current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
-	.load_check_landscape = &_load_check_data.landscape,
-	.load_check_starting_year = reinterpret_cast<int32_t *>(&_load_check_data.starting_year),
+	.current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
+	.landscape = &_load_check_data.landscape,
+	.starting_year = reinterpret_cast<int32_t *>(&_load_check_data.starting_year),
 };
 
 static const OpenTTDSaveLoadServices _sl_services = {

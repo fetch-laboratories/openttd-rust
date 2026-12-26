@@ -244,10 +244,10 @@ impl RustChunkHandler for Pats {
         unsafe {
             let addresses = &*services.date_addresses;
             addresses
-                .load_check_landscape
+                .landscape
                 .write(settings.game_creation.landscape.get());
             addresses
-                .load_check_starting_year
+                .starting_year
                 .write(settings.game_creation.starting_year.get().base());
         }
         Ok(())
