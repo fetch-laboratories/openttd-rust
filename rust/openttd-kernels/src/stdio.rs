@@ -286,10 +286,8 @@ impl FileHandle {
         #[cfg(windows)]
         let file = {
             // Windows also requires mode to be wchar_t.
-            let mut filename = ottd2fs_wide(filename);
-            filename.push(0);
-            let mut mode = ottd2fs_wide(mode);
-            mode.push(0);
+            let filename = ottd2fs_terminated(filename);
+            let mode = ottd2fs_terminated(mode);
             // SAFETY: Both strings are terminated and live for the call.
             unsafe { _wfopen(filename.as_ptr(), mode.as_ptr()) }
         };
@@ -381,7 +379,6 @@ pub(crate) fn until_nul(name: &[u8]) -> &[u8] {
 }
 
 /// `name` as a C string, which ends at the first NUL.
-#[cfg(not(windows))]
 pub(crate) fn c_string(name: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(until_nul(name)).unwrap_or_default()
 }
@@ -432,6 +429,14 @@ fn ottd2fs_wide(name: &[u8]) -> Vec<u16> {
         // SAFETY: As above, and `wide` is writable for `len` units.
         unsafe { MultiByteToWideChar(CP_UTF8, 0, name.as_ptr(), name_len, wide.as_mut_ptr(), len) };
     }
+    wide
+}
+
+/// `OTTD2FS(name).c_str()`.
+#[cfg(windows)]
+pub(crate) fn ottd2fs_terminated(name: &[u8]) -> Vec<u16> {
+    let mut wide = ottd2fs_wide(name);
+    wide.push(0);
     wide
 }
 

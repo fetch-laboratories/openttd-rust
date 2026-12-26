@@ -23,11 +23,9 @@
 #include <winnls.h>
 #include <io.h>
 #include "win32.h"
-#include "../../fios.h"
 #include "../../string_func.h"
 #include <sys/stat.h>
 #include "../../language.h"
-#include "../../thread.h"
 #include "../../library_loader.h"
 
 #include "table/strings.h"
@@ -61,50 +59,6 @@ void ShowOSErrorBox(std::string_view buf, bool)
 void OSOpenBrowser(const std::string &url)
 {
 	ShellExecute(GetActiveWindow(), L"open", OTTD2FS(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-}
-
-bool FiosIsRoot(const std::string &file)
-{
-	return file.size() == 3; // C:\...
-}
-
-void FiosGetDrives(FileList &file_list)
-{
-	wchar_t drives[256];
-	const wchar_t *s;
-
-	GetLogicalDriveStrings(static_cast<DWORD>(std::size(drives)), drives);
-	for (s = drives; *s != '\0';) {
-		std::string name;
-		name += (char)(s[0] & 0xFF);
-		name += ':';
-		openttd_rust_file_list_add_drive(&file_list, RustByteSpan(name));
-		while (*s++ != '\0') { /* Nothing */ }
-	}
-}
-
-bool FiosIsHiddenFile(const std::filesystem::path &path)
-{
-	UINT sem = SetErrorMode(SEM_FAILCRITICALERRORS); // Disable 'no-disk' message box.
-
-	DWORD attributes = GetFileAttributes(path.c_str());
-
-	SetErrorMode(sem); // Restore previous setting.
-
-	return (attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0;
-}
-
-std::optional<uint64_t> FiosGetDiskFreeSpace(const std::string &path)
-{
-	UINT sem = SetErrorMode(SEM_FAILCRITICALERRORS);  // disable 'no-disk' message box
-
-	ULARGE_INTEGER bytes_free;
-	bool retval = GetDiskFreeSpaceEx(OTTD2FS(path).c_str(), &bytes_free, nullptr, nullptr);
-
-	SetErrorMode(sem); // reset previous setting
-
-	if (retval) return bytes_free.QuadPart;
-	return std::nullopt;
 }
 
 void CreateConsole()
@@ -501,37 +455,3 @@ int Win32StringContains(std::string_view str, std::string_view value, bool case_
 
 	return -1; // Failure indication.
 }
-
-#ifdef _MSC_VER
-/* Based on code from MSDN: https://msdn.microsoft.com/en-us/library/xcb2z8hs.aspx */
-const DWORD MS_VC_EXCEPTION = 0x406D1388;
-
-PACK_N(struct THREADNAME_INFO {
-	DWORD dwType;     ///< Must be 0x1000.
-	LPCSTR szName;    ///< Pointer to name (in user addr space).
-	DWORD dwThreadID; ///< Thread ID (-1=caller thread).
-	DWORD dwFlags;    ///< Reserved for future use, must be zero.
-}, 8);
-
-/**
- * Signal thread name to any attached debuggers.
- */
-void SetCurrentThreadName(const std::string &thread_name)
-{
-	THREADNAME_INFO info;
-	info.dwType = 0x1000;
-	info.szName = thread_name.c_str();
-	info.dwThreadID = -1;
-	info.dwFlags = 0;
-
-#pragma warning(push)
-#pragma warning(disable: 6320 6322)
-	__try {
-		RaiseException(MS_VC_EXCEPTION, 0, sizeof(info) / sizeof(ULONG_PTR), (ULONG_PTR*)&info);
-	} __except (EXCEPTION_EXECUTE_HANDLER) {
-	}
-#pragma warning(pop)
-}
-#else
-void SetCurrentThreadName(const std::string &) {}
-#endif

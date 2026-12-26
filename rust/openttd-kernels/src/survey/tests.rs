@@ -133,3 +133,31 @@ fn plugins_are_listed_by_platform_with_the_text_of_their_state() {
         format!(r#"{{"Discord":[{discord}],"Steam":[{steam}]}}"#)
     );
 }
+
+/// The keys and types alone: a failure shows no value of this machine.
+#[test]
+fn the_system_has_a_name_a_version_its_memory_and_its_processors() {
+    let mut survey = Value::Null;
+    survey_os(&mut survey);
+    let Value::Object(members) = &survey else {
+        panic!("no object");
+    };
+    let mut expected = vec!["hardware_concurrency", "memory", "os", "release"];
+    if cfg!(unix) {
+        expected.insert(1, "machine");
+        expected.push("version");
+    }
+    let keys: Vec<_> = members
+        .keys()
+        .map(|key| String::from_utf8_lossy(key))
+        .collect();
+    assert_eq!(keys, expected);
+    for (key, member) in members {
+        let filled = match &**member {
+            Value::String(text) => !text.is_empty(),
+            Value::NumberUnsigned(number) => key == b"hardware_concurrency" && *number != 0,
+            _ => false,
+        };
+        assert!(filled, "{}", String::from_utf8_lossy(key));
+    }
+}
