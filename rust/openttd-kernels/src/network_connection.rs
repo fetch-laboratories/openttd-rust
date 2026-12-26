@@ -14,7 +14,7 @@
 //! `close_tail`, and `server_close`. Deferred save and network continuations pass through
 //! `network_action::{Actions, Resume}`.
 //!
-//! `Services` (`OpenTTDNetworkConnectionServices`, ABI-pinned via `crate::abi::layouts!`) wraps
+//! `Services` (`OpenTTDNetworkConnectionServices`, declared by `crate::abi::service_table!`) wraps
 //! admin callbacks, client-info lookup/allocation/field readers, native socket encryption
 //! installation (`enable_encryption`), opaque `PacketWriter` map-streaming hooks,
 //! `clients_connected`/`clients_on` counters, and packet senders; exports are
@@ -44,98 +44,154 @@ use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecv
 use crate::openttd::PauseMode;
 use crate::packet::{self, State as PacketState};
 use crate::raw_field::write_field;
+use crate::saveload::SaveOrLoadResult;
+use crate::saveload::control::save_with_filter;
+use crate::saveload::saveload_filter::{SaveFilter, SaveLoadError};
 use crate::services_assert::native_check;
 use crate::settings_type::settings_client;
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData;
 use crate::table::strings::{
-    STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST, STR_NETWORK_MESSAGE_CLIENT_LEAVING,
+    STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST, STR_NETWORK_ERROR_LOSTCONNECTION,
+    STR_NETWORK_MESSAGE_CLIENT_LEAVING,
 };
 use crate::tcp_game::PacketGameType;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 
+/// `PacketWriter`, which C++ owns.
 pub struct PacketWriter {
     _private: [u8; 0],
 }
 
-#[repr(C)]
-pub struct Services {
-    pub admin_error: extern "C" fn(*mut c_void, u8),
-    pub admin_joined: extern "C" fn(*mut c_void),
-    pub admin_quit: extern "C" fn(*mut c_void),
-    pub allocate_info: extern "C" fn(*mut c_void, *mut c_void, u8),
-    pub auth:
-        extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
-    pub auth_create: extern "C" fn(*mut c_void),
-    /// `ci->client_id` of a live `NetworkClientInfo`.
-    pub client_id: extern "C" fn(*const c_void) -> u32,
-    /// `ci->client_name` of a live `NetworkClientInfo`, borrowed until the record changes.
-    pub client_name: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
-    /// `ci->client_playas` of a live `NetworkClientInfo`.
-    pub client_playas: extern "C" fn(*const c_void) -> u8,
-    /// `ci->public_key` of a live `NetworkClientInfo`, borrowed until the record changes.
-    pub client_public_key: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
-    pub clients_connected: *mut u8,
-    pub clients_on: *mut u8,
-    pub enable_encryption:
-        extern "C" fn(*mut c_void, *const u8, *mut crate::auth::Stream, *mut crate::auth::Stream),
-    /// `ServerNetworkGameSocketHandler::GetClientIP`, borrowed until the socket's address
-    /// changes.
-    pub get_client_ip: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
-    pub info: extern "C" fn(*mut c_void) -> *mut c_void,
-    pub join_date: extern "C" fn(*mut c_void) -> i32,
-    pub map_begin: extern "C" fn(*mut c_void) -> *mut PacketWriter,
-    pub map_create: extern "C" fn(*mut c_void),
-    pub map_destroy: extern "C" fn(*mut c_void),
-    pub map_end: extern "C" fn(*mut PacketWriter),
-    pub map_enqueue: extern "C" fn(*mut PacketWriter),
-    pub map_front: extern "C" fn(*mut PacketWriter) -> *mut crate::network_tcp::Packet,
-    /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
-    /// changes.
-    pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
-    pub revision_compatible: extern "C" fn(*mut c_void) -> bool,
-    pub send_client_info: extern "C" fn(*mut c_void, *mut c_void) -> u8,
-    pub send_config: extern "C" fn(*mut c_void) -> u8,
-    pub send_game_info: extern "C" fn(*mut c_void) -> u8,
-    pub unique_name: extern "C" fn(*mut c_void) -> bool,
-    pub valid_name: extern "C" fn(*mut c_void) -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native state and operations of the server's game sockets.
+    "OpenTTDNetworkConnectionServices" ["network_connection"] => pub struct Services {
+        /// Tell the admins the error of a server socket's client.
+        pub admin_error: extern "C" fn(*mut c_void, u8),
+        /// Tell the admins that a server socket's client joined.
+        pub admin_joined: extern "C" fn(*mut c_void),
+        /// Tell the admins that a server socket's client quit.
+        pub admin_quit: extern "C" fn(*mut c_void),
+        /// Allocate the `NetworkClientInfo` of a server socket, with a `std::string` name and a company.
+        pub allocate_info: extern "C" fn(*mut c_void, *mut c_void, u8),
+        /// The socket's `authentication_handler`.
+        pub auth:
+            extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
+        /// Create the `authentication_handler` for the game password and the authorized keys.
+        pub auth_create: extern "C" fn(*mut c_void),
+        /// `ci->client_id` of a live `NetworkClientInfo`.
+        pub client_id: extern "C" fn(*const c_void) -> u32,
+        /// `ci->client_name` of a live `NetworkClientInfo`, borrowed until the record changes.
+        pub client_name: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
+        /// `ci->client_playas` of a live `NetworkClientInfo`.
+        pub client_playas: extern "C" fn(*const c_void) -> u8,
+        /// `ci->public_key` of a live `NetworkClientInfo`, borrowed until the record changes.
+        pub client_public_key: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
+        /// `&_network_clients_connected`.
+        pub clients_connected: *mut u8,
+        /// `&_network_game_info.clients_on`.
+        pub clients_on: *mut u8,
+        /// Keep the peer's public key, install the encryption handlers of both directions and drop
+        /// the authentication.
+        pub enable_encryption:
+            extern "C" fn(*mut c_void, *const u8, *mut crate::auth::Stream, *mut crate::auth::Stream),
+        /// `ServerNetworkGameSocketHandler::GetClientIP`, borrowed until the socket's address
+        /// changes.
+        pub get_client_ip: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
+        /// `GetInfo()` of a live server socket.
+        pub info: extern "C" fn(*mut c_void) -> *mut c_void,
+        /// `GetInfo()->join_date` of a live server socket.
+        pub join_date: extern "C" fn(*mut c_void) -> i32,
+        /// Lock the `savegame` of a server socket, or return null while it has no packet.
+        pub map_begin: extern "C" fn(*mut c_void) -> *mut PacketWriter,
+        /// `WaitTillSaved()`, then make a new `savegame`.
+        pub map_create: extern "C" fn(*mut c_void),
+        /// `savegame->Destroy()`, then drop the `savegame`.
+        pub map_destroy: extern "C" fn(*mut c_void),
+        /// Unlock what `map_begin` returned.
+        pub map_end: extern "C" fn(*mut PacketWriter),
+        /// Move the first packet to the queue of the socket.
+        pub map_enqueue: extern "C" fn(*mut PacketWriter),
+        /// `PacketWriter::Finish()` of a counted reference to a `savegame`: 0 where the socket is
+        /// closed. It runs on the thread `ottd:savegame`, like the other two that take one.
+        pub map_finish: extern "C" fn(*mut c_void) -> u8,
+        pub map_front: extern "C" fn(*mut PacketWriter) -> *mut crate::network_tcp::Packet,
+        /// Drop a counted reference to a `savegame`. The last one waits for `Destroy()`.
+        pub map_release: extern "C" fn(*mut c_void),
+        /// `PacketWriter::Write(buf)` of a counted reference to a `savegame`: 0 where the socket
+        /// is closed.
+        pub map_write: extern "C" fn(*mut c_void, crate::services::ByteSpan) -> u8,
+        /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
+        /// changes.
+        pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
+        /// `IsNetworkCompatibleVersion` of a `std::string`.
+        pub revision_compatible: extern "C" fn(*mut c_void) -> bool,
+        /// `SendClientInfo(info)` of a server socket.
+        pub send_client_info: extern "C" fn(*mut c_void, *mut c_void) -> u8,
+        /// `SendConfigUpdate()` of a server socket.
+        pub send_config: extern "C" fn(*mut c_void) -> u8,
+        /// `SendGameInfo()` of a server socket.
+        pub send_game_info: extern "C" fn(*mut c_void) -> u8,
+        /// `NetworkMakeClientNameUnique` of a `std::string`.
+        pub unique_name: extern "C" fn(*mut c_void) -> bool,
+        /// `NetworkIsValidClientName` of a `std::string`.
+        pub valid_name: extern "C" fn(*mut c_void) -> bool,
+    }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDNetworkConnectionServices" ["probe"] => Services {
-        admin_error,
-        admin_joined,
-        admin_quit,
-        allocate_info,
-        auth,
-        auth_create,
-        client_id,
-        client_name,
-        client_playas,
-        client_public_key,
-        clients_connected,
-        clients_on,
-        enable_encryption,
-        get_client_ip,
-        info,
-        join_date,
-        map_begin,
-        map_create,
-        map_destroy,
-        map_end,
-        map_enqueue,
-        map_front,
-        peer_public_key,
-        revision_compatible,
-        send_client_info,
-        send_config,
-        send_game_info,
-        unique_name,
-        valid_name,
-    };
+/// The map's end of a save: a counted reference to the `savegame` of a server socket.
+struct MapWriter {
+    s: &'static Services,
+    /// A `std::shared_ptr<PacketWriter>` that C++ allocated for this value.
+    writer: *mut c_void,
+}
+
+// SAFETY: The value alone owns its reference, and the `PacketWriter` behind it locks its mutex in
+// every operation that the three slots call.
+unsafe impl Send for MapWriter {}
+
+/// The error of a write to a closed socket: we want to abort the saving.
+fn lost_connection(written: u8) -> Result<(), SaveLoadError> {
+    if written == 0 {
+        return Err(SaveLoadError::new(STR_NETWORK_ERROR_LOSTCONNECTION, ""));
+    }
+    Ok(())
+}
+
+impl SaveFilter for MapWriter {
+    fn write(&mut self, buf: &[u8]) -> Result<(), SaveLoadError> {
+        lost_connection((self.s.map_write)(
+            self.writer,
+            crate::services::ByteSpan::of(buf),
+        ))
+    }
+
+    fn finish(&mut self) -> Result<(), SaveLoadError> {
+        lost_connection((self.s.map_finish)(self.writer))
+    }
+}
+
+impl Drop for MapWriter {
+    fn drop(&mut self) {
+        (self.s.map_release)(self.writer);
+    }
+}
+
+/// `SaveWithFilter(writer, true) == SL_OK` for the map of a server socket.
+///
+/// # Safety
+/// `writer` is a `std::shared_ptr<PacketWriter>` that the caller gives up. `s` lives for the
+/// process.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_network_save_map(
+    s: &'static Services,
+    writer: *mut c_void,
+) -> u8 {
+    let writer = Box::new(MapWriter { s, writer });
+    u8::from(save_with_filter(writer, true) == SaveOrLoadResult::SL_OK)
 }
 
 /// A `NetworkClientInfo *` of the native pool, null when there is none: `NONE`, `GetInfo()` of a

@@ -23,7 +23,9 @@ use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyRemoveReason, MAX
 use crate::debug::debug;
 use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
-use crate::fileio_type::{AbstractFileType, DetailedFileType, SaveLoadOperation};
+use crate::fileio_type::{
+    AbstractFileType, DetailedFileType, FiosType, SaveLoadOperation, Subdirectory,
+};
 use crate::framerate_type::{
     PerformanceAccumulator, PerformanceElement, PerformanceMeasurer, PerformanceMeasurerStorage,
 };
@@ -33,10 +35,12 @@ use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::network_action::{Actions, Resume};
+use crate::network_client::MapReader;
 use crate::network_command::CommandCallback;
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
 use crate::raw_field::{read_field, write_field};
 use crate::saveload::SaveOrLoadResult;
+use crate::saveload::control::{self, Operation, file_to_saveload};
 use crate::services::ByteSpan;
 use crate::services::Cost;
 use crate::services_assert::native_assert;
@@ -52,7 +56,6 @@ use crate::table::strings::{
     STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_WARNING_FALLBACK_SOUNDSET,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
@@ -78,28 +81,40 @@ pub struct WorldFrameStorage {
     /// The frame's bytes, which only C++ interprets.
     pub storage: [MaybeUninit<u8>; 8192],
 }
-/// The native arguments of one `SafeLoad` (`OpenTTDSessionLoad`): file name, operation, file
-/// type, directory and load filter.
-#[repr(C)]
-pub struct Load {
-    _opaque: [u8; 0],
-}
 /// The native `NewGRFScanCallback` a scan request passes on to the scan.
 #[repr(C)]
 pub struct ScanCallback {
     _opaque: [u8; 0],
 }
 
-/// The parameters of `SafeLoad` its assertions read: `fop`, `dft` and whether `lf` is set.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoadArguments {
-    /// `fop`: the operation of loading.
-    pub fop: SaveLoadOperation,
-    /// `dft`: the detailed file type.
-    pub dft: DetailedFileType,
-    /// `lf != nullptr`: a load filter is used in place of the file name.
-    pub filter: bool,
+/// The parameters of `SafeLoad` that say what to load.
+#[derive(Debug)]
+pub(crate) enum LoadInput {
+    /// `lf`: the filter that reads the map of a server, as a savegame.
+    Filter(MapReader),
+    /// The file to be loaded.
+    File {
+        /// `filename`: the name of the file.
+        filename: Vec<u8>,
+        /// `fop`: mode of loading, always `SLO_LOAD`.
+        fop: SaveLoadOperation,
+        /// `dft`: the detailed file type.
+        dft: DetailedFileType,
+        /// `subdir`: default directory to look for filename.
+        subdir: Subdirectory,
+    },
+}
+
+impl LoadInput {
+    /// The file of `_file_to_saveload`.
+    fn file_to_saveload() -> Self {
+        file_to_saveload(|file| Self::File {
+            filename: file.name.to_vec(),
+            fop: file.file_op,
+            dft: file.ftype.detailed,
+            subdir: Subdirectory::NO_DIRECTORY,
+        })
+    }
 }
 
 /// The session's native tables, addresses, leaves and frame services
@@ -131,8 +146,6 @@ pub struct Services {
     /// The world generation's table.
     pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
 
-    /// `&_file_to_saveload.ftype.abstract`.
-    pub file_to_saveload_abstract: *const AbstractFileType,
     /// `&_is_network_server`.
     pub is_network_server: *mut bool,
 
@@ -144,17 +157,10 @@ pub struct Services {
     pub fix_title_zoom: extern "C" fn(),
     /// `GenerateSavegameId()`.
     pub generate_id: extern "C" fn(),
-    /// `GetSaveLoadErrorMessage()`, its encoded bytes sunk into the target.
-    pub get_save_load_error_message: extern "C" fn(crate::news_func::Sink, *mut c_void),
-    /// `GetSaveLoadErrorType()`, its encoded bytes sunk into the target.
-    pub get_save_load_error_type: extern "C" fn(crate::news_func::Sink, *mut c_void),
     /// `VideoDriver::GetInstance()->HasGUI()`.
     pub has_gui: extern "C" fn() -> bool,
     /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
     pub leave_survey: extern "C" fn(),
-    /// The arguments of a `SafeLoad`: those of the native argument object, or of
-    /// `_file_to_saveload` for null.
-    pub load_arguments: extern "C" fn(*mut Load) -> LoadArguments,
     /// `MusicLoop()`.
     pub music: extern "C" fn(),
     /// `_network_available`.
@@ -167,14 +173,10 @@ pub struct Services {
     pub pause_change: extern "C" fn(u8, PauseMode),
     /// `ShowQuery(caption, message, nullptr, AskUnsafeUnpauseCallback)`.
     pub pause_query: extern "C" fn(ByteSpan, ByteSpan),
-    /// `ProcessAsyncSaveFinish()`.
-    pub process_async_save: extern "C" fn(),
     /// `InitializeRailGUI()`.
     pub rail_gui: extern "C" fn(),
     /// `ReinitGuiAfterToggleElrail(disable)`.
     pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
-    /// `_file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID)`.
-    pub reset_file_mode: extern "C" fn(),
     /// `_game_session_stats.start_time = std::chrono::steady_clock::now()`.
     pub reset_session_stats: extern "C" fn(),
     /// `InitializeRoadGUI()`.
@@ -193,16 +195,10 @@ pub struct Services {
     /// The frame's exception slot, which the clocks' callbacks fill.
     pub console_exception:
         extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
-    /// The desync savegame's `SaveOrLoad` in the frame.
-    pub desync_save: extern "C" fn(*mut Frame) -> bool,
     /// Whether the frame holds an exception.
     pub failed: extern "C" fn(*mut Frame) -> bool,
     /// `MakeHeightmapScreenshot(_file_to_saveload.name)` in the frame.
     pub heightmap_screenshot: extern "C" fn(*mut Frame) -> bool,
-    /// `SaveOrLoad("opntitle.dat", SLO_LOAD, DFT_GAME_FILE, BASESET_DIR)` in the frame.
-    pub intro_load: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
-    /// `SafeLoad`'s `SaveOrLoad` or `LoadWithFilter` in the frame.
-    pub load: extern "C" fn(*mut Frame, *mut Load) -> SaveOrLoadResult,
     /// The frame's network continuation storage.
     pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
     /// `callback->OnNewGRFsScanned()` in the frame.
@@ -211,8 +207,6 @@ pub struct Services {
     pub road_begin: extern "C" fn(*mut Frame) -> *const crate::road_cmd::CommandContext,
     /// Release the frame's road command context.
     pub road_end: extern "C" fn(*mut Frame),
-    /// `SaveOrLoad(_file_to_saveload.name, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY)` in the frame.
-    pub save: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
     /// The frame's exception slot, for the script cores' frames.
     pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
     /// Construct the state loop's nested frame in the storage.
@@ -269,22 +263,16 @@ impl Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
     }
-    /// `_file_to_saveload.ftype.abstract`; one field-sized load.
-    #[expect(unsafe_code, reason = "a load through the address C++ binds")]
-    pub(crate) fn file_to_saveload_abstract(&self) -> AbstractFileType {
-        // SAFETY: The module's contract: the process-lifetime global, serialized.
-        unsafe { self.file_to_saveload_abstract.read() }
-    }
     /// `_is_network_server`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn is_network_server(&self) -> bool {
-        // SAFETY: As `file_to_saveload_abstract`.
+        // SAFETY: The module's contract: the process-lifetime global, serialized.
         unsafe { self.is_network_server.read() }
     }
     /// `_is_network_server = value`; one field-sized store.
     #[expect(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_is_network_server(&self, value: bool) {
-        // SAFETY: As `file_to_saveload_abstract`.
+        // SAFETY: The module's contract: the process-lifetime global, serialized.
         unsafe { self.is_network_server.write(value) }
     }
 }
@@ -361,6 +349,21 @@ pub unsafe extern "C" fn openttd_rust_savegame_size(size: *mut usize) -> u8 {
     // SAFETY: This function's contract.
     unsafe { *size = value };
     1
+}
+
+/// `_file_to_saveload.ftype.abstract`.
+fn file_to_saveload_abstract() -> AbstractFileType {
+    file_to_saveload(|file| file.ftype.r#abstract)
+}
+
+/// Save the game for the comparison of a desync: once it is generated, and every 32 days.
+pub(crate) fn save_desync_game() {
+    let name = format!(
+        "dmp_cmds_{:08x}_{:08x}.sav",
+        settings_game().game_creation.generation_seed.get(),
+        crate::timer_game_common::economy_date().base()
+    );
+    control::save_game(name.as_bytes(), Subdirectory::AUTOSAVE_DIR, false);
 }
 
 /// Start the statistics of a session: `_game_session_stats.start_time =
@@ -673,6 +676,22 @@ impl<'a> Session<'a> {
         work.bind(self.s.network(), self.s, self.frame);
         work
     }
+    /// The frame's exception slot, for the script cores' frames.
+    pub(crate) fn script_unwind(&self) -> *mut crate::script_instance::ScriptUnwind {
+        (self.s.script_unwind)(self.frame)
+    }
+    /// `InitializeGame(size_x, size_y, true, true)`; `Err` when a script raised.
+    pub(crate) fn initialize_game(&self, size_x: u32, size_y: u32) -> Outcome {
+        let setup = (self.s.world_setup_begin)(self.frame);
+        (self.world().initialize)(setup, size_x, size_y, true);
+        complete((self.s.world_setup_end)(self.frame))
+    }
+    /// Run `body` with a road command slot, built in the frame.
+    pub(crate) fn with_road_slot(&self, body: impl FnOnce(*mut crate::road_cmd::CommandSlot)) {
+        let tables = (self.s.vehicle_tick_begin)(self.frame);
+        body(tables.road_slot);
+        (self.s.vehicle_end)(self.frame);
+    }
     /// Whether the frame holds no exception.
     fn checked(&self) -> Outcome {
         complete(!(self.s.failed)(self.frame))
@@ -709,25 +728,11 @@ impl<'a> Session<'a> {
         .map(|_| ())
         .map_err(|crate::script_instance::Raised| ())
     }
-    /// `GetSaveLoadErrorType()`: the error type of the last save or load.
-    fn get_save_load_error_type(&self) -> EncodedString {
-        let mut bytes = Vec::new();
-        let (sink, target) = crate::strings_func::sink_into(&mut bytes);
-        (self.s.get_save_load_error_type)(sink, target);
-        EncodedString::from_encoded(bytes)
-    }
-    /// `GetSaveLoadErrorMessage()`: the description of the error.
-    fn get_save_load_error_message(&self) -> EncodedString {
-        let mut bytes = Vec::new();
-        let (sink, target) = crate::strings_func::sink_into(&mut bytes);
-        (self.s.get_save_load_error_message)(sink, target);
-        EncodedString::from_encoded(bytes)
-    }
     /// `ShowErrorMessage(GetSaveLoadErrorType(), GetSaveLoadErrorMessage(), wl)`.
-    fn show_save_load_error(&self, wl: WarningLevel) {
+    fn show_save_load_error(wl: WarningLevel) {
         show_error_message(
-            &self.get_save_load_error_type(),
-            &self.get_save_load_error_message(),
+            &control::get_save_load_error_type(),
+            &control::get_save_load_error_message(),
             wl,
             0,
             0,
@@ -755,8 +760,13 @@ impl<'a> Session<'a> {
         (self.world().setup_windows)();
 
         /* Load the default opening screen savegame */
-        let result = (s.intro_load)(self.frame);
-        self.checked()?;
+        let result = control::save_or_load(
+            b"opntitle.dat",
+            Operation::Load(self),
+            DetailedFileType::DFT_GAME_FILE,
+            Subdirectory::BASESET_DIR,
+            true,
+        );
         if result != SaveOrLoadResult::SL_OK {
             // if failed loading, make empty world.
             crate::genworld::generate_world(self, GenWorldMode::GWM_EMPTY, 64, 64, true)?;
@@ -900,11 +910,12 @@ impl<'a> Session<'a> {
 
     /// `MakeNewGame`.
     pub(crate) fn make_new_game(&self, from_heightmap: bool, reset_settings: bool) -> Outcome {
-        let s = self.s;
         set_game_mode(GameMode::GM_NORMAL);
         if !from_heightmap {
             /* "reload" command needs to know what mode we were in. */
-            (s.reset_file_mode)();
+            file_to_saveload(|file| {
+                file.set_mode(FiosType::FIOS_TYPE_INVALID, SaveLoadOperation::SLO_INVALID);
+            });
         }
 
         crate::newgrf_config::reset_grf_config(true);
@@ -928,10 +939,11 @@ impl<'a> Session<'a> {
 
     /// `MakeNewEditorWorld`.
     fn make_new_editor_world(&self) -> Outcome {
-        let s = self.s;
         set_game_mode(GameMode::GM_EDITOR);
         /* "reload" command needs to know what mode we were in. */
-        (s.reset_file_mode)();
+        file_to_saveload(|file| {
+            file.set_mode(FiosType::FIOS_TYPE_INVALID, SaveLoadOperation::SLO_INVALID);
+        });
 
         crate::newgrf_config::reset_grf_config(true);
 
@@ -951,25 +963,31 @@ impl<'a> Session<'a> {
 
     /// `SafeLoad`: load the specified savegame but on error do different things. If loading
     /// fails due to corrupt savegame, bad version, etc. go back to a previous correct state. In
-    /// the menu for example load the intro game again. `input` holds the file to be loaded, the
-    /// mode of loading (always `SLO_LOAD`), the file type, the default directory and the load
-    /// filter, or is null for `_file_to_saveload`'s; `newgm` is the mode to switch to.
+    /// the menu for example load the intro game again. `newgm` is the mode to switch to.
     /// `Ok(false)` where the original returns false; `Err` where the frame holds an exception or
     /// a network disconnect queued the restoration, which `safe_load_restore` resumes.
-    pub(crate) fn safe_load(&self, input: *mut Load, newgm: GameMode) -> Outcome<bool> {
+    pub(crate) fn safe_load(&self, input: LoadInput, newgm: GameMode) -> Outcome<bool> {
         let s = self.s;
-        native_assert!((s.load_arguments)(input).fop == SaveLoadOperation::SLO_LOAD);
-        native_assert!({
-            let arguments = (s.load_arguments)(input);
-            arguments.dft == DetailedFileType::DFT_GAME_FILE
-                || (!arguments.filter && arguments.dft == DetailedFileType::DFT_OLD_GAME_FILE)
-        });
+        if let LoadInput::File { fop, dft, .. } = &input {
+            native_assert!(*fop == SaveLoadOperation::SLO_LOAD);
+            native_assert!(
+                *dft == DetailedFileType::DFT_GAME_FILE
+                    || *dft == DetailedFileType::DFT_OLD_GAME_FILE
+            );
+        }
         let ogm = game_mode();
 
         set_game_mode(newgm);
 
-        let result = (s.load)(self.frame, input);
-        self.checked()?;
+        let result = match input {
+            LoadInput::Filter(lf) => control::load_with_filter(self, Box::new(lf)),
+            LoadInput::File {
+                filename,
+                dft,
+                subdir,
+                ..
+            } => control::save_or_load(&filename, Operation::Load(self), dft, subdir, true),
+        };
         if result == SaveOrLoadResult::SL_OK {
             return Ok(true);
         }
@@ -1143,8 +1161,8 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_RELOADGAME => {
                 // Reload with what-ever started the game
-                if s.file_to_saveload_abstract() == AbstractFileType::FT_SAVEGAME
-                    || s.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO
+                if file_to_saveload_abstract() == AbstractFileType::FT_SAVEGAME
+                    || file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO
                 {
                     /* Reload current savegame/scenario */
                     set_switch_mode(if game_mode() == GameMode::GM_EDITOR {
@@ -1153,7 +1171,7 @@ impl<'a> Session<'a> {
                         SwitchMode::SM_LOAD_GAME
                     });
                     return self.switch_to_mode(switch_mode());
-                } else if s.file_to_saveload_abstract() == AbstractFileType::FT_HEIGHTMAP {
+                } else if file_to_saveload_abstract() == AbstractFileType::FT_HEIGHTMAP {
                     /* Restart current heightmap */
                     set_switch_mode(if game_mode() == GameMode::GM_EDITOR {
                         SwitchMode::SM_LOAD_HEIGHTMAP
@@ -1183,14 +1201,15 @@ impl<'a> Session<'a> {
                 crate::newgrf_config::reset_grf_config(true);
                 (self.world().reset_windows)();
 
-                let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::GM_NORMAL) else {
+                let Ok(loaded) = self.safe_load(LoadInput::file_to_saveload(), GameMode::GM_NORMAL)
+                else {
                     self.actions().push(Resume::SwitchLoad(GameMode::GM_NORMAL));
                     return Err(());
                 };
                 if !loaded {
-                    self.show_save_load_error(WarningLevel::WL_CRITICAL);
+                    Self::show_save_load_error(WarningLevel::WL_CRITICAL);
                 } else {
-                    if s.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
+                    if file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
                         self.on_start_scenario();
                     }
                     self.on_start_game((self.world().dedicated)())?;
@@ -1238,7 +1257,8 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_LOAD_SCENARIO => {
                 // Load scenario from scenario editor
-                let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::GM_EDITOR) else {
+                let Ok(loaded) = self.safe_load(LoadInput::file_to_saveload(), GameMode::GM_EDITOR)
+                else {
                     self.actions().push(Resume::SwitchLoad(GameMode::GM_EDITOR));
                     return Err(());
                 };
@@ -1259,7 +1279,7 @@ impl<'a> Session<'a> {
                         crate::network_command::CommandCallback::NONE,
                     );
                 } else {
-                    self.show_save_load_error(WarningLevel::WL_CRITICAL);
+                    Self::show_save_load_error(WarningLevel::WL_CRITICAL);
                 }
 
                 self.update_social_integration(GameMode::GM_EDITOR);
@@ -1297,10 +1317,10 @@ impl<'a> Session<'a> {
             SwitchMode::SM_SAVE_GAME => {
                 // Save game.
                 /* Make network saved games on pause compatible to singleplayer mode */
-                let result = (s.save)(self.frame);
-                self.checked()?;
+                let filename = file_to_saveload(|file| file.name.to_vec());
+                let result = control::save_game(&filename, Subdirectory::NO_DIRECTORY, true);
                 if result != SaveOrLoadResult::SL_OK {
-                    self.show_save_load_error(WarningLevel::WL_ERROR);
+                    Self::show_save_load_error(WarningLevel::WL_ERROR);
                 } else {
                     crate::window_func::close_window_by_id(
                         WindowClass::WC_SAVELOAD,
@@ -1343,7 +1363,7 @@ impl<'a> Session<'a> {
     /// `SwitchToMode`'s load branches from the `ShowErrorMessage` of a failed `SafeLoad`,
     /// where a network continuation of that load resumes them, to the end.
     pub(crate) fn switch_to_mode_load_failed(&self, game_mode: GameMode) {
-        self.show_save_load_error(WarningLevel::WL_CRITICAL);
+        Self::show_save_load_error(WarningLevel::WL_CRITICAL);
 
         self.update_social_integration(game_mode);
     }
@@ -1451,7 +1471,7 @@ impl<'a> Session<'a> {
                 && (crate::timer_game_common::economy_date().base() & 0x1F) == 0
             {
                 /* Save the desync savegame if needed. */
-                complete((s.desync_save)(self.frame))?;
+                save_desync_game();
             }
 
             crate::cachecheck::check_caches(self);
@@ -1554,7 +1574,7 @@ impl<'a> Session<'a> {
             }
         }
 
-        (s.process_async_save)();
+        control::process_async_save_finish();
 
         if game_mode() == GameMode::GM_NORMAL {
             self.real_time_elapsed()?;
@@ -1672,21 +1692,6 @@ pub extern "C" fn openttd_rust_session_intro_abi(
 ) -> u8 {
     u8::from(Session::new(s, frame).load_intro_game(load_newgrfs).is_ok())
 }
-/// [`Session::safe_load`] for `SafeLoad`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_safe_load_abi(
-    s: &Services,
-    frame: *mut Frame,
-    input: *mut Load,
-    newgm: GameMode,
-) -> u8 {
-    u8::from(
-        Session::new(s, frame)
-            .safe_load(input, newgm)
-            .unwrap_or(false),
-    )
-}
 /// [`Session::switch_to_mode`] for `SwitchToMode`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
@@ -1715,7 +1720,6 @@ crate::abi::layouts! {
     "OpenTTDSessionFrameStorage" ["session"] => FrameStorage { storage, };
     "OpenTTDWorldFrameStorage" ["session"] => WorldFrameStorage { storage, };
     "OpenTTDSessionState" ["session"] => State { game_mode, switch_mode, pause_mode, };
-    "OpenTTDSessionLoadArguments" ["session"] => LoadArguments { fop, dft, filter, };
     "OpenTTDSessionServices" ["session"] => Services {
         clock,
         company,
@@ -1730,28 +1734,22 @@ crate::abi::layouts! {
         visits,
         world,
 
-        file_to_saveload_abstract,
         is_network_server,
 
         ask_survey,
         autosave_frequency,
         fix_title_zoom,
         generate_id,
-        get_save_load_error_message,
-        get_save_load_error_type,
         has_gui,
         leave_survey,
-        load_arguments,
         music,
         network_available,
         network_background,
         news,
         pause_change,
         pause_query,
-        process_async_save,
         rail_gui,
         reinit_gui_after_toggle_elrail,
-        reset_file_mode,
         reset_session_stats,
         road_gui,
         scripts_enabled,
@@ -1761,16 +1759,12 @@ crate::abi::layouts! {
         window_tick,
 
         console_exception,
-        desync_save,
         failed,
         heightmap_screenshot,
-        intro_load,
-        load,
         network_actions,
         newgrfs_scanned,
         road_begin,
         road_end,
-        save,
         script_unwind,
         state_frame_begin,
         state_frame_end,

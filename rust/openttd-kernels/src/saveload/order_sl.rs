@@ -412,7 +412,7 @@ impl RustChunkHandler for Ordr {
         } else {
             let slt = sl_compat_table_header(services, &ORDER_DESC, &ORDER_SL_COMPAT)?;
 
-            while let Some(index) = next_row(services)? {
+            while let Some(index) = next_row()? {
                 // `SlIterateArray` returns a non-negative index.
                 let item = allocate_old_order(index as usize);
                 sl_object(services, item.cast(), &slt)?;
@@ -483,7 +483,7 @@ impl StructHandler for SlOrders {
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let orders = (self.orders)(object);
-        let mut count = get_struct_list_length(services, u32::MAX as usize)?;
+        let mut count = get_struct_list_length(u32::MAX as usize)?;
         orders.reserve(count);
         while count > 0 {
             count -= 1;
@@ -690,7 +690,7 @@ impl RustChunkHandler for Bkor {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ORDER_BACKUP_DESC, &ORDER_BACKUP_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             /* set num_orders to 0 so it's a valid OrderList */
             let id = OrderBackupID::from_base(index as u8);
             let ob = allocate_order_backup_at(id).map_err(corrupt)?;
@@ -766,7 +766,7 @@ impl RustChunkHandler for Ordl {
         let slt = sl_compat_table_header(services, &ORDERLIST_DESC, &ORDERLIST_SL_COMPAT)?;
         let orders = orders(services);
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let id = OrderListID::from_base(index as u16);
             // The errors of `new (OrderListID(index)) OrderList()`, returned before the
             // allocation so that no Rust frame spans the native throw.
@@ -806,13 +806,6 @@ impl RustChunkHandler for Ordl {
         }
         Ok(())
     }
-}
-
-/// `ClearOldOrders`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_old_orders_clear() {
-    clear_old_orders();
 }
 
 #[cfg(test)]

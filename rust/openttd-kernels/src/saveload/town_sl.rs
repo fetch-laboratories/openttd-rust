@@ -117,7 +117,7 @@ static TRANSPORTED_CARGO_STAT_SL_COMPAT: [SaveLoadCompat; 4] = [
 ];
 
 /// `SlTownOldSupplied::GetNumCargo`: get the number of cargoes used by this savegame version.
-fn get_num_cargo(services: &OpenTTDSaveLoadServices) -> Result<usize, u8> {
+fn get_num_cargo() -> Result<usize, u8> {
     if version_before(SaveLoadVersion::SLV_EXTEND_CARGOTYPES) {
         return Ok(32);
     }
@@ -125,7 +125,7 @@ fn get_num_cargo(services: &OpenTTDSaveLoadServices) -> Result<usize, u8> {
         return Ok(NUM_CARGO);
     }
     /* Read from the savegame how long the list is. */
-    get_struct_list_length(services, NUM_CARGO)
+    get_struct_list_length(NUM_CARGO)
 }
 
 /// `emplace_back(cargo)` with the two months' statistics of an old savegame.
@@ -148,7 +148,7 @@ impl StructHandler for SlTownOldSupplied {
         reason = "static_cast<CargoType>(i) of an index below NUM_CARGO"
     )]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let num_cargo = get_num_cargo(services)?;
+        let num_cargo = get_num_cargo()?;
         for i in 0..num_cargo {
             let mut cargo_stat = OldSuppliedStat::default();
             sl_object(services, (&raw mut cargo_stat).cast(), self.0.get())?;
@@ -225,7 +225,7 @@ impl StructHandler for SlTownSuppliedHistory {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let mut len = get_struct_list_length(services, HISTORY_RECORDS)?;
+        let mut len = get_struct_list_length(HISTORY_RECORDS)?;
 
         for h in 0..HISTORY_RECORDS {
             len = len.wrapping_sub(1);
@@ -331,7 +331,7 @@ impl StructHandler for SlTownReceived {
         let length = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
             TAE_END
         } else {
-            get_struct_list_length(services, TAE_END)?
+            get_struct_list_length(TAE_END)?
         };
         for i in 0..length {
             sl_object(
@@ -398,7 +398,7 @@ impl StructHandler for SlTownAcceptanceMatrix {
             let arr_len = u32::from(dummy.area.w) / AcceptanceMatrix::GRID
                 * u32::from(dummy.area.h)
                 / AcceptanceMatrix::GRID;
-            skip_bytes(services, (4 * arr_len) as usize)?;
+            skip_bytes((4 * arr_len) as usize)?;
         }
         Ok(())
     }
@@ -884,7 +884,7 @@ impl RustChunkHandler for CityChunkHandler {
         let description = town_desc(texts.addresses());
         let slt = sl_compat_table_header(services, &description, &TOWN_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let t = TOWN_POOL
                 .allocate_at(TownID::from_base(index as u16), |index| {
                     Town::new(index, TileIndex::INVALID_TILE)

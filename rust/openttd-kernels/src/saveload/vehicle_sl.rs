@@ -1613,8 +1613,8 @@ impl RustChunkHandler for VehsChunkHandler {
 
         with_staging(|staging| staging.cargo_count = 0);
 
-        while let Some(index) = next_row(services)? {
-            let vtype = VehicleType::from_underlying(read_byte(services)?);
+        while let Some(index) = next_row()? {
+            let vtype = VehicleType::from_underlying(read_byte()?);
             if vtype >= VehicleType::VEH_END {
                 // Savegame shouldn't contain invalid vehicles
                 return Err(corrupt("Invalid vehicle type"));

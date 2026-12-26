@@ -60,7 +60,7 @@ impl RustChunkHandler for PsacChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &STORAGE_DESC, &STORAGE_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             native_assert!(STORAGE_POOL.can_allocate(1));
             // The row's index converts to the ID's `uint32_t`.
             let ps = STORAGE_POOL

@@ -107,7 +107,7 @@ impl RustChunkHandler for ObjsChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &OBJECT_DESC, &OBJECT_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let o = OBJECT_POOL
                 .allocate_at(ObjectID::from_base(index as u32), Object::new)
                 .map_err(corrupt)?;

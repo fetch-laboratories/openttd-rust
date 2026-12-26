@@ -414,7 +414,7 @@ pub(crate) fn fio_remove(filename: &[u8]) -> bool {
 }
 
 /// `SanitizeFilename`: sanitizes a filename, i.e. removes all illegal characters from it.
-fn sanitize_filename(filename: &mut [u8]) {
+pub(crate) fn sanitize_filename(filename: &mut [u8]) {
     for c in filename {
         // The following characters are not allowed in filenames on at least one of the
         // supported operating systems:

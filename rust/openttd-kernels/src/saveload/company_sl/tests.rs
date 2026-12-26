@@ -259,11 +259,11 @@ fn old_rows_place_their_liveries_and_skip_the_old_ai() {
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
         check(company(0));
 
-        openttd_rust_load_check_companies_clear();
+        load_check_companies_clear();
         let loaded = TestCodec::load_check_with(&services, &PLYR, &bytes);
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
         check(&previewed()[0].company);
-        openttd_rust_load_check_companies_clear();
+        load_check_companies_clear();
     }
 }
 
@@ -324,7 +324,7 @@ fn strings_load_from_both_allow_lists_and_save() {
 /// first company of an index, lists the companies by index and forgets them when cleared.
 #[test]
 fn load_check_replaces_unavailable_names() {
-    openttd_rust_load_check_companies_clear();
+    load_check_companies_clear();
     let codec = TestCodec::new(SaveLoadVersion(83));
     let (services, _) = fixture(&codec);
     let bytes = array(
@@ -343,7 +343,7 @@ fn load_check_replaces_unavailable_names() {
         )
     );
     drop(codec);
-    openttd_rust_load_check_companies_clear();
+    load_check_companies_clear();
 
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let (services, _) = fixture(&codec);
@@ -384,7 +384,7 @@ fn load_check_replaces_unavailable_names() {
             (9, STR_GAME_SAVELOAD_NOT_AVAILABLE),
         ]
     );
-    openttd_rust_load_check_companies_clear();
+    load_check_companies_clear();
     assert!(previewed().is_empty());
 }
 

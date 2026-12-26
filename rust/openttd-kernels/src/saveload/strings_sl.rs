@@ -149,7 +149,7 @@ impl RustChunkHandler for NameChunkHandler {
     chunk!(b"NAME", CH_READONLY);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             if index as usize >= NUM_OLD_STRINGS {
                 return Err(corrupt("Invalid old name index"));
             }

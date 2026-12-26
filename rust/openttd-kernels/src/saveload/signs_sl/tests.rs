@@ -5,6 +5,7 @@
 
 use super::SIGN;
 use crate::fileio_type::AbstractFileType;
+use crate::saveload::control::file_to_saveload;
 use crate::saveload::strings_sl::{initialize_old_names, reset_old_names, with_old_names};
 use crate::saveload::test_codec::{
     CH_ARRAY, CH_SPARSE_TABLE, FILE_I32, FILE_STRING, FILE_U8, TestCodec, array, field, gamma,
@@ -12,8 +13,6 @@ use crate::saveload::test_codec::{
 use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadVersion};
 use crate::signs_base::fixture::TestSigns;
 use crate::signs_base::{SignRef, iterate_signs};
-use crate::test_kit::leak;
-use std::cell::Cell;
 
 /// The table header of `_sign_desc`.
 fn header() -> Vec<u8> {
@@ -77,27 +76,6 @@ fn sign_narrows_each_index_before_the_refusals() {
     }
 }
 
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    /// `_file_to_saveload.ftype.abstract`.
-    static FILE_TYPE: Cell<AbstractFileType> = const { Cell::new(AbstractFileType::FT_SAVEGAME) };
-    /// The session table over [`FILE_TYPE`].
-    static SESSION: &'static crate::session::Services = leak(crate::session::Services {
-        file_to_saveload_abstract: FILE_TYPE.with(Cell::as_ptr),
-        ..crate::test_tables::SESSION
-    });
-    static POST: &'static crate::command_post::Services = leak(crate::command_post::Services {
-        session,
-        ..crate::test_tables::COMMAND_POST
-    });
-}
-extern "C" fn session() -> &'static crate::session::Services {
-    SESSION.with(|s| *s)
-}
-extern "C" fn command_post() -> &'static crate::command_post::Services {
-    POST.with(|p| *p)
-}
-
 /// The owners each version's rows load with, from the raw owners 3, `OWNER_NONE` (16) and
 /// `INVALID_OWNER` (255): before 6.1 every sign is `OWNER_NONE`, before `SLV_83` an invalid
 /// owner is, and before `SLV_171` a scenario's `OWNER_NONE` is `OWNER_DEITY` (18). Before
@@ -114,10 +92,9 @@ fn sign_owners_and_names_follow_the_version() {
     ] {
         let _signs = TestSigns::new();
         let codec = TestCodec::new(SaveLoadVersion(version));
-        FILE_TYPE.set(file_type);
+        file_to_saveload(|file| file.ftype.r#abstract = file_type);
         initialize_old_names();
         with_old_names(|names| names[5] = b"Old".to_vec());
-        crate::command_post::bind(command_post());
         let shared = crate::services::Services {
             ..crate::services::fixture()
         };

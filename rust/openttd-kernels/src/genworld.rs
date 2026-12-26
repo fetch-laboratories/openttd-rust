@@ -312,8 +312,6 @@ pub struct WorldServices {
     pub object_begin: extern "C" fn(*mut Frame) -> ObjectCall,
     /// Release `GenerateObjects`' results.
     pub object_end: extern "C" fn(*mut Frame),
-    /// `SaveOrLoad` of the desync dump, in the frame.
-    pub save: extern "C" fn(*mut Frame) -> bool,
     /// The frame's exception slot, for the Game Script core's frames.
     pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
     /// Release the session frame, moving its exception to the frame.
@@ -668,7 +666,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         );
 
         if crate::debug::level(|l| l.desync) > 0 {
-            native((s.save)(frame))?;
+            crate::session::save_desync_game();
         }
         Ok(())
     })();
@@ -1050,7 +1048,6 @@ crate::abi::layouts! {
         landscape_end,
         object_begin,
         object_end,
-        save,
         script_unwind,
         session_end,
         session_frame,

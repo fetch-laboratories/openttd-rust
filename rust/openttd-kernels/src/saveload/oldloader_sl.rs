@@ -20,6 +20,7 @@
 
 use super::SavegameType;
 use super::company_sl::new_company_at;
+use super::control::{savegame_type, set_savegame_type};
 use super::engine_sl::get_temp_data_engine;
 use super::oldloader::{OLD_MAP_SIZE, State, Threw, read_uint16, read_uint32, set_ttdp_version};
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
@@ -395,7 +396,7 @@ fn read_ttdpatch_flags(ls: State) {
     ls.set_old_extra_chunk_nums(0);
     ls.set_bump_assert_value(0);
 
-    if ls.savegame_type() == SavegameType::SGT_TTO {
+    if savegame_type() == SavegameType::SGT_TTO {
         ls.resize_vehicle_names(800);
         return;
     }
@@ -425,7 +426,7 @@ fn read_ttdpatch_flags(ls: State) {
         // check tile 0, too
         let tile = TileIndex::from_base(i);
         if World::byte(m.m3(tile)) != 0 || (i != 8 && World::byte(m.m4(tile)) != 0) {
-            ls.set_savegame_type(SavegameType::SGT_TTDP1);
+            set_savegame_type(SavegameType::SGT_TTDP1);
         }
     }
 
@@ -437,10 +438,10 @@ fn read_ttdpatch_flags(ls: State) {
         && World::byte(m.m3(ttdp2_header_second)) == b'D'
         && World::byte(m.m4(ttdp2_header_second)) == b'p'
     {
-        ls.set_savegame_type(SavegameType::SGT_TTDP2);
+        set_savegame_type(SavegameType::SGT_TTDP2);
     }
 
-    let extra_chunk_tile = TileIndex::from_base(if ls.savegame_type() == SavegameType::SGT_TTDP2 {
+    let extra_chunk_tile = TileIndex::from_base(if savegame_type() == SavegameType::SGT_TTDP2 {
         m.count() - 1
     } else {
         1
@@ -459,7 +460,7 @@ fn read_ttdpatch_flags(ls: State) {
         clear_old_map3(&w, TileIndex::from_base(i));
     }
 
-    if ls.savegame_type() == SavegameType::SGT_TTDP2 {
+    if savegame_type() == SavegameType::SGT_TTDP2 {
         debug!(oldloader, 2, "Found TTDPatch game");
     }
 
@@ -474,7 +475,7 @@ fn read_ttdpatch_flags(ls: State) {
 
 /// `LoadOldMapPart1`.
 fn load_old_map_part1(ls: State, _: i32) -> Result<bool, Threw> {
-    if ls.savegame_type() == SavegameType::SGT_TTO {
+    if savegame_type() == SavegameType::SGT_TTO {
         crate::map::allocate(ls.shared(), OLD_MAP_SIZE, OLD_MAP_SIZE);
     }
 
@@ -487,7 +488,7 @@ fn load_old_map_part1(ls: State, _: i32) -> Result<bool, Threw> {
         m.set_m2(t, u16::from(ls.read_byte()?));
     }
 
-    if ls.savegame_type() != SavegameType::SGT_TTO {
+    if savegame_type() != SavegameType::SGT_TTO {
         /* old map3 is split into to m3 and m4 */
         for t in Map::iterate(m.count()) {
             m.set_m3(t, ls.read_byte()?);
@@ -565,7 +566,7 @@ fn load_old_custom_string(ls: State, index: i32) -> Result<bool, Threw> {
      * Data is stored in fixed size "cells"; read these completely.
      * Validation and conversion to UTF-8 are happening at a later stage.
      */
-    let length = if ls.savegame_type() == SavegameType::SGT_TTO {
+    let length = if savegame_type() == SavegameType::SGT_TTO {
         24
     } else {
         32
@@ -840,7 +841,7 @@ fn fix_tto_engines(s: &crate::engine::Services) -> bool {
     reason = "`OC_FILE_U16 | OC_VAR_U32` stores the widened value in an `int32_t` member"
 )]
 fn load_old_engine(ls: State, num: i32) -> Result<bool, Threw> {
-    let e = if ls.savegame_type() == SavegameType::SGT_TTO {
+    let e = if savegame_type() == SavegameType::SGT_TTO {
         old_engine(num as usize)
     } else {
         get_temp_data_engine(EngineID::from_base(num as u16))
@@ -862,7 +863,7 @@ fn load_old_engine(ls: State, num: i32) -> Result<bool, Threw> {
     ls.read_byte()?; // preview_company_rank
     e.set_preview_wait(ls.read_byte()?);
 
-    if ls.savegame_type() != SavegameType::SGT_TTO {
+    if savegame_type() != SavegameType::SGT_TTO {
         read_uint16(ls)?; // railtype + junk
     }
     Ok(true)
@@ -946,9 +947,9 @@ fn fix_old_towns() {
 }
 
 /// `RemapTownIndex`.
-fn remap_town_index(ls: State, x: u32) -> u32 {
+fn remap_town_index(x: u32) -> u32 {
     let offset = x.wrapping_sub(0x264);
-    if ls.savegame_type() == SavegameType::SGT_TTO {
+    if savegame_type() == SavegameType::SGT_TTO {
         offset / 78
     } else {
         offset / 94
@@ -959,7 +960,7 @@ fn remap_town_index(ls: State, x: u32) -> u32 {
 fn remap_town(ls: State, old_town_index: u32, fallback: TileIndex) -> *mut Town {
     /* In some cases depots, industries and stations could refer to a missing town. */
     // The whole quotient is tested: only one that fits a `TownID` is narrowed to it.
-    if let Some(t) = u16::try_from(remap_town_index(ls, old_town_index))
+    if let Some(t) = u16::try_from(remap_town_index(old_town_index))
         .ok()
         .and_then(|index| TOWN_POOL.get_if_valid(TownID::from_base(index)))
     {
@@ -980,7 +981,7 @@ fn remap_town(ls: State, old_town_index: u32, fallback: TileIndex) -> *mut Town 
     reason = "flags, have_ratings and statues are stored narrower than the file has them"
 )]
 fn load_old_town_row(ls: State, t: *mut Town) -> Result<[[SuppliedHistory; 2]; 2], Threw> {
-    let ttd = ls.savegame_type() != SavegameType::SGT_TTO;
+    let ttd = savegame_type() != SavegameType::SGT_TTO;
     let mut pass = [SuppliedHistory::default(); 2];
     let mut mail = [SuppliedHistory::default(); 2];
     // SAFETY: The new town, which no read reaches; each statement's access ends with it.
@@ -1058,7 +1059,7 @@ fn load_old_town(ls: State, num: i32) -> Result<bool, Threw> {
             return Ok(true);
         }
 
-        if ls.savegame_type() == SavegameType::SGT_TTO {
+        if savegame_type() == SavegameType::SGT_TTO {
             /* 0x10B6 is auto-generated name, others are custom names */
             (*t).townnametype = if (*t).townnametype == 0x10B6 {
                 0x20C1
@@ -1114,7 +1115,7 @@ fn orders_services(shared: &Services) -> &'static crate::orders::Leaves {
 )]
 fn load_old_good(ls: State, st: *mut BaseStation, num: u8) -> Result<(), Threw> {
     /* for TTO games, 12th (num == 11) goods entry is created in the Station constructor */
-    if ls.savegame_type() == SavegameType::SGT_TTO && num == 11 {
+    if savegame_type() == SavegameType::SGT_TTO && num == 11 {
         return Ok(());
     }
 
@@ -1175,7 +1176,7 @@ struct OldStation {
     reason = "had_vehicle_of_type is an OC_FILE_U16 | OC_VAR_U8"
 )]
 fn load_old_station_row(ls: State, st: *mut BaseStation) -> Result<OldStation, Threw> {
-    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let tto = savegame_type() == SavegameType::SGT_TTO;
     let read_tile = || read_uint16(ls).map(|tile| TileIndex::from_base(u32::from(tile)));
     let read_blocks = || read_uint16(ls).map(|blocks| AirportBlocks::from_base(u64::from(blocks)));
 
@@ -1256,7 +1257,7 @@ fn load_old_station(ls: State, num: i32) -> Result<bool, Threw> {
     base_station_base::set_town(st, remap_town(ls, row.town_index, xy));
 
     let string_id = u32::from(row.string_id);
-    if ls.savegame_type() == SavegameType::SGT_TTO {
+    if savegame_type() == SavegameType::SGT_TTO {
         base_station_base::set_string_id(
             st,
             StringID::from_base(if is_inside_bs(string_id as usize, 0x180F, 32) {
@@ -1288,7 +1289,7 @@ fn load_old_station(ls: State, num: i32) -> Result<bool, Threw> {
 #[expect(unsafe_code, reason = "fills the live company's finances in place")]
 fn load_old_company_yearly(ls: State, c: CompanyRef, num: usize) -> Result<(), Threw> {
     for i in 0..13 {
-        let old_yearly = if ls.savegame_type() == SavegameType::SGT_TTO && i == 6 {
+        let old_yearly = if savegame_type() == SavegameType::SGT_TTO && i == 6 {
             0 // property maintenance
         } else {
             read_uint32(ls)?.cast_signed()
@@ -1314,7 +1315,7 @@ fn load_old_company_economy_entry(ls: State, entry: *mut CompanyEconomyEntry) ->
         read_uint32(ls)?
     );
     write_field!(entry, performance_history, read_uint32(ls)?.cast_signed());
-    if ls.savegame_type() != SavegameType::SGT_TTO {
+    if savegame_type() != SavegameType::SGT_TTO {
         write_field!(
             entry,
             company_value,
@@ -1343,7 +1344,7 @@ fn load_old_company_economy(ls: State, c: CompanyRef) -> Result<(), Threw> {
 /// A read that throws leaves the fields read before it.
 #[expect(unsafe_code, reason = "fills the live company in place")]
 fn load_old_company_row(ls: State, c: CompanyRef) -> Result<(u16, u16), Threw> {
-    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let tto = savegame_type() == SavegameType::SGT_TTO;
     let read_tile = || read_uint16(ls).map(|tile| TileIndex::from_base(u32::from(tile)));
     let finances = c.finances();
 
@@ -1486,7 +1487,7 @@ fn load_old_company(ls: State, num: i32) -> Result<bool, Threw> {
         return Ok(true);
     }
 
-    if ls.savegame_type() == SavegameType::SGT_TTO {
+    if savegame_type() == SavegameType::SGT_TTO {
         convert_tto_company(c, num, string_id, string_id_2);
     } else {
         convert_ttd_company(c, num, string_id, string_id_2);
@@ -1554,7 +1555,7 @@ fn remap_tto_colour(tto: Colours) -> Colours {
     reason = "IndustryID(num) converts the int to uint16_t"
 )]
 fn load_old_industry(ls: State, num: i32) -> Result<bool, Threw> {
-    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let tto = savegame_type() == SavegameType::SGT_TTO;
     let Ok(i) = INDUSTRY_POOL.allocate_at(IndustryID::from_base(num as u16), |index| {
         Industry::new(index, TileIndex::INVALID_TILE)
     }) else {
@@ -1807,7 +1808,7 @@ fn load_old_vehicle_union(ls: State, v: VehicleRef) -> Result<bool, Threw> {
     reason = "`OC_FILE_U16 | OC_VAR_U8` and the signed file types of `vehicle_chunk`"
 )]
 fn load_old_vehicle_row(ls: State, v: VehicleRef) -> Result<Option<OldVehicle>, Threw> {
-    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let tto = savegame_type() == SavegameType::SGT_TTO;
     // `OC_TTO | OC_FILE_U8 | OC_VAR_U16` and `OC_TTD | OC_UINT16`.
     let read_wider = || {
         if tto {
@@ -1993,8 +1994,8 @@ fn remap_tto_vehicle_name(string_id: u16) -> u16 {
 }
 
 /// `RemapOrderIndex`.
-fn remap_order_index(ls: State, x: u32) -> u32 {
-    if ls.savegame_type() == SavegameType::SGT_TTO {
+fn remap_order_index(x: u32) -> u32 {
+    if savegame_type() == SavegameType::SGT_TTO {
         x.wrapping_sub(0x1AC4) / 2
     } else {
         x.wrapping_sub(0x1C18) / 2
@@ -2030,7 +2031,7 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
     /* Read the TTDPatch flags, because we need some info from it */
     read_ttdpatch_flags(ls);
 
-    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let tto = savegame_type() == SavegameType::SGT_TTO;
     // SAFETY: The table names the process-lifetime clock table.
     let scheduler = unsafe { &*ls.services().clock }.scheduler();
     for i in 0..u32::from(ls.vehicle_multiplier()) {
@@ -2075,7 +2076,7 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
         let r = v.0.as_ptr();
         if row.order_ptr != 0 && row.order_ptr != 0xFFFF_FFFF {
             let max = if tto { 3000 } else { 5000 };
-            let old_id = remap_order_index(ls, row.order_ptr);
+            let old_id = remap_order_index(row.order_ptr);
             if old_id < max {
                 let orders = read_field!(r, orders);
                 write_field!(orders, old_orders, old_id + 1);
@@ -2223,9 +2224,8 @@ mod tests {
         );
         super::super::order_sl::clear_old_orders();
         let map = TestMap::new(1, 1);
-        let mut savegame_type = SavegameType::SGT_TTD;
+        set_savegame_type(SavegameType::SGT_TTD);
         let services = OldLoaderServices {
-            savegame_type: &raw mut savegame_type,
             shared: std::ptr::from_ref(map.shared()),
             ..OldLoaderServices::TEST_TABLE
         };
@@ -2258,9 +2258,8 @@ mod tests {
     #[test]
     fn the_map_parts_store_every_byte_they_read() {
         let map = TestMap::new(1, 1);
-        let mut savegame_type = SavegameType::SGT_TTD;
+        set_savegame_type(SavegameType::SGT_TTD);
         let services = OldLoaderServices {
-            savegame_type: &raw mut savegame_type,
             // The map outlives the load.
             shared: std::ptr::from_ref(map.shared()),
             ..OldLoaderServices::TEST_TABLE
@@ -2326,14 +2325,12 @@ mod tests {
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
         super::super::strings_sl::initialize_old_names();
-        for (mut savegame_type, length, index) in [
+        for (savegame_type, length, index) in [
             (SavegameType::SGT_TTO, 24u8, 3usize),
             (SavegameType::SGT_TTD, 32, 499),
         ] {
-            let services = OldLoaderServices {
-                savegame_type: &raw mut savegame_type,
-                ..OldLoaderServices::TEST_TABLE
-            };
+            set_savegame_type(savegame_type);
+            let services = OldLoaderServices::TEST_TABLE;
             let data: Vec<u8> = (1..=length).collect();
             super::super::strings_sl::with_old_names(|names| names[index] = vec![b'x'; 40]);
             // One literal run of the cell and one byte past it.
@@ -2351,7 +2348,7 @@ mod tests {
 
     /// A load of a `savegame_type` savegame reading `data`.
     pub(super) fn read<R>(
-        mut savegame_type: SavegameType,
+        savegame_type: SavegameType,
         data: &[u8],
         f: impl FnOnce(State) -> R,
     ) -> (R, u32) {
@@ -2359,8 +2356,8 @@ mod tests {
             delete_rename_sign_window: crate::test_tables::noop1,
             ..crate::signs_cmd::Services::TEST_TABLE
         };
+        set_savegame_type(savegame_type);
         let services = OldLoaderServices {
-            savegame_type: &raw mut savegame_type,
             signs: &raw const signs,
             ..OldLoaderServices::TEST_TABLE
         };
@@ -2696,10 +2693,9 @@ mod tests {
         let tile = TileIndex::from_base;
         let far = towns.add_at(3, |t| t.xy = tile(64 * 60 + 60));
         let near = towns.add_at(5, |t| t.xy = tile(64 * 2 + 2));
-        for (mut savegame_type, size) in [(SavegameType::SGT_TTO, 78), (SavegameType::SGT_TTD, 94)]
-        {
+        for (savegame_type, size) in [(SavegameType::SGT_TTO, 78), (SavegameType::SGT_TTD, 94)] {
+            set_savegame_type(savegame_type);
             let services = OldLoaderServices {
-                savegame_type: &raw mut savegame_type,
                 shared: std::ptr::from_ref(map.shared()),
                 ..OldLoaderServices::TEST_TABLE
             };
@@ -2800,9 +2796,8 @@ mod tests {
         for (index, xy) in [(251, 2), (252, 2), (253, 5), (254, 6)] {
             depots.add_at(index, |d| d.xy = tile(xy));
         }
-        let mut savegame_type = SavegameType::SGT_TTD;
+        set_savegame_type(SavegameType::SGT_TTD);
         let services = OldLoaderServices {
-            savegame_type: &raw mut savegame_type,
             shared: &raw const shared,
             ..OldLoaderServices::TEST_TABLE
         };
@@ -2867,10 +2862,9 @@ mod tests {
         });
         let previous = crate::animated_tile::exchange(deletion_table(shared));
         let clock = crate::test_tables::CLOCK;
-        let mut savegame_type = SavegameType::SGT_TTO;
+        set_savegame_type(SavegameType::SGT_TTO);
         let services = OldLoaderServices {
             clock: &raw const clock,
-            savegame_type: &raw mut savegame_type,
             shared,
             ..OldLoaderServices::TEST_TABLE
         };
@@ -3053,7 +3047,7 @@ mod tests {
         /// are read.
         fn load<R>(
             &self,
-            mut savegame_type: SavegameType,
+            savegame_type: SavegameType,
             rows: &[VehicleRow],
             f: impl FnOnce(State) -> R,
         ) -> R {
@@ -3061,9 +3055,9 @@ mod tests {
                 scheduler: self.vehicles.scheduler,
                 ..crate::test_tables::CLOCK
             };
+            set_savegame_type(savegame_type);
             let services = OldLoaderServices {
                 clock: &raw const clock,
-                savegame_type: &raw mut savegame_type,
                 shared: self.shared,
                 ..OldLoaderServices::TEST_TABLE
             };

@@ -11,10 +11,11 @@
 #![deny(unsafe_code)]
 use super::descriptor::{self, Handler, SaveLoad, SaveLoadCompat};
 use super::{
-    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
-    Status, VarType, VarTypes, action, block_mode, calc_conv_file_len, copy_bytes, corrupt,
-    file_type, gamma_length, make_valid, native, need_length, not_reached, read_bytes,
-    read_simple_gamma, save_load_conv, set_length, shared, write_simple_gamma,
+    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SL_STATUS_EXCEPTION,
+    SaveLoadAction, SaveLoadType, Status, VarType, VarTypes, action, block_mode,
+    calc_conv_file_len, copy_bytes, corrupt, file_type, gamma_length, make_valid, need_length,
+    not_reached, read_bytes, read_simple_gamma, save_load_conv, set_length, shared,
+    write_simple_gamma,
 };
 use crate::debug::{Bytes, debug};
 use crate::services_assert::native_assert;
@@ -23,17 +24,14 @@ use std::collections::BTreeMap;
 /// `SlStdString(&key, SLE_STR)` when loading: read the length and the bytes and make them
 /// valid in place.
 fn load_key(services: &OpenTTDSaveLoadServices, key: &mut Vec<u8>) -> Status {
-    let len = read_simple_gamma(services)? as usize;
-    // The capacity check of the original's `std::string::resize`. Where the `Vec` cannot hold
-    // a length the native check allows, the resize fails through the same native throw, as the
-    // original's allocation throws.
-    native((services.string_length_check)(len))?;
+    let len = read_simple_gamma()? as usize;
+    // `std::string::resize`, which throws for a length that no string holds.
     key.clear();
     if key.try_reserve(len).is_err() {
-        native((services.string_length_check)(usize::MAX))?;
+        return Err(SL_STATUS_EXCEPTION);
     }
     key.resize(len, 0);
-    read_bytes(services, key.as_mut_ptr(), len)?;
+    read_bytes(key.as_mut_ptr(), len)?;
     let written = make_valid(
         services,
         key.as_mut_ptr(),
@@ -454,7 +452,7 @@ mod tests {
         }
         fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
             let slt = sl_table_header(services, &KNOWN)?;
-            while iterate_array(services)? != -1 {
+            while iterate_array()? != -1 {
                 let mut known = 0u32;
                 sl_object(services, (&raw mut known).cast(), &slt)?;
                 ROWS.lock().unwrap().push(known);
@@ -463,47 +461,18 @@ mod tests {
         }
     }
 
-    /// A field name's length the native `std::string::resize` check refuses fails the header
-    /// with the native status, before the name is read.
-    #[test]
-    fn rust_table_key_length_goes_through_the_native_capacity_check() {
-        extern "C" fn too_long(length: usize) -> bool {
-            assert_eq!(length, 6);
-            false
-        }
-        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        let services = super::super::OpenTTDSaveLoadServices {
-            string_length_check: too_long,
-            ..codec.services()
-        };
-        let header = [field(FILE_U32, b"scalar"), vec![0]].concat();
-        let loaded = TestCodec::load_with(&services, &PROBE, &array(CH_TABLE, Some(&header), &[]));
-        assert_eq!(loaded.status, Err(super::super::SL_STATUS_NATIVE));
-        // The name, the end of the header and the array terminator are left.
-        assert_eq!(loaded.unread, 6 + 1 + 1);
-    }
-
-    /// On a 32-bit target a field name length the native check allows but a `Vec<u8>` cannot
-    /// hold (`0x8000_0000` bytes, past `isize::MAX`) fails through the native check's throw,
-    /// as the original's allocation throws, before the name is read.
+    /// On a 32-bit target a field name length that no string holds (`0x8000_0000` bytes, past
+    /// `isize::MAX`) ends the load without an error message, before the name is read.
     #[cfg(target_pointer_width = "32")]
     #[test]
-    fn rust_table_key_past_its_capacity_fails_through_the_native_throw() {
-        static CHECKED: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
-        extern "C" fn allows_all_but_max(length: usize) -> bool {
-            CHECKED.lock().unwrap().push(length);
-            length != usize::MAX
-        }
+    fn rust_table_key_past_its_capacity_ends_the_load() {
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        let services = super::super::OpenTTDSaveLoadServices {
-            string_length_check: allows_all_but_max,
-            ..codec.services()
-        };
         let header = [vec![FILE_U32], gamma(0x8000_0000), vec![0]].concat();
-        CHECKED.lock().unwrap().clear();
-        let loaded = TestCodec::load_with(&services, &PROBE, &array(CH_TABLE, Some(&header), &[]));
-        assert_eq!(loaded.status, Err(super::super::SL_STATUS_NATIVE));
-        assert_eq!(*CHECKED.lock().unwrap(), [0x8000_0000, usize::MAX]);
+        let loaded = codec.load(&PROBE, &array(CH_TABLE, Some(&header), &[]));
+        assert_eq!(loaded.status, Err(super::super::SL_STATUS_EXCEPTION));
+        assert_eq!(loaded.error, b"");
+        // The end of the header and the array terminator are left.
+        assert_eq!(loaded.unread, 1 + 1);
     }
 
     /// A table header skips the fields the file declares and the table does not

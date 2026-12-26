@@ -12,7 +12,6 @@
 
 use super::help;
 use crate::byte_strings::native_str_equals_ignore_case;
-use crate::console::services;
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO};
 use crate::debug::{Bytes, format};
@@ -24,7 +23,7 @@ use crate::fios::{
 use crate::game_state::GameState;
 use crate::openttd::SwitchMode;
 use crate::saveload::SaveOrLoadResult;
-use crate::services::ByteSpan;
+use crate::saveload::control::{file_to_saveload, save_game};
 use crate::session::set_switch_mode;
 use std::collections::BTreeSet;
 
@@ -95,8 +94,7 @@ fn with_list<R>(
 
 /// `SaveOrLoad(filename, SLO_SAVE, DFT_GAME_FILE, sb)`: whether it returns `SL_OK`.
 pub(super) fn save_game_file(filename: &[u8], sb: Subdirectory) -> bool {
-    let result = (services().save_or_load)(ByteSpan::of(filename), sb.to_underlying());
-    result == SaveOrLoadResult::SL_OK.to_underlying()
+    save_game(filename, sb, true) == SaveOrLoadResult::SL_OK
 }
 
 /// `ConSave`: save the map to a file, the filename to save the map to. Returns true when help was
@@ -149,7 +147,7 @@ fn load(argv: &[&[u8]], list: &GameState<ConsoleFileList>, mode: SwitchMode, kin
         let loads = item.r#type.r#abstract == list.abstract_filetype;
         if loads {
             set_switch_mode(mode);
-            (services().set_file_to_saveload)(item);
+            file_to_saveload(|file| file.set(item));
         }
         Some(loads)
     });

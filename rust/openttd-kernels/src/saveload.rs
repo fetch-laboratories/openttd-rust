@@ -1,24 +1,21 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Save/load codec owner from `saveload.cpp`: codec state, read buffer and memory dumper
+//! `saveload.h` and `saveload.cpp`: the save/load codec's state, read buffer and memory dumper
 //! cursors, gamma/array-length encoding, member conversion and the traversals over
 //! objects ([`object`]), list-like members ([`containers`]), table headers ([`header`])
-//! and chunks ([`chunks`]), plus native save/load completion results.
+//! and chunks ([`chunks`]). [`control`] opens the files and runs the loads and saves,
+//! [`saveload_filter`] reads and writes the savegame formats, and [`save_thread`] writes a
+//! savegame beside the game.
 //!
 //! One process-wide [`Codec`] holds the state the original keeps in `_sl`, `_next_offs`,
-//! `ReadBuffer` and `MemoryDumper`. Its [`OpenTTDRustSaveLoadCodec`] head has a C layout
-//! that the native facade and chunk handlers access in place.
-//! Saving to memory and loading run under the game-state mutex; the `ottd:savegame`
-//! thread flushes and closes the dumper while the main thread holds `saveinprogress`
-//! and touches no codec state, as in the original.
+//! `ReadBuffer` and `MemoryDumper`. Every access of it holds the game-state mutex; the thread
+//! `ottd:savegame` gets the written blocks as a value and touches no codec state.
 //!
-//! Errors never unwind Rust frames. A Rust-detected corruption stores its message and
-//! returns [`SL_STATUS_CORRUPT`]; the native facade then calls `SlErrorCorrupt`. An
-//! exception of a native filter, script or container operation is caught by its named native
-//! frame, which keeps the exception and returns failure; Rust returns [`SL_STATUS_NATIVE`]
-//! and the facade rethrows it.
-//! Game strings that do not compile return [`SL_STATUS_EXCEPTION`], for which the facade throws.
-//! `SlError` may reenter the codec through `SlNullPointers` from either point, so no
-//! borrow of the codec is held across a native call.
+//! Errors never unwind Rust frames. A failure that the original raises with `SlError` stores its
+//! [`SaveLoadError`] in the codec and returns [`SL_STATUS_CORRUPT`]; the entry in [`control`] then
+//! does what `SlError` does. A script's native frame keeps its exception and returns failure:
+//! Rust returns [`SL_STATUS_NATIVE`], and the entry drops the exception.
+//! Game strings that do not compile, and lengths that no container holds, return
+//! [`SL_STATUS_EXCEPTION`].
 
 #![allow(unsafe_code)]
 // Casts reproduce the narrowing and sign conversions of `saveload.cpp`.
@@ -36,6 +33,7 @@ use crate::services_assert::{native_assert, native_check};
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_type::StringID;
 use crate::town::record::TOWN_POOL;
+use saveload_filter::{LoadFilter, SaveFilter, SaveLoadError};
 use std::ffi::c_void;
 
 pub(crate) mod ai_sl;
@@ -48,6 +46,7 @@ pub(crate) mod cheat_sl;
 pub(crate) mod chunks;
 pub(crate) mod company_sl;
 pub(crate) mod containers;
+pub(crate) mod control;
 pub(crate) mod depot_sl;
 pub(crate) mod descriptor;
 pub(crate) mod economy_sl;
@@ -70,6 +69,7 @@ pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
+pub(crate) mod save_thread;
 pub(crate) mod saveload_filter;
 pub(crate) mod settings_sl;
 pub(crate) mod signs_sl;
@@ -95,9 +95,7 @@ crate::enum_type::impl_underlying!(SaveOrLoadResult, u8; to_underlying);
 impl SaveOrLoadResult {
     /// Completed successfully.
     pub(crate) const SL_OK: Self = Self(0);
-    /// Error that was caught before internal structures were modified. Only tests name it:
-    /// the native load leaves return it.
-    #[cfg(test)]
+    /// Error that was caught before internal structures were modified.
     pub(crate) const SL_ERROR: Self = Self(1);
     /// Error that was caught in the middle of updating game state, need to clear it. (can
     /// only happen during load)
@@ -660,6 +658,10 @@ impl SaveLoadVersion {
     pub(crate) const SLV_ENDING_YEAR: Self = Self(218);
     /// 219  PR#8258 Remove town cargo acceptance and production caches.
     const SLV_REMOVE_TOWN_CARGO_CACHE: Self = Self(219);
+    /// First known patchpack to use a version just above ours.
+    const SLV_START_PATCHPACKS: Self = Self(220);
+    /// Last known patchpack to use a version just above ours.
+    const SLV_END_PATCHPACKS: Self = Self(286);
     /// 287  PR#7912 and PR#8115 GS industry control.
     pub(crate) const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
     /// 288  PR#8591 Desync safe motion counter
@@ -950,10 +952,11 @@ const fn file_type(conv: VarType) -> VarTypes {
 
 /// Result of a codec entry that can fail.
 pub type OpenTTDRustSaveLoadStatus = u8;
-pub(crate) const SL_STATUS_OK: OpenTTDRustSaveLoadStatus = 0;
-/// The codec found a corrupt savegame; the message is in the codec's error slot.
+
+/// The codec found a corrupt savegame, or a filter failed; what `SlError` is given is in the
+/// codec's error slot.
 pub(crate) const SL_STATUS_CORRUPT: OpenTTDRustSaveLoadStatus = 1;
-/// A native frame caught an exception and keeps it for the facade to rethrow.
+/// A native frame caught an exception and keeps it.
 pub(crate) const SL_STATUS_NATIVE: OpenTTDRustSaveLoadStatus = 2;
 /// Rust code ended the operation where the original throws a plain `std::exception` past the
 /// codec, without `SlError`: no message is set and no pointer cleared.
@@ -961,37 +964,32 @@ pub(crate) const SL_STATUS_EXCEPTION: OpenTTDRustSaveLoadStatus = 3;
 
 pub(crate) type Status = Result<(), OpenTTDRustSaveLoadStatus>;
 
-/// Codec state shared in place with native code.
-#[repr(C)]
-pub struct OpenTTDRustSaveLoadCodec {
+/// The part of the codec's state that is plain values.
+struct State {
     /// `ReadBuffer::bufp`.
-    pub read_cursor: *mut u8,
+    read_cursor: *mut u8,
     /// `ReadBuffer::bufe`.
-    pub read_end: *mut u8,
+    read_end: *mut u8,
     /// `MemoryDumper::buf`.
-    pub write_cursor: *mut u8,
+    write_cursor: *mut u8,
     /// `MemoryDumper::bufe`.
-    pub write_end: *mut u8,
+    write_end: *mut u8,
     /// `_sl.obj_len`: the length of the current object we are busy with.
-    pub obj_len: usize,
+    obj_len: usize,
     /// `_next_offs`.
-    pub next_offs: usize,
+    next_offs: usize,
     /// `_sl.array_index`: in the case of an array, the current position.
-    pub array_index: i32,
+    array_index: i32,
     /// `_sl.last_array_index`: in the case of an array, the last position.
-    pub last_array_index: i32,
-    /// `&_sl_version`, set once by native code; `SlNullPointers` writes it.
-    pub version: *mut u16,
-    /// `&_sl_minor_version`, set once by native code.
-    pub minor_version: *const u8,
+    last_array_index: i32,
     /// `_sl.action`: are we doing a save or a load atm.
-    pub action: u8,
+    action: u8,
     /// `_sl.need_length`: working in `NeedLength` (Autolength) mode?
-    pub need_length: u8,
+    need_length: u8,
     /// `_sl.block_mode`.
-    pub block_mode: u8,
+    block_mode: u8,
     /// `_sl.expect_table_header`: in the case of a table, if the header is saved/loaded.
-    pub expect_table_header: bool,
+    expect_table_header: bool,
 }
 
 /// Native `NOT_REACHED`: prints the native fatal-error message, naming the caller's site,
@@ -1012,70 +1010,69 @@ fn not_reached(services: &OpenTTDSaveLoadServices) -> ! {
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// Native leaves the codec calls. A frame that can throw keeps the exception and returns
-    /// false.
+    /// The tables of the owners that a save or load reaches, and the slot of a script's
+    /// exception. `afterload.cpp` fills it.
     "OpenTTDSaveLoadServices" ["saveload"] => pub struct OpenTTDSaveLoadServices {
-        /// The addresses of the `DATE` chunk's globals that C++ still stores.
-        pub date_addresses: *const misc_sl::DateAddresses,
-        /// `SaveFilter::Finish` of a filter.
-        pub finish: extern "C" fn(*mut c_void) -> bool,
-        /// `&_load_check_data.grfconfig`, the preview's `NewGRF` list, which C++ still stores.
-        pub load_check_grfconfig: *mut crate::newgrf_config::GRFConfigList
-            => "RustVector<GRFConfig *> *",
-        /// `&_load_check_data.map_size_x`, the preview's map size, which C++ still stores.
-        pub load_check_map_size_x: *mut u32,
-        /// `&_load_check_data.map_size_y`.
-        pub load_check_map_size_y: *mut u32,
-        /// `&_sl_native_exception`, the slot of a native frame's exception until the facade
-        /// rethrows it; a script's `Save` frame catches into it.
+        /// The table of `AfterLoadGame`.
+        pub after_load: *const crate::afterload::sequence::Services => "const OpenTTDAfterLoadServices *",
+        /// Drop the exception that a slot holds, where the original's `catch (...)` ends it.
+        pub clear_exception: extern "C" fn(*mut crate::script_instance::ScriptUnwind),
+        /// The slot into which the frame of a script's `Save` catches.
         pub native_exception: *mut crate::script_instance::ScriptUnwind,
+        /// The table of the reader of TTO, TTD and `TTDPatch` savegames.
+        pub old_loader: *const oldloader::OldLoaderServices => "const OpenTTDOldLoaderServices *",
         /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it, and
         /// whose scheduler's vehicle pool resolves `REF_VEHICLE`.
         pub orders: *const crate::orders::Leaves,
-        /// `LoadFilter::Read` of a filter: up to the length into the buffer, and the count it
-        /// read.
-        pub read: extern "C" fn(*mut c_void, *mut u8, usize, *mut usize) -> bool,
-        /// Replay the native diagnostic logs and assertions of an encoded fix against the
-        /// bytes and length of its input.
-        pub replay_encoded: extern "C" fn(
-            *const u8,
-            usize,
-            *const crate::encoded::View,
-            *const crate::encoded::Diagnostic,
-        ) -> bool,
         /// The link graph schedule table, whose graph pool resolves `REF_LINK_GRAPH` and whose
         /// leaves the link graph chunks call.
         pub schedule: *const crate::linkgraph_schedule::Services,
         /// Shared native services; `not_reached` is the native `NOT_REACHED`.
         pub shared: *const crate::services::Services,
-        /// `std::string::resize(length)`'s `std::length_error` when the length exceeds
-        /// `max_size()`.
-        pub string_length_check: extern "C" fn(usize) -> bool = crate::test_tables::const_true1,
-        /// `std::vector<T>::reserve(length)`'s `std::length_error` when the length exceeds
-        /// `max_size()`, for the integer `T` of the given size, or `std::string` where that is
-        /// the size of a `Vec<u8>`.
-        pub vector_length_check: extern "C" fn(usize, usize) -> bool = tests::within_vector_length,
-        /// `SaveFilter::Write` of a filter.
-        pub write: extern "C" fn(*mut c_void, *const u8, usize) -> bool,
+    }
+}
+
+/// `ReadBuffer`: a buffer for reading (and buffering) savegame data.
+struct Reader {
+    /// `ReadBuffer::reader`: the filter used to actually read.
+    filter: Box<dyn LoadFilter>,
+    /// `ReadBuffer::buf`: buffer we're going to read from.
+    buf: Box<[u8]>,
+}
+
+#[expect(unsafe_code, reason = "the process-lifetime tables C++ binds")]
+impl OpenTTDSaveLoadServices {
+    /// The table of `AfterLoadGame`.
+    fn after_load(&self) -> &crate::afterload::sequence::Services {
+        // SAFETY: C++ fills the member with a table that lives for the process.
+        unsafe { &*self.after_load }
+    }
+    /// The table of the reader of TTO, TTD and `TTDPatch` savegames.
+    fn old_loader(&self) -> &oldloader::OldLoaderServices {
+        // SAFETY: As `after_load`.
+        unsafe { &*self.old_loader }
+    }
+    /// The shared table.
+    fn shared(&self) -> &crate::services::Services {
+        // SAFETY: As `after_load`.
+        unsafe { &*self.shared }
     }
 }
 
 struct Codec {
-    shared: OpenTTDRustSaveLoadCodec,
-    /// `ReadBuffer::buf`, present while a reader is open.
-    read_buffer: Option<Box<[u8]>>,
-    /// `ReadBuffer::reader`: the native `LoadFilter`, kept alive by native code.
-    read_filter: *mut c_void,
+    shared: State,
+    /// `_sl.reader`.
+    reader: Option<Reader>,
     /// `ReadBuffer::read`.
     read: usize,
     /// `MemoryDumper::blocks`.
     blocks: Vec<Box<[u8]>>,
-    /// Message of the last corruption the codec detected.
-    error: Vec<u8>,
+    /// What the last [`SL_STATUS_CORRUPT`] gives `SlError`.
+    error: SaveLoadError,
 }
 
 static CODEC: GameState<Codec> = GameState::new(Codec {
-    shared: OpenTTDRustSaveLoadCodec {
+    shared: State {
         read_cursor: std::ptr::null_mut(),
         read_end: std::ptr::null_mut(),
         write_cursor: std::ptr::null_mut(),
@@ -1084,18 +1081,18 @@ static CODEC: GameState<Codec> = GameState::new(Codec {
         next_offs: 0,
         array_index: 0,
         last_array_index: 0,
-        version: std::ptr::null_mut(),
-        minor_version: std::ptr::null(),
         action: 0,
         need_length: NeedLength::NL_NONE.0,
         block_mode: 0,
         expect_table_header: false,
     },
-    read_buffer: None,
-    read_filter: std::ptr::null_mut(),
+    reader: None,
     read: 0,
     blocks: Vec::new(),
-    error: Vec::new(),
+    error: SaveLoadError {
+        string: StringID::from_base(0),
+        extra_msg: Vec::new(),
+    },
 });
 
 /// Run `f` on the codec. The borrow ends before `f` returns; never call native code in `f`.
@@ -1105,7 +1102,7 @@ fn codec<R>(f: impl FnOnce(&mut Codec) -> R) -> R {
     f(unsafe { &mut *CODEC.get() })
 }
 
-fn shared<R>(f: impl FnOnce(&mut OpenTTDRustSaveLoadCodec) -> R) -> R {
+fn shared<R>(f: impl FnOnce(&mut State) -> R) -> R {
     codec(|c| f(&mut c.shared))
 }
 
@@ -1124,51 +1121,42 @@ fn block_mode() -> ChunkType {
     ChunkType(shared(|s| s.block_mode))
 }
 
-/// A native frame's result: false when the native operation threw and its frame kept the
-/// exception.
-fn native(completed: bool) -> Status {
-    if completed {
-        Ok(())
-    } else {
-        Err(SL_STATUS_NATIVE)
-    }
-}
-
-pub(crate) fn corrupt(message: impl Into<Vec<u8>>) -> OpenTTDRustSaveLoadStatus {
-    let message = message.into();
-    codec(|c| c.error = message);
+/// End the operation where the original calls `SlError`, once the entry has its status.
+fn fail(error: SaveLoadError) -> OpenTTDRustSaveLoadStatus {
+    codec(|c| c.error = error);
     SL_STATUS_CORRUPT
 }
 
-/// `ReadBuffer::ReadByte`'s refill: read the next chunk from the native filter.
-fn fill(services: &OpenTTDSaveLoadServices) -> Status {
-    let (filter, buf) = codec(|c| {
-        let buf = c
-            .read_buffer
-            .as_mut()
-            .map_or(std::ptr::null_mut(), |b| b.as_mut_ptr());
-        (c.read_filter, buf)
-    });
-    let mut len = 0;
-    if !(services.read)(filter, buf, MEMORY_CHUNK_SIZE, &raw mut len) {
-        return Err(SL_STATUS_NATIVE);
-    }
-    if len == 0 {
-        return Err(corrupt("Unexpected end of chunk".to_owned()));
-    }
+/// End the operation where the original calls `SlErrorCorrupt(message)`.
+pub(crate) fn corrupt(message: impl Into<Vec<u8>>) -> OpenTTDRustSaveLoadStatus {
+    fail(SaveLoadError::corrupt(message))
+}
+
+/// `ReadBuffer::ReadByte`'s refill: read the next chunk from the filter.
+fn fill() -> Status {
+    // The filter runs without a borrow of the codec, whose version it can ask.
+    let mut reader = codec(|c| c.reader.take()).expect("a load opens its reader first");
+    let read = reader.filter.read(&mut reader.buf);
     codec(|c| {
-        c.read = c.read.wrapping_add(len);
-        c.shared.read_cursor = buf;
-        // SAFETY: The filter filled `len <= MEMORY_CHUNK_SIZE` bytes of the buffer.
-        c.shared.read_end = unsafe { buf.add(len) };
+        let reader = c.reader.insert(reader);
+        if let Ok(len) = read {
+            let range = reader.buf[..len].as_mut_ptr_range();
+            c.read = c.read.wrapping_add(len);
+            c.shared.read_cursor = range.start;
+            c.shared.read_end = range.end;
+        }
     });
-    Ok(())
+    match read {
+        Ok(0) => Err(corrupt("Unexpected end of chunk")),
+        Ok(_) => Ok(()),
+        Err(error) => Err(fail(error)),
+    }
 }
 
 /// `ReadBuffer::ReadByte`.
-fn read_byte(services: &OpenTTDSaveLoadServices) -> Result<u8, OpenTTDRustSaveLoadStatus> {
+fn read_byte() -> Result<u8, OpenTTDRustSaveLoadStatus> {
     if shared(|s| s.read_cursor == s.read_end) {
-        fill(services)?;
+        fill()?;
     }
     Ok(shared(|s| {
         // SAFETY: The cursor is inside the filled part of the read buffer.
@@ -1223,19 +1211,19 @@ fn dumper_size() -> usize {
     })
 }
 
-fn read_uint16(services: &OpenTTDSaveLoadServices) -> Result<u16, OpenTTDRustSaveLoadStatus> {
-    let x = u16::from(read_byte(services)?) << 8;
-    Ok(x | u16::from(read_byte(services)?))
+fn read_uint16() -> Result<u16, OpenTTDRustSaveLoadStatus> {
+    let x = u16::from(read_byte()?) << 8;
+    Ok(x | u16::from(read_byte()?))
 }
 
-fn read_uint32(services: &OpenTTDSaveLoadServices) -> Result<u32, OpenTTDRustSaveLoadStatus> {
-    let x = u32::from(read_uint16(services)?) << 16;
-    Ok(x | u32::from(read_uint16(services)?))
+fn read_uint32() -> Result<u32, OpenTTDRustSaveLoadStatus> {
+    let x = u32::from(read_uint16()?) << 16;
+    Ok(x | u32::from(read_uint16()?))
 }
 
-fn read_uint64(services: &OpenTTDSaveLoadServices) -> Result<u64, OpenTTDRustSaveLoadStatus> {
-    let x = read_uint32(services)?;
-    let y = read_uint32(services)?;
+fn read_uint64() -> Result<u64, OpenTTDRustSaveLoadStatus> {
+    let x = read_uint32()?;
+    let y = read_uint32()?;
     Ok(u64::from(x) << 32 | u64::from(y))
 }
 
@@ -1254,6 +1242,12 @@ fn write_uint64(x: u64) {
     write_uint32(x as u32);
 }
 
+/// `_sl_version`: the major savegame version identifier. C++ prints it.
+#[unsafe(export_name = "_sl_version")]
+static SL_VERSION: GameState<SaveLoadVersion> = GameState::new(SaveLoadVersion::SL_MIN_VERSION);
+/// `_sl_minor_version`: the minor savegame version, DO NOT USE!
+static SL_MINOR_VERSION: GameState<u8> = GameState::new(0);
+
 /// `IsSavegameVersionBefore(major)`.
 pub(crate) fn version_before(major: SaveLoadVersion) -> bool {
     version() < major
@@ -1262,13 +1256,8 @@ pub(crate) fn version_before(major: SaveLoadVersion) -> bool {
 /// `IsSavegameVersionBefore(major, minor)`: whether the savegame is below `major.minor`.
 /// If `minor` is 0, only the major number is checked.
 pub(crate) fn version_before_minor(major: SaveLoadVersion, minor: u8) -> bool {
-    let (version, minor_version) = shared(|s| (s.version, s.minor_version));
-    // SAFETY: Native code points the codec at `_sl_version` and `_sl_minor_version` before
-    // any save or load.
-    unsafe {
-        let version = SaveLoadVersion(*version);
-        version < major || (minor > 0 && version == major && *minor_version < minor)
-    }
+    let version = version();
+    version < major || (minor > 0 && version == major && minor_version() < minor)
 }
 
 /// `IsSavegameVersionBeforeOrAt(major)`: checks whether the savegame is below or at `major`.
@@ -1280,44 +1269,57 @@ pub(crate) fn version_before_or_at(major: SaveLoadVersion) -> bool {
 
 /// `_sl_version = version`.
 fn set_version(version: SaveLoadVersion) {
-    let pointer = shared(|s| s.version);
-    // SAFETY: Native code points the codec at `_sl_version` before any save or load.
-    unsafe { *pointer = version.0 };
+    // SAFETY: Serialized as the module documentation says.
+    unsafe { *SL_VERSION.get() = version };
+}
+
+/// `_sl_minor_version = minor_version`.
+fn set_minor_version(minor_version: u8) {
+    // SAFETY: As `set_version`.
+    unsafe { *SL_MINOR_VERSION.get() = minor_version };
 }
 
 /// `_sl_version`.
 fn version() -> SaveLoadVersion {
-    // SAFETY: Native code points the codec at `_sl_version` before any save or load.
-    SaveLoadVersion(unsafe { *shared(|s| s.version) })
+    // SAFETY: As `set_version`.
+    unsafe { *SL_VERSION.get() }
+}
+
+/// `_sl_minor_version`.
+fn minor_version() -> u8 {
+    // SAFETY: As `set_version`.
+    unsafe { *SL_MINOR_VERSION.get() }
 }
 
 /// `(uint32_t)_sl_version << 8 | _sl_minor_version`.
 pub(crate) fn version_with_minor() -> u32 {
-    // SAFETY: As `version`, also for `_sl_minor_version`.
-    let minor_version = unsafe { *shared(|s| s.minor_version) };
-    u32::from(version().0) << 8 | u32::from(minor_version)
+    u32::from(version().0) << 8 | u32::from(minor_version())
 }
 
 /// `std::make_unique<ReadBuffer>(filter)`.
-fn reader_open(filter: *mut c_void) {
+fn reader_open(filter: Box<dyn LoadFilter>) {
+    let reader = Reader {
+        filter,
+        buf: vec![0; MEMORY_CHUNK_SIZE].into_boxed_slice(),
+    };
     codec(|c| {
-        c.read_buffer = Some(vec![0u8; MEMORY_CHUNK_SIZE].into_boxed_slice());
-        c.read_filter = filter;
+        c.reader = Some(reader);
         c.read = 0;
         c.shared.read_cursor = std::ptr::null_mut();
         c.shared.read_end = std::ptr::null_mut();
     });
 }
 
-/// `_sl.reader = nullptr`.
+/// `_sl.reader = nullptr` and `_sl.lf = nullptr`.
 fn reader_close() {
-    codec(|c| {
-        c.read_buffer = None;
-        c.read_filter = std::ptr::null_mut();
+    // The filter's drop runs without a borrow of the codec.
+    let reader = codec(|c| {
         c.read = 0;
         c.shared.read_cursor = std::ptr::null_mut();
         c.shared.read_end = std::ptr::null_mut();
+        c.reader.take()
     });
+    drop(reader);
 }
 
 /// `std::make_unique<MemoryDumper>()`: an empty dumper replaces the previous one.
@@ -1395,8 +1397,8 @@ fn set_array_index(index: u32) {
 /// to read in the real value. The actual value is then both bytes added with the first
 /// shifted 8 bits to the left, and dropping the highest bit (which only indicated a big
 /// index): `x = ((x & 0x7F) << 8) + SlReadByte();`.
-fn read_simple_gamma(services: &OpenTTDSaveLoadServices) -> Result<u32, OpenTTDRustSaveLoadStatus> {
-    let mut i = u32::from(read_byte(services)?);
+fn read_simple_gamma() -> Result<u32, OpenTTDRustSaveLoadStatus> {
+    let mut i = u32::from(read_byte()?);
     if has_bit(i, 7) {
         i &= !0x80;
         if has_bit(i, 6) {
@@ -1408,13 +1410,13 @@ fn read_simple_gamma(services: &OpenTTDSaveLoadServices) -> Result<u32, OpenTTDR
                     if has_bit(i, 3) {
                         return Err(corrupt("Unsupported gamma".to_owned()));
                     }
-                    i = u32::from(read_byte(services)?); // 32 bits only.
+                    i = u32::from(read_byte()?); // 32 bits only.
                 }
-                i = (i << 8) | u32::from(read_byte(services)?);
+                i = (i << 8) | u32::from(read_byte()?);
             }
-            i = (i << 8) | u32::from(read_byte(services)?);
+            i = (i << 8) | u32::from(read_byte()?);
         }
-        i = (i << 8) | u32::from(read_byte(services)?);
+        i = (i << 8) | u32::from(read_byte()?);
     }
     Ok(i)
 }
@@ -1468,7 +1470,7 @@ fn gamma_length(i: usize) -> u32 {
 
 /// `SlIterateArray`: iterate through the elements of an array and read the whole thing.
 /// Returns the index of the object, or -1 if we have reached the end of current block.
-fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustSaveLoadStatus> {
+fn iterate_array() -> Result<i32, OpenTTDRustSaveLoadStatus> {
     // After reading in the whole array inside the loop we must have read in all the data,
     // so we must be at end of current block.
     let next_offs = shared(|s| s.next_offs);
@@ -1481,7 +1483,7 @@ fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustS
     }
 
     loop {
-        let mut length = read_simple_gamma(services)?;
+        let mut length = read_simple_gamma()?;
         if length == 0 {
             native_assert!(!shared(|s| s.expect_table_header));
             shared(|s| s.next_offs = 0);
@@ -1500,9 +1502,7 @@ fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustS
         }
 
         let index = match block_mode() {
-            ChunkType::CH_SPARSE_TABLE | ChunkType::CH_SPARSE_ARRAY => {
-                read_simple_gamma(services)? as i32
-            }
+            ChunkType::CH_SPARSE_TABLE | ChunkType::CH_SPARSE_ARRAY => read_simple_gamma()? as i32,
             ChunkType::CH_TABLE | ChunkType::CH_ARRAY => shared(|s| {
                 let index = s.array_index;
                 s.array_index = index.wrapping_add(1);
@@ -1522,16 +1522,16 @@ fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustS
 
 /// `while ((index = SlIterateArray()) != -1)`: the index of the block's next row, `None` at
 /// its end.
-fn next_row(services: &OpenTTDSaveLoadServices) -> Result<Option<i32>, OpenTTDRustSaveLoadStatus> {
-    let index = iterate_array(services)?;
+fn next_row() -> Result<Option<i32>, OpenTTDRustSaveLoadStatus> {
+    let index = iterate_array()?;
     Ok((index != -1).then_some(index))
 }
 
 /// `SlSkipBytes`, reading whole buffered runs at a time with the original refills.
-fn skip_bytes(services: &OpenTTDSaveLoadServices, mut length: usize) -> Status {
+fn skip_bytes(mut length: usize) -> Status {
     while length != 0 {
         if shared(|s| s.read_cursor == s.read_end) {
-            fill(services)?;
+            fill()?;
         }
         shared(|s| {
             let run = (s.read_end as usize - s.read_cursor as usize).min(length);
@@ -1544,10 +1544,10 @@ fn skip_bytes(services: &OpenTTDSaveLoadServices, mut length: usize) -> Status {
 }
 
 /// `SlSkipArray`: skip an array or sparse array.
-fn skip_array(services: &OpenTTDSaveLoadServices) -> Status {
-    while iterate_array(services)? != -1 {
+fn skip_array() -> Status {
+    while iterate_array()? != -1 {
         let skip = shared(|s| s.next_offs).wrapping_sub(read_size());
-        skip_bytes(services, skip)?;
+        skip_bytes(skip)?;
     }
     Ok(())
 }
@@ -1615,11 +1615,11 @@ fn set_length(services: &OpenTTDSaveLoadServices, length: usize) {
 }
 
 /// `SlCopyBytes` when loading, copying whole buffered runs with the original refills.
-fn read_bytes(services: &OpenTTDSaveLoadServices, ptr: *mut u8, mut length: usize) -> Status {
+fn read_bytes(ptr: *mut u8, mut length: usize) -> Status {
     let mut p = ptr;
     while length != 0 {
         if shared(|s| s.read_cursor == s.read_end) {
-            fill(services)?;
+            fill()?;
         }
         shared(|s| {
             let run = (s.read_end as usize - s.read_cursor as usize).min(length);
@@ -1644,32 +1644,38 @@ fn write_bytes(ptr: *const u8, length: usize) {
     }
 }
 
-/// `MemoryDumper::Flush`.
-fn flush(services: &OpenTTDSaveLoadServices, writer: *mut c_void) -> Status {
-    let mut t = dumper_size();
-    let mut i = 0;
-    while t > 0 {
-        let to_write = MEMORY_CHUNK_SIZE.min(t);
-        let block = codec(|c| c.blocks[i].as_ptr());
-        i += 1;
-        if !(services.write)(writer, block, to_write) {
-            return Err(SL_STATUS_NATIVE);
+/// What a save wrote: the blocks of a `MemoryDumper` and its `GetSize()`.
+struct Dump {
+    blocks: Vec<Box<[u8]>>,
+    size: usize,
+}
+
+impl Dump {
+    /// `MemoryDumper::Flush`: flush this dumper into a writer.
+    fn flush(&self, writer: &mut dyn SaveFilter) -> Result<(), SaveLoadError> {
+        let mut t = self.size;
+        for block in &self.blocks {
+            let to_write = MEMORY_CHUNK_SIZE.min(t);
+            writer.write(&block[..to_write])?;
+            t -= to_write;
         }
-        t -= to_write;
+        writer.finish()
     }
-    if !(services.finish)(writer) {
-        return Err(SL_STATUS_NATIVE);
-    }
-    Ok(())
+}
+
+/// Take what was written out of the dumper, which closes it.
+fn dumper_take() -> Dump {
+    let size = dumper_size();
+    let blocks = codec(|c| std::mem::take(&mut c.blocks));
+    dumper_close();
+    Dump { blocks, size }
 }
 
 /// `SlCopyBytes`: save/load bytes. These do not need to be converted to Little/Big Endian
 /// so directly write them or read them to/from file.
 fn copy_bytes(services: &OpenTTDSaveLoadServices, ptr: *mut u8, length: usize) -> Status {
     match action() {
-        SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
-            read_bytes(services, ptr, length)
-        }
+        SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => read_bytes(ptr, length),
         SaveLoadAction::SLA_SAVE => {
             write_bytes(ptr, length);
             Ok(())
@@ -1760,18 +1766,16 @@ fn save_load_conv(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: Va
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
             // Read a value from the file.
             let x = match file_type(conv) {
-                VarTypes::SLE_FILE_I8 => i64::from(read_byte(services)? as i8),
-                VarTypes::SLE_FILE_U8 => i64::from(read_byte(services)?),
-                VarTypes::SLE_FILE_I16 => i64::from(read_uint16(services)? as i16),
-                VarTypes::SLE_FILE_U16 => i64::from(read_uint16(services)?),
-                VarTypes::SLE_FILE_I32 => i64::from(read_uint32(services)? as i32),
-                VarTypes::SLE_FILE_U32 => i64::from(read_uint32(services)?),
-                VarTypes::SLE_FILE_I64 | VarTypes::SLE_FILE_U64 => read_uint64(services)? as i64,
+                VarTypes::SLE_FILE_I8 => i64::from(read_byte()? as i8),
+                VarTypes::SLE_FILE_U8 => i64::from(read_byte()?),
+                VarTypes::SLE_FILE_I16 => i64::from(read_uint16()? as i16),
+                VarTypes::SLE_FILE_U16 => i64::from(read_uint16()?),
+                VarTypes::SLE_FILE_I32 => i64::from(read_uint32()? as i32),
+                VarTypes::SLE_FILE_U32 => i64::from(read_uint32()?),
+                VarTypes::SLE_FILE_I64 | VarTypes::SLE_FILE_U64 => read_uint64()? as i64,
                 VarTypes::SLE_FILE_STRINGID => i64::from(
-                    strings_sl::remap_old_string_id(StringID::from_base(u32::from(read_uint16(
-                        services,
-                    )?)))
-                    .base(),
+                    strings_sl::remap_old_string_id(StringID::from_base(u32::from(read_uint16()?)))
+                        .base(),
                 ),
                 _ => not_reached(services),
             };
@@ -1796,7 +1800,7 @@ fn calc_conv_mem_len(
         VarTypes::SLE_VAR_I32 | VarTypes::SLE_VAR_U32 => 4,
         VarTypes::SLE_VAR_I64 | VarTypes::SLE_VAR_U64 => 8,
         VarTypes::SLE_VAR_NULL => 0,
-        VarTypes::SLE_VAR_STR | VarTypes::SLE_VAR_STRQ => read_simple_gamma(services)?,
+        VarTypes::SLE_VAR_STR | VarTypes::SLE_VAR_STRQ => read_simple_gamma()?,
         _ => not_reached(services),
     })
 }
@@ -1813,7 +1817,7 @@ fn calc_conv_file_len(
         VarTypes::SLE_FILE_I16 | VarTypes::SLE_FILE_U16 | VarTypes::SLE_FILE_STRINGID => 2,
         VarTypes::SLE_FILE_I32 | VarTypes::SLE_FILE_U32 => 4,
         VarTypes::SLE_FILE_I64 | VarTypes::SLE_FILE_U64 => 8,
-        VarTypes::SLE_FILE_STRING => read_simple_gamma(services)? as u8,
+        VarTypes::SLE_FILE_STRING => read_simple_gamma()? as u8,
         _ => not_reached(services),
     })
 }
@@ -1834,7 +1838,7 @@ unsafe fn copy_internal(
         // Use SL_NULL if you want to write null-bytes.
         native_check!(action != SaveLoadAction::SLA_SAVE);
         let size = length.wrapping_mul(usize::from(calc_conv_file_len(services, conv)?));
-        return skip_bytes(services, size);
+        return skip_bytes(size);
     }
 
     // NOTICE - handle some buggy stuff, in really old versions everything was saved as a
@@ -1853,7 +1857,7 @@ unsafe fn copy_internal(
         // Used for conversion of Money 32bit->64bit.
         if conv == VarType::from(VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_I64)) {
             for i in 0..length {
-                let x = i64::from(read_uint32(services)?.swap_bytes() as i32);
+                let x = i64::from(read_uint32()?.swap_bytes() as i32);
                 // SAFETY: The caller's contract.
                 unsafe { object.cast::<i64>().add(i).write_unaligned(x) };
             }
@@ -1940,7 +1944,7 @@ fn array(
         }
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
             if !version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
-                let sv_length = read_simple_gamma(services)? as usize;
+                let sv_length = read_simple_gamma()? as usize;
                 if mem_type(conv) == VarTypes::SLE_VAR_NULL {
                     // We don't know this field, so we assume the length in the savegame is
                     // correct.
@@ -2163,9 +2167,9 @@ fn save_load_ref(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: Var
         }
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
             let index = if version_before(SaveLoadVersion::SLV_69) {
-                usize::from(read_uint16(services)?)
+                usize::from(read_uint16()?)
             } else {
-                read_uint32(services)? as usize
+                read_uint32()? as usize
             };
             // SAFETY: The pointer the game passes, as documented above; size_t and pointers have the same size.
             unsafe { ptr.cast::<usize>().write_unaligned(index) };
@@ -2184,46 +2188,18 @@ fn save_load_ref(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: Var
     Ok(())
 }
 
-/// The native diagnostic logs and assertions of `output`, an encoded fix of the `length`
-/// bytes at `input`.
-fn replay_encoded(
-    services: &OpenTTDSaveLoadServices,
-    input: *const u8,
-    length: usize,
-    output: &crate::encoded::Output,
-) -> Status {
-    let view = output.view();
-    native((services.replay_encoded)(
-        input,
-        length,
-        &raw const view,
-        output.diagnostics().as_ptr(),
-    ))
-}
-
-/// `FixSCCEncoded` and `FixSCCEncodedNegative` on the string at `ptr`: the bytes are
-/// replaced, after the native diagnostic logs and assertions, only when the fix applies.
-///
-/// # Safety
-/// As [`rust_string`]. Each borrow of the string ends before the native replay.
-unsafe fn fix_encoded(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut Vec<u8>,
-    fix: impl FnOnce(&[u8]) -> crate::encoded::Output,
-) -> Status {
-    // SAFETY: The caller's contract; the borrow ends with the fix, which calls no native code.
-    let output = fix(unsafe { (*ptr).as_slice() });
+/// `FixSCCEncoded` and `FixSCCEncodedNegative` on `string`: the bytes are replaced, after the
+/// logs of the integers that do not parse, only when the fix applies.
+fn fix_encoded(string: &mut Vec<u8>, fix: impl FnOnce(&[u8]) -> crate::encoded::Output) {
+    let output = fix(string);
     if output.view().apply == 0 {
-        return Ok(());
+        return;
     }
-    // SAFETY: As above; only the address and length are taken.
-    let (data, len) = unsafe { ((*ptr).as_ptr(), (*ptr).len()) };
-    replay_encoded(services, data, len, &output)?;
-    // SAFETY: As above; the borrow starts after the native replay returned.
-    let string = unsafe { &mut *ptr };
+    for diagnostic in output.diagnostics() {
+        diagnostic.log(string);
+    }
     string.clear();
     string.extend_from_slice(output.into_bytes().as_slice());
-    Ok(())
 }
 
 /// `SlStdString`'s validation settings for `conv`.
@@ -2309,8 +2285,8 @@ unsafe fn rust_string(
     conv: VarType,
 ) -> Status {
     // Each borrow of the string ends before the next call that can reach native code (the
-    // filter's refill, the length check, the encoded replay or the native unreachable path),
-    // which can unwind into crash reporting and reenter the codec.
+    // filter's refill, an assertion or the native unreachable path), which can enter crash
+    // reporting and with it the codec.
     match action() {
         SaveLoadAction::SLA_SAVE => {
             // SAFETY: The caller's contract; only the address and length are taken.
@@ -2319,23 +2295,20 @@ unsafe fn rust_string(
             copy_bytes(services, data, len)?;
         }
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
-            let len = read_simple_gamma(services)? as usize;
+            let len = read_simple_gamma()? as usize;
             if mem_type(conv) == VarTypes::SLE_VAR_NULL {
-                return skip_bytes(services, len);
+                return skip_bytes(len);
             }
 
-            // `SlReadString`: the capacity check of `std::string::resize`, then the resize
-            // before the read. Where the `Vec` cannot hold a length the native check allows,
-            // the resize fails through the same native throw, as the original's allocation
-            // throws.
-            native((services.string_length_check)(len))?;
+            // `SlReadString`: `std::string::resize`, which throws for a length that no string
+            // holds, before the read.
             // SAFETY: The caller's contract; the borrow ends with the reservation.
             let reserved = unsafe {
                 let string = &mut *ptr;
                 len <= string.len() || string.try_reserve(len - string.len()).is_ok()
             };
             if !reserved {
-                native((services.string_length_check)(usize::MAX))?;
+                return Err(SL_STATUS_EXCEPTION);
             }
             // SAFETY: As above; the borrow ends with the resize, before the read.
             let data = unsafe {
@@ -2350,12 +2323,12 @@ unsafe fn rust_string(
                     let fix_code = version_before(SaveLoadVersion::SLV_169);
                     let fix = |src: &[u8]| crate::encoded::fix_scc_encoded(src, fix_code);
                     // SAFETY: The caller's contract.
-                    unsafe { fix_encoded(services, ptr, fix)? };
+                    fix_encoded(unsafe { &mut *ptr }, fix);
                 }
                 if version_before(SaveLoadVersion::SLV_FIX_SCC_ENCODED_NEGATIVE) {
                     let fix = crate::encoded::fix_scc_encoded_negative;
                     // SAFETY: The caller's contract.
-                    unsafe { fix_encoded(services, ptr, fix)? };
+                    fix_encoded(unsafe { &mut *ptr }, fix);
                 }
             }
             // `StrMakeValidInPlace`, which compacts the string in place.
@@ -2384,11 +2357,8 @@ fn set_struct_list_length(services: &OpenTTDSaveLoadServices, length: usize) {
 }
 
 /// `SlGetStructListLength`: get the length of this list; if it exceeds the limit, error out.
-fn get_struct_list_length(
-    services: &OpenTTDSaveLoadServices,
-    limit: usize,
-) -> Result<usize, OpenTTDRustSaveLoadStatus> {
-    let length = read_simple_gamma(services)? as usize;
+fn get_struct_list_length(limit: usize) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+    let length = read_simple_gamma()? as usize;
     if length > limit {
         return Err(corrupt("List exceeds storage size".to_owned()));
     }
@@ -2433,64 +2403,6 @@ pub(crate) fn autolength(
     Ok(())
 }
 
-pub(crate) fn status(result: Status) -> OpenTTDRustSaveLoadStatus {
-    result.err().unwrap_or(SL_STATUS_OK)
-}
-
-/// Address of the shared codec state; it lives for the whole process.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_codec() -> *mut OpenTTDRustSaveLoadCodec {
-    // SAFETY: Only the address of the static's field is taken; no borrow is created.
-    unsafe { &raw mut (*CODEC.get()).shared }
-}
-
-/// Message of the last corruption the codec detected, valid until the next one.
-///
-/// # Safety
-/// `length` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_error_message(length: *mut usize) -> *const u8 {
-    codec(|c| {
-        // SAFETY: The caller's contract.
-        unsafe { *length = c.error.len() };
-        c.error.as_ptr()
-    })
-}
-
-/// `std::make_unique<ReadBuffer>(filter)`; native code keeps `filter` alive until
-/// [`openttd_rust_saveload_reader_close`].
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_reader_open(filter: *mut c_void) {
-    reader_open(filter);
-}
-
-/// `_sl.reader = nullptr`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_reader_close() {
-    reader_close();
-}
-
-/// `std::make_unique<MemoryDumper>()`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_dumper_open() {
-    dumper_open();
-}
-
-/// `_sl.dumper = nullptr`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_dumper_close() {
-    dumper_close();
-}
-
-/// `MemoryDumper::Flush` into the native `SaveFilter` `writer`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_flush(
-    services: &OpenTTDSaveLoadServices,
-    writer: *mut c_void,
-) -> OpenTTDRustSaveLoadStatus {
-    status(flush(services, writer))
-}
-
 /// `ReadValue`.
 ///
 /// # Safety
@@ -2509,72 +2421,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_write_value(ptr: *mut c_void, con
     write_value(ptr, conv, val);
 }
 
-/// `SlSaveChunks`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_save_chunks(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(chunks::save_chunks(services))
-}
-
-/// `SlLoadChunks`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_load_chunks(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(chunks::load_chunks(services))
-}
-
-/// `SlLoadCheckChunks`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_load_check_chunks(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(chunks::load_check_chunks(services))
-}
-
-/// `SlFixPointers`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_fix_pointers(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(chunks::fix_pointers(services))
-}
-
-/// `SlNullPointers`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_null_pointers(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(chunks::null_pointers(services))
-}
-
-/// The registered chunk `id`. A probe names only a registered chunk.
-fn registered(
-    services: &OpenTTDSaveLoadServices,
-    id: u32,
-) -> &'static dyn chunks::RustChunkHandler {
-    chunks::find_chunk_handler(id).unwrap_or_else(|| not_reached(services))
-}
-
-/// `SlLoadChunk` on the registered chunk `id`, for the native chunk probes alone.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_load_chunk(
-    services: &OpenTTDSaveLoadServices,
-    id: u32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(chunks::load_chunk(services, registered(services, id)))
-}
-
-/// `SlSaveChunk` on the registered chunk `id`, for the native chunk probes alone.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_save_chunk(
-    services: &OpenTTDSaveLoadServices,
-    id: u32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(chunks::save_chunk(services, registered(services, id)))
-}
-
 /// `_savegame_format`: how to compress savegames. C++ reads it in place, under the game-state
 /// mutex.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
@@ -2582,34 +2428,9 @@ pub extern "C" fn openttd_rust_saveload_save_chunk(
 pub(crate) static SAVEGAME_FORMAT: GameState<crate::industrytype::NativeVec<u8>> =
     GameState::new(crate::industrytype::NativeVec::new());
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRustSaveLoadCodec" ["probe"] => OpenTTDRustSaveLoadCodec {
-        read_cursor,
-        read_end,
-        write_cursor,
-        write_end,
-        obj_len,
-        next_offs,
-        array_index,
-        last_array_index,
-        version,
-        minor_version,
-        action,
-        need_length,
-        block_mode,
-        expect_table_header,
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A length check that allows every length.
-    pub(super) extern "C" fn within_vector_length(_: usize, _: usize) -> bool {
-        true
-    }
 
     /// Decode `bytes` from an in-place read buffer; returns the value and the bytes read.
     fn read_gamma(bytes: &mut [u8]) -> (Result<u32, OpenTTDRustSaveLoadStatus>, usize) {
@@ -2619,7 +2440,7 @@ mod tests {
             // SAFETY: One past the end of `bytes`.
             s.read_end = unsafe { start.add(bytes.len()) };
         });
-        let value = read_simple_gamma(&OpenTTDSaveLoadServices::TEST_TABLE);
+        let value = read_simple_gamma();
         let used = shared(|s| s.read_cursor as usize - start as usize);
         shared(|s| {
             (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut());
@@ -2655,7 +2476,7 @@ mod tests {
         assert_eq!(status, Err(SL_STATUS_CORRUPT));
         assert_eq!(bytes, [0, 0, 0, 1, 0, 0]);
         assert_eq!(
-            super::codec(|c| std::mem::take(&mut c.error)),
+            super::codec(|c| std::mem::take(&mut c.error.extra_msg)),
             b"Invalid chunk size when writing autolength block, expected 1, got 2"
         );
     }
@@ -2779,7 +2600,7 @@ mod tests {
             let (decoded, used) = read_gamma(&mut [prefix, 0, 0, 0, 0]);
             assert_eq!((decoded, used), (Err(SL_STATUS_CORRUPT), 1));
             assert_eq!(
-                super::codec(|c| std::mem::take(&mut c.error)),
+                super::codec(|c| std::mem::take(&mut c.error.extra_msg)),
                 b"Unsupported gamma"
             );
         }
@@ -2807,7 +2628,7 @@ mod tests {
         });
         let result = chunks::load_chunk(&OpenTTDSaveLoadServices::TEST_TABLE, &Unreached);
         shared(|s| (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut()));
-        (result, codec(|c| std::mem::take(&mut c.error)))
+        (result, codec(|c| std::mem::take(&mut c.error.extra_msg)))
     }
 
     /// Where the native build does not assert, `SlIterateArray` returns the terminator and

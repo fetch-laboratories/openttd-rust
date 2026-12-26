@@ -64,11 +64,11 @@ fn load_tiles(services: &OpenTTDSaveLoadServices, animated_tiles: &mut Vec<u32>)
 
     let slt = sl_compat_table_header(services, &ANIMATED_TILE_DESC, &ANIMATED_TILE_SL_COMPAT)?;
 
-    if iterate_array(services)? == -1 {
+    if iterate_array()? == -1 {
         return Ok(());
     }
     sl_object(services, (&raw mut *animated_tiles).cast(), &slt)?;
-    if iterate_array(services)? != -1 {
+    if iterate_array()? != -1 {
         return Err(corrupt("Too many ANIT entries"));
     }
     Ok(())
@@ -100,69 +100,94 @@ impl RustChunkHandler for AnitChunkHandler {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_codec::{CH_TABLE, TestCodec, array, field, gamma};
-    use super::super::{OpenTTDSaveLoadServices, SL_STATUS_NATIVE, SaveLoadVersion};
-    use super::ANIT;
-    use std::sync::Mutex;
+    use super::super::test_codec::{CH_TABLE, Loaded, TestCodec, array, field, gamma};
+    use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};
+    use super::{ANIT, publish_animated_tiles};
+    use crate::animated_tile::animated_tile_indices;
 
-    /// The lengths the native capacity checks were asked about.
-    static CHECKED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
-
-    /// A vector capacity check that throws, as `reserve` does past `max_size()`.
-    extern "C" fn too_long(element_size: usize, length: usize) -> bool {
-        CHECKED.lock().unwrap().push((element_size, length));
-        false
-    }
-
-    /// A vector field asks the native `std::vector::reserve` check for its length
-    /// before it reserves, and a length it refuses fails the load with the native status,
-    /// before any element is read.
-    #[test]
-    fn rust_vector_length_goes_through_the_native_capacity_check() {
-        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        let services = OpenTTDSaveLoadServices {
-            vector_length_check: too_long,
-            ..codec.services()
-        };
+    /// The chunk of the queue 333, 444, 555, after its ID.
+    fn chunk() -> Vec<u8> {
         let header = [field(0x06 | 0x10, b"tiles"), vec![0]].concat();
-        let row = gamma(0x3FFF);
-        CHECKED.lock().unwrap().clear();
-        let loaded =
-            TestCodec::load_with(&services, &ANIT, &array(CH_TABLE, Some(&header), &[&row]));
-        assert_eq!(loaded.status, Err(SL_STATUS_NATIVE));
-        assert_eq!(*CHECKED.lock().unwrap(), [(4, 0x3FFF)]);
-        assert_eq!(loaded.unread, 1);
+        let tiles = [333_u32, 444, 555].map(u32::to_be_bytes).concat();
+        array(CH_TABLE, Some(&header), &[&[gamma(3), tiles].concat()])
     }
 
-    /// A vector check that allows every length but the largest, which the native
-    /// `std::vector::reserve` refuses.
-    #[cfg(target_pointer_width = "32")]
-    extern "C" fn allows_all_but_max(element_size: usize, length: usize) -> bool {
-        CHECKED.lock().unwrap().push((element_size, length));
-        length != usize::MAX
+    /// The outcome of a damaged or old chunk, and the queue it leaves of 11, 22: the values are
+    /// those of the original.
+    #[test]
+    fn a_damaged_chunk_leaves_the_tiles_read_before_the_damage() {
+        const CURRENT: SaveLoadVersion = SaveLoadVersion::SAVEGAME_VERSION;
+        let valid = chunk();
+        let partial = valid[..valid.len() - 5].to_vec();
+        let mut excess = valid.clone();
+        excess.pop();
+        excess.extend([2, 0, 0]);
+        let riff = [0, 0, 0, 12, 0, 0, 1, 77, 0, 0, 1, 188];
+        let mut fixed = riff.to_vec();
+        fixed.resize(1028, 0);
+        fixed[2..4].copy_from_slice(&[4, 0]);
+
+        let end = "Unexpected end of chunk";
+        let rows: [(&str, Vec<u8>, SaveLoadVersion, Option<&str>, &[u32]); 6] = [
+            ("valid", valid, CURRENT, None, &[333, 444, 555]),
+            (
+                "header",
+                vec![CH_TABLE, 2, 0xFF],
+                CURRENT,
+                Some(end),
+                &[11, 22],
+            ),
+            ("partial", partial, CURRENT, Some(end), &[333, 444, 0]),
+            (
+                "excess",
+                excess,
+                CURRENT,
+                Some("Too many ANIT entries"),
+                &[333, 444, 555],
+            ),
+            (
+                "fixed",
+                fixed,
+                SaveLoadVersion(79),
+                None,
+                &[11, 22, 333, 444],
+            ),
+            (
+                "riff",
+                riff.to_vec(),
+                SaveLoadVersion::SLV_80,
+                Some(end),
+                &[333, 444, 0],
+            ),
+        ];
+        for (name, bytes, version, error, queue) in rows {
+            publish_animated_tiles(&[11, 22]);
+            let Loaded {
+                status,
+                error: message,
+                ..
+            } = TestCodec::new(version).load(&ANIT, &bytes);
+            assert_eq!(
+                status,
+                error.map_or(Ok(()), |_| Err(SL_STATUS_CORRUPT)),
+                "{name}"
+            );
+            assert_eq!(message, error.unwrap_or_default().as_bytes(), "{name}");
+            assert_eq!(animated_tile_indices(), queue, "{name}");
+        }
     }
 
-    /// On a 32-bit target a length the native check allows but a `Vec<u32>` cannot hold
-    /// (`0x2000_0000` elements are 2 GiB, past `isize::MAX` bytes) fails through the native
-    /// check's throw, as the original's allocation throws, before any allocation or read.
+    /// On a 32-bit target a length that no vector holds (`0x2000_0000` elements are 2 GiB, past
+    /// `isize::MAX` bytes) ends the load without an error message, before any element is read.
     #[cfg(target_pointer_width = "32")]
     #[test]
-    fn rust_vector_length_past_its_capacity_fails_through_the_native_throw() {
+    fn rust_vector_length_past_its_capacity_ends_the_load() {
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        let services = OpenTTDSaveLoadServices {
-            vector_length_check: allows_all_but_max,
-            ..codec.services()
-        };
         let header = [field(0x06 | 0x10, b"tiles"), vec![0]].concat();
         let row = gamma(0x2000_0000);
-        CHECKED.lock().unwrap().clear();
-        let loaded =
-            TestCodec::load_with(&services, &ANIT, &array(CH_TABLE, Some(&header), &[&row]));
-        assert_eq!(loaded.status, Err(SL_STATUS_NATIVE));
-        assert_eq!(
-            *CHECKED.lock().unwrap(),
-            [(4, 0x2000_0000), (4, usize::MAX)]
-        );
+        let loaded = codec.load(&ANIT, &array(CH_TABLE, Some(&header), &[&row]));
+        assert_eq!(loaded.status, Err(super::super::SL_STATUS_EXCEPTION));
+        assert_eq!(loaded.error, b"");
         assert_eq!(loaded.unread, 1);
     }
 }

@@ -7,6 +7,8 @@ use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
+use crate::fileio_type::{FiosType, SaveLoadOperation};
+use crate::industrytype::NativeVec;
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_send, packet_send_string};
@@ -15,6 +17,8 @@ use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
+use crate::saveload::control::file_to_saveload;
+use crate::saveload::saveload_filter::{LoadFilter, SaveLoadError};
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::settings_client;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
@@ -47,6 +51,8 @@ crate::abi::service_table! {
         pub auth_create: extern "C" fn(*mut c_void),
         /// Whether `FindGRFConfig` has the `NewGRF` of this ID and checksum; logs one that is missing.
         pub check_grf: extern "C" fn(u32, *const u8) -> bool,
+        /// `ClearErrorMessages()`.
+        pub clear_error_messages: extern "C" fn(),
         /// Delete a `NetworkClientInfo`.
         pub delete_info: extern "C" fn(*mut c_void),
         /// `ClientNetworkEmergencySave()`.
@@ -63,14 +69,10 @@ crate::abi::service_table! {
         pub join_status: *mut u8,
         /// `_network_join_waiting`.
         pub join_waiting: *mut u8,
-        /// Append data to the `savegame`'s buffer and return its size.
-        pub map_append_data: extern "C" fn(*mut c_void, crate::services::ByteSpan) -> u32,
+        /// The bytes of the `savegame`, null while there is none.
+        pub map_buffer: extern "C" fn(*mut c_void) -> *mut NativeVec<u8> => "RustVector<uint8_t> *",
         /// Make a new `savegame`.
         pub map_create: extern "C" fn(*mut c_void),
-        /// Whether there is a `savegame`.
-        pub map_exists: extern "C" fn(*mut c_void) -> bool,
-        /// Rewind the `savegame` and make it the filter of the load.
-        pub map_load_prepare: extern "C" fn(*mut c_void, *mut c_void),
         /// Drop the `savegame`.
         pub map_release: extern "C" fn(*mut c_void),
         /// `_network_own_client_id`.
@@ -480,8 +482,49 @@ pub(crate) fn receive_server_wait(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
-/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_BEGIN`. The native shell owns the
-/// `savegame` reader.
+/// `PacketReader`: read some packets, and then use that data as initial load filter.
+#[derive(Debug)]
+pub(crate) struct MapReader {
+    /// Buffer with the raw save game data.
+    buffer: NativeVec<u8>,
+    /// The total number of read bytes.
+    read_bytes: usize,
+}
+
+impl MapReader {
+    /// A reader of the whole of `buffer`.
+    const fn new(buffer: NativeVec<u8>) -> Self {
+        Self {
+            buffer,
+            read_bytes: 0,
+        }
+    }
+}
+
+impl LoadFilter for MapReader {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, SaveLoadError> {
+        /* Limit the amount to read to whatever we still have. */
+        let left = &self.buffer[self.read_bytes..];
+        let read_size = left.len().min(buf.len());
+
+        buf[..read_size].copy_from_slice(&left[..read_size]);
+        self.read_bytes += read_size;
+
+        Ok(read_size)
+    }
+
+    fn reset(&mut self) {
+        self.read_bytes = 0;
+    }
+}
+
+/// `this->savegame != nullptr`.
+fn map_exists(s: &Services, game: *mut socket::GameSocket) -> bool {
+    !(s.map_buffer)(socket::shell(game)).is_null()
+}
+
+/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_BEGIN`. The native shell owns the bytes
+/// of the `savegame`.
 pub(crate) fn receive_server_map_begin(
     s: &Services,
     f: &FrameServices,
@@ -494,7 +537,7 @@ pub(crate) fn receive_server_map_begin(
     debug!(net, 9, "Client::status = MAP");
     set_status(game, ServerStatus::STATUS_MAP);
 
-    if (s.map_exists)(socket::shell(game)) {
+    if map_exists(s, game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
@@ -534,7 +577,7 @@ pub(crate) fn receive_server_map_size(
     if status(game) != ServerStatus::STATUS_MAP {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    if !(s.map_exists)(socket::shell(game)) {
+    if !map_exists(s, game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
@@ -563,21 +606,28 @@ pub(crate) fn receive_server_map_data(
     if status(game) != ServerStatus::STATUS_MAP {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    if !(s.map_exists)(socket::shell(game)) {
+    if !map_exists(s, game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
     /* We are still receiving data, put it to the file */
     let size = unsafe { (*p).remaining() };
     let data = unsafe { (*p).data.add(usize::from((*p).position)) };
-    let total = (s.map_append_data)(
-        socket::shell(game),
-        crate::services::ByteSpan { data, size },
-    );
-    #[allow(clippy::cast_possible_wrap)]
+    // SAFETY: The unread bytes of the live packet, and the live `savegame`, which nothing else
+    // borrows; both borrows end with the statement.
+    let total = unsafe {
+        let buffer = &mut *(s.map_buffer)(socket::shell(game));
+        buffer.edit(|buffer| buffer.extend_from_slice(crate::game_state::ffi_slice(data, size)));
+        buffer.len()
+    };
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "the original stores the size_t in the uint32_t"
+    )]
     unsafe {
         (*p).transfer_commit(size as isize);
-        s.join_bytes.write(total);
+        s.join_bytes.write(total as u32);
     }
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,
@@ -595,12 +645,11 @@ pub(crate) fn receive_server_map_done(
     session: &crate::session::Services,
     game: *mut socket::GameSocket,
     frame: *mut crate::session::Frame,
-    load: *mut crate::session::Load,
 ) -> NetworkRecvStatus {
     if status(game) != ServerStatus::STATUS_MAP {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    if !(s.map_exists)(socket::shell(game)) {
+    if !map_exists(s, game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
@@ -614,12 +663,21 @@ pub(crate) fn receive_server_map_done(
     );
 
     /* The map is done downloading, load it */
-    /* Set the abstract filetype. This is read during savegame load. */
-    (s.map_load_prepare)(socket::shell(game), load.cast());
+    // The load owns the bytes, because it can close this client.
+    // SAFETY: The live `savegame`, which nothing else borrows; the borrow ends with the take.
+    let map = unsafe { std::mem::take(&mut *(s.map_buffer)(socket::shell(game))) };
 
-    let Ok(load_success) = crate::session::Session::new(session, frame)
-        .safe_load(load, crate::openttd::GameMode::GM_NORMAL)
-    else {
+    (s.clear_error_messages)();
+
+    /* Set the abstract filetype. This is read during savegame load. */
+    file_to_saveload(|file| {
+        file.set_mode(FiosType::FIOS_TYPE_FILE, SaveLoadOperation::SLO_LOAD);
+    });
+
+    let Ok(load_success) = crate::session::Session::new(session, frame).safe_load(
+        crate::session::LoadInput::Filter(MapReader::new(map)),
+        crate::openttd::GameMode::GM_NORMAL,
+    ) else {
         let work = unsafe {
             crate::network_action::Actions::from_storage((session.network_actions)(frame))
         };

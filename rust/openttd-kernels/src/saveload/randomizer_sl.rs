@@ -56,7 +56,7 @@ impl RustChunkHandler for SrndChunkHandler {
         loop {
             // `(Owner)SlIterateArray() != (Owner)-1`: both sides are truncated to the owner's
             // `uint8_t`.
-            let index = Owner::from_base(iterate_array(services)? as u8);
+            let index = Owner::from_base(iterate_array()? as u8);
             if index == Owner::from_base(u8::MAX) {
                 break;
             }

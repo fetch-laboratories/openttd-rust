@@ -621,7 +621,7 @@ impl<T> StructHandler for SlStationSpecList<T> {
         let length = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
             usize::from(with_staging(|staging| (self.last_num_specs)(staging)))
         } else {
-            get_struct_list_length(services, usize::from(u8::MAX))?
+            get_struct_list_length(usize::from(u8::MAX))?
         };
         load_items(
             services,
@@ -690,7 +690,7 @@ impl StructHandler for SlStationCargo {
         let num_dests = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
             with_staging(|staging| staging.old_num_dests) as usize
         } else {
-            get_struct_list_length(services, u32::MAX as usize)?
+            get_struct_list_length(u32::MAX as usize)?
         };
         if num_dests == 0 {
             return Ok(());
@@ -801,7 +801,7 @@ impl StructHandler for SlStationFlow {
         let num_flows = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
             with_staging(|staging| staging.old_num_flows) as usize
         } else {
-            get_struct_list_length(services, u32::MAX as usize)?
+            get_struct_list_length(u32::MAX as usize)?
         };
         if num_flows == 0 {
             return Ok(());
@@ -1110,7 +1110,7 @@ impl StructHandler for SlStationGoods {
         let count = match num_cargo_by_version() {
             Some(count) => count,
             /* Read from the savegame how long the list is. */
-            None => get_struct_list_length(services, NUM_CARGO)?,
+            None => get_struct_list_length(NUM_CARGO)?,
         };
         for ge in goods_entries(object, count) {
             sl_object(services, ge.cast(), self.0.get())?;
@@ -1376,7 +1376,7 @@ impl RustChunkHandler for StnsChunkHandler {
             staging.cargo_feeder_share = 0;
         });
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let st = new_station_at(
                 shared_services(services),
                 StationID::from_base(index as u16),
@@ -1886,9 +1886,9 @@ impl RustChunkHandler for StnnChunkHandler {
 
         with_staging(|staging| staging.old_num_flows = 0);
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let waypoint =
-                StationFacilities::from_base(read_byte(services)?).test(StationFacility::Waypoint);
+                StationFacilities::from_base(read_byte()?).test(StationFacility::Waypoint);
 
             let shared = shared_services(services);
             let index = StationID::from_base(index as u16);
@@ -1966,7 +1966,7 @@ impl RustChunkHandler for RoadChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ROADSTOP_DESC, &ROADSTOP_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let rs = ROADSTOP_POOL
                 .allocate_at(RoadStopID::from_base(index as u16), |index| {
                     RoadStop::new(index, TileIndex::INVALID_TILE)

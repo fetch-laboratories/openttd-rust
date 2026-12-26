@@ -17,7 +17,7 @@ impl RustChunkHandler for WaterRegionChunkHandler {
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         skip_table_header(services)?;
-        skip_array(services)
+        skip_array()
     }
 }
 

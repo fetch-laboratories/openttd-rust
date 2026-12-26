@@ -442,6 +442,7 @@ mod station_lifecycle;
 mod station_map;
 mod station_service;
 pub mod station_type;
+mod statusbar_gui;
 mod std_sort;
 mod stdio;
 mod story_base;

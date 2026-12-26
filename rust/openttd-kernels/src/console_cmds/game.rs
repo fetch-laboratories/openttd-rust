@@ -24,6 +24,7 @@ use crate::map_func::World;
 use crate::network_command::CommandCallback;
 use crate::openttd::{GameMode, PauseMode, SwitchMode};
 use crate::raw_field::read_field;
+use crate::saveload::control::file_to_saveload;
 use crate::screenshot::ScreenshotType;
 use crate::services::ByteSpan;
 use crate::session::{self, CmdPause, game_mode, pause_mode, set_switch_mode};
@@ -380,7 +381,7 @@ pub(super) fn con_reload(argv: &[&[u8]]) -> bool {
     }
 
     if matches!(
-        session_services().file_to_saveload_abstract(),
+        file_to_saveload(|file| file.ftype.r#abstract),
         AbstractFileType::FT_NONE | AbstractFileType::FT_INVALID
     ) {
         iconsole_print(CC_ERROR, b"No game loaded to reload.");

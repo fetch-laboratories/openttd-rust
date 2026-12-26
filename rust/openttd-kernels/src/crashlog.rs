@@ -46,6 +46,8 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
+use crate::saveload::SaveOrLoadResult;
+use crate::saveload::control::save_game;
 use unix as system;
 #[cfg(windows)]
 use windows as system;
@@ -76,9 +78,6 @@ crate::abi::service_table! {
         /// `MakeScreenshot(SC_CRASHLOG, name)`: whether it was made; assigns
         /// `_full_screenshot_path` to the last argument, a `RustVector<uint8_t>`, on success.
         pub make_screenshot: extern "C" fn(ByteSpan, *mut c_void) -> u8,
-        /// `SaveOrLoad(filename, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK`, and
-        /// zero for any exception.
-        pub save_game: extern "C" fn(ByteSpan) -> u8,
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
         /// `CrashLog::AfterCrashLogCleanup`: stop the music, sound and video drivers.
@@ -583,7 +582,7 @@ fn write_savegame(log: *mut CrashLog) -> bool {
     with(log, |log| log.savegame_filename.clone_from(&filename));
 
     /* Don't do a threaded saveload. */
-    (services().save_game)(ByteSpan::of(&filename)) != 0
+    save_game(&filename, Subdirectory::NO_DIRECTORY, false) == SaveOrLoadResult::SL_OK
 }
 
 /// `CrashLog::WriteScreenshot`: write the (crash) screenshot to a file. The filename will be

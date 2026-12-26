@@ -411,37 +411,7 @@ pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
 
 /// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
-    crate::network_connection::Services {
-        admin_error: unreachable2,
-        admin_joined: unreachable1,
-        admin_quit: unreachable1,
-        allocate_info: unreachable3,
-        auth: unreachable1,
-        auth_create: unreachable1,
-        client_id: unreachable1,
-        client_name: unreachable1,
-        client_playas: unreachable1,
-        client_public_key: unreachable1,
-        clients_connected: ptr::null_mut(),
-        clients_on: ptr::null_mut(),
-        enable_encryption: unreachable4,
-        get_client_ip: unreachable1,
-        info: unreachable1,
-        join_date: unreachable1,
-        map_begin: unreachable1,
-        map_create: unreachable1,
-        map_destroy: unreachable1,
-        map_end: unreachable1,
-        map_enqueue: unreachable1,
-        map_front: unreachable1,
-        peer_public_key: unreachable1,
-        revision_compatible: unreachable1,
-        send_client_info: unreachable2,
-        send_config: unreachable1,
-        send_game_info: unreachable1,
-        unique_name: unreachable1,
-        valid_name: unreachable1,
-    };
+    crate::network_connection::Services::TEST_TABLE;
 
 /// `crate::settings_table::Services` with every callback unreachable.
 pub(crate) const SETTINGS: crate::settings_table::Services =
@@ -453,26 +423,7 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
 
 /// `crate::network_dispatch::Services` with every callback unreachable.
 pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
-    crate::network_dispatch::Services {
-        client_chat: unreachable3,
-        client_id: unreachable1,
-        client_move: unreachable3,
-        client_rcon: unreachable3,
-        client_set_name: unreachable3,
-        map_load_args: unreachable1,
-        packet_end: unreachable1,
-        server_banned: unreachable3,
-        server_chat: unreachable3,
-        server_client_info: unreachable3,
-        server_config_update: unreachable3,
-        server_error: unreachable3,
-        server_external_chat: unreachable3,
-        server_full: unreachable3,
-        server_game_info: unreachable3,
-        server_move: unreachable3,
-        server_rcon: unreachable3,
-        text_begin: unreachable1,
-    };
+    crate::network_dispatch::Services::TEST_TABLE;
 
 /// `crate::command_post::Services` with every callback unreachable.
 pub(crate) const COMMAND_POST: crate::command_post::Services =
@@ -525,28 +476,22 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     visits: ptr::null(),
     world: unreachable0,
 
-    file_to_saveload_abstract: ptr::null(),
     is_network_server: ptr::null_mut(),
 
     ask_survey: unreachable0,
     autosave_frequency: unreachable1,
     fix_title_zoom: unreachable0,
     generate_id: unreachable0,
-    get_save_load_error_message: unreachable2,
-    get_save_load_error_type: unreachable2,
     has_gui: unreachable0,
     leave_survey: unreachable0,
-    load_arguments: unreachable1,
     music: unreachable0,
     network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
     pause_change: unreachable2,
     pause_query: unreachable2,
-    process_async_save: unreachable0,
     rail_gui: unreachable0,
     reinit_gui_after_toggle_elrail: unreachable1,
-    reset_file_mode: unreachable0,
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
@@ -556,16 +501,12 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     window_tick: unreachable0,
 
     console_exception: unreachable1,
-    desync_save: unreachable1,
     failed: unreachable1,
     heightmap_screenshot: unreachable1,
-    intro_load: unreachable1,
-    load: unreachable2,
     network_actions: unreachable1,
     newgrfs_scanned: unreachable2,
     road_begin: unreachable1,
     road_end: unreachable1,
-    save: unreachable1,
     script_unwind: unreachable1,
     state_frame_begin: unreachable1,
     state_frame_end: unreachable2,
@@ -610,7 +551,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     landscape_end: unreachable1,
     object_begin: unreachable1,
     object_end: unreachable1,
-    save: unreachable1,
     script_unwind: unreachable1,
     session_end: unreachable1,
     session_frame: unreachable1,

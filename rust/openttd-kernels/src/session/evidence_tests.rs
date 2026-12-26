@@ -171,16 +171,13 @@ fn unsafe_unpause_query_passes_the_two_warning_strings() {
     );
 }
 
-/// The failed save or load the error leaves report: `_codec.action` chooses the title, as
-/// `GetSaveLoadErrorType` does, and the detail carries `_sl.extra_msg` as its parameter.
-static SAVING: Mutex<bool> = Mutex::new(false);
-/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of the failed operation.
+/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of a save to a folder that does not exist.
 fn error_detail() -> Vec<u8> {
     use crate::news_func::testing::{Param, encoded};
-    use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE;
+    use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE;
     encoded(
-        STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE.base(),
-        &[Param::S(b"opntitle.dat")],
+        STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE.base(),
+        &[Param::S(b"")],
     )
 }
 /// `GetEncodedString(_codec.action == SLA_SAVE ? STR_ERROR_GAME_SAVE_FAILED :
@@ -196,14 +193,6 @@ fn error_title(saving: bool) -> Vec<u8> {
         &[],
     )
 }
-extern "C" fn error_type(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
-    let bytes = error_title(*SAVING.lock().unwrap());
-    sink(target, bytes.as_ptr(), bytes.len());
-}
-extern "C" fn error_message(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
-    let bytes = error_detail();
-    sink(target, bytes.as_ptr(), bytes.len());
-}
 extern "C" fn nothing() {}
 extern "C" fn nothing_bool(_: bool) {}
 extern "C" fn not_dedicated() -> bool {
@@ -211,24 +200,6 @@ extern "C" fn not_dedicated() -> bool {
 }
 extern "C" fn no_exception(_: *mut super::Frame) -> bool {
     false
-}
-extern "C" fn savegame(_: *mut super::Load) -> super::LoadArguments {
-    super::LoadArguments {
-        fop: crate::fileio_type::SaveLoadOperation::SLO_LOAD,
-        dft: crate::fileio_type::DetailedFileType::DFT_GAME_FILE,
-        filter: false,
-    }
-}
-extern "C" fn load_failed(
-    _: *mut super::Frame,
-    _: *mut super::Load,
-) -> crate::saveload::SaveOrLoadResult {
-    *SAVING.lock().unwrap() = false;
-    crate::saveload::SaveOrLoadResult::SL_ERROR
-}
-extern "C" fn save_failed(_: *mut super::Frame) -> crate::saveload::SaveOrLoadResult {
-    *SAVING.lock().unwrap() = true;
-    crate::saveload::SaveOrLoadResult::SL_ERROR
 }
 const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
     reset_windows: nothing,
@@ -263,25 +234,21 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         world,
         autosave_frequency: nothing_bool,
         reset_session_stats: nothing,
-        load_arguments: savegame,
-        load: load_failed,
-        save: save_failed,
-        failed: no_exception,
-        get_save_load_error_type: error_type,
-        get_save_load_error_message: error_message,
         ..crate::test_tables::SESSION
     };
     let saved_mode = super::game_mode();
     super::set_game_mode(GameMode::GM_MENU);
     take();
     let session = super::Session::new(&services, std::ptr::null_mut());
-    for mode in [
-        SwitchMode::SM_LOAD_GAME,
-        SwitchMode::SM_LOAD_SCENARIO,
-        SwitchMode::SM_SAVE_GAME,
-    ] {
-        assert_eq!(session.switch_to_mode_game(mode), Ok(()));
-    }
+    crate::saveload::control::file_to_saveload(|file| {
+        let name = b"missing-folder/game.sav".to_vec();
+        file.name = crate::industrytype::NativeVec::from_vec(name);
+    });
+    assert_eq!(
+        session.switch_to_mode_game(SwitchMode::SM_SAVE_GAME),
+        Ok(())
+    );
+    session.switch_to_mode_load_failed(GameMode::GM_NORMAL);
     let shown = take();
     super::set_game_mode(saved_mode);
     let error = |saving: bool, wl: crate::error::WarningLevel| {
@@ -297,11 +264,8 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     );
     assert_eq!(
         shown,
-        [
-            error(false, critical),
-            error(false, critical),
-            error(true, error_level)
-        ]
+        // The codec's action still says that the game was saved.
+        [error(true, error_level), error(true, critical)]
     );
 }
 

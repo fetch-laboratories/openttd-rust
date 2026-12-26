@@ -19,6 +19,7 @@ use super::{
     OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
     set_array_index, version_before,
 };
+use crate::fios::load_check_data;
 use crate::game_state::GameState;
 use crate::geometry_type::Point;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
@@ -48,28 +49,6 @@ pub struct SavedScrollPosition {
     pub zoom: ZoomLevel,
 }
 
-/// The addresses of the `DATE` and `PATS` chunks' globals that C++ still stores, filled by
-/// `saveload.cpp`; each lives for the process.
-#[repr(C)]
-#[derive(Debug)]
-pub struct DateAddresses {
-    /// `&_load_check_data.current_date`.
-    pub current_date: *mut i32,
-    /// `&_load_check_data.landscape`, for the `PATS` chunk.
-    pub landscape: *mut crate::landscape_type::LandscapeType,
-    /// `&_load_check_data.starting_year`, for the `PATS` chunk.
-    pub starting_year: *mut i32,
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDDateAddresses" ["probe"] => DateAddresses {
-        current_date,
-        landscape,
-        starting_year,
-    };
-}
-
 /// Keep track of current game position.
 static SAVED_SCROLLPOS: GameState<SavedScrollPosition> = GameState::new(SavedScrollPosition {
     x: 0,
@@ -87,7 +66,7 @@ pub(crate) fn saved_scrollpos() -> *mut SavedScrollPosition {
 
 /// `SaveViewportBeforeSaveGame`: keep the place that the main window shows.
 #[expect(unsafe_code, reason = "stores the module's static")]
-fn save_viewport_before_save_game() {
+pub(super) fn save_viewport_before_save_game() {
     // Ensure saved position is clearly invalid without a view.
     let nowhere = Point {
         x: i32::MAX,
@@ -96,13 +75,6 @@ fn save_viewport_before_save_game() {
     let (Point { x, y }, zoom) = main_view().unwrap_or((nowhere, ZoomLevel::End));
     // SAFETY: The module's contract; one store.
     unsafe { saved_scrollpos().write(SavedScrollPosition { x, y, zoom }) };
-}
-
-/// `SaveViewportBeforeSaveGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_save_viewport_before_save_game() {
-    save_viewport_before_save_game();
 }
 
 /// `ResetViewportAfterLoadGame`: show the saved place in the main window.
@@ -150,17 +122,6 @@ pub(super) fn age_cargo_skip_counter() -> u8 {
 /// The address of `_age_cargo_skip_counter`.
 pub(super) fn age_cargo_skip_counter_storage() -> *mut u8 {
     AGE_CARGO_SKIP_COUNTER.get()
-}
-
-/// The address record, copied once per entry.
-#[expect(
-    unsafe_code,
-    reason = "the process-lifetime address record the services table holds"
-)]
-fn date_addresses(services: &OpenTTDSaveLoadServices) -> DateAddresses {
-    // SAFETY: `saveload.cpp` fills the services table with a record that lives for the
-    // process.
-    unsafe { services.date_addresses.read() }
 }
 
 /// `_date_desc`, over the globals in place.
@@ -334,19 +295,19 @@ fn date_desc() -> [SaveLoad; 24] {
     ]
 }
 
-/// `_date_check_desc`, over the previewed date the record `a` addresses.
-fn date_check_desc(a: &DateAddresses) -> [SaveLoad; 2] {
+/// `_date_check_desc`, over the previewed date at `current_date`.
+fn date_check_desc(current_date: *mut CalendarDate) -> [SaveLoad; 2] {
     [
         sleg_condvar(
             b"date",
-            a.current_date.cast(),
+            current_date.cast(),
             VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_I32),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_31,
         ),
         sleg_condvar(
             b"date",
-            a.current_date.cast(),
+            current_date.cast(),
             VarTypes::SLE_INT32,
             SaveLoadVersion::SLV_31,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -485,11 +446,11 @@ fn load_common(
 ) -> Status {
     let oslt = sl_compat_table_header(services, slt, compat)?;
 
-    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? == -1 {
         return Ok(());
     }
     sl_object(services, std::ptr::null_mut(), &oslt)?;
-    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? != -1 {
         return Err(corrupt("Too many DATE entries"));
     }
     Ok(())
@@ -518,32 +479,20 @@ impl RustChunkHandler for DateChunkHandler {
     }
 
     fn load_check(&self, services: &OpenTTDSaveLoadServices, _len: usize) -> Status {
-        let addresses = date_addresses(services);
-        load_common(
+        // The table addresses a copy, which reaches the preview on every return, as the
+        // original's in-place load does.
+        let mut current_date = load_check_data(|data| data.current_date);
+        let result = load_common(
             services,
-            &date_check_desc(&addresses),
+            &date_check_desc(&raw mut current_date),
             &DATE_CHECK_SL_COMPAT,
-        )?;
-
-        if version_before(SaveLoadVersion::SLV_31) {
-            add_days_till_original_base_year(addresses.current_date);
+        );
+        if result.is_ok() && version_before(SaveLoadVersion::SLV_31) {
+            current_date += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
         }
-        Ok(())
+        load_check_data(|data| data.current_date = current_date);
+        result
     }
-}
-
-/// `_load_check_data.current_date += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR`.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized update of the previewed date the address record names"
-)]
-fn add_days_till_original_base_year(current_date: *mut i32) {
-    let current_date = current_date.cast::<CalendarDate>();
-    // SAFETY: The record's process-lifetime address of `_load_check_data.current_date`, a
-    // `TimerGameCalendar::Date`, serialized by the game-state mutex; no reference is formed.
-    let date = unsafe { current_date.read() };
-    // SAFETY: As above.
-    unsafe { current_date.write(date + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR) };
 }
 
 /// The saved viewport position.
@@ -573,30 +522,15 @@ mod tests {
     use super::super::test_codec::{
         CH_TABLE, FILE_STRING, FILE_U8, FILE_U16, TestCodec, array, field, gamma, riff,
     };
-    use super::super::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadVersion};
+    use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};
     use super::{
-        AGE_CARGO_SKIP_COUNTER, DATE, DateAddresses, SAVED_SCROLLPOS, SavedScrollPosition, VIEW,
+        AGE_CARGO_SKIP_COUNTER, DATE, SAVED_SCROLLPOS, SavedScrollPosition, VIEW,
     };
+    use crate::fios::load_check_data;
+    use crate::landscape_type::LandscapeType;
     use crate::random_func::{Randomizer, testing::GAME};
+    use crate::timer_game_calendar::{CalendarDate, CalendarYear};
     use crate::timer_game_common::{ClockState, clock_storage};
-
-    /// The globals C++ stores, as the test's own locals.
-    #[derive(Default)]
-    struct NativeGlobals {
-        current_date: i32,
-        landscape: u8,
-        starting_year: i32,
-    }
-
-    impl NativeGlobals {
-        fn addresses(&mut self) -> DateAddresses {
-            DateAddresses {
-                current_date: &raw mut self.current_date,
-                landscape: (&raw mut self.landscape).cast(),
-                starting_year: (&raw mut self.starting_year).cast(),
-            }
-        }
-    }
 
     /// The elapsed time, `fired` and period of the competitor timeout.
     #[expect(unsafe_code, reason = "reads the timeout of one test's process")]
@@ -735,13 +669,6 @@ mod tests {
         }
     }
 
-    fn services(codec: &TestCodec, addresses: &DateAddresses) -> OpenTTDSaveLoadServices {
-        OpenTTDSaveLoadServices {
-            date_addresses: addresses,
-            ..codec.services()
-        }
-    }
-
     /// Before `SLV_4` the chunks are `CH_RIFF` blocks in the compat order: every field the
     /// order holds at that version lands in its owner, the cargo age counter and the
     /// competitor's period included, the nulls are skipped and the block is consumed.
@@ -752,10 +679,8 @@ mod tests {
     )]
     fn old_chunks_load_in_the_compat_order() {
         let _restore = RustGlobals::take();
-        let mut native = NativeGlobals::default();
-        let addresses = native.addresses();
         let codec = TestCodec::new(SaveLoadVersion(3));
-        let services = services(&codec, &addresses);
+        let services = codec.services();
         let date = [
             &[0x12, 0x34][..],         // date
             &[0x00, 0x56],             // date_fract
@@ -809,10 +734,8 @@ mod tests {
     #[test]
     fn second_row_is_too_many_date_entries() {
         let _restore = RustGlobals::take();
-        let mut native = NativeGlobals::default();
-        let addresses = native.addresses();
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        let services = services(&codec, &addresses);
+        let services = codec.services();
         let header = [field(FILE_U16, b"date_fract"), vec![0]].concat();
         let loaded = TestCodec::load_with(
             &services,
@@ -838,15 +761,14 @@ mod tests {
     fn load_check_previews_the_date() {
         let _restore = RustGlobals::take();
         RustGlobals::fill();
-        let mut native = NativeGlobals {
-            current_date: 13,
-            landscape: 17,
-            starting_year: 18,
-        };
+        load_check_data(|data| {
+            data.current_date = CalendarDate::from_base(13);
+            data.landscape = LandscapeType::Tropic;
+            data.starting_year = CalendarYear::from_base(18);
+        });
         set_competitors(11, true, 12);
         GAME.store(Randomizer { state: [14, 15] });
         crate::timer_game_tick::set_tick_counter(16);
-        let addresses = native.addresses();
         let mut codec = TestCodec::new(SaveLoadVersion(30));
         // The compat order's nulls at version 30, after the date.
         let rest = vec![0xEE; 37];
@@ -856,7 +778,7 @@ mod tests {
         ] {
             codec.set_version(SaveLoadVersion(version));
             let before = RustGlobals::take();
-            let services = services(&codec, &addresses);
+            let services = codec.services();
             let loaded = TestCodec::load_check_with(
                 &services,
                 &DATE,
@@ -864,7 +786,18 @@ mod tests {
             );
             assert_eq!(loaded.status, Ok(()), "version {version}");
             assert_eq!(loaded.unread, 1, "version {version}");
-            assert_eq!(native.current_date, expected, "version {version}");
+            let preview = load_check_data(|data| {
+                (
+                    data.current_date.base(),
+                    data.landscape,
+                    data.starting_year.base(),
+                )
+            });
+            assert_eq!(
+                preview,
+                (expected, LandscapeType::Tropic, 18),
+                "version {version}"
+            );
             let after = RustGlobals::take();
             assert_eq!(before.state(), after.state(), "version {version}");
             // The values `fill` gave, from an independent list; the clock is unchanged.
@@ -905,10 +838,8 @@ mod tests {
     )]
     fn id_is_the_sessions_savegame_id() {
         let _restore = RustGlobals::take();
-        let mut native = NativeGlobals::default();
-        let addresses = native.addresses();
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        let services = services(&codec, &addresses);
+        let services = codec.services();
         let header = [field(FILE_STRING, b"id"), vec![0]].concat();
         let row = [gamma(4), b"abcd".to_vec()].concat();
         let loaded =
