@@ -6,7 +6,8 @@ socket when this scenario is written, so every expectation is the original's.
 A plain game client of the same build joins, founds a company and quits, and a
 first-party Game Script answers admin-port events. Packets, connection states,
 the server's admin debug lines and the client's chat log are compared per step.
-No console C++ is added: the server is driven by RCON and its standard input.
+The server is driven by RCON and its standard input; both games are those of
+`network-protocol-loopback`, whose console orders the client's resolver.
 """
 
 import datetime
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer
+from . import core, multiplayer, network_protocol
 from .network_protocol import Peer, StepExpired, clean_up
 
 NAME = "admin-protocol"
@@ -1189,12 +1190,15 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if not scenario.get("admin_protocol"):
         return scenario
     folder = job.out / NAME / "input"
+    executables = job.prepared_console(
+        "network_protocol", network_protocol.adapter, folder
+    )
     # Each session waits out a game month at the game's own speed, nearly idle, so the
     # two builds' sessions run side by side.
     with ThreadPoolExecutor(len(core.ROLES)) as pool:
         running = {
             role: pool.submit(
-                session, job.binaries[role], folder / role, job.timeout, job.env
+                session, executables[role], folder / role / "game", job.timeout, job.env
             )
             for role in core.ROLES
         }

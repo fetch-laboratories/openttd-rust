@@ -1,5 +1,79 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Values from `network/core/config.h`.
+//! Values from `network/core/config.h`, and `config.cpp`: configuration of the connection strings
+//! for network stuff using environment variables.
+
+use crate::string_func::get_env;
+use std::ffi::c_void;
+
+/// `NetworkCoordinatorConnectionString`: get the connection string for the game coordinator from
+/// the environment variable `OTTD_COORDINATOR_CS`, or when it has not been set a hard coded default
+/// DNS hostname of the production server.
+fn network_coordinator_connection_string() -> Vec<u8> {
+    get_env("OTTD_COORDINATOR_CS").unwrap_or_else(|| b"coordinator.openttd.org".to_vec())
+}
+
+/// `NetworkStunConnectionString`: get the connection string for the STUN server from the
+/// environment variable `OTTD_STUN_CS`, or when it has not been set a hard coded default DNS
+/// hostname of the production server.
+fn network_stun_connection_string() -> Vec<u8> {
+    get_env("OTTD_STUN_CS").unwrap_or_else(|| b"stun.openttd.org".to_vec())
+}
+
+/// `NetworkContentServerConnectionString`: get the connection string for the content server from
+/// the environment variable `OTTD_CONTENT_SERVER_CS`, or when it has not been set a hard coded
+/// default DNS hostname of the production server.
+pub(crate) fn network_content_server_connection_string() -> Vec<u8> {
+    get_env("OTTD_CONTENT_SERVER_CS").unwrap_or_else(|| b"content.openttd.org".to_vec())
+}
+
+/// `NetworkContentMirrorUriString`: get the URI string for the content mirror from the environment
+/// variable `OTTD_CONTENT_MIRROR_URI`, or when it has not been set a hard coded URI of the
+/// production server.
+pub(crate) fn network_content_mirror_uri_string() -> Vec<u8> {
+    get_env("OTTD_CONTENT_MIRROR_URI")
+        .unwrap_or_else(|| b"https://binaries.openttd.org/bananas".to_vec())
+}
+
+/// `NetworkSurveyUriString`: get the URI string for the survey from the environment variable
+/// `OTTD_SURVEY_URI`, or when it has not been set a hard coded URI of the production server.
+fn network_survey_uri_string() -> Vec<u8> {
+    get_env("OTTD_SURVEY_URI")
+        .unwrap_or_else(|| b"https://survey-participate.openttd.org/".to_vec())
+}
+
+/// `NetworkCoordinatorConnectionString` for C++, appended to `text`.
+///
+/// # Safety
+/// `text` is a live `std::string` that nothing else uses for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_coordinator_connection_string(text: *mut c_void) {
+    // SAFETY: The caller's contract.
+    unsafe { crate::string_services::append(text, &network_coordinator_connection_string()) };
+}
+
+/// `NetworkStunConnectionString` for C++, appended to `text`.
+///
+/// # Safety
+/// `text` is a live `std::string` that nothing else uses for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_stun_connection_string(text: *mut c_void) {
+    // SAFETY: The caller's contract.
+    unsafe { crate::string_services::append(text, &network_stun_connection_string()) };
+}
+
+/// `NetworkSurveyUriString` for C++, appended to `text`.
+///
+/// # Safety
+/// `text` is a live `std::string` that nothing else uses for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_survey_uri_string(text: *mut c_void) {
+    // SAFETY: The caller's contract.
+    unsafe { crate::string_services::append(text, &network_survey_uri_string()) };
+}
+
 /// Maximum number of GRFs that can be sent. This prevents `SERVER_INFO` from
 /// exceeding `TCP_MTU` (32767): its game info occupies 142 bytes plus at most
 /// 100 per `NewGRF`, allowing roughly 326. Round down to 255 to avoid an odd limit.
@@ -8,6 +82,8 @@ pub const NETWORK_MAX_GRF_COUNT: u32 = 255;
 
 /// The default port of the game server (TCP & UDP) (`NETWORK_DEFAULT_PORT`).
 pub const NETWORK_DEFAULT_PORT: u16 = 3979;
+/// The default port of the content server (TCP) (`NETWORK_CONTENT_SERVER_PORT`).
+pub const NETWORK_CONTENT_SERVER_PORT: u16 = 3978;
 /// The default port for admin network (`NETWORK_ADMIN_PORT`).
 pub const NETWORK_ADMIN_PORT: u16 = 3977;
 /// The maximum length of the server name and map name, in bytes including '\0'
@@ -63,3 +139,85 @@ pub const COMPAT_MTU: usize = 1460;
  */
 /// Number of bytes in a single TCP packet (`TCP_MTU`).
 pub const TCP_MTU: usize = 32767;
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        network_content_mirror_uri_string, network_content_server_connection_string,
+        network_coordinator_connection_string, network_stun_connection_string,
+        network_survey_uri_string,
+    };
+
+    /// Set a variable of this process, or remove it.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "changes this test process's environment")]
+    fn set(variable: &str, value: Option<&str>) {
+        // SAFETY: The test's process runs no other thread that reads the environment.
+        unsafe {
+            match value {
+                Some(value) => std::env::set_var(variable, value),
+                None => std::env::remove_var(variable),
+            }
+        }
+    }
+
+    /// Set a variable of this process, or remove it: in the C library, whose own copy of the
+    /// environment `getenv` reads. An empty value removes it as well.
+    #[cfg(windows)]
+    #[expect(unsafe_code, reason = "changes this test process's environment")]
+    fn set(variable: &str, value: Option<&str>) {
+        use std::ffi::{CString, c_char, c_int};
+        unsafe extern "C" {
+            fn _putenv_s(variable: *const c_char, value: *const c_char) -> c_int;
+        }
+        let [variable, value] =
+            [variable, value.unwrap_or("")].map(|text| CString::new(text).expect("no NUL"));
+        // SAFETY: Both strings end in a NUL, and the C library copies them.
+        assert_eq!(unsafe { _putenv_s(variable.as_ptr(), value.as_ptr()) }, 0);
+    }
+
+    /// A variable, the function that reads it, and the original's default.
+    type Name = (&'static str, fn() -> Vec<u8>, &'static str);
+
+    /// Each name comes from its own variable on every call, and an empty variable counts as none.
+    /// The defaults are the production servers', which nothing here contacts.
+    #[test]
+    fn server_names_come_from_the_environment_or_are_the_originals() {
+        let names: [Name; 5] = [
+            (
+                "OTTD_COORDINATOR_CS",
+                network_coordinator_connection_string,
+                "coordinator.openttd.org",
+            ),
+            (
+                "OTTD_STUN_CS",
+                network_stun_connection_string,
+                "stun.openttd.org",
+            ),
+            (
+                "OTTD_CONTENT_SERVER_CS",
+                network_content_server_connection_string,
+                "content.openttd.org",
+            ),
+            (
+                "OTTD_CONTENT_MIRROR_URI",
+                network_content_mirror_uri_string,
+                "https://binaries.openttd.org/bananas",
+            ),
+            (
+                "OTTD_SURVEY_URI",
+                network_survey_uri_string,
+                "https://survey-participate.openttd.org/",
+            ),
+        ];
+        for (variable, name, default) in names {
+            let value = format!("127.0.0.1:{}", variable.len());
+            set(variable, Some(&value));
+            assert_eq!(name(), value.as_bytes(), "{variable}");
+            for none in [Some(""), None] {
+                set(variable, none);
+                assert_eq!(name(), default.as_bytes(), "{variable}");
+            }
+        }
+    }
+}

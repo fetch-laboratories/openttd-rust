@@ -82,9 +82,7 @@ static auto WithResolver(OpenTTDResolverObject *record, F f)
 }
 /* The C++ objects behind the names Rust has for them. */
 static ResolverObject *Native(NativeResolverObject *ro) { return reinterpret_cast<ResolverObject *>(ro); }
-static const ResolverObject *Native(const NativeResolverObject *ro) { return reinterpret_cast<const ResolverObject *>(ro); }
 static ScopeResolver *Native(NativeScopeResolver *s) { return reinterpret_cast<ScopeResolver *>(s); }
-static const ScopeResolver *Native(const NativeScopeResolver *s) { return reinterpret_cast<const ScopeResolver *>(s); }
 static OpenTTDScopeResolver ScopeValue(OpenTTDScopeClass class_, const void *data, ScopeResolver *native) { return {class_, data, native}; }
 static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexcept
 {

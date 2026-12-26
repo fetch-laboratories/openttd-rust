@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file network_protocol-console.cpp Loopback observation after production packet decryption. */
+/** @file network_protocol-console.cpp Loopback observation after production packet decryption, also in the games of admin-protocol. */
 #include "stdafx.h"
 #include "command_func.h"
 #include "company_cmd.h"
@@ -18,6 +18,7 @@
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
+#include "resolver-order.hpp"
 #include <fstream>
 
 static bool armed, held_map, saved, awaiting_key;

@@ -304,6 +304,7 @@ mod pathfinder_func;
 mod pathfinder_type;
 mod pbs;
 pub mod pool;
+mod progress;
 mod rail;
 mod rail_cmd;
 mod rail_gui;
@@ -459,6 +460,7 @@ pub mod subsidy_type;
 mod survey;
 pub mod table;
 mod tar_type;
+mod tcp_connect;
 mod tcp_content_type;
 pub mod tcp_game;
 #[cfg(test)]
@@ -536,6 +538,7 @@ mod widget_type;
 mod widgets;
 #[cfg(windows)]
 mod win32;
+mod window;
 mod window_func;
 mod window_gui;
 mod window_openers;

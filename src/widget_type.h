@@ -609,7 +609,6 @@ public:
 	/** Return whether the container is empty. */
 	inline bool IsEmpty() { return this->children.empty(); }
 
-	void UnfocusWidgets(Window *parent_window);
 
 	/**
 	 * Clears the container, deleting all widgets that were contained.
@@ -617,7 +616,7 @@ public:
 	 */
 	inline void Clear(Window *parent_window)
 	{
-		this->UnfocusWidgets(parent_window);
+		openttd_rust_nwidget_unfocus_widgets(this, parent_window);
 		openttd_rust_nwidget_clear(this);
 	}
 
@@ -789,8 +788,13 @@ public:
 	/** Only the parser of parts makes one. */
 	NWidgetViewport() = delete;
 
-	void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-	void UpdateViewportCoordinates(Window *w);
+	inline void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
+
+	/**
+	 * Update the position and size of the viewport (after eg a resize).
+	 * @param w Window owning the viewport.
+	 */
+	void UpdateViewportCoordinates(Window *w) { openttd_rust_nwidget_update_viewport_coordinates(this, w); }
 };
 
 /**

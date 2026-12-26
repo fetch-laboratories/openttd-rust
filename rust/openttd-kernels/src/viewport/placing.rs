@@ -618,6 +618,11 @@ pub(crate) fn reset_object_to_place() {
     );
 }
 
+/// Whether a window started the current highlighting, by its class and number.
+pub(crate) fn is_callback_window(cls: WindowClass, number: WindowNumber) -> bool {
+    THD.window_class() == cls && THD.window_number() == number
+}
+
 /// `HandleViewportClicked`.
 ///
 /// # Safety

@@ -372,7 +372,6 @@ pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
         vehicles: &VEHICLE,
         change_vehicle_news: unreachable2,
         change_vehicle_view_window: unreachable2,
-        change_vehicle_viewports: unreachable2,
         get_best_fitting_sub_type: unreachable3,
         invalidate_autoreplace_window: unreachable2,
     };
@@ -553,7 +552,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     sound: unreachable0,
     sound_has_output: unreachable0,
     vehicle_calendar_tables: unreachable0,
-    window_tick: unreachable0,
 
     console_exception: unreachable1,
     desync_save: unreachable1,
@@ -588,8 +586,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     close_windows: unreachable0,
     dedicated: unreachable0,
     exit_game: unreachable0,
-    hide_windows: unreachable0,
-    modal: unreachable0,
     prepare_progress: unreachable0,
     reset_windows: unreachable0,
     set_exit: unreachable0,

@@ -152,7 +152,6 @@ OTHER_PROGRAMS = {
     "downloads.download": "curl",
     "instructions": "ar, ldd and Valgrind's version",
     "multiplayer.session": "`simulate --multiplayer`, which is no scenario",
-    "network_protocol.git": "git",
     "preload": "rustc and gcc",
     "reference_counts": "git",
     "runtime": "compilers",

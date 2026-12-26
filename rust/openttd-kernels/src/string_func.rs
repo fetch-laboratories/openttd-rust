@@ -63,6 +63,28 @@ pub(crate) fn get_env(variable: &str) -> Option<Vec<u8>> {
     (!value.is_empty()).then_some(value)
 }
 
+/// `GetEnv`: the environment variable, and nothing when it is empty. Its bytes are those of the C
+/// library, in the code page of the system, as the original takes them.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "reads a string of the C library")]
+pub(crate) fn get_env(variable: &str) -> Option<Vec<u8>> {
+    unsafe extern "C" {
+        /// `getenv` of the C library that the game links.
+        fn getenv(variable: *const std::ffi::c_char) -> *const std::ffi::c_char;
+    }
+    let variable = std::ffi::CString::new(variable).expect("a name without a NUL");
+    // SAFETY: The name ends in a NUL. The result is null or a string, which lasts until something
+    // changes the environment, as nothing in the game does.
+    let value = unsafe {
+        let value = getenv(variable.as_ptr());
+        if value.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr(value)
+    };
+    (!value.is_empty()).then(|| value.to_bytes().to_vec())
+}
+
 /// `IsValidChar`: only allow certain keys. You can define the filter to be used. This makes
 /// sure no invalid keys can get into an editbox, like BELL.
 pub fn is_valid_char(key: u32, afilter: crate::string_type::CharSetFilter) -> bool {

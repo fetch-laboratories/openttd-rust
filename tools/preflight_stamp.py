@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import time
+from collections.abc import Collection
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,8 +91,12 @@ def record(base: str, head: str) -> Path:
     return path
 
 
-def stamp_for(commit: str) -> dict[str, str] | None:
-    """The stamp covering this commit's tree, or None."""
+def stamp_for(
+    commit: str, heads: Collection[str] | None = None
+) -> dict[str, str] | None:
+    """The stamp covering this commit's tree, or None. With `heads`, a docs-only
+    match is sought only among stamps recorded at one of them: a comparison with
+    every recent stamp takes seconds."""
     wanted = tree(commit)
     stamps = common_local() / "stamps"
     exact = stamps / f"{wanted}.json"
@@ -100,6 +105,8 @@ def stamp_for(commit: str) -> dict[str, str] | None:
     recent = sorted(stamps.glob("*.json"), key=lambda p: p.stat().st_mtime)
     for path in reversed(recent[-RECENT:]):
         entry = json.loads(path.read_text())
+        if heads is not None and entry["head"] not in heads:
+            continue
         try:
             paths = changed(entry["tree"], wanted)
         except subprocess.CalledProcessError:
