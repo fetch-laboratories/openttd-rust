@@ -268,8 +268,9 @@ def state(pid: int) -> str:
     return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
 
 
-def abort_at_rest(server: Peer) -> None:
-    """Abort the paused server in its sleep between two frames. Every frame, a paused one
+def abort_at_rest(server: Peer, rest: str = CLOCK_NANOSLEEP) -> None:
+    """Abort the paused server in its sleep between two frames, or in the system call that
+    `rest` numbers. Every frame, a paused one
     too, makes the Game Script's owner the current company for a moment, which the log
     then holds; and in a frame the handler could find the allocator's lock held.
 
@@ -286,7 +287,7 @@ def abort_at_rest(server: Peer) -> None:
             time.sleep(0.0001)
         # The call that the main thread is in, or -1 when it is in none.
         call = Path(f"/proc/{pid}/syscall").read_text().split()[0]
-        at_rest = state(pid) == "T" and call == CLOCK_NANOSLEEP
+        at_rest = state(pid) == "T" and call == rest
         if at_rest and libc.tgkill(pid, pid, signal.SIGABRT) != 0:
             # To the main thread: a signal to the process can go to any of its threads.
             raise OSError(ctypes.get_errno(), "tgkill")
