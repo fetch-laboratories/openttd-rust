@@ -82,9 +82,8 @@ pub(super) fn set_colour_remap(colour: TextColour) {
 #[expect(unsafe_code, reason = "a load of the module's static")]
 pub(super) fn string_colour() -> PixelColour {
     // SAFETY: The contract of `gfx_func`; one load within the array.
-    PixelColour {
-        p: unsafe { (*STRING_COLOURREMAP.get())[1] },
-    }
+    let p = unsafe { (*STRING_COLOURREMAP.get())[1] };
+    PixelColour { p }
 }
 
 /// Set the remap to a recolour sprite, whose colours follow its first byte.
