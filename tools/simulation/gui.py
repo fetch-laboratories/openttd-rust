@@ -18,9 +18,7 @@ import json
 import math
 import os
 import shutil
-import subprocess
 import sys
-import threading
 from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -32,7 +30,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, newgrf_drawing
+from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
@@ -141,6 +139,13 @@ def drag(
         act,
         wait,
     )
+
+
+def hold(label: str, x: int, y: int, rounds: int, wait: int = 10) -> Step:
+    """Hold the button in one place for a number of rounds."""
+    step = click(label, x, y, wait)
+    act = (step.act[0], f"round {rounds}", step.act[2])
+    return replace(step, what=f"hold {x},{y} for {rounds}", act=act)
 
 
 def sweep(
@@ -397,6 +402,9 @@ SCRIPTS = {
             drag("industry directory: scroll sideways", (420, 395), (300, 395)),
             click("main view: open the industry", 115, 425),
             pause("the windows follow the running game", 60),
+            click("industry directory: scroll to the left by a page", 30, 395),
+            click("industry directory: scroll to the right by the arrow", 445, 395),
+            hold("industry directory: scroll on by the held arrow", 445, 395, 60),
         ),
         ("CmdRenameTown",),
     ),
@@ -443,6 +451,11 @@ SCRIPTS = {
             drag("town directory: make it larger", (225, 210), (300, 260)),
             click("town directory: keep this size", 281, 29, ctrl=True),
             click("town directory: keep it sticky", 294, 29, ctrl=True),
+            menu("settings"),
+            click("settings menu: open the game options again", 80, 28),
+            click("game options: turn to sound again", 318, 81),
+            click("game options: turn the effects down", 300, 126),
+            drag("game options: turn the music up", (330, 154), (460, 154)),
         ),
     ),
     "gui-drawing": Script(
@@ -971,6 +984,64 @@ SCRIPTS = {
         ),
         save=LATER_SAVE,
     ),
+    # The widgets in a language written from right to left. Without NewGRFs only the house
+    # picker shows a matrix, and it opens only once a game setting allows it.
+    "gui-right-to-left": Script(
+        "32bpp-anim",
+        (
+            key("open the town directory", "f5"),
+            click("town directory: sort downwards", 590, 43),
+            click("town directory: open the sort orders", 505, 43),
+            click("town directory: sort by population", 530, 65),
+            drag("town directory: make it smaller", (416, 210), (450, 110)),
+            wheel("town directory: scroll by the wheel", 560, 90, -1),
+            drag("town directory: make it larger", (416, 110), (350, 200)),
+            click("town directory: shade it", 377, 29),
+            click("town directory: unshade it", 377, 29),
+            key("close the town directory", "delete"),
+            click("main toolbar: open the industries menu", 320, 11, 4),
+            click("industries menu: open the industry directory", 250, 28),
+            click("industry directory: scroll by the right arrow", 634, 201),
+            click("industry directory: scroll by the left arrow", 195, 201),
+            hold("industry directory: scroll on by the held arrow", 195, 201, 40),
+            drag("industry directory: scroll by the bar", (400, 201), (385, 201)),
+            click("industry directory: scroll back by a page", 624, 201),
+            click("industry directory: scroll on by a page", 210, 201),
+            key("close the industry directory", "delete"),
+            key("open the small map", "f4"),
+            drag("small map: scroll", (300, 120), (200, 150), button=RIGHT),
+            click("small map: show the vehicles", 169, 288),
+            key("close the small map", "delete"),
+            click("main toolbar: open the settings menu", 588, 11, 4),
+            click("settings menu: open the game options", 560, 28),
+            click("game options: turn to sound", 322, 81),
+            click("game options: turn the effects down", 400, 126),
+            drag("game options: turn the music up", (310, 154), (150, 154)),
+            click("game options: turn to advanced", 120, 81),
+            click("game options: expand all categories", 480, 325),
+            click("game options: scroll down by the arrow", 84, 308),
+            hold("game options: scroll down by the held arrow", 84, 308, 40),
+            click("game options: scroll down by a page", 84, 290),
+            drag("game options: scroll by the bar", (84, 185), (84, 250)),
+            # The caret may be in the dark half of its blinking.
+            unseen(click("game options: enter the filter", 300, 141)),
+            text("game options: filter", "placing", 20),
+            click("game options: open the choices for houses", 505, 192),
+            click("game options: allow the placing of houses", 480, 217),
+            key("close the game options", "delete"),
+            click("main toolbar: open the towns menu", 509, 11, 4),
+            click("towns menu: open the house picker", 480, 38),
+            click("house picker: choose the town centre", 570, 119),
+            click("house picker: choose another house", 388, 147),
+            *(click("house picker: make the pictures larger", 275, 59),) * 5,
+            wheel("house picker: scroll its matrix", 388, 122, -1),
+        ),
+        ("CmdChangeSetting",),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"settings_restriction_mode": 2},
+        },
+    ),
     # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
     # of the file on flat land and on a slope.
     "gui-newgrf-lookups": Script(
@@ -1071,51 +1142,16 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-_BUILDING = threading.Lock()
-
-
-def library(folder: Path, env: dict[str, str]) -> Path:
-    """Compile the library once in a run. Not with Cargo, which would resolve the whole
-    workspace's crates, from the network on a machine that has none of them."""
-    finished = folder / "gui-input/libopenttd_gui_input.so"
-    with _BUILDING:
-        if finished.is_file():
-            return finished
-        finished.parent.mkdir(parents=True, exist_ok=True)
-        partial = finished.with_suffix(".partial")
-        command = [
-            *("rustc", "--edition", "2024", "--crate-name", "openttd_gui_input"),
-            *("--crate-type", "cdylib", "-O", "-C", "panic=abort"),
-            *(str(LIBRARY_SOURCE), "-o", str(partial)),
-        ]
-        built = subprocess.run(
-            command, cwd=ROOT, env=env, capture_output=True, text=True
-        )
-        if built.returncode:
-            raise RuntimeError(f"the gui input library does not build:\n{built.stderr}")
-        partial.rename(finished)
-    return finished
-
-
-def address_sanitizer(env: dict[str, str]) -> str:
-    """The full path of ASan's library, which must load before any other; the dynamic
-    linker does not find it by its bare name."""
-    found = subprocess.run(
-        ["gcc", "-print-file-name=libasan.so"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    if not Path(found).is_absolute():
-        raise RuntimeError("gcc has no libasan.so")
-    return found
-
-
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
-    libraries = [str(library(job.out, job.env))]
+    libraries = [
+        str(
+            preload.library(
+                LIBRARY_SOURCE, "openttd_gui_input", job.out / "gui-input", job.env
+            )
+        )
+    ]
     if sanitized():
-        libraries.insert(0, address_sanitizer(job.env))
+        libraries.insert(0, preload.address_sanitizer(job.env))
     save = comparable_save(scenario, job)
     if SCRIPTS[scenario["gui"]].newgrf_lookups:
         save = newgrf_drawing.lookup_save(save, save.parent)

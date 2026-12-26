@@ -27,6 +27,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         disasters,
         drawing,
         drawing_primitives,
+        drawn_tiles,
         economy,
         effects,
         engines,
@@ -53,6 +54,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         play_saves,
         rails,
         roads,
+        save_formats,
         script_discovery,
         script_host,
         script_infrastructure,
@@ -80,6 +82,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         legacy_saves,
         old_saves,
         load_errors,
+        save_formats,
         files,
         fonts,
         file_lists,
@@ -127,6 +130,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         vehicles,
         drawing,
         newgrf_drawing,
+        drawn_tiles,
         gui,
     )
 

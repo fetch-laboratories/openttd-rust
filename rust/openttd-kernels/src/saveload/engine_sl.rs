@@ -170,7 +170,7 @@ fn engine_desc(name: *mut Vec<u8>) -> [SaveLoad; ENGINE_DESC.len() + 1] {
                     SaveLoadVersion::SL_MAX_VERSION,
                 )
             },
-            SaveLoad::copy,
+            SaveLoad::clone,
         )
     })
 }

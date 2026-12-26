@@ -8,7 +8,7 @@
 //! Drawing sprites, and the remap of their colours.
 
 use super::get_character_width;
-use super::screen::cur_dpi;
+use super::screen::{cur_dpi, gui_zoom};
 use crate::bitmath_func::{gb, has_bit};
 use crate::blitter::{BlitterMode, BlitterParams, current_blitter};
 use crate::fontcache::get_height;
@@ -16,10 +16,12 @@ use crate::fontcache::truetypefontcache::{get_glyph, map_char_to_glyph};
 use crate::game_state::GameState;
 use crate::geometry_type::{Dimension, Point, Rect, centre_bounds};
 use crate::gfx_type::{
-    DrawPixelInfo, FontSize, PaletteID, PixelColour, SpriteID, SpriteType, SubSprite, TextColour,
+    DrawPixelInfo, FontSize, PaletteID, PixelColour, SpriteID, SpriteType, StringAlignment,
+    SubSprite, TextColour,
 };
+use crate::language::current_text_dir;
 use crate::newgrf_debug::{pick_sprite, picks_sprites};
-use crate::services_assert::native_assert;
+use crate::services_assert::{native_assert, not_reached};
 use crate::spritecache::{get_non_sprite, get_sprite};
 use crate::spritecache_type::Sprite;
 use crate::sprites::{
@@ -29,6 +31,7 @@ use crate::sprites::{
 use crate::table::string_colours::STRING_COLOURMAP;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
+use openttd_core::strings_type::TextDirection;
 
 /// `_colour_remap_ptr`: the remap of the last sprite that had one. Every sprite passes it to the
 /// blitter, which reads it only in the modes that remap.
@@ -228,6 +231,63 @@ pub(crate) fn draw_sprite(
     zoom: ZoomLevel,
 ) {
     gfx_blitter::<1, true>(&image(img, pal, x, y, sub), zoom, &cur_dpi());
+}
+
+/// `GetAlignedPosition`: calculate x and y coordinates for an aligned object of dimension `d` within
+/// a window. `r` is the rectangle of the widget to be drawn in.
+pub(crate) fn get_aligned_position(r: Rect, d: Dimension, mut align: StringAlignment) -> Point {
+    // In case we have a RTL language we swap the alignment.
+    if !align.has_flag(StringAlignment::SA_FORCE)
+        && current_text_dir() == TextDirection::TD_RTL
+        && align.horizontal() != StringAlignment::SA_HOR_CENTER
+    {
+        align = align.toggled(StringAlignment::SA_RIGHT);
+    }
+    let (width, height) = (d.width.cast_signed(), d.height.cast_signed());
+    Point {
+        x: match align.horizontal() {
+            StringAlignment::SA_LEFT => r.left,
+            StringAlignment::SA_HOR_CENTER => centre_bounds(r.left, r.right, width),
+            StringAlignment::SA_RIGHT => r.right.wrapping_add(1).wrapping_sub(width),
+            _ => not_reached(),
+        },
+        y: match align.vertical() {
+            StringAlignment::SA_TOP => r.top,
+            StringAlignment::SA_VERT_CENTER => centre_bounds(r.top, r.bottom, height),
+            StringAlignment::SA_BOTTOM => r.bottom.wrapping_add(1).wrapping_sub(height),
+            _ => not_reached(),
+        },
+    }
+}
+
+/// The size of a sprite at the zoom level of the interface without its offset, and that offset.
+pub(crate) fn get_sprite_size_without_offset(img: SpriteID) -> (Dimension, Point) {
+    let (d, offset) = get_sprite_size(img, gui_zoom());
+    let size = Dimension {
+        width: d.width.wrapping_sub(offset.x.cast_unsigned()),
+        height: d.height.wrapping_sub(offset.y.cast_unsigned()),
+    };
+    (size, offset)
+}
+
+/// `DrawSpriteIgnorePadding`: draw a sprite aligned in a rectangle, without the empty space of its
+/// offset.
+pub(crate) fn draw_sprite_ignore_padding(
+    img: SpriteID,
+    pal: PaletteID,
+    r: Rect,
+    align: StringAlignment,
+) {
+    let (d, offset) = get_sprite_size_without_offset(img);
+    let Point { x, y } = get_aligned_position(r, d, align);
+    draw_sprite(
+        img,
+        pal,
+        x.wrapping_sub(offset.x),
+        y.wrapping_sub(offset.y),
+        None,
+        gui_zoom(),
+    );
 }
 
 /// A sprite, and how and where to draw it.
@@ -463,6 +523,22 @@ pub unsafe extern "C" fn openttd_rust_draw_sprite(
     draw_sprite(img, pal, x, y, unsafe { sub.as_ref() }.copied(), zoom);
 }
 
+/// `DrawSpriteIgnorePadding`.
+///
+/// # Safety
+/// `r` is live for the call.
+#[expect(unsafe_code, reason = "a C ABI export that reads its record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_draw_sprite_ignore_padding(
+    img: SpriteID,
+    pal: PaletteID,
+    r: *const Rect,
+    align: StringAlignment,
+) {
+    // SAFETY: This function's contract.
+    draw_sprite_ignore_padding(img, pal, unsafe { r.read() }, align);
+}
+
 /// `DrawSpriteViewport`.
 ///
 /// # Safety
@@ -499,5 +575,49 @@ pub unsafe extern "C" fn openttd_rust_get_sprite_size(
         if !offset.is_null() {
             offset.write(position);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::get_aligned_position;
+    use crate::geometry_type::{Dimension, Rect};
+    use crate::gfx_type::StringAlignment;
+    use crate::language::testing::set_right_to_left;
+
+    /// `GetAlignedPosition` (`widget.cpp`): a right-to-left language swaps the sides, unless the
+    /// alignment is forced. Every image of the game is centred or forced, so no window shows it.
+    #[test]
+    fn an_image_changes_sides_in_a_right_to_left_language() {
+        let r = Rect {
+            left: 10,
+            top: 20,
+            right: 59,
+            bottom: 49,
+        };
+        let d = Dimension {
+            width: 10,
+            height: 6,
+        };
+        let sides = || {
+            [
+                StringAlignment::SA_LEFT,
+                StringAlignment::SA_HOR_CENTER,
+                StringAlignment::SA_RIGHT,
+                StringAlignment::SA_RIGHT.with(StringAlignment::SA_FORCE),
+            ]
+            .map(|align| get_aligned_position(r, d, align).x)
+        };
+        assert_eq!(sides(), [10, 30, 50, 50]);
+        set_right_to_left();
+        assert_eq!(sides(), [50, 30, 10, 50]);
+
+        let heights = [
+            StringAlignment::SA_TOP,
+            StringAlignment::SA_VERT_CENTER,
+            StringAlignment::SA_BOTTOM,
+        ]
+        .map(|align| get_aligned_position(r, d, align).y);
+        assert_eq!(heights, [20, 32, 44]);
     }
 }

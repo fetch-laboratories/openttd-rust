@@ -6,7 +6,8 @@
  */
 
 //! Handling of the default/simple widgets (`widget.cpp`): making them, their sizes, positions and
-//! hit tests.
+//! hit tests here, drawing them in `draw.rs`, clicks on scrollbars in `scrollbar.rs`, and the trees
+//! that parts describe in `parts.rs`.
 //!
 //! # Hierarchical widgets
 //!
@@ -67,6 +68,7 @@
 //! one named after the original dispatches, and the one that starts with `base_` is the body of the
 //! widget's own class, which such an override may call.
 
+use crate::error_func::terminate;
 use crate::fontcache::get_height;
 use crate::game_state::GameState;
 use crate::geometry_func::maxdim;
@@ -105,10 +107,14 @@ use crate::zoom_type::ZoomLevel;
 use openttd_core::strings_type::TextDirection;
 
 mod containers;
+mod draw;
 mod exports;
+mod parts;
 mod scrollbar;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use scrollbar::setting_button_size;
 
 /// `GetScaledSpriteSize`: scale sprite size for GUI. Offset is ignored.
 #[expect(
@@ -160,22 +166,23 @@ fn padded(size: Dimension, padding: Dimension) -> Dimension {
     }
 }
 
-/// `GetStringForWidget`: the text of a widget, for a measurement.
-fn get_string_for_widget(w: WindowRef, nwid: WidgetRef) -> Vec<u8> {
+/// `GetStringForWidget`: the text of a widget, or its `secondary` one, which follows it.
+fn get_string_for_widget(w: WindowRef, nwid: WidgetRef, secondary: bool) -> Vec<u8> {
     let stringid = nwid.widget_data().string;
+    let shown = StringID::from_base(stringid.base().wrapping_add(secondary.into()));
     if nwid.index() < 0 {
         if stringid == STR_NULL {
             return Vec::new();
         }
-        return get_string(stringid, []);
+        return get_string(shown, []);
     }
 
-    w.get_widget_string(nwid.index(), stringid)
+    w.get_widget_string(nwid.index(), shown)
 }
 
 /// The size of the text of a widget, in the widget's font size.
 fn get_text_size(w: WindowRef, nwid: WidgetRef) -> Dimension {
-    get_string_bounding_box(&get_string_for_widget(w, nwid), nwid.text_size())
+    get_string_bounding_box(&get_string_for_widget(w, nwid, false), nwid.text_size())
 }
 
 /// `ComputeMaxSize`: return the biggest possible size of a nested widget, assuming that `base`, its
@@ -303,6 +310,11 @@ impl WidgetRecord {
         nwid
     }
 
+    /// `NWidgetStacked`.
+    const fn stacked(index: WidgetID) -> Self {
+        Self::new(NWidgetClass::Stacked, WidgetType::NWID_SELECTION, index)
+    }
+
     /// `NWidgetSpacer`: generic spacer widget of a horizontal and vertical size.
     #[expect(
         clippy::cast_sign_loss,
@@ -411,8 +423,8 @@ impl WidgetRecord {
         self.aspect_ratio = f32::NAN;
     }
 
-    /// `NWidgetLeaf`: nested leaf widget. The C++ constructor has refused a colour where the type
-    /// has none.
+    /// `NWidgetLeaf`: nested leaf widget. A colour where the type has none ends the game: nothing
+    /// catches the exception that the original throws.
     fn leaf(
         tp: WidgetType,
         colour: Colours,
@@ -420,6 +432,14 @@ impl WidgetRecord {
         data: WidgetData,
         tip: StringID,
     ) -> Self {
+        if colour != Colours::INVALID_COLOUR {
+            match tp {
+                WidgetType::WWT_EMPTY => terminate("WWT_EMPTY should not have a colour"),
+                WidgetType::WWT_TEXT => terminate("WWT_TEXT should not have a colour"),
+                WidgetType::WWT_LABEL => terminate("WWT_LABEL should not have a colour"),
+                _ => {}
+            }
+        }
         native_assert!(
             index >= 0
                 || tp == WidgetType::WWT_LABEL
@@ -556,6 +576,22 @@ impl WidgetRef {
 
 /// The operations of every widget.
 impl WidgetRef {
+    /// `SetMinimalSize`: set minimal size of the widget.
+    fn set_minimal_size(self, min_x: u32, min_y: u32) {
+        self.set_uz_min_x(self.uz_min_x().max(min_x));
+        self.set_uz_min_y(self.uz_min_y().max(min_y));
+    }
+
+    /// `SetToolbarMinimalSize`: set minimal size of the widget in toolbar-icon-relative width.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "SetToolbarMinimalSize takes the int of the part as uint8_t (widget_type.h)"
+    )]
+    fn set_toolbar_minimal_size(self, toolbar_size: i32) {
+        self.set_toolbar_size(toolbar_size as u8);
+    }
+
     /// Whether a point lies in the widget.
     #[expect(
         clippy::cast_sign_loss,
@@ -1029,7 +1065,7 @@ impl WidgetRef {
         reason = "NWidgetBackground passes the height to std::max<uint8_t> (widget.cpp)"
     )]
     fn frame_child_padding(self, child: Self, w: WindowRef) {
-        let text = get_string_for_widget(w, self);
+        let text = get_string_for_widget(w, self, false);
         let text_size = if text.is_empty() {
             Dimension::default()
         } else {
@@ -1066,7 +1102,7 @@ impl WidgetRef {
         let scaled = widget_dimensions();
         let tp = self.r#type();
         if tp == WidgetType::WWT_FRAME || tp == WidgetType::WWT_INSET {
-            let text = get_string_for_widget(w, self);
+            let text = get_string_for_widget(w, self, false);
             if !text.is_empty() {
                 let mut background = get_string_bounding_box(&text, self.text_size());
                 let around = if tp == WidgetType::WWT_FRAME {

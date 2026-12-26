@@ -48,7 +48,6 @@ static const OpenTTDViewportServices _rust_viewport_services{
 		return v == nullptr ? nullptr : &v->Record();
 	},
 	.click_tile = [](uint32_t tile) noexcept -> uint8_t { return ClickTile(TileIndex{tile}); },
-	.draw_frame_rect = [](int32_t left, int32_t top, int32_t right, int32_t bottom, uint8_t colour, uint8_t flags) noexcept { DrawFrameRect(left, top, right, bottom, static_cast<Colours>(colour), FrameFlags{flags}); },
 	.draw_overlay = [](const ViewportRecord *record, DrawPixelInfo *dpi) noexcept {
 		const Viewport &vp = static_cast<const Viewport &>(*record);
 		if (vp.overlay != nullptr && vp.overlay->GetCargoMask() != 0 && vp.overlay->GetCompanyMask().Any()) vp.overlay->Draw(dpi);

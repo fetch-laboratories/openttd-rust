@@ -78,14 +78,17 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Running beside the ports, without a slot: **#1447 PR 2a** (scenes of every tile type), **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
+Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+1. **#730 PR 2** (network: client list, chat, RCON, timers; 4,300 to 5,000), beside PR 1. PR 5 takes the 19 console commands and four hooks left of #1399, which is closed.
+
+Being planned: **#1406 PR 2** (save filters, save thread, load and save control; about 4,500; PR 1 merged at m390), which takes the next free slot.
 
 Planned and reviewed, waiting on an open port:
-- **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, after PR 2a (their scenes). PR 3b (rail; 2,300 to 2,900) after both.
-- **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it and #1399 PR 2 (#1321 closed at merge 386), and ends phase 4.
+- **#1507 PR 4b** (mouse and wheel; 3,350), on 4a's shared commit: next free slot after #1406 PR 2. **PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
+- **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, on the scenes of PR 2a (merged at m391). PR 3b (rail; 2,300 to 2,900) after both.
+- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), after #1554 and #1405 (#1559), better after #1556; its scenario can start now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a, #1406 PR 2 and #1556: it ends phase 4.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
@@ -109,7 +112,7 @@ For the next steering to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #1533 (phase 2's memory check), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #710 and #724 (host reliability).
-- **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PRs 4 and 5, #1521 and #1522 for their plans ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
+- **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PR 5b, #1521 and #1522 for their plans ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1440, #1441, #1442), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
@@ -120,15 +123,14 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): all are taken. A build waited 48 minutes at merge 374 and hardly any at merge 378.
+An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): all are taken. A build waited 14 minutes at merge 390.
 
 | Port | Waits on |
 | --- | --- |
-| #1507 PR 3a (window list, closing, focus, invalidation, repainting; about 4,200; #1554) | Its writing; third in line, after #1555. 3b follows |
-| #1507 PR 2 (widget drawing, scrollbar clicks, sliders, the parser; about 4,800; #1555) | Its re-check and `native`, then one small base update; second in line, after #1550 |
-| #1399 PR 2 (57 of the 76 console commands and all aliases; about 4,650; #1550) | Its last base update, after merge 388; first in line. The other 19 commands wait for #730 PR 5 |
-| #1406 PR 1 (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500) | Nothing. PR 2 follows |
-| #1523 PR 1b (crash handling and the OS layer; about 4,700) | Nothing. #1406 PR 2 is better after it |
+| #1507 PR 3a (window list, closing, focus, invalidation, repainting; #1554) | Its last base update, after merge 392 (#1555). 3b is written by the same agent and follows |
+| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; 3,250) and PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; 3,250), side by side | Written on PR 3b's local commit; merge after 3b, which follows #1554 by the same agent |
+| #730 PR 1 (network: connecting, server names; 2,700 to 3,600), which ends #693's retries | Nothing |
+| #1523 PR 1b (crash handling and the OS layer; #1556) | Its base update after merge 389, then its re-check. #1406 PR 2 is better after it |
 | #1405 (screenshots, image import; 4,700 to 5,300; it closes the issue) | Nothing. It changes two workflow files: root reads them and requests its bootstrap Full |
 
 | Work | State | Next action |

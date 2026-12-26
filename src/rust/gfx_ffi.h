@@ -36,6 +36,7 @@ void OPENTTD_RUST_CALL openttd_rust_draw_dirty_blocks();
 void OPENTTD_RUST_CALL openttd_rust_draw_mouse_cursor();
 void OPENTTD_RUST_CALL openttd_rust_draw_rect_outline(const Rect *r, uint8_t colour, int32_t width, int32_t dash);
 void OPENTTD_RUST_CALL openttd_rust_draw_sprite(uint32_t img, uint32_t pal, int32_t x, int32_t y, const SubSprite *sub, int8_t zoom);
+void OPENTTD_RUST_CALL openttd_rust_draw_sprite_ignore_padding(uint32_t img, uint32_t pal, const Rect *r, uint8_t align);
 void OPENTTD_RUST_CALL openttd_rust_draw_sprite_viewport(uint32_t img, uint32_t pal, int32_t x, int32_t y, const SubSprite *sub);
 int32_t OPENTTD_RUST_CALL openttd_rust_draw_string(int32_t left, int32_t right, int32_t top, OpenTTDByteSpan str, const TextStyle *style);
 int32_t OPENTTD_RUST_CALL openttd_rust_draw_string_multi_line(const Rect *r, OpenTTDByteSpan str, const TextStyle *style);

@@ -10,6 +10,17 @@
 #ifndef LIBRARY_LOADER_H
 #define LIBRARY_LOADER_H
 
+#include "rust/string_services.h"
+#include "rust/string_sink_ffi.h"
+
+/* The loader of the system (library_loader.rs). Null means an error, whose text went to the sink. */
+extern "C" {
+void openttd_rust_close_library(void *handle);
+void *openttd_rust_get_library_symbol(void *handle, OpenTTDByteSpan symbol_name, OpenTTDRustStringSink sink, void *target);
+void *openttd_rust_open_library(OpenTTDByteSpan filename, OpenTTDRustStringSink sink, void *target);
+}
+
+/** A library for the C++ of Windows. */
 class LibraryLoader {
 public:
 	/**
@@ -82,28 +93,37 @@ public:
 	}
 
 private:
+	/** Take the error of a call of Rust that returned null. */
+	void *OrError(void *result, std::string &&message)
+	{
+		if (result == nullptr) this->error = std::move(message);
+		return result;
+	}
+
 	/**
-	 * Open the library with the given filename.
-	 *
-	 * Should set error if any error occurred.
-	 *
+	 * Open the library with the given filename. Sets error if any error occurred.
 	 * @param filename The filename of the library to open.
 	 */
-	void *OpenLibrary(const std::string &filename);
+	void *OpenLibrary(const std::string &filename)
+	{
+		std::string message;
+		void *library = openttd_rust_open_library(RustByteSpan(filename), RustStringAppend, &message);
+		return this->OrError(library, std::move(message));
+	}
+
+	/** Close the library. */
+	void CloseLibrary() { openttd_rust_close_library(this->handle); }
 
 	/**
-	 * Close the library.
-	 */
-	void CloseLibrary();
-
-	/**
-	 * Get a symbol from the library.
-	 *
-	 * Should set error if any error occurred.
-	 *
+	 * Get a symbol from the library. Sets error if any error occurred.
 	 * @param symbol_name The name of the symbol to get.
 	 */
-	void *GetSymbol(const std::string &symbol_name);
+	void *GetSymbol(const std::string &symbol_name)
+	{
+		std::string message;
+		void *symbol = openttd_rust_get_library_symbol(this->handle, RustByteSpan(symbol_name), RustStringAppend, &message);
+		return this->OrError(symbol, std::move(message));
+	}
 
 	std::optional<std::string> error = {}; ///< The last error that occurred, if set.
 	void *handle = nullptr; ///< Handle to the library.

@@ -385,7 +385,7 @@ fn error_text(error: c_int) -> Vec<u8> {
 
 /// `FormatMessage` for `error`, or `Unknown error` with its number.
 #[cfg(windows)]
-fn error_text(error: c_int) -> Vec<u8> {
+pub(crate) fn error_text(error: c_int) -> Vec<u8> {
     use windows_sys::Win32::System::Diagnostics::Debug::{
         FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS,
     };

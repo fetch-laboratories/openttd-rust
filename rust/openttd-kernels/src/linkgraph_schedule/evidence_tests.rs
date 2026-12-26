@@ -27,7 +27,7 @@ use crate::linkgraph::{
 use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID};
 use crate::openttd::PauseModes;
 use crate::pool::{PoolCore, PoolDescriptor, PoolSlot};
-use crate::services::{ByteSpan, CommandServices};
+use crate::services::CommandServices;
 use crate::settings_type::LinkGraphSettings;
 use crate::test_kit::{TestPool, TestStations, leak};
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
@@ -272,8 +272,8 @@ fn linkgraph_framerate(effect: Effect) {
         _ => {}
     }
 }
-extern "C" fn init_thread(name: ByteSpan) {
-    assert!(name.same_bytes(ByteSpan::of(b"ottd:linkgraph")));
+fn new_thread(name: &'static str) {
+    assert_eq!(name, "ottd:linkgraph");
 }
 
 extern "C" fn networking() -> bool {
@@ -481,6 +481,7 @@ fn install() -> InstallGuard {
 }
 /// [`install`], with `not_reached` as the shared table's `NOT_REACHED()`.
 fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard {
+    crate::thread::testing::observe_new_threads(new_thread);
     // The workers read the map's dimensions.
     crate::map_func::fixture::without_tiles(6, 1 << 12, true);
     settings_game().linkgraph.set(SETTINGS);
@@ -489,7 +490,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
         .command_pause_level
         .set(crate::command_type::CommandPauseLevel::NoActions);
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-        init_thread,
         map: crate::map_func::fixture::statics(),
         not_reached,
         station_pool: leak(TestStations::new()).slot(),
