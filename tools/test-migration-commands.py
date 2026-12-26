@@ -602,6 +602,10 @@ class SanitizedTestsTests(unittest.TestCase):
         )
         self.assertEqual(command[-3:], ["--", "--test-threads", "3"])
         self.assertEqual(env["RUSTFLAGS"], migration.RUST_SANITIZER_FLAGS)
+        # Rust takes a misspelled name without an error: the pool would cache again.
+        self.assertIn("--cfg openttd_sanitized", env["RUSTFLAGS"])
+        pool = migration.ROOT / "rust/openttd-kernels/src/pool.rs"
+        self.assertIn("!cfg!(openttd_sanitized)", pool.read_text())
         self.assertEqual(env["RUSTC_BOOTSTRAP"], "1")
         self.assertEqual(env["CARGO_BUILD_JOBS"], "3")
         self.assertIn("detect_leaks=0", env["ASAN_OPTIONS"])

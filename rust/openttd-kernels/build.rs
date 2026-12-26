@@ -101,6 +101,8 @@ fn link_icu() {
 
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
+    // Set by tools/migration.py (RUST_SANITIZER_FLAGS) for the AddressSanitizer builds.
+    println!("cargo:rustc-check-cfg=cfg(openttd_sanitized)");
     let out_dir = env::var("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     write_strings(Path::new(&out_dir))?;
     write_settings(Path::new(&out_dir))?;
