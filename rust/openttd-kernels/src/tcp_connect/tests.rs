@@ -86,13 +86,8 @@ fn socket(s: isize) -> Socket {
 }
 
 fn setup() {
-    extern "C" fn init_thread(_: crate::services::ByteSpan) {}
-    let shared = crate::services::Services {
-        init_thread,
-        ..crate::test_tables::SHARED
-    };
     assert!(crate::network_core::network_core_initialize());
-    crate::services_assert::bind_test_services(&shared, true);
+    crate::services_assert::bind_test_services(&crate::test_tables::SHARED, true);
     SERVICES.exchange(Box::leak(Box::new(TABLE)));
     take();
 }

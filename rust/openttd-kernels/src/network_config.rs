@@ -148,12 +148,42 @@ mod tests {
         network_survey_uri_string,
     };
 
+    /// Set a variable of this process, or remove it.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "changes this test process's environment")]
+    fn set(variable: &str, value: Option<&str>) {
+        // SAFETY: The test's process runs no other thread that reads the environment.
+        unsafe {
+            match value {
+                Some(value) => std::env::set_var(variable, value),
+                None => std::env::remove_var(variable),
+            }
+        }
+    }
+
+    /// Set a variable of this process, or remove it: in the C library, whose own copy of the
+    /// environment `getenv` reads. An empty value removes it as well.
+    #[cfg(windows)]
+    #[expect(unsafe_code, reason = "changes this test process's environment")]
+    fn set(variable: &str, value: Option<&str>) {
+        use std::ffi::{CString, c_char, c_int};
+        unsafe extern "C" {
+            fn _putenv_s(variable: *const c_char, value: *const c_char) -> c_int;
+        }
+        let [variable, value] =
+            [variable, value.unwrap_or("")].map(|text| CString::new(text).expect("no NUL"));
+        // SAFETY: Both strings end in a NUL, and the C library copies them.
+        assert_eq!(unsafe { _putenv_s(variable.as_ptr(), value.as_ptr()) }, 0);
+    }
+
+    /// A variable, the function that reads it, and the original's default.
+    type Name = (&'static str, fn() -> Vec<u8>, &'static str);
+
     /// Each name comes from its own variable on every call, and an empty variable counts as none.
     /// The defaults are the production servers', which nothing here contacts.
     #[test]
-    #[expect(unsafe_code, reason = "changes this test process's environment")]
     fn server_names_come_from_the_environment_or_are_the_originals() {
-        let names: [(&str, fn() -> Vec<u8>, &str); 5] = [
+        let names: [Name; 5] = [
             (
                 "OTTD_COORDINATOR_CS",
                 network_coordinator_connection_string,
@@ -182,15 +212,12 @@ mod tests {
         ];
         for (variable, name, default) in names {
             let value = format!("127.0.0.1:{}", variable.len());
-            // SAFETY: The test's process runs no other thread that reads the environment.
-            unsafe { std::env::set_var(variable, &value) };
+            set(variable, Some(&value));
             assert_eq!(name(), value.as_bytes(), "{variable}");
-            // SAFETY: As above.
-            unsafe { std::env::set_var(variable, "") };
-            assert_eq!(name(), default.as_bytes(), "{variable}");
-            // SAFETY: As above.
-            unsafe { std::env::remove_var(variable) };
-            assert_eq!(name(), default.as_bytes(), "{variable}");
+            for none in [Some(""), None] {
+                set(variable, none);
+                assert_eq!(name(), default.as_bytes(), "{variable}");
+            }
         }
     }
 }

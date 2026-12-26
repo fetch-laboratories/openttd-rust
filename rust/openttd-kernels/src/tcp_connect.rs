@@ -48,7 +48,7 @@ use crate::os_abstraction::{
     set_reuse_port,
 };
 use crate::services::ByteSpan;
-use crate::services_assert::{native_assert, not_reached, shared};
+use crate::services_assert::{native_assert, not_reached};
 use crate::stdio::until_nul;
 use crate::table::strings::STR_NETWORK_ERROR_NOCONNECTION;
 use crate::thread::start_new_thread;
@@ -392,7 +392,7 @@ fn start_resolver(connecter: &Connecter) -> Option<JoinHandle<()>> {
     // The resolver begins once this has returned from starting it, as in the original. Without
     // the wait it could end before the game's store of `RESOLVING` more often than there (#1016).
     let _startup = lock(&THREAD_STARTUP_MUTEX);
-    start_new_thread(shared(), "ottd:resolve", move || {
+    start_new_thread("ottd:resolve", move || {
         drop(lock(&THREAD_STARTUP_MUTEX));
         resolution.resolve(&connection_string, family);
     })
