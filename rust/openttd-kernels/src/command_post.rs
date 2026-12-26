@@ -120,11 +120,6 @@ pub(crate) fn objectives() -> &'static crate::objectives::Services {
     (company().objectives)()
 }
 
-/// The settings table.
-pub(crate) fn settings() -> &'static crate::settings_table::Services {
-    (company().settings)()
-}
-
 /// The landscape command table.
 pub(crate) fn landscape() -> &'static crate::landscape_cmd::LandscapeServices {
     named((command().landscape_commands)())

@@ -53,7 +53,7 @@ void GameLoop();
 void CreateConsole();
 
 extern std::vector<Dimension> _resolutions;
-extern Dimension _cur_resolution;
+extern "C" Dimension _cur_resolution; ///< The current resolution: Rust's static (driver.rs).
 extern "C" Palette _cur_palette; ///< Current palette
 
 void HandleKeypress(uint keycode, char32_t key);

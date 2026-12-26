@@ -77,10 +77,18 @@ impl EdgeUpdateMode {
 pub struct DistributionType(u8);
 crate::enum_type::impl_underlying!(DistributionType, u8; to_underlying);
 impl DistributionType {
+    /// The first type.
+    pub const DT_BEGIN: Self = Self(0);
+    /// The least type.
+    pub const DT_MIN: Self = Self(0);
     /// Manual distribution. No link graph calculations are run.
     pub const DT_MANUAL: Self = Self(0);
     /// Asymmetric distribution. Usually cargo will only travel in one direction.
     pub const DT_ASYMMETRIC: Self = Self(1);
+    /// Maximum non-symmetric distribution.
+    pub const DT_MAX_NONSYMMETRIC: Self = Self(1);
+    /// The greatest type.
+    pub const DT_MAX: Self = Self(2);
     /// Symmetric distribution. The same amount of cargo travels in each direction between each
     /// pair of nodes.
     pub const DT_SYMMETRIC: Self = Self(2);

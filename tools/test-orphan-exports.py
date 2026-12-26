@@ -125,13 +125,11 @@ class OrphanTests(unittest.TestCase):
             "#endif\n}\n"
             "bool Dead(TileIndex tile)\n{\n\treturn openttd_rust_dead(tile.base()) != 0;\n}\n"
             "bool Tested(TileIndex t) { return openttd_rust_tested(t.base()); }\n"
-            "bool Callback(int32_t v) { return v != 0; }\n"
             "void Console() noexcept { Embedded(); }\n"
             "struct S { bool Member() { return true; } };\n"
             "void Run()\n{\n\tLive(TileIndex{});\n}\n",
             "src/main.cpp": "int main() { Run(); }\n",
             "src/tests/train.cpp": 'TEST_CASE("x") { CHECK(Tested(TileIndex{})); }\n',
-            "src/table/settings/game.ini": "post_cb  = Callback\n",
             "tools/simulation/console.py": 'SOURCE = "Embedded();"\n',
             "src/3rdparty/lib.cpp": "void Vendored() {}\n",
         }
@@ -139,7 +137,7 @@ class OrphanTests(unittest.TestCase):
         # main is the program's entry; Console calls a function only a tools/
         # Python file names, and nothing calls Console.
         self.assertEqual(
-            uncalled, {"Dead": "src/train_cmd.cpp:9", "Console": "src/train_cmd.cpp:15"}
+            uncalled, {"Dead": "src/train_cmd.cpp:9", "Console": "src/train_cmd.cpp:14"}
         )
         self.assertEqual(test_only, {"Tested": "src/train_cmd.cpp:13"})
         self.assertEqual(held, {"openttd_rust_dead": {"Dead"}})

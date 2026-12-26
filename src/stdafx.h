@@ -143,15 +143,13 @@ using namespace std::literals::string_view_literals;
 
 #endif /* defined(_MSC_VER) */
 
-#if !defined(SETTINGSGEN)
-#	if defined(_WIN32)
-		std::string FS2OTTD(std::wstring_view name);
-		std::wstring OTTD2FS(std::string_view name);
-#	else
-		static inline std::string FS2OTTD(std::string_view name) { return std::string{name}; }
-		static inline std::string OTTD2FS(std::string_view name) { return std::string{name}; }
-#	endif /* _WIN32 */
-#endif /* SETTINGSGEN */
+#if defined(_WIN32)
+	std::string FS2OTTD(std::wstring_view name);
+	std::wstring OTTD2FS(std::string_view name);
+#else
+	static inline std::string FS2OTTD(std::string_view name) { return std::string{name}; }
+	static inline std::string OTTD2FS(std::string_view name) { return std::string{name}; }
+#endif /* _WIN32 */
 
 #if defined(_WIN32)
 #	define PATHSEP "\\"

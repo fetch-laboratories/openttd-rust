@@ -19,11 +19,10 @@
 
 extern "C" OpenTTDSavedScrollPosition *openttd_rust_saved_scrollpos();
 extern "C" void openttd_rust_reset_old_waypoints();
+extern "C" void openttd_rust_reset_settings();
 
 /** Initialize the old names table memory. */
 inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
-
-std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 
 void SaveViewportBeforeSaveGame();
 void ResetViewportAfterLoadGame();

@@ -72,7 +72,7 @@ inline std::string GetSavegameId()
 /** @param id The unique ID of the savegame. */
 inline void SetSavegameId(std::string_view id) { openttd_rust_set_savegame_id(reinterpret_cast<const uint8_t *>(id.data()), id.size()); }
 extern std::atomic<bool> _exit_game;
-extern bool _save_config;
+extern "C" bool _save_config; ///< Rust's static (openttd.rs).
 
 /** Modes of pausing we've got */
 enum class PauseMode : uint8_t {

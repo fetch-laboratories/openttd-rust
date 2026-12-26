@@ -52,6 +52,16 @@ pub struct WindowClass(u16);
 crate::enum_type::impl_underlying!(WindowClass, u16; to_underlying, from_underlying);
 
 impl WindowClass {
+    /// Build signal toolbar.
+    pub const WC_BUILD_SIGNAL: Self = Self(7);
+    /// Build station.
+    pub const WC_BUILD_STATION: Self = Self(56);
+    /// Found a town.
+    pub const WC_FOUND_TOWN: Self = Self(61);
+    /// Cheats.
+    pub const WC_CHEATS: Self = Self(93);
+    /// Sprite aligner (debug).
+    pub const WC_SPRITE_ALIGNER: Self = Self(101);
     /// Main toolbar (the long bar at the top).
     pub const WC_MAIN_TOOLBAR: Self = Self(1);
     /// Statusbar (at the bottom of your screen).

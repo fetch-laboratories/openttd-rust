@@ -66,17 +66,18 @@ class ScriptModeTests(unittest.TestCase):
                 "enforce_deity_mode(",
                 "ScriptCompany::ResetMaxLoanAmountForCompany",
             ),
-            # A native guard before a Rust body, and one before a native command.
+            # A native guard before a Rust body.
             (
                 f"{CPP}/script_vehiclelist.cpp",
                 "ScriptVehicleList_Station::ScriptVehicleList_Station(",
                 "EnforceDeityOrCompanyModeValid_Void(",
                 "ScriptVehicleList_Station::ScriptVehicleList_Station",
             ),
+            # A Rust body whose command has a text of the script.
             (
-                f"{CPP}/script_gamesettings.cpp",
-                "ScriptGameSettings::SetValue(",
-                "EnforceDeityOrCompanyModeValid(",
+                f"{RUST}/script_gamesettings.rs",
+                "fn set_value(",
+                "enforce_deity_or_company_mode_valid(",
                 "ScriptGameSettings::SetValue",
             ),
         ):

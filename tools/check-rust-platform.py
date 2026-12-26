@@ -22,9 +22,8 @@ from windows_console import console_copy
 
 import migration
 
-# Consumer: compile source suffix and binary. Tools builds hold the first.
+# Consumer: compile source suffix and binary. A generators-only build holds none.
 CONSUMERS = {
-    "settingsgen": ("/settingsgen/settingsgen.cpp", "src/settingsgen/settingsgen"),
     "game": ("/openttd.cpp", "openttd"),
     "tests": ("/tests/test_main.cpp", "openttd_test"),
     "abi": ("/migration/windows-abi.cpp", "openttd_rust_abi"),
@@ -180,9 +179,13 @@ def check_build(
             raise RuntimeError(
                 f"{log}: native libraries differ from the configure query"
             )
-    count = 1 if label == "tools" else 4 if windows else 3
-    commands = json.loads((build / "compile_commands.json").read_text())
-    for consumer, (suffix, binary) in list(CONSUMERS.items())[:count]:
+    count = 0 if label == "tools" else 3 if windows else 2
+    consumers = list(CONSUMERS.items())[:count]
+    # CMake writes no compile commands for a build that compiles no C++.
+    commands = (
+        json.loads((build / "compile_commands.json").read_text()) if consumers else []
+    )
+    for consumer, (suffix, binary) in consumers:
         matching = [
             entry["command"]
             for entry in commands
@@ -275,11 +278,6 @@ def fresh_generators(out: Path, tools: Path, exe: str) -> None:
     shutil.rmtree(generated, ignore_errors=True)
     generated.mkdir()
     lang = migration.ROOT / "src/lang"
-    table = migration.ROOT / "src/table"
-    ini = re.findall(
-        r"\$\{CMAKE_CURRENT_SOURCE_DIR\}/(\w+\.ini)",
-        (table / "settings/CMakeLists.txt").read_text(),
-    )
     strgen: list[object] = [
         tools / f"src/strgen/strgen{exe}",
         "-s",
@@ -287,19 +285,14 @@ def fresh_generators(out: Path, tools: Path, exe: str) -> None:
         "-d",
         generated,
     ]
-    settingsgen: list[object] = [tools / f"src/settingsgen/settingsgen{exe}"]
-    settingsgen += ["-o", generated / "settings.h"]
-    settingsgen += ["-b", table / "settings.h.preamble"]
-    settingsgen += ["-a", table / "settings.h.postamble"]
     for name, argv in (
         ("strgen-header", strgen),
         ("strgen-english", [*strgen, lang / "english.txt"]),
         ("strgen-french", [*strgen, lang / "french.txt"]),
-        ("settingsgen", [*settingsgen, *(table / "settings" / name for name in ini)]),
     ):
         if run(argv, out / f"fresh-{name}.log").returncode:
             raise RuntimeError(f"Fresh {name} failed; see its log")
-    for name in ("strings.h", "english.lng", "french.lng", "settings.h"):
+    for name in ("strings.h", "english.lng", "french.lng"):
         if not (generated / name).is_file() or not (generated / name).stat().st_size:
             raise RuntimeError(f"Fresh generator output {name} is missing or empty")
 

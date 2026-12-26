@@ -248,7 +248,6 @@ add_dependencies(openttd
 
 target_link_libraries(openttd_lib
     openttd::languages
-    openttd::settings
     openttd::script_api
     Threads::Threads
 )

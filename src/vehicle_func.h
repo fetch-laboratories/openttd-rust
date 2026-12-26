@@ -101,7 +101,6 @@ private:
 
 void ResetVehicleHash();
 void ResetVehicleViewportHash();
-void ResetVehicleColourMap();
 
 uint8_t GetBestFittingSubType(Vehicle *v_from, Vehicle *v_for, CargoType dest_cargo_type);
 

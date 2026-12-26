@@ -102,12 +102,12 @@ class WindowsLinkTests(unittest.TestCase):
             ]
             group = 'kernel32.lib kernel32.lib "C:/Program Files/SDK/native.lib" /defaultlib:libcmt'
             (build / "link.rsp").write_text(
-                '/out:src/settingsgen/settingsgen.exe @"inner response.rsp"',
+                '/out:openttd.exe @"inner response.rsp"',
                 encoding="utf-8-sig",
             )
             result = SimpleNamespace(
                 returncode=0,
-                stdout=b"cl.exe /c settingsgen.cpp\ncmake -E vs_link_exe -- link.exe @link.rsp\nlink.exe /out:openttd.exe\n",
+                stdout=b"cl.exe /c openttd.cpp\ncmake -E vs_link_exe -- link.exe @link.rsp\nlink.exe /out:openttd_test.exe\n",
             )
             for content, accepted in (
                 (group, True),
@@ -125,9 +125,9 @@ class WindowsLinkTests(unittest.TestCase):
                             check_windows_link(
                                 build,
                                 build,
-                                "tools",
-                                "settingsgen",
-                                "src/settingsgen/settingsgen",
+                                "game",
+                                "game",
+                                "openttd",
                                 {"native_libraries": arguments},
                             )
 
