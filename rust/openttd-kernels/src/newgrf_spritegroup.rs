@@ -786,6 +786,32 @@ impl ScopeResolver {
         }
     }
 
+    /// [`Self::get_variable`] of a rail or road type, which reads the object's file.
+    ///
+    /// # Safety
+    /// As [`Self::get_variable`].
+    #[expect(
+        unsafe_code,
+        reason = "the scope's live state under the module's contract"
+    )]
+    unsafe fn track_type_get_variable(
+        self,
+        s: &Services,
+        ro: *mut ResolverObject,
+        variable: u8,
+        available: *mut bool,
+    ) -> u32 {
+        // SAFETY: The module's contract.
+        unsafe {
+            let grffile = GRFFileRef::new(s.shared(), (*ro).grffile);
+            if self.scope_class == ScopeClass::RAIL_TYPE {
+                (*self.data.rail_type).get_variable(grffile, variable, &mut *available)
+            } else {
+                (*self.data.road_type).get_variable(grffile, variable, &mut *available)
+            }
+        }
+    }
+
     /// `ScopeResolver::GetVariable`: get a variable value. `parameter` is the parameter for
     /// 60+x variables, and `available` is set to false in case the variable does not exist.
     ///
@@ -805,7 +831,6 @@ impl ScopeResolver {
     ) -> u32 {
         // SAFETY: The module's contract.
         unsafe {
-            let grffile = || GRFFileRef::new(s.shared(), (*ro).grffile);
             match self.scope_class {
                 ScopeClass::VEHICLE => crate::newgrf_vehicle::get_variable(
                     &*s.vehicle,
@@ -897,11 +922,8 @@ impl ScopeResolver {
                     crate::newgrf_badge::get_variable(self.data.badge, variable, available)
                 }
                 ScopeClass::CANAL => (*self.data.canal).get_variable(variable, &mut *available),
-                ScopeClass::RAIL_TYPE => {
-                    (*self.data.rail_type).get_variable(grffile(), variable, &mut *available)
-                }
-                ScopeClass::ROAD_TYPE => {
-                    (*self.data.road_type).get_variable(grffile(), variable, &mut *available)
+                ScopeClass::RAIL_TYPE | ScopeClass::ROAD_TYPE => {
+                    self.track_type_get_variable(s, ro, variable, available)
                 }
                 // Default implementation has no available variables.
                 _ => scope_default_variable(variable, available),
