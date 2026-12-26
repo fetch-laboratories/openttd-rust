@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Deep checks run only on user request. At phase 2's exit the memory check of [#1533](https://github.com/fetch-laboratories/openttd-rust/issues/1533) runs in place of all members (the user's decision, 2026-12-25): the soak and TSan members found no fault of the candidate, and the sanitized games mostly repeat a comparison that every PR gets.
+- Deep checks run only on user request. At phase 2's exit the [memory check](#memory-check) runs in place of all members (the user's decision, 2026-12-25): the soak and TSan members found no fault of the candidate, and the sanitized games mostly repeat a comparison that every PR gets.
 - Root runs requested members (all by default) on the integrated tip in the background and reads the report before the next integration after completion.
 - Do not restart an interrupted run without a request. Continuing an unfinished run at its own tip with `deep --continue` is the same run and needs no new request.
 - A failure alone does not block integration: bisect since the last clean deep check. New divergences follow the [rollback rule](root-workflow.md#automatic-rollback-and-wind-down); older ones go on the sub-issue of #156 that fits or in new issues.
@@ -29,6 +29,33 @@ python3 tools/migration.py deep --continue --jobs 4   # while exit status is 3
 - `deep --continue` resumes the newest `.local/deep/*/run.json` matching tip, clean checkout, `--jobs`, selectors, and members; otherwise it refuses without running. If `deep.lock` is busy, it exits 3 (never 0).
 - Soak and sanitized members resume per scenario in `.local/simulation/<time>-<member>` (refusing changed build/link inputs); threaded, TSan, and multiplayer rerun whole. Two consecutive interrupted calls with zero new results end as incomplete evidence.
 - Sanitized Cargo tests run once per call entering the sanitized member. Housekeeping keeps unfinished runs, referenced dirs, and their worktree.
+
+## Memory check
+
+It looks for memory faults of the candidate that no PR check sees. [Planted faults](https://github.com/fetch-laboratories/openttd-rust/issues/1533#issuecomment-8084277682) chose its parts: a part stays only if it alone catches one.
+
+```sh
+python3 tools/migration.py sanitized-tests --jobs 4
+python3 tools/migration.py build --jobs 4   # the probes of some scenarios link this tree
+python3 tools/migration.py simulate --sanitize --candidate-alone --jobs 8 --timeout 7200 \
+    --run-dir .local/simulation/memory-check \
+    $(grep -v '^#' tools/simulation/memory-check.txt)
+python3 tools/migration.py simulate --threaded
+python3 tools/migration.py simulate --multiplayer
+```
+
+- The games run at half of `--jobs`. A call that is cut off continues when it is repeated unchanged at the same commit: `--run-dir` keeps each scenario's result.
+- **Sanitized games** are the part that the rule keeps. They alone caught a vehicle read after its deletion and a read one past an order list.
+- **Sanitized Cargo tests** are an exception to the rule (root, 2026-12-26): the games catch what they catch, but they take about two minutes and need no game build, so they find it hours earlier.
+- **The set** (`tools/simulation/memory-check.txt`) is the cheapest found that runs the measured Rust lines changed since merge 210, with scenarios that delete records while something else acts on them: crashes, floods, bankruptcy, sales, expiring orders, closures. A line that runs is not enough: the freed vehicle's line runs in 258 scenarios, and the ten cheapest never delete one.
+- The sanitized build's caching pool frees its records (`openttd_sanitized` in `pool.rs`): ASan cannot see a read of a record that the pool keeps for reuse.
+
+**It does not see:**
+
+- a read of memory never written. Valgrind's memcheck, installed on this host, does see it: one small game with the candidate alone took 90 seconds, named a planted read exactly and gave no false report of this kind, only the original's own reads of a freed ICU string. No command runs it yet;
+- a broken aliasing rule where each access is valid, such as a write through a shared reference: only review finds it ([Miri](https://github.com/fetch-laboratories/openttd-rust/issues/939#issuecomment-8084361161) might);
+- a write past a field but inside its object, unless the game's result changes;
+- a fault in the precompiled standard library's own accesses, or on a path that no scenario of the set takes.
 
 ## Sanitized games
 
