@@ -349,6 +349,7 @@
   "roads-service-refresh",
   "roads-service-retain",
   "roads-yapf-penalties",
+  "saveload-formats",
   "saveload-load-errors",
   "script-discovery",
   "script-discovery-reload",
