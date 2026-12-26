@@ -1,9 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! What no frame of a game shows of the widgets: freeing them, and the keys that move through a
-//! list.
+//! What no scenario reaches of the widgets: freeing them, the keys that move through a list, clicks
+//! on a button with a drop-down, texts that need a wider widget, and scrolling in the directions
+//! that no window of the scenarios uses.
 
 use super::*;
-use crate::gfx_type::WindowKeyCodes;
+use crate::fontcache::spritefontcache::set_unicode_glyph;
+use crate::geometry_type::Rect;
+use crate::gfx_func::load_string_width_table;
+use crate::gfx_type::{FontSizes, SpriteType, WindowKeyCodes};
+use crate::gfxinit::testing::install_default;
+use crate::language::testing::set_right_to_left;
+use crate::spritecache::testing::set_sprite;
 use crate::test_alloc::frees_during;
 use crate::widget_type::ScrollbarRef;
 use crate::window_type::EventState;
@@ -222,4 +229,91 @@ fn every_constructor_gives_the_class_of_its_type() {
     ] {
         assert!(!class.is_core(), "{class:?}");
     }
+}
+
+/// `ButtonHit` (`widget.cpp`): a drop-down of 12 pixels lies at the right of the button, or at its
+/// left in a right-to-left language.
+#[test]
+fn a_click_hits_the_button_beside_its_drop_down() {
+    let button = leaf(WidgetType::NWID_BUTTON_DROPDOWN);
+    button.set_pos_x(100);
+    button.set_current_x(50);
+    let mut dimensions = LeafDimensions::UNKNOWN;
+    dimensions.dropdown.width = 12;
+    store_leaf_dimensions(dimensions);
+    let hits = |xs: [i32; 4]| xs.map(|x| button.button_hit(Point { x, y: 25 }));
+
+    assert_eq!(hits([100, 137, 138, 149]), [true, true, false, false]);
+    set_right_to_left();
+    assert_eq!(hits([100, 111, 112, 149]), [false, false, true, true]);
+    button.delete();
+}
+
+/// `UpdateMultilineWidgetSize` (`widget.cpp`): a text of at most three lines sets the height alone.
+/// A longer one asks for half the width of the whole text and the height of three lines.
+#[test]
+fn a_text_with_too_many_lines_asks_for_a_wider_widget() {
+    install_default();
+    // Each character is 10 pixels wide: a font sprite's height, width and offsets, and no pixels.
+    let sprite: Vec<u8> = [1u16, 10, 0, 0]
+        .into_iter()
+        .flat_map(u16::to_ne_bytes)
+        .collect();
+    for (character, id) in [(b'a', 50), (b' ', 51), (b'?', 52)] {
+        set_sprite(id, SpriteType::Font, 1, &sprite);
+        set_unicode_glyph(FontSize::FS_NORMAL, character.into(), id);
+    }
+    // Installs the font too.
+    load_string_width_table(FontSizes::from_element(FontSize::FS_NORMAL));
+    let line = get_height(FontSize::FS_NORMAL).cast_unsigned();
+    assert_ne!(line, 0);
+
+    let text = leaf(WidgetType::WWT_EMPTY);
+    text.set_min_x(20);
+    // The width of the widget, whether its smallest size changes, and that size.
+    for (width, changed, min_x, lines) in [
+        (155, true, 20, 1),
+        (155, false, 20, 1),
+        (75, true, 20, 2),
+        (35, true, 75, 3),
+        (35, false, 75, 3),
+    ] {
+        text.set_current_x(width);
+        let result = text.update_multiline_widget_size(b"aaa aaa aaa aaa", 3);
+        assert_eq!(result, changed, "width {width}");
+        assert_eq!((text.min_x(), text.min_y()), (min_x, lines * line));
+    }
+    // Another width alone is a change too.
+    text.set_min_x(74);
+    assert!(text.update_multiline_widget_size(b"aaa aaa aaa aaa", 3));
+    assert_eq!((text.min_x(), text.min_y()), (75, 3 * line));
+    text.delete();
+}
+
+/// `ScrollRect` (`widget_type.h`): ten elements of 4 pixels, scrolled by three of them.
+#[test]
+fn a_rectangle_scrolls_along_its_scrollbar() {
+    let scrolled = |tp| {
+        let grey = Colours::COLOUR_GREY;
+        let widget = WidgetRef::make(WidgetRecord::scrollbar(tp, grey, INVALID_WIDGET));
+        let sb = ScrollbarRef(widget);
+        sb.set_count(10);
+        sb.set_capacity(5);
+        assert!(sb.set_position(3));
+        let r = Rect {
+            left: 100,
+            top: 200,
+            right: 180,
+            bottom: 260,
+        };
+        let r = sb.scroll_rect(r, 4);
+        widget.delete();
+        (r.left, r.top, r.right, r.bottom)
+    };
+    let vertical = (100, 188, 180, 228);
+    assert_eq!(scrolled(WidgetType::NWID_VSCROLLBAR), vertical);
+    assert_eq!(scrolled(WidgetType::NWID_HSCROLLBAR), (88, 200, 128, 260));
+    set_right_to_left();
+    assert_eq!(scrolled(WidgetType::NWID_VSCROLLBAR), vertical);
+    assert_eq!(scrolled(WidgetType::NWID_HSCROLLBAR), (152, 200, 192, 260));
 }
