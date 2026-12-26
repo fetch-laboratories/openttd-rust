@@ -58,12 +58,11 @@ def run_own_game(
     command: list[str],
     run: Path,
     *,
-    cwd: Path,
     env: Mapping[str, str],
-    timeout: float,
-    input: bytes | None = None,
+    **options: Any,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run a game that a module starts itself in its tree `run`, and capture its output.
+    `options` are `subprocess.run`'s: the working directory, the timeout and any input.
 
     A sanitized game's reports and stderr go to a new folder beside `run`, whose tree the
     modules compare and lay out again; the stderr returned has no reports in it (#1533)."""
@@ -72,12 +71,10 @@ def run_own_game(
         folder = Path(tempfile.mkdtemp(prefix=f"{run.name}-game-", dir=run.parent))
     completed = subprocess.run(
         command,
-        cwd=cwd,
         env={**env, **sanitizer_environment(folder)},
-        input=input,
         capture_output=True,
-        timeout=timeout,
         check=False,
+        **options,
     )
     if sanitized():
         from . import sanitizers
