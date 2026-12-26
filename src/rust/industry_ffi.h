@@ -36,10 +36,6 @@ uint16_t openttd_rust_industry_type_count(uint8_t type);
 /* InitializeIndustries. */
 void openttd_rust_industry_initialize(void);
 
-/** Map facts constant for one entry; landscape is the original enum value. */
-typedef struct OpenTTDIndustryMap {
-	uint32_t size_x, size_y;
-} OpenTTDIndustryMap;
 #ifdef __cplusplus
 #	define OPENTTD_INDUSTRY_NOEXCEPT noexcept
 #else

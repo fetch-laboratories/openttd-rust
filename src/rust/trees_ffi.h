@@ -12,7 +12,6 @@
 #include <cstdint>
 #include "services_ffi.h"
 #include "../newgrf_badge_type.h"
-#include "abi-record-probe.h"
 
 /* What C++ lends one tile-loop batch; Rust reads the settings. */
 struct OpenTTDTreeLoopSettings {
@@ -23,8 +22,6 @@ struct OpenTTDTreeLoopSettings {
  * progress updates. progress/progress_total return true when world generation was aborted: the
  * C++ wrapper keeps the exception, Rust returns without another draw or write, and the entry's
  * caller rethrows it. */
-struct OpenTTDCommandCost;
-struct OpenTTDCommandServices;
 struct OpenTTDTreeServices {
 	float (*cos)(float) noexcept OPENTTD_SERVICE_DEFAULT(cos);
 	bool (*progress)() noexcept OPENTTD_SERVICE_DEFAULT(progress);

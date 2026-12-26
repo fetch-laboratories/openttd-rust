@@ -27,7 +27,6 @@ use crate::vehicle_type::VehicleType;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
 
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Capacity {
     pub total: u32,
@@ -622,13 +621,6 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
     }
     result
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleRefitCapacity" ["probe"] => Capacity {
-        total, mail, cargo,
-    };
 }
 
 #[cfg(test)]

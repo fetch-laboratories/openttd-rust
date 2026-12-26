@@ -235,7 +235,6 @@ pub struct Observation {
     pub closure_text: StringID,
 }
 /// Map facts constant for one entry.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Map {
     pub size_x: u32,
@@ -2417,10 +2416,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
         subsidies,
 
-    };
-    "OpenTTDIndustryMap" ["industry"] => Map {
-        size_x,
-        size_y,
     };
 }
 
