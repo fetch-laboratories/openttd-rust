@@ -7,7 +7,7 @@
 
 //! What the window system does with windows (`window.cpp`): closing, focus, highlights, news for
 //! windows and repainting. Their list is in [`list`], what other modules call in `window_func.rs`.
-//! Opening, placing and input are still C++.
+//! A window that is Rust itself is described in [`rust_window`]. Input is still C++.
 //!
 //! Every call of a handler can close, open, raise or resize any window, also its own. So no
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
@@ -15,9 +15,11 @@
 
 pub(crate) mod desc;
 mod exports;
+pub(crate) mod handler;
 pub(crate) mod list;
 pub(crate) mod opening;
 pub(crate) mod placing;
+pub(crate) mod rust_window;
 
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;
@@ -34,6 +36,7 @@ use crate::window_func::find_window_by_id;
 use crate::window_gui::{NativeWindow, WindowFlag, WindowRef, services};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
+use rust_window::assert_none_borrowed;
 use list::{window_in_front_of, windows_from_back, windows_from_front};
 
 /// `_focused_window`: window that currently has focus. The main purpose is to generate
@@ -76,6 +79,7 @@ fn is_edit_box(widget: Option<WidgetRef>) -> bool {
 
 /// `SetFocusedWindow`: set the window that has the focus.
 pub(crate) fn set_focused_window(w: Option<WindowRef>) {
+    assert_none_borrowed();
     let old_focused = focused_window();
     if old_focused == w {
         return;

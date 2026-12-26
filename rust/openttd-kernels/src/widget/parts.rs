@@ -228,6 +228,8 @@ fn make_nwidget(nwid: &NWidgetPart) -> Option<WidgetRef> {
         }
 
         WidgetType::WPT_FUNCTION => return make_function_widget(nwid),
+        // SAFETY: `nwidget_function` stores this one.
+        WidgetType::WPT_FUNCTION_RUST => return unsafe { nwid.u.rust_func_ptr }(),
 
         _ => {
             native_assert!(

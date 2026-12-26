@@ -10,6 +10,7 @@
 
 use super::desc::{WindowDefaultFlag, WindowPosition};
 use super::list::{bring_window_to_front, delete_closed_windows, is_empty, windows_from_back};
+use super::rust_window::assert_none_borrowed;
 use super::placing::{by_step, relocate_all_windows, resize_window, rtl};
 use super::{
     FOCUSED_WINDOW, LAST_SCROLL_WINDOW, MOUSEOVER_LAST_W, edit_box_in_global_focus, focused_window,
@@ -324,6 +325,7 @@ pub(super) fn close_non_vital_windows() {
 /// the gaming area. You cannot close it then; except with this function. Note that standard
 /// windows (status bar, etc.) are not stickied, so these aren't affected.
 pub(crate) fn close_all_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose) {
             w.close(0);
@@ -336,6 +338,7 @@ pub(crate) fn close_all_non_vital_windows() {
 pub(crate) fn close_construction_windows() {
     #[cfg(test)]
     note(Effect::CloseConstructionWindows);
+    assert_none_borrowed();
     for w in windows_from_back() {
         if w.window_desc()
             .flags()

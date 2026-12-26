@@ -68,11 +68,12 @@
 //! one named after the original dispatches, and the one that starts with `base_` is the body of the
 //! widget's own class, which such an override may call.
 
+use crate::viewport::{ViewportFocus, initialize_window_viewport};
 use crate::error_func::terminate;
 use crate::fontcache::get_height;
 use crate::game_state::GameState;
 use crate::geometry_func::maxdim;
-use crate::geometry_type::{Dimension, Point, RectPadding};
+use crate::geometry_type::{Dimension, Point, Rect, RectPadding};
 use crate::gfx_func::screen::add_dirty_block;
 use crate::gfx_func::sprites::get_sprite_size;
 use crate::gfx_func::text::{get_string_bounding_box, get_string_height};
@@ -109,6 +110,7 @@ use openttd_core::strings_type::TextDirection;
 mod containers;
 mod draw;
 mod exports;
+pub mod part_functions;
 mod parts;
 mod scrollbar;
 #[cfg(test)]
@@ -584,6 +586,18 @@ impl WidgetRef {
                 parent_window.unfocus_focused_widget();
             }
         }
+    }
+
+    /// `NWidgetViewport::InitializeViewport`: initialize the viewport of the window `w`, which
+    /// shows `focus` at the zoom level `zoom`.
+    pub(crate) fn initialize_viewport(self, w: WindowRef, focus: ViewportFocus, zoom: ZoomLevel) {
+        let place = Rect {
+            left: self.pos_x(),
+            top: self.pos_y(),
+            right: self.pos_x().wrapping_add_unsigned(self.current_x()),
+            bottom: self.pos_y().wrapping_add_unsigned(self.current_y()),
+        };
+        initialize_window_viewport(w, place, focus, zoom);
     }
 
     /// `NWidgetViewport::UpdateViewportCoordinates`: update the position and size of the viewport

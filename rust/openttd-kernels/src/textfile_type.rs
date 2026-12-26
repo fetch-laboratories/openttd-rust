@@ -14,13 +14,7 @@ pub struct TextfileType(u8);
 crate::enum_type::impl_underlying!(TextfileType, u8; to_underlying);
 
 impl TextfileType {
-    /// Content readme
-    pub const TFT_README: Self = Self(0);
-    /// Content changelog
-    pub const TFT_CHANGELOG: Self = Self(1);
-    /// Content license
-    pub const TFT_LICENSE: Self = Self(2);
-    /// This marker is used to generate the above three buttons in sequence by various of places in
-    /// the code.
+    /// The number of the types before it, readme, changelog and license, which various windows have
+    /// a row of buttons for.
     pub const TFT_CONTENT_END: Self = Self(3);
 }

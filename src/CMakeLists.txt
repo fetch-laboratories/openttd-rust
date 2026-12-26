@@ -231,6 +231,7 @@ add_files(
     rust/vehicle_services.h
     rust/vehicle_ffi.h
     rust/viewport_ffi.h
+    rust/rust_window.cpp
     rust/viewport_services.cpp
     rust/viewport_table.h
     rust/window_openers.cpp
@@ -549,7 +550,6 @@ add_files(
     vehiclelist_cmd.h
     viewport_cmd.h
     viewport_func.h
-    viewport_gui.cpp
     viewport_type.h
     void_cmd.cpp
     void_map.h

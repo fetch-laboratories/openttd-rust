@@ -13,6 +13,7 @@
 //! Contract of every entry: it holds the game-state mutex; a result pointer is a live native
 //! `CommandCost` exclusive to the call; and no borrow of Rust state spans a procedure, which
 //! may reenter [`command_do`].
+use crate::window::rust_window::assert_none_borrowed;
 use crate::backup_type::CompanyBackup;
 use crate::command_func::{cmd_error, command_flags_to_dc_flags};
 use crate::command_type::{
@@ -961,6 +962,8 @@ fn internal_post_local(
     callback: CommandCallback,
     unwind: *mut ScriptUnwind,
 ) -> Result<bool, Raised> {
+    // A command can change what any window shows, and its callback open one.
+    assert_none_borrowed();
     let post = Post {
         err_message,
         callback,

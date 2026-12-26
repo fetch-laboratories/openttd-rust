@@ -183,6 +183,8 @@ impl WidgetType {
     pub const WPT_FUNCTION: Self = Self(51);
     /// Widget part to denote end of a container.
     pub const WPT_ENDCONTAINER: Self = Self(52);
+    /// Widget part for calling a function of Rust, which C++ makes no part of.
+    pub const WPT_FUNCTION_RUST: Self = Self(53);
 
     /// The type without the bit of a pushable widget.
     const WWT_MASK: u8 = 0x7F;
@@ -535,6 +537,8 @@ pub union NWidgetPartUnion {
     pub align: StringAlignment,
     /// Part with a function call, which only C++ makes: the function returns a class.
     pub func_ptr: *const c_void,
+    /// Part with a call of a Rust function.
+    pub(crate) rust_func_ptr: fn() -> Option<WidgetRef>,
     /// Part with container flags.
     pub container: NWidgetPartContainer,
     /// Part to set aspect ratio.

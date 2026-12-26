@@ -354,7 +354,7 @@ fn place_object() {
 }
 
 /// `TileVirtXY` of a place.
-fn tile_virt_xy(pt: Point) -> TileIndex {
+pub(crate) fn tile_virt_xy(pt: Point) -> TileIndex {
     shared()
         .map()
         .tile_virt_xy(pt.x.cast_unsigned(), pt.y.cast_unsigned())

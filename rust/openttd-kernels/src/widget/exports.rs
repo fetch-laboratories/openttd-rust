@@ -16,6 +16,10 @@ use super::{
     get_scaled_sprite_size, get_square_scaled_sprite_size, invalidate_leaf_dimension_cache,
     scrollbar,
 };
+use crate::tile_type::TileIndex;
+use crate::vehicle_type::VehicleID;
+use crate::viewport::ViewportFocus;
+use crate::zoom_type::ZoomLevel;
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
 use crate::services::{ByteSpan, ffi_slice};
@@ -97,6 +101,28 @@ pub unsafe extern "C" fn openttd_rust_nwidget_unfocus_widgets(
     if let Some(parent_window) = parent_window.window() {
         live(nwid).unfocus_widgets(parent_window);
     }
+}
+
+/// `NWidgetViewport::InitializeViewport`. `focus` is the vehicle to follow, or the tile to show.
+///
+/// # Safety
+/// `nwid` is a live widget, and `w` a live window.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_nwidget_initialize_viewport(
+    nwid: *mut WidgetRecord,
+    w: NativeWindow,
+    follows_vehicle: bool,
+    focus: u32,
+    zoom: ZoomLevel,
+) {
+    let w = w.window().expect("a live window");
+    let focus = if follows_vehicle {
+        ViewportFocus::Vehicle(VehicleID::from_base(focus))
+    } else {
+        ViewportFocus::Tile(TileIndex::from_base(focus))
+    };
+    live(nwid).initialize_viewport(w, focus, zoom);
 }
 
 /// `NWidgetViewport::UpdateViewportCoordinates`.
