@@ -352,7 +352,7 @@ macro_rules! callbacks {
             non_upper_case_globals,
             reason = "the original's function names"
         )]
-        #[allow(dead_code, reason = "the callbacks' names, for the windows to post with")]
+        #[expect(dead_code, reason = "the callbacks' names, for the windows to post with")]
         impl CommandCallback {
             $($(#[$meta])* #[doc = concat!("`", stringify!($name), "`.")]
             pub(crate) const $name: Self = Self(callback_index(stringify!($name)));)+
@@ -1529,11 +1529,11 @@ mod tests {
     #[test]
     fn sanitizing_changes_a_string_and_no_encoded_string() {
         thread_local! {
-            static STR_CTRL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+            static KEEPS_CODES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
             static SERVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
         extern "C" fn command_flags(_: u8) -> u16 {
-            if STR_CTRL.get() {
+            if KEEPS_CODES.get() {
                 CommandFlags::from_element(CommandFlag::StrCtrl).base()
             } else {
                 0
@@ -1569,7 +1569,7 @@ mod tests {
             sanitize_cmd_strings(&s, cmd, &data)[prefix.len()..].to_vec()
         };
         for (str_ctrl, server) in [(false, false), (false, true), (true, true), (true, false)] {
-            STR_CTRL.set(str_ctrl);
+            KEEPS_CODES.set(str_ctrl);
             SERVER.set(server);
             let expected: &[u8] = if str_ctrl && !server {
                 b"a\xEE\x80\x80??b\0"
