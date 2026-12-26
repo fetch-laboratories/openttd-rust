@@ -7,7 +7,7 @@
 
 //! Read support for bmps (`bmp.h`, `bmp.cpp`).
 
-use crate::bitmath_func::gb_u8;
+use crate::bitmath_func::{gb, gb_u8};
 use crate::random_access_file_type::RandomAccessFile;
 use crate::stdio::SEEK_SET;
 
@@ -39,7 +39,7 @@ pub(crate) struct BmpInfo {
 
 /// The padding of a line, `GB(4 - bytes, 0, 2)`, which the original counts from whole bytes.
 const fn padding(bytes: u32) -> usize {
-    (4_u32.wrapping_sub(bytes) & 3) as usize
+    gb(4_u32.wrapping_sub(bytes), 0, 2) as usize
 }
 
 /// The lines of a bitmap as they are stored, from the last one up. The width is not 0.
@@ -57,8 +57,8 @@ fn bmp_read1(file: &mut RandomAccessFile, info: &BmpInfo, bitmap: &mut [u8]) -> 
                 return false; // the file is shorter than expected
             }
             let b = file.read_byte();
-            for (i, pixel) in pixels.iter_mut().enumerate() {
-                *pixel = b >> (7 - i) & 1;
+            for (pixel, i) in pixels.iter_mut().zip((0..8).rev()) {
+                *pixel = gb_u8(b, i, 1);
             }
         }
         // Padding for 32 bit align
