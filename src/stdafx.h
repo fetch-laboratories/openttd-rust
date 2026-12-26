@@ -23,22 +23,10 @@
 #	define _CRT_NONSTDC_NO_WARNINGS
 #endif
 
-#if defined(__APPLE__)
-#	include "os/macosx/osx_stdafx.h"
-#else
 /* It seems that we need to include stdint.h before anything else
- * We need INT64_MAX, which for most systems comes from stdint.h.
- * For OSX the inclusion is already done in osx_stdafx.h. */
-#	define __STDC_LIMIT_MACROS
-#	include <stdint.h>
-#endif /* __APPLE__ */
-
-#if defined(__HAIKU__)
-#	include <SupportDefs.h>
-#	include <unistd.h>
-#	define _DEFAULT_SOURCE
-#	define _GNU_SOURCE
-#endif
+ * We need INT64_MAX, which for most systems comes from stdint.h. */
+#define __STDC_LIMIT_MACROS
+#include <stdint.h>
 
 #include <algorithm>
 #include <array>
@@ -158,13 +146,10 @@ using namespace std::literals::string_view_literals;
 #if defined(_WIN32)
 	std::string FS2OTTD(std::wstring_view name);
 	std::wstring OTTD2FS(std::string_view name);
-#elif defined(WITH_ICONV)
-	std::string FS2OTTD(std::string_view name);
-	std::string OTTD2FS(std::string_view name);
 #else
 	static inline std::string FS2OTTD(std::string_view name) { return std::string{name}; }
 	static inline std::string OTTD2FS(std::string_view name) { return std::string{name}; }
-#endif /* _WIN32 or WITH_ICONV */
+#endif /* _WIN32 */
 
 #if defined(_WIN32)
 #	define PATHSEP "\\"
@@ -230,7 +215,7 @@ using namespace std::literals::string_view_literals;
 #endif
 
 /* This is already defined in unix, but not in QNX Neutrino (6.x) or Cygwin. */
-#if (!defined(UNIX) && !defined(__HAIKU__)) || defined(__QNXNTO__) || defined(__CYGWIN__)
+#if !defined(UNIX) || defined(__QNXNTO__) || defined(__CYGWIN__)
 	typedef unsigned int uint;
 #endif
 
@@ -239,7 +224,7 @@ using namespace std::literals::string_view_literals;
 #endif
 
 /* Define the the platforms that use XDG */
-#if defined(WITH_PERSONAL_DIR) && defined(UNIX) && !defined(__APPLE__)
+#if defined(WITH_PERSONAL_DIR) && defined(UNIX)
 #	define USE_XDG
 #endif
 
@@ -268,13 +253,6 @@ char (&ArraySizeHelper(T (&array)[N]))[N];
  */
 #define lengthof(array) (sizeof(ArraySizeHelper(array)))
 
-
-/* take care of some name clashes on MacOS */
-#if defined(__APPLE__)
-#	define GetString OTTD_GetString
-#	define DrawString OTTD_DrawString
-#	define CloseConnection OTTD_CloseConnection
-#endif /* __APPLE__ */
 
 #if defined(__GNUC__) || defined(__clang__)
 #	define GNU_TARGET(x) [[gnu::target(x)]]

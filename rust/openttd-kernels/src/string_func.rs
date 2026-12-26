@@ -18,10 +18,10 @@ crate::abi::service_table! {
     /// The operating system's comparison and search of text in the current locale, which stay
     /// native with the platform layer.
     "OpenTTDStringServices" ["string"] => pub struct Services {
-        /// `OTTDStringCompare` or `MacOSStringCompare`: 1, 2 or 3 for less, equal or greater, or
+        /// `OTTDStringCompare` of Windows: 1, 2 or 3 for less, equal or greater, or
         /// 0 when it is not supported.
         pub os_string_compare: extern "C" fn(ByteSpan, ByteSpan) -> i32,
-        /// `Win32StringContains` or `MacOSStringContains`: 1 if the value was found, 0 if it was
+        /// `Win32StringContains`: 1 if the value was found, 0 if it was
         /// not found, or -1 when it is not supported.
         pub os_string_contains: extern "C" fn(ByteSpan, ByteSpan, bool) -> i32,
     }

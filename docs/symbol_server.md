@@ -3,7 +3,7 @@
 For all official releases, OpenTTD collects the Breakpad Symbols (SYM-files) and Microsoft's Symbols (PDB-files), and publishes them on our own Symbol Server (https://symbols.openttd.org).
 
 These symbol files are needed to analyze `crash.dmp` files as attached to issues by users.
-A `crash.dmp` is created on Windows, Linux, and MacOS when a crash happens.
+A `crash.dmp` is created on Windows and Linux when a crash happens.
 This combined with the `crash.log` should give a pretty good indication what was going on at the moment the game crashed.
 
 ## Analyzing a crash.dmp

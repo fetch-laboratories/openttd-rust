@@ -8,7 +8,7 @@
 //! Drawing sprites, and the remap of their colours.
 
 use super::get_character_width;
-use super::screen::{cur_dpi, replace_screen_disable_anim};
+use super::screen::cur_dpi;
 use crate::bitmath_func::{gb, has_bit};
 use crate::blitter::{BlitterMode, BlitterParams, current_blitter};
 use crate::fontcache::get_height;
@@ -19,9 +19,7 @@ use crate::gfx_type::{
     DrawPixelInfo, FontSize, PaletteID, PixelColour, SpriteID, SpriteType, SubSprite, TextColour,
 };
 use crate::newgrf_debug::{pick_sprite, picks_sprites};
-use crate::palette::cur_palette_colour;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_client;
 use crate::spritecache::{get_non_sprite, get_sprite};
 use crate::spritecache_type::Sprite;
 use crate::sprites::{
@@ -31,7 +29,6 @@ use crate::sprites::{
 use crate::table::string_colours::STRING_COLOURMAP;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
-use std::ffi::c_void;
 
 /// `_colour_remap_ptr`: the remap of the last sprite that had one. Every sprite passes it to the
 /// blitter, which reads it only in the modes that remap.
@@ -433,81 +430,6 @@ impl<const SCALED_XY: bool> Clip<SCALED_XY> {
     }
 }
 
-/// `DrawSpriteToRgbaBuffer`: draws a sprite to a new RGBA buffer (see `Colour`) instead of
-/// drawing to the screen. `allocate` returns the zeroed buffer for that many pixels. False, and
-/// no buffer, if the zoom level is invalid or the blitter's pixels are not of 8 or 32 bits.
-#[expect(
-    unsafe_code,
-    clippy::cast_possible_wrap,
-    reason = "writes the pixels of the buffer it asked for; the size of a sprite is an `int` in the record"
-)]
-fn draw_sprite_to_rgba_buffer(
-    sprite_id: SpriteID,
-    zoom: ZoomLevel,
-    allocate: impl FnOnce(usize) -> *mut u32,
-) -> bool {
-    // Invalid zoom level requested?
-    let gui = &settings_client().gui;
-    if zoom < gui.zoom_min.get() || zoom > gui.zoom_max.get() {
-        return false;
-    }
-
-    let screen_depth = current_blitter().screen_depth();
-    if screen_depth != 8 && screen_depth != 32 {
-        return false;
-    }
-
-    // Gather information about the sprite to write, reserve memory
-    let real_sprite = gb(sprite_id, 0, SPRITE_WIDTH);
-    let sprite = get_sprite(real_sprite, SpriteType::Normal).cast_const();
-    let (dim, _) = get_sprite_size(real_sprite, zoom);
-    let dim_size = dim.width as usize * dim.height as usize;
-    let result = allocate(dim_size);
-
-    // Prepare new DrawPixelInfo - Normally this would be the screen but we want to draw to another
-    // buffer here. Normally, pitch would be scaled screen width, but in our case our "screen" is
-    // only the sprite width wide.
-    let mut dpi = DrawPixelInfo {
-        dst_ptr: result.cast(),
-        left: 0,
-        top: 0,
-        width: dim.width as i32,
-        height: dim.height as i32,
-        pitch: dim.width as i32,
-        zoom,
-    };
-
-    // If the current blitter is a paletted blitter, we have to render to an extra buffer and
-    // resolve the palette later.
-    let mut pal_buffer: Vec<u8> = Vec::new();
-    if screen_depth == 8 {
-        pal_buffer.resize(dim_size, 0);
-        dpi.dst_ptr = pal_buffer.as_mut_ptr().cast();
-    }
-
-    // Temporarily disable screen animations while blitting - This prevents 40bpp_anim from writing
-    // to the animation buffer.
-    let disable_anim = replace_screen_disable_anim(true);
-    let image = Image {
-        sprite,
-        sprite_id: real_sprite,
-        x: 0,
-        y: 0,
-        mode: BlitterMode::Normal,
-        sub: None,
-    };
-    gfx_blitter::<1, true>(&image, zoom, &dpi);
-    replace_screen_disable_anim(disable_anim);
-
-    // Resolve palette.
-    for (i, &src) in pal_buffer.iter().enumerate() {
-        // SAFETY: `allocate` returned room for `dim_size` pixels, the length of `pal_buffer`.
-        unsafe { result.add(i).write(cur_palette_colour(src).data()) };
-    }
-
-    true
-}
-
 /// `DrawCharCentered`.
 ///
 /// # Safety
@@ -539,22 +461,6 @@ pub unsafe extern "C" fn openttd_rust_draw_sprite(
 ) {
     // SAFETY: This function's contract.
     draw_sprite(img, pal, x, y, unsafe { sub.as_ref() }.copied(), zoom);
-}
-
-/// `DrawSpriteToRgbaBuffer`: whether `allocate` was called, with `target` and the number of
-/// pixels, and its buffer drawn to.
-///
-/// # Safety
-/// `allocate` returns a zeroed buffer of that many pixels, which lives for the call.
-#[expect(unsafe_code, reason = "a C ABI export that calls back for its buffer")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_sprite_to_rgba_buffer(
-    sprite_id: SpriteID,
-    zoom: ZoomLevel,
-    allocate: extern "C" fn(*mut c_void, usize) -> *mut u32,
-    target: *mut c_void,
-) -> u8 {
-    draw_sprite_to_rgba_buffer(sprite_id, zoom, |count| allocate(target, count)).into()
 }
 
 /// `DrawSpriteViewport`.

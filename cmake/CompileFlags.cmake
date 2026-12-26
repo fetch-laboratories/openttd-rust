@@ -119,20 +119,6 @@ macro(compile_flags)
                 "-Wno-redundant-move"
             )
         endif()
-
-        if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
-            if (NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-                include(CheckCXXCompilerFlag)
-                check_cxx_compiler_flag("-mno-sse4" NO_SSE4_FOUND)
-
-                if(NO_SSE4_FOUND)
-                    add_compile_options(
-                        # Don't use SSE4 for general sources to increase compatibility.
-                        -mno-sse4
-                    )
-                endif()
-            endif()
-        endif()
     elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Intel")
         add_compile_options(
             -Wall
@@ -149,7 +135,7 @@ macro(compile_flags)
         message(FATAL_ERROR "No warning flags are set for this compiler yet; please consider creating a Pull Request to add support for this compiler.")
     endif()
 
-    if(NOT WIN32 AND NOT HAIKU)
+    if(NOT WIN32)
         # rdynamic is used to get useful stack traces from crash reports.
         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -rdynamic")
     endif()

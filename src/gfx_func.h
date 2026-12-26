@@ -56,7 +56,6 @@ extern std::vector<Dimension> _resolutions;
 extern "C" Dimension _cur_resolution; ///< The current resolution: Rust's static (driver.rs).
 extern "C" Palette _cur_palette; ///< Current palette
 
-void HandleToolbarHotkey(int hotkey);
 void HandleKeypress(uint keycode, char32_t key);
 void HandleTextInput(std::string_view str, bool marked = false,
 		std::optional<size_t> caret = std::nullopt,
@@ -131,25 +130,6 @@ inline void DrawSpriteViewport(SpriteID img, PaletteID pal, int x, int y, const 
  */
 inline void DrawSprite(SpriteID img, PaletteID pal, int x, int y, const SubSprite *sub = nullptr, ZoomLevel zoom = _gui_zoom) { openttd_rust_draw_sprite(img, pal, x, y, sub, to_underlying(zoom)); }
 void DrawSpriteIgnorePadding(SpriteID img, PaletteID pal, const Rect &r, StringAlignment align); /* widget.cpp */
-
-/**
- * Draws a sprite to a new RGBA buffer (see Colour union) instead of drawing to the screen.
- *
- * @param spriteId The sprite to draw.
- * @param zoom The zoom level at which to draw the sprites.
- * @return Pixel buffer, or nullptr if an 8bpp blitter is being used.
- */
-inline std::unique_ptr<uint32_t[]> DrawSpriteToRgbaBuffer(SpriteID spriteId, ZoomLevel zoom = _gui_zoom)
-{
-	std::unique_ptr<uint32_t[]> result;
-	openttd_rust_draw_sprite_to_rgba_buffer(spriteId, to_underlying(zoom), [](void *target, size_t count) noexcept {
-		auto &buffer = *static_cast<std::unique_ptr<uint32_t[]> *>(target);
-		buffer = std::make_unique<uint32_t[]>(count);
-		return buffer.get();
-	}, &result);
-	return result;
-}
-
 
 /**
  * Draw string, possibly truncated to make it fit in its allocated space
@@ -563,14 +543,6 @@ inline void SetMouseCursor(CursorID sprite, PaletteID pal) { openttd_rust_set_mo
  */
 inline void SetAnimatedMouseCursor(std::span<const AnimCursor> table) { openttd_rust_set_animated_mouse_cursor(table.data(), table.size()); }
 inline void CursorTick() { openttd_rust_cursor_tick(); }
-
-/**
- * Update cursor position based on a relative change.
- *
- * @param delta_x How much change in the X position.
- * @param delta_y How much change in the Y position.
- */
-inline void CursorVars::UpdateCursorPositionRelative(int delta_x, int delta_y) { openttd_rust_update_cursor_position_relative(delta_x, delta_y); }
 
 /**
  * Update cursor position on mouse movement.

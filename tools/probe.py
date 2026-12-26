@@ -260,20 +260,9 @@ def compiler(build: Path = BUILD) -> str:
 
 
 def target_flags(build: Path = BUILD) -> list[str]:
-    """Pointer-width and Darwin SDK flags CMake gives Rust-consuming C++."""
+    """The pointer-width flag CMake gives Rust-consuming C++."""
     configuration = migration.rust_configuration(build)
-    flags = ["-DPOINTER_IS_64BIT"] if configuration["pointer_bytes"] == 8 else []
-    if configuration["platform"] == "Darwin":
-        architecture = migration.cmake_cache(build).get("CMAKE_OSX_ARCHITECTURES")
-        if (
-            architecture != "arm64"
-            or not configuration["sdk"]
-            or not configuration["deployment_target"]
-        ):
-            raise RuntimeError("Probe needs the validated macOS architecture and SDK")
-        flags += ["-arch", architecture, "-isysroot", configuration["sdk"]]
-        flags.append("-mmacosx-version-min=" + configuration["deployment_target"])
-    return flags
+    return ["-DPOINTER_IS_64BIT"] if configuration["pointer_bytes"] == 8 else []
 
 
 def rust(
