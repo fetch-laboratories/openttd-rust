@@ -8,8 +8,8 @@
 //! Complete waypoint command policy; shared station operations are called directly.
 //! Native pointers are opaque, synchronous and serialized by the game-state mutex.
 use super::{
-    BaseStation, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost,
-    SignSearch, TileArea,
+    BaseStation, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost, SignSearch,
+    TileArea,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
 use crate::command::{PostedCommand, with_costs};
