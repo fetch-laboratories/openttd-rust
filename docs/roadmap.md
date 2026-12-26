@@ -82,8 +82,7 @@ Running beside the ports, without a slot: **#1533** (memory check: the tool chan
 
 Planned and reviewed, waiting only for a slot:
 1. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
-
-Being planned: **#730** (the network core) anew, since its plan is of merge 177.
+2. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
@@ -93,7 +92,7 @@ Planned and reviewed, waiting on an open port:
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1404 PR 2 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
 Phase plans & standing maintenance:
-- Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5), [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). The network plans #730, #1199 and #668 may start beside phase 4 in #1505's order ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1505)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
+- Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5), [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). The network plans may start beside phase 4 in #1505's order: #730, then #1199 and #668 after its PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1505)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
 - **#736 test evidence:** a fixture retires when a Rust test or scenario observes the same behaviour. #736 is done when each C++ file left names the boundary that removes it, whatever the line count.
 
 ## Latest steering actions
