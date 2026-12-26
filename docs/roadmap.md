@@ -81,9 +81,10 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+1. **#1405** (screenshots, image import; 4,700 to 5,300), in phase 4. Its import half can start now, its screenshots after #1404 PR 2 (#1548). It changes two workflow files, so root reads them and requests its bootstrap Full.
+2. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
-Being planned: **#1405** (screenshots, image import), phase 4's last unplanned owner, and **#1447 PRs 2 and 3** (tile drawing; PR 1 merged at m387).
+Being planned: **#1447 PRs 2 and 3** (tile drawing; PR 1 merged at m387).
 
 Planned and reviewed, waiting on an open port:
 - **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it and #1399 PR 2 (#1321 closed at merge 386), and ends phase 4.
