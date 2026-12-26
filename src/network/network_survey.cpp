@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "network_survey.h"
-#include "../settings_table.h"
 #include "../settings_type.h"
 #include "core/config.h"
 #include "network.h"

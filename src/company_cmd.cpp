@@ -63,7 +63,6 @@
 CompanyID _local_company;   ///< Company controlled by the human player at this client. Can also be #COMPANY_SPECTATOR.
 static_assert(sizeof(TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID>) == MAX_COMPANIES);
 TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_colours = *new (openttd_rust_company_colours()) TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID>{};
-std::string _company_manager_face; ///< for company manager face storage in openttd.cfg
 
 CompanyPool _company_pool("Company"); ///< Pool of companies.
 

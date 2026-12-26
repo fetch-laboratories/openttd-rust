@@ -36,7 +36,6 @@
 static const std::string_view SCREENSHOT_NAME = "screenshot"; ///< Default filename of a saved screenshot.
 static const std::string_view HEIGHTMAP_NAME  = "heightmap";  ///< Default filename of a saved heightmap.
 
-std::string _screenshot_format_name;  ///< Extension of the current screenshot format.
 static std::string _screenshot_name;  ///< Filename of the screenshot file.
 std::string _full_screenshot_path;    ///< Pathname of the screenshot file.
 uint _heightmap_highest_peak;         ///< When saving a heightmap, this contains the highest peak on the map.
@@ -51,7 +50,7 @@ static const ScreenshotProvider *GetScreenshotProvider()
 	const auto &providers = ProviderManager<ScreenshotProvider>::GetProviders();
 	if (providers.empty()) return nullptr;
 
-	auto it = std::ranges::find(providers, _screenshot_format_name, &ScreenshotProvider::GetName);
+	auto it = std::ranges::find(providers, RustBytesView(_screenshot_format_name), &ScreenshotProvider::GetName);
 	if (it != std::end(providers)) return *it;
 
 	return providers.front();

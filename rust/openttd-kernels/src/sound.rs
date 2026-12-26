@@ -24,7 +24,7 @@ use crate::mixer::{
 use crate::movement::get_slope_pixel_z;
 use crate::newgrf_sound::{VehicleSoundEvent, allocate_sound, get_sound, play_vehicle_sound};
 use crate::random_access_file_type::RandomAccessFile;
-use crate::services::{ByteSpan, Services};
+use crate::services::Services;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundFx, SoundID, SoundSource};
 use crate::soundloader::load_sound;
 use crate::stdio::SEEK_SET;
@@ -230,9 +230,9 @@ pub(crate) fn snd_copy_to_pool() {
 }
 
 /// `ChangeSoundSet`: change the configured sound set and reset sounds. `index` is the index of
-/// the sound set to switch to, and `set_ini_set` stores `BaseSounds::ini_set`.
+/// the sound set to switch to.
 #[expect(unsafe_code, reason = "a borrow of the name of a set in the list")]
-fn change_sound_set(set_ini_set: extern "C" fn(ByteSpan), index: i32) {
+fn change_sound_set(index: i32) {
     let media = SoundsSet::media();
     if media.get_index_of_used_set() == index {
         return;
@@ -240,7 +240,7 @@ fn change_sound_set(set_ini_set: extern "C" fn(ByteSpan), index: i32) {
 
     let set = media.get_set(index);
     // SAFETY: A set of the list, whose name does not change.
-    set_ini_set(ByteSpan::of(unsafe { &(*set).base.name }));
+    crate::base_media_sounds::set_ini_set(unsafe { &(*set).base.name });
     media.set_set(set);
 
     mx_close_all_channels();
@@ -367,8 +367,8 @@ pub(crate) fn play_leave_station_sound(vs: &VehicleServices, v: VehicleRef, forc
 /// `ChangeSoundSet`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_change_sound_set(s: &crate::session::Services, index: i32) {
-    change_sound_set(s.set_sound_ini_set, index);
+pub extern "C" fn openttd_rust_change_sound_set(index: i32) {
+    change_sound_set(index);
 }
 
 /// `InitializeSound`.

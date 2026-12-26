@@ -197,6 +197,11 @@ if(RUST_FEATURES)
 endif()
 string(TOUPPER "${RUST_TARGET}" RUST_TARGET_ENV)
 string(REPLACE "-" "_" RUST_TARGET_ENV "${RUST_TARGET_ENV}")
+if(OPTION_DEDICATED)
+    # The [pre-amble] conditions of the setting tables read it.
+    list(APPEND RUST_BUILD_ENV "OPENTTD_DEDICATED=1")
+    string(APPEND RUST_CONFIGURATION "dedicated\n")
+endif()
 set(RUST_CONFIGURATION_ENV RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC_WRAPPER
     RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTFLAGS
     "CARGO_TARGET_${RUST_TARGET_ENV}_RUSTFLAGS" "CARGO_TARGET_${RUST_TARGET_ENV}_LINKER"
@@ -235,6 +240,8 @@ file(GLOB RUST_BUILD_SCRIPT_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*
 file(GLOB_RECURSE RUST_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*.rs" "${CMAKE_SOURCE_DIR}/rust/*/Cargo.toml")
 # openttd-kernels' build script derives table::strings from the master language file.
 set(RUST_MASTER_LANG_FILE "${CMAKE_SOURCE_DIR}/src/lang/english.txt")
+# And table::settings from the setting tables.
+file(GLOB RUST_SETTING_TABLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/table/settings/*.ini")
 # Track only manifest/toolchain/build-script files as configure dependencies; content edits
 # to .rs files trigger the build-time custom commands without a full CMake reconfigure.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_MANIFEST_INPUTS} ${RUST_BUILD_SCRIPT_INPUTS}
@@ -296,12 +303,16 @@ add_custom_command(OUTPUT "${RUST_ARCHIVE}"
         "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "-DFEATURES=${RUST_FEATURES}"
         -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+    DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" ${RUST_SETTING_TABLES} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
         "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
         "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
         "${CMAKE_BINARY_DIR}/rust-build-configuration.txt"
     COMMENT "Building shared Rust algorithms for ${RUST_TARGET}" VERBATIM)
 add_custom_target(openttd_rust_build DEPENDS "${RUST_ARCHIVE}")
+if(OPTION_TOOLS_ONLY)
+    # No program of a generators-only build links the archive; its checks still read it.
+    add_dependencies(tools openttd_rust_build)
+endif()
 add_library(openttd_rust STATIC IMPORTED)
 set_target_properties(openttd_rust PROPERTIES IMPORTED_LOCATION "${RUST_ARCHIVE}")
 add_dependencies(openttd_rust openttd_rust_build)
@@ -366,7 +377,7 @@ elseif(NOT OPTION_TOOLS_ONLY)
             "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-native-test-build-configuration.txt"
             -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+        DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" ${RUST_SETTING_TABLES} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
             "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
             "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
             "${CMAKE_BINARY_DIR}/rust-native-test-build-configuration.txt"

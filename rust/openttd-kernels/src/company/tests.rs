@@ -1043,26 +1043,12 @@ mod startup_tests {
         trace(format!("allocate, ai {is_ai}"));
         c.record()
     }
-    /// `_company_manager_face`: style 1 with valid bits of its own.
-    extern "C" fn favourite() -> ByteSpan {
-        ByteSpan::of(b"default/face2:1048608")
-    }
-    /// The settings of company `id`'s record, as Rust resolved them.
-    fn record_settings(id: u8) -> *mut crate::settings_type::CompanySettings {
-        CompanyRef(pool().record(CompanyID::from_base(id))).settings()
-    }
-    extern "C" fn default_settings(
-        id: CompanyID,
-        settings: *mut crate::settings_type::CompanySettings,
-    ) {
-        assert_eq!(id, CompanyID::from_base(ID));
-        assert_eq!(settings, record_settings(ID));
-        trace("settings");
-    }
     extern "C" fn admin_new(c: *mut OpenTTDCompany) {
         assert_eq!(c, handle());
         trace("admin");
     }
+    /// The client's own `engine_renew_money`, no default.
+    const CLIENT_RENEW_MONEY: i32 = 70_000;
     /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
     const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
     /// The favourite face's command on its way to the server: the packet's company, command and
@@ -1077,6 +1063,17 @@ mod startup_tests {
     ) {
         // SAFETY: The live packet the sender passes.
         let packet = unsafe { std::slice::from_raw_parts((*p).data, (*p).size) };
+        if packet[4] == Commands::CMD_CHANGE_COMPANY_SETTING.to_underlying() {
+            // `SyncCompanySettings` sends the one setting whose client value is no default.
+            assert_eq!(packet[3], ID);
+            let name = b"engine_renew_money";
+            assert!(packet.windows(name.len()).any(|bytes| bytes == name));
+            let mut end = CLIENT_RENEW_MONEY.to_le_bytes().to_vec();
+            end.push(0);
+            assert!(packet.ends_with(&end));
+            trace("sync");
+            return;
+        }
         let vehicle = COLOURED.get().expect("the fixture's vehicle");
         let command = Commands::CMD_SET_COMPANY_MANAGER_FACE.to_underlying();
         let mut expected = vec![ID, command, 0, 0, 0, 8, 0];
@@ -1108,13 +1105,6 @@ mod startup_tests {
             sync: std::ptr::null_mut(),
             tcp: std::ptr::null_mut(),
         }))
-    }
-    extern "C" fn sync(settings: *const crate::settings_type::CompanySettings) {
-        assert_eq!(
-            settings,
-            record_settings(current_company().base()).cast_const()
-        );
-        trace("sync");
     }
     extern "C" fn close_construction() {
         trace("construction");
@@ -1183,12 +1173,21 @@ mod startup_tests {
             engines,
             network_server: server,
             allocate_company: allocate,
-            company_manager_face: favourite,
-            set_default_company_settings: default_settings,
             network_admin_company_new: admin_new,
-            sync_company_settings: sync,
             close_construction_windows: close_construction,
             ..COMPANY
+        });
+        // Style 1 with valid bits of its own.
+        crate::company_func::set_company_manager_face(b"default/face2:1048608");
+        crate::settings_table::SERVICES.exchange(leak(crate::settings_table::Services {
+            shared,
+            ..crate::test_tables::SETTINGS
+        }));
+        let client = &crate::settings_type::settings_client().company;
+        crate::settings::set_default_company_settings(CompanyID::from_base(ID), client.as_ptr());
+        client.set(crate::settings_type::CompanySettings {
+            engine_renew_money: CLIENT_RENEW_MONEY.cast_unsigned(),
+            ..client.get()
         });
         // `NetworkServerNewCompany` reads the network command's own company table, which is
         // no server.
@@ -1291,14 +1290,7 @@ mod startup_tests {
         result
     }
     /// Everything `DoStartupNewCompany` does before `AI::StartNew`.
-    const STARTED: [&str; 6] = [
-        "allocate, ai true",
-        "settings",
-        "window",
-        "window",
-        "window",
-        "legend",
-    ];
+    const STARTED: [&str; 5] = ["allocate, ai true", "window", "window", "window", "legend"];
 
     /// Arm company 2's AI start: the scripts' company table is this test's, and the running
     /// configuration has an info, so `AI::StartNew` reaches the recording instance leaves.
@@ -1740,9 +1732,6 @@ mod evidence_tests {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn settings() -> &'static crate::settings_table::Services {
-        &SETTINGS
-    }
     extern "C" fn objectives() -> &'static crate::objectives::Services {
         &OBJECTIVES
     }
@@ -1841,7 +1830,6 @@ mod evidence_tests {
                 admin_update,
                 ..COMPANY_IDENTITY
             }),
-            settings,
             objectives,
             change_window_owner,
             close_company_windows,
@@ -2677,21 +2665,15 @@ mod evidence_tests {
     }
     thread_local! {
         static TAKEOVER: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
-        static TAKEOVER_SETTINGS: Cell<*const crate::settings_table::Services> =
-            const { Cell::new(std::ptr::null()) };
     }
     extern "C" fn takeover_company() -> *const Services {
         TAKEOVER.get()
-    }
-    extern "C" fn takeover_settings() -> &'static crate::settings_table::Services {
-        // SAFETY: Leaked by `takeover_services` for the test process.
-        unsafe { &*TAKEOVER_SETTINGS.get() }
     }
     struct TakeoverFixture {
         services: &'static Services,
         // Drop TLS guards before `_pool` so no thread-local points at a dropped descriptor.
         _orders: crate::test_kit::ScopedTls<*const crate::orders::Leaves>,
-        _settings: crate::test_kit::ScopedTls<*const crate::settings_table::Services>,
+        _settings: crate::game_state::ServiceGuard<crate::settings_table::Services>,
         _takeover: crate::test_kit::ScopedTls<*const Services>,
         _pool_view: crate::test_kit::ScopedTls<*const crate::pool::PoolDescriptor>,
         _pool: crate::test_kit::TestPool<
@@ -2762,13 +2744,11 @@ mod evidence_tests {
             groups,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
-        let settings = crate::test_kit::ScopedTls::set(
-            &TAKEOVER_SETTINGS,
-            leak(crate::settings_table::Services {
+        let settings =
+            crate::settings_table::SERVICES.guard(leak(crate::settings_table::Services {
                 transactions,
                 ..SETTINGS
-            }),
-        );
+            }));
         let s = leak(Services {
             shared,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
@@ -2777,7 +2757,6 @@ mod evidence_tests {
                 shared,
                 ..*base.identity
             }),
-            settings: takeover_settings,
             ..base
         });
         let takeover = crate::test_kit::ScopedTls::set(&TAKEOVER, s);
@@ -2851,8 +2830,7 @@ mod evidence_tests {
             v.set_service_interval_is_percent(true);
         });
         let takeover = takeover_services();
-        // SAFETY: `takeover_services` installed the table for the scope of `takeover`.
-        let transactions = unsafe { &*TAKEOVER_SETTINGS.get() }.transactions;
+        let transactions = crate::settings_table::services().transactions;
         set_current_company(CompanyID::from_base(1));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(flags_at_details));

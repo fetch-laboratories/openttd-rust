@@ -574,7 +574,3 @@ void DrawRailCatenary(const TileInfo *ti)
 	DrawRailCatenaryRailway(ti);
 }
 
-void SettingsDisableElrail(int32_t new_value)
-{
-	openttd_rust_settings_disable_elrail(&GetRustSessionServices(), new_value);
-}

@@ -11,6 +11,7 @@
 #define SOUND_SOUND_DRIVER_HPP
 
 #include "../driver.h"
+#include "../rust/owned_bytes.h"
 
 /** Base for all sound drivers. */
 class SoundDriver : public Driver {
@@ -38,6 +39,6 @@ public:
 	}
 };
 
-extern std::string _ini_sounddriver;
+extern "C" RustVector<uint8_t> _ini_sounddriver; ///< The sound driver as stored in the configuration file: Rust's static (driver.rs).
 
 #endif /* SOUND_SOUND_DRIVER_HPP */

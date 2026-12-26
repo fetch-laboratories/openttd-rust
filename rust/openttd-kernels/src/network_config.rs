@@ -8,11 +8,27 @@ pub const NETWORK_MAX_GRF_COUNT: u32 = 255;
 
 /// The default port of the game server (TCP & UDP) (`NETWORK_DEFAULT_PORT`).
 pub const NETWORK_DEFAULT_PORT: u16 = 3979;
+/// The default port for admin network (`NETWORK_ADMIN_PORT`).
+pub const NETWORK_ADMIN_PORT: u16 = 3977;
+/// The maximum length of the server name and map name, in bytes including '\0'
+/// (`NETWORK_NAME_LENGTH`).
+pub const NETWORK_NAME_LENGTH: usize = 80;
 /// The maximum length of the host name, in bytes including '\0' (`NETWORK_HOSTNAME_LENGTH`).
 pub const NETWORK_HOSTNAME_LENGTH: usize = 80;
 
 /// Revision string capacity, including its NUL.
 pub const NETWORK_REVISION_LENGTH: usize = 33;
+/// The maximum length of the password, in bytes including '\0' (`NETWORK_PASSWORD_LENGTH`).
+pub const NETWORK_PASSWORD_LENGTH: usize = 33;
+/// The maximum length of the invite code, in bytes including '\0'
+/// (`NETWORK_INVITE_CODE_LENGTH`).
+pub const NETWORK_INVITE_CODE_LENGTH: usize = 64;
+/// The maximum length of the invite code secret, in bytes including '\0'
+/// (`NETWORK_INVITE_CODE_SECRET_LENGTH`).
+pub const NETWORK_INVITE_CODE_SECRET_LENGTH: usize = 80;
+/// The maximum length of the hexadecimal encoded secret keys, in bytes including '\0'
+/// (`NETWORK_SECRET_KEY_LENGTH`).
+pub const NETWORK_SECRET_KEY_LENGTH: usize = 32 * 2 + 1;
 /// Client name capacity, including its NUL.
 pub const NETWORK_CLIENT_NAME_LENGTH: usize = 25;
 

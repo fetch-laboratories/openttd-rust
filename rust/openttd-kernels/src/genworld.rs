@@ -69,6 +69,23 @@ pub const CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY: u32 = 5;
 /// Value for custom sea level in difficulty settings.
 pub const CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY: u32 = 4;
 
+/// Minimum percentage a user can specify for custom sea level.
+pub const CUSTOM_SEA_LEVEL_MIN_PERCENTAGE: u32 = 1;
+/// Maximum percentage a user can specify for custom sea level.
+pub const CUSTOM_SEA_LEVEL_MAX_PERCENTAGE: u32 = 90;
+
+/// `TgenSmoothness`: smoothness presets.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TgenSmoothness(u8);
+crate::enum_type::impl_underlying!(TgenSmoothness, u8; to_underlying);
+impl TgenSmoothness {
+    /// First smoothness value.
+    pub const TGEN_SMOOTHNESS_BEGIN: Self = Self(0);
+    /// Used to iterate.
+    pub const TGEN_SMOOTHNESS_END: Self = Self(4);
+}
+
 /// Original map height limit.
 pub const MAP_HEIGHT_LIMIT_ORIGINAL: u32 = 15;
 

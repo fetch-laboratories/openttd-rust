@@ -25,7 +25,6 @@
 
 #include "safeguards.h"
 
-std::string _keyboard_opt[2];
 static char32_t _keyboard[2][OSK_KEYBOARD_ENTRIES];
 
 enum KeyStateBits : uint8_t {
@@ -355,8 +354,8 @@ void GetKeyboardLayout()
 	std::string errormark[2]; // used for marking invalid chars
 	bool has_error = false; // true when an invalid char is detected
 
-	keyboard[0] = _keyboard_opt[0].empty() ? GetString(STR_OSK_KEYBOARD_LAYOUT) : _keyboard_opt[0];
-	keyboard[1] = _keyboard_opt[1].empty() ? GetString(STR_OSK_KEYBOARD_LAYOUT_CAPS) : _keyboard_opt[1];
+	keyboard[0] = _keyboard_opt[0].empty() ? GetString(STR_OSK_KEYBOARD_LAYOUT) : std::string{RustBytesView(_keyboard_opt[0])};
+	keyboard[1] = _keyboard_opt[1].empty() ? GetString(STR_OSK_KEYBOARD_LAYOUT_CAPS) : std::string{RustBytesView(_keyboard_opt[1])};
 
 	for (uint j = 0; j < 2; j++) {
 		StringConsumer consumer(keyboard[j]);
