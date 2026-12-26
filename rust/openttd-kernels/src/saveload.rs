@@ -1048,7 +1048,7 @@ crate::abi::service_table! {
         pub shared: *const crate::services::Services,
         /// `std::string::resize(length)`'s `std::length_error` when the length exceeds
         /// `max_size()`.
-        pub string_length_check: extern "C" fn(usize) -> bool = tests::within_length,
+        pub string_length_check: extern "C" fn(usize) -> bool = crate::test_tables::const_true1,
         /// `std::vector<T>::reserve(length)`'s `std::length_error` when the length exceeds
         /// `max_size()`, for the integer `T` of the given size, or `std::string` where that is
         /// the size of a `Vec<u8>`.
@@ -2605,10 +2605,6 @@ mod tests {
     use super::*;
 
     /// A length check that allows every length.
-    pub(super) extern "C" fn within_length(_: usize) -> bool {
-        true
-    }
-    /// As [`within_length`], for a vector.
     pub(super) extern "C" fn within_vector_length(_: usize, _: usize) -> bool {
         true
     }
@@ -2677,13 +2673,13 @@ mod tests {
             shared(|s| s.block_mode = ChunkType::CH_RIFF.0);
             autolength(services, || {
                 save_byte(services, 1);
-                save_byte(services, 0x02); // SQSL_ARRAY
-                save_byte(services, 0x00); // SQSL_INT
+                save_byte(services, SQSaveLoadType::SQSL_ARRAY.base());
+                save_byte(services, SQSaveLoadType::SQSL_INT.base());
                 save_integer(services, -2);
-                save_byte(services, 0x01); // SQSL_STRING
+                save_byte(services, SQSaveLoadType::SQSL_STRING.base());
                 // SAFETY: The live text.
                 unsafe { save_string(services, text.as_ptr(), text.len()) };
-                save_byte(services, 0xFF); // SQSL_ARRAY_TABLE_END
+                save_byte(services, SQSaveLoadType::SQSL_ARRAY_TABLE_END.base());
                 Ok(())
             })
         });

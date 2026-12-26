@@ -270,7 +270,7 @@ pub(super) struct RustVector {
 /// The operations of a `Vec<T>` a table addresses.
 struct VecOps<T>(std::marker::PhantomData<T>);
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the vector a table addresses, reached through its address"
 )]
