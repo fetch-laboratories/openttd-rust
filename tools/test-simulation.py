@@ -5132,7 +5132,7 @@ class SanitizedLaunchTests(unittest.TestCase):
                     folder = out / f"admin-{sanitize}"
                     folder.mkdir()
                     admin_protocol.launch(out / "openttd", folder, [], 10, {})
-                    network_protocol.start(
+                    peer = network_protocol.start(
                         out / "openttd",
                         out / f"client-{sanitize}",
                         out / "source.sav",
@@ -5142,6 +5142,8 @@ class SanitizedLaunchTests(unittest.TestCase):
                         10,
                         {},
                     )
+                    # It writes its log to the folder, which goes at the end.
+                    peer.reader.join()
                     self.assertEqual(len(environments), 2)
                     for env in environments:
                         if sanitize:
