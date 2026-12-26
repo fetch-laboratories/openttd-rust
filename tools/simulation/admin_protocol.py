@@ -381,13 +381,18 @@ def write_config(folder: Path, binary: Path, network: dict[str, str]) -> None:
     )
 
 
-def launch(
-    binary: Path, folder: Path, arguments: list[str], timeout: int, env: dict[str, str]
-) -> Peer:
+def start(
+    binary: Path,
+    folder: Path,
+    arguments: list[str],
+    env: dict[str, str],
+    output: int = subprocess.PIPE,
+) -> subprocess.Popen[str]:
+    """Start a game that writes to the file descriptor `output`, or to a pipe."""
     command = [str(binary), "-X", "-x", "-c", str(folder / "openttd.cfg"), "-snull"]
     command += ["-mnull", *arguments]
     (folder / "command.json").write_text(json.dumps(command))
-    process = subprocess.Popen(
+    return subprocess.Popen(
         command,
         cwd=folder,
         env=env
@@ -400,12 +405,17 @@ def launch(
         }
         | sanitizer_environment(folder),
         stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
+        stdout=output,
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
     )
-    return Peer(process, folder, timeout)
+
+
+def launch(
+    binary: Path, folder: Path, arguments: list[str], timeout: int, env: dict[str, str]
+) -> Peer:
+    return Peer(start(binary, folder, arguments, env), folder, timeout)
 
 
 def start_server(

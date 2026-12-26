@@ -9,21 +9,32 @@ save, pauses, and is aborted while it idles. Both `crash*.json.log` files must t
 the same bytes, but for the values that name the build or the moment. The parts of
 the log about this host are only compared between the two builds. The emergency saves
 hold the same game log, and a game that loaded one leaves no log when it crashes.
+
+The save with vehicles also crashes by each other signal that the handler takes. The
+first of these crashes twice more inside the handler, in two sections of its log: a
+preloaded library (`crash_log-faults.rs`) raises the signals. A pseudo-terminal keeps
+what the handler prints, which a pipe loses: the C library buffers it, and the handler
+leaves without a flush.
 """
 
+import contextlib
 import ctypes
 import json
+import os
 import re
 import shutil
 import signal
+import socket
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import admin_protocol, companies, core, savegame
+from . import admin_protocol, companies, core, preload, savegame
 from .network_protocol import Peer, StepExpired, clean_up
 from .newgrf_loading import grf, info
+from .registry import sanitized
 
 NAME = "crash-log-survey"
 GRF_NAME, GRF_ID, PARAMETERS = "crash-log.grf", b"CLSV", [7, 0, 4294967295]
@@ -82,6 +93,28 @@ MASKED = {
     (*OPENTTD, "version", "revision"),
     (*OPENTTD, "version", "tagged"),
 }
+AGAIN = "As you loaded an emergency savegame no crash information will be generated."
+CRASHED = "crashed while gathering information"
+# The other signals of the handler, but for SIGQUIT, by which a dedicated server exits
+# as by SIGINT. The first crashes with the faults of the library.
+SIGNALS = (
+    signal.SIGSEGV,
+    signal.SIGFPE,
+    signal.SIGILL,
+    # Windows imports this module, and lacks it.
+    *([signal.SIGBUS] if hasattr(signal, "SIGBUS") else []),
+)
+FAULTS = Path(__file__).with_name("crash_log-faults.rs")
+# The sections in which the library's faults crash.
+FAULTY = ["info.os", "stacktrace"]
+# The lines of the console summary that name the build or the moment.
+SUMMARY_START = "Crash encountered, generating crash log..."
+SUMMARY_MASKS = [
+    (re.compile(r"^(    (?:Version|Hash|NewGRF ver): ).*"), r"\1<masked>"),
+    # Every other line of the summary has a word and a colon, or no indentation.
+    (re.compile(r"^    (?!\w[\w ]*: ).*"), "    <frame>"),
+    (re.compile(r" written to .*/crash\d{14}\."), " written to <folder>/crash<time>."),
+]
 # What each input is for.
 SCRIPTS, VEHICLES = "scripts", "vehicles"
 EXPECTED: dict[str, dict[str, Any]] = {
@@ -147,13 +180,32 @@ def masked(log: str) -> list[str]:
     return lines
 
 
-def problems(name: str, log: dict[str, Any]) -> list[str]:
+@dataclass(frozen=True)
+class Crash:
+    """How a server crashes: by a signal, and with the faults of the library or not."""
+
+    signum: int = signal.SIGABRT
+    faults: bool = False
+
+
+def crashed_sections(value: object, path: str = "") -> list[str]:
+    """Where the log says that gathering a section crashed."""
+    if isinstance(value, dict):
+        return sorted(
+            section
+            for key, member in value.items()
+            for section in crashed_sections(member, f"{path}.{key}" if path else key)
+        )
+    return [path] if value == CRASHED else []
+
+
+def problems(name: str, log: dict[str, Any], crash: Crash) -> list[str]:
     """What the log of an input lacks: without it, equal logs would prove little."""
     records = (log["game"]["companies"] or {}).values()
     actual = {
-        "reason": log["crash"]["reason"],
+        "reason": log["crash"],
         "stack trace": bool(log["stacktrace"]),
-        "crashed sections": "crashed while gathering" in json.dumps(log),
+        "crashed sections": crashed_sections(log),
         "companies": sorted(c.get("script", c["type"]) for c in records),
         "vehicle types": sorted(
             {kind for c in records for kind, n in c["vehicles"].items() if n}
@@ -174,9 +226,9 @@ def problems(name: str, log: dict[str, Any]) -> list[str]:
         "Game Script": log["game"]["game_script"],
     }
     expected = {
-        "reason": signal.strsignal(signal.SIGABRT),
+        "reason": {"id": crash.signum, "reason": signal.strsignal(crash.signum)},
         "stack trace": True,
-        "crashed sections": False,
+        "crashed sections": FAULTY if crash.faults else [],
         **EXPECTED[name],
     }
     return [
@@ -186,15 +238,60 @@ def problems(name: str, log: dict[str, Any]) -> list[str]:
     ]
 
 
+def compare_host(name: str, logs: dict[str, dict[str, Any]]) -> None:
+    """The facts of this machine, whose values a report must not hold."""
+    reference, candidate = (logs[role]["info"]["os"] for role in core.ROLES)
+    if reference == candidate:
+        return
+    if not isinstance(reference, dict) or not isinstance(candidate, dict):
+        raise RuntimeError(f"the crash logs of {name} differ in all of info.os")
+    keys = sorted(
+        key
+        for key in reference.keys() | candidate.keys()
+        if reference.get(key) != candidate.get(key)
+    )
+    raise RuntimeError(f"the crash logs of {name} differ in info.os: {keys}")
+
+
 # Not `check`: the scenario runner calls a family's `check` as a hook.
-def compare(name: str, logs: dict[str, str]) -> None:
-    for role, log in logs.items():
-        if found := problems(name, json.loads(log)):
+def compare(name: str, logs: dict[str, str], crash: Crash) -> None:
+    parsed = {role: json.loads(log) for role, log in logs.items()}
+    for role, log in parsed.items():
+        if found := problems(name, log, crash):
             raise RuntimeError(f"{role} crash log of {name}: " + "; ".join(found))
+    compare_host(name, parsed)
     reference, candidate = (masked(logs[role]) for role in core.ROLES)
     if reference != candidate:
         first = core.first_difference(reference, candidate)
         raise RuntimeError(f"the crash logs of {name} differ: {first}")
+
+
+def summary(lines: list[str]) -> list[str]:
+    """What the handler printed, without the values that name the build or the moment and
+    with one line for the stack trace, however deep it is."""
+    if SUMMARY_START not in lines:
+        raise RuntimeError(f"no crash summary; last lines: {lines[-3:]}")
+    kept: list[str] = []
+    for line in lines[lines.index(SUMMARY_START) :]:
+        for pattern, replacement in SUMMARY_MASKS:
+            line = pattern.sub(replacement, line)
+        if line != "    <frame>" or kept[-1] != line:
+            kept.append(line)
+    return kept
+
+
+def compare_summaries(name: str, summaries: dict[str, list[str]], crash: Crash) -> None:
+    for role, lines in summaries.items():
+        wrong = sum(line.startswith("Something went wrong") for line in lines)
+        reason = f"    Reason: {signal.strsignal(crash.signum)}"
+        # The line about the screenshot is the last: a dedicated server has no screen.
+        ended = "Writing crash screenshot failed." in lines
+        if reason not in lines or not ended or wrong != len(FAULTY) * crash.faults:
+            raise RuntimeError(f"{role} crash summary of {name}: {lines}")
+    reference, candidate = (summaries[role] for role in core.ROLES)
+    if reference != candidate:
+        first = core.first_difference(reference, candidate)
+        raise RuntimeError(f"the crash summaries of {name} differ: {first}")
 
 
 Settings = dict[str, dict[str, int | bool | str]]
@@ -268,13 +365,13 @@ def state(pid: int) -> str:
     return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
 
 
-def abort_at_rest(server: Peer) -> None:
-    """Abort the paused server in its sleep between two frames. Every frame, a paused one
+def crash_at_rest(server: Peer, signum: int) -> None:
+    """Send a signal that crashes it to the paused server, in its sleep between two frames. Every frame, a paused one
     too, makes the Game Script's owner the current company for a moment, which the log
     then holds; and in a frame the handler could find the allocator's lock held.
 
     The server is stopped first: one that is only seen asleep can wake before the signal
-    arrives. It is aborted if it stopped in the sleep, and otherwise runs on until the
+    arrives. It gets the signal if it stopped in the sleep, and otherwise runs on until the
     next try."""
     # Not at import: Windows imports this module, and has no such library.
     libc = ctypes.CDLL(None, use_errno=True)
@@ -287,7 +384,7 @@ def abort_at_rest(server: Peer) -> None:
         # The call that the main thread is in, or -1 when it is in none.
         call = Path(f"/proc/{pid}/syscall").read_text().split()[0]
         at_rest = state(pid) == "T" and call == CLOCK_NANOSLEEP
-        if at_rest and libc.tgkill(pid, pid, signal.SIGABRT) != 0:
+        if at_rest and libc.tgkill(pid, pid, signum) != 0:
             # To the main thread: a signal to the process can go to any of its threads.
             raise OSError(ctypes.get_errno(), "tgkill")
         server.process.send_signal(signal.SIGCONT)
@@ -304,12 +401,45 @@ class Host:
     port: int
     timeout: int
     env: dict[str, str]
+    faults: Path
+
+    def environment(self, crash: Crash) -> dict[str, str]:
+        if not crash.faults:
+            return self.env
+        libraries = [str(self.faults)]
+        if sanitized():
+            libraries.insert(0, preload.address_sanitizer(self.env))
+        return self.env | {"LD_PRELOAD": ":".join(libraries)}
 
 
-def abort_loaded(
-    binary: Path, save: Path, folder: Path, host: Host, plugins: bool = False
-) -> int:
-    """The exit code of a server that is aborted while the loaded game is paused."""
+@dataclass(frozen=True)
+class Server:
+    """A server of one build: the save it loads and the folder it runs in."""
+
+    binary: Path
+    save: Path
+    folder: Path
+    host: Host
+
+
+def launch_on_terminal(server: Server, env: dict[str, str]) -> Peer:
+    """Start the server on a pseudo-terminal."""
+    reader, writer = os.openpty()
+    try:
+        arguments = ["-D", "-g", str(server.save)]
+        process = admin_protocol.start(
+            server.binary, server.folder, arguments, env, writer
+        )
+    finally:
+        os.close(writer)
+    process.stdout = os.fdopen(reader)
+    return Peer(process, server.folder, server.host.timeout)
+
+
+def crash_loaded(given: Server, how: Crash, plugins: bool) -> tuple[int, list[str]]:
+    """The exit code and the output of a server that crashes while the loaded game is
+    paused."""
+    host, folder = given.host, given.folder
     settings: Settings = {
         "network": {
             "participate_survey": "no",
@@ -318,26 +448,28 @@ def abort_loaded(
         },
         "server_bind_addresses": {admin_protocol.HOST: ""},
     }
-    core.prepare_run_dir(game("server", ["pause"], settings), binary.parent, folder)
+    core.prepare_run_dir(
+        game("server", ["pause"], settings), given.binary.parent, folder
+    )
     add_inputs(folder)
     if plugins:
         add_plugins(folder)
     peers: list[Peer] = []
     try:
         with core.game_slot():
-            server = admin_protocol.launch(
-                binary, folder, ["-D", "-g", str(save)], host.timeout, host.env
-            )
+            server = launch_on_terminal(given, host.environment(how))
             peers.append(server)
             # "Game paused", or for a save that is, "Game is already paused".
             server.wait("paused")
-            abort_at_rest(server)
-            code = server.exited("SIGABRT")
+            crash_at_rest(server, how.signum)
+            code = server.exited(signal.Signals(how.signum).name)
+            if not server.joined():
+                raise StepExpired(f"{folder.name}: its terminal stayed open")
     finally:
         left = clean_up(peers)
     if left:
         raise StepExpired("cleanup: " + "; ".join(left))
-    return code
+    return code, server.lines
 
 
 def refusals(folder: Path) -> list[str]:
@@ -363,18 +495,25 @@ def compare_refusals(folder: Path) -> None:
         raise RuntimeError(f"the refused plugins differ: {first}")
 
 
-def crash(
-    binary: Path, save: Path, folder: Path, host: Host, plugins: bool
-) -> tuple[str, Path]:
-    """The crash log and the emergency save of the server."""
-    code = abort_loaded(binary, save, folder, host, plugins)
+@dataclass(frozen=True)
+class Crashed:
+    """What a crashed server left."""
+
+    log: str
+    save: Path
+    summary: list[str]
+
+
+def crash(server: Server, how: Crash, plugins: bool) -> Crashed:
+    folder = server.folder
+    code, lines = crash_loaded(server, how, plugins)
     logs, saves = list(folder.glob("crash*.json.log")), list(folder.glob("crash*.sav"))
     # HandleCrash leaves with 2 after it wrote everything.
     if code != 2 or len(logs) != 1 or len(saves) != 1:
         raise RuntimeError(
             f"{folder.name}: exit {code} with {len(logs)} crash logs, {len(saves)} saves"
         )
-    return logs[0].read_text(), saves[0]
+    return Crashed(logs[0].read_text(), saves[0], summary(lines))
 
 
 def compare_emergencies(name: str, saves: dict[str, Path]) -> None:
@@ -390,14 +529,44 @@ def compare_emergencies(name: str, saves: dict[str, Path]) -> None:
         raise RuntimeError(f"the emergency saves of {name} differ: {found}")
 
 
-def crash_again(binary: Path, save: Path, folder: Path, host: Host) -> None:
+def crash_again(server: Server) -> None:
     """A game that loaded an emergency save writes nothing when it crashes."""
-    code = abort_loaded(binary, save, folder, host)
+    folder = server.folder
+    code, lines = crash_loaded(server, Crash(), plugins=False)
     # HandleCrash leaves with 3 before it makes a log.
     if written := sorted(path.name for path in folder.glob("crash*")):
         raise RuntimeError(f"{folder.name} crashed again and wrote {written}")
     if code != 3:
         raise RuntimeError(f"{folder.name} crashed again with exit {code}")
+    if AGAIN not in lines:
+        raise RuntimeError(f"{folder.name} did not say why it wrote nothing")
+
+
+def free_ports(count: int) -> list[int]:
+    """Free ports, all held while choosing, so they differ."""
+    with contextlib.ExitStack() as held:
+        probes = [held.enter_context(socket.socket()) for _ in range(count)]
+        for probe in probes:
+            probe.bind((admin_protocol.HOST, 0))
+        return [int(probe.getsockname()[1]) for probe in probes]
+
+
+def crash_both(
+    job: core.Job, save: Path, name: str, host: Host, how: Crash
+) -> dict[str, Crashed]:
+    """Crash a server of each build alike and compare what they leave."""
+    folder = job.out / NAME / name
+    crashed = {
+        role: crash(
+            Server(job.binaries[role], save, folder / role, host), how, name == SCRIPTS
+        )
+        for role in core.ROLES
+    }
+    given = SCRIPTS if name == SCRIPTS else VEHICLES
+    compare(given, {role: left.log for role, left in crashed.items()}, how)
+    compare_summaries(name, {r: left.summary for r, left in crashed.items()}, how)
+    compare_emergencies(name, {role: left.save for role, left in crashed.items()})
+    return crashed
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
@@ -410,26 +579,36 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     made = make_input(
         job.binaries["reference"], job.builds["reference"], folder, job.timeout, job.env
     )
-    host = Host(admin_protocol.free_ports()[0], job.timeout, job.env)
-    for name, save in ((SCRIPTS, made), (VEHICLES, committed)):
-        crashed = {
-            role: crash(
-                job.binaries[role], save, folder / name / role, host, name == SCRIPTS
-            )
-            for role in core.ROLES
-        }
-        logs: dict[str, str] = {role: log for role, (log, _) in crashed.items()}
-        compare(name, logs)
-        if name == SCRIPTS:
-            compare_refusals(folder / name)
-        emergencies: dict[str, Path] = {
-            role: emergency for role, (_, emergency) in crashed.items()
-        }
-        compare_emergencies(name, emergencies)
-        for role, emergency in emergencies.items():
-            again = folder / name / f"{role}-again"
-            crash_again(job.binaries[role], emergency, again, host)
+    faults = preload.library(FAULTS, "crash_log_faults", folder, job.env)
+    inputs = ((SCRIPTS, made), (VEHICLES, committed))
+    hosts = [
+        Host(port, job.timeout, job.env, faults)
+        for port in free_ports(len(inputs) + len(SIGNALS))
+    ]
+
+    def both(name: str, save: Path, host: Host) -> None:
+        crashed = crash_both(job, save, name, host, Crash())
+        for role, left in crashed.items():
+            again = job.out / NAME / name / f"{role}-again"
+            crash_again(Server(job.binaries[role], left.save, again, host))
         core.findings(result)[f"crash_log_{name}_lines"] = len(
-            masked(logs["reference"])
+            masked(crashed["reference"].log)
         )
+
+    def by_signal(signum: signal.Signals, host: Host) -> None:
+        how = Crash(signum, faults=signum == SIGNALS[0])
+        crash_both(job, committed, signum.name.lower(), host, how)
+
+    # No crash needs another's; `game_slot` bounds how many games run at once.
+    with ThreadPoolExecutor(len(hosts)) as pool:
+        crashes = [
+            pool.submit(both, name, save, host)
+            for (name, save), host in zip(inputs, hosts, strict=False)
+        ] + [
+            pool.submit(by_signal, signum, host)
+            for signum, host in zip(SIGNALS, hosts[len(inputs) :], strict=True)
+        ]
+    for done in crashes:
+        done.result()
+    compare_refusals(job.out / NAME / SCRIPTS)
     return {**scenario, "save": str(committed)}

@@ -174,6 +174,10 @@ class Peer:
                     with self.condition:
                         self.lines.append(line.rstrip())
                         self.condition.notify_all()
+        except OSError as error:
+            # How a pseudo-terminal ends once no process has it open.
+            if error.errno != errno.EIO:
+                raise
         finally:
             with self.condition:
                 self.ended = True
