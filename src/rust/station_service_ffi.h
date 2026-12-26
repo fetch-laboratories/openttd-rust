@@ -36,6 +36,9 @@ uint8_t openttd_rust_goods_convert_state(uint8_t status);
 OpenTTDBaseStation *openttd_rust_base_station_new();
 void openttd_rust_base_station_delete(OpenTTDBaseStation *);
 OpenTTDByteSpan openttd_rust_station_cached_name(OpenTTDBaseStation *);
+void openttd_rust_station_mark_sign_dirty(const OpenTTDBaseStation *); ///< For the destructor of its shell.
+void openttd_rust_station_update_virt_coord(OpenTTDBaseStation *); ///< Of a station or waypoint.
+void openttd_rust_waypoint_remove_sign(const OpenTTDBaseStation *); ///< For the destructor of its shell.
 void openttd_rust_station_clear_cached_names(const struct OpenTTDSharedServices *);
 /* An empty queue touches only its Rust owner; service tables may be null then. */
 void openttd_rust_station_acceptance(OpenTTDBaseStation *, const OpenTTDStationServices *, uint8_t);

@@ -23,6 +23,7 @@ fn company_event(
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod financial_command_tests {
     use crate::company::*;
+    use crate::table::strings::{STR_INCOME_FLOAT_COST, STR_INCOME_FLOAT_INCOME};
     use std::cell::{Cell, RefCell};
 
     const MONEY: [i64; 7] = [i64::MIN, -1, 0, 9_999, 10_000, 30_000_000, i64::MAX];
@@ -115,8 +116,31 @@ mod financial_command_tests {
     extern "C" fn invalidate(id: u8) {
         record([3, i64::from(id), 0]);
     }
-    extern "C" fn animation(x: i32, _: i32, _: i32, cost: i64) {
-        record([53, i64::from(x / 16), cost]);
+    /// The trace of the text that `ShowCostOrIncomeAnimation` shows for `cost`, or none for a
+    /// cost of zero, at the flat map's tile 1.
+    fn trace_animation(cost: i64) {
+        let shown: Vec<_> = crate::texteff::testing::take()
+            .into_iter()
+            .map(|te| (te.position, te.msg))
+            .collect();
+        let (string, amount) = if cost < 0 {
+            (STR_INCOME_FLOAT_INCOME, cost.saturating_neg())
+        } else {
+            (STR_INCOME_FLOAT_COST, cost)
+        };
+        let pt = crate::landscape::remap_coords(16, 0, 0);
+        let msg = crate::strings_func::get_encoded_string(
+            string,
+            &[crate::strings_type::StringParameterData::Integer(
+                amount.cast_unsigned(),
+            )],
+        );
+        if cost == 0 {
+            assert_eq!(shown, []);
+        } else {
+            assert_eq!(shown, [((pt.x, pt.y), msg)]);
+        }
+        record([53, 1, cost]);
     }
     extern "C" fn colour(_: CompanyID) -> crate::gfx_type::TextColour {
         crate::gfx_type::TextColour::from_underlying(0)
@@ -177,7 +201,6 @@ mod financial_command_tests {
             .set(infinite_money);
         let shared = leak(crate::services::Services {
             company_identity,
-            cost_animation: animation,
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         });
@@ -200,6 +223,8 @@ mod financial_command_tests {
                 crate::table::strings::STR_COMPANY_NAME,
                 1,
             )]);
+            crate::viewport::testing::bind();
+            crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
             assert!(OWNERS.get().iter().all(|p| p.is_null()));
             OWNERS.set(std::array::from_fn(|id| {
                 pool()
@@ -320,6 +345,15 @@ mod financial_command_tests {
                 }
                 _ => unreachable!(),
             }
+            // The animation of a changed balance is over tile 1, not over tile 0.
+            if self.op == 25
+                && self.execute
+                && result.error == CLEAR.error
+                && !variant.is_multiple_of(2)
+            {
+                trace_animation(super::super::neg(self.amount));
+            }
+            assert_eq!(crate::texteff::testing::take(), []);
             result
         }
     }

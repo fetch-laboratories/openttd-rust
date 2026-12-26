@@ -48,6 +48,7 @@ use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarDate;
 use crate::town::Town;
 use crate::vehicle_type::VehicleType;
+use crate::viewport_type::TrackedViewportSign;
 
 /// `NUM_CARGO`, as the bound of `Station::goods`.
 pub(crate) const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
@@ -142,6 +143,8 @@ crate::abi::shared_records! {
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
         /// NOSAVE: Cache of the resolved name of the station, if not using a custom name
         pub cached_name: NativeVec<u8> => "RustVector<uint8_t>",
+        /// NOSAVE: Dimensions of sign
+        pub sign: TrackedViewportSign => "TrackedViewportSign",
         /// The owner of this station.
         pub owner: Owner => "Owner",
         /// The facilities that this station has.
@@ -245,6 +248,7 @@ impl Default for BaseStation {
                 town: std::ptr::null_mut(),
                 name: NativeVec::new(),
                 cached_name: NativeVec::new(),
+                sign: TrackedViewportSign::new(),
                 owner: Owner::INVALID_OWNER,
                 facilities: StationFacilities::EMPTY,
                 speclist: NativeVec::new(),
@@ -343,6 +347,7 @@ record_accessors! {
     both string_id, set_string_id: StringID;
     both owner, set_owner: CompanyID;
     both facilities, set_facilities: StationFacilities;
+    both sign, set_sign: TrackedViewportSign;
     both build_date, set_build_date: CalendarDate;
     both train_station, set_train_station: TileArea;
     both delete_ctr, set_delete_ctr: u8;

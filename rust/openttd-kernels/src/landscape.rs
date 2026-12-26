@@ -9,6 +9,8 @@
 //! and `landscape.h`.
 
 use crate::geometry_type::Point;
+use crate::movement::get_slope_pixel_z;
+use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::slope_func::{
     get_halftile_foundation_corner, get_halftile_slope_corner, get_highest_slope_corner,
@@ -18,7 +20,7 @@ use crate::slope_func::{
     slope_with_one_corner_raised, slope_with_three_corners_raised, steep_slope,
 };
 use crate::slope_type::{Corner, Foundation, Slope};
-use crate::tile_type::{TILE_HEIGHT, TILE_SIZE};
+use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
 
 /// `RemapCoords`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
@@ -29,6 +31,23 @@ pub(crate) const fn remap_coords(x: i32, y: i32, z: i32) -> Point {
         x: y.wrapping_sub(x).wrapping_mul(2 * ZOOM_BASE),
         y: y.wrapping_add(x).wrapping_sub(z).wrapping_mul(ZOOM_BASE),
     }
+}
+
+/// `RemapCoords2`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
+/// viewports and smallmap. Same as [`remap_coords`], except the Z coordinate is read from the map.
+pub(crate) fn remap_coords2(s: &Shared, x: i32, y: i32) -> Point {
+    remap_coords(x, y, get_slope_pixel_z(s, x, y, false))
+}
+
+/// `RemapCoords2(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE)`: the 2D coordinate of a tile's
+/// northern corner.
+pub(crate) fn remap_tile_coords(s: &Shared, tile: TileIndex) -> Point {
+    let map = s.map();
+    remap_coords2(
+        s,
+        map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed(),
+        map.tile_y(tile).wrapping_mul(TILE_SIZE).cast_signed(),
+    )
 }
 
 /// `InverseRemapCoords`: map 2D viewport or smallmap coordinate to 3D world or tile coordinate.

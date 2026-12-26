@@ -132,15 +132,18 @@ impl Fixture {
         settings.economy.allow_town_level_crossings.set(true);
         settings.construction.build_on_slopes.set(true);
         settings.game_creation.town_name.set(0);
-        let map = TestMap::new(6, 6).with_shared(|s| {
-            s.company_identity = company_identity;
-            s.local_company = local_company;
-            s.station_pool = stations.slot();
-            s.water_services = water_services;
-            s.station_commands = station_commands;
-            s.utf8_length = utf8_length;
-            s.road_commands = super::commands::fixture::road_commands;
-        });
+        let map = TestMap::new(6, 6)
+            .with_shared(|s| {
+                s.company_identity = company_identity;
+                s.local_company = local_company;
+                s.station_pool = stations.slot();
+                s.water_services = water_services;
+                s.station_commands = station_commands;
+                s.utf8_length = utf8_length;
+                s.road_commands = super::commands::fixture::road_commands;
+            })
+            .with_movement();
+        crate::viewport::testing::bind();
         let shared: &'static Services = leak(*map.shared());
         let finance = leak(crate::company::FinanceServices {
             pool: companies.slot(),
@@ -168,7 +171,6 @@ impl Fixture {
             }),
         }));
         let growth = leak(Leaves {
-            update_virt: noop1,
             houses: leak(house::HouseServices {
                 commands: command,
                 cost: &FAKE_COMMAND_COSTS,
@@ -211,7 +213,6 @@ impl Fixture {
             objects,
             subsidies: base.subsidies,
             invalidate_view: noop1,
-            remove_town_sign: noop1,
             assertions: true,
         });
         COMMANDS.set(commands);
@@ -713,8 +714,7 @@ fn a_bribe_changes_what_the_original_changes() {
 /// none without towns.
 #[test]
 fn the_nearest_town_is_strictly_within_the_threshold() {
-    let map =
-        TestMap::new(6, 6).with_shared(|s| s.kdtree_partition = crate::kdtree::test_partition);
+    let map = TestMap::new(6, 6);
     let shared = map.shared();
     let at = |x: u32, y: u32| TileIndex::from_base(y * 64 + x);
     let towns = TestTowns::new();

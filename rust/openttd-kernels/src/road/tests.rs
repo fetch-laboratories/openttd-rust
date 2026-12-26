@@ -806,7 +806,6 @@ mod controller {
                 orders: order_leaves,
                 ..crate::test_tables::VEHICLE
             })),
-            ..crate::test_tables::STATION_LOADING
         }));
         thread_local! {
             static VISITS: Cell<*const crate::vehicle::visits::Services> =

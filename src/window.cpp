@@ -3111,6 +3111,9 @@ static const IntervalTimer<TimerWindow> highlight_interval(TIMER_BLINK_INTERVAL,
 	_window_highlight_colour = !_window_highlight_colour;
 });
 
+/** Slowly move text effects upwards. */
+static const IntervalTimer<TimerWindow> move_all_text_effects_interval(std::chrono::milliseconds(30), [](uint count) { openttd_rust_move_all_text_effects(count); });
+
 /** Blink all windows marked with a white border. */
 static const IntervalTimer<TimerWindow> white_border_interval(std::chrono::milliseconds(30), [](auto) {
 	if (_network_dedicated) return;

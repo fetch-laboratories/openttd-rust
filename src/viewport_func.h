@@ -88,8 +88,6 @@ inline void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bo
 inline void StartSpriteCombine() { openttd_rust_start_sprite_combine(); }
 inline void EndSpriteCombine() { openttd_rust_end_sprite_combine(); }
 
-std::string *ViewportAddString(const DrawPixelInfo *dpi, const ViewportSign *sign, ViewportStringFlags flags, Colours colour);
-
 bool HandleViewportClicked(const Viewport &vp, int x, int y);
 void SetRedErrorSquare(TileIndex tile);
 void SetTileSelectSize(int w, int h);
@@ -105,7 +103,8 @@ void RebuildViewportOverlay(Window *w);
 bool ScrollMainWindowToTile(TileIndex tile, bool instant = false);
 bool ScrollMainWindowTo(int x, int y, int z = -1, bool instant = false);
 
-void UpdateAllVirtCoords();
+inline void UpdateAllVirtCoords() { openttd_rust_update_all_virt_coords(); }
+inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 
 extern Point _tile_fract_coords;

@@ -401,7 +401,6 @@ fn a_final_delivery_pays_the_subsidy_multiplier() {
     // The passengers are always accepted here.
     crate::station::fixture::always_accept(world.station, PASSENGERS);
     let payments = crate::cargo_payment::Services {
-        feeder_animation: tables::unreachable5,
         finance: leak(crate::company::FinanceServices {
             pool: world.companies.slot(),
             ..tables::FINANCE

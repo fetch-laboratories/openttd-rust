@@ -33,6 +33,7 @@ use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::source_type::{Source, SourceType};
 use crate::station_type::StationID;
+use crate::texteff::{show_cost_or_income_animation, show_feeder_income_animation};
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
@@ -40,8 +41,6 @@ use crate::vehicle_base::VehicleRecord;
 /// The C++ services and tables the payment reaches.
 #[repr(C)]
 pub struct Services {
-    /// `ShowFeederIncomeAnimation`.
-    pub(crate) feeder_animation: extern "C" fn(i32, i32, i32, i64, i64),
     pub(crate) finance: *const crate::company::FinanceServices,
     pub(crate) resolver: *const crate::industry::resolver::ResolverServices,
     pub(crate) shared: *const crate::services::Services,
@@ -524,7 +523,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     }
 
     if visual_transfer != 0 {
-        (s.feeder_animation)(
+        show_feeder_income_animation(
             front.x_pos(),
             front.y_pos(),
             front.z_pos(),
@@ -532,7 +531,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
             visual_profit.saturating_neg(),
         );
     } else {
-        (shared.cost_animation)(
+        show_cost_or_income_animation(
             front.x_pos(),
             front.y_pos(),
             front.z_pos(),
@@ -686,7 +685,6 @@ pub extern "C" fn openttd_rust_cargo_income(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoServices" ["probe"] => Services {
-        feeder_animation,
         finance,
         resolver,
         shared,
@@ -973,14 +971,20 @@ mod income_tests {
 mod settlement_tests {
     use super::*;
     use crate::economy_type::ExpensesType;
+    use crate::geometry_type::Point;
+    use crate::landscape::remap_coords;
+    use crate::openttd::GameMode;
+    use crate::session::set_game_mode;
+    use crate::strings_func::get_encoded_string;
+    use crate::strings_type::{EncodedString, StringParameterData::Integer};
+    use crate::table::strings::{STR_FEEDER_COST, STR_INCOME_FLOAT_COST};
     use crate::test_tables::{CARGO, FINANCE, SHARED, VEHICLE};
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
     /// The fixture's settlement log: (operation, first value, second value). Operations:
-    /// 3 invalidate the owner's windows, 4 write the profit, 5 local company, 6 a sound,
-    /// 8 feeder animation, 9 cost animation. Each runs after the front's link is cleared,
-    /// with the owner as the current company.
+    /// 3 invalidate the owner's windows, 4 write the profit, 5 local company, 6 a sound.
+    /// Each runs after the front's link is cleared, with the owner as the current company.
     type Settlement = Vec<(u8, i64, i64)>;
     /// The front's engine.
     const ENGINE: crate::engine_type::EngineID = crate::engine_type::EngineID::from_base(7);
@@ -1022,15 +1026,6 @@ mod settlement_tests {
             current_company().base().wrapping_add(1)
         }
     }
-    extern "C" fn cost_animation(x: i32, y: i32, z: i32, income: i64) {
-        assert_eq!((x, y, z), (11, 22, 33));
-        log(9, 0, income);
-    }
-    extern "C" fn feeder_animation(x: i32, y: i32, z: i32, transfer: i64, income: i64) {
-        assert_eq!((x, y, z), (11, 22, 33));
-        log(8, transfer, income);
-    }
-
     /// One fixture case: cleanup or settlement, a maximal or no transfer, a local company,
     /// a custom vehicle sound and a valid company.
     /// The fixture's nested loop index: bit 4 cleaning, then transfer, local, custom and bit 0
@@ -1065,8 +1060,28 @@ mod settlement_tests {
         if case.local() {
             order.push(6);
         }
-        order.push(if case.transfer() { 8 } else { 9 });
         order
+    }
+
+    /// The texts over the map, with the position of each.
+    fn shown_texts() -> Vec<(Point, EncodedString)> {
+        crate::texteff::testing::take()
+            .into_iter()
+            .map(|te| {
+                let (x, y) = te.position;
+                (Point { x, y }, te.msg)
+            })
+            .collect()
+    }
+
+    /// The feeder's share and the cost of a transfer, or the cost alone.
+    fn settled_text(transfer: bool) -> EncodedString {
+        let most = Integer(i64::MAX.cast_unsigned());
+        if transfer {
+            get_encoded_string(STR_FEEDER_COST, &[most; 2])
+        } else {
+            get_encoded_string(STR_INCOME_FLOAT_COST, &[most])
+        }
     }
 
     /// One fixture case: settle (or clean up) a payment whose route and visual profits are
@@ -1146,8 +1161,10 @@ mod settlement_tests {
                     [usize::from(ExpensesType::EXPENSES_TRAIN_REVENUE.to_underlying())],
             )
         };
+        let shown = shown_texts();
         if cleaning {
             assert!(settlement.is_empty(), "{inputs}: cleanup settles nothing");
+            assert_eq!(shown, [], "{inputs}: cleanup shows nothing");
             return;
         }
         // `VSE_LOAD_UNLOAD`, or `SND_14_CASHTILL`.
@@ -1170,8 +1187,8 @@ mod settlement_tests {
             "{inputs}: written profit"
         );
         assert_eq!(
-            settlement[settlement.len() - 1].2,
-            i64::MAX,
+            shown,
+            [(remap_coords(11, 22, 33), settled_text(transfer))],
             "{inputs}: animated income"
         );
         assert_eq!(current_company().base(), 17, "{inputs}: restored company");
@@ -1195,13 +1212,13 @@ mod settlement_tests {
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
         let mut shared = SHARED;
-        shared.cost_animation = cost_animation;
+        crate::viewport::testing::bind();
+        set_game_mode(GameMode::GM_NORMAL);
         shared.local_company = local_company;
         let mut s = CARGO;
         s.finance = &raw const finance;
         s.vehicles = vehicles;
         s.shared = &raw const shared;
-        s.feeder_animation = feeder_animation;
         // Company 3's finances; every case rewrites them before use.
         let c = companies.add(crate::company_type::CompanyID::from_base(3), |_| {});
         FINANCES.set(c.finances());

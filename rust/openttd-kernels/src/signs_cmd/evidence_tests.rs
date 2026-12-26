@@ -7,17 +7,22 @@ use super::{
 };
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
+use crate::gfx_func::testing::take_invalid_rect;
 use crate::industrytype::NativeVec;
+use crate::landscape::remap_coords;
 use crate::openttd::GameMode;
 use crate::pool::PoolCore;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::signs_base::fixture::TestSigns;
-use crate::signs_base::{SIGN_POOL, Sign, SignRef, iterate_signs};
+use crate::signs_base::{SIGN_POOL, SignRef, iterate_signs};
 use crate::signs_type::SignID;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
+use crate::viewport::kdtree::ItemID;
+use crate::viewport::testing::signs_in_tree;
 use crate::window_func::testing::Effect;
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::zoom_type::ZOOM_BASE;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::sync::Mutex;
@@ -35,6 +40,8 @@ struct Record {
     z: i32,
     /// `sign.kdtree_valid`.
     kdtree_valid: bool,
+    /// The center and the top of `sign`.
+    position: (i32, i32),
     /// The first bytes of `name`.
     name: [u8; 4],
 }
@@ -48,12 +55,11 @@ thread_local! {
 /// One leaf or window call a command made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    UpdateVirtCoord(Record),
-    MarkDirty(Record),
-    KdtreeRemove(SignID),
-    DeleteRenameSignWindow(SignID, Record),
-    /// A window call, with the number of live signs.
-    Window(Effect, usize),
+    /// The deletion of the sign's rename window, with the number of signs in the viewport tree.
+    DeleteRenameSignWindow(SignID, Record, usize),
+    /// A window call, with the number of live signs and the one sign, if its position is in the
+    /// viewport tree.
+    Window(Effect, usize, Option<Record>),
 }
 
 /// The bytes of a command's borrowed text, copied.
@@ -82,21 +88,25 @@ fn state(si: SignRef) -> Record {
         y: si.y,
         z: si.z,
         kdtree_valid: si.sign.kdtree_valid,
+        position: (si.sign.base.center, si.sign.base.top),
         name,
     }
 }
-extern "C" fn update_virt_coord(si: *mut Sign) {
-    record(Call::UpdateVirtCoord(state(SignRef(si))));
-}
-extern "C" fn mark_dirty(si: *mut Sign) {
-    record(Call::MarkDirty(state(SignRef(si))));
-}
-extern "C" fn kdtree_remove(index: SignID) {
-    record(Call::KdtreeRemove(index));
+/// The one sign of the viewport tree.
+fn sign_in_tree() -> Option<Record> {
+    match signs_in_tree()[..] {
+        [] => None,
+        [ItemID::Sign(id)] => Some(state(SignRef::get(id))),
+        _ => unreachable!("one sign alone"),
+    }
 }
 extern "C" fn delete_rename_sign_window(index: SignID) {
     let si = SignRef::get_if_valid(index).expect("the sign is live until its window closed");
-    record(Call::DeleteRenameSignWindow(index, state(si)));
+    record(Call::DeleteRenameSignWindow(
+        index,
+        state(si),
+        signs_in_tree().len(),
+    ));
 }
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
     text_bytes(ByteSpan { data, size }).len()
@@ -171,10 +181,7 @@ fn recording_services() -> Services {
     Services {
         costs: &COSTS,
         delete_rename_sign_window,
-        kdtree_remove,
-        mark_dirty,
         shared: shared(),
-        update_virt_coord,
     }
 }
 fn out() -> Cost<'static> {
@@ -189,8 +196,8 @@ fn text(text: &'static str) -> ByteSpan {
         size: text.len(),
     }
 }
-/// `InvalidateWindowData(WC_SIGN_LIST, 0, data)`, with `signs` live signs.
-fn sign_list(data: i32, signs: usize) -> Call {
+/// `InvalidateWindowData(WC_SIGN_LIST, 0, data)`, with `signs` live signs and the one in the tree.
+fn sign_list(data: i32, signs: usize, in_tree: Option<Record>) -> Call {
     Call::Window(
         Effect::InvalidateWindowData(
             WindowClass::WC_SIGN_LIST,
@@ -199,11 +206,13 @@ fn sign_list(data: i32, signs: usize) -> Call {
             false,
         ),
         signs,
+        in_tree,
     )
 }
 /// The sign of slot 7, the pool's one, with the members `before`.
 fn install(signs: &TestSigns, before: Record) -> SignID {
     SIGN_POOL.clean();
+    crate::viewport::kdtree::rebuild_viewport_kdtree(shared());
     add(signs, 7, before).index()
 }
 /// A sign in slot `index` with the members `before`.
@@ -212,8 +221,18 @@ fn add(signs: &TestSigns, index: u16, before: Record) -> SignRef {
         si.owner = before.owner;
         (si.x, si.y, si.z) = (before.x, before.y, before.z);
         si.sign.kdtree_valid = before.kdtree_valid;
+        (si.sign.base.center, si.sign.base.top) = before.position;
         si.name = NativeVec::from_vec(before.name.to_vec());
     })
+}
+/// The sign after `UpdateSignVirtCoord`.
+fn updated(sign: Record) -> Record {
+    let pt = remap_coords(sign.x, sign.y, sign.z);
+    Record {
+        kdtree_valid: true,
+        position: (pt.x, pt.y - 6 * ZOOM_BASE),
+        ..sign
+    }
 }
 /// The sign after a placement on [`TILE`].
 fn placed(owner: Owner) -> Record {
@@ -223,31 +242,31 @@ fn placed(owner: Owner) -> Record {
         y: 16,
         z: 16,
         kdtree_valid: false,
+        position: (0, 0),
         name: *b"Alph",
     }
 }
 
-/// `CmdPlaceSign`: the pool takes the lowest free slot, then the height is calculated, then the sign is made with the deity as owner in
-/// the editor, else the current company, then `UpdateVirtCoord`, then the sign list is
-/// invalidated with data 0.
+/// `CmdPlaceSign`: the pool takes the lowest free slot, then the height is calculated, then the
+/// sign is made with the deity as owner in the editor, else the current company, then
+/// `UpdateVirtCoord`, then the sign list is invalidated with data 0.
 fn check_place(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
     let actor = if editor { Owner::OWNER_DEITY } else { COMPANY };
     SIGN_POOL.clean();
+    crate::viewport::kdtree::rebuild_viewport_kdtree(shared());
     let cmd = CmdPlaceSign {
         tile,
         text: text("Alpha"),
     };
     let first = SignID::from_base(0);
     assert_eq!(cmd_place_sign(s, out(), execute(), cmd), first);
-    let expected = [
-        Call::UpdateVirtCoord(Record {
-            x: at,
-            y: at,
-            z,
-            ..placed(actor)
-        }),
-        sign_list(0, 1),
-    ];
+    let sign = updated(Record {
+        x: at,
+        y: at,
+        z,
+        ..placed(actor)
+    });
+    let expected = [sign_list(0, 1, Some(sign))];
     assert_eq!(take(), expected, "place, editor {editor}");
 }
 
@@ -263,7 +282,7 @@ fn check_rename(s: &Services, signs: &TestSigns, editor: bool) {
         name: *b"Beta",
         ..placed(if editor { OTHER } else { COMPANY })
     };
-    let expected = [Call::UpdateVirtCoord(renamed), sign_list(1, 1)];
+    let expected = [sign_list(1, 1, Some(updated(renamed)))];
     assert_eq!(take(), expected, "rename, editor {editor}");
 }
 
@@ -277,20 +296,24 @@ fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
             ..placed(OTHER)
         };
         let sign_id = install(signs, before);
+        if valid {
+            let sign = SignRef::get(sign_id).sign();
+            crate::viewport::kdtree::insert(ItemID::Sign(sign_id), &sign);
+        }
+        take_invalid_rect();
         let cmd = CmdRenameSign {
             sign_id,
             text: text(""),
         };
         cmd_rename_sign(s, out(), execute(), cmd);
-        let mut expected = vec![Call::MarkDirty(before)];
-        if valid {
-            expected.push(Call::KdtreeRemove(sign_id));
-        }
-        expected.extend([
-            Call::DeleteRenameSignWindow(sign_id, before),
-            sign_list(0, 0),
-        ]);
+        let expected = [
+            Call::DeleteRenameSignWindow(sign_id, before, 0),
+            sign_list(0, 0, None),
+        ];
         assert_eq!(take(), expected, "delete, kdtree {valid}, editor {editor}");
+        // The bevel's 2 pixels, half of them on each side, one more, and one for the edge.
+        let marked = take_invalid_rect();
+        assert_eq!((marked.left, marked.right), (10, 13), "kdtree {valid}");
     }
 }
 
@@ -303,6 +326,7 @@ fn check_move(s: &Services, signs: &TestSigns, editor: bool, tile: TileIndex, at
         y: 99,
         z: 99,
         kdtree_valid: false,
+        position: (0, 0),
         name: *b"Beta",
     };
     let cmd = CmdMoveSign {
@@ -310,14 +334,15 @@ fn check_move(s: &Services, signs: &TestSigns, editor: bool, tile: TileIndex, at
         tile,
     };
     cmd_move_sign(s, out(), execute(), cmd);
-    let expected = [Call::UpdateVirtCoord(Record {
+    assert_eq!(take(), [], "move, editor {editor}");
+    let moved = updated(Record {
         owner: if editor { OTHER } else { COMPANY },
         x: at,
         y: at,
         z,
         ..before
-    })];
-    assert_eq!(take(), expected, "move, editor {editor}");
+    });
+    assert_eq!(sign_in_tree(), Some(moved), "move, editor {editor}");
 }
 
 #[test]
@@ -330,10 +355,13 @@ fn sign_commands_make_the_original_calls_in_order() {
     objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND);
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(|effect| {
-        record(Call::Window(*effect, SIGN_POOL.num_items()));
+        record(Call::Window(*effect, SIGN_POOL.num_items(), sign_in_tree()));
     }));
     let signs = TestSigns::new();
     let s = recording_services();
+    crate::viewport::testing::bind();
+    crate::gfx_func::testing::watch_screen_of(640, 480);
+    crate::viewport::testing::open_viewport(10);
     for editor in [false, true] {
         crate::session::set_game_mode(if editor {
             GameMode::GM_EDITOR

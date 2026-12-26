@@ -2045,10 +2045,7 @@ impl Game<'_> {
                 } else {
                     v.vehicle().set_cur_speed(0);
                     Self::set_last_speed(v);
-                    crate::texteff::hide_filling_percent(
-                        self.vs.visits().remove_text_effect,
-                        v.vehicle(),
-                    );
+                    crate::texteff::hide_filling_percent(v.vehicle());
                     self.reverse_train_direction(v);
                 }
 
@@ -2480,10 +2477,7 @@ impl Game<'_> {
             }
 
             /* Remove the loading indicators (if any) */
-            crate::texteff::hide_filling_percent(
-                self.vs.visits().remove_text_effect,
-                this.vehicle(),
-            );
+            crate::texteff::hide_filling_percent(this.vehicle());
         }
 
         victims = victims.wrapping_add(crate::ground_vehicle::crash(
