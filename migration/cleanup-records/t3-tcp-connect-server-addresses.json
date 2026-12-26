@@ -1,0 +1,76 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | network_content::Services.socket_open": 1,
+      "rust/expanded.rs | tcp_connect::Services.client_connected": 1,
+      "rust/expanded.rs | tcp_connect::Services.connect_to_server": 1,
+      "rust/expanded.rs | tcp_connect::Services.destroy": 1,
+      "rust/expanded.rs | tcp_connect::Services.on_connect": 1,
+      "rust/expanded.rs | tcp_connect::Services.on_failure": 1,
+      "rust/expanded.rs | tcp_connect::Services.query_connected": 1,
+      "rust/expanded.rs | tcp_connect::Services.query_failed": 1
+    },
+    "reason": "Eight operations on state that is not ported: taking the content client's open socket; building the client's game socket, running on_client.scr and starting the client; starting a query on a socket; marking a game-list entry offline; the coordinator's ConnectToServer; and the two virtual callbacks and the deletion of the five connecters that the coordinator, STUN and TURN keep in C++. Every decision around them is Rust's. Four slots go with this change: create_client_connecter, kill_connecters, connect and mirror_uri.",
+    "existing_alternatives": "None has a slot today. Keeping the C++ subclasses for the client, query and content connecters would need the same three virtual slots and leave their bodies in C++.",
+    "retirement_condition": "Each slot when Rust owns the socket, the game list or the coordinator it reaches.",
+    "retiring_owner": "#730 PR 4 (socket_open, client_connected, query_connected); #730 PR 3 (query_failed); #668 (connect_to_server, on_connect, on_failure, destroy)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_network_coordinator_connection_string": 1,
+      "rust/expanded.rs | openttd_rust_network_stun_connection_string": 1,
+      "rust/expanded.rs | openttd_rust_network_survey_uri_string": 1,
+      "rust/expanded.rs | openttd_rust_server_connecter_set_connected": 1,
+      "rust/expanded.rs | openttd_rust_server_connecter_set_failure": 1,
+      "rust/expanded.rs | openttd_rust_tcp_connecter_bind": 1,
+      "rust/expanded.rs | openttd_rust_tcp_connecter_check_callbacks": 1,
+      "rust/expanded.rs | openttd_rust_tcp_connecter_create": 1,
+      "rust/expanded.rs | openttd_rust_tcp_connecter_create_query": 1,
+      "rust/expanded.rs | openttd_rust_tcp_connecter_kill": 1,
+      "rust/expanded.rs | openttd_rust_tcp_connecter_kill_all": 1,
+      "rust/expanded.rs | openttd_rust_tcp_connecter_release": 1
+    },
+    "reason": "Twelve entries that C++ still calls: three server names for the coordinator, STUN and the survey; creating, killing and releasing a connecter for the coordinator's five connecters, and the query of NetworkQueryServer; the coordinator's two answers to an invite code; the walk that NetworkBackgroundLoop starts; the end of the list at exit; and binding the table. Four go with this change: openttd_rust_content_connected, openttd_rust_get_socket_error, openttd_rust_network_error_is_connect_in_progress and openttd_rust_set_reuse_port.",
+    "existing_alternatives": "None: each has C++ callers that later work orders own.",
+    "retirement_condition": "Each when its last C++ caller is Rust.",
+    "retiring_owner": "#668 (coordinator and STUN names, create, kill, release, set_connected, set_failure); #1519 (survey name, create_query); #730 PR 4 (check_callbacks, kill_all, bind)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-table-tcp_connect.h": 11
+    },
+    "reason": "The generated declaration of the connecter's table.",
+    "existing_alternatives": "None: generate-abi.py writes it from the Rust table.",
+    "retirement_condition": "Each line with its slot.",
+    "retiring_owner": "#730 PR 4 (socket_open, client_connected, query_connected); #730 PR 3 (query_failed); #668 (connect_to_server, on_connect, on_failure, destroy)"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-tcp_connect.inc": 1,
+      "generated/abi-visit-OpenTTDTcpConnecterServices.hpp": 11
+    },
+    "reason": "The generated layout and completeness checks of the same table.",
+    "existing_alternatives": "None: generate-abi.py writes them for each table.",
+    "retirement_condition": "Each line with its slot.",
+    "retiring_owner": "#730 PR 4 (socket_open, client_connected, query_connected); #730 PR 3 (query_failed); #668 (connect_to_server, on_connect, on_failure, destroy)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/resolver-order.hpp": 45
+    },
+    "reason": "Orders the resolver behind the game thread's own store in network-protocol-loopback, content-protocol and admin-protocol, in both builds, since the original keeps that race (#1016); answers names without a name server; and ends a game that would connect to another machine. 24 lines of it were content_protocol-console.cpp's. It replaces the retry of #693.",
+    "existing_alternatives": "Keeping the retry, which hides a stall; or a copy of the ordering in each of the two consoles.",
+    "retirement_condition": "With the two console adapters that include it.",
+    "retiring_owner": "#736"
+  }
+]
