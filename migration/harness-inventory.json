@@ -204,6 +204,8 @@
   "gui-drawing",
   "gui-highlight",
   "gui-keys",
+  "gui-mouse",
+  "gui-mouse-settings",
   "gui-newgrf-lookups",
   "gui-options",
   "gui-placing",
