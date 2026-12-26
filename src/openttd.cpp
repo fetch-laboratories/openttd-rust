@@ -99,7 +99,6 @@ extern void OSOpenBrowser(const std::string &url);
 extern void ShowOSErrorBox(std::string_view buf, bool system);
 extern std::string _config_file;
 
-bool _save_config = false;
 #include "rust/session_native.hpp"
 
 /**
@@ -686,7 +685,7 @@ int openttd_main(std::span<std::string_view> arguments)
 	GfxInitPalettes();
 
 	Debug(misc, 1, "Loading blitter...");
-	if (blitter.empty() && !_ini_blitter.empty()) blitter = _ini_blitter;
+	if (blitter.empty() && !_ini_blitter.empty()) blitter = RustBytesView(_ini_blitter);
 	_blitter_autodetected = blitter.empty();
 	/* Activate the initial blitter.
 	 * This is only some initial guess, after NewGRFs have been loaded SwitchNewGRFBlitter may switch to a different one.
@@ -704,7 +703,7 @@ int openttd_main(std::span<std::string_view> arguments)
 		}
 	}
 
-	if (videodriver.empty() && !_ini_videodriver.empty()) videodriver = _ini_videodriver;
+	if (videodriver.empty() && !_ini_videodriver.empty()) videodriver = RustBytesView(_ini_videodriver);
 	DriverFactoryBase::SelectDriver(videodriver, Driver::DT_VIDEO);
 
 	InitializeSpriteSorter();
@@ -726,7 +725,7 @@ int openttd_main(std::span<std::string_view> arguments)
 	VideoDriver::GetInstance()->ClaimMousePointer();
 
 	BaseSounds::FindSets();
-	if (sounds_set.empty() && !BaseSounds::ini_set.empty()) sounds_set = BaseSounds::ini_set;
+	if (sounds_set.empty() && !_base_sounds_ini_set.empty()) sounds_set = RustBytesView(_base_sounds_ini_set);
 	if (!BaseSounds::SetSetByName(sounds_set)) {
 		if (sounds_set.empty() || !BaseSounds::SetSet({})) {
 			UserError("Failed to find a sounds set. Please acquire a sounds set for OpenTTD. See section 1.4 of README.md.");
@@ -737,7 +736,7 @@ int openttd_main(std::span<std::string_view> arguments)
 	}
 
 	BaseMusic::FindSets();
-	if (music_set.empty() && !BaseMusic::ini_set.empty()) music_set = BaseMusic::ini_set;
+	if (music_set.empty() && !_base_music_ini_set.empty()) music_set = RustBytesView(_base_music_ini_set);
 	if (!BaseMusic::SetSetByName(music_set)) {
 		if (music_set.empty() || !BaseMusic::SetSet({})) {
 			UserError("Failed to find a music set. Please acquire a music set for OpenTTD. See section 1.4 of README.md.");
@@ -747,10 +746,10 @@ int openttd_main(std::span<std::string_view> arguments)
 		}
 	}
 
-	if (sounddriver.empty() && !_ini_sounddriver.empty()) sounddriver = _ini_sounddriver;
+	if (sounddriver.empty() && !_ini_sounddriver.empty()) sounddriver = RustBytesView(_ini_sounddriver);
 	DriverFactoryBase::SelectDriver(sounddriver, Driver::DT_SOUND);
 
-	if (musicdriver.empty() && !_ini_musicdriver.empty()) musicdriver = _ini_musicdriver;
+	if (musicdriver.empty() && !_ini_musicdriver.empty()) musicdriver = RustBytesView(_ini_musicdriver);
 	DriverFactoryBase::SelectDriver(musicdriver, Driver::DT_MUSIC);
 
 	GenerateWorld(GWM_EMPTY, 64, 64); // Make the viewport initialization happy

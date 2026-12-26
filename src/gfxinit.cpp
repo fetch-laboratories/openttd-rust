@@ -35,11 +35,10 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.gui_scale = &_gui_scale,
 	.network_after_newgrf_scan = []() noexcept { NetworkAfterNewGRFScan(); },
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
-	.reinit_all_windows = []() noexcept { ReInitAllWindows(false); },
+	.reinit_all_windows = [](uint8_t zoom_changed) noexcept { ReInitAllWindows(zoom_changed != 0); },
 	.reset_layout_cache = [](uint8_t size) noexcept { Layouter::ResetFontCache(static_cast<FontSize>(size)); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
-	.support8bpp = &_support8bpp,
 	.update_cursor_size = []() noexcept { UpdateCursorSize(); },
 };
 /* Bound before main, as -h lists the base sets while the command line is read. */

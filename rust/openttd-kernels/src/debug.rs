@@ -443,7 +443,7 @@ pub(crate) fn debug_send_remote_messages() {
 /// handling whereas the latter depends on the `gui.developer` setting's value.
 ///
 /// This is to be called from the `GameLoop` thread.
-fn debug_reconsider_send_remote_messages() {
+pub(crate) fn debug_reconsider_send_remote_messages() {
     let console = crate::console::services();
     let enable = settings_client().gui.developer.get() >= 2 || (console.admin_console_updates)();
 

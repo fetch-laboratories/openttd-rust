@@ -428,7 +428,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     close_company_windows: unreachable1,
     close_construction_windows: unreachable0,
     company_admin_remove: unreachable2,
-    company_manager_face: unreachable0,
     delete_company: unreachable1,
     draw_string_company_colour: unreachable1,
     network_admin_company_new: unreachable1,
@@ -436,11 +435,9 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     network_server: unreachable0,
     new_competitor_timeout_has_fired: unreachable0,
     new_competitor_timeout_reset: unreachable1,
-    set_default_company_settings: unreachable2,
     show_buy_company_dialog: unreachable2,
     show_company_finances: unreachable1,
     snd_play_fx: unreachable1,
-    sync_company_settings: unreachable1,
 };
 
 /// `crate::packet::Services` with every callback unreachable.
@@ -586,7 +583,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     world: unreachable0,
 
     cursor_fix_at: ptr::null_mut(),
-    display_opt: ptr::null(),
     file_to_saveload_abstract: ptr::null(),
     is_network_server: ptr::null_mut(),
 
@@ -614,10 +610,8 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
-    set_sound_ini_set: unreachable1,
     sound: unreachable0,
     sound_has_output: unreachable0,
-    sound_ini_set_empty: unreachable0,
     vehicle_calendar_tables: unreachable0,
     window_tick: unreachable0,
 

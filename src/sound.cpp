@@ -169,7 +169,7 @@ void ChangeSoundSet(int index)
 	if (BaseSounds::GetIndexOfUsedSet() == index) return;
 
 	auto set = BaseSounds::GetSet(index);
-	BaseSounds::ini_set = set->Name();
+	RustBytesAssign(_base_sounds_ini_set, set->Name());
 	BaseSounds::SetSet(set);
 
 	MxCloseAllChannels();

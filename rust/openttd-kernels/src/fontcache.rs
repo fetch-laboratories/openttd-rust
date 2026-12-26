@@ -113,7 +113,7 @@ impl FontCacheSubSetting {
 /// `_fcsettings`.
 #[unsafe(export_name = "_fcsettings")]
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-static FCSETTINGS: GameState<FontCacheSettings> = GameState::new(FontCacheSettings {
+pub(crate) static FCSETTINGS: GameState<FontCacheSettings> = GameState::new(FontCacheSettings {
     small: FontCacheSubSetting::NONE,
     medium: FontCacheSubSetting::NONE,
     large: FontCacheSubSetting::NONE,

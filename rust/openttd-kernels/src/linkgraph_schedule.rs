@@ -30,10 +30,6 @@ crate::abi::service_table! {
     "OpenTTDScheduleServices" ["linkgraph_schedule"] => pub struct Services {
         /// The live link graphs' table.
         pub(crate) graphs: *const live::Services = &crate::test_tables::LINK_GRAPHS,
-        /// `GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads)` into a vector the leaf
-        /// builds on its first call and keeps: the span of the settings rows of
-        /// `GetLinkGraphJobDesc`. Growth record: retires with the settings tables' owner (#1321).
-        pub(crate) linkgraph_settings: extern "C" fn(*mut crate::saveload::descriptor::Table),
         /// The station link table.
         pub(crate) links: *const crate::station_service::Links = &crate::test_tables::STATION_LINKS,
         /// The shared table.
@@ -48,15 +44,6 @@ impl Services {
     pub(crate) fn graphs(&self) -> &live::Services {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &*self.graphs }
-    }
-    /// The settings rows of `GetLinkGraphJobDesc`, as the native settings table holds them.
-    pub(crate) fn linkgraph_settings(&self) -> crate::saveload::descriptor::Table {
-        let mut table = crate::saveload::descriptor::Table {
-            data: std::ptr::null(),
-            count: 0,
-        };
-        (self.linkgraph_settings)(&raw mut table);
-        table
     }
 }
 

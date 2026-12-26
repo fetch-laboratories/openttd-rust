@@ -50,8 +50,8 @@ void GameLoop();
 void CreateConsole();
 
 extern uint8_t _dirkeys;        ///< 1 = left, 2 = up, 4 = right, 8 = down
-extern bool _fullscreen;
-extern uint8_t _support8bpp;
+extern "C" bool _fullscreen; ///< Rust's static (gfx_func.rs), as _support8bpp.
+extern "C" uint8_t _support8bpp;
 extern CursorVars _cursor;
 extern bool _ctrl_pressed;   ///< Is Ctrl pressed?
 extern bool _shift_pressed;  ///< Is Shift pressed?
@@ -66,7 +66,7 @@ extern DrawPixelInfo _screen;
 extern bool _screen_disable_anim;   ///< Disable palette animation (important for 32bpp-anim blitter during giant screenshot)
 
 extern std::vector<Dimension> _resolutions;
-extern Dimension _cur_resolution;
+extern "C" Dimension _cur_resolution; ///< The current resolution: Rust's static (driver.rs).
 extern "C" Palette _cur_palette; ///< Current palette
 
 void HandleToolbarHotkey(int hotkey);

@@ -42,7 +42,6 @@ struct OpenTTDSessionServices {
 	const OpenTTDWorldServices *(*world)() noexcept OPENTTD_SERVICE_DEFAULT(world);
 
 	bool *cursor_fix_at;
-	const uint8_t *display_opt;
 	const AbstractFileType *file_to_saveload_abstract;
 	bool *is_network_server;
 
@@ -70,10 +69,8 @@ struct OpenTTDSessionServices {
 	void (*reset_session_stats)() noexcept OPENTTD_SERVICE_DEFAULT(reset_session_stats);
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
-	void (*set_sound_ini_set)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
 	void (*sound)() noexcept OPENTTD_SERVICE_DEFAULT(sound);
 	bool (*sound_has_output)() noexcept OPENTTD_SERVICE_DEFAULT(sound_has_output);
-	bool (*sound_ini_set_empty)() noexcept OPENTTD_SERVICE_DEFAULT(sound_ini_set_empty);
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 	void (*window_tick)() noexcept OPENTTD_SERVICE_DEFAULT(window_tick);
 
@@ -121,7 +118,6 @@ extern "C" {
 uint8_t openttd_rust_session_intro_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, bool);
 extern "C++" inline bool openttd_rust_session_intro(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, bool a2) { return openttd_rust_session_intro_abi(a0, a1, a2) != 0; }
 void openttd_rust_session_settings();
-void openttd_rust_settings_disable_elrail(const OpenTTDSessionServices *, int32_t new_value);
 uint8_t openttd_rust_session_switch_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, SwitchMode);
 extern "C++" inline bool openttd_rust_session_switch(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, SwitchMode a2) { return openttd_rust_session_switch_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_session_safe_load_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, OpenTTDSessionLoad *, GameMode);

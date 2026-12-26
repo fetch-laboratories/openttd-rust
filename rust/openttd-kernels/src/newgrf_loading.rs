@@ -104,7 +104,6 @@ crate::abi::layouts! {
         engine, engines, finance,
         generic, houses, objects, stations, types,
         game_loop_pause, update_newgrf_scan_status, user_error,
-        display_opt, set_display_opt,
         add_badge_classes_to_configuration,
         industry_legend, linkstats_legend, snd_copy_to_pool,
         sort_industries
@@ -351,18 +350,13 @@ pub struct Services {
     /// `UserError("{}", message)`, which does not return.
     pub(crate) user_error: extern "C" fn(*const u8, usize),
 
-    /// `_display_opt`.
-    pub(crate) display_opt: extern "C" fn() -> u8,
-    /// Store `_display_opt`.
-    set_display_opt: extern "C" fn(u8),
-
     /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
     /// badge windows, which retires with them (#3, phase 5).
     add_badge_classes_to_configuration: extern "C" fn(),
     /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
     industry_legend: extern "C" fn(),
     /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
-    linkstats_legend: extern "C" fn(),
+    pub(crate) linkstats_legend: extern "C" fn(),
     /// `SndCopyToPool` (`sound.cpp`), which allocates its entries from the Rust pool.
     pub(crate) snd_copy_to_pool: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
@@ -3029,7 +3023,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let economy_date_fract = timer::economy_date_fract();
 
     let tick_counter = tick_counter();
-    let display_opt = (s.display_opt)();
+    let display_opt = crate::transparency::display_opt();
 
     if (s.finance.networking)() {
         timer::set_calendar_year(settings_game().game_creation.starting_year.get());
@@ -3051,7 +3045,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         timer::set_economy_date_fract(0);
 
         set_tick_counter(0);
-        (s.set_display_opt)(0);
+        crate::transparency::set_display_opt(0);
     }
 
     initialize_patch_flags();
@@ -3237,7 +3231,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     timer::set_economy_date_fract(economy_date_fract);
 
     set_tick_counter(tick_counter);
-    (s.set_display_opt)(display_opt);
+    crate::transparency::set_display_opt(display_opt);
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
@@ -3255,9 +3249,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     game_loop_pause: crate::test_tables::unreachable0,
     update_newgrf_scan_status: crate::test_tables::unreachable3,
     user_error: crate::test_tables::unreachable2,
-
-    display_opt: crate::test_tables::unreachable0,
-    set_display_opt: crate::test_tables::unreachable1,
 
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,

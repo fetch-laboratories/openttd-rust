@@ -1,5 +1,4 @@
 add_subdirectory(script)
-add_subdirectory(settingsgen)
 add_subdirectory(strgen)
 
 if(OPTION_TOOLS_ONLY)
@@ -433,8 +432,6 @@ add_files(
     settings_gui.cpp
     settings_gui.h
     settings_internal.h
-    settings_table.h
-    settings_table.cpp
     settings_type.h
     ship.h
     ship_cmd.cpp

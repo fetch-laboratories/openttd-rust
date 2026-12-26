@@ -124,8 +124,6 @@ pub struct Services {
 
     /// `&_cursor.fix_at`.
     pub cursor_fix_at: *mut bool,
-    /// `&_display_opt`.
-    pub display_opt: *const u8,
     /// `&_file_to_saveload.ftype.abstract`.
     pub file_to_saveload_abstract: *const AbstractFileType,
     /// `&_is_network_server`.
@@ -181,14 +179,10 @@ pub struct Services {
     pub road_gui: extern "C" fn(),
     /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
     pub scripts_enabled: extern "C" fn() -> bool,
-    /// `BaseSounds::ini_set = name`.
-    pub set_sound_ini_set: extern "C" fn(ByteSpan),
     /// `SoundDriver::GetInstance()->MainLoop()`.
     pub sound: extern "C" fn(),
     /// `SoundDriver::GetInstance()->HasOutput()`.
     pub sound_has_output: extern "C" fn() -> bool,
-    /// `BaseSounds::ini_set.empty()`.
-    pub sound_ini_set_empty: extern "C" fn() -> bool,
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
     pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
     /// `CallWindowGameTickEvent()`.
@@ -284,12 +278,6 @@ impl Services {
     fn set_cursor_fix_at(&self, value: bool) {
         // SAFETY: The module's contract: the process-lifetime global, serialized.
         unsafe { self.cursor_fix_at.write(value) }
-    }
-    /// `_display_opt`; one field-sized load.
-    #[expect(unsafe_code, reason = "a load through the address C++ binds")]
-    fn display_opt(&self) -> u8 {
-        // SAFETY: As `set_cursor_fix_at`.
-        unsafe { self.display_opt.read() }
     }
     /// `_file_to_saveload.ftype.abstract`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
@@ -619,7 +607,7 @@ impl<'a> Session<'a> {
     /// that can be heard, which then becomes the configured one.
     fn warn_about_fallback_sound_set(&self) {
         let s = self.s;
-        if !(s.sound_ini_set_empty)() {
+        if !crate::base_media_sounds::ini_set_empty() {
             return;
         }
         let Some(used_set) = SoundsSet::media().used_base_set() else {
@@ -635,7 +623,7 @@ impl<'a> Session<'a> {
                 &EncodedString::default(),
                 CompanyID::Invalid,
             );
-            (s.set_sound_ini_set)(ByteSpan::of(&used_set.name));
+            crate::base_media_sounds::set_ini_set(&used_set.name);
         }
     }
     /// The frame's network continuations, bound to this entry.
@@ -1551,7 +1539,7 @@ impl<'a> Session<'a> {
         let s = self.s;
         if pause_mode().none()
             && crate::bitmath_func::has_bit(
-                s.display_opt(),
+                crate::transparency::display_opt(),
                 DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
             )
         {
@@ -1651,7 +1639,6 @@ crate::abi::layouts! {
         world,
 
         cursor_fix_at,
-        display_opt,
         file_to_saveload_abstract,
         is_network_server,
 
@@ -1679,10 +1666,8 @@ crate::abi::layouts! {
         reset_session_stats,
         road_gui,
         scripts_enabled,
-        set_sound_ini_set,
         sound,
         sound_has_output,
-        sound_ini_set_empty,
         vehicle_calendar_tables,
         window_tick,
 

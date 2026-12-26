@@ -13,7 +13,27 @@
 use crate::fontcache::clear_font_caches;
 use crate::fontcache::truetypefontcache::{get_glyph_width, map_char_to_glyph};
 use crate::game_state::GameState;
-use crate::gfx_type::{FontSize, FontSizes};
+use crate::gfx_type::{FontSize, FontSizes, Support8bpp};
+
+/// `_fullscreen`, which C++ reads and writes in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_fullscreen")]
+pub(crate) static FULLSCREEN: GameState<bool> = GameState::new(false);
+/// `_support8bpp`, which C++ reads in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_support8bpp")]
+pub(crate) static SUPPORT8BPP: GameState<Support8bpp> = GameState::new(Support8bpp::S8BPP_NONE);
+/// `_gui_scale_cfg`: GUI scale in config, which C++ reads and writes in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_gui_scale_cfg")]
+pub(crate) static GUI_SCALE_CFG: GameState<i32> = GameState::new(0);
+
+/// `_support8bpp`; one field-sized load.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
+pub(crate) fn support8bpp() -> Support8bpp {
+    // SAFETY: Game state is serialized, and only the settings store to it.
+    unsafe { SUPPORT8BPP.get().read() }
+}
 
 /// The first character of the width table.
 const FIRST: u32 = 32;

@@ -35,11 +35,14 @@ enum TransparencyOption : uint8_t {
 };
 
 typedef uint TransparencyOptionBits; ///< transparency option bits
-extern TransparencyOptionBits _transparency_opt;
-extern TransparencyOptionBits _transparency_lock;
-extern TransparencyOptionBits _invisibility_opt;
-extern uint8_t _display_opt;
-extern StationFacilities _facility_display_opt;
+/* Rust's statics (transparency.rs), read and written in place. */
+extern "C" {
+extern TransparencyOptionBits _transparency_opt; ///< The bits that should be transparent.
+extern TransparencyOptionBits _transparency_lock; ///< Prevent these bits from flipping with X.
+extern TransparencyOptionBits _invisibility_opt; ///< The bits that should be invisible.
+extern uint8_t _display_opt; ///< What do we want to draw/do?
+extern StationFacilities _facility_display_opt; ///< What station facilities to draw.
+}
 
 /**
  * Check if the transparency option bit is set

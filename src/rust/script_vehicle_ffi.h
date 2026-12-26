@@ -71,6 +71,9 @@ void OPENTTD_RUST_CALL openttd_rust_script_vehicle_list_default_group(const Open
 
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_base_station_is_valid(const OpenTTDScriptHostServices *, uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_game_settings_is_disabled_vehicle_type(uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_game_settings_is_valid(OpenTTDByteSpan setting);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_game_settings_get_value(OpenTTDByteSpan setting);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_game_settings_set_value(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, OpenTTDByteSpan setting, int64_t value);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_waypoint_is_valid(const OpenTTDScriptHostServices *, uint16_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_VEHICLE_FFI_H */

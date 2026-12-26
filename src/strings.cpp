@@ -38,7 +38,7 @@
 #include "rust/strings_ffi.h"
 #include "safeguards.h"
 
-std::string _config_language_file;                ///< The file (name) stored in the configuration.
+extern "C" RustVector<uint8_t> _config_language_file; ///< The file (name) stored in the configuration: Rust's static (strings.rs).
 
 /**
  * Encode a string with no parameters into an encoded string.
@@ -235,7 +235,7 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 	/* Rust reads and publishes the pack and opens the collator of the language. */
 	if (openttd_rust_read_language_pack(*lang) == 0) return false;
 
-	_config_language_file = FS2OTTD(GetLanguageFile(*_current_language).filename().native());
+	RustBytesAssign(_config_language_file, FS2OTTD(GetLanguageFile(*_current_language).filename().native()));
 
 #ifdef _WIN32
 	extern void Win32SetCurrentLocaleName(std::string iso_code);
@@ -307,7 +307,7 @@ void InitializeLanguagePacks()
 	/* Acquire the locale of the current system */
 	auto locale = GetCurrentLocale("LC_MESSAGES");
 
-	const LanguageMetadata *chosen_language = openttd_rust_choose_language(RustByteSpan(_config_language_file), locale.has_value() ? RustByteSpan(*locale) : OpenTTDByteSpan{});
+	const LanguageMetadata *chosen_language = openttd_rust_choose_language(RustByteSpan(RustBytesView(_config_language_file)), locale.has_value() ? RustByteSpan(*locale) : OpenTTDByteSpan{});
 	if (chosen_language == nullptr) UserError("No available language packs (invalid versions?)");
 
 	if (!ReadLanguagePack(chosen_language)) UserError("Can't read language pack '{}'", RustBytesView(chosen_language->file));

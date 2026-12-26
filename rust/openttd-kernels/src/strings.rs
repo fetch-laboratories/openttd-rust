@@ -19,6 +19,7 @@ mod units;
 
 pub(crate) use glyphs::{MissingGlyphSearcher, check_for_missing_glyphs};
 
+use crate::industrytype::NativeVec;
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
@@ -94,6 +95,12 @@ use crate::{language, town, townname, vehicle_base};
 use openttd_core::string_consumer::StringConsumer;
 use openttd_core::utf8;
 use std::convert::Infallible;
+
+/// `_config_language_file`: the file (name) stored in the configuration. C++ reads and writes it
+/// in place, under the game-state mutex.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_config_language_file")]
+pub(crate) static CONFIG_LANGUAGE_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// `_scan_for_gender_data`: are we scanning for the gender of the current string? (instead of
 /// formatting it)
@@ -1704,7 +1711,8 @@ pub extern "C" fn openttd_rust_get_string_ptr(string: u32) -> ByteSpan {
 #[cfg(test)]
 mod tests {
     use super::{SCC_COMMA, SCC_ZEROFILL_NUM, append_string};
-    use crate::language::testing::{code, install_strings};
+    use crate::industrytype::NativeVec;
+use crate::language::testing::{code, install_strings};
     use crate::strings_func::get_string;
     use crate::strings_type::StringParameterData::Integer;
     use crate::strings_type::{SPECSTR_COMPANY_NAME_START, SPECSTR_TOWNNAME_START, StringID};

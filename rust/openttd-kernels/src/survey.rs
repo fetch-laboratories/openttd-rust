@@ -21,11 +21,15 @@ use crate::math::{ceil, ceil_div};
 use crate::newgrf_config::{GRFConfig, GRFConfigFlag, GRFPalette, GRFStatus};
 use crate::raw_field::read_field;
 use crate::script_info::Info;
+use crate::settings::{GENERIC_SETTING_TABLES, SettingTable, custom_currency};
+use crate::settings_type::{settings_client, settings_game};
 use crate::social_integration::{SocialIntegrationPlugin, State};
+use crate::table::settings::{COMPANY_SETTINGS, CURRENCY_SETTINGS, MISC_SETTINGS};
 use crate::timer_game_common::{self as clock, ClockServices};
 use crate::timer_game_tick::tick_counter;
 use crate::vehicle_type::VehicleType;
 use crate::{timer_game_calendar, timer_game_economy};
+use std::ffi::c_void;
 
 /// `_vehicle_type_to_string`: lookup table to convert a `VehicleType` to a string.
 const VEHICLE_TYPE_TO_STRING: [(VehicleType, &str); 4] = [
@@ -80,6 +84,54 @@ fn survey_font(survey: &mut Value) {
     ] {
         survey.set(key, Value::String(get_font_name(fs)));
     }
+}
+
+/// `SurveySettingsTable`: convert a settings table to JSON. `object` is the object to get the
+/// settings from, and `skip_if_default` skips any settings that are on their default value.
+fn survey_settings_table(
+    survey: &mut Value,
+    table: SettingTable,
+    object: *mut c_void,
+    skip_if_default: bool,
+) {
+    for sd in table {
+        /* Skip any old settings we no longer save/load. */
+        if !sd.save.is_currently_valid() {
+            continue;
+        }
+
+        if skip_if_default && sd.is_default_value(object) {
+            continue;
+        }
+        if let Some(value) = survey.member(sd.name()) {
+            *value = Value::String(sd.format_value(object));
+        }
+    }
+}
+
+/// `SurveySettings`: convert settings to JSON.
+fn survey_settings(survey: &mut Value, skip_if_default: bool) {
+    let none = std::ptr::null_mut();
+    survey_settings_table(survey, MISC_SETTINGS, none, skip_if_default);
+    #[cfg(windows)]
+    survey_settings_table(
+        survey,
+        crate::settings::win32_settings(),
+        none,
+        skip_if_default,
+    );
+    let game = std::ptr::from_ref(settings_game()).cast_mut().cast();
+    for table in GENERIC_SETTING_TABLES {
+        survey_settings_table(survey, table, game, skip_if_default);
+    }
+    survey_settings_table(
+        survey,
+        CURRENCY_SETTINGS,
+        custom_currency(),
+        skip_if_default,
+    );
+    let company = settings_client().company.as_ptr().cast();
+    survey_settings_table(survey, COMPANY_SETTINGS, company, skip_if_default);
 }
 
 /// `SurveyCompanies`: convert company information to JSON.
@@ -343,6 +395,17 @@ pub unsafe extern "C" fn openttd_rust_survey_memory_to_text(survey: *mut Value, 
 pub unsafe extern "C" fn openttd_rust_survey_plugins(survey: *mut Value) {
     // SAFETY: The module's contract.
     survey_plugins(unsafe { &mut *survey });
+}
+
+/// `SurveySettings`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_settings(survey: *mut Value, skip_if_default: u8) {
+    // SAFETY: The module's contract.
+    survey_settings(unsafe { &mut *survey }, skip_if_default != 0);
 }
 
 /// `SurveyTimers`.

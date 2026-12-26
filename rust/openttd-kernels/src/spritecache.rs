@@ -57,7 +57,7 @@ use std::ffi::c_void;
 /// `_sprite_cache_size`: default of 4MB spritecache. C++ reads and writes it in place.
 #[unsafe(export_name = "_sprite_cache_size")]
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-static SPRITE_CACHE_SIZE: GameState<u32> = GameState::new(4);
+pub(crate) static SPRITE_CACHE_SIZE: GameState<u32> = GameState::new(4);
 
 /// The data of a loaded sprite: `std::unique_ptr<std::byte[]>`, aligned for any record.
 ///

@@ -39,6 +39,8 @@ crate::abi::service_table! {
         /// `NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey` of the
         /// settings' key pair.
         pub auth_client_key: extern "C" fn(),
+        /// `ChangeNetworkRestartTime(reset)`.
+        pub change_restart_time: extern "C" fn(u8),
         /// `CheckClientAndServerName()`.
         pub check_names: extern "C" fn(),
         /// `ServerNetworkAdminSocketHandler::CloseListeners()`.
@@ -70,8 +72,6 @@ crate::abi::service_table! {
         pub listen_admins: extern "C" fn(u16) -> bool,
         /// `ServerNetworkGameSocketHandler::Listen(port)`.
         pub listen_clients: extern "C" fn(u16) -> bool,
-        /// `ChangeNetworkRestartTime(true)`.
-        pub reset_restart_time: extern "C" fn(),
         /// `ci->client_playas = company`.
         pub set_info_company: extern "C" fn(*mut c_void, u8),
         /// Fill `_network_join` from the resolved connection string, the company and the password.
@@ -469,7 +469,7 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     }
     /* Update the static game info to set the values from the new game. */
     (s.update_game_info)();
-    (s.reset_restart_time)();
+    (s.change_restart_time)(1);
     if (unsafe { &*(session.world)() }.dedicated)() {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
         (s.admins_welcome)();

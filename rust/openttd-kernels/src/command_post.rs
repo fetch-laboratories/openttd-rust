@@ -1,8 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The commands Rust posts: `Command<cmd>::Post` of `CMD_PAUSE`, `CMD_SET_COMPANY_COLOUR`,
 //! `CMD_COMPANY_CTRL` and `CMD_CLEAR_ORDER_BACKUP`, each an argument struct posted through
-//! [`crate::command::internal_post`], the one `SendNet`, of `CMD_SET_COMPANY_MANAGER_FACE`,
-//! and the table of the posts.
+//! [`crate::command::internal_post`], the `SendNet` of `CMD_SET_COMPANY_MANAGER_FACE` and
+//! `CMD_CHANGE_COMPANY_SETTING`, and the table of the posts. [`crate::settings`] posts the two
+//! setting commands.
 //!
 //! The tables live for the process; each procedure is synchronous, and no borrow of company or
 //! world state crosses a native call or a procedure that can delete a company.
@@ -19,6 +20,7 @@ use crate::openttd::PauseMode;
 use crate::orders::CmdClearOrderBackup;
 use crate::services::{ByteSpan, CommandServices, Cost};
 use crate::session::CmdPause;
+use crate::settings_table::{CmdChangeCompanySetting, CmdChangeSetting};
 use crate::table::strings::STR_NULL;
 use crate::tile_type::TileIndex;
 
@@ -80,25 +82,53 @@ pub(crate) fn colour(shared: &crate::services::Services, primary: bool, colour: 
     )
 }
 
-/// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, company, cmf.style, cmf.bits)`:
-/// send the command without testing it locally.
+/// `Command<cmd>::SendNet(STR_NULL, company, args)`: send the command without testing it locally.
+fn send_net<C: PackCommand>(shared: &crate::services::Services, company: CompanyID, args: &C) {
+    crate::network_command::send_command(
+        ((shared.command_post)().network)(),
+        C::CMD,
+        STR_NULL,
+        std::ptr::null(),
+        company,
+        ByteSpan::of(&packed(args)),
+    );
+}
+
+/// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, company, cmf.style, cmf.bits)`.
 pub(crate) fn send_company_manager_face(
     shared: &crate::services::Services,
     company: CompanyID,
     cmf: &CompanyManagerFace,
 ) {
-    let data = packed(&CmdSetCompanyManagerFace {
+    let args = CmdSetCompanyManagerFace {
         style: cmf.style,
         bits: cmf.bits,
-    });
-    crate::network_command::send_command(
-        ((shared.command_post)().network)(),
-        CmdSetCompanyManagerFace::CMD,
-        STR_NULL,
-        std::ptr::null(),
-        company,
-        ByteSpan::of(&data),
-    );
+    };
+    send_net(shared, company, &args);
+}
+
+/// `Command<CMD_CHANGE_COMPANY_SETTING>::SendNet(STR_NULL, company, name, value)`.
+pub(crate) fn send_company_setting(
+    shared: &crate::services::Services,
+    company: CompanyID,
+    name: &[u8],
+    value: i32,
+) {
+    send_net(shared, company, &CmdChangeCompanySetting { name, value });
+}
+
+impl PostedCommand for CmdChangeSetting<&[u8]> {
+    type Context = crate::settings_table::Services;
+    fn proc(&self, _: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        crate::settings_table::cmd_change_setting(out, flags, *self);
+    }
+}
+
+impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
+    type Context = crate::settings_table::Services;
+    fn proc(&self, _: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        crate::settings_table::cmd_change_company_setting(out, flags, *self);
+    }
 }
 
 impl PostedCommand for CmdSetCompanyColour {

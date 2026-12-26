@@ -59,6 +59,10 @@ pub struct DateAddresses {
     pub competitor_period: *mut u32,
     /// `&_load_check_data.current_date`.
     pub load_check_current_date: *mut i32,
+    /// `&_load_check_data.landscape`, for the `PATS` chunk.
+    pub load_check_landscape: *mut crate::landscape_type::LandscapeType,
+    /// `&_load_check_data.starting_year`, for the `PATS` chunk.
+    pub load_check_starting_year: *mut i32,
 }
 
 crate::abi::layouts! {
@@ -68,6 +72,8 @@ crate::abi::layouts! {
         competitor_fired,
         competitor_period,
         load_check_current_date,
+        load_check_landscape,
+        load_check_starting_year,
     };
 }
 

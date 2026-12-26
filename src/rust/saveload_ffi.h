@@ -58,14 +58,6 @@ typedef struct OpenTTDSaveLoadCompatTable {
 	size_t count;
 } OpenTTDSaveLoadCompatTable;
 
-/** One native chunk handler, flattened once from ChunkHandlers(). */
-typedef struct OpenTTDSaveLoadChunk {
-	uint32_t id; ///< ChunkHandler::id.
-	ChunkType type; ///< ChunkHandler::type.
-	bool load_check; ///< ChunkHandler::load_check.
-	const struct ChunkHandler *handler;
-} OpenTTDSaveLoadChunk;
-
 /** Native leaves the codec calls, defined in saveload_table.h. */
 typedef struct OpenTTDSaveLoadServices OpenTTDSaveLoadServices;
 
@@ -80,23 +72,20 @@ void openttd_rust_saveload_dumper_close(void);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_flush(const OpenTTDSaveLoadServices *services, void *writer);
 
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_iterate_array(const OpenTTDSaveLoadServices *services, int32_t *index);
-int64_t openttd_rust_saveload_read_value(const OpenTTDSaveLoadServices *services, const void *ptr, uint32_t conv);
+int64_t openttd_rust_saveload_read_value(const void *ptr, uint32_t conv);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_write_value(const OpenTTDSaveLoadServices *services, void *ptr, uint32_t conv, int64_t val);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_copy(const OpenTTDSaveLoadServices *services, void *object, size_t length, uint32_t conv);
 void openttd_rust_saveload_set_array_index(uint32_t index);
 
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_object(const OpenTTDSaveLoadServices *services, void *object, const struct OpenTTDSaveLoadDescriptor *data, size_t count);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_table_header(const OpenTTDSaveLoadServices *services, const struct OpenTTDSaveLoadDescriptor *data, size_t count, void *saveloads, void *key);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_compat_table_header(const OpenTTDSaveLoadServices *services, const struct OpenTTDSaveLoadDescriptor *data, size_t count, const struct OpenTTDSaveLoadCompatDescriptor *compat, size_t compat_count, void *saveloads, void *key);
 
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunks(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunks(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_check_chunks(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_fix_pointers(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_null_pointers(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunk(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count, uint32_t id);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunk(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count, uint32_t id);
-uint32_t openttd_rust_saveload_chunk_entry(size_t index, uint8_t *native);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunks(const OpenTTDSaveLoadServices *services);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunks(const OpenTTDSaveLoadServices *services);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_check_chunks(const OpenTTDSaveLoadServices *services);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_fix_pointers(const OpenTTDSaveLoadServices *services);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_null_pointers(const OpenTTDSaveLoadServices *services);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunk(const OpenTTDSaveLoadServices *services, uint32_t id);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunk(const OpenTTDSaveLoadServices *services, uint32_t id);
 
 /* ScriptInstance::SaveEmpty, for SlScriptSaveEmpty. */
 OpenTTDRustSaveLoadStatus openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *services);

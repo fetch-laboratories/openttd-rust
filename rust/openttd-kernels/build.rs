@@ -1,5 +1,9 @@
 //! List every module that invokes `layouts!`, `shared_records!` or `service_table!`, so `abi::layout` needs no registry file,
-//! and generate `table::strings` from the master language file as strgen assigns its IDs.
+//! generate `table::strings` from the master language file as strgen assigns its IDs, and
+//! generate the tables of `table::settings` from `src/table/settings/*.ini`.
+
+#[path = "build/settingsgen.rs"]
+mod settingsgen;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -65,6 +69,19 @@ fn write_strings(out_dir: &Path) -> io::Result<()> {
     )
 }
 
+/// The setting tables. `CMake` passes whether the C++ build is a dedicated server's alone; without
+/// it, as in a check that links nothing, it is not.
+fn write_settings(out_dir: &Path) -> io::Result<()> {
+    const SETTINGS: &str = "../../src/table/settings";
+    const DEDICATED: &str = "OPENTTD_DEDICATED";
+    println!("cargo:rerun-if-changed={SETTINGS}");
+    println!("cargo:rerun-if-changed=build");
+    println!("cargo:rerun-if-env-changed={DEDICATED}");
+    let dedicated = env::var_os(DEDICATED).is_some();
+    let tables = settingsgen::tables(Path::new(SETTINGS), dedicated).map_err(io::Error::other)?;
+    write_if_changed(&out_dir.join("settings.rs"), &tables)
+}
+
 /// `icu.rs` binds the installed ICU library, which ends each symbol with the suffix `CMake`
 /// passes. Without one, as in a check that links nothing, the names have none.
 fn link_icu() {
@@ -82,6 +99,7 @@ fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
     let out_dir = env::var("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     write_strings(Path::new(&out_dir))?;
+    write_settings(Path::new(&out_dir))?;
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }

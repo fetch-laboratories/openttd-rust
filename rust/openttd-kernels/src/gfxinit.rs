@@ -68,8 +68,8 @@ crate::abi::service_table! {
         /// `VideoDriver::GetInstance()->QueueOnMainThread` of
         /// [`openttd_rust_real_change_blitter`] with the name, which lives for the process.
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),
-        /// `ReInitAllWindows(false)`.
-        pub reinit_all_windows: extern "C" fn(),
+        /// `ReInitAllWindows(zoom_changed)`.
+        pub reinit_all_windows: extern "C" fn(u8),
         /// `Layouter::ResetFontCache`.
         pub reset_layout_cache: extern "C" fn(FontSize),
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
@@ -77,8 +77,6 @@ crate::abi::service_table! {
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
         /// `ShowInfoI(message)`.
         pub show_info: extern "C" fn(ByteSpan),
-        /// `_support8bpp`.
-        pub support8bpp: *const Support8bpp,
         /// `UpdateCursorSize`.
         pub update_cursor_size: extern "C" fn(),
     }
@@ -389,7 +387,7 @@ fn current_blitter() -> BlitterKind {
 fn clear_caches() {
     clear_font_caches(FontSizes::ALL);
     gfx_clear_sprite_cache();
-    (services().reinit_all_windows)();
+    (services().reinit_all_windows)(0);
 }
 
 /// `RealChangeBlitter`.
@@ -480,8 +478,7 @@ const REPLACEMENT_BLITTERS: [ReplacementBlitter; 9] = [
     reason = "the current configs and the native 8bpp support"
 )]
 fn get_depth_wanted_by_grf() -> u8 {
-    // SAFETY: The table names the process-wide variable; one load.
-    let support8bpp = unsafe { services().support8bpp.read() };
+    let support8bpp = crate::gfx_func::support8bpp();
     let mut depth_wanted_by_grf = if support8bpp == Support8bpp::S8BPP_NONE {
         32
     } else {
@@ -536,7 +533,7 @@ fn switch_new_grf_blitter() -> bool {
     let depth_wanted_by_grf = get_depth_wanted_by_grf();
 
     let animation_wanted = crate::bitmath_func::has_bit(
-        (grf_services().display_opt)(),
+        crate::transparency::display_opt(),
         DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
     );
     let cur_blitter = current_blitter().name();

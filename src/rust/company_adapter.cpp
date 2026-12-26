@@ -93,14 +93,12 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.engines = []() noexcept { return &EngineServices(); },
 		.objectives = GetRustObjectivesServices,
-		.settings = GetRustSettingServices,
 		.station_lifecycle = RustStationLifecycleServices,
 		.allocate_company = Co_allocate_company,
 		.change_window_owner = [](uint8_t old_owner, uint8_t new_owner) noexcept { ChangeWindowOwner(CompanyID(old_owner), CompanyID(new_owner)); },
 		.close_company_windows = [](uint8_t company) noexcept { CloseCompanyWindows(CompanyID(company)); },
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
-		.company_manager_face = []() noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(_company_manager_face.data()), _company_manager_face.size()}; },
 		.delete_company = [](Company *c) noexcept { delete c; },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
 		.network_admin_company_new = [](Company *c) noexcept { NetworkAdminCompanyNew(c); },
@@ -108,11 +106,9 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_server = RustNetworkServer,
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
-		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
-		.sync_company_settings = [](const CompanySettings *settings) noexcept { SyncCompanySettings(settings); },
 	};
 	return services;
 }

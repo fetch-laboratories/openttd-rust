@@ -56,14 +56,42 @@ impl SwitchMode {
     pub const SM_JOIN_GAME: Self = Self(14);
 }
 
+use crate::game_state::GameState;
+
+/// `_save_config`: whether a change of a setting is saved to the configuration file. C++ reads and
+/// writes it in place, under the game-state mutex.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_save_config")]
+pub(crate) static SAVE_CONFIG: GameState<bool> = GameState::new(false);
+
+/// `_save_config`; one field-sized load.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
+pub(crate) fn save_config() -> bool {
+    // SAFETY: The static's contract.
+    unsafe { SAVE_CONFIG.get().read() }
+}
+
 /// `DisplayOptions : uint8_t`: display options, bit numbers of `_display_opt`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayOptions(u8);
 crate::enum_type::impl_underlying!(DisplayOptions, u8; to_underlying);
 impl DisplayOptions {
+    /// Display town names.
+    pub const DO_SHOW_TOWN_NAMES: Self = Self(0);
+    /// Display station names.
+    pub const DO_SHOW_STATION_NAMES: Self = Self(1);
+    /// Display signs.
+    pub const DO_SHOW_SIGNS: Self = Self(2);
     /// Perform palette animation.
     pub const DO_FULL_ANIMATION: Self = Self(3);
+    /// Also draw details of track and roads.
+    pub const DO_FULL_DETAIL: Self = Self(5);
+    /// Display waypoint names.
+    pub const DO_SHOW_WAYPOINT_NAMES: Self = Self(6);
+    /// Display signs, station names and waypoint names of opponent companies. Buoys and
+    /// oilrig-stations are always shown, even if this option is turned off.
+    pub const DO_SHOW_COMPETITOR_SIGNS: Self = Self(7);
 }
 
 /// Modes of pausing we've got. `enum class PauseMode : uint8_t`, retaining every underlying

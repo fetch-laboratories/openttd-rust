@@ -40,6 +40,8 @@ use std::cell::Cell;
 pub struct SettingsProfile(u8);
 crate::enum_type::impl_underlying!(SettingsProfile, u8; to_underlying);
 impl SettingsProfile {
+    /// Easy difficulty.
+    pub const SP_EASY: Self = Self(0);
     /// No profile, special "custom" highscore.
     pub const SP_CUSTOM: Self = Self(3);
 }
@@ -951,12 +953,13 @@ static SETTINGS_NEWGAME: GameState<GameSettings> = GameState::new(GameSettings::
 /// The current settings for this game: `_settings_client`, which C++ also reads and writes.
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_settings_client")]
-static SETTINGS_CLIENT: GameState<ClientSettings> = GameState::new(ClientSettings::zeroed());
+pub(crate) static SETTINGS_CLIENT: GameState<ClientSettings> =
+    GameState::new(ClientSettings::zeroed());
 /// Old vehicle settings, which were game settings before, and are company settings now. (Needed
 /// for savegame conversion)
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_old_vds")]
-static OLD_VDS: GameState<Cell<VehicleDefaultSettings>> =
+pub(crate) static OLD_VDS: GameState<Cell<VehicleDefaultSettings>> =
     GameState::new(Cell::new(VehicleDefaultSettings {
         servint_ispercent: false,
         servint_trains: 0,
@@ -967,11 +970,11 @@ static OLD_VDS: GameState<Cell<VehicleDefaultSettings>> =
 /// Old units from old savegames.
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_old_units")]
-static OLD_UNITS: GameState<Cell<u8>> = GameState::new(Cell::new(0));
+pub(crate) static OLD_UNITS: GameState<Cell<u8>> = GameState::new(Cell::new(0));
 /// Old difficulty level from old savegames.
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_old_diff_level")]
-static OLD_DIFF_LEVEL: GameState<Cell<u8>> = GameState::new(Cell::new(0));
+pub(crate) static OLD_DIFF_LEVEL: GameState<Cell<u8>> = GameState::new(Cell::new(0));
 
 /// `_settings_game`.
 #[expect(unsafe_code, reason = "borrows the process-wide settings")]
@@ -1014,7 +1017,7 @@ pub(crate) fn old_units() -> &'static Cell<u8> {
 impl GameSettings {
     /// The value-initialized settings: zeroes, and strings without storage.
     #[expect(unsafe_code, reason = "a zeroed record of integers and empty strings")]
-    const fn zeroed() -> Self {
+    pub(crate) const fn zeroed() -> Self {
         // SAFETY: Zero is a value of every scalar member, and a vector of no elements and no
         // capacity never uses its address.
         unsafe { std::mem::MaybeUninit::zeroed().assume_init() }
@@ -1139,21 +1142,12 @@ pub(crate) fn publish_newgame_settings() {
     }
 }
 
-/// Free the strings of a `GameSettings` that C++ holds in a local variable.
-#[expect(unsafe_code, reason = "an export for the C++ facade")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_settings_free_strings(settings: &GameSettings) {
-    settings.locale.digit_group_separator.take();
-    settings.locale.digit_group_separator_currency.take();
-    settings.locale.digit_decimal_separator.take();
-}
-
 /// Possible values for the `place_houses` setting (`settings_type.h`), retaining every underlying byte.
-/// `PH_ALLOWED` (1) has no Rust reader; the settings table stays native.
+/// `PH_ALLOWED` (1) has no Rust reader.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaceHouses(u8);
-crate::enum_type::impl_underlying!(PlaceHouses, u8; from_underlying);
+crate::enum_type::impl_underlying!(PlaceHouses, u8; from_underlying, to_underlying);
 impl PlaceHouses {
     /// Placing houses is forbidden.
     pub const PH_FORBIDDEN: Self = Self(0);
@@ -1161,11 +1155,76 @@ impl PlaceHouses {
     pub const PH_ALLOWED_CONSTRUCTED: Self = Self(2);
 }
 
+/// Possible options for the Borders pulldown in the Genworld GUI (`BorderFlagPresets`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BorderFlagPresets(u8);
+crate::enum_type::impl_underlying!(BorderFlagPresets, u8; to_underlying);
+impl BorderFlagPresets {
+    /// Random borders.
+    pub const BFP_RANDOM: Self = Self(0);
+    /// Water on every border.
+    pub const BFP_INFINITE_WATER: Self = Self(2);
+}
+
+/// Possible values for the `use_relay_service` setting (`UseRelayService`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UseRelayService(u8);
+crate::enum_type::impl_underlying!(UseRelayService, u8; to_underlying);
+impl UseRelayService {
+    /// Ask before the relay service is used.
+    pub const URS_ASK: Self = Self(1);
+    /// Use the relay service.
+    pub const URS_ALLOW: Self = Self(2);
+}
+
+/// Right-click to close window actions (`RightClickClose`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RightClickClose(u8);
+crate::enum_type::impl_underlying!(RightClickClose, u8; to_underlying);
+impl RightClickClose {
+    /// A right click closes no window.
+    pub const RCC_NO: Self = Self(0);
+    /// A right click closes every window but the sticky ones.
+    pub const RCC_YES_EXCEPT_STICKY: Self = Self(2);
+}
+
+/// Settings relating to viewport/smallmap scrolling (`ViewportScrollMode`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportScrollMode(u8);
+crate::enum_type::impl_underlying!(ViewportScrollMode, u8; to_underlying);
+impl ViewportScrollMode {
+    /// Viewport moves with mouse movement on holding right mouse button, cursor position is
+    /// fixed.
+    pub const VSM_VIEWPORT_RMB_FIXED: Self = Self(0);
+    /// Map moves with mouse movement on holding right mouse button, cursor moves.
+    #[cfg(unix)]
+    pub const VSM_MAP_RMB: Self = Self(2);
+    /// Map moves with mouse movement on holding left mouse button, cursor moves.
+    pub const VSM_MAP_LMB: Self = Self(3);
+}
+
+/// Settings related to scroll wheel behavior (`ScrollWheelScrollingSetting`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollWheelScrollingSetting(u8);
+crate::enum_type::impl_underlying!(ScrollWheelScrollingSetting, u8; to_underlying);
+impl ScrollWheelScrollingSetting {
+    /// Scroll wheel zooms the map.
+    pub const SWS_ZOOM_MAP: Self = Self(0);
+    /// Scroll wheel has no effect.
+    pub const SWS_OFF: Self = Self(2);
+}
+
 /// Native `settings_type.h::TimekeepingUnits`: possible values for the `timekeeping_units`
 /// setting.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TimekeepingUnits(u8);
+crate::enum_type::impl_underlying!(TimekeepingUnits, u8; to_underlying);
 impl TimekeepingUnits {
     /// `TKU_CALENDAR`.
     pub const TKU_CALENDAR: Self = Self(0);
@@ -1223,6 +1282,7 @@ impl IndustryDensity {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParticipateSurvey(u8);
+crate::enum_type::impl_underlying!(ParticipateSurvey, u8; to_underlying);
 impl ParticipateSurvey {
     /// Ask whether the user wants to participate.
     pub const PS_ASK: Self = Self(0);
@@ -1233,10 +1293,6 @@ impl ParticipateSurvey {
     )]
     pub const PS_NO: Self = Self(1);
     /// Participate in the survey.
-    #[allow(
-        dead_code,
-        reason = "Retain the canonical PS_YES setting value while ParticipateSurvey is reproduced."
-    )]
     pub const PS_YES: Self = Self(2);
 }
 

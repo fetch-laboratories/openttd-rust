@@ -33,8 +33,6 @@
 #include "safeguards.h"
 
 uint8_t _dirkeys;        ///< 1 = left, 2 = up, 4 = right, 8 = down
-bool _fullscreen;
-uint8_t _support8bpp;
 CursorVars _cursor;
 bool _ctrl_pressed;   ///< Is Ctrl pressed?
 bool _shift_pressed;  ///< Is Shift pressed?
@@ -58,7 +56,6 @@ static ReusableBuffer<uint8_t> _cursor_backup;
 ZoomLevel _gui_zoom = ZoomLevel::Normal; ///< GUI Zoom level
 ZoomLevel _font_zoom = _gui_zoom;           ///< Sprite font Zoom level (not clamped)
 int _gui_scale       = MIN_INTERFACE_SCALE; ///< GUI scale, 100 is 100%.
-int _gui_scale_cfg;                         ///< GUI scale in config.
 
 /**
  * The rect for repaint.

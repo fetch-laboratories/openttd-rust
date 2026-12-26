@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "../landscape_type.h"
 
 /** Each address lives for the process; the Rust DATE handler reads the record once per entry. */
 struct OpenTTDDateAddresses {
@@ -13,6 +14,8 @@ struct OpenTTDDateAddresses {
 	bool *competitor_fired; ///< &_new_competitor_timeout.fired.
 	uint32_t *competitor_period; ///< &_new_competitor_timeout.period.value.
 	int32_t *load_check_current_date; ///< &_load_check_data.current_date.
+	LandscapeType *load_check_landscape; ///< &_load_check_data.landscape, for the PATS chunk.
+	int32_t *load_check_starting_year; ///< &_load_check_data.starting_year, for the PATS chunk.
 };
 
 #endif /* RUST_MISC_SL_TABLE_H */

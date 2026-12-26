@@ -35,7 +35,6 @@ openttd_rust_override_get | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #736
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #736
-openttd_rust_saveload_chunk_entry | src/tests/session.cpp | #669
 openttd_rust_saveload_load_chunk | tools/simulation/saveload-codec-console.hpp | #1406
 openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp | #1406
 openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #736

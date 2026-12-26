@@ -52,7 +52,7 @@ static const uint ZOOM_BASE_SHIFT = to_underlying(ZoomLevel::Normal);
 static uint const ZOOM_BASE = 1U << ZOOM_BASE_SHIFT;
 
 extern int _gui_scale;
-extern int _gui_scale_cfg;
+extern "C" int _gui_scale_cfg; ///< GUI scale in config: Rust's static (gfx_func.rs).
 
 extern ZoomLevel _gui_zoom;
 extern ZoomLevel _font_zoom;

@@ -2,6 +2,9 @@
 //! Types related to zooming in and out, from `zoom_type.h`.
 use openttd_core::base_bitset_type;
 
+/// `MAX_INTERFACE_SCALE`: the largest GUI scale, in percent.
+pub const MAX_INTERFACE_SCALE: i32 = 500;
+
 /// `ZoomLevel`: all zoom levels we know. The underlying type is signed so subtract-and-Clamp
 /// works without need for casting.
 #[repr(transparent)]
