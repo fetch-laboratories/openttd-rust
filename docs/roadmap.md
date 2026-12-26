@@ -134,7 +134,7 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 | Work | State | Next action |
 | --- | --- | --- |
 | Platform cadence | Passed at merge 375 ([51892353177](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51892353177)) | Next at merge 385 ([every 10th](root-workflow.md#cadences)) |
-| Tools batch | [#1528](https://github.com/fetch-laboratories/openttd-rust/issues/1528) collects items | Its condition (#1520 merged) is met: running beside the ports, without a slot |
+| Tools batch | #1528 merged (m377) | Root opens the next collecting issue with its first item and picks at the stocktake after merge 382 |
 | Speed set & stocktake | Stocktake counts at merge 370, profile at merge 356 and owed for merge 370, in a slot that a port frees (`.local/worktrees/root-stocktake-345`). In a busy session run it in halves | Next stocktake after merge 382 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
