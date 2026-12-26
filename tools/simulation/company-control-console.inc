@@ -6,7 +6,6 @@
 #include "town.h"
 #include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
-#include "window_func.h"
 #include "window_gui.h"
 
 static bool _company_control_capture = false;
@@ -69,10 +68,8 @@ struct CompanyControlListener : Window {
 	}
 	void OnInvalidateData(int data, bool gui_scope) override
 	{
-		if (gui_scope) FixtureAbort(__LINE__);
-		CompanyControlEvent("data", this->window_class, this->window_number, data);
+		CompanyControlEvent(gui_scope ? "gui-data" : "data", this->window_class, this->window_number, data);
 	}
-	void OnPaint() override {}
 };
 #ifndef WITH_RUST
 /* The candidate runs the nested command in Rust. */
@@ -116,8 +113,7 @@ static void CompanyControlProbe()
 	const std::array<Window *, 6> listeners{
 		new CompanyControlListener(WC_SEND_NETWORK_MSG, DESTTYPE_TEAM),
 		new CompanyControlListener(WC_COMPANY, 0),
-		new CompanyControlListener(WC_SIGN_LIST, 0),
-		new CompanyControlListener(WC_GOALS_LIST, 0),
+		new CompanyControlListener(WC_SIGN_LIST, 0), new CompanyControlListener(WC_GOALS_LIST, 0),
 		new CompanyControlListener(WC_COMPANY_COLOUR, 0),
 		new CompanyControlListener(WC_CLIENT_LIST, 0),
 	};
