@@ -25,6 +25,7 @@
 #include "string_func.h"
 #include "stringfilter_type.h"
 #include "strings_func.h"
+#include "tilehighlight_func.h"
 #include "widget_type.h"
 #include "window_func.h"
 #include "window_gui.h"

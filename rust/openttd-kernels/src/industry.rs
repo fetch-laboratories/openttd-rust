@@ -98,7 +98,6 @@ pub(crate) use policy::{
 #[cfg(test)]
 mod evidence_tests;
 mod lifecycle;
-pub use lifecycle::LifecycleServices;
 pub(crate) use lifecycle::{
     trigger_industry_animation, trigger_industry_randomisation, trigger_industry_tile_animation,
     trigger_industry_tile_randomisation,
@@ -571,7 +570,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
 /// `TriggerIndustryRandomisation` then `TriggerIndustryAnimation` for `IndustryTick`.
 fn trigger_industry_tick(i: *mut Industry, svc: &Services) {
     let size_x = svc.shared().map().size_x();
-    // SAFETY: The caller's live industry; `resolver().lifecycle()` lives for the process.
+    // SAFETY: The caller's live industry.
     unsafe {
         trigger_industry_randomisation(i, IndustryRandomTrigger::IndustryTick, size_x, svc);
         trigger_industry_animation(i, IndustryAnimationTrigger::IndustryTick, size_x, svc);
@@ -2418,10 +2417,6 @@ crate::abi::layouts! {
         kind => type,
         founder,
     };
-    "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
-        subsidies,
-
-    };
 }
 
 #[cfg(test)]
@@ -2705,7 +2700,6 @@ mod production_policy_tests {
         let mut s = services(shared);
         s.resolver = Box::leak(Box::new(resolver::ResolverServices {
             shared,
-            lifecycle: ptr::null(),
             tile: ptr::null(),
             unhandled: unreachable4,
             existing_town: unreachable1,

@@ -246,7 +246,7 @@ impl Services {
         clippy::cast_sign_loss,
         reason = "the int months are stored into the uint16_t remaining"
     )]
-    fn award_to(&self, s: *mut Subsidy, company: CompanyID) {
+    fn award_to(s: *mut Subsidy, company: CompanyID) {
         // This private callee is reached after the original IsAwarded test.
         // SAFETY: A live subsidy; one field-sized store.
         unsafe { (*s).awarded = company };
@@ -611,7 +611,7 @@ impl Services {
     }
     /// Original `DeleteSubsidyWith`: delete the subsidies associated with a given cargo source
     /// type and id.
-    pub(crate) fn delete_with(&self, source: Source) {
+    pub(crate) fn delete_with(source: Source) {
         let mut dirty = false;
         for s in SUBSIDY_POOL.iter() {
             // SAFETY: A live subsidy, not read after its deletion.
@@ -728,7 +728,7 @@ impl Services {
                                 );
                                 subsidised = true;
                                 if !(*s).is_awarded() {
-                                    self.award_to(s, company);
+                                    Self::award_to(s, company);
                                 }
                             }
                             true
@@ -742,7 +742,7 @@ impl Services {
                         subsidised = true;
                         // SAFETY: The live subsidy; one field-sized read.
                         if unsafe { !(*s).is_awarded() } {
-                            self.award_to(s, company);
+                            Self::award_to(s, company);
                         }
                     }
                 }
@@ -937,7 +937,7 @@ mod tests {
     /// parameters and the duration, then the award events.
     #[test]
     fn award_to_announces_the_original_news_and_events() {
-        let s = services();
+        services();
         let _names = cargo_names(&[5]);
         let id = SubsidyID::from_base(42);
         let subsidies = TestSubsidies::new();
@@ -951,7 +951,7 @@ mod tests {
             1,
         )]);
         take();
-        s.award_to(subsidy, CompanyID::from_base(2));
+        Services::award_to(subsidy, CompanyID::from_base(2));
         let name = formatted(STR_COMPANY_NAME.base(), &[2]);
         let awarded = ScriptEvent::subsidy_awarded(id);
         assert_eq!(

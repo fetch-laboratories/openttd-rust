@@ -632,10 +632,10 @@ fn subsidies_end_with_their_company_and_their_ends() {
     );
 
     world.offers(&all);
-    world.s.delete_with(town(3));
+    Services::delete_with(town(3));
     assert_eq!((World::live(), take_dirty()), (all.to_vec(), 0));
     // The same number as an industry's is not the town's.
-    world.s.delete_with(industry(0));
+    Services::delete_with(industry(0));
     assert_eq!((World::live(), take_dirty()), (all[1..2].to_vec(), 1));
     assert_eq!(
         world.parts(),

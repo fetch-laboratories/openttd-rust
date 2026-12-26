@@ -53,7 +53,6 @@ IndustrySpec *openttd_rust_industry_specs();
 IndustryTileSpec *openttd_rust_industry_tile_specs();
 
 
-struct OpenTTDIndustryLifecycleServices;
 typedef struct OpenTTDIndustrySpecHandle OpenTTDIndustrySpecHandle;
 typedef struct OpenTTDIndustryGenerationContext OpenTTDIndustryGenerationContext;
 typedef struct OpenTTDIndustryGenerationServices OpenTTDIndustryGenerationServices;

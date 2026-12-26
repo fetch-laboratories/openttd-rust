@@ -1240,8 +1240,7 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
         }
         (*t).psa_list.clear();
     }
-    // SAFETY: The canonical subsidy owner table outlives the synchronous call.
-    unsafe { &*s.subsidies }.delete_with(crate::source_type::Source::town(super::index(t)));
+    crate::subsidy::Services::delete_with(crate::source_type::Source::town(super::index(t)));
     delete_newgrf_inspect_window(
         GrfSpecFeature::GSF_FAKE_TOWNS,
         u32::from(super::index(t).base()),

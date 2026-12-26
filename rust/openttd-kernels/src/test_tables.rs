@@ -623,17 +623,10 @@ pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services
 pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
     crate::industry::resolver::ResolverServices {
         shared: ptr::null(),
-        lifecycle: ptr::null(),
         tile: ptr::null(),
         unhandled: unreachable4,
         existing_town: unreachable1,
         make_town: unreachable3,
-    };
-
-/// `crate::industry::LifecycleServices` with every callback unreachable.
-pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
-    crate::industry::LifecycleServices {
-        subsidies: unreachable0,
     };
 
 /// `crate::orders::Leaves` with every callback unreachable.

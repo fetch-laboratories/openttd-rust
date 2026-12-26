@@ -332,7 +332,7 @@ fn sizing_at_the_left_takes_whole_steps_to_either_side() {
 
     let size = |x: i32, y: i32| {
         move_mouse(x, y);
-        assert!(handle_window_dragging() == EventState::ES_HANDLED);
+        assert_eq!(handle_window_dragging(), EventState::ES_HANDLED);
         [w.left(), w.top(), w.width(), w.height()]
     };
     assert_eq!(size(482, 229), [486, 100, 214, 130]);
@@ -342,9 +342,9 @@ fn sizing_at_the_left_takes_whole_steps_to_either_side() {
     assert_eq!(size(900, 217), [570, 100, 130, 120]);
 
     set_ctrl_and_left_button(false, false);
-    assert!(handle_window_dragging() == EventState::ES_HANDLED);
+    assert_eq!(handle_window_dragging(), EventState::ES_HANDLED);
     assert!(!w.flags().test(WindowFlag::SizingLeft));
-    assert!(handle_window_dragging() == EventState::ES_NOT_HANDLED);
+    assert_eq!(handle_window_dragging(), EventState::ES_NOT_HANDLED);
 }
 
 /// The sizes are compared as `int16_t`: one that has no place there counts as negative.

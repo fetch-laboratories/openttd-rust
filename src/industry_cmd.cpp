@@ -61,7 +61,6 @@
 #include "rust/environment_services.h"
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
-#include "rust/industry_lifecycle_table.h"
 #include "rust/industry_table.h"
 #include "rust/command_cost_native_services.h"
 #include "rust/orders_ffi.h"
@@ -435,14 +434,6 @@ static const OpenTTDIndustryServices _industry_services = {
 };
 const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_services; }
 
-/** Packed map, resolver and shared station/cargo services only.
- * Destruction may reenter; Rust holds no industry or registry borrow across a slot. */
-static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
-	.subsidies = RustSubsidyServices,
-
-};
-const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices() { return _industry_lifecycle_services; }
-
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices()
 {
 	static const OpenTTDIndustryGenerationServices services = {
@@ -489,7 +480,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDIndustryResolverServices.hpp"
 #include "abi-visit-OpenTTDIndustryServices.hpp"
-#include "abi-visit-OpenTTDIndustryLifecycleServices.hpp"
 #include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
 #include "abi-visit-OpenTTDIndustryCostServices.hpp"
@@ -498,7 +488,6 @@ bool CheckAbi_industry_cmd()
 {
 	return AbiServicesComplete(GetIndustryResolverServices()) &&
 		AbiServicesComplete(GetIndustryRustServices()) &&
-		AbiServicesComplete(GetIndustryLifecycleRustServices()) &&
 		AbiServicesComplete(GetIndustryGenerationServices()) &&
 		AbiServicesComplete(GetIndustryTileServices()) &&
 		AbiServicesComplete(GetIndustryCostServices()) &&

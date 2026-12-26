@@ -8,11 +8,13 @@
 /** @file window_adapter.cpp The windows that are still C++, for Rust (`window.rs`): the handler table that makes their virtual calls, and what only C++ can make and free. */
 
 #include "../stdafx.h"
+#include "../hotkeys.h"
 #include "../strings_func.h"
 #include "../tilehighlight_type.h"
 #include "../vehicle_base.h"
 #include "../viewport_type.h"
 #include "../window_gui.h"
+#include "../table/strings.h"
 #include "service_table_check.hpp"
 #include "string_sink_ffi.h"
 #include "widget_table.h"

@@ -352,7 +352,6 @@ fn dispatch_left_click_event(w: WindowRef, pt: Point, click_count: i32) {
 /// The default size of a window that fits on the screen but is not below its smallest size.
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
     reason = "std::min<int16_t> and std::max<int16_t> cast before they compare"
 )]
 fn default_size(default: i16, screen: i32, smallest: u32) -> i16 {
