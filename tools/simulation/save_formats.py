@@ -10,6 +10,8 @@ compression filter but the LZMA load of the intro game.
   game's, and its content packed again by the libraries the game links, called here in the
   blocks the filters use. The result must be the file, byte for byte. The original's files
   prove this expectation.
+  The harness forbids threads in every other scenario, whose saves fall back to the
+  calling thread; here a run with the thread that falls back fails.
 - **Loading.** The run with the thread starts from the file that the other game wrote in
   the same format without it.
 - **Errors.** Each damaged stream goes through `load_errors.py`'s `LoadCheck` and load,
@@ -59,6 +61,9 @@ WRONG_FORMATS = {
     "lzma:": (LZMA, 2),
     "bogus": (LZMA, 2),
 }
+
+# The debug line of a save that could not start its thread.
+NO_THREAD = "Cannot create savegame thread"
 
 MEMORY_CHUNK_SIZE = 128 * 1024  # The dumper's blocks and the filters' output buffers.
 LZO_BUFFER_SIZE = 8192
@@ -222,6 +227,8 @@ def unpack_lzo(packed: bytes) -> bytes:
         (size,) = struct.unpack_from(">I", packed, at + 4)
         length = ctypes.c_size_t(LZO_BUFFER_SIZE)
         block = packed[at + 8 : at + 8 + size]
+        if len(block) != size:
+            raise RuntimeError(f"the LZO block at {at} is cut short")
         if lib.lzo1x_decompress_safe(block, size, out, ctypes.byref(length), None):
             raise RuntimeError(f"the LZO block at {at} does not unpack")
         payload += out.raw[: length.value]
@@ -407,15 +414,18 @@ class Formats:
                 self.world,
                 self.folder / role / name,
                 {
+                    "native_threads": threaded,
                     "settings": {
                         "misc": {"savegame_format": value},
                         "gui": {"threaded_saves": str(threaded).lower()},
-                    }
+                    },
                 },
             )
             if (outcome := load_outcome(run)) != "loaded":
                 problems.append(f"{name}: {role}: {outcome}")
                 continue
+            if threaded and any(NO_THREAD in line for line in run["log"]):
+                problems.append(f"{name}: {role} saved without its thread")
             files[role] = run["dir"] / "save/loaded.sav"
             file = files[role].read_bytes()
             data = unpack(file)
@@ -425,9 +435,12 @@ class Formats:
                 )
             worlds[role] = run["dir"] / "unpacked.sav"
             worlds[role].write_bytes(data)
-        if len(worlds) == len(self.games) and (
-            differences := core.compare_pair(worlds)
-        ):
+        if len(worlds) < len(self.games):
+            return files, problems
+        # The format's tag, which `none` replaces, and the version.
+        if len({world.read_bytes()[:8] for world in worlds.values()}) != 1:
+            problems.append(f"{name}: the versions differ")
+        if differences := core.compare_pair(worlds):
             problems.append(f"{name}: saves differ: {differences}")
         return files, problems
 

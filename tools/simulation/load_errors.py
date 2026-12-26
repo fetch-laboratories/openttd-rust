@@ -578,7 +578,8 @@ def load(
         "timeout": game.timeout,
         "isolate": False,
         "instructions": None,
-        "native_threads": False,
+        # The launcher forbids threads unless the scenario asks for them.
+        "native_threads": scenario.get("native_threads", False),
     }
     return core.read_game(core.execute_game(plan))
 
