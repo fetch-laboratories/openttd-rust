@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "debug.h"
 #include "newgrf.h"
-#include "gfx_layout.h"
 #include "gfx_func.h"
 #include "blitter/factory.hpp"
 #include "network/network_func.h"
@@ -33,10 +32,10 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.font_zoom = reinterpret_cast<const int8_t *>(&_font_zoom),
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
 	.gui_scale = &_gui_scale,
+	.gui_zoom = reinterpret_cast<const int8_t *>(&_gui_zoom),
 	.network_after_newgrf_scan = []() noexcept { NetworkAfterNewGRFScan(); },
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
 	.reinit_all_windows = [](uint8_t zoom_changed) noexcept { ReInitAllWindows(zoom_changed != 0); },
-	.reset_layout_cache = [](uint8_t size) noexcept { Layouter::ResetFontCache(static_cast<FontSize>(size)); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
 	.update_cursor_size = []() noexcept { UpdateCursorSize(); },

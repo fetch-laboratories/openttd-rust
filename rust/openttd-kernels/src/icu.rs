@@ -6,7 +6,8 @@
  */
 
 //! The installed ICU library: collation, text search and text boundaries (`string.cpp` and
-//! `strings.cpp` under `WITH_ICU_I18N`), through its C functions.
+//! `strings.cpp` under `WITH_ICU_I18N`), and the direction and scripts of a text
+//! (`gfx_layout_icu.cpp`), through its C functions.
 //!
 //! The feature `icu-i18n` builds this module, and `CMake` sets it with the library's version
 //! suffix, because ICU ends each symbol's name with its major version.
@@ -17,7 +18,11 @@
 //! and does nothing when the status it is given already holds a failure.
 
 use crate::game_state::GameState;
+#[cfg(feature = "harfbuzz")]
+use crate::scriptrun::UScriptCode;
 use std::ffi::{CStr, c_char, c_void};
+#[cfg(feature = "harfbuzz")]
+use std::marker::PhantomData;
 use std::ptr::NonNull;
 
 /// `UErrorCode`: zero is success, a negative value a warning and a positive one a failure.
@@ -112,6 +117,31 @@ icu_functions! {
         break_iterator: *mut c_void,
         status: *mut UErrorCode,
     ) -> *mut c_void;
+}
+
+#[cfg(feature = "harfbuzz")]
+icu_functions! {
+    fn ubidi_close(bidi: *mut c_void);
+    fn ubidi_countRuns(bidi: *mut c_void, status: *mut UErrorCode) -> i32;
+    fn ubidi_getLogicalRun(
+        bidi: *const c_void,
+        logical_position: i32,
+        logical_limit: *mut i32,
+        level: *mut u8,
+    );
+    fn ubidi_open() -> *mut c_void;
+    fn ubidi_reorderVisual(levels: *const u8, length: i32, index_map: *mut i32);
+    fn ubidi_setPara(
+        bidi: *mut c_void,
+        text: *const u16,
+        length: i32,
+        para_level: u8,
+        embedding_levels: *mut u8,
+        status: *mut UErrorCode,
+    );
+    fn u_errorName(code: UErrorCode) -> *const c_char;
+    fn uscript_getScript(codepoint: i32, status: *mut UErrorCode) -> UScriptCode;
+    fn uscript_getShortName(script_code: UScriptCode) -> *const c_char;
 }
 
 /// A length as ICU takes it.
@@ -309,6 +339,9 @@ impl BreakIteratorType {
     pub(crate) const UBRK_CHARACTER: Self = Self(0);
     /// `UBRK_WORD`.
     pub(crate) const UBRK_WORD: Self = Self(1);
+    /// `UBRK_LINE`.
+    #[cfg(feature = "harfbuzz")]
+    pub(crate) const UBRK_LINE: Self = Self(2);
 }
 
 /// `icu::BreakIterator`. Positions are UTF-16 indices.
@@ -319,7 +352,8 @@ impl BreakIterator {
     /// `icu::BreakIterator::DONE`.
     pub(crate) const DONE: i32 = -1;
 
-    /// `icu::BreakIterator::createCharacterInstance` or `createWordInstance`.
+    /// `icu::BreakIterator::createCharacterInstance`, `createWordInstance` or
+    /// `createLineInstance`, which must succeed.
     #[expect(unsafe_code, reason = "an ICU call on a terminated name")]
     pub(crate) fn open(r#type: BreakIteratorType, locale: &CStr) -> Self {
         let mut status = U_ZERO_ERROR;
@@ -405,5 +439,153 @@ impl Drop for BreakIterator {
     fn drop(&mut self) {
         // SAFETY: The module's contract: open until now, and not used afterwards.
         unsafe { ubrk_close(self.0.as_ptr()) };
+    }
+}
+
+/// `U_FAILURE`: a status that is one, as an error.
+#[cfg(feature = "harfbuzz")]
+const fn check(status: UErrorCode) -> Result<(), Error> {
+    if status <= U_ZERO_ERROR {
+        Ok(())
+    } else {
+        Err(Error(status))
+    }
+}
+
+/// `UErrorCode` of a call that failed.
+#[cfg(feature = "harfbuzz")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Error(UErrorCode);
+
+#[cfg(feature = "harfbuzz")]
+impl std::fmt::Display for Error {
+    /// `u_errorName`.
+    #[expect(unsafe_code, reason = "a view of a constant of the library")]
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // SAFETY: ICU gives a terminated constant text for every number.
+        let name = unsafe { CStr::from_ptr(u_errorName(self.0)) };
+        f.write_str(&name.to_string_lossy())
+    }
+}
+
+/// `UBiDiLevel`: an embedding level of a text. Text of an odd level runs from right to left.
+#[cfg(feature = "harfbuzz")]
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UBiDiLevel(u8);
+#[cfg(feature = "harfbuzz")]
+impl UBiDiLevel {
+    /// `UBIDI_LTR`, as the level of a paragraph.
+    pub(crate) const UBIDI_LTR: Self = Self(0);
+    /// `UBIDI_RTL`, as the level of a paragraph.
+    pub(crate) const UBIDI_RTL: Self = Self(1);
+
+    /// Whether text of this level runs from right to left.
+    pub(crate) const fn is_rtl(self) -> bool {
+        self.0 & 1 == 1
+    }
+}
+
+/// `UBiDi`: the embedding levels of a paragraph. It is null only without memory, which the
+/// calls below then report.
+#[cfg(feature = "harfbuzz")]
+#[derive(Debug)]
+pub(crate) struct UBiDi<'a>(*mut c_void, PhantomData<&'a [u16]>);
+
+#[cfg(feature = "harfbuzz")]
+impl<'a> UBiDi<'a> {
+    /// `ubidi_open` and `ubidi_setPara`: the levels of `text`, whose own level is `para_level`.
+    #[expect(unsafe_code, reason = "ICU calls on a new handle and a borrowed text")]
+    pub(crate) fn new(text: &'a [u16], para_level: UBiDiLevel) -> Result<Self, Error> {
+        let mut status = U_ZERO_ERROR;
+        // SAFETY: The module's contract; ICU keeps the address of the text, which stays borrowed
+        // as long as the handle is open.
+        let bidi = Self(unsafe { ubidi_open() }, PhantomData);
+        // SAFETY: As above.
+        unsafe {
+            ubidi_setPara(
+                bidi.0,
+                text.as_ptr(),
+                length(text.len()),
+                para_level.0,
+                std::ptr::null_mut(),
+                &raw mut status,
+            );
+        }
+        check(status).map(|()| bidi)
+    }
+
+    /// `ubidi_countRuns`.
+    #[expect(unsafe_code, reason = "an ICU call on an open handle")]
+    pub(crate) fn count_runs(&mut self) -> Result<usize, Error> {
+        let mut status = U_ZERO_ERROR;
+        // SAFETY: The module's contract.
+        let count = unsafe { ubidi_countRuns(self.0, &raw mut status) };
+        check(status).map(|()| usize::try_from(count).unwrap_or(0))
+    }
+
+    /// `ubidi_getLogicalRun`: the end and the level of the run that `logical_position` is in.
+    #[expect(unsafe_code, reason = "an ICU call on an open handle")]
+    pub(crate) fn get_logical_run(&self, logical_position: usize) -> (usize, UBiDiLevel) {
+        let (mut limit, mut level) = (0, 0);
+        // SAFETY: The module's contract; both results are writable.
+        unsafe {
+            ubidi_getLogicalRun(
+                self.0,
+                length(logical_position),
+                &raw mut limit,
+                &raw mut level,
+            );
+        }
+        let limit = usize::try_from(limit).expect("a run ends within its text");
+        (limit, UBiDiLevel(level))
+    }
+}
+
+#[cfg(feature = "harfbuzz")]
+impl Drop for UBiDi<'_> {
+    #[expect(unsafe_code, reason = "closes the handle the levels own")]
+    fn drop(&mut self) {
+        // SAFETY: The module's contract: open until now, and not used afterwards.
+        unsafe { ubidi_close(self.0) };
+    }
+}
+
+/// `ubidi_reorderVisual`: the logical index of each run in visual order, by the runs' levels.
+#[cfg(feature = "harfbuzz")]
+#[expect(unsafe_code, reason = "ICU fills a vector")]
+pub(crate) fn reorder_visual(levels: &[UBiDiLevel]) -> Vec<usize> {
+    let mut vis_to_log = vec![0; levels.len()];
+    // SAFETY: A level is one byte, and both arrays have this length.
+    unsafe {
+        ubidi_reorderVisual(
+            levels.as_ptr().cast(),
+            length(levels.len()),
+            vis_to_log.as_mut_ptr(),
+        );
+    }
+    vis_to_log
+        .into_iter()
+        .map(|index| usize::try_from(index).expect("ICU gives an index of each run"))
+        .collect()
+}
+
+/// `uscript_getScript`: the script of a character.
+#[cfg(feature = "harfbuzz")]
+#[expect(unsafe_code, reason = "an ICU call on a number")]
+pub(crate) fn get_script(codepoint: u32) -> UScriptCode {
+    let mut status = U_ZERO_ERROR;
+    // SAFETY: ICU checks the number, and the status is writable.
+    unsafe { uscript_getScript(codepoint.cast_signed(), &raw mut status) }
+}
+
+/// `uscript_getShortName`: the ISO 15924 name of a script, if it has one.
+#[cfg(feature = "harfbuzz")]
+#[expect(unsafe_code, reason = "a view of a constant of the library")]
+pub(crate) fn get_short_name(script_code: UScriptCode) -> Option<&'static CStr> {
+    // SAFETY: ICU gives null or a terminated constant text for every number.
+    unsafe {
+        let name = uscript_getShortName(script_code);
+        (!name.is_null()).then(|| CStr::from_ptr(name))
     }
 }

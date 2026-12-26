@@ -129,6 +129,15 @@ class StopRecord(TypedDict):
     reason: str
 
 
+class AloneRecord(TypedDict):
+    """What a scenario's candidate did when it ran alone (`candidate_alone.py`)."""
+
+    failures: list[str]
+    # Why the preparation with the candidate in both roles did not finish.
+    unprepared: list[str]
+    reports: list[str]
+
+
 class Result(TypedDict):
     """One scenario's report entry. Mode-, role- and family-specific keys go
     through findings(); a TypedDict names only literal keys."""
@@ -146,6 +155,8 @@ class Result(TypedDict):
     sanitizer: NotRequired[dict[str, Any]]
     # A sanitized scenario whose reference its own memory error stops (#1241).
     reference_stop: NotRequired[StopRecord]
+    # Set by `--candidate-alone`; a pair ran too if anything is in it (#1533).
+    candidate_alone: NotRequired[AloneRecord]
     passed: NotRequired[bool]
     seconds: NotRequired[float]
 

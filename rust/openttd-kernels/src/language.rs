@@ -315,6 +315,9 @@ fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
     #[cfg(feature = "icu-i18n")]
     crate::icu::open_collator(isocode(&lang.header));
 
+    #[cfg(feature = "harfbuzz")]
+    crate::gfx_layout_icu::initialize_layouter(isocode(&lang.header));
+
     true
 }
 

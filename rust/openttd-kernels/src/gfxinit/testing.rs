@@ -4,6 +4,7 @@
 
 use super::{ServiceSlot, Services};
 use crate::blitter::{BlitterKind, openttd_rust_blitter_bind};
+use crate::gfx_layout_native;
 use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
@@ -50,8 +51,15 @@ extern "C" fn queue_real_change_blitter(name: ByteSpan) {
 extern "C" fn show_info(message: ByteSpan) {
     record(format!("info {}", text(message)));
 }
-extern "C" fn reset_layout_cache(fs: FontSize) {
+extern "C" fn reset_script_cache(fs: FontSize) {
     record(format!("reset layout {}", font_size_to_name(fs)));
+}
+/// Record each reset of the text layout, as a platform with a layout of its own sees it.
+pub(crate) fn record_layout_resets() {
+    gfx_layout_native::SERVICES.exchange(leak(gfx_layout_native::Services {
+        reset_script_cache,
+        ..gfx_layout_native::Services::TEST_TABLE
+    }));
 }
 /// The answer of an operating system without a comparison of its own.
 extern "C" fn os_string_compare(_: ByteSpan, _: ByteSpan) -> i32 {
@@ -71,10 +79,10 @@ pub(crate) fn table() -> Services {
         clear_system_sprites,
         font_zoom: &raw const FONT_ZOOM,
         gui_scale: &raw const GUI_SCALE,
+        gui_zoom: &raw const GUI_ZOOM,
         network_after_newgrf_scan,
         queue_real_change_blitter,
         reinit_all_windows,
-        reset_layout_cache,
         show_info,
         ..Services::TEST_TABLE
     }
@@ -84,6 +92,8 @@ pub(crate) fn table() -> Services {
 static FONT_ZOOM: ZoomLevel = ZoomLevel::Normal;
 /// `_gui_scale`.
 static GUI_SCALE: i32 = 100;
+/// `_gui_zoom` at that scale.
+static GUI_ZOOM: ZoomLevel = ZoomLevel::Normal;
 
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
 /// shared table with `shared`'s entries. The default palette is the Windows one.

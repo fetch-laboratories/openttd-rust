@@ -107,10 +107,11 @@ fn main() -> io::Result<()> {
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }
-    // The functions that `freetype.rs` and `fontconfig.rs` bind.
+    // The functions that `freetype.rs`, `fontconfig.rs` and `harfbuzz.rs` bind.
     for (feature, library) in [
         ("CARGO_FEATURE_FREETYPE", "freetype"),
         ("CARGO_FEATURE_FONTCONFIG", "fontconfig"),
+        ("CARGO_FEATURE_HARFBUZZ", "harfbuzz"),
     ] {
         if env::var_os(feature).is_some() {
             println!("cargo:rustc-link-lib={library}");

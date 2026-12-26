@@ -133,6 +133,11 @@ mod genworld;
 
 mod geometry_type;
 mod gfx_func;
+mod gfx_layout;
+mod gfx_layout_fallback;
+#[cfg(feature = "harfbuzz")]
+mod gfx_layout_icu;
+mod gfx_layout_native;
 pub mod gfx_type;
 mod gfxinit;
 mod goal_base;
@@ -142,6 +147,8 @@ mod ground_vehicle;
 pub mod group;
 pub mod group_cmd;
 pub mod group_type;
+#[cfg(feature = "harfbuzz")]
+mod harfbuzz;
 mod heightmap;
 mod highscore;
 mod history;
@@ -173,6 +180,7 @@ mod linkgraph_schedule;
 pub mod linkgraph_type;
 mod livery;
 mod local_time;
+mod lrucache;
 mod map;
 mod map_func;
 mod map_type;
@@ -371,6 +379,8 @@ mod script_vehiclelist;
 mod script_viewport;
 mod script_waypoint;
 mod script_waypointlist;
+#[cfg(any(feature = "harfbuzz", test))]
+mod scriptrun;
 pub mod services;
 pub mod services_assert;
 mod session;

@@ -78,7 +78,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games).
+Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
 1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
@@ -121,15 +121,14 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): all are taken, and the next port also waits until a build waits less than about 20 minutes.
+An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): five are taken, and the next port waits until a build waits less than about 20 minutes (48 at merge 374).
 
 | Port | Waits on |
 | --- | --- |
 | #1501 PR 1b (command posting), with a partner if its two parts hold | Nothing. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
-| #1520 PR B (HTTP; #1539) | Its first review round and a merge of `rust-migration` with #1320's CI files; then root's bootstrap Full |
-| #1402 PR 2 (text layout; #1534) | Its first review round. #1403 PR 2 waits for it |
+| #1520 PR B (HTTP; #1539) | Its last preflight; then root's bootstrap Full |
 | #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`), with up to two partners once its shared commit is pushed | Nothing. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1403 PR 1 (screen, cursor, shapes, sprites; #1535), then PR 2 (drawing text; about 1,400) by the same agent | #1402 PR 2, with which PR 1 conflicts; then its last preflight and `native`. PR 2 is being written on a join with #1402 PR 2; #1507 PR 1b waits for it |
+| #1403 PR 1 (screen, cursor, shapes, sprites; #1535), then PR 2 (drawing text; about 1,400) by the same agent | PR 1: its merge of `rust-migration` with #1402 PR 2 and #1320, then its last preflight and `native`. PR 2 is being written on that join; #1507 PR 1b waits for it |
 | #1404 PR 1a (viewport drawing, sprite sorting) | #1403 PR 1, on whose reviewed head it starts. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
 
 | Work | State | Next action |
