@@ -30,6 +30,7 @@ from .newgrf_loading import (
     grf,
     grf_property,
     info,
+    param,
     sprite_binding,
     word,
 )
@@ -257,7 +258,8 @@ def canals(file: File) -> None:
 
 
 # Engines by their local IDs, which are the original's: those of vehicles of the save, but for
-# the last multihead engine and bus, which the purchase lists still show.
+# the last multihead engine and bus, which the purchase lists still show, and the plain
+# helicopter, whose rotor has no sprites and which `vehicle_changes` makes of a stacked one.
 SPRITE_PROPERTY = {TRAINS: 0x12, ROADVEHICLES: 0x0E, SHIPS: 0x08, AIRCRAFT: 0x08}
 FLAGS_PROPERTY = {TRAINS: 0x27, ROADVEHICLES: 0x1C, SHIPS: 0x17, AIRCRAFT: 0x17}
 SPRITE_STACK = 0x80
@@ -266,7 +268,7 @@ MULTIHEAD, HEAD, OVERRIDDEN_WAGON, LOADED_WAGON, FAILED_WAGON = 22, 26, 31, 57, 
 SOLD_MULTIHEAD = 25
 STACKED_BUS, TRUCK, SOLD_BUS = 2, 23, 3
 FERRY, STACKED_SHIP = 3, 4
-PLANE, HELICOPTER, STACKED_HELICOPTER, PLAIN_HELICOPTER = 9, 39, 32, 38
+PLANE, HELICOPTER, STACKED_HELICOPTER, PLAIN_HELICOPTER = 9, 38, 39, 40
 # Local engine IDs whose vehicles show a sprite of the file.
 CUSTOM_ENGINES = {
     TRAINS: (
@@ -312,6 +314,7 @@ def stack(file: File, feature: int) -> int:
 
 
 def vehicles(file: File) -> None:
+    file.add(param(0x8E, 5))  # The height that train icons move down by.
     for feature, engines in CUSTOM_ENGINES.items():
         for local in engines:
             file.add(grf_property(feature, local, SPRITE_PROPERTY[feature], b"\xfd"))
@@ -358,7 +361,6 @@ def vehicles(file: File) -> None:
     file.add(sprite_binding(AIRCRAFT, [HELICOPTER], [], chosen))
     chosen = file.lookup(AIRCRAFT, VEHICLE_VARIABLES, 3, (-10, -16))
     file.add(sprite_binding(AIRCRAFT, [HELICOPTER], [], chosen, override=True))
-    file.add(sprite_binding(AIRCRAFT, [STACKED_HELICOPTER], [], stack(file, AIRCRAFT)))
     rotor = stack(file, AIRCRAFT)
     file.add(sprite_binding(AIRCRAFT, [STACKED_HELICOPTER], [], rotor, override=True))
 
@@ -460,30 +462,54 @@ def md5sum(contents: bytes) -> bytes:
 
 
 CUSTOM, CUSTOM_REVERSED = 0xFD, 0xFE  # CUSTOM_VEHICLE_SPRITENUM and its reversed one.
-SHADOW, ROTOR, ARTICULATED = 4, 6, 1
+SHADOW, ROTOR = 4, 6
+FLIPPED = 1 << 4  # VehicleRailFlag::Flipped.
+
+
+def paths(row: core.Row) -> dict[str, str]:
+    """The path of each member of a vehicle, by its own name."""
+    return {path.rsplit("/", 1)[-1]: path for path in row}
 
 
 def vehicle_changes(chunks: core.Chunks) -> dict[int, dict[str, int]]:
-    """Every vehicle of CUSTOM_ENGINES shows custom sprites; the rear head reversed ones."""
-    changes = {}
-    for index, row in core.rows(chunks).items():
-        found = {path.rsplit("/", 1)[-1]: path for path in row}
+    """Every vehicle of CUSTOM_ENGINES shows custom sprites. The rear head and one lorry show
+    reversed ones, one wagon is flipped, and one stacked helicopter becomes a plain one."""
+    changes: dict[int, dict[str, int]] = {}
+    seen: set[tuple[int, int]] = set()
+    rows = core.rows(chunks)
+    plain: list[int] = []  # The parts of the plain helicopter.
+    for index, row in rows.items():
+        found = paths(row)
         if "engine_type" not in found:
             continue
         feature = row["type"]
         local = row[found["engine_type"]] - FIRST_ENGINE[feature]
         if local not in CUSTOM_ENGINES[feature]:
             continue
-        subtype = row[found["subtype"]]
-        if feature == AIRCRAFT and subtype in (SHADOW, ROTOR):
+        change = changes.setdefault(index, {})
+        if feature == AIRCRAFT and row[found["subtype"]] in (SHADOW, ROTOR):
             continue
+        first = (feature, local) not in seen
+        if (feature, local) == (AIRCRAFT, STACKED_HELICOPTER) and first:
+            part = index
+            while part >= 0:  # A saved link is an index plus one.
+                plain.append(part)
+                part = rows[part][paths(rows[part])["next"]] - 1
+        seen.add((feature, local))
+        lorry = feature == ROADVEHICLES and local == TRUCK and first
         rear = feature == TRAINS and local == MULTIHEAD and row[found["spritenum"]] % 2
-        path = found["spritenum"]
-        changes[index] = {path: CUSTOM_REVERSED if rear else CUSTOM}
-    kinds = {core.rows(chunks)[index]["type"] for index in changes}
-    if kinds != set(CUSTOM_ENGINES):
-        raise RuntimeError(f"the save has custom vehicles of types {kinds} alone")
-    return changes
+        change[found["spritenum"]] = CUSTOM_REVERSED if rear or lorry else CUSTOM
+        if feature == TRAINS and local == OVERRIDDEN_WAGON and first:
+            change["train[0]/flags"] = row["train[0]/flags"] ^ FLIPPED
+    for part in plain:
+        path = paths(rows[part])["engine_type"]
+        changes[part][path] = FIRST_ENGINE[AIRCRAFT] + PLAIN_HELICOPTER
+    kinds = {feature for feature, _ in seen}
+    if kinds != set(CUSTOM_ENGINES) or len(plain) != 3:
+        raise RuntimeError(
+            f"the save has vehicles of types {kinds}, plain ones {plain}"
+        )
+    return {index: change for index, change in changes.items() if change}
 
 
 def lookup_save(save: Path, folder: Path) -> Path:

@@ -711,7 +711,9 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-b", SCRIPTS[scenario["gui"]].blitter, "-d", "driver=1"]
+    script = SCRIPTS[scenario["gui"]]
+    levels = "driver=1,grf=1" if script.newgrf_lookups else "driver=1"
+    return ["-b", script.blitter, "-d", levels]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -928,6 +930,8 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
+    if SCRIPTS[name].newgrf_lookups:
+        newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [
             f"{mode}: {problem}"
