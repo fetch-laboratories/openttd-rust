@@ -2590,10 +2590,35 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         body = f"{PULL['body']}\n\n## Residue\n\n- The private cursors stay.\n"
         with (
             patch.dict(PULL, body=body),
+            patch.object(ci, "closing_issues", return_value=set()),
             self.assertRaisesRegex(ValueError, "no open issue holds"),
         ):
             self.enqueue()
         self.assertEqual(self.merges(), [])
+
+    def test_a_closing_colon_or_a_linked_issue_closes_the_holder(self) -> None:
+        linked = json.dumps({"closingIssuesReferences": [{"number": 9}]})
+        with patch.object(ci, "gh", return_value=linked):
+            self.assertEqual(
+                ci.closing_issues("example/fork", 170, "Closes: #1401"), {1401, 9}
+            )
+
+    def test_a_failed_read_refuses_rather_than_passes_residue(self) -> None:
+        # A 503 past the retries must not let a handoff to #1041 through.
+        body = "## Known limits\n\nFor #1041: broadcast addresses.\n"
+        failure = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")
+        missing = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404")
+        with (
+            patch.object(ci, "closing_issues", return_value=set()),
+            patch.object(ci, "api", side_effect=failure),
+            self.assertRaisesRegex(ValueError, "cannot verify"),
+        ):
+            ci.unheld_residue("example/fork", 170, body)
+        with (
+            patch.object(ci, "closing_issues", return_value=set()),
+            patch.object(ci, "api", side_effect=missing),
+        ):
+            self.assertEqual(ci.unheld_residue("example/fork", 170, body), [])
 
     def output(self) -> str:
         return "\n".join(str(c.args[0]) for c in self.printed.call_args_list)

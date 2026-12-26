@@ -3,12 +3,13 @@
 `docs/planning.md#issue-placement-and-deferral`: a line in the giver's own PR
 holds nothing, because the receiver's planner reads only its own issue (#1441).
 `problems` reads the PR body's `## Residue` and `## Known limits` and names each
-item that links no comment on an open issue (or open PR) other than one this PR
-closes:
+item that links no comment on an open issue that will do it: not an issue this
+PR closes, not a PR, and not a tracker (an issue with `TRACKER_SUB_ISSUES` or
+more sub-issues, such as a phase plan or #156, whose sub-issues do the work):
 
 - an item of `## Residue` holds work, unless it is "None" naming no other
-  issue and no phase ("None beyond PR B"), or names only an issue the PR is part
-  of and does not close, or a later PR of it ("PR 2 of #1397");
+  issue and no phase ("None beyond PR B"), or names only an open issue the PR
+  is part of and does not close, or a later PR of it ("PR 2 of #1397");
 - an item of `## Known limits` that names another issue or a phase hands work
   to it, so it needs the same link; one that names neither is a note and passes;
 - an item that links an ADR is held by that standing decision (a platform it
@@ -25,6 +26,9 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 RULE = "docs/planning.md#issue-placement-and-deferral"
+# Trackers hold 7 to 25 sub-issues (#669, #156, #1067, #1393, #1505); an issue
+# that does work holds at most 2 (#736).
+TRACKER_SUB_ISSUES = 3
 SECTIONS = ("Residue", "Known limits")
 
 _HEADING = re.compile(r"^##\s+(.+?)\s*$", re.M)
@@ -54,6 +58,7 @@ class Ref:
 
     pull: bool
     open: bool
+    tracker: bool = False
 
 
 def sections(body: str) -> dict[str, str]:
@@ -118,8 +123,12 @@ def _reasons(
             reasons.append(f"comment {comment} does not exist")
         elif on in closes:
             reasons.append(f"it links #{on}, which this PR closes")
+        elif known.pull:
+            reasons.append(f"it links a comment on PR #{on}, which does no work")
         elif not known.open:
             reasons.append(f"it links #{on}, which is closed")
+        elif known.tracker:
+            reasons.append(f"it links #{on}, a tracker: use the sub-issue that does it")
         else:
             held = True
     return held, reasons
@@ -137,7 +146,9 @@ def problems(
     `comment_issue(id)` gives the issue or PR a comment is on, or None when there
     is no such comment; `ref(n)` what number n is, or None when it is nothing."""
     found: list[str] = []
-    own = set(part_of) - set(closes)
+    own = {
+        n for n in set(part_of) - set(closes) if (r := ref(n)) and r.open and not r.pull
+    }
     for item in items(body):
         held, reasons = _reasons(item, closes, comment_issue, ref)
         if held or (not reasons and _ADR.search(item.text)):

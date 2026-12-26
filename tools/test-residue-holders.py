@@ -22,9 +22,12 @@ REFS = {
     1495: rh.Ref(True, False),
     1520: rh.Ref(False, True),
     656: rh.Ref(False, False),
+    1505: rh.Ref(False, True, tracker=True),
+    1563: rh.Ref(True, True),
+    1500: rh.Ref(False, False),
     736: rh.Ref(False, True),
 }
-COMMENTS = {11: 736, 12: 1401, 13: 656, 14: 1043}
+COMMENTS = {11: 736, 12: 1401, 13: 656, 14: 1043, 15: 1505, 16: 1563}
 
 
 def check(
@@ -111,6 +114,23 @@ class RefusedTests(unittest.TestCase):
         ):
             with self.subTest(residue=residue):
                 self.assertEqual(len(check(residue)), 1)
+
+    def test_a_tracker_or_a_pr_does_not_hold_work(self) -> None:
+        # #1563 parked phase-6 slots on phase 5's tracker #1505.
+        for link, why in (
+            (f"{URL}/1505#issuecomment-15", "a tracker"),
+            (
+                "https://github.com/example/fork/pull/1563#issuecomment-16",
+                "on PR #1563",
+            ),
+        ):
+            with self.subTest(link=link):
+                found = check(f"- The exception slots stay: {link}")
+                self.assertEqual(len(found), 1)
+                self.assertIn(why, found[0])
+
+    def test_a_later_pr_of_a_closed_own_issue_is_refused(self) -> None:
+        self.assertEqual(len(check("- The HTTP queue: PR 2.", part={1500})), 1)
 
     def test_one_line_names_each_unheld_item(self) -> None:
         found = check(f"- A: #1043.\n- B: {URL}/1043#issuecomment-14\n- C stays.")
