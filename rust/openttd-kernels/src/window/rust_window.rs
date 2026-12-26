@@ -289,6 +289,7 @@ pub(crate) fn allocate_window_desc_front(
     window_number: WindowNumber,
     open: impl FnOnce(WindowNumber) -> WindowRef,
 ) -> Option<WindowRef> {
+    assert_none_borrowed();
     let is_open = bring_window_to_front_by_id(desc.desc().cls(), window_number).is_some();
     (!is_open).then(|| open(window_number))
 }
