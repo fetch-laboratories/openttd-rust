@@ -44,6 +44,16 @@ crate::abi::shared_records! {
     }
 }
 
+impl TextStyle {
+    /// The default arguments of `DrawString`.
+    pub(crate) const DEFAULT: Self = Self {
+        colour: TextColour::TC_FROMSTRING,
+        align: StringAlignment::SA_LEFT,
+        underline: false,
+        fontsize: FontSize::FS_NORMAL,
+    };
+}
+
 /// Where the glyphs of a line go.
 #[derive(Clone, Copy)]
 struct GlyphArea {

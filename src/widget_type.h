@@ -314,7 +314,7 @@ public:
 	inline uint GetHorizontalStepSize(SizingType sizing) const;
 	inline uint GetVerticalStepSize(SizingType sizing) const;
 
-	void Draw(const Window *w);
+	inline void Draw(const Window *w);
 	inline void SetDirty(const Window *w) const;
 
 	Rect GetCurrentRect() const
@@ -330,8 +330,6 @@ public:
 protected:
 	/** For a derived class, whose constructor writes the record. */
 	NWidgetBase() {}
-
-	void DrawClass(const Window *w);
 
 	inline void StoreSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height);
 };
@@ -612,7 +610,6 @@ public:
 	inline bool IsEmpty() { return this->children.empty(); }
 
 	void UnfocusWidgets(Window *parent_window);
-	void DrawSelf(const Window *w);
 
 	/**
 	 * Clears the container, deleting all widgets that were contained.
@@ -654,10 +651,10 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Stacked;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Stacked;
 
-	NWidgetStacked(WidgetID index) : NWidgetContainer(NWidgetClass::Stacked, NWID_SELECTION, index) {}
+	/** Only the parser of parts makes one. */
+	NWidgetStacked() = delete;
 
 	bool SetDisplayedPlane(int plane) { return openttd_rust_nwidget_set_displayed_plane(this, plane) != 0; }
-	void DrawSelf(const Window *w);
 };
 
 /**
@@ -669,8 +666,8 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Layer;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Layer;
 
-	NWidgetLayer(WidgetID index) : NWidgetContainer(NWidgetClass::Layer, NWID_LAYER, index) {}
-	void DrawSelf(const Window *w);
+	/** Only the parser of parts makes one. */
+	NWidgetLayer() = delete;
 };
 
 /** Container with pre/inter/post child space. */
@@ -680,7 +677,6 @@ public:
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Matrix;
 
 	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post) { openttd_rust_nwidget_set_pip(this, pip_pre, pip_inter, pip_post); }
-	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post) { openttd_rust_nwidget_set_pip_ratio(this, pip_ratio_pre, pip_ratio_inter, pip_ratio_post); }
 
 protected:
 	NWidgetPIPContainer() {}
@@ -739,10 +735,10 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Matrix;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Matrix;
 
-	NWidgetMatrix(Colours colour, WidgetID index) { openttd_rust_nwidget_init_matrix(this, colour, index); }
+	/** Only the parser of parts makes one. */
+	NWidgetMatrix() = delete;
 
 	void SetClicked(int clicked) { openttd_rust_nwidget_matrix_set_clicked(this, clicked); }
-	void DrawSelf(const Window *w);
 	void SetCount(int count) { openttd_rust_nwidget_matrix_set_count(this, count); }
 	inline void SetScrollbar(Scrollbar *sb);
 	/** Get the index of the current element. */
@@ -760,7 +756,6 @@ public:
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Spacer;
 
 	NWidgetSpacer(int width, int height) { openttd_rust_nwidget_init_spacer(this, width, height); }
-	void DrawSelf(const Window *w);
 };
 
 /**
@@ -775,9 +770,6 @@ public:
 	NWidgetBackground(WidgetType tp, Colours colour, WidgetID index) { openttd_rust_nwidget_init_background(this, tp, colour, index); }
 
 	void Add(std::unique_ptr<NWidgetBase> &&nwid) { openttd_rust_nwidget_add(this, nwid.release()); }
-	void DrawSelf(const Window *w);
-	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post) { openttd_rust_nwidget_set_pip(this, pip_pre, pip_inter, pip_post); }
-	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post) { openttd_rust_nwidget_set_pip_ratio(this, pip_ratio_pre, pip_ratio_inter, pip_ratio_post); }
 };
 
 /**
@@ -794,10 +786,10 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Viewport;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Viewport;
 
-	NWidgetViewport(WidgetID index) { openttd_rust_nwidget_init_viewport(this, index); }
+	/** Only the parser of parts makes one. */
+	NWidgetViewport() = delete;
 
 	void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-	void DrawSelf(const Window *w);
 	void UpdateViewportCoordinates(Window *w);
 };
 
@@ -896,9 +888,8 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Scrollbar;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Scrollbar;
 
-	NWidgetScrollbar(WidgetType tp, Colours colour, WidgetID index) { openttd_rust_nwidget_init_scrollbar(this, tp, colour, index); }
-
-	void DrawSelf(const Window *w);
+	/** Only the parser of parts makes one. */
+	NWidgetScrollbar() = delete;
 
 	static void InvalidateDimensionCache() { openttd_rust_scrollbar_invalidate_dimension_cache(); }
 
@@ -958,15 +949,13 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Leaf;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Leaf;
 
-	NWidgetLeaf(WidgetType tp, Colours colour, WidgetID index, const WidgetData &data, StringID tip);
+	NWidgetLeaf(WidgetType tp, Colours colour, WidgetID index, const WidgetData &data, StringID tip) { openttd_rust_nwidget_init_leaf(this, tp, colour, index, &data, tip); }
 
 	bool ButtonHit(const Point &pt) { return openttd_rust_nwidget_leaf_button_hit(this, &pt) != 0; }
-	void DrawSelf(const Window *w);
 
 	/** Reset the cached dimensions. */
 	static void InvalidateDimensionCache() { openttd_rust_nwidget_leaf_invalidate_dimension_cache(); }
 
-	static constexpr Dimension &dropdown_dimension = _nwidget_leaf_dimensions.dropdown; ///< Cached size of a dropdown widget.
 	static constexpr Dimension &resizebox_dimension = _nwidget_leaf_dimensions.resizebox; ///< Cached size of a resizebox widget.
 	static constexpr Dimension &closebox_dimension = _nwidget_leaf_dimensions.closebox; ///< Cached size of a closebox widget.
 };
@@ -1526,11 +1515,50 @@ constexpr NWidgetPart NWidgetFunction(NWidgetFunctionType *func_ptr)
 	return NWidgetPart{WPT_FUNCTION, func_ptr};
 }
 
-bool IsContainerWidgetType(WidgetType tp);
-std::unique_ptr<NWidgetBase> MakeNWidgets(std::span<const NWidgetPart> nwid_parts, std::unique_ptr<NWidgetBase> &&container);
-std::unique_ptr<NWidgetBase> MakeWindowNWidgetTree(std::span<const NWidgetPart> nwid_parts, NWidgetStacked **shade_select);
+/** Test if WidgetType is a container widget. */
+inline bool IsContainerWidgetType(WidgetType tp) { return openttd_rust_is_container_widget_type(tp) != 0; }
 
-std::unique_ptr<NWidgetBase> MakeCompanyButtonRows(WidgetID widget_first, WidgetID widget_last, Colours button_colour, int max_length, StringID button_tooltip, bool resizable = true);
+/**
+ * Construct a nested widget tree from an array of parts.
+ * @param nwid_parts Span of nested widget parts.
+ * @param container Container to add the nested widgets to. In case it is nullptr a vertical container is used.
+ * @return Root of the nested widget tree, a vertical container containing the entire GUI.
+ * @ingroup NestedWidgetParts
+ */
+inline std::unique_ptr<NWidgetBase> MakeNWidgets(std::span<const NWidgetPart> nwid_parts, std::unique_ptr<NWidgetBase> &&container)
+{
+	return std::unique_ptr<NWidgetBase>{static_cast<NWidgetBase *>(openttd_rust_make_nwidgets(nwid_parts.data(), nwid_parts.size(), container.release()))};
+}
+
+/**
+ * Make a nested widget tree for a window from a parts array.
+ * @param nwid_parts Span of nested widget parts.
+ * @param[out] shade_select Pointer to the inserted shade selection widget (\c nullptr if not inserted).
+ * @return Root of the nested widget tree, a vertical container containing the entire GUI.
+ * @ingroup NestedWidgetParts
+ */
+inline std::unique_ptr<NWidgetBase> MakeWindowNWidgetTree(std::span<const NWidgetPart> nwid_parts, NWidgetStacked **shade_select)
+{
+	OpenTTDNWidget *select = nullptr;
+	std::unique_ptr<NWidgetBase> root{static_cast<NWidgetBase *>(openttd_rust_make_window_nwidget_tree(nwid_parts.data(), nwid_parts.size(), &select))};
+	*shade_select = static_cast<NWidgetStacked *>(select);
+	return root;
+}
+
+/**
+ * Make a number of rows with button-like graphics, for enabling/disabling each company.
+ * @param widget_first The first widget index to use.
+ * @param widget_last The last widget index to use.
+ * @param button_colour The colour in which to draw the button.
+ * @param max_length Maximal number of company buttons in one row.
+ * @param button_tooltip The tooltip-string of every button.
+ * @param resizable Whether the rows are resizable.
+ * @return Panel with rows of company buttons.
+ */
+inline std::unique_ptr<NWidgetBase> MakeCompanyButtonRows(WidgetID widget_first, WidgetID widget_last, Colours button_colour, int max_length, StringID button_tooltip, bool resizable = true)
+{
+	return std::unique_ptr<NWidgetBase>{static_cast<NWidgetBase *>(openttd_rust_make_company_button_rows(widget_first, widget_last, button_colour, max_length, button_tooltip, resizable))};
+}
 
 /** Set up pre-scaled versions of Widget Dimensions. */
 inline void SetupWidgetDimensions() { openttd_rust_setup_widget_dimensions(); }

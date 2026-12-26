@@ -67,6 +67,112 @@ pub struct Rect {
     pub bottom: i32,
 }
 
+/// The operations of `Rect`, each of which gives a new one.
+impl Rect {
+    /// `Width`: get width of `Rect`.
+    pub(crate) fn width(self) -> i32 {
+        rect_width(self.left, self.right)
+    }
+
+    /// `Height`: get height of `Rect`.
+    pub(crate) fn height(self) -> i32 {
+        rect_height(self.top, self.bottom)
+    }
+
+    /// `Shrink(h, v)`: copy and shrink `Rect` by `h` horizontal and `v` vertical pixels.
+    pub(crate) const fn shrink_by(self, h: i32, v: i32) -> Self {
+        Self {
+            left: self.left.wrapping_add(h),
+            top: self.top.wrapping_add(v),
+            right: self.right.wrapping_sub(h),
+            bottom: self.bottom.wrapping_sub(v),
+        }
+    }
+
+    /// `Shrink(horz, vert)`: copy and shrink `Rect` by a different horizontal and vertical
+    /// `RectPadding`.
+    pub(crate) fn shrink_across(self, horz: RectPadding, vert: RectPadding) -> Self {
+        Self {
+            left: self.left.wrapping_add(horz.left.into()),
+            top: self.top.wrapping_add(vert.top.into()),
+            right: self.right.wrapping_sub(horz.right.into()),
+            bottom: self.bottom.wrapping_sub(vert.bottom.into()),
+        }
+    }
+
+    /// `Shrink(other)`: copy and shrink `Rect` by a `RectPadding`.
+    pub(crate) fn shrink(self, other: RectPadding) -> Self {
+        self.shrink_across(other, other)
+    }
+
+    /// `Expand(other)`: copy and expand `Rect` by a `RectPadding`.
+    pub(crate) fn expand(self, other: RectPadding) -> Self {
+        Self {
+            left: self.left.wrapping_sub(other.left.into()),
+            top: self.top.wrapping_sub(other.top.into()),
+            right: self.right.wrapping_add(other.right.into()),
+            bottom: self.bottom.wrapping_add(other.bottom.into()),
+        }
+    }
+
+    /// `WithWidth`: copy `Rect` and set its width, at the end of `Rect`, i.e. on right, if `end`
+    /// is set.
+    pub(crate) const fn with_width(self, width: i32, end: bool) -> Self {
+        if end {
+            self.with_x(self.right.wrapping_sub(width).wrapping_add(1), self.right)
+        } else {
+            self.with_x(self.left, self.left.wrapping_add(width).wrapping_sub(1))
+        }
+    }
+
+    /// `Indent`: copy `Rect` and indent it from its position, at the end of `Rect`, i.e. on right,
+    /// if `end` is set.
+    pub(crate) const fn indent(self, indent: i32, end: bool) -> Self {
+        if end {
+            self.with_x(self.left, self.right.wrapping_sub(indent))
+        } else {
+            self.with_x(self.left.wrapping_add(indent), self.right)
+        }
+    }
+
+    /// `WithHeight`: copy `Rect` and set its height, at the end of `Rect`, i.e. at bottom, if
+    /// `end` is set.
+    pub(crate) const fn with_height(self, height: i32, end: bool) -> Self {
+        if end {
+            self.with_y(
+                self.bottom.wrapping_sub(height).wrapping_add(1),
+                self.bottom,
+            )
+        } else {
+            self.with_y(self.top, self.top.wrapping_add(height).wrapping_sub(1))
+        }
+    }
+
+    /// `CentreToHeight`: centre a vertical dimension within this `Rect`.
+    pub(crate) const fn centre_to_height(self, height: i32) -> Self {
+        let top = centre_bounds(self.top, self.bottom, height);
+        self.with_y(top, top.wrapping_add(height).wrapping_sub(1))
+    }
+
+    /// `WithX`: create a new `Rect`, replacing the left and right coordinates.
+    pub(crate) const fn with_x(self, left: i32, right: i32) -> Self {
+        Self {
+            left,
+            right,
+            ..self
+        }
+    }
+
+    /// `WithY`: create a new `Rect`, replacing the top and bottom coordinates.
+    pub(crate) const fn with_y(self, top: i32, bottom: i32) -> Self {
+        Self {
+            top,
+            bottom,
+            ..self
+        }
+    }
+}
+
 /// `RectPadding`: padding dimensions to apply to each side of a `Rect`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

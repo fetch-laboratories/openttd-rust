@@ -20,7 +20,7 @@
 //! field-sized load or store and forms no reference, so C++ and Rust code that runs in between may
 //! change the same record. A `WidgetRef` does not outlive a call that can clear its container.
 
-use crate::geometry_type::{Dimension, RectPadding};
+use crate::geometry_type::{Dimension, Point, Rect, RectPadding};
 use crate::gfx_type::{Colours, FontSize, SpriteID, StringAlignment, TextColour};
 use crate::industrytype::NativeVec;
 use crate::raw_field::record_accessors;
@@ -28,6 +28,7 @@ use crate::strings_type::StringID;
 use crate::window_gui::WindowRecord;
 use crate::window_type::{INVALID_WIDGET, WidgetID};
 use openttd_core::impl_enum_bitset;
+use std::ffi::c_void;
 use std::ptr::NonNull;
 
 /// `ScrollbarStepping`: stepping sizes when scrolling.
@@ -47,6 +48,17 @@ impl ScrollbarStepping {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArrowWidgetValues(u8);
 
+impl ArrowWidgetValues {
+    /// Arrow to the left or in case of RTL to the right
+    pub const AWV_DECREASE: Self = Self(0);
+    /// Arrow to the right or in case of RTL to the left
+    pub const AWV_INCREASE: Self = Self(1);
+    /// Force the arrow to the left
+    pub const AWV_LEFT: Self = Self(2);
+    /// Force the arrow to the right
+    pub const AWV_RIGHT: Self = Self(3);
+}
+
 /// `ResizeWidgetValues`: `WidgetData` values for a resize box widget.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,7 +71,7 @@ impl ResizeWidgetValues {
 
 /// `WidgetType`: window widget types, nested widget types, and nested widget part types.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WidgetType(u8);
 
 impl WidgetType {
@@ -111,12 +123,23 @@ impl WidgetType {
     /// a textbox for typing
     pub const WWT_EDITBOX: Self = Self(22);
 
+    /// Last Item. use `WIDGETS_END` to fill up padding!!
+    pub const WWT_LAST: Self = Self(23);
+
+    /// Horizontal container.
+    pub const NWID_HORIZONTAL: Self = Self(24);
+    /// Horizontal container that doesn't change the order of the widgets for RTL languages.
+    pub const NWID_HORIZONTAL_LTR: Self = Self(25);
     /// Vertical container.
     pub const NWID_VERTICAL: Self = Self(26);
     /// Matrix container.
     pub const NWID_MATRIX: Self = Self(27);
     /// Invisible widget that takes some space.
     pub const NWID_SPACER: Self = Self(28);
+    /// Stacked widgets, only one visible at a time (eg in a panel with tabs).
+    pub const NWID_SELECTION: Self = Self(29);
+    /// Layered widgets, all visible together.
+    pub const NWID_LAYER: Self = Self(30);
     /// Nested widget containing a viewport.
     pub const NWID_VIEWPORT: Self = Self(31);
     /// Button with a drop-down.
@@ -126,6 +149,43 @@ impl WidgetType {
     /// Vertical scrollbar
     pub const NWID_VSCROLLBAR: Self = Self(34);
 
+    /// Begin marker for attribute `NWidgetPart` types.
+    pub const WPT_ATTRIBUTE_BEGIN: Self = Self(36);
+    /// Widget part for specifying resizing.
+    pub const WPT_RESIZE: Self = Self(37);
+    /// Widget part for specifying minimal size.
+    pub const WPT_MINSIZE: Self = Self(38);
+    /// Widget part for specifying minimal number of lines of text.
+    pub const WPT_MINTEXTLINES: Self = Self(39);
+    /// Widget part for specifying fill.
+    pub const WPT_FILL: Self = Self(40);
+    /// Widget part for specifying data and tooltip.
+    pub const WPT_DATATIP: Self = Self(41);
+    /// Widget part for specifying a padding.
+    pub const WPT_PADDING: Self = Self(42);
+    /// Widget part for specifying pre/inter/post space for containers.
+    pub const WPT_PIPSPACE: Self = Self(43);
+    /// Widget part for specifying pre/inter/post ratio for containers.
+    pub const WPT_PIPRATIO: Self = Self(44);
+    /// Widget part for specifying text colour.
+    pub const WPT_TEXTSTYLE: Self = Self(45);
+    /// Widget part for specifying text/image alignment.
+    pub const WPT_ALIGNMENT: Self = Self(46);
+    /// Widget part for attaching a scrollbar.
+    pub const WPT_SCROLLBAR: Self = Self(47);
+    /// Widget part for specifying aspect ratio.
+    pub const WPT_ASPECT: Self = Self(48);
+    /// Widget part for specifying minimal size in terms of toolbar images.
+    pub const WPT_TOOLBARSIZE: Self = Self(49);
+    /// End marker for attribute `NWidgetPart` types.
+    pub const WPT_ATTRIBUTE_END: Self = Self(50);
+    /// Widget part for calling a user function.
+    pub const WPT_FUNCTION: Self = Self(51);
+    /// Widget part to denote end of a container.
+    pub const WPT_ENDCONTAINER: Self = Self(52);
+
+    /// The type without the bit of a pushable widget.
+    const WWT_MASK: u8 = 0x7F;
     /// The bit of a pushable widget type.
     const WWB_PUSHBUTTON: u8 = 1 << 7;
     /// Normal push-button (no toggle button) with custom drawing
@@ -141,6 +201,11 @@ impl WidgetType {
     /// Button with a drop-down, which does not stay pressed.
     pub const NWID_PUSHBUTTON_DROPDOWN: Self =
         Self(Self::NWID_BUTTON_DROPDOWN.0 | Self::WWB_PUSHBUTTON);
+
+    /// `self & WWT_MASK`: the type that a pushable widget type is made from.
+    pub(crate) const fn masked(self) -> Self {
+        Self(self.0 & Self::WWT_MASK)
+    }
 }
 
 /// `SizingType`: different forms of sizing nested widgets, using
@@ -175,7 +240,7 @@ pub struct AspectFlags(u8);
 impl_enum_bitset!(AspectFlags, AspectFlag, u8; from_element, test);
 
 /// `NWidgetDisplayFlags`: nested widget flags that affect display and interaction with 'real'
-/// widgets. Only C++ sets and tests the others until drawing and input are ported.
+/// widgets. Only C++ sets and tests the others until input is ported.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NWidgetDisplayFlags(u16);
@@ -191,6 +256,20 @@ impl NWidgetDisplayFlag {
     pub const Lowered: Self = Self(0);
     /// Widget is disabled (greyed out) bit.
     pub const Disabled: Self = Self(1);
+    /// Viewport is never transparent.
+    pub const NoTransparency: Self = Self(2);
+    /// Shade viewport to grey-scale.
+    pub const ShadeGrey: Self = Self(3);
+    /// Display dimmed colours in the viewport.
+    pub const ShadeDimmed: Self = Self(4);
+    /// Dropdown menu of the button dropdown widget is active.
+    pub const DropdownActive: Self = Self(5);
+    /// Up-button is lowered bit.
+    pub const ScrollbarUp: Self = Self(6);
+    /// Down-button is lowered bit.
+    pub const ScrollbarDown: Self = Self(7);
+    /// Highlight of widget is on.
+    pub const Highlight: Self = Self(8);
 }
 
 /// `NWidContainerFlag`: nested widget container flags.
@@ -253,6 +332,21 @@ impl NWidgetClass {
     pub const Scrollbar: Self = Self(11);
     /// `NWidgetLeaf`.
     pub const Leaf: Self = Self(12);
+
+    /// Whether it derives from `NWidgetContainer`, the base class for container widgets.
+    pub(crate) fn is_container(self) -> bool {
+        (Self::Container..=Self::Matrix).contains(&self)
+    }
+
+    /// Whether it derives from `NWidgetPIPContainer`, a container with pre/inter/post child space.
+    pub(crate) fn is_pip_container(self) -> bool {
+        (Self::Horizontal..=Self::Matrix).contains(&self)
+    }
+
+    /// Whether it derives from `NWidgetResizeBase`, the base class for a resizable nested widget.
+    pub(crate) fn is_resize_base(self) -> bool {
+        self >= Self::Spacer
+    }
 
     /// Whether it derives from `NWidgetCore`, the base class for a 'real' widget.
     pub(crate) fn is_core(self) -> bool {
@@ -324,6 +418,11 @@ impl WidgetLookup {
         }
     }
 
+    /// The widget of the entry at a position, if there are that many.
+    fn at(&self, position: usize) -> Option<WidgetRef> {
+        WidgetRef::from_ptr(self.entries.get(position)?.second)
+    }
+
     /// The widget with an ID, if it is instantiated.
     fn find(&self, index: WidgetID) -> Option<WidgetRef> {
         let position = self
@@ -334,8 +433,128 @@ impl WidgetLookup {
     }
 }
 
+/// `NWidgetPartDataTip`: widget part for storing data and tooltip information.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NWidgetPartDataTip {
+    /// Data value of the widget.
+    pub data: WidgetData,
+    /// Tooltip of the widget.
+    pub tooltip: StringID,
+}
+
+/// `NWidgetPartWidget`: widget part for storing basic widget information.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NWidgetPartWidget {
+    /// Widget colour.
+    pub colour: Colours,
+    /// Index of the widget.
+    pub index: WidgetID,
+}
+
+/// `NWidgetPartContainer`: widget part for a container.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NWidgetPartContainer {
+    /// Flags of the container.
+    pub flags: NWidContainerFlags,
+    /// Index of the container.
+    pub index: WidgetID,
+}
+
+/// `NWidgetPartPIP`: widget part for storing pre/inter/post spaces.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NWidgetPartPIP {
+    /// Amount of space before the first child widget.
+    pub pre: u8,
+    /// Amount of space between child widgets.
+    pub inter: u8,
+    /// Amount of space after the last child widget.
+    pub post: u8,
+}
+
+/// `NWidgetPartTextLines`: widget part for storing minimal text line data.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NWidgetPartTextLines {
+    /// Number of text lines.
+    pub lines: u8,
+    /// Extra spacing around lines.
+    pub spacing: u8,
+    /// Font size of text lines.
+    pub size: FontSize,
+}
+
+/// `NWidgetPartTextStyle`: widget part for storing text colour.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NWidgetPartTextStyle {
+    /// `TextColour` for `DrawString`.
+    pub colour: TextColour,
+    /// Font size of text.
+    pub size: FontSize,
+}
+
+/// `NWidgetPartAspect`: widget part for the aspect ratio.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NWidgetPartAspect {
+    /// Desired aspect ratio.
+    pub ratio: f32,
+    /// Dimensions which should be resized.
+    pub flags: AspectFlags,
+}
+
+/// `NWidgetPartUnion`: the data of a part, of which the type of the part selects the member.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union NWidgetPartUnion {
+    /// Part with an x/y size.
+    pub xy: Point,
+    /// Part with a data/tooltip.
+    pub data_tip: NWidgetPartDataTip,
+    /// Part with a start of a widget.
+    pub widget: NWidgetPartWidget,
+    /// Part with paddings.
+    pub padding: RectPadding,
+    /// Part with pre/inter/post spaces.
+    pub pip: NWidgetPartPIP,
+    /// Part with text line data.
+    pub text_lines: NWidgetPartTextLines,
+    /// Part with text style data.
+    pub text_style: NWidgetPartTextStyle,
+    /// Part with internal alignment.
+    pub align: StringAlignment,
+    /// Part with a function call, which only C++ makes: the function returns a class.
+    pub func_ptr: *const c_void,
+    /// Part with container flags.
+    pub container: NWidgetPartContainer,
+    /// Part to set aspect ratio.
+    pub aspect: NWidgetPartAspect,
+}
+
+/// `NWidgetPart`: partial widget specification to allow `NWidget`s to be written nested.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NWidgetPart {
+    /// Type of the part.
+    pub r#type: WidgetType,
+    /// The data that goes with the type.
+    pub u: NWidgetPartUnion,
+}
+
 crate::abi::layouts! {
     fn abi_layout;
+    "NWidgetPart" ["widget"] => NWidgetPart { r#type => type, u } width u: NWidgetPartUnion;
+    "NWidgetPartAspect" ["widget"] => NWidgetPartAspect { ratio, flags };
+    "NWidgetPartContainer" ["widget"] => NWidgetPartContainer { flags, index };
+    "NWidgetPartDataTip" ["widget"] => NWidgetPartDataTip { data, tooltip };
+    "NWidgetPartPIP" ["widget"] => NWidgetPartPIP { pre, inter, post };
+    "NWidgetPartTextLines" ["widget"] => NWidgetPartTextLines { lines, spacing, size };
+    "NWidgetPartTextStyle" ["widget"] => NWidgetPartTextStyle { colour, size };
+    "NWidgetPartWidget" ["widget"] => NWidgetPartWidget { colour, index };
     "WidgetData" ["widget"] => WidgetData {
         string, sprite, arrow_widget_type, resize_widget_type, alternate_colour, matrix
     };
@@ -509,18 +728,6 @@ crate::abi::shared_records! {
         /// The widget.
         pub second: *mut WidgetRecord => "NWidgetBase *",
     }
-    /// The offsets of a matrix that are influenced by scrolling.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDNWidgetScrollOffsets" ["widget"] => pub struct ScrollOffsets {
-        /// The start position in columns (index of the left-most column, swapped in RTL).
-        pub start_x: i32,
-        /// The start position in rows.
-        pub start_y: i32,
-        /// The base horizontal offset in pixels (X position of the column `start_x`).
-        pub base_offs_x: i32,
-        /// The base vertical offset in pixels (Y position of the column `start_y`).
-        pub base_offs_y: i32,
-    }
     /// The cached sizes of the boxes of a window's title bar and of the drop-down button. A width
     /// of zero marks one that is still to be measured.
     #[derive(Clone, Copy, Debug)]
@@ -552,7 +759,7 @@ crate::abi::service_table! {
         pub assign_size_position: extern "C" fn(*mut WidgetRecord, SizingType, i32, i32, u32, u32, u8),
         /// Delete the widget, with its record and its children.
         pub destroy: extern "C" fn(*mut WidgetRecord),
-        /// `Draw(w)`, which only C++ calls until drawing is ported.
+        /// `Draw(w)`.
         pub draw: extern "C" fn(*mut WidgetRecord, *const WindowRecord),
         /// `FillWidgetLookup(widget_lookup)`.
         pub fill_widget_lookup: extern "C" fn(*mut WidgetRecord, *mut WidgetLookup),
@@ -561,6 +768,19 @@ crate::abi::service_table! {
         /// `SetupSmallestSize(w)`.
         pub setup_smallest_size: extern "C" fn(*mut WidgetRecord, *mut WindowRecord),
     }
+}
+
+/// The offsets of a matrix that are influenced by scrolling.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScrollOffsets {
+    /// The start position in columns (index of the left-most column, swapped in RTL).
+    pub(crate) start_x: i32,
+    /// The start position in rows.
+    pub(crate) start_y: i32,
+    /// The base horizontal offset in pixels (X position of the column `start_x`).
+    pub(crate) base_offs_x: i32,
+    /// The base vertical offset in pixels (Y position of the column `start_y`).
+    pub(crate) base_offs_y: i32,
 }
 
 impl LeafDimensions {
@@ -708,9 +928,9 @@ impl WidgetRef {
         /// Current vertical size (after resizing).
         both current_y, set_current_y: u32;
         /// Desired aspect ratio of widget.
-        get aspect_ratio: f32;
+        both aspect_ratio, set_aspect_ratio: f32;
         /// Which dimensions can be resized.
-        get aspect_flags: AspectFlags;
+        both aspect_flags, set_aspect_flags: AspectFlags;
         /// Horizontal position of top-left corner of the widget in the window.
         both pos_x, set_pos_x: i32;
         /// Vertical position of top-left corner of the widget in the window.
@@ -718,7 +938,7 @@ impl WidgetRef {
         /// Padding added to the widget.
         both padding, set_padding: RectPadding;
         /// Unscaled padding, for resize calculation.
-        get uz_padding: RectPadding;
+        both uz_padding, set_uz_padding: RectPadding;
         /// Minimal horizontal size of only this widget.
         both min_x, set_min_x: u32;
         /// Minimal vertical size of only this widget.
@@ -726,24 +946,36 @@ impl WidgetRef {
         /// Set if minimum size is fixed and should not be resized.
         both absolute, set_absolute: bool;
         /// Unscaled Minimal horizontal size of only this widget.
-        get uz_min_x: u32;
+        both uz_min_x, set_uz_min_x: u32;
         /// Unscaled Minimal vertical size of only this widget.
-        get uz_min_y: u32;
+        both uz_min_y, set_uz_min_y: u32;
         /// 'Unscaled' text lines, stored for resize calculation.
-        get uz_text_lines: u8;
+        both uz_text_lines, set_uz_text_lines: u8;
         /// 'Unscaled' text padding, stored for resize calculation.
-        get uz_text_spacing: u8;
+        both uz_text_spacing, set_uz_text_spacing: u8;
         /// 'Unscaled' font size, stored for resize calculation.
-        get uz_text_size: FontSize;
+        both uz_text_size, set_uz_text_size: FontSize;
         /// Minimal size in terms of toolbar images.
-        get toolbar_size: u8;
+        both toolbar_size, set_toolbar_size: u8;
         /// Plane being displayed (for `NWID_SELECTION` only).
         both shown_plane, set_shown_plane: i32;
         @private both disp_flags, set_disp_flags: NWidgetDisplayFlags;
         /// Data of the widget.
-        get widget_data: WidgetData;
+        both widget_data, set_widget_data: WidgetData;
+        /// Tooltip of the widget.
+        set tool_tip, set_tool_tip: StringID;
+        /// Index of an attached scrollbar.
+        set scrollbar_index, set_scrollbar_index: WidgetID;
+        /// Colour of this widget.
+        get colour: Colours;
+        /// Colour of highlight.
+        get highlight_colour: TextColour;
+        /// Colour of text within widget.
+        both text_colour, set_text_colour: TextColour;
         /// Size of text within widget.
-        get text_size: FontSize;
+        both text_size, set_text_size: FontSize;
+        /// Alignment of text/image within widget.
+        both align, set_align: StringAlignment;
     }
     record_accessors! {
         self => self.0.as_ptr(), pip;
@@ -773,11 +1005,11 @@ impl WidgetRef {
     record_accessors! {
         self => self.0.as_ptr(), matrix;
         /// The currently clicked element.
-        set clicked, set_clicked_element: i32;
+        both clicked, set_clicked_element: i32;
         /// Amount of valid elements.
         both count, set_element_count: i32;
         /// The element currently being processed.
-        set current_element, set_current_element: i32;
+        both current_element, set_current_element: i32;
         /// The width of the child widget including inter spacing.
         both widget_w, set_widget_w: i32;
         /// The height of the child widget including inter spacing.
@@ -787,6 +1019,27 @@ impl WidgetRef {
         /// The number of visible widgets in vertical direction.
         both widgets_y, set_widgets_y: i32;
         @private get sb: *mut WidgetRecord;
+    }
+
+    /// `disp_flags.Test`: whether a flag is set.
+    pub(crate) fn has_disp_flag(self, flag: NWidgetDisplayFlag) -> bool {
+        self.disp_flags().test(flag)
+    }
+
+    /// `disp_flags.Set`: set a flag.
+    pub(crate) fn set_disp_flag(self, flag: NWidgetDisplayFlag) {
+        self.set_disp_flags(self.disp_flags().set(flag));
+    }
+
+    /// `GetCurrentRect`: the place of the widget in its window.
+    pub(crate) fn get_current_rect(self) -> Rect {
+        let edge = |start: i32, size: u32| start.wrapping_add_unsigned(size).wrapping_sub(1);
+        Rect {
+            left: self.pos_x(),
+            top: self.pos_y(),
+            right: edge(self.pos_x(), self.current_x()),
+            bottom: edge(self.pos_y(), self.current_y()),
+        }
     }
 
     /// `SetLowered`: lower or raise the widget.
@@ -802,6 +1055,16 @@ impl WidgetRef {
     /// `IsLowered`: return whether the widget is lowered.
     pub(crate) fn is_lowered(self) -> bool {
         self.disp_flags().test(NWidgetDisplayFlag::Lowered)
+    }
+
+    /// `IsHighlighted`: return whether the widget is highlighted.
+    pub(crate) fn is_highlighted(self) -> bool {
+        self.disp_flags().test(NWidgetDisplayFlag::Highlight)
+    }
+
+    /// `IsDisabled`: return whether the widget is disabled.
+    pub(crate) fn is_disabled(self) -> bool {
+        self.has_disp_flag(NWidgetDisplayFlag::Disabled)
     }
 
     /// `SetDisabled`: disable (grey-out) or enable the widget.
@@ -841,6 +1104,16 @@ impl WidgetRef {
     /// The child widgets, each read when it is reached.
     pub(crate) fn children(self) -> impl Iterator<Item = Self> {
         (0..).map_while(move |position| self.child_at(position))
+    }
+
+    /// The child widgets from the last to the first.
+    #[expect(unsafe_code, reason = "loads the number of the children")]
+    pub(crate) fn children_from_last(self) -> impl Iterator<Item = Self> {
+        // SAFETY: The module's contract: the record is live.
+        let (_, count) = unsafe { NativeVec::raw_parts(&raw const (*self.as_ptr()).children) };
+        (0..count)
+            .rev()
+            .filter_map(move |position| self.child_at(position))
     }
 
     /// The child widget of the plane that a stacked widget shows, if that is one of its children.
@@ -914,6 +1187,15 @@ pub(crate) fn find_widget(
 ) -> Option<WidgetRef> {
     // SAFETY: The lookup belongs to a live window, and the borrow ends with the call.
     unsafe { &*widget_lookup }.find(index)
+}
+
+/// The widgets of a lookup in the order of their IDs, each read when it is reached.
+#[expect(unsafe_code, reason = "reads the lookup under borrows of its own")]
+pub(crate) fn lookup_widgets(
+    widget_lookup: *const WidgetLookup,
+) -> impl Iterator<Item = WidgetRef> {
+    // SAFETY: The lookup belongs to a live window, and each borrow ends with its load.
+    (0..).map_while(move |position| unsafe { &*widget_lookup }.at(position))
 }
 
 /// `Scrollbar`: the scrollbar part of a scrollbar widget. It holds the address of the whole widget.

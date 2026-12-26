@@ -83,7 +83,7 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::screen::{add_dirty_block, cur_dpi, cur_dpi_address, dirty_block_colour};
 use crate::gfx_func::shapes::draw_box;
-use crate::gfx_type::{Colours, DrawPixelInfo, SubSprite};
+use crate::gfx_type::{DrawPixelInfo, SubSprite};
 use crate::landscape::{inverse_remap_coords, remap_coords};
 use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
@@ -102,7 +102,7 @@ use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::Viewport;
 use crate::window_func::get_main_window;
-use crate::window_gui::{FrameFlags, WindowRecord};
+use crate::window_gui::WindowRecord;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
@@ -118,8 +118,6 @@ crate::abi::service_table! {
         pub check_click_on_vehicle: extern "C" fn(*const Viewport, i32, i32) -> *mut VehicleRecord,
         /// `ClickTile(tile)`: the `click_tile_proc` of the tile's type.
         pub click_tile: extern "C" fn(u32) -> u8,
-        /// `DrawFrameRect(left, top, right, bottom, colour, flags)`.
-        pub draw_frame_rect: extern "C" fn(i32, i32, i32, i32, Colours, FrameFlags),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
@@ -715,7 +713,7 @@ fn viewport_draw(viewport: *const Viewport, area: Rect) {
     unsafe_code,
     reason = "moves the corner of the area that `_cur_dpi` points at"
 )]
-fn draw_window_viewport(viewport: *const Viewport, corner: Point) {
+pub(crate) fn draw_window_viewport(viewport: *const Viewport, corner: Point) {
     let mut storage = MaybeUninit::uninit();
     // SAFETY: The storage outlives the measurement and is used by it alone.
     let _framerate =
@@ -958,16 +956,6 @@ pub unsafe extern "C" fn openttd_rust_viewport_do_draw(
             bottom,
         },
     );
-}
-
-/// `Window::DrawViewport` of a window with its corner at `x` and `y`.
-///
-/// # Safety
-/// `vp` is a live viewport.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_window_viewport(vp: *const Viewport, x: i32, y: i32) {
-    draw_window_viewport(vp, Point { x, y });
 }
 
 /// `InitializeWindowViewport` of the viewport `vp`, which has its place on the screen and its
