@@ -81,8 +81,9 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
-2. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+1. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+
+Being planned: **#1321 PR 3** (configuration files), which heads phase 4's last chain (#1406, #1400 PR 2), and **#1399 PR 2** (console commands), for which #1400 PR 2 and #730 PR 5 wait. #1400 PR 2 also converts the four large service tables, the shared one under #1487.
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
@@ -123,11 +124,11 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
-| #1501 PR 2 (`Do` and the 145 command facades; about 3,500, nearly all deletion) | Nothing. It touches nearly every command file, so it merges early. PR 1b merged at m379 |
-| #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`; #1540) | Its last base update, after merge 380; it is next in line. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1507 PR 1b (window system core: widgets, containers, the Rust window's record and trait; about 5,000), a lead and one partner | Nothing: #1403 closed at merge 378. Eleven window owners build on it |
-| #1523 PR 1a (delete the macOS and BeOS files; about 5,900 lines, nearly all deletion; [ADR 0044](adr/0044-supported-targets-no-releases.md)) | Nothing |
-| #1404 PR 1b (signs, text effects; about 3,000; #1544) | Its writing. PR 1a merged at m380 |
+| #1501 PR 2 (`Do` and the 145 command facades; about 5,300, 4,700 of them deletion; #1546) | Its reviews and one base update. It and #1544 meet in 28 files: the first that is ready goes first |
+| #1507 PR 1b (window records, widget tree, layout; about 5,000; #1545) | Its first native build, then one platform run before its reviews. Eleven window owners build on it |
+| #1447 PR 1 (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800) | Nothing. It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites |
+| #1523 PR 1a (delete the macOS and BeOS files; about 5,900 lines, nearly all deletion; #1547; [ADR 0044](adr/0044-supported-targets-no-releases.md)) | Nothing |
+| #1404 PR 1b (signs, text effects; about 3,000; #1544) | One base update, its scenarios and last checks |
 | #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | #1404 PR 1b and #1507 PR 1b to merge first. #1507 PRs 4 and 5 wait for it |
 
 | Work | State | Next action |
