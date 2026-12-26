@@ -130,5 +130,16 @@
     "existing_alternatives": "None: the generator writes them for every table and record.",
     "retirement_condition": "With the table and the record.",
     "retiring_owner": "#1508 to #1519 (the C++ windows)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/test_window_desc.cpp": 8
+    },
+    "reason": "The original's tests of window descriptions now read those of both languages through one entry type, and one new case requires all 163 together.",
+    "existing_alternatives": "Rust tests alone: they cannot see the C++ descriptions, which register themselves when the program starts.",
+    "retirement_condition": "With the last C++ window description.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows)"
   }
 ]
