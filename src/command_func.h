@@ -151,6 +151,13 @@ private:
 		return reinterpret_cast<OpenTTDCommandCost *>(&ExtractCommandCost(ret));
 	}
 
+	/** Read what a command returns after its \c CommandCost. */
+	template <size_t... Tindices>
+	static inline void ReadResults(EndianBufferReader &reader, Tret &ret, std::index_sequence<Tindices...>)
+	{
+		((reader >> std::get<Tindices + 1>(ret)), ...);
+	}
+
 	/** Make a command proc result from a \c CommandCost. */
 	static inline Tret MakeResult(const CommandCost &cost)
 	{
@@ -264,18 +271,19 @@ public:
 		const OpenTTDCommandPosting posting = Posting(packed, err_message, callback, location);
 		OpenTTDCommandResults results{}; // Rust writes through a reference, which needs initialized bytes.
 		Tret ret{};
-		RunCommandEntry<Tcmd>([&](ScriptUnwind *unwind) { openttd_rust_command_unsafe(&posting, estimate_only, Cost(ret), &results, unwind); });
+		OpenTTDCommandCost *cost = Cost(ret);
+		RunCommandEntry<Tcmd>([&](ScriptUnwind *unwind) { openttd_rust_command_unsafe(&posting, estimate_only, cost, &results, unwind); });
 		if constexpr (!std::is_same_v<Tret, CommandCost>) {
 			EndianBufferReader reader{std::span<const uint8_t>(results.data, results.size)};
-			std::apply([&reader](auto &, auto &... values) { ((reader >> values), ...); }, ret);
+			ReadResults(reader, ret, std::make_index_sequence<std::tuple_size_v<Tret> - 1>{});
 		}
 		return ret;
 	}
 
 protected:
 	/** What Rust posts: the command with its packed arguments, which the record borrows. */
-	template <typename Tcallback>
-	static OpenTTDCommandPosting Posting(const auto &packed, StringID err_message, Tcallback *callback, TileIndex location)
+	template <typename Tpacked, typename Tcallback>
+	static OpenTTDCommandPosting Posting(const Tpacked &packed, StringID err_message, Tcallback *callback, TileIndex location)
 	{
 		return {
 			.args = {packed.data(), packed.size()},
