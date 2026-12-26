@@ -2,7 +2,9 @@
 //! The choice and the change of the blitter, which needs a video driver no scenario has. The
 //! expected blitters are those of the original's table in `SwitchNewGRFBlitter`.
 
-use super::testing::{bind_blitters, install, record, select, table, take, text};
+use super::testing::{
+    bind_blitters, install, record, record_layout_resets, select, table, take, text,
+};
 use super::*;
 use crate::gfx_type::SpriteType;
 use crate::spritecache::testing::{is_loaded, set_sprite};
@@ -40,6 +42,7 @@ extern "C" fn user_error(message: *const u8, size: usize) {
 }
 
 fn install_tables() {
+    record_layout_resets();
     install(
         &Services {
             after_blitter_change,

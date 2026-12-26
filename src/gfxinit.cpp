@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "debug.h"
 #include "newgrf.h"
-#include "gfx_layout.h"
 #include "gfx_func.h"
 #include "blitter/factory.hpp"
 #include "network/network.h"
@@ -40,7 +39,6 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
 	.reinit_all_windows = [](uint8_t zoom_changed) noexcept { ReInitAllWindows(zoom_changed != 0); },
 	.rescale_windows = [](uint8_t automatic, int32_t old_scale, int8_t old_gui_zoom) noexcept { RescaleWindows(automatic != 0, old_scale, static_cast<ZoomLevel>(old_gui_zoom)); },
-	.reset_layout_cache = [](uint8_t size) noexcept { Layouter::ResetFontCache(static_cast<FontSize>(size)); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.setup_widget_dimensions = []() noexcept { SetupWidgetDimensions(); },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },

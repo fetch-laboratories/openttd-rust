@@ -43,7 +43,7 @@ impl Support8bpp {
 
 /// `FontSize`: available font sizes.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FontSize(u8);
 crate::enum_type::impl_underlying!(FontSize, u8);
 impl FontSize {
@@ -143,11 +143,13 @@ impl Colours {
 /// Colour of the strings, see `_string_colourmap` in `table/string_colours.rs` or
 /// `docs/ottd-colourtext-palette.png`.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextColour(u16);
 crate::enum_type::impl_underlying!(TextColour, u16);
 
 impl TextColour {
+    /// `TC_BLUE`.
+    pub const TC_BLUE: Self = Self(0x00);
     /// `TC_SILVER`.
     pub const TC_SILVER: Self = Self(0x01);
     /// `TC_RED`.
@@ -173,6 +175,11 @@ impl TextColour {
     pub const TC_NO_SHADE: Self = Self(0x200);
     /// Ignore colour changes from strings.
     pub const TC_FORCED: Self = Self(0x400);
+
+    /// Mask to test if `TextColour` (without flags) is within limits.
+    pub const TC_COLOUR_MASK: Self = Self(0xFF);
+    /// Mask to test if `TextColour` (with flags) is within limits.
+    pub const TC_FLAGS_MASK: Self = Self(0x700);
 
     /// `HasFlag(self, flag)`: whether a flag is set.
     pub(crate) const fn has_flag(self, flag: Self) -> bool {
