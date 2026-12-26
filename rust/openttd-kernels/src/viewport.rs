@@ -1041,8 +1041,6 @@ mod tests {
         }
     }
 
-    /// Every open viewport that shows the area is marked, and the result says whether there is
-    /// one. A closed one is neither marked nor counted.
     /// The slot reads behind the record, where a viewport that Rust made has nothing.
     #[test]
     fn only_a_windows_viewport_reaches_the_overlay() {
@@ -1061,6 +1059,8 @@ mod tests {
         assert_eq!(DRAWN.load(Ordering::Relaxed), 1);
     }
 
+    /// Every open viewport that shows the area is marked, and the result says whether there is
+    /// one. A closed one is neither marked nor counted.
     #[test]
     fn only_open_viewports_are_marked() {
         watch_screen_of(640, 480);

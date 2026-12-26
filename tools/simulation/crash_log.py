@@ -152,6 +152,11 @@ def masked(log: str) -> list[str]:
     return lines
 
 
+def without_libpng(lines: list[str]) -> list[str]:
+    """The lines of the original's log that the candidate's has too."""
+    return [line for line in lines if not LIBPNG.fullmatch(line)]
+
+
 def problems(name: str, log: dict[str, Any]) -> list[str]:
     """What the log of an input lacks: without it, equal logs would prove little."""
     records = (log["game"]["companies"] or {}).values()
@@ -197,7 +202,7 @@ def compare(name: str, logs: dict[str, str]) -> None:
         if found := problems(name, json.loads(log)):
             raise RuntimeError(f"{role} crash log of {name}: " + "; ".join(found))
     reference, candidate = (masked(logs[role]) for role in core.ROLES)
-    reference = [line for line in reference if not LIBPNG.fullmatch(line)]
+    reference = without_libpng(reference)
     if reference != candidate:
         first = core.first_difference(reference, candidate)
         raise RuntimeError(f"the crash logs of {name} differ: {first}")
