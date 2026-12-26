@@ -363,9 +363,6 @@ class Replies(http.server.BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.0"
 
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
-        pass
-
     def reply(self, status: int, body: bytes, length: int | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Length", str(len(body) if length is None else length))
@@ -389,11 +386,16 @@ class Replies(http.server.BaseHTTPRequestHandler):
             self.reply(200, b"arrived")
 
 
-def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
-    def line(cid: int, url: str, size: int | str | None = None) -> str:
-        return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
+def mirror_line(cid: int, url: str, size: int | str | None = None) -> str:
+    """The mirror's answer for one content."""
+    return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
 
+
+def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
     class Mirror(Replies):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
+            pass
+
         def note(self) -> None:
             """What the server sees of a request."""
             headers = " ".join(
@@ -422,11 +424,11 @@ def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
             if ids in ([121], [128]):
                 return self.reply(500, b"")
             lines = {
-                120: line(120, f"{files}/s120.tar.gz"),
-                122: line(122, "ottd://fallback"),
-                123: line(123, f"{files}/stall/s123.tar.gz"),
-                125: line(125, f"{files}/s125.tar.gz", "abc"),
-                126: line(126, f"{files}/s126tar"),
+                120: mirror_line(120, f"{files}/s120.tar.gz"),
+                122: mirror_line(122, "ottd://fallback"),
+                123: mirror_line(123, f"{files}/stall/s123.tar.gz"),
+                125: mirror_line(125, f"{files}/s125.tar.gz", "abc"),
+                126: mirror_line(126, f"{files}/s126tar"),
             }
             self.reply(200, "".join(lines[i] for i in ids if i in lines).encode())
 
