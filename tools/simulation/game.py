@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Literal, cast
+from typing import IO, Any, Literal, NotRequired, TypedDict, Unpack, cast
 
 from validation_execution import file_lock
 
@@ -54,15 +54,22 @@ def sanitizer_environment(folder: Path) -> dict[str, str]:
     return sanitizers.environment(folder)
 
 
+class OwnGameOptions(TypedDict):
+    """What `run_own_game` passes on to `subprocess.run`."""
+
+    cwd: Path
+    timeout: float
+    input: NotRequired[bytes]
+
+
 def run_own_game(
     command: list[str],
     run: Path,
     *,
     env: Mapping[str, str],
-    **options: Any,
+    **options: Unpack[OwnGameOptions],
 ) -> subprocess.CompletedProcess[bytes]:
     """Run a game that a module starts itself in its tree `run`, and capture its output.
-    `options` are `subprocess.run`'s: the working directory, the timeout and any input.
 
     A sanitized game's reports and stderr go to a new folder beside `run`, whose tree the
     modules compare and lay out again; the stderr returned has no reports in it (#1533)."""
