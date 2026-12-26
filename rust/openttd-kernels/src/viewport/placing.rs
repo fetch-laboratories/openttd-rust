@@ -130,10 +130,15 @@ fn mark_straight_selection_dirty(world: &World<'_>) {
     };
     loop {
         // topmost dirty point
-        let top = remap_coords(top_x, top_y, world.tile_max_pixel_z(tile_at(top_x, top_y)));
+        let (low, high) = world.tile_pixel_z_range(tile_at(top_x, top_y));
+        let top = remap_coords(top_x, top_y, high);
 
-        // bottommost point
-        let bottom_z = world.tile_pixel_z(tile_at(bot_x, bot_y));
+        // bottommost point, often of the same tile
+        let bottom_z = if (bot_x, bot_y) == (top_x, top_y) {
+            low
+        } else {
+            world.tile_pixel_z(tile_at(bot_x, bot_y))
+        };
         let bot = remap_coords(bot_x + SIZE, bot_y + SIZE, bottom_z);
 
         // the 'x' coordinate of 'top' and 'bot' is the same (and always in the same distance from
@@ -467,13 +472,17 @@ fn vp_start_pre_sizing() {
 
 /// `VpHandlePlaceSizingDrag`: handle the mouse while dragging for placement/resizing. Returns
 /// whether the event was handled.
-#[inline(never)] // Callgrind names it.
 fn vp_handle_place_sizing_drag() -> bool {
     let mode = special_mouse_mode();
     if mode != SpecialMouseMode::WSM_SIZING && mode != SpecialMouseMode::WSM_DRAGGING {
         return false;
     }
+    place_sizing_drag(mode)
+}
 
+/// The rest of `VpHandlePlaceSizingDrag`, in one of the two modes that drag.
+#[inline(never)] // Most passes of the mouse loop drag nothing.
+fn place_sizing_drag(mode: SpecialMouseMode) -> bool {
     // stop drag mode if the window has been closed
     let Some(w) = THD.get_callback_wnd() else {
         reset_object_to_place();
