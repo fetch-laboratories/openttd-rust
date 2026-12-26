@@ -52,6 +52,8 @@ pub struct WindowClass(u16);
 crate::enum_type::impl_underlying!(WindowClass, u16; to_underlying, from_underlying);
 
 impl WindowClass {
+    /// Main window; window number 0.
+    pub const WC_MAIN_WINDOW: Self = Self(0);
     /// No window, redirects to `WC_MAIN_WINDOW`.
     pub const WC_NONE: Self = Self(0);
     /// Build signal toolbar.
@@ -75,6 +77,8 @@ impl WindowClass {
     pub const WC_BUILD_TOOLBAR: Self = Self(3);
     /// Small map.
     pub const WC_SMALLMAP: Self = Self(8);
+    /// Tooltip window
+    pub const WC_TOOLTIPS: Self = Self(10);
     /// Popup with a set of buttons, designed to ask the user a question.
     pub const WC_GOAL_QUESTION: Self = Self(13);
     /// Saveload window.
@@ -182,6 +186,8 @@ impl WindowClass {
     pub const WC_SCRIPT_DEBUG: Self = Self(99);
     /// Linkgraph legend.
     pub const WC_LINKGRAPH_LEGEND: Self = Self(102);
+    /// Invalid window.
+    pub const WC_INVALID: Self = Self(0xFFFF);
 }
 
 /// Native `WindowNumber`: the number of a window within its class, constructed from an

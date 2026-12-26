@@ -7,6 +7,8 @@
 
 //! Highlight/sprite information for autorail (`table/autorail.h`).
 
+use crate::tilehighlight_type::HighLightStyle;
+
 /* Rail selection types (directions):
  *  / \    / \    / \    / \   / \   / \
  * /  /\  /\  \  /===\  /   \ /|  \ /  |\
@@ -48,3 +50,33 @@ pub(crate) const AUTORAIL_TILEH_SPRITE: [[i32; 6]; 31] = [
     [ 3,  14,  18,  26, -41, -49], // tileh = 29
     [ 4,  12, -21, -30,  37,  45], // tileh = 30
 ];
+
+/// `_autorail_piece`: maps each pixel of a tile (16x16) to a selection type. `(0, 0)` is the top
+/// corner, `(16, 16)` the bottom corner.
+#[rustfmt::skip]
+pub(crate) const AUTORAIL_PIECE: [[HighLightStyle; 16]; 16] = {
+    const X: HighLightStyle = HighLightStyle::HT_DIR_X;
+    const Y: HighLightStyle = HighLightStyle::HT_DIR_Y;
+    const HU: HighLightStyle = HighLightStyle::HT_DIR_HU;
+    const HL: HighLightStyle = HighLightStyle::HT_DIR_HL;
+    const VL: HighLightStyle = HighLightStyle::HT_DIR_VL;
+    const VR: HighLightStyle = HighLightStyle::HT_DIR_VR;
+    [
+        [HU, HU, HU, HU, HU, HU,  X,  X,  X,  X, VR, VR, VR, VR, VR, VR],
+        [HU, HU, HU, HU, HU, HU,  X,  X,  X,  X, VR, VR, VR, VR, VR, VR],
+        [HU, HU, HU, HU, HU, HU,  X,  X,  X,  X, VR, VR, VR, VR, VR, VR],
+        [HU, HU, HU, HU, HU, HU,  X,  X,  X,  X, VR, VR, VR, VR, VR, VR],
+        [HU, HU, HU, HU, HU, HU,  X,  X,  X,  X, VR, VR, VR, VR, VR, VR],
+        [HU, HU, HU, HU, HU, HU,  X,  X,  X,  X, VR, VR, VR, VR, VR, VR],
+        [ Y,  Y,  Y,  Y,  Y,  Y,  X,  X,  X,  Y,  Y,  Y,  Y,  Y,  Y,  Y],
+        [ Y,  Y,  Y,  Y,  Y,  Y,  Y,  X,  Y,  Y,  Y,  Y,  Y,  Y,  Y,  Y],
+        [ Y,  Y,  Y,  Y,  Y,  Y,  Y,  Y,  X,  Y,  Y,  Y,  Y,  Y,  Y,  Y],
+        [ Y,  Y,  Y,  Y,  Y,  Y,  Y,  X,  X,  X,  Y,  Y,  Y,  Y,  Y,  Y],
+        [VL, VL, VL, VL, VL, VL,  X,  X,  X,  X, HL, HL, HL, HL, HL, HL],
+        [VL, VL, VL, VL, VL, VL,  X,  X,  X,  X, HL, HL, HL, HL, HL, HL],
+        [VL, VL, VL, VL, VL, VL,  X,  X,  X,  X, HL, HL, HL, HL, HL, HL],
+        [VL, VL, VL, VL, VL, VL,  X,  X,  X,  X, HL, HL, HL, HL, HL, HL],
+        [VL, VL, VL, VL, VL, VL,  X,  X,  X,  X, HL, HL, HL, HL, HL, HL],
+        [VL, VL, VL, VL, VL, VL,  X,  X,  X,  X, HL, HL, HL, HL, HL, HL],
+    ]
+};

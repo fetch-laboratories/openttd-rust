@@ -35,10 +35,10 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::convert_date_to_ymd;
 use crate::timer_game_common::ConsoleException;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::movement::scroll_main_window_to_tile;
+use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::ZoomStateChange;
-use crate::window_func::{
-    get_main_window, scroll_main_window_to_tile, viewport_zoom, window_viewport,
-};
+use crate::window_func::get_main_window;
 use crate::zoom_type::ZoomLevel;
 
 /// `ParseInteger(arg, base)`, of a `uint32_t`.
@@ -177,15 +177,12 @@ pub(super) fn con_zoom_to_level(argv: &[&[u8]]) -> bool {
                 );
             } else {
                 let w = get_main_window();
-                let vp = window_viewport(w);
-                let zoom = |how: ZoomStateChange| {
-                    (services().do_zoom_in_out_window)(how.to_underlying(), w);
-                };
-                while viewport_zoom(vp) > zoom_lvl {
-                    zoom(ZoomStateChange::ZOOM_IN);
+                let vp = w.viewport().expect("the main window has a viewport");
+                while vp.zoom() > zoom_lvl {
+                    do_zoom_in_out_window(ZoomStateChange::ZOOM_IN, w);
                 }
-                while viewport_zoom(vp) < zoom_lvl {
-                    zoom(ZoomStateChange::ZOOM_OUT);
+                while vp.zoom() < zoom_lvl {
+                    do_zoom_in_out_window(ZoomStateChange::ZOOM_OUT, w);
                 }
             }
             true
@@ -234,7 +231,9 @@ pub(super) fn con_scroll_to_tile(argv: &[&[u8]]) -> bool {
         _ => return false,
     };
     match tile {
-        Some(tile) => scroll_main_window_to_tile(tile, instant),
+        Some(tile) => {
+            scroll_main_window_to_tile(tile, instant);
+        }
         None => iconsole_print(CC_ERROR, b"Tile does not exist."),
     }
     true

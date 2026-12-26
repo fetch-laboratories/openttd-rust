@@ -46,6 +46,9 @@ use crate::viewport_type::{
     TrackedViewportSign, Viewport, ViewportSign, ViewportStringFlag, ViewportStringFlags,
 };
 use crate::window_gui::{FrameFlag, FrameFlags, widget_dimensions};
+use crate::window_openers::{
+    handle_click_on_sign, show_station_view_window, show_town_view_window, show_waypoint_window,
+};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom};
 use crate::zoom_type::ZoomLevel;
 
@@ -633,29 +636,15 @@ fn sign_at(s: &Shared, vp: &Viewport, x: i32, y: i32) -> Option<ItemID> {
     }
 }
 
-/// `CheckClickOnViewportSign(vp, x, y)`: whose sign is at a place on the screen. Returns its
-/// `ViewportSignType` and stores its ID.
-///
-/// # Safety
-/// `vp` is a live viewport, and `id` is writable.
-#[expect(unsafe_code, reason = "a C ABI export that stores the ID it found")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_viewport_sign_at(
-    vp: *const Viewport,
-    x: i32,
-    y: i32,
-    id: *mut u16,
-) -> u8 {
-    // SAFETY: This function's contract; the copy ends the read.
-    let vp = unsafe { vp.read() };
-    let (kind, index) = match sign_at(crate::services_assert::shared(), &vp, x, y) {
-        None => return 0,
-        Some(ItemID::Station(id)) => (1, id.base()),
-        Some(ItemID::Waypoint(id)) => (2, id.base()),
-        Some(ItemID::Town(id)) => (3, id.base()),
-        Some(ItemID::Sign(id)) => (4, id.base()),
-    };
-    // SAFETY: This function's contract.
-    unsafe { id.write(index) };
-    kind
+/// `CheckClickOnViewportSign(vp, x, y)`: handle a click on any viewport sign. Returns whether one
+/// was clicked.
+pub(super) fn check_click_on_viewport_sign(vp: &Viewport, x: i32, y: i32) -> bool {
+    match sign_at(crate::services_assert::shared(), vp, x, y) {
+        None => return false,
+        Some(ItemID::Station(id)) => show_station_view_window(id),
+        Some(ItemID::Waypoint(id)) => show_waypoint_window(id),
+        Some(ItemID::Town(id)) => show_town_view_window(id),
+        Some(ItemID::Sign(id)) => handle_click_on_sign(id),
+    }
+    true
 }

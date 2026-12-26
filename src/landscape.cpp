@@ -120,70 +120,6 @@ static struct SnowLineCleanup {
 } _snow_line_cleanup;
 
 /**
- * Map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
- * Function takes into account height of tiles and foundations.
- *
- * @param x X viewport 2D coordinate.
- * @param y Y viewport 2D coordinate.
- * @param clamp_to_map Clamp the coordinate outside of the map to the closest, non-void tile within the map.
- * @param[out] clamped Whether coordinates were clamped.
- * @return 3D world coordinate of point visible at the given screen coordinate (3D perspective).
- *
- * @note Inverse of #RemapCoords2 function. Smaller values may get rounded.
- * @see InverseRemapCoords
- */
-Point InverseRemapCoords2(int x, int y, bool clamp_to_map, bool *clamped)
-{
-	if (clamped != nullptr) *clamped = false; // Not clamping yet.
-
-	/* Initial x/y world coordinate is like if the landscape
-	 * was completely flat on height 0. */
-	Point pt = InverseRemapCoords(x, y);
-
-	const uint min_coord = _settings_game.construction.freeform_edges ? TILE_SIZE : 0;
-	const uint max_x = Map::MaxX() * TILE_SIZE - 1;
-	const uint max_y = Map::MaxY() * TILE_SIZE - 1;
-
-	if (clamp_to_map) {
-		/* Bring the coordinates near to a valid range. At the top we allow a number
-		 * of extra tiles. This is mostly due to the tiles on the north side of
-		 * the map possibly being drawn higher due to the extra height levels. */
-		int extra_tiles = CeilDiv(_settings_game.construction.map_height_limit * TILE_HEIGHT, TILE_PIXELS);
-		Point old_pt = pt;
-		pt.x = Clamp(pt.x, -extra_tiles * TILE_SIZE, max_x);
-		pt.y = Clamp(pt.y, -extra_tiles * TILE_SIZE, max_y);
-		if (clamped != nullptr) *clamped = (pt.x != old_pt.x) || (pt.y != old_pt.y);
-	}
-
-	/* Now find the Z-world coordinate by fix point iteration.
-	 * This is a bit tricky because the tile height is non-continuous at foundations.
-	 * The clicked point should be approached from the back, otherwise there are regions that are not clickable.
-	 * (FOUNDATION_HALFTILE_LOWER on SLOPE_STEEP_S hides north halftile completely)
-	 * So give it a z-malus of 4 in the first iterations. */
-	int z = 0;
-	if (clamp_to_map) {
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZ(Clamp(pt.x + std::max(z, 4) - 4, min_coord, max_x), Clamp(pt.y + std::max(z, 4) - 4, min_coord, max_y)) / 2;
-		for (int m = 3; m > 0; m--) z = GetSlopePixelZ(Clamp(pt.x + std::max(z, m) - m, min_coord, max_x), Clamp(pt.y + std::max(z, m) - m, min_coord, max_y)) / 2;
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZ(Clamp(pt.x + z,             min_coord, max_x), Clamp(pt.y + z,             min_coord, max_y)) / 2;
-	} else {
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZOutsideMap(pt.x + std::max(z, 4) - 4, pt.y + std::max(z, 4) - 4) / 2;
-		for (int m = 3; m > 0; m--) z = GetSlopePixelZOutsideMap(pt.x + std::max(z, m) - m, pt.y + std::max(z, m) - m) / 2;
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZOutsideMap(pt.x + z,             pt.y + z            ) / 2;
-	}
-
-	pt.x += z;
-	pt.y += z;
-	if (clamp_to_map) {
-		Point old_pt = pt;
-		pt.x = Clamp(pt.x, min_coord, max_x);
-		pt.y = Clamp(pt.y, min_coord, max_y);
-		if (clamped != nullptr) *clamped = *clamped || (pt.x != old_pt.x) || (pt.y != old_pt.y);
-	}
-
-	return pt;
-}
-
-/**
  * Applies a foundation to a slope.
  *
  * @pre      Foundation and slope must be valid combined.
@@ -240,19 +176,6 @@ int GetSlopePixelZ(int x, int y, bool ground_vehicle)
 {
 	static const OpenTTDMovementServices * const movement = &GetRustMovementServices();
 	return openttd_rust_movement_pixel_z(movement, x, y, ground_vehicle);
-}
-
-/**
- * Return world \c z coordinate of a given point of a tile,
- * also for tiles outside the map (virtual "black" tiles).
- *
- * @param x World X coordinate in tile "units", may be outside the map.
- * @param y World Y coordinate in tile "units", may be outside the map.
- * @return World Z coordinate at tile ground level, including slopes and foundations.
- */
-int GetSlopePixelZOutsideMap(int x, int y)
-{
-	return openttd_rust_movement_outside_z(&GetRustMovementServices(), x, y);
 }
 
 /**

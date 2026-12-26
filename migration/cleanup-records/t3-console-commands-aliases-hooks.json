@@ -5,46 +5,42 @@
     "added": {
       "rust/expanded.rs | console::Services.clear_buffer": 1,
       "rust/expanded.rs | console::Services.close": 1,
-      "rust/expanded.rs | console::Services.do_zoom_in_out_window": 1,
       "rust/expanded.rs | console::Services.make_screenshot": 1,
       "rust/expanded.rs | console::Services.raise_corrupt": 1,
       "rust/expanded.rs | console::Services.save_or_load": 1,
       "rust/expanded.rs | console::Services.set_file_to_saveload": 1,
       "rust/expanded.rs | console::Services.start_new_game_without_gui": 1,
       "rust/expanded.rs | framerate_type::Services.con_print_framerate": 1,
-      "rust/expanded.rs | framerate_type::Services.show_framerate_window": 1,
-      "rust/expanded.rs | window_func::Services.get_main_window": 1
+      "rust/expanded.rs | framerate_type::Services.show_framerate_window": 1
     },
-    "reason": "Eleven original C++ bodies that the console's commands call, each one operation: IConsoleClearBuffer, IConsoleClose, DoZoomInOutWindow, MakeScreenshot, SlErrorCorrupt, SaveOrLoad for a save, FileToSaveLoad::Set, StartNewGameWithoutGUI, ConPrintFramerate, ShowFramerateWindow and GetMainWindow. The decisions around them are the commands', in Rust. Two slots go with this change: newgrf_developer_tool_hook and the session's post_ai.",
-    "existing_alternatives": "None has a slot today. One slot for \"zoom to a level\" or \"save on exit\" would put the decisions of a command back in C++.",
+    "reason": "Nine original C++ bodies that the console's commands call, each one operation: IConsoleClearBuffer, IConsoleClose, MakeScreenshot, SlErrorCorrupt, SaveOrLoad for a save, FileToSaveLoad::Set, StartNewGameWithoutGUI, ConPrintFramerate and ShowFramerateWindow. The decisions around them are the commands', in Rust. Two slots go with this change: newgrf_developer_tool_hook and the session's post_ai.",
+    "existing_alternatives": "None has a slot today. One slot for \"save on exit\" would put the decisions of a command back in C++.",
     "retirement_condition": "Each slot when Rust owns the body it calls.",
-    "retiring_owner": "#1508 (clear_buffer, close); #1405 (make_screenshot); #1406 (save_or_load, raise_corrupt, set_file_to_saveload); #1517 (start_new_game_without_gui); #1509 (do_zoom_in_out_window); #1507 (get_main_window); #1510 (con_print_framerate, show_framerate_window)"
+    "retiring_owner": "#1508 (clear_buffer, close); #1405 (make_screenshot); #1406 (save_or_load, raise_corrupt, set_file_to_saveload); #1517 (start_new_game_without_gui); #1510 (con_print_framerate, show_framerate_window)"
   },
   {
     "kind": "growth",
     "counter": "generated_records",
     "added": {
-      "abi-table-console.h": 9,
-      "abi-table-framerate.h": 2,
-      "abi-table-window.h": 1
+      "abi-table-console.h": 7,
+      "abi-table-framerate.h": 2
     },
-    "reason": "The generated declarations of the three tables that hold the slots recorded under callback_slots; the console table also has two forward declarations, of the types its new slots name.",
+    "reason": "The generated declarations of the two tables that hold the slots recorded under callback_slots; the console table also has a forward declaration, of the type a new slot names.",
     "existing_alternatives": "None: generate-abi.py writes them from the Rust tables.",
     "retirement_condition": "Each line with its slot.",
-    "retiring_owner": "#1508 (clear_buffer, close); #1405 (make_screenshot); #1406 (save_or_load, raise_corrupt, set_file_to_saveload); #1517 (start_new_game_without_gui); #1509 (do_zoom_in_out_window); #1507 (get_main_window); #1510 (con_print_framerate, show_framerate_window)"
+    "retiring_owner": "#1508 (clear_buffer, close); #1405 (make_screenshot); #1406 (save_or_load, raise_corrupt, set_file_to_saveload); #1517 (start_new_game_without_gui); #1510 (con_print_framerate, show_framerate_window)"
   },
   {
     "kind": "growth",
     "counter": "outside_cpp",
     "added": {
-      "generated/abi-visit-OpenTTDConsoleServices.hpp": 7,
-      "generated/abi-visit-OpenTTDFramerateServices.hpp": 2,
-      "generated/abi-visit-OpenTTDWindowServices.hpp": 1
+      "generated/abi-visit-OpenTTDConsoleServices.hpp": 6,
+      "generated/abi-visit-OpenTTDFramerateServices.hpp": 2
     },
-    "reason": "The generated completeness checks of the same three tables.",
+    "reason": "The generated completeness checks of the same two tables.",
     "existing_alternatives": "None: generate-abi.py writes a visitor line for each slot.",
     "retirement_condition": "Each line with its slot.",
-    "retiring_owner": "#1508 (clear_buffer, close); #1405 (make_screenshot); #1406 (save_or_load, raise_corrupt, set_file_to_saveload); #1517 (start_new_game_without_gui); #1509 (do_zoom_in_out_window); #1507 (get_main_window); #1510 (con_print_framerate, show_framerate_window)"
+    "retiring_owner": "#1508 (clear_buffer, close); #1405 (make_screenshot); #1406 (save_or_load, raise_corrupt, set_file_to_saveload); #1517 (start_new_game_without_gui); #1510 (con_print_framerate, show_framerate_window)"
   },
   {
     "kind": "growth",

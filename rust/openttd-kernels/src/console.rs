@@ -296,8 +296,6 @@ crate::abi::service_table! {
         pub clear_buffer: extern "C" fn(),
         /// `IConsoleClose()`.
         pub close: extern "C" fn(),
-        /// `DoZoomInOutWindow(how, w)`.
-        pub do_zoom_in_out_window: extern "C" fn(u8, *mut crate::window_func::Window),
         /// `IConsoleGUIFree`.
         pub gui_free: extern "C" fn(),
         /// `IConsoleGUIInit`.

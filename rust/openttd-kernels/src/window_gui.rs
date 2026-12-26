@@ -5,23 +5,29 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The record of a window, its handler table and the dimensions of widgets (`window_gui.h`).
+//! The record of a window, its handler table, the dimensions of widgets and the special mouse mode
+//! (`window_gui.h`).
 //!
 //! C++ makes every window: its `Window` inherits the record, and its constructor and destructor
 //! call [`openttd_rust_window_init`] and [`openttd_rust_window_destroy`]. The safety contract: a
 //! [`WindowRef`] is used while its window is alive, on the thread that holds the game-state mutex.
 //! Each access is one field-sized load or store and forms no reference, so a handler may change
-//! the same record.
+//! the same record. Closing a window frees nothing until the next `InputLoop`, which no handler
+//! reaches.
 
 use crate::company_type::Owner;
 use crate::game_state::{GameState, ServiceSlot};
-use crate::geometry_type::{Dimension, RectPadding};
+use crate::geometry_type::{Dimension, Point, RectPadding};
 use crate::gfx_func::screen::gui_scale;
 use crate::raw_field::record_accessors;
 use crate::settings_type::settings_client;
 use crate::strings_func::sink_into;
-use crate::strings_type::StringID;
+use crate::strings_type::{EncodedString, StringID};
+use crate::tile_type::TileIndex;
+use crate::tilehighlight_type::{ViewportDragDropSelectionProcess, ViewportPlaceMethod};
+use crate::viewport_type::ViewportRef;
 use crate::widget_type::{WidgetLookup, WidgetRecord, WidgetRef, find_widget};
+use crate::window_openers::openers;
 use crate::window_type::{INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
 use std::ffi::c_void;
@@ -389,6 +395,14 @@ crate::abi::service_table! {
         pub get_widget_string: extern "C" fn(*const WindowRecord, WidgetID, StringID, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
         /// `IsNewGRFInspectable()`.
         pub is_newgrf_inspectable: extern "C" fn(*const WindowRecord) -> u8,
+        /// `OnPlaceDrag(select_method, select_proc, pt)`.
+        pub on_place_drag: extern "C" fn(*mut WindowRecord, u8, u8, Point),
+        /// `OnPlaceMouseUp(select_method, select_proc, pt, start_tile, end_tile)`.
+        pub on_place_mouse_up: extern "C" fn(*mut WindowRecord, u8, u8, Point, u32, u32),
+        /// `OnPlaceObject(pt, tile)`.
+        pub on_place_object: extern "C" fn(*mut WindowRecord, Point, u32),
+        /// `OnPlaceObjectAbort()`.
+        pub on_place_object_abort: extern "C" fn(*mut WindowRecord),
         /// `UpdateWidgetSize(widget, size, padding, fill, resize)`.
         pub update_widget_size: extern "C" fn(*mut WindowRecord, WidgetID, *mut WidgetSize),
     }
@@ -397,6 +411,64 @@ crate::abi::service_table! {
         /// `GetToolbarMaximalImageSize()`.
         pub get_toolbar_maximal_image_size: extern "C" fn(*mut Dimension),
     }
+}
+
+/// `SpecialMouseMode`: mouse modes.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpecialMouseMode(u8);
+crate::enum_type::impl_underlying!(SpecialMouseMode, u8; to_underlying);
+impl SpecialMouseMode {
+    /// No special mouse mode.
+    pub const WSM_NONE: Self = Self(0);
+    /// Drag&drop an object.
+    pub const WSM_DRAGDROP: Self = Self(1);
+    /// Sizing mode.
+    pub const WSM_SIZING: Self = Self(2);
+    /// Presizing mode (docks, tunnels).
+    pub const WSM_PRESIZE: Self = Self(3);
+    /// Dragging mode (trees).
+    pub const WSM_DRAGGING: Self = Self(4);
+}
+
+/// `_special_mouse_mode`: mode of the mouse, which C++ reads.
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_special_mouse_mode")]
+static SPECIAL_MOUSE_MODE: GameState<SpecialMouseMode> = GameState::new(SpecialMouseMode::WSM_NONE);
+
+/// `_special_mouse_mode`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn special_mouse_mode() -> SpecialMouseMode {
+    // SAFETY: The module's contract.
+    unsafe { SPECIAL_MOUSE_MODE.get().read() }
+}
+
+/// `_special_mouse_mode = mode`.
+#[expect(unsafe_code, reason = "one store of the module's static")]
+pub(crate) fn set_special_mouse_mode(mode: SpecialMouseMode) {
+    // SAFETY: The module's contract.
+    unsafe { SPECIAL_MOUSE_MODE.get().write(mode) }
+}
+
+/// `TooltipCloseCondition`: how a tip is closed.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TooltipCloseCondition(u8);
+crate::enum_type::impl_underlying!(TooltipCloseCondition, u8; to_underlying);
+impl TooltipCloseCondition {
+    /// The tip goes when the mouse leaves the viewport.
+    pub const TCC_EXIT_VIEWPORT: Self = Self(3);
+}
+
+/// `GuiShowTooltips` (`misc_gui.cpp`): shows a tooltip. `parent` is the window this tooltip is
+/// related to, if there is one, and `text` an encoded string.
+pub(crate) fn gui_show_tooltips(
+    parent: Option<WindowRef>,
+    text: &EncodedString,
+    close_tooltip: TooltipCloseCondition,
+) {
+    let parent = parent.map_or(std::ptr::null_mut(), WindowRef::as_ptr);
+    (openers().gui_show_tooltips)(parent, text.span(), close_tooltip.to_underlying());
 }
 
 static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
@@ -410,7 +482,7 @@ fn services() -> &'static Services {
 
 impl WindowRecord {
     /// A window with the original's initial values of all members.
-    fn new(handler: *const WindowHandlerTable) -> Self {
+    pub(crate) fn new(handler: *const WindowHandlerTable) -> Self {
         Self {
             handler,
             nested_focus: std::ptr::null(),
@@ -449,7 +521,15 @@ pub(crate) struct WindowRef(NonNull<WindowRecord>);
 impl WindowRef {
     /// The window at an address, which is not null.
     pub(crate) const fn new(window: *mut WindowRecord) -> Self {
-        Self(NonNull::new(window).expect("a widget is sized, drawn and clicked in a window"))
+        Self::from_ptr(window).expect("a widget is sized, drawn and clicked in a window")
+    }
+
+    /// The window at an address, or none for null.
+    pub(crate) const fn from_ptr(window: *mut WindowRecord) -> Option<Self> {
+        match NonNull::new(window) {
+            Some(window) => Some(Self(window)),
+            None => None,
+        }
     }
 
     /// The address of the record.
@@ -463,6 +543,14 @@ impl WindowRef {
         get left: i32;
         /// y position of top edge of the window
         get top: i32;
+        /// width of the window (number of pixels to the right in x direction)
+        get width: i32;
+        /// Height of the window (number of pixels down in y direction)
+        get height: i32;
+        /// Window number within the window class
+        get window_number: WindowNumber;
+        /// Window class
+        get window_class: WindowClass;
         @private get handler: *const WindowHandlerTable;
         @private get nested_root: *mut WidgetRecord;
     }
@@ -498,6 +586,87 @@ impl WindowRef {
     /// `IsNewGRFInspectable`: is the data related to this window `NewGRF` inspectable?
     pub(crate) fn is_newgrf_inspectable(self) -> bool {
         (self.callbacks().is_newgrf_inspectable)(self.as_ptr()) != 0
+    }
+
+    /// `OnPlaceDrag`: the user is dragging over the map when the tile highlight mode has been
+    /// set. `pt` is the exact point on the map where the mouse is.
+    pub(crate) fn on_place_drag(
+        self,
+        select_method: ViewportPlaceMethod,
+        select_proc: ViewportDragDropSelectionProcess,
+        pt: Point,
+    ) {
+        (self.callbacks().on_place_drag)(
+            self.as_ptr(),
+            select_method.to_underlying(),
+            select_proc.to_underlying(),
+            pt,
+        );
+    }
+
+    /// `OnPlaceMouseUp`: the user has dragged over the map when the tile highlight mode has been
+    /// set. `pt` is the exact point on the map where the mouse was released.
+    pub(crate) fn on_place_mouse_up(
+        self,
+        select_method: ViewportPlaceMethod,
+        select_proc: ViewportDragDropSelectionProcess,
+        pt: Point,
+        start_tile: TileIndex,
+        end_tile: TileIndex,
+    ) {
+        (self.callbacks().on_place_mouse_up)(
+            self.as_ptr(),
+            select_method.to_underlying(),
+            select_proc.to_underlying(),
+            pt,
+            start_tile.base(),
+            end_tile.base(),
+        );
+    }
+
+    /// `OnPlaceObject`: the user clicked some place on the map when a tile highlight mode has
+    /// been set. `pt` is the exact point on the map that has been clicked.
+    pub(crate) fn on_place_object(self, pt: Point, tile: TileIndex) {
+        (self.callbacks().on_place_object)(self.as_ptr(), pt, tile.base());
+    }
+
+    /// `OnPlaceObjectAbort`: the user cancelled a tile highlight mode that has been set.
+    pub(crate) fn on_place_object_abort(self) {
+        (self.callbacks().on_place_object_abort)(self.as_ptr());
+    }
+
+    /// `w->viewport`: the viewport of the window, if it has one.
+    pub(crate) fn viewport(self) -> Option<ViewportRef> {
+        ViewportRef::from_ptr((crate::window_func::services().window_viewport)(
+            self.as_ptr(),
+        ))
+    }
+
+    /// `SetWidgetDisabledState`: sets the enabled/disabled status of a widget.
+    pub(crate) fn set_widget_disabled_state(self, widget_index: WidgetID, disab_stat: bool) {
+        if let Some(widget) = self.widget(widget_index) {
+            widget.set_disabled(disab_stat);
+        }
+    }
+
+    /// `RaiseWidgetWhenLowered`: marks a widget as raised and dirty (redraw), when it is marked
+    /// as lowered.
+    pub(crate) fn raise_widget_when_lowered(self, widget_index: WidgetID) {
+        if let Some(widget) = self.widget(widget_index)
+            && widget.is_lowered()
+        {
+            widget.set_lowered(false);
+            widget.set_dirty(self);
+        }
+    }
+
+    /// `SetWidgetDirty`: invalidate a widget, i.e. mark it as being changed and in need of
+    /// redraw.
+    pub(crate) fn set_widget_dirty(self, widget_index: WidgetID) {
+        // Sometimes this function is called before the window is even fully initialized
+        if let Some(widget) = self.widget(widget_index) {
+            widget.set_dirty(self);
+        }
     }
 
     /// `Window::GetRowFromWidget`: compute the row of a widget that a user clicked in.

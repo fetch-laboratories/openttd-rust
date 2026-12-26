@@ -96,6 +96,8 @@ macro_rules! loads {
     )+};
 }
 loads! {
+    /// `_ctrl_pressed`: is Ctrl pressed?
+    ctrl_pressed: bool = CTRL_PRESSED;
     /// `_dirty_block_colour`: the colour of the dirty blocks that are shown.
     dirty_block_colour: u32 = DIRTY_BLOCK_COLOUR;
     /// `_font_zoom`: sprite font zoom level (not clamped).
@@ -104,6 +106,8 @@ loads! {
     gui_scale: i32 = GUI_SCALE;
     /// `_gui_zoom`: GUI zoom level.
     gui_zoom: ZoomLevel = GUI_ZOOM;
+    /// `_left_button_down`: is left mouse button pressed?
+    left_button_down: bool = LEFT_BUTTON_DOWN;
     /// A copy of `_screen`, for the thread that draws alone, which also stores its `dst_ptr`.
     screen: DrawPixelInfo = SCREEN;
     /// `_screen_disable_anim`.
@@ -112,6 +116,17 @@ loads! {
     shift_pressed: bool = SHIFT_PRESSED;
     /// `_support8bpp`.
     support8bpp: Support8bpp = SUPPORT8BPP;
+}
+
+/// Press or release Ctrl and the left mouse button for a test.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "stores of variables of this module")]
+pub(crate) fn set_ctrl_and_left_button(ctrl: bool, left_button: bool) {
+    // SAFETY: The contract of `gfx_func`; the stores take no reference.
+    unsafe {
+        CTRL_PRESSED.get().write(ctrl);
+        LEFT_BUTTON_DOWN.get().write(left_button);
+    }
 }
 
 /// Press or release Shift for a test.
@@ -129,7 +144,7 @@ pub(crate) const fn screen_address() -> *mut DrawPixelInfo {
 
 /// `_screen.width` and `_screen.height`.
 #[expect(unsafe_code, reason = "field-sized loads of this module's variable")]
-fn screen_size() -> (i32, i32) {
+pub(crate) fn screen_size() -> (i32, i32) {
     let screen = SCREEN.get();
     (read_field!(screen, width), read_field!(screen, height))
 }

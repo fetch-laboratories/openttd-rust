@@ -15,7 +15,6 @@
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_error.hpp"
 #include "../screenshot.h"
-#include "../viewport_func.h"
 #include <exception>
 #include "../safeguards.h"
 
@@ -86,7 +85,6 @@ static const OpenTTDConsoleServices _rust_console_services{
 	},
 	.clear_buffer = []() noexcept { IConsoleClearBuffer(); },
 	.close = []() noexcept { IConsoleClose(); },
-	.do_zoom_in_out_window = [](uint8_t how, Window *w) noexcept { DoZoomInOutWindow(static_cast<ZoomStateChange>(how), w); },
 	.gui_free = []() noexcept { IConsoleGUIFree(); },
 	.gui_init = []() noexcept { IConsoleGUIInit(); },
 	.gui_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept { IConsoleGUIPrint(static_cast<TextColour>(colour_code), std::string{ConsoleView(string)}); },

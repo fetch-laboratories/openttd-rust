@@ -9,9 +9,12 @@
 //! and `landscape.h`.
 
 use crate::geometry_type::Point;
-use crate::movement::get_slope_pixel_z;
+use crate::map_func::{Map, World};
+use crate::math::{ceil_div, clamp};
+use crate::movement;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{
     get_halftile_foundation_corner, get_halftile_slope_corner, get_highest_slope_corner,
     get_rail_foundation_corner, get_slope_max_pixel_z, halftile_slope, is_foundation,
@@ -20,8 +23,11 @@ use crate::slope_func::{
     slope_with_one_corner_raised, slope_with_three_corners_raised, steep_slope,
 };
 use crate::slope_type::{Corner, Foundation, Slope};
-use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
+use crate::tile_type::{TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
+
+/// `TILE_SIZE`, as the `int` the coordinates are.
+const SIZE: i32 = TILE_SIZE.cast_signed();
 
 /// `RemapCoords`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
 /// viewports and smallmap. `x`, `y` and `z` are world or tile coordinates, which run in SW, SE
@@ -33,18 +39,13 @@ pub(crate) const fn remap_coords(x: i32, y: i32, z: i32) -> Point {
     }
 }
 
-/// `RemapCoords2`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
-/// viewports and smallmap. Same as [`remap_coords`], except the Z coordinate is read from the map.
-pub(crate) fn remap_coords2(s: &Shared, x: i32, y: i32) -> Point {
-    remap_coords(x, y, get_slope_pixel_z(s, x, y, false))
-}
-
 /// `RemapCoords2(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE)`: the 2D coordinate of a tile's
 /// northern corner.
 pub(crate) fn remap_tile_coords(s: &Shared, tile: TileIndex) -> Point {
-    let map = s.map();
+    let world = World::new(s);
+    let map = world.dimensions;
     remap_coords2(
-        s,
+        &world,
         map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed(),
         map.tile_y(tile).wrapping_mul(TILE_SIZE).cast_signed(),
     )
@@ -59,6 +60,113 @@ pub(crate) const fn inverse_remap_coords(x: i32, y: i32) -> Point {
         x: y.wrapping_sub(x) >> (2 + ZOOM_BASE_SHIFT),
         y: y.wrapping_add(x) >> (2 + ZOOM_BASE_SHIFT),
     }
+}
+
+/// `RemapCoords2`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
+/// viewports and smallmap. Same as [`remap_coords`], except the Z coordinate is read from the
+/// map.
+pub(crate) fn remap_coords2(world: &World<'_>, x: i32, y: i32) -> Point {
+    let z = movement::table(world.shared).get_slope_pixel_z_in(world, x, y, false);
+    remap_coords(x, y, z)
+}
+
+/// `InverseRemapCoords2`: map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
+/// Function takes into account height of tiles and foundations.
+///
+/// `x` and `y` are the viewport 2D coordinate. With `clamp_to_map` the coordinate outside of the
+/// map is clamped to the closest, non-void tile within the map. Returns the 3D world coordinate
+/// of the point visible at the given screen coordinate (3D perspective), and whether coordinates
+/// were clamped.
+///
+/// Inverse of [`remap_coords2`]. Smaller values may get rounded.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "the original converts the unsigned bounds to the `int`s of `Clamp`"
+)]
+#[inline(never)] // Callgrind names it.
+pub(crate) fn inverse_remap_coords2(
+    world: &World<'_>,
+    x: i32,
+    y: i32,
+    clamp_to_map: bool,
+) -> (Point, bool) {
+    // Not clamping yet.
+    let mut clamped = false;
+
+    // Initial x/y world coordinate is like if the landscape was completely flat on height 0.
+    let mut pt = inverse_remap_coords(x, y);
+
+    let construction = &settings_game().construction;
+    let min_coord = if construction.freeform_edges.get() {
+        SIZE
+    } else {
+        0
+    };
+    let max_x = (world.dimensions.max_x() * TILE_SIZE - 1) as i32;
+    let max_y = (Map::max_y(world.size_y()) * TILE_SIZE - 1) as i32;
+
+    if clamp_to_map {
+        // Bring the coordinates near to a valid range. At the top we allow a number of extra
+        // tiles. This is mostly due to the tiles on the north side of the map possibly being drawn
+        // higher due to the extra height levels.
+        let map_height_limit = u32::from(construction.map_height_limit.get());
+        let extra_tiles = ceil_div(map_height_limit * TILE_HEIGHT, TILE_PIXELS.cast_unsigned());
+        let least = -(extra_tiles as i32) * SIZE;
+        let old_pt = pt;
+        pt.x = clamp(pt.x, least, max_x);
+        pt.y = clamp(pt.y, least, max_y);
+        clamped = pt != old_pt;
+    }
+
+    // Now find the Z-world coordinate by fix point iteration.
+    // This is a bit tricky because the tile height is non-continuous at foundations.
+    // The clicked point should be approached from the back, otherwise there are regions that are
+    // not clickable. (FOUNDATION_HALFTILE_LOWER on SLOPE_STEEP_S hides north halftile completely)
+    // So give it a z-malus of 4 in the first iterations.
+    let table = movement::table(world.shared);
+    let height_at = |offset: i32| {
+        let (x, y) = (pt.x.wrapping_add(offset), pt.y.wrapping_add(offset));
+        if clamp_to_map {
+            let (x, y) = (clamp(x, min_coord, max_x), clamp(y, min_coord, max_y));
+            table.get_slope_pixel_z_in(world, x, y, false)
+        } else {
+            table.get_slope_pixel_z_outside_map_in(world, x, y)
+        }
+    };
+    let mut z = 0_i32;
+    for _ in 0..5 {
+        z = height_at(z.max(4) - 4) / 2;
+    }
+    for m in (1..=3).rev() {
+        z = height_at(z.max(m) - m) / 2;
+    }
+    for _ in 0..5 {
+        z = height_at(z) / 2;
+    }
+
+    pt.x = pt.x.wrapping_add(z);
+    pt.y = pt.y.wrapping_add(z);
+    if clamp_to_map {
+        let old_pt = pt;
+        pt.x = clamp(pt.x, min_coord, max_x);
+        pt.y = clamp(pt.y, min_coord, max_y);
+        clamped = clamped || pt != old_pt;
+    }
+
+    (pt, clamped)
+}
+
+/// `InverseRemapCoords2`, without clamping.
+///
+/// # Safety
+/// `pt` is writable.
+#[expect(unsafe_code, reason = "a C ABI export that stores its result")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_inverse_remap_coords2(x: i32, y: i32, pt: *mut Point) {
+    let world = World::new(crate::services_assert::shared());
+    let (point, _) = inverse_remap_coords2(&world, x, y, false);
+    // SAFETY: This function's contract.
+    unsafe { pt.write(point) };
 }
 
 /// `_slope_to_sprite_offset`: landscape slope => sprite. C++ reads it by its symbol.

@@ -46,6 +46,7 @@
 #include "../train.h"
 #include "../vehicle_base.h"
 #include "../vehiclelist.h"
+#include "../widgets/vehicle_widget.h"
 #include "../table/sprites.h"
 #include "../viewport_func.h"
 #include "../window_gui.h"
@@ -169,6 +170,16 @@ static_assert(CalendarTime::MAX_DATE.base() == 1826212865 && CalendarTime::DAYS_
 static_assert(RAILTYPE_END == 64 && ROADTYPE_END == 63);
 static_assert(GSF_AIRPORTS == 0x0D && GSF_TRAMTYPES == 0x13);
 static_assert(MAX_CATCHMENT == 10 && CalendarTime::MAX_YEAR.base() == 5000000);
+
+/* The styles, methods and modes of placing, and its cursors. */
+static_assert(HT_SPECIAL == 0x030 && HT_DRAG == 0x040 && HT_VEHICLE == 0x100 && HT_DIAGONAL == 0x200);
+static_assert(VPM_X_OR_Y == 0 && VPM_FIX_X == 1 && VPM_FIX_Y == 2 && VPM_X_AND_Y == 3 && VPM_X_AND_Y_LIMITED == 4 && VPM_FIX_HORIZONTAL == 5 && VPM_FIX_VERTICAL == 6 && VPM_X_LIMITED == 7 && VPM_Y_LIMITED == 8 && VPM_RAILDIRS == 0x40 && VPM_SIGNALDIRS == 0x80);
+static_assert(ZOOM_IN == 0 && ZOOM_OUT == 1 && ZOOM_NONE == 2 && TCC_EXIT_VIEWPORT == 3);
+static_assert(WSM_NONE == 0 && WSM_DRAGDROP == 1 && WSM_SIZING == 2 && WSM_PRESIZE == 3 && WSM_DRAGGING == 4);
+static_assert(WC_MAIN_WINDOW == 0 && WC_TOOLTIPS == 10 && WC_INVALID == 0xFFFF && WID_VV_LOCATION == 4);
+static_assert(SPR_CURSOR_DEMOLISH_FIRST == 704 && SPR_CURSOR_DEMOLISH_1 == 705 && SPR_CURSOR_DEMOLISH_2 == 706 && SPR_CURSOR_DEMOLISH_LAST == 707);
+static_assert(SPR_CURSOR_LOWERLAND_FIRST == 699 && SPR_CURSOR_LOWERLAND_1 == 700 && SPR_CURSOR_LOWERLAND_LAST == 701 && SPR_CURSOR_RAISELAND_FIRST == 696 && SPR_CURSOR_RAISELAND_1 == 697 && SPR_CURSOR_RAISELAND_LAST == 698);
+static_assert(SPR_CURSOR_PICKSTATION_FIRST == 716 && SPR_CURSOR_PICKSTATION_1 == 717 && SPR_CURSOR_PICKSTATION_LAST == 718 && SPR_CURSOR_BUILDSIGNALS_FIRST == 1292 && SPR_CURSOR_BUILDSIGNALS_LAST == 1293 && ANIMCURSOR_FLAG == 1U << 31);
 
 static_assert(PR_BUILD_INDUSTRY == 48 && PR_CLEAR_INDUSTRY == 49 && PR_BUILD_INDUSTRY_RAW == 58);
 
