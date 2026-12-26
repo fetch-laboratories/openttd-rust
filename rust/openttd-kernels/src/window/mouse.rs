@@ -17,8 +17,8 @@ use super::list::{
     bring_window_to_front, delete_closed_windows, window_in_front_of, windows_from_back,
     windows_from_front,
 };
-use super::rust_window::assert_none_borrowed;
 use super::placing::{by_step, ensure_visible_caption, resize_window, rtl};
+use super::rust_window::assert_none_borrowed;
 use super::{
     LAST_SCROLL_WINDOW, MOUSEOVER_LAST_W, find_window_from_pt, focused_window, load,
     set_focused_window, store,
