@@ -224,6 +224,10 @@ fn save_integer(services: &OpenTTDSaveLoadServices, mut value: i64) -> Status {
 /// `SQSL_STRING`'s value when saving: the length with the terminating zero, which the caller
 /// has checked to be below 255, then `SlCopy(view.data(), len, SLE_CHAR)`.
 #[expect(unsafe_code, reason = "the codec's copy of the borrowed text")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`(uint8_t)len` of `ScriptInstance::SaveObject`"
+)]
 fn save_string(services: &OpenTTDSaveLoadServices, view: &[u8]) -> Status {
     save_byte(services, (view.len() + 1) as u8)?;
     // SAFETY: `view` holds its length in values of `SLE_VAR_CHAR`'s one byte, which a save

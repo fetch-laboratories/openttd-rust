@@ -506,7 +506,7 @@ mod tests {
         assert_eq!(*CHECKED.lock().unwrap(), [0x8000_0000, usize::MAX]);
     }
 
-    /// A header over a Rust table skips the fields the file declares and the table does not
+    /// A table header skips the fields the file declares and the table does not
     /// know: a scalar, a string, and a struct with a field and a nested struct, whose headers
     /// follow the table's. Each row's known field after them holds the file's value, and
     /// the reader stops at the chunk's last byte.
