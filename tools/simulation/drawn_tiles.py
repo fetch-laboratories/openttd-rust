@@ -516,23 +516,27 @@ def rail_cases(scene: Scene, tile: int, slope: int) -> Iterator[Case]:
     held = 0
     if reserved := m2 >> 8 & 7:
         held = tracks if m2 >> 11 & 1 else 1 << reserved - 1
+    whole = kind == MAGLEV and founded(slope, foundation)[0] == 0
+    if whole:
+        yield ("whole track", tracks)
     for track in TRACKS:
         if held & track:
             yield ("reserved", track, slope)
-    if kind == MAGLEV and founded(slope, foundation)[0] == 0:
-        yield ("whole track", tracks)
-        for track in TRACKS:
-            if held & track:
+            if whole:
                 yield ("reserved whole track", track)
     if m5 >> 6 & 1:
-        for track in TRACKS:
-            shift = 4 if track in (LOWER, RIGHT) else 0
-            for bit in SIGNAL_BITS[track] if tracks & track else ():
-                if m3 >> 4 + bit & 1:
-                    yield (
-                        *("signal", track, bit, m2 >> shift & 7),
-                        *(m2 >> shift + 3 & 1, m4 >> 4 + bit & 1),
-                    )
+        yield from signal_cases(tracks, m2, m3, m4)
+
+
+def signal_cases(tracks: int, m2: int, m3: int, m4: int) -> Iterator[Case]:
+    for track in TRACKS:
+        shift = 4 if track in (LOWER, RIGHT) else 0
+        for bit in SIGNAL_BITS[track] if tracks & track else ():
+            if m3 >> 4 + bit & 1:
+                yield (
+                    *("signal", track, bit, m2 >> shift & 7),
+                    *(m2 >> shift + 3 & 1, m4 >> 4 + bit & 1),
+                )
 
 
 def ground_case(slope: int, foundation: Foundation, ground: int) -> Case:
