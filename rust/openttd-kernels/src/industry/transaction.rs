@@ -8,8 +8,7 @@
 //! Industry construction, funding and prospecting transaction. The result is a native stack
 //! `CommandCost`; specs and layouts are immutable.
 use super::{
-    ConstructionRequest, INDUSTRY_POOL, Industry, IndustryCost, IndustryCostServices, LayoutHandle,
-    Services, SpecHandle, TileServices,
+    ConstructionRequest, INDUSTRY_POOL, Industry, IndustryCost, LayoutHandle, Services, SpecHandle,
 };
 use crate::bitmath_func::{gb, has_bit};
 use crate::command::PostedCommand;
@@ -64,9 +63,7 @@ pub struct ConflictKinds {
 pub struct TransactionContext {
     pub map: super::Map,
     pub production: *const Services,
-    pub tiles: *const TileServices,
     pub command_checks: *const crate::services::CommandServices,
-    pub costs: *const IndustryCostServices,
 }
 impl TransactionContext {
     /// `GetIndustryTransactionContext()`.
@@ -75,9 +72,7 @@ impl TransactionContext {
         Self {
             map: super::tick_map(production),
             production,
-            tiles: crate::command_post::tile_owners().industry,
             command_checks: crate::command_post::command(),
-            costs: crate::command_post::tile_procs().industry_costs,
         }
     }
 }
@@ -1188,9 +1183,7 @@ pub(super) unsafe fn create_new_industry_with_services(
             size_y: world.size_y(),
         },
         production: s,
-        tiles: s.resolver().tile,
         command_checks: cmd,
-        costs: ptr::null(),
     };
     // SAFETY: `cmd.cost` is the process-lifetime command-cost table; `with_cost` keeps the
     // native stack `CommandCost` alive for the closure.
@@ -1306,9 +1299,7 @@ mod tests {
                 size_y: 64,
             },
             production: ptr::null(),
-            tiles: ptr::null(),
             command_checks: &raw const command_checks,
-            costs: ptr::null(),
         };
         let out = crate::test_kit::FakeCost::new();
         // Original CmdBuildIndustry rejects the type before any world observation.
