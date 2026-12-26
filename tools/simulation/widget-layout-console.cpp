@@ -224,6 +224,7 @@ static void PrintMatrices(Window *w)
 {
 	for (WidgetID id : WidgetsOfType(w, NWID_MATRIX)) {
 		NWidgetMatrix *matrix = w->GetWidget<NWidgetMatrix>(id);
+		matrix->SetPIP(2, 1, 5); // Right to left swaps the first and the last, which are equal in the original.
 		for (WidgetType type : {WWT_EMPTY, NWID_VSCROLLBAR, NWID_HSCROLLBAR}) {
 			std::unique_ptr<NWidgetScrollbar> sb;
 			if (type != WWT_EMPTY) sb = std::make_unique<NWidgetScrollbar>(type, COLOUR_GREY, 0);
@@ -251,9 +252,15 @@ static void PrintMatrices(Window *w)
 	}
 }
 
+/** Whether the containers of a window that have a spacing type are plain ones. The toolbars and the server list have a class of their own without spacing. */
+static bool HasPlainContainers(const Window *w)
+{
+	return w->window_class != WC_MAIN_TOOLBAR && w->window_class != WC_NETWORK_WINDOW;
+}
+
 /**
- * Give each widget another padding on each side. In the original few widgets have that, and none in a selection.
- * A panel or a frame sets the padding of its content itself.
+ * Give each widget another padding on each side, and each container another space before and after its widgets.
+ * In the original few have that, and no widget in a selection. A panel or a frame sets the padding of its content itself.
  */
 static void PrintPadded(Window *w)
 {
@@ -261,11 +268,12 @@ static void PrintPadded(Window *w)
 	for (const auto &[_, first] : w->widget_lookup) {
 		/* Most containers have no ID, but a widget knows its parent. */
 		for (NWidgetBase *wid = first; wid->parent != nullptr; wid = wid->parent) {
-			const WidgetType parent = wid->parent->type;
-			if (parent == WWT_PANEL || parent == WWT_FRAME || parent == WWT_INSET) continue;
 			if (!padded.insert(wid).second) continue;
 			const uint8_t n = static_cast<uint8_t>(padded.size() % 4);
-			wid->SetPadding(n, 9 - n, 2 * n + 1, n + 1);
+			const bool is_spaced = wid->type == NWID_HORIZONTAL || wid->type == NWID_HORIZONTAL_LTR || wid->type == NWID_VERTICAL;
+			if (is_spaced && HasPlainContainers(w)) static_cast<NWidgetPIPContainer *>(wid)->SetPIP(n + 1, 3 - n, 7 - n);
+			const WidgetType parent = wid->parent->type;
+			if (parent != WWT_PANEL && parent != WWT_FRAME && parent != WWT_INSET) wid->SetPadding(n, 9 - n, 2 * n + 1, n + 1);
 		}
 	}
 	LayOutSmallest(w);
