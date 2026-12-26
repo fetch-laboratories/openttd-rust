@@ -66,9 +66,10 @@
 //!
 //! A timer of the original's class is a member of the struct, an
 //! [`IntervalTimer<Self>`](crate::timer_window::IntervalTimer) or a
-//! [`TimeoutTimer<Self>`](crate::timer_window::TimeoutTimer), and starts in the first closure of
-//! [`new_window`]: the original's member initializers start it too, before the body of the
-//! constructor. The town view's
+//! [`TimeoutTimer<Self>`](crate::timer_window::TimeoutTimer), and is made in the first closure of
+//! [`new_window`], as the original's member initializers make it before the body of the
+//! constructor. An interval runs from there; a timeout waits for `reset`, unless its `start` is
+//! set. The town authority window's
 //! `redraw_interval = {std::chrono::seconds(3), [this](auto) { this->SetDirty(); }}` becomes
 //!
 //! ```ignore
@@ -246,6 +247,7 @@ impl WindowRef {
 /// The timers of a window that is Rust find its data here.
 impl<T: WindowHandler> WindowState for T {
     fn with_state(w: WindowRef, action: impl FnOnce(&Self)) {
+        assert_none_borrowed();
         let found = w.with_state(action);
         found.expect("a timer lies in the data of its own window");
     }
