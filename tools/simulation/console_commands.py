@@ -486,13 +486,13 @@ def start(role: str, run: Path, setup: Start, job: core.Job) -> files.Observatio
     completed = subprocess.run(
         [str(run / "bin/openttd"), "-snull", "-mnull", *setup.options],
         cwd=run / "work",
-        env=job.env
-        | {
+        env={
+            **job.env,
             "HOME": str(run / "home"),
             "XDG_DATA_HOME": str(run / "data"),
             "XDG_CONFIG_HOME": str(run / "config"),
-        }
-        | setup.env,
+            **setup.env,
+        },
         capture_output=True,
         timeout=job.timeout,
         check=False,
@@ -554,7 +554,7 @@ def compare_saves(folder: Path, names: list[str]) -> list[str]:
     """Every departure of the candidate's saves from the original's."""
     problems = []
     for name in names:
-        saves = {role: folder / role / name for role in core.ROLES}
+        saves: dict[str, Path] = {role: folder / role / name for role in core.ROLES}
         if differences := core.compare_pair(saves):
             problems.append(f"{name} differs: {differences[:3]}")
     return problems
