@@ -10,6 +10,8 @@
 #include "../road_type.h"
 #include "rust_vector.h"
 struct GRFFile;
+struct OpenTTDRailTypeInfo;
+struct OpenTTDRoadTypeInfo;
 extern "C" {
 OpenTTDRailTypeInfo *openttd_rust_railtypes();
 OpenTTDRoadTypeInfo *openttd_rust_roadtypes();

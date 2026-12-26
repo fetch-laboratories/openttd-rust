@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Remaining town policies over canonical owners and shared native operations.
 use super::Town;
+use crate::cargo_registry;
 use crate::cargotype::{CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect};
 use crate::company_type::CompanyID;
 use crate::economy_func::scale_by_cargo_scale;
@@ -14,9 +15,7 @@ use crate::table::strings::{
     STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET,
     STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET_EXPLANATION,
 };
-use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
-use crate::{cargo_registry, services::Services};
 
 /// Update the maximum amount of monthly passengers and mail for a town, based on its
 /// population (`UpdateTownMaxPass`).
