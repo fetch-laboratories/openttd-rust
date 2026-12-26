@@ -849,6 +849,11 @@ pub(crate) fn mark_tile_dirty_with_bridge(
     mark_tile_dirty_at_height(shared, tile, bridge_level_offset, height);
 }
 
+/// `MarkTileDirtyByTile(tile)` for a caller that already holds the map view.
+fn mark_tile_dirty_in(world: &World<'_>, tile: TileIndex) {
+    mark_tile_dirty_at_height(world.shared, tile, 0, world.tile_height(tile));
+}
+
 /// `MarkTileDirtyByTile(tile)`: mark a tile given by its index dirty for repaint.
 pub(crate) fn mark_tile_dirty_by_tile(shared: &Shared, tile: TileIndex) {
     mark_tile_dirty_with_bridge(shared, tile, 0);

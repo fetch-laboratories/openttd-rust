@@ -584,6 +584,11 @@ impl crate::map_func::World<'_> {
             None => self.asserted_sized_retry(t, get_tile_z),
         }
     }
+    /// `GetTilePixelZ`.
+    #[inline]
+    pub(crate) fn tile_pixel_z(&self, t: TileIndex) -> i32 {
+        self.tile_z(t) * crate::tile_type::TILE_HEIGHT.cast_signed()
+    }
     /// `GetTileMaxZ`.
     #[inline]
     pub(crate) fn tile_max_z(&self, t: TileIndex) -> i32 {

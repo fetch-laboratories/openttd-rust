@@ -9,7 +9,7 @@
 //! town, and the zones of local authorities.
 
 use super::sprites::{FoundationPart, ViewportDrawer};
-use super::{mark_tile_dirty_by_tile, with_drawer};
+use super::{mark_tile_dirty_in, with_drawer};
 use crate::base_station_base::{self, BaseStation};
 use crate::company_func::current_company;
 use crate::game_state::GameState;
@@ -589,9 +589,10 @@ pub(crate) fn mark_catchment_tiles_dirty() {
             mark_whole_screen_dirty();
             select(&HIGHLIGHT_STATION, std::ptr::null_mut());
         } else {
-            let mark = |tile| mark_tile_dirty_by_tile(shared(), tile);
+            let world = World::new(shared());
+            let mark = |tile| mark_tile_dirty_in(&world, tile);
             // SAFETY: As above, and a mark changes no catchment.
-            unsafe { for_each_catchment_tile(st, shared().map(), mark) };
+            unsafe { for_each_catchment_tile(st, world.dimensions, mark) };
         }
     }
 

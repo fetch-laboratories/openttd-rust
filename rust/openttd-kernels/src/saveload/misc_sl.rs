@@ -79,10 +79,9 @@ pub(crate) fn saved_scrollpos() -> *mut SavedScrollPosition {
     SAVED_SCROLLPOS.get()
 }
 
-/// `SaveViewportBeforeSaveGame`.
-#[expect(unsafe_code, reason = "a C ABI export that stores the module's static")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_save_viewport_before_save_game() {
+/// `SaveViewportBeforeSaveGame`: keep the place that the main window shows.
+#[expect(unsafe_code, reason = "stores the module's static")]
+fn save_viewport_before_save_game() {
     // Ensure saved position is clearly invalid without a view.
     let nowhere = Point {
         x: i32::MAX,
@@ -91,6 +90,13 @@ pub extern "C" fn openttd_rust_save_viewport_before_save_game() {
     let (Point { x, y }, zoom) = main_view().unwrap_or((nowhere, ZoomLevel::End));
     // SAFETY: The module's contract; one store.
     unsafe { saved_scrollpos().write(SavedScrollPosition { x, y, zoom }) };
+}
+
+/// `SaveViewportBeforeSaveGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_save_viewport_before_save_game() {
+    save_viewport_before_save_game();
 }
 
 /// `ResetViewportAfterLoadGame`: show the saved place in the main window.

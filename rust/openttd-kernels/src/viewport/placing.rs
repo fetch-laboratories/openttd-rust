@@ -14,7 +14,9 @@
 use super::drag::hide_measurement_tooltips;
 use super::highlight::{THD, get_autorail_ht};
 use super::movement::{get_tile_below_cursor, translate_xy_to_tile_coord};
-use super::{SIZE, mark_all_viewports_dirty, mark_tile_dirty_by_tile, services};
+use super::{
+    SIZE, mark_all_viewports_dirty, mark_tile_dirty_by_tile, mark_tile_dirty_in, services,
+};
 use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::geometry_type::{Point, Rect};
@@ -131,7 +133,7 @@ fn mark_straight_selection_dirty(world: &World<'_>) {
         let top = remap_coords(top_x, top_y, world.tile_max_pixel_z(tile_at(top_x, top_y)));
 
         // bottommost point
-        let bottom_z = world.tile_z(tile_at(bot_x, bot_y)) * TILE_HEIGHT.cast_signed();
+        let bottom_z = world.tile_pixel_z(tile_at(bot_x, bot_y));
         let bot = remap_coords(bot_x + SIZE, bot_y + SIZE, bottom_z);
 
         // the 'x' coordinate of 'top' and 'bot' is the same (and always in the same distance from
@@ -185,7 +187,7 @@ fn mark_diagonal_selection_dirty(world: &World<'_>) {
             let y = (pos.y + (a - b) / 2).cast_unsigned() / TILE_SIZE;
 
             if x < max_x && y < max_y {
-                mark_tile_dirty_by_tile(world.shared, world.dimensions.tile_xy(x, y));
+                mark_tile_dirty_in(world, world.dimensions.tile_xy(x, y));
             }
             b += interval_b;
         }
@@ -664,10 +666,7 @@ pub unsafe extern "C" fn openttd_rust_set_object_to_place_wnd(
 }
 
 /// `SetRedErrorSquare`: set a tile to display a red error square, or none for `INVALID_TILE`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_red_error_square(tile: u32) {
-    let tile = TileIndex::from_base(tile);
+fn set_red_error_square(tile: TileIndex) {
     let old = THD.redsq();
     THD.set_redsq(tile);
 
@@ -681,6 +680,13 @@ pub extern "C" fn openttd_rust_set_red_error_square(tile: u32) {
     }
 }
 
+/// `SetRedErrorSquare`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_set_red_error_square(tile: u32) {
+    set_red_error_square(TileIndex::from_base(tile));
+}
+
 /// `SetSelectionRed`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -690,17 +696,20 @@ pub extern "C" fn openttd_rust_set_selection_red(red: bool) {
 }
 
 /// `SetTileSelectBigSize`: highlight also the area around the selected one, in tiles.
+fn set_tile_select_big_size(offs: Point, size: Point) {
+    let in_units = |tiles: Point| Point {
+        x: tiles.x.wrapping_mul(SIZE),
+        y: tiles.y.wrapping_mul(SIZE),
+    };
+    THD.set_offs(in_units(offs));
+    THD.set_new_outersize(in_units(size));
+}
+
+/// `SetTileSelectBigSize`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_set_tile_select_big_size(ox: i32, oy: i32, sx: i32, sy: i32) {
-    THD.set_offs(Point {
-        x: ox.wrapping_mul(SIZE),
-        y: oy.wrapping_mul(SIZE),
-    });
-    THD.set_new_outersize(Point {
-        x: sx.wrapping_mul(SIZE),
-        y: sy.wrapping_mul(SIZE),
-    });
+    set_tile_select_big_size(Point { x: ox, y: oy }, Point { x: sx, y: sy });
 }
 
 /// `SetTileSelectSize`.
