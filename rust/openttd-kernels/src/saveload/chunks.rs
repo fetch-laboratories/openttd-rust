@@ -456,3 +456,18 @@ pub(super) fn null_pointers(services: &OpenTTDSaveLoadServices) -> Status {
     native_assert!(action() == SaveLoadAction::SLA_NULL);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CHUNK_HANDLERS, find_chunk_handler};
+
+    /// Each ID is registered once, so a load finds every chunk that a save writes.
+    #[test]
+    fn each_chunk_is_registered_once() {
+        let mut ids = std::collections::HashSet::new();
+        for chunk in CHUNK_HANDLERS {
+            assert!(ids.insert(chunk.id()), "{}", super::Name(chunk.id()));
+            assert!(find_chunk_handler(chunk.id()).is_some());
+        }
+    }
+}
