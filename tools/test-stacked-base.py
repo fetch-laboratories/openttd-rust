@@ -588,7 +588,7 @@ class EnqueueTests(Stack):
         ready = {1: False, 2: False, 3: False, 9: False}
         text = self.finished_clashes(9, ours, ready)
         self.assertIn("Conflicts with #2, which is finished too, in shared\n", text)
-        self.assertIn("It lands first unless root orders otherwise", text)
+        self.assertIn("The PR further along lands first unless root orders otherwise", text)
         self.assertEqual(text.count("Conflicts with"), 1)
         # A draft counts once its head, or one that differs in docs only, is stamped.
         draft = self.commit("shared", self.base, "draft")
@@ -615,6 +615,12 @@ class EnqueueTests(Stack):
         self.assertIn("Conflicts with #2, which is finished too, in shared\n", text)
         self.assertNotIn("in other", text)
         self.assertNotIn("#1,", text)
+        # Both stale: #5 conflicts with the base in "other" too, and with this head
+        # in "shared"; only "shared" is named.
+        self.pull(5, self.commit("shared", self.commit("other", self.base, "peer"), "peer"))
+        text = self.finished_clashes(9, stale, {5: False})
+        self.assertIn("Conflicts with #5, which is finished too, in shared\n", text)
+        self.assertNotIn("in other", text)
         self.push(self.base, TIP)
         # Silent with no conflict, and a failed read stops nothing.
         self.assertEqual(self.finished_clashes(9, ours, {1: False, 9: False}), "")
