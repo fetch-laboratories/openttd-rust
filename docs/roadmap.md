@@ -81,9 +81,10 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+1. **#1399 PR 2** (57 of the 76 console commands and all aliases; about 4,650), in phase 4: it takes the next free slot. The other 19 wait for #730 PR 5.
+2. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
-Being planned: **#1321 PR 3** (configuration files), which heads phase 4's last chain (#1406, #1400 PR 2), and **#1399 PR 2** (console commands), for which #1400 PR 2 and #730 PR 5 wait. #1400 PR 2 also converts the four large service tables, the shared one under #1487.
+Being planned: **#1321 PR 3** (configuration files), which heads phase 4's last chain (#1406, #1400 PR 2). #1400 PR 2 also converts the four large service tables, the shared one under #1487.
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
