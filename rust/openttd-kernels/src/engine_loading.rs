@@ -69,14 +69,6 @@ crate::abi::service_table! {
         pub construct_at: extern "C" fn(u8, u16, u16),
         /// The company identity table, for `GetEngineLiveryScheme`.
         pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
-        /// `IsValidImageIndex<VEH_AIRCRAFT>` (`aircraft_cmd.cpp`), over `_aircraft_sprite`.
-        pub is_valid_image_index_aircraft: extern "C" fn(u8) -> bool,
-        /// `IsValidImageIndex<VEH_ROAD>` (`roadveh_cmd.cpp`), over `_roadveh_images`.
-        pub is_valid_image_index_road: extern "C" fn(u8) -> bool,
-        /// `IsValidImageIndex<VEH_SHIP>` (`ship_cmd.cpp`), over `_ship_sprites`.
-        pub is_valid_image_index_ship: extern "C" fn(u8) -> bool,
-        /// `IsValidImageIndex<VEH_TRAIN>` (`train_cmd.cpp`), over `_engine_sprite_base`.
-        pub is_valid_image_index_train: extern "C" fn(u8) -> bool,
         /// `&_engine_pool.owner`: the engine pool, Rust's own record.
         pub pool: *const *mut PoolCore => "RustPoolCore *const *",
         /// The vehicle resolver table: `GetVehicleCallback`, a vehicle's index, and the rail
@@ -604,7 +596,7 @@ pub(crate) fn translate_refit_mask(refit_mask: u32, grffile: GRFFileRef<'_>) -> 
 /// (use new graphics).
 pub(crate) fn is_valid_newgrf_image_index(
     image_index: u8,
-    is_valid_image_index: extern "C" fn(u8) -> bool,
+    is_valid_image_index: fn(u8) -> bool,
 ) -> bool {
     u32::from(image_index) == CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
         || is_valid_image_index(image_index)

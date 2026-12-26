@@ -241,10 +241,6 @@ pub struct Services {
     /// The variables of `rev.h`: a record constant for the process, read through
     /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
     pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
-    // Map reads and writes.
-    /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
-    pub apply_foundation:
-        extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
     // Pools.
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
@@ -389,8 +385,6 @@ crate::abi::layouts! {
         set_local_company_id,
         // Game state, read as values.
         revision,
-        // Map reads and writes.
-        apply_foundation,
         // Pools.
         station_pool,
         vehicle_pool,
@@ -422,12 +416,6 @@ crate::abi::layouts! {
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture() -> Services {
-    extern "C" fn apply_foundation(
-        _: crate::slope_type::Foundation,
-        slope: crate::slope_type::Slope,
-    ) -> FoundationSlope {
-        FoundationSlope { z: 0, slope }
-    }
     extern "C" fn local_company() -> u8 {
         u8::MAX
     }
@@ -453,8 +441,6 @@ pub fn fixture() -> Services {
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
         revision: crate::test_tables::unreachable0,
-        // Map reads and writes.
-        apply_foundation,
         // Pools.
         station_pool: crate::test_tables::NO_STATIONS,
         vehicle_pool: crate::test_tables::NO_VEHICLES,

@@ -35,7 +35,6 @@
 #include "timer/timer_game_economy.h"
 
 #include "table/strings.h"
-#include "table/train_sprites.h"
 
 #include "rust/train_ffi.h"
 #include "rust/train_reservation_ffi.h"
@@ -52,13 +51,6 @@ static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructi
 
 #include "rust/effect_ffi.h"
 #include "safeguards.h"
-
-
-template <>
-bool IsValidImageIndex<VEH_TRAIN>(uint8_t image_index)
-{
-	return image_index < lengthof(_engine_sprite_base);
-}
 
 
 /**
@@ -127,61 +119,9 @@ int Train::GetDisplayImageWidth(Point *offset) const
 	return ScaleSpriteTrad(this->Record().ground->cache.cached_veh_length * reference_width / VEHICLE_LENGTH);
 }
 
-static SpriteID GetDefaultTrainSprite(uint8_t spritenum, Direction direction)
-{
-	assert(IsValidImageIndex<VEH_TRAIN>(spritenum));
-	return ((direction + _engine_sprite_add[spritenum]) & _engine_sprite_and[spritenum]) + _engine_sprite_base[spritenum];
-}
-
-/**
- * Get the sprite to display the train.
- * @param direction Direction of view/travel.
- * @param image_type Visualisation context.
- * @return Sprite to display.
- */
-void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
-{
-	uint8_t spritenum = this->Record().spritenum;
-
-	if (this->GetTrainFlags().Test(VehicleRailFlag::Flipped)) direction = ReverseDir(direction);
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		if (spritenum == CUSTOM_VEHICLE_SPRITENUM_REVERSED) direction = ReverseDir(direction);
-		GetCustomVehicleSprite(this, direction, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = this->GetEngine()->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_TRAIN>(spritenum));
-	SpriteID sprite = GetDefaultTrainSprite(spritenum, direction);
-
-	if (this->GetCargo().StoredCount() >= this->Record().cargo_cap / 2U) sprite += _wagon_full_adder[spritenum];
-
-	result->Set(sprite);
-}
-
 static void GetRailIcon(EngineID engine, bool rear_head, int &y, EngineImageType image_type, VehicleSpriteSeq *result)
 {
-	const Engine *e = Engine::Get(engine);
-	Direction dir = rear_head ? DIR_E : DIR_W;
-	uint8_t spritenum = e->VehInfo<RailVehicleInfo>().image_index;
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		GetCustomVehicleIcon(engine, dir, image_type, result);
-		if (result->IsValid()) {
-			if (e->GetGRF() != nullptr) {
-				y += ScaleSpriteTrad(e->GetGRF()->traininfo_vehicle_pitch);
-			}
-			return;
-		}
-
-		spritenum = Engine::Get(engine)->Record().original_image_index;
-	}
-
-	if (rear_head) spritenum++;
-
-	result->Set(GetDefaultTrainSprite(spritenum, DIR_W));
+	openttd_rust_rail_icon(&GetRustVehicleResolverServices(), engine.base(), rear_head, &y, image_type, result);
 }
 
 void DrawTrainEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type)

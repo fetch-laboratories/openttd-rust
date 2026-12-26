@@ -32,6 +32,7 @@ use crate::direction_func::is_valid_diag_direction;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{LEVELCROSSING_TRACKBIT_FACTOR, Price};
 use crate::endian_buffer::command_args;
+use crate::landscape::apply_foundation_to_slope;
 use crate::map_func::{Map, World};
 use crate::map_type::TileIndexDiffC;
 use crate::movement::get_rail_foundation;
@@ -3059,14 +3060,10 @@ impl<'a> Ctx<'a> {
         }
 
         /* Get the slopes on top of the foundations */
-        let top =
-            (self.shared.apply_foundation)(get_rail_foundation(tileh_old, rail_bits), tileh_old);
-        z_old += top.z;
-        tileh_old = top.slope;
-        let top =
-            (self.shared.apply_foundation)(get_rail_foundation(tileh_new, rail_bits), tileh_new);
-        z_new += top.z;
-        tileh_new = top.slope;
+        z_old +=
+            apply_foundation_to_slope(get_rail_foundation(tileh_old, rail_bits), &mut tileh_old);
+        z_new +=
+            apply_foundation_to_slope(get_rail_foundation(tileh_new, rail_bits), &mut tileh_new);
 
         let track_corner = match rail_bits {
             TrackBits::TRACK_BIT_LEFT => Corner::CORNER_W,
@@ -3272,17 +3269,15 @@ impl<'a> Ctx<'a> {
             }
         } else {
             /* Make shore on steep slopes and 'three-corners-raised'-slopes. */
-            let applied =
-                (self.shared.apply_foundation)(get_rail_foundation(tileh, rail_bits), tileh);
-            if applied.z == 0 {
-                let tileh = applied.slope;
-                if is_steep_slope(tileh) || is_slope_with_three_corners_raised(tileh) {
-                    flooded = true;
-                    self.world
-                        .set_rail_ground_type(t, RailGroundType::HalfTileWater);
-                    self.mark_tile_dirty_by_tile(t);
-                    crate::ground::hit(crate::ground::Witness::HalfRail);
-                }
+            let mut tileh = tileh;
+            if apply_foundation_to_slope(get_rail_foundation(tileh, rail_bits), &mut tileh) == 0
+                && (is_steep_slope(tileh) || is_slope_with_three_corners_raised(tileh))
+            {
+                flooded = true;
+                self.world
+                    .set_rail_ground_type(t, RailGroundType::HalfTileWater);
+                self.mark_tile_dirty_by_tile(t);
+                crate::ground::hit(crate::ground::Witness::HalfRail);
             }
         }
         flooded

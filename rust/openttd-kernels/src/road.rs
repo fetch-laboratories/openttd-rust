@@ -34,7 +34,7 @@ use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
 use crate::direction_func::{
     change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference, dir_to_diag_dir,
-    reverse_diag_dir,
+    reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::economy_type::Price;
@@ -51,11 +51,14 @@ use crate::movement::CachedTable;
 use crate::newgrf::GRFFile;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_commons::TileContext;
 use crate::newgrf_properties::PropertyID;
+use crate::newgrf_roadtype::get_custom_road_sprite;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::newgrf_sound::play_vehicle_sound;
 use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::SpriteGroup;
+use crate::newgrf_vehicle::{get_custom_vehicle_icon, get_custom_vehicle_sprite};
 use crate::news_func::{add_tile_news_item, add_vehicle_news_item};
 use crate::news_type::NewsType;
 use crate::order_type::{
@@ -104,7 +107,10 @@ use crate::type_registry::roadtypes;
 use crate::vehicle::maintenance;
 use crate::vehicle::{GroundServices, VehicleRef, VehicleServices};
 use crate::vehicle_base::ClosestDepot;
+use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_base::{VehState, VehStates};
+use crate::vehicle_func::{CustomVehicleSpriteNum, is_custom_vehicle_sprite_num};
+use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -138,9 +144,12 @@ crate::base_bitset_type::impl_enum_bitset!(RoadTypeFlags, RoadTypeFlag, u8; EMPT
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTypeSpriteGroup(u8);
-crate::enum_type::impl_underlying!(RoadTypeSpriteGroup, u8; to_underlying);
+crate::enum_type::impl_underlying!(RoadTypeSpriteGroup, u8);
 
-#[allow(dead_code, reason = "road.h's whole enum; Rust reads ROTSG_END only")]
+#[allow(
+    dead_code,
+    reason = "road.h's whole enum, whose other groups the C++ drawing names"
+)]
 impl RoadTypeSpriteGroup {
     /// Optional: Cursor and toolbar icon images
     pub const ROTSG_CURSORS: Self = Self(0);
@@ -303,6 +312,29 @@ impl RoadTypeInfoRef {
         }
     }
 
+    /// `RoadTypeInfo::Index`: get the `RoadType` for this `RoadTypeInfo`: the RoadType in static
+    /// `RoadTypeInfo` definitions.
+    pub(crate) fn index(self) -> RoadType {
+        let index = (self.0.addr() - roadtypes(RoadType::ROADTYPE_BEGIN).0.addr())
+            / size_of::<RoadTypeInfo>();
+        native_assert!(index < usize::from(RoadType::ROADTYPE_END.to_underlying()));
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "static_cast<RoadType>(index)"
+        )]
+        RoadType::from_underlying(index as u8)
+    }
+
+    /// `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.
+    pub(crate) fn grffile(self, rotsg: RoadTypeSpriteGroup) -> *const GRFFile {
+        read_field!(self.0, grffile[usize::from(rotsg.to_underlying())])
+    }
+
+    /// `RoadTypeInfo::group[rotsg]`: sprite groups for resolving sprites.
+    pub(crate) fn group(self, rotsg: RoadTypeSpriteGroup) -> *const SpriteGroup {
+        read_field!(self.0, group[usize::from(rotsg.to_underlying())])
+    }
+
     /// Store `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.
     pub(crate) fn set_grffile(self, rotsg: u8, grffile: *const GRFFile) {
         write_field!(self.0, grffile[usize::from(rotsg)], grffile);
@@ -323,6 +355,40 @@ impl RoadTypeInfoRef {
     pub(crate) fn set_badges(self, badges: Vec<BadgeID>) {
         // SAFETY: As for `alternate_labels_clear`.
         unsafe { (*self.0).badges = NativeVec::from_vec(badges) };
+    }
+}
+
+/// `ResolveRoadTypeGUISprites` (`road_cmd.cpp`): the sprites and cursors of the road GUI of the
+/// road type `rti`, where its `NewGRF` gives any.
+#[expect(
+    unsafe_code,
+    reason = "field-sized stores to a live element (the contract of `RoadTypeInfoRef`)"
+)]
+pub(crate) fn resolve_road_type_gui_sprites(rti: RoadTypeInfoRef) {
+    let cursors_base = get_custom_road_sprite(
+        rti,
+        TileIndex::INVALID_TILE,
+        RoadTypeSpriteGroup::ROTSG_CURSORS,
+        TileContext::TCX_NORMAL,
+        None,
+    );
+    if cursors_base != 0 {
+        // SAFETY: The contract of `RoadTypeInfoRef`: a live element, to which no reference is
+        // live.
+        unsafe {
+            (*rti.0).gui_sprites.build_y_road = cursors_base;
+            (*rti.0).gui_sprites.build_x_road = cursors_base + 1;
+            (*rti.0).gui_sprites.auto_road = cursors_base + 2;
+            (*rti.0).gui_sprites.build_depot = cursors_base + 3;
+            (*rti.0).gui_sprites.build_tunnel = cursors_base + 4;
+            (*rti.0).gui_sprites.convert_road = cursors_base + 5;
+            (*rti.0).cursor.road_swne = cursors_base + 6;
+            (*rti.0).cursor.road_nwse = cursors_base + 7;
+            (*rti.0).cursor.autoroad = cursors_base + 8;
+            (*rti.0).cursor.depot = cursors_base + 9;
+            (*rti.0).cursor.tunnel = cursors_base + 10;
+            (*rti.0).cursor.convert_road = cursors_base + 11;
+        }
     }
 }
 
@@ -3556,6 +3622,116 @@ pub(crate) fn on_new_calendar_day(v: VehicleRef, leaves: &Leaves) {
 pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves) {
     entry!(leaves).on_new_economy_day(Part::of(v));
 }
+/// `_roadveh_images`.
+const ROADVEH_IMAGES: [u16; 63] = [
+    0xCD4, 0xCDC, 0xCE4, 0xCEC, 0xCF4, 0xCFC, 0xD0C, 0xD14, //
+    0xD24, 0xD1C, 0xD2C, 0xD04, 0xD1C, 0xD24, 0xD6C, 0xD74, //
+    0xD7C, 0xC14, 0xC1C, 0xC24, 0xC2C, 0xC34, 0xC3C, 0xC4C, //
+    0xC54, 0xC64, 0xC5C, 0xC6C, 0xC44, 0xC5C, 0xC64, 0xCAC, //
+    0xCB4, 0xCBC, 0xD94, 0xD9C, 0xDA4, 0xDAC, 0xDB4, 0xDBC, //
+    0xDCC, 0xDD4, 0xDE4, 0xDDC, 0xDEC, 0xDC4, 0xDDC, 0xDE4, //
+    0xE2C, 0xE34, 0xE3C, 0xC14, 0xC1C, 0xC2C, 0xC3C, 0xC4C, //
+    0xC5C, 0xC64, 0xC6C, 0xC74, 0xC84, 0xC94, 0xCA4,
+];
+
+/// `_roadveh_full_adder`.
+const ROADVEH_FULL_ADDER: [u16; ROADVEH_IMAGES.len()] = [
+    0, 88, 0, 0, 0, 0, 48, 48, //
+    48, 48, 0, 0, 64, 64, 0, 16, //
+    16, 0, 88, 0, 0, 0, 0, 48, //
+    48, 48, 48, 0, 0, 64, 64, 0, //
+    16, 16, 0, 88, 0, 0, 0, 0, //
+    48, 48, 48, 48, 0, 0, 64, 64, //
+    0, 16, 16, 0, 8, 8, 8, 8, //
+    0, 0, 0, 8, 8, 8, 8,
+];
+
+/// `IsValidImageIndex<VEH_ROAD>`.
+pub(crate) fn is_valid_image_index(image_index: u8) -> bool {
+    usize::from(image_index) < ROADVEH_IMAGES.len()
+}
+
+/// `GetRoadVehIcon`: the sprites of the engine `engine` facing west, in the visualisation context
+/// `image_type`.
+fn get_road_veh_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    let mut spritenum = e.road_veh_info().image_index();
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        get_custom_vehicle_icon(s, engine, Direction::DIR_W, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+
+        spritenum = e.original_image_index();
+    }
+
+    native_assert!(is_valid_image_index(spritenum));
+    result.set(
+        SpriteID::from(Direction::DIR_W.to_underlying())
+            + SpriteID::from(ROADVEH_IMAGES[usize::from(spritenum)]),
+    );
+}
+
+/// `RoadVehicle::GetImage`: get the sprite to display the road vehicle. `direction` is the
+/// direction of view/travel and `image_type` the visualisation context.
+pub(crate) fn get_image(
+    s: &crate::newgrf_vehicle::Services,
+    v: VehicleRef,
+    mut direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let mut spritenum = v.spritenum();
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        if u32::from(spritenum)
+            == CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM_REVERSED.to_underlying()
+        {
+            direction = reverse_dir(direction);
+        }
+        get_custom_vehicle_sprite(s, v, direction, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+
+        spritenum = v.get_engine(s.capabilities).original_image_index();
+    }
+
+    native_assert!(is_valid_image_index(spritenum));
+    let mut sprite = SpriteID::from(direction.to_underlying())
+        + SpriteID::from(ROADVEH_IMAGES[usize::from(spritenum)]);
+
+    if v.cargo_stored_count() >= u32::from(v.cargo_cap()) / 2 {
+        sprite += SpriteID::from(ROADVEH_FULL_ADDER[usize::from(spritenum)]);
+    }
+
+    result.set(sprite);
+}
+
+/// `GetRoadVehIcon`, for the C++ purchase lists.
+///
+/// # Safety
+/// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_road_veh_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: *mut VehicleSpriteSeq,
+) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_road_veh_icon(s, engine, image_type, &mut seq);
+    // SAFETY: The caller's contract.
+    unsafe { seq.store(result) };
+}
+
 /// `RoadVehicle::GetRunningCost` of the live road vehicle `v`.
 pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves) -> i64 {
     entry!(leaves).get_running_cost(Part::of(v))

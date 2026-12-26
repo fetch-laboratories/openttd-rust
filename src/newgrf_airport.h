@@ -145,6 +145,7 @@ struct AirportResolverObject : public ResolverObject {
 	uint32_t GetDebugID() const override;
 };
 
+SpriteID GetCustomAirportSprite(const AirportSpec *as, uint8_t layout);
 StringID GetAirportTextCallback(const AirportSpec *as, uint8_t layout, uint16_t callback);
 
 #endif /* NEWGRF_AIRPORT_H */

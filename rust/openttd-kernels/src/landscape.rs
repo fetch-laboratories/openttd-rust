@@ -11,8 +11,11 @@
 use crate::geometry_type::Point;
 use crate::services_assert::native_assert;
 use crate::slope_func::{
-    get_halftile_slope_corner, get_slope_max_pixel_z, is_halftile_slope, remove_halftile_slope,
-    slope_with_one_corner_raised, steep_slope,
+    get_halftile_foundation_corner, get_halftile_slope_corner, get_highest_slope_corner,
+    get_rail_foundation_corner, get_slope_max_pixel_z, halftile_slope, is_foundation,
+    is_halftile_slope, is_leveled_foundation, is_non_continuous_foundation,
+    is_special_rail_foundation, is_steep_slope, opposite_corner, remove_halftile_slope,
+    slope_with_one_corner_raised, slope_with_three_corners_raised, steep_slope,
 };
 use crate::slope_type::{Corner, Foundation, Slope};
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE};
@@ -283,20 +286,73 @@ pub(crate) fn is_map_surrounded_by_water(w: &crate::map_func::World<'_>) -> bool
     })
 }
 
+/// `ApplyFoundationToSlope`: applies the foundation `f` to the slope `s`, which it modifies.
+///
+/// Foundation and slope must be valid combined. Returns the increment to the tile Z coordinate.
+pub(crate) fn apply_foundation_to_slope(f: Foundation, s: &mut Slope) -> i32 {
+    if !is_foundation(f) {
+        return 0;
+    }
+
+    if is_leveled_foundation(f) {
+        let dz = 1 + i32::from(is_steep_slope(*s));
+        *s = Slope::SLOPE_FLAT;
+        return dz;
+    }
+
+    if f != Foundation::FOUNDATION_STEEP_BOTH && is_non_continuous_foundation(f) {
+        *s = halftile_slope(*s, get_halftile_foundation_corner(f));
+        return 0;
+    }
+
+    if is_special_rail_foundation(f) {
+        *s = slope_with_three_corners_raised(opposite_corner(get_rail_foundation_corner(f)));
+        return 0;
+    }
+
+    let dz = i32::from(is_steep_slope(*s));
+    let highest_corner = get_highest_slope_corner(*s, || crate::services_assert::not_reached());
+
+    *s = match f {
+        Foundation::FOUNDATION_INCLINED_X => {
+            if highest_corner == Corner::CORNER_W || highest_corner == Corner::CORNER_S {
+                Slope::SLOPE_SW
+            } else {
+                Slope::SLOPE_NE
+            }
+        }
+        Foundation::FOUNDATION_INCLINED_Y => {
+            if highest_corner == Corner::CORNER_S || highest_corner == Corner::CORNER_E {
+                Slope::SLOPE_SE
+            } else {
+                Slope::SLOPE_NW
+            }
+        }
+        Foundation::FOUNDATION_STEEP_LOWER => slope_with_one_corner_raised(highest_corner),
+        Foundation::FOUNDATION_STEEP_BOTH => {
+            halftile_slope(slope_with_one_corner_raised(highest_corner), highest_corner)
+        }
+        _ => crate::services_assert::not_reached(),
+    };
+    dz
+}
+
+/// `ApplyFoundationToSlope`, for the C++ drawing.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_apply_foundation_to_slope(f: Foundation, s: &mut Slope) -> i32 {
+    apply_foundation_to_slope(f, s)
+}
+
 /// `ApplyPixelFoundationToSlope` (`landscape.h`): applies a foundation to a slope.
 ///
 /// Foundation and slope must be valid combined. `slope` is the slope to modify. Returns
-/// the increment to the tile Z coordinate. `ApplyFoundationToSlope` is the native
-/// `apply_foundation` leaf; the multiplication by `TILE_HEIGHT` is unsigned.
+/// the increment to the tile Z coordinate; the multiplication by `TILE_HEIGHT` is unsigned.
 #[inline]
-pub(crate) fn apply_pixel_foundation_to_slope(
-    services: &crate::services::Services,
-    foundation: Foundation,
-    slope: &mut Slope,
-) -> u32 {
-    let applied = (services.apply_foundation)(foundation, *slope);
-    *slope = applied.slope;
-    applied.z.cast_unsigned().wrapping_mul(TILE_HEIGHT)
+pub(crate) fn apply_pixel_foundation_to_slope(foundation: Foundation, slope: &mut Slope) -> u32 {
+    apply_foundation_to_slope(foundation, slope)
+        .cast_unsigned()
+        .wrapping_mul(TILE_HEIGHT)
 }
 
 /// `TILE_UPDATE_FREQUENCY_LOG`: the logarithm of how many ticks it takes between tile
@@ -574,5 +630,53 @@ mod partial_pixel_z_tests {
             16640
         );
         oracle::check_rows(&o, "height-edge", rows(&EDGE, &EDGE, 1));
+    }
+}
+
+#[cfg(test)]
+mod foundation_tests {
+    use super::*;
+
+    /// The slopes of a tile: flat, those with raised corners and the four steep ones.
+    fn slopes() -> impl Iterator<Item = u8> {
+        (0..16).chain([23, 27, 29, 30])
+    }
+    /// The slope and the height that `ApplyFoundationToSlope` gives.
+    fn applied(f: u8, slope: u8) -> (i32, u8) {
+        let mut s = Slope::from_underlying(slope);
+        let z = apply_foundation_to_slope(Foundation::from_underlying(f), &mut s);
+        (z, s.to_underlying())
+    }
+
+    /// `ApplyFoundationToSlope` of every foundation over its valid slopes, as the original's body
+    /// computed them: the slope, the height and the new slope for the foundations that take one
+    /// raised corner, and a rule for the others, which take every slope.
+    #[test]
+    fn every_foundation_changes_its_slopes_as_the_original_does() {
+        #[rustfmt::skip]
+        const ONE_CORNER: [(u8, &[(u8, i32, u8)]); 4] = [
+        (2, &[(1, 0, 3), (2, 0, 3), (4, 0, 12), (8, 0, 12), (23, 1, 3), (27, 1, 3), (29, 1, 12), (30, 1, 12)]),
+        (3, &[(1, 0, 9), (2, 0, 6), (4, 0, 6), (8, 0, 9), (23, 1, 6), (27, 1, 9), (29, 1, 9), (30, 1, 6)]),
+        (4, &[(1, 0, 1), (2, 0, 2), (4, 0, 4), (8, 0, 8), (23, 1, 2), (27, 1, 1), (29, 1, 8), (30, 1, 4)]),
+        (5, &[(1, 0, 33), (2, 0, 98), (4, 0, 164), (8, 0, 232), (23, 1, 98), (27, 1, 33), (29, 1, 232), (30, 1, 164)]),
+        ];
+        for (f, rows) in ONE_CORNER {
+            for &(slope, z, new) in rows {
+                assert_eq!(applied(f, slope), (z, new), "{f} {slope}");
+            }
+        }
+        for slope in slopes() {
+            let steep = i32::from(slope >= 16);
+            assert_eq!(applied(0, slope), (0, slope), "none {slope}");
+            assert_eq!(applied(1, slope), (1 + steep, 0), "leveled {slope}");
+            // The west, south, east and north corners' half tile bits.
+            for (f, halftile) in (6..).zip([32, 96, 160, 224]) {
+                assert_eq!(applied(f, slope), (0, slope | halftile), "{f} {slope}");
+            }
+            // The three other corners of the west, south, east and north ones' opposites.
+            for (f, new) in (10..).zip([11, 7, 14, 13]) {
+                assert_eq!(applied(f, slope), (0, new), "{f} {slope}");
+            }
+        }
     }
 }

@@ -46,36 +46,6 @@
 static const OpenTTDRoadLeaves &GetRoadLeaves();
 const OpenTTDRoadLeaves &GetRustRoadLeaves() noexcept { return GetRoadLeaves(); }
 
-static const uint16_t _roadveh_images[] = {
-	0xCD4, 0xCDC, 0xCE4, 0xCEC, 0xCF4, 0xCFC, 0xD0C, 0xD14,
-	0xD24, 0xD1C, 0xD2C, 0xD04, 0xD1C, 0xD24, 0xD6C, 0xD74,
-	0xD7C, 0xC14, 0xC1C, 0xC24, 0xC2C, 0xC34, 0xC3C, 0xC4C,
-	0xC54, 0xC64, 0xC5C, 0xC6C, 0xC44, 0xC5C, 0xC64, 0xCAC,
-	0xCB4, 0xCBC, 0xD94, 0xD9C, 0xDA4, 0xDAC, 0xDB4, 0xDBC,
-	0xDCC, 0xDD4, 0xDE4, 0xDDC, 0xDEC, 0xDC4, 0xDDC, 0xDE4,
-	0xE2C, 0xE34, 0xE3C, 0xC14, 0xC1C, 0xC2C, 0xC3C, 0xC4C,
-	0xC5C, 0xC64, 0xC6C, 0xC74, 0xC84, 0xC94, 0xCA4
-};
-
-static const uint16_t _roadveh_full_adder[] = {
-	 0,  88,   0,   0,   0,   0,  48,  48,
-	48,  48,   0,   0,  64,  64,   0,  16,
-	16,   0,  88,   0,   0,   0,   0,  48,
-	48,  48,  48,   0,   0,  64,  64,   0,
-	16,  16,   0,  88,   0,   0,   0,   0,
-	48,  48,  48,  48,   0,   0,  64,  64,
-	 0,  16,  16,   0,   8,   8,   8,   8,
-	 0,   0,   0,   8,   8,   8,   8
-};
-static_assert(lengthof(_roadveh_images) == lengthof(_roadveh_full_adder));
-
-template <>
-bool IsValidImageIndex<VEH_ROAD>(uint8_t image_index)
-{
-	return image_index < lengthof(_roadveh_images);
-}
-
-
 /**
  * Check whether a roadvehicle is a bus
  * @return true if bus
@@ -104,38 +74,7 @@ int RoadVehicle::GetDisplayImageWidth(Point *offset) const
 
 static void GetRoadVehIcon(EngineID engine, EngineImageType image_type, VehicleSpriteSeq *result)
 {
-	const Engine *e = Engine::Get(engine);
-	uint8_t spritenum = e->VehInfo<RoadVehicleInfo>().image_index;
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		GetCustomVehicleIcon(engine, DIR_W, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = e->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_ROAD>(spritenum));
-	result->Set(DIR_W + _roadveh_images[spritenum]);
-}
-
-void RoadVehicle::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
-{
-	uint8_t spritenum = this->Record().spritenum;
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		if (spritenum == CUSTOM_VEHICLE_SPRITENUM_REVERSED) direction = ReverseDir(direction);
-		GetCustomVehicleSprite(this, direction, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = this->GetEngine()->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_ROAD>(spritenum));
-	SpriteID sprite = direction + _roadveh_images[spritenum];
-
-	if (this->GetCargo().StoredCount() >= this->Record().cargo_cap / 2U) sprite += _roadveh_full_adder[spritenum];
-
-	result->Set(sprite);
+	openttd_rust_road_veh_icon(&GetRustVehicleResolverServices(), engine.base(), image_type, result);
 }
 
 /**

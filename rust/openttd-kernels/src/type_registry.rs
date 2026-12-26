@@ -14,22 +14,24 @@
 //!
 //! The types are reset and rebuilt only by `NewGRF` loading, and the label lists written only by
 //! world generation, saving and loading, all of which run outside the game loop and command
-//! execution. No borrow of the state lasts across a service call: the two sprite resolutions
-//! read and write the element they are given.
+//! execution. No borrow of the state lasts across a sprite resolution.
 use crate::container_func::find_index;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::map_func::{Map, World};
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_commons::LabelObject;
-use crate::rail::{RailTypeFlag, RailTypeInfo, RailTypeInfoRef, get_rail_type_info};
+use crate::rail::{
+    RailTypeFlag, RailTypeInfo, RailTypeInfoRef, get_rail_type_info, resolve_rail_type_gui_sprites,
+};
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::road::{
     RoadTypeFlag, RoadTypeFlags, RoadTypeInfo, RoadTypeInfoRef, get_road_tram_type,
-    get_road_type_info, road_type_is_road, road_type_is_tram,
+    get_road_type_info, resolve_road_type_gui_sprites, road_type_is_road, road_type_is_tram,
 };
 use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel, RoadTypes};
 use crate::services::Services as Shared;
+use crate::services_assert::shared;
 use crate::std_sort;
 use crate::table::railtypes::ORIGINAL_RAILTYPES;
 use crate::table::roadtypes::ORIGINAL_ROADTYPES;
@@ -37,7 +39,6 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarTime;
 use crate::transport_type::TransportType;
 use std::ffi::c_void;
-use std::ptr;
 
 type Handle = *const c_void;
 
@@ -208,30 +209,6 @@ impl RoadTypeMap {
     }
 }
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The registry's C++: the two sprite resolutions over the unported resolvers, and the shared
-    /// table.
-    "OpenTTDTypeRegistryServices" ["type_registry"] => pub struct Services {
-        /// `ResolveRailTypeGUISprites(rti)`, which calls the unported `GetCustomRailSprite` and
-        /// `GetCustomSignalSprite`.
-        pub resolve_rail_type_gui_sprites: extern "C" fn(*mut RailTypeInfo),
-        /// `ResolveRoadTypeGUISprites(rti)`, which calls the unported `GetCustomRoadSprite`.
-        pub resolve_road_type_gui_sprites: extern "C" fn(*mut RoadTypeInfo),
-        /// The shared table.
-        pub shared: *const Shared,
-    }
-}
-
-impl Services {
-    /// The shared table.
-    #[expect(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    pub(crate) fn shared(&self) -> &Shared {
-        // SAFETY: Every table is process-lifetime.
-        unsafe { &*self.shared }
-    }
-}
-
 /// `_railtypes`: the rail types, each `RailTypeInfo{}` until the first reset.
 static RAILTYPES: GameState<[RailTypeInfo; RailType::RAILTYPE_END.to_underlying() as usize]> =
     GameState::new(
@@ -345,12 +322,12 @@ pub(crate) fn roadtypes_tram() -> RoadTypes {
     load(&ROADTYPES_TRAM)
 }
 
-/// `ResetRailTypes` and `ResetRoadTypes` without a service table: the default types and masks, in
+/// `ResetRailTypes` and `ResetRoadTypes`: the default types and masks, in
 /// place of the zeroed types a test starts with. A test then stores members through the accessors.
 #[cfg(test)]
 pub(crate) fn reset_types() {
-    assign_default_rail_types();
-    assign_default_road_types();
+    reset_rail_types();
+    reset_road_types();
 }
 
 /// Store `mask` to `_roadtypes_road` for a test's fixture, returning the previous mask.
@@ -369,9 +346,8 @@ pub(crate) fn exchange_roadtypes_tram(mask: RoadTypes) -> RoadTypes {
     previous
 }
 
-/// The registry state C++ does not read, with the table the last reset installed.
+/// The registry state C++ does not read.
 struct Registry {
-    services: *const Services,
     /// `_railtype_list`: the rail type labels of a saved game, in its order.
     railtype_list: Vec<LabelObject<RailTypeLabel>>,
     /// `_roadtype_list`: the road type labels of a saved game, in its order.
@@ -379,7 +355,6 @@ struct Registry {
 }
 
 static REGISTRY: GameState<Registry> = GameState::new(Registry {
-    services: ptr::null(),
     railtype_list: Vec::new(),
     roadtype_list: Vec::new(),
 });
@@ -396,15 +371,6 @@ fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     f(unsafe { &mut *REGISTRY.get() })
 }
 
-/// The table [`reset_rail_types`] and [`reset_road_types`] install. `NewGRF` loading resets
-/// the types, and so installs the process-lifetime table, before any other body runs.
-#[allow(unsafe_code, reason = "the installed process-lifetime table")]
-pub(crate) fn services() -> &'static Services {
-    let s = with_registry(|r| r.services);
-    // SAFETY: The reset installs the process-lifetime table before any reader runs.
-    unsafe { &*s }
-}
-
 /// The handle of a file an FFI entry or `_raw` adapter receives, or `None` for the null file
 /// the original tests for. A null file resolves no table, as the original's test reads none.
 #[allow(unsafe_code, reason = "the caller's live file")]
@@ -414,7 +380,7 @@ fn grf_file(file: Handle) -> Option<GRFFileRef<'static>> {
     }
     // SAFETY: Each FFI entry and `_raw` adapter receives a null or live `GRFFile` (its callers'
     // contract), and this one is not null.
-    unsafe { GRFFileRef::new(services().shared(), file.cast::<GRFFile>()) }
+    unsafe { GRFFileRef::new(shared(), file.cast::<GRFFile>()) }
 }
 
 /// `&_railtypes_hidden_mask`, which C++ binds its reference to.
@@ -446,13 +412,7 @@ pub extern "C" fn openttd_rust_tram_mask() -> *mut u64 {
 }
 
 /// `ResetRailTypes`: reset all rail type information to its default values.
-pub(crate) fn reset_rail_types(s: &'static Services) {
-    with_registry(|r| r.services = s);
-    assign_default_rail_types();
-}
-
-/// The body of [`reset_rail_types`], which reads no service.
-fn assign_default_rail_types() {
+pub(crate) fn reset_rail_types() {
     // `std::copy` of `_original_railtypes` to the front of `_railtypes`, then `std::fill` of
     // the rest with `RailTypeInfo{}`.
     let types = ORIGINAL_RAILTYPES
@@ -473,13 +433,11 @@ fn compare_rail_types(first: RailType, second: RailType) -> bool {
 
 /// `InitRailTypes`: resolve sprites of custom rail types.
 pub(crate) fn init_rail_types() {
-    let s = services();
-
     with_sorted(&SORTED_RAILTYPES, NativeVec::clear);
     for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
         let rti = railtypes(rt);
 
-        (s.resolve_rail_type_gui_sprites)(rti.0);
+        resolve_rail_type_gui_sprites(rti);
         let hidden = rti.flags().test(RailTypeFlag::Hidden);
         store(
             &RAILTYPES_HIDDEN_MASK,
@@ -690,13 +648,7 @@ pub(crate) fn clear_rail_type_label_list() {
 }
 
 /// `ResetRoadTypes`: reset all road type information to its default values.
-pub(crate) fn reset_road_types(s: &'static Services) {
-    with_registry(|r| r.services = s);
-    assign_default_road_types();
-}
-
-/// The body of [`reset_road_types`], which reads no service.
-fn assign_default_road_types() {
+pub(crate) fn reset_road_types() {
     // `std::copy` of `_original_roadtypes` to the front of `_roadtypes`, then `std::fill` of
     // the rest with `RoadTypeInfo{}`.
     let types = ORIGINAL_ROADTYPES
@@ -729,13 +681,11 @@ fn compare_road_types(first: RoadType, second: RoadType) -> bool {
 
 /// `InitRoadTypes`: resolve sprites of custom road types.
 pub(crate) fn init_road_types() {
-    let s = services();
-
     with_sorted(&SORTED_ROADTYPES, NativeVec::clear);
     for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
         let rti = roadtypes(rt);
 
-        (s.resolve_road_type_gui_sprites)(rti.0);
+        resolve_road_type_gui_sprites(rti);
         let hidden = rti.flags().test(RoadTypeFlag::Hidden);
         store(
             &ROADTYPES_HIDDEN_MASK,

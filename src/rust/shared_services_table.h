@@ -74,8 +74,6 @@ struct OpenTTDSharedServices {
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
 	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
-	/* Map reads and writes. */
-	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
 	/* Pools. */
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.

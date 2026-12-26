@@ -19,7 +19,6 @@ use crate::road_func::diag_dir_to_road_bits;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{RoadBits, RoadTramType, RoadType};
 use crate::settings_type::settings_game;
-use crate::slope_type::{Corner, Foundation, Slope};
 use crate::station_map::{MakeDriveThroughRoadStop, MakeRoadStop};
 use crate::station_type::{RoadStopType, StationID, StationType};
 use crate::test_kit::leak;
@@ -50,31 +49,9 @@ impl std::ops::Deref for Roads {
         &self.map
     }
 }
-/// `ApplyFoundationToSlope` for the foundations of single tracks: none, a level one, one that
-/// slopes with the track, and the lower half of a steep slope.
-extern "C" fn apply_foundation(f: Foundation, slope: Slope) -> crate::services::FoundationSlope {
-    use crate::slope_func::{get_highest_slope_corner, is_steep_slope};
-    let steep = i32::from(is_steep_slope(slope));
-    let highest = || get_highest_slope_corner(slope, || unreachable!());
-    let (z, slope) = match f {
-        Foundation::FOUNDATION_NONE => (0, slope),
-        Foundation::FOUNDATION_LEVELED => (1 + steep, Slope::SLOPE_FLAT),
-        Foundation::FOUNDATION_INCLINED_X => match highest() {
-            Corner::CORNER_W | Corner::CORNER_S => (steep, Slope::SLOPE_SW),
-            _ => (steep, Slope::SLOPE_NE),
-        },
-        Foundation::FOUNDATION_INCLINED_Y => match highest() {
-            Corner::CORNER_S | Corner::CORNER_E => (steep, Slope::SLOPE_SE),
-            _ => (steep, Slope::SLOPE_NW),
-        },
-        _ => unreachable!("{f:?}"),
-    };
-    crate::services::FoundationSlope { z, slope }
-}
 fn map() -> Roads {
     let map = TestMap::new(6, 6)
-        .with_shared(|s| {
-            s.apply_foundation = apply_foundation;
+        .with_shared(|_| {
             settings_game().construction.freeform_edges.set(true);
         })
         .with_movement();

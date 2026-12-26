@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The flooding half of `water_cmd.cpp`: `MakeWaterKeepingClass`, `TileLoop_Water` with
+//! The flooding half of `water_cmd.cpp`: `IsWateredTile`, `MakeWaterKeepingClass`, `TileLoop_Water` with
 //! the flooding and drying of its neighbours, the flooding of vehicles, and the dirty and
 //! non-flooding marks around a water tile. Every `CommandCost` stays native; nested commands run under `command::with_cost` and may
 //! reenter any owner.
@@ -20,7 +20,7 @@ use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
-use crate::direction_func::reverse_dir;
+use crate::direction_func::{diag_dir_to_axis, dir_to_diag_dir, reverse_diag_dir, reverse_dir};
 use crate::direction_type::{DiagDirection, Direction, Directions};
 use crate::effect::create_effect_vehicle_rel;
 use crate::effectvehicle_func::EffectVehicleType;
@@ -43,13 +43,14 @@ use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::STR_NEWS_DISASTER_FLOOD_VEHICLE;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::TrackBits;
+use crate::transport_type::TransportType;
 use crate::tree_map::{TreeGround, get_tree_ground};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehState;
 use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::water_map::{WaterClass, is_non_flooding_water_tile};
+use crate::water_map::{WaterClass, WaterTileType, is_non_flooding_water_tile};
 use crate::witness as w;
 
 /// `RIVER_OFFSET_DESERT_DISTANCE`: diameter of the non-desert search around a river tile.
@@ -168,6 +169,104 @@ impl WaterServices {
             CompanyInfrastructure::add_water(c.infrastructure(), delta);
         };
     }
+}
+
+/// `IsWateredTile`: return true if the tile `tile` is a water tile wrt. a certain direction,
+/// `from`.
+pub(crate) fn is_watered_tile(world: &World<'_>, tile: TileIndex, from: Direction) -> bool {
+    // Whether the water of a half tile, with one corner raised, is on the side of `from`.
+    let watered_half_tile = || match world.tile_slope(tile) {
+        Slope::SLOPE_W => matches!(
+            from,
+            Direction::DIR_SE | Direction::DIR_E | Direction::DIR_NE
+        ),
+        Slope::SLOPE_S => matches!(
+            from,
+            Direction::DIR_NE | Direction::DIR_N | Direction::DIR_NW
+        ),
+        Slope::SLOPE_E => matches!(
+            from,
+            Direction::DIR_NW | Direction::DIR_W | Direction::DIR_SW
+        ),
+        Slope::SLOPE_N => matches!(
+            from,
+            Direction::DIR_SW | Direction::DIR_S | Direction::DIR_SE
+        ),
+        _ => false,
+    };
+    // `tile + TileOffsByDir(from)`, without the check of `TileAdd`.
+    let src_tile = || tile + world.dimensions.tile_offs_by_dir(from);
+
+    match world.kind(tile) {
+        TileType::MP_WATER => match world.get_water_tile_type(tile) {
+            WaterTileType::Depot | WaterTileType::Clear => true,
+            WaterTileType::Lock => {
+                diag_dir_to_axis(world.get_lock_direction(tile))
+                    == diag_dir_to_axis(dir_to_diag_dir(from))
+            }
+            WaterTileType::Coast => watered_half_tile(),
+            _ => crate::services_assert::not_reached(),
+        },
+
+        TileType::MP_RAILWAY => {
+            if world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater {
+                native_assert!(world.is_plain_rail(tile));
+                return watered_half_tile();
+            }
+            false
+        }
+
+        TileType::MP_STATION => {
+            if world.is_oil_rig(tile) {
+                /* Do not draw waterborders inside of industries.
+                 * Note: There is no easy way to detect the industry of an oilrig tile. */
+                let src_tile = src_tile();
+                if (world.is_tile_type(src_tile, TileType::MP_STATION)
+                    && world.is_oil_rig(src_tile))
+                    || world.is_tile_type(src_tile, TileType::MP_INDUSTRY)
+                {
+                    return true;
+                }
+
+                return world.is_tile_on_water(tile);
+            }
+            (world.is_dock(tile) && world.tile_flat(tile)) || world.is_buoy(tile)
+        }
+
+        TileType::MP_INDUSTRY => {
+            /* Do not draw waterborders inside of industries.
+             * Note: There is no easy way to detect the industry of an oilrig tile. */
+            let src_tile = src_tile();
+            if (world.is_tile_type(src_tile, TileType::MP_STATION) && world.is_oil_rig(src_tile))
+                || (world.is_tile_type(src_tile, TileType::MP_INDUSTRY)
+                    && world.get_industry_index(src_tile) == world.get_industry_index(tile))
+            {
+                return true;
+            }
+
+            world.is_tile_on_water(tile)
+        }
+
+        TileType::MP_OBJECT => world.is_tile_on_water(tile),
+
+        TileType::MP_TUNNELBRIDGE => {
+            world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_WATER
+                && reverse_diag_dir(world.get_tunnel_bridge_direction(tile))
+                    == dir_to_diag_dir(from)
+        }
+
+        TileType::MP_VOID => true, // consider map border as water, esp. for rivers
+
+        _ => false,
+    }
+}
+
+/// `IsWateredTile`, for the C++ drawing.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_is_watered_tile(tile: u32, from: Direction) -> u8 {
+    let world = World::new(crate::services_assert::shared());
+    u8::from(is_watered_tile(&world, TileIndex::from_base(tile), from))
 }
 
 /// `MakeWaterKeepingClass`: makes a tile canal or water depending on the surroundings.
@@ -846,3 +945,6 @@ impl FloodingBehaviour {
     /// The tile drys up if it is not constantly flooded from neighboured tiles.
     pub const FLOOD_DRYUP: Self = Self(3);
 }
+
+#[cfg(test)]
+mod watered_tests;

@@ -48,12 +48,6 @@ thread_local! {
 /// One leaf or window call a command made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    /// `GetSlopePixelZ`'s foundation leaf on [`RAIL`], with the sign's state while the height
-    /// is being calculated.
-    Height(Record),
-    /// As `Height`, while the sign's members are not written yet: the index in the slot the
-    /// pool has taken and its item count.
-    HeightOfNew(SignID, usize),
     UpdateVirtCoord(Record),
     MarkDirty(Record),
     KdtreeRemove(SignID),
@@ -107,27 +101,6 @@ extern "C" fn delete_rename_sign_window(index: SignID) {
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
     text_bytes(ByteSpan { data, size }).len()
 }
-/// `ApplyFoundationToSlope`, on [`RAIL`] alone: one level up and flat. The pool holds one
-/// sign, whose record is not bound to its slot while the sign is being constructed.
-#[expect(unsafe_code, reason = "reads the live pool's one slot")]
-extern "C" fn apply_foundation(
-    _: crate::slope_type::Foundation,
-    _: crate::slope_type::Slope,
-) -> crate::services::FoundationSlope {
-    // SAFETY: The live pool; the pool stored the index of the item in the slot.
-    record(unsafe {
-        let (_, item, bound) = SIGN_POOL.view().next_item(0).expect("the one sign");
-        if bound.is_null() {
-            Call::HeightOfNew((&raw const (*item).index).read(), SIGN_POOL.num_items())
-        } else {
-            Call::Height(state(SignRef(bound)))
-        }
-    });
-    crate::services::FoundationSlope {
-        slope: crate::slope_type::Slope::SLOPE_FLAT,
-        z: 1,
-    }
-}
 extern "C" fn no_error(_: *mut CommandCost, _: u32) {
     unreachable!("the commands succeed")
 }
@@ -141,7 +114,6 @@ extern "C" fn no_error(_: *mut CommandCost, _: u32) {
 fn shared() -> &'static crate::services::Services {
     crate::company_func::set_current_company(CompanyID::from_base(3));
     let shared = Box::into_raw(Box::new(crate::services::Services {
-        apply_foundation,
         utf8_length,
         ..crate::services::fixture()
     }));
@@ -159,7 +131,8 @@ fn shared() -> &'static crate::services::Services {
 /// A 4 by 4 map at height 2 of clear tiles and, at [`TILE`], the owned land that is object 0.
 /// The corner east of `TILE`'s own is at height 3, so `GetSlopePixelZ` at `TILE`'s own corner
 /// is 16 on owned land, whose height is its slope's, and 24 on another object. [`RAIL`] is
-/// plain rail with the corner east of it at height 3 too.
+/// plain rail with the corners east and south of it at height 3 too, whose foundation is level
+/// at that height.
 fn install_map() {
     use crate::tile_type::TileType;
     crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
@@ -168,6 +141,7 @@ fn install_map() {
         }
         base[6].height = 3;
         base[11].height = 3;
+        base[14].height = 3;
         base[TILE.base() as usize].r#type = TileType::MP_OBJECT.to_underlying() << 4;
         let rail = &mut base[RAIL.base() as usize];
         rail.r#type = TileType::MP_RAILWAY.to_underlying() << 4;
@@ -253,8 +227,7 @@ fn placed(owner: Owner) -> Record {
     }
 }
 
-/// `CmdPlaceSign`: the pool takes the lowest free slot, then the height is calculated, which
-/// the foundation of a rail tile observes, then the sign is made with the deity as owner in
+/// `CmdPlaceSign`: the pool takes the lowest free slot, then the height is calculated, then the sign is made with the deity as owner in
 /// the editor, else the current company, then `UpdateVirtCoord`, then the sign list is
 /// invalidated with data 0.
 fn check_place(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
@@ -266,11 +239,7 @@ fn check_place(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
     };
     let first = SignID::from_base(0);
     assert_eq!(cmd_place_sign(s, out(), execute(), cmd), first);
-    let mut expected = vec![];
-    if tile == RAIL {
-        expected.push(Call::HeightOfNew(first, 1));
-    }
-    expected.extend([
+    let expected = [
         Call::UpdateVirtCoord(Record {
             x: at,
             y: at,
@@ -278,7 +247,7 @@ fn check_place(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
             ..placed(actor)
         }),
         sign_list(0, 1),
-    ]);
+    ];
     assert_eq!(take(), expected, "place, editor {editor}");
 }
 
@@ -325,8 +294,7 @@ fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
     }
 }
 
-/// `CmdMoveSign`: `x` and `y` are stored before the height is calculated, which the foundation
-/// of a rail tile observes; then `z`, and the owner outside the editor only, are stored before
+/// `CmdMoveSign`: `x`, `y` and `z`, and the owner outside the editor only, are stored before
 /// `UpdateVirtCoord`; no window is invalidated.
 fn check_move(s: &Services, signs: &TestSigns, editor: bool, tile: TileIndex, at: i32, z: i32) {
     let before = Record {
@@ -342,21 +310,13 @@ fn check_move(s: &Services, signs: &TestSigns, editor: bool, tile: TileIndex, at
         tile,
     };
     cmd_move_sign(s, out(), execute(), cmd);
-    let mut expected = vec![];
-    if tile == RAIL {
-        expected.push(Call::Height(Record {
-            x: at,
-            y: at,
-            ..before
-        }));
-    }
-    expected.push(Call::UpdateVirtCoord(Record {
+    let expected = [Call::UpdateVirtCoord(Record {
         owner: if editor { OTHER } else { COMPANY },
         x: at,
         y: at,
         z,
         ..before
-    }));
+    })];
     assert_eq!(take(), expected, "move, editor {editor}");
 }
 

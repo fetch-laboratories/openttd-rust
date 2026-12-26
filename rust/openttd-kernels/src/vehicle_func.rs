@@ -54,6 +54,11 @@ impl CustomVehicleSpriteNum {
     pub const CUSTOM_VEHICLE_SPRITENUM_REVERSED: Self = Self(0xfe);
 }
 
+/// `IsCustomVehicleSpriteNum`.
+pub(crate) fn is_custom_vehicle_sprite_num(spritenum: u8) -> bool {
+    u32::from(spritenum) >= CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
+}
+
 /// `GetFreeUnitNumber`: get an unused unit number for a vehicle (if allowed). Returns an unused
 /// unit number for the given type of vehicle if it is allowed to build one, else `UINT16_MAX`.
 pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: VehicleType) -> u16 {

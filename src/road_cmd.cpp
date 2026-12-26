@@ -65,25 +65,6 @@ RoadTypes &_roadtypes_hidden_mask = *reinterpret_cast<RoadTypes *>(openttd_rust_
 RoadTypes &_roadtypes_road = *reinterpret_cast<RoadTypes *>(openttd_rust_road_mask());
 RoadTypes &_roadtypes_tram = *reinterpret_cast<RoadTypes *>(openttd_rust_tram_mask());
 
-void ResolveRoadTypeGUISprites(RoadTypeInfo *rti)
-{
-	SpriteID cursors_base = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_CURSORS);
-	if (cursors_base != 0) {
-		rti->gui_sprites.build_y_road = cursors_base +  0;
-		rti->gui_sprites.build_x_road = cursors_base +  1;
-		rti->gui_sprites.auto_road    = cursors_base +  2;
-		rti->gui_sprites.build_depot  = cursors_base +  3;
-		rti->gui_sprites.build_tunnel = cursors_base +  4;
-		rti->gui_sprites.convert_road = cursors_base +  5;
-		rti->cursor.road_swne         = cursors_base +  6;
-		rti->cursor.road_nwse         = cursors_base +  7;
-		rti->cursor.autoroad          = cursors_base +  8;
-		rti->cursor.depot             = cursors_base +  9;
-		rti->cursor.tunnel            = cursors_base + 10;
-		rti->cursor.convert_road      = cursors_base + 11;
-	}
-}
-
 /** Invalid RoadBits on slopes.  */
 
 static Foundation GetRoadFoundation(Slope tileh, RoadBits bits);

@@ -82,6 +82,31 @@ impl DepotCommandFlag {
     pub const DontCancel: Self = Self(2);
 }
 
+/// `EngineImageType`: visualisation contexts of vehicles and engines.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EngineImageType(u8);
+crate::enum_type::impl_underlying!(EngineImageType, u8; to_underlying, #[cfg(test)] from_underlying);
+
+#[allow(
+    dead_code,
+    reason = "vehicle_type.h's whole enum, whose other contexts the windows name"
+)]
+impl EngineImageType {
+    /// Vehicle drawn in viewport.
+    pub const EIT_ON_MAP: Self = Self(0x00);
+    /// Vehicle drawn in depot.
+    pub const EIT_IN_DEPOT: Self = Self(0x10);
+    /// Vehicle drawn in vehicle details, refit window, ...
+    pub const EIT_IN_DETAILS: Self = Self(0x11);
+    /// Vehicle drawn in vehicle list, group list, ...
+    pub const EIT_IN_LIST: Self = Self(0x12);
+    /// Vehicle drawn in purchase list, autoreplace gui, ...
+    pub const EIT_PURCHASE: Self = Self(0x20);
+    /// Vehicle drawn in preview window, news, ...
+    pub const EIT_PREVIEW: Self = Self(0x21);
+}
+
 /// Native `VehicleRandomTrigger`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

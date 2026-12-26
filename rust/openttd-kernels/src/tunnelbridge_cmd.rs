@@ -31,6 +31,7 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{Price, TUNNELBRIDGE_TRACKBIT_FACTOR};
 use crate::endian_buffer::command_args;
 use crate::house::HouseZone;
+use crate::landscape::apply_foundation_to_slope;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
 use crate::rail::{rail_build_cost, rail_clear_cost, val_param_rail_type};
@@ -467,13 +468,6 @@ impl<'a> Ctx<'a> {
     fn closest_town_from_tile(&self, tile: TileIndex, threshold: u32) -> *const Town {
         crate::town::spatial::closest_town_from_tile(self.shared, tile, threshold)
     }
-    /// `ApplyFoundationToSlope(f, s)`: the height change, with `s` the slope on top of the
-    /// foundation.
-    fn apply_foundation_to_slope(&self, f: Foundation, s: &mut Slope) -> i32 {
-        let applied = (self.shared.apply_foundation)(f, *s);
-        *s = applied.slope;
-        applied.z
-    }
 
     /// `CheckBridgeSlope`: determines the foundation for the bridge head, and tests if the
     /// resulting slope is valid. `bridge_piece` is the direction of the bridge head, `axis`
@@ -493,7 +487,7 @@ impl<'a> Ctx<'a> {
                 || bridge_piece == BridgePieces::BRIDGE_PIECE_SOUTH);
 
         let f = get_bridge_foundation(*tileh, axis);
-        *z = z.wrapping_add(self.apply_foundation_to_slope(f, tileh));
+        *z = z.wrapping_add(apply_foundation_to_slope(f, tileh));
 
         let valid_inclined = if bridge_piece == BridgePieces::BRIDGE_PIECE_NORTH {
             if axis == Axis::AXIS_X {

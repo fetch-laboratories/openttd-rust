@@ -28,11 +28,16 @@ use crate::direction_func::{
 use crate::direction_type::{DiagDirection, DirDiff, Direction};
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::engine_type::AircraftSubTypeBits;
+use crate::engine_type::EngineID;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
+use crate::gfx_type::SpriteID;
 use crate::map_func::Map;
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::newgrf_sound::play_vehicle_sound;
+use crate::newgrf_vehicle::{
+    get_custom_rotor_sprite, get_custom_vehicle_icon, get_custom_vehicle_sprite,
+};
 use crate::news_func::{
     add_tile_news_item, add_vehicle_advice_news_item, add_vehicle_news_item, delete_vehicle_news,
 };
@@ -48,6 +53,7 @@ use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::{settings_client, settings_game};
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
+use crate::sprites::SPR_ROTOR_STOPPED;
 use crate::station_base::{Airport, airport_has_hangar, station_airport_get_fta};
 use crate::station_type::StationHadVehicleOfType;
 use crate::station_type::{AirportAnimationTrigger, StationID};
@@ -62,6 +68,9 @@ use crate::vehicle::maintenance;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehState;
 use crate::vehicle_base::VehicleRecord;
+use crate::vehicle_base::VehicleSpriteSeq;
+use crate::vehicle_func::is_custom_vehicle_sprite_num;
+use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
@@ -128,7 +137,7 @@ pub(crate) const ROTOR_Z_OFFSET: i32 = 5;
 /// Native `HelicopterRotorStates`: Helicopter rotor animation states
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct HelicopterRotorStates(u8);
+pub(crate) struct HelicopterRotorStates(pub(crate) u8);
 impl HelicopterRotorStates {
     const HRS_ROTOR_STOPPED: Self = Self(0);
     const HRS_ROTOR_MOVING_1: Self = Self(1);
@@ -330,8 +339,12 @@ fn vehstatus_assign(v: VehicleRef, state: VehState, on: bool) {
         status.reset(state)
     });
 }
+/// `v->Next()->Next()`: the rotor of the helicopter `v`.
+pub(crate) fn rotor(v: VehicleRef) -> VehicleRef {
+    next_part(next_part(v))
+}
 /// `Aircraft::state` of a rotor, which stores its `HelicopterRotorStates` there.
-fn rotor_state(u: VehicleRef) -> HelicopterRotorStates {
+pub(crate) fn rotor_state(u: VehicleRef) -> HelicopterRotorStates {
     HelicopterRotorStates(crate::raw_field::read_field!(u.aircraft_state(), state))
 }
 fn set_rotor_state(u: VehicleRef, state: HelicopterRotorStates) {
@@ -345,13 +358,7 @@ crate::abi::service_table! {
     "OpenTTDAircraftLeaves" ["aircraft"] => pub struct Leaves {
         /// The depot command's services, for `CMD_SEND_VEHICLE_TO_DEPOT`.
         pub mass: *const crate::vehicle_transactions::mass::Services,
-        /// `GetRotorImage` into the rotor's sprite.
-        pub rotor_image: unsafe extern "C" fn(Vehicle),
-        /// `GetRotorImage`; true when the rotor's sprite is unchanged.
-        pub rotor_image_if_changed: unsafe extern "C" fn(Vehicle) -> bool,
         pub shared: *const Services,
-        /// `GetRotorImage` into a new rotor sprite.
-        pub update_rotor_image: unsafe extern "C" fn(Vehicle),
         pub vehicle: *const VehicleServices,
         /// `v->UpdateViewport(true, false)`.
         pub viewport: unsafe extern "C" fn(Vehicle),
@@ -782,7 +789,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `HelicopterTickHandler`.
     fn helicopter_tick_handler(&self, v: Vehicle) {
-        let u = next_part(next_part(v.base()));
+        let u = rotor(v.base());
 
         if vehstatus_test(u, VehState::Hidden) {
             return;
@@ -815,9 +822,16 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let tick = i32::from(tick);
         let spd = i32::from(u.cur_speed() >> 4);
 
+        let mut seq = VehicleSpriteSeq::EMPTY;
         if spd == 0 {
             set_rotor_state(u, HelicopterRotorStates::HRS_ROTOR_STOPPED);
-            if Self::call(|| unsafe { (self.leaves.rotor_image_if_changed)(v) }) {
+            get_rotor_image(
+                self.vs.newgrf(),
+                v.base(),
+                EngineImageType::EIT_ON_MAP,
+                &mut seq,
+            );
+            if u.sprite_seq() == seq {
                 return;
             }
         } else if tick >= spd {
@@ -826,10 +840,17 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if rotor_state(u) > HelicopterRotorStates::HRS_ROTOR_MOVING_3 {
                 set_rotor_state(u, HelicopterRotorStates::HRS_ROTOR_MOVING_1);
             }
-            Self::call(|| unsafe { (self.leaves.update_rotor_image)(v) });
+            get_rotor_image(
+                self.vs.newgrf(),
+                v.base(),
+                EngineImageType::EIT_ON_MAP,
+                &mut seq,
+            );
         } else {
             return;
         }
+
+        u.store_sprite_seq(seq);
 
         self.update_position_and_viewport(u);
     }
@@ -845,7 +866,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         self.update_position_and_full_viewport(v);
         if b.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
-            Self::call(|| unsafe { (self.leaves.rotor_image)(v) });
+            update_rotor_image(self.vs.newgrf(), b);
         }
 
         let u = next_part(b);
@@ -1847,8 +1868,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         // SAFETY: The live aircraft and the process-lifetime table.
         Self::call(|| unsafe { (self.leaves.viewport)(v) });
         if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
-            // SAFETY: The live aircraft and the process-lifetime table.
-            Self::call(|| unsafe { (self.leaves.rotor_image)(v) });
+            update_rotor_image(self.vs.newgrf(), v.base());
         }
     }
 
@@ -3059,6 +3079,118 @@ macro_rules! with_world {
             $body
         }
     }};
+}
+
+/// `_aircraft_sprite`.
+const AIRCRAFT_SPRITE: [SpriteID; 26] = [
+    0x0EB5, 0x0EBD, 0x0EC5, 0x0ECD, //
+    0x0ED5, 0x0EDD, 0x0E9D, 0x0EA5, //
+    0x0EAD, 0x0EE5, 0x0F05, 0x0F0D, //
+    0x0F15, 0x0F1D, 0x0F25, 0x0F2D, //
+    0x0EED, 0x0EF5, 0x0EFD, 0x0F35, //
+    0x0E9D, 0x0EA5, 0x0EAD, 0x0EB5, //
+    0x0EBD, 0x0EC5,
+];
+
+/// `IsValidImageIndex<VEH_AIRCRAFT>`.
+pub(crate) fn is_valid_image_index(image_index: u8) -> bool {
+    usize::from(image_index) < AIRCRAFT_SPRITE.len()
+}
+
+/// `Aircraft::GetImage`: get the sprite to display the aircraft. `direction` is the direction of
+/// view/travel and `image_type` the visualisation context.
+pub(crate) fn get_image(
+    s: &crate::newgrf_vehicle::Services,
+    v: VehicleRef,
+    direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let mut spritenum = v.spritenum();
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        get_custom_vehicle_sprite(s, v, direction, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+
+        spritenum = v.get_engine(s.capabilities).original_image_index();
+    }
+
+    native_assert!(is_valid_image_index(spritenum));
+    result.set(SpriteID::from(direction.to_underlying()) + AIRCRAFT_SPRITE[usize::from(spritenum)]);
+}
+
+/// `GetRotorImage`: the sprites of the rotor of the helicopter `v`.
+fn get_rotor_image(
+    s: &crate::newgrf_vehicle::Services,
+    v: VehicleRef,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    native_assert!(v.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying());
+
+    let w = rotor(v);
+    if is_custom_vehicle_sprite_num(v.spritenum()) {
+        get_custom_rotor_sprite(s, v, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+    }
+
+    /* Return standard rotor sprites if there are no custom sprites for this helicopter */
+    result.set(SPR_ROTOR_STOPPED + SpriteID::from(rotor_state(w).0));
+}
+
+/// `GetRotorImage(v, EIT_ON_MAP, &v->Next()->Next()->sprite_cache.sprite_seq)`.
+pub(crate) fn update_rotor_image(s: &crate::newgrf_vehicle::Services, v: VehicleRef) {
+    // SAFETY: The live rotor's sequence, which no lookup reads: a resolver reaches the records
+    // of the chain by field-sized loads and stores of their other fields.
+    let result = unsafe { &mut (*rotor(v).0.as_ptr()).sprite_seq };
+    get_rotor_image(s, v, EngineImageType::EIT_ON_MAP, result);
+}
+
+/// `GetAircraftIcon`: the sprites of the engine `engine` facing west, in the visualisation context
+/// `image_type`.
+fn get_aircraft_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    let mut spritenum = e.aircraft_veh_info().image_index();
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        get_custom_vehicle_icon(s, engine, Direction::DIR_W, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+
+        spritenum = e.original_image_index();
+    }
+
+    native_assert!(is_valid_image_index(spritenum));
+    result.set(
+        SpriteID::from(Direction::DIR_W.to_underlying()) + AIRCRAFT_SPRITE[usize::from(spritenum)],
+    );
+}
+
+/// `GetAircraftIcon`, for the C++ purchase lists.
+///
+/// # Safety
+/// `result` is writable, and may be uninitialised.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_aircraft_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: *mut VehicleSpriteSeq,
+) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_aircraft_icon(s, engine, image_type, &mut seq);
+    // SAFETY: The caller's contract.
+    unsafe { seq.store(result) };
 }
 
 /// `Aircraft::GetRunningCost`: the aircraft's yearly running cost.

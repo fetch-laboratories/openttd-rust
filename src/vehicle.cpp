@@ -307,6 +307,11 @@ const Engine *Vehicle::GetEngine() const
 	return Engine::Get(this->GetEngineType());
 }
 
+void Vehicle::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
+{
+	openttd_rust_vehicle_get_image(&GetRustVehicleResolverServices(), RustVehicle(this), direction, image_type, result);
+}
+
 /**
  * Retrieve the NewGRF the vehicle is tied to.
  * This is the GRF providing the Action 3 for the engine type.
