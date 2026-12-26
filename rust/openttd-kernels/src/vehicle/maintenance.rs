@@ -26,6 +26,7 @@ use crate::engine_type::{EngineID, EngineMiscFlag};
 use crate::landscape_type::LandscapeType;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_sound::VehicleSoundEvent as SoundEvent;
+use crate::newgrf_sound::play_vehicle_sound;
 use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
 use crate::openttd::GameMode;
@@ -34,6 +35,7 @@ use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
+use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -464,7 +466,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
             } else {
                 v.set_cur_speed(0);
 
-                if !svc!(C, base.play_vehicle_sound, v, SoundEvent::VSE_BREAKDOWN) {
+                if !play_vehicle_sound(base, v, SoundEvent::VSE_BREAKDOWN, false) {
                     let train_or_ship =
                         v.r#type() == VehicleType::VEH_TRAIN || v.r#type() == VehicleType::VEH_SHIP;
                     let landscape = settings_game().game_creation.landscape.get();
@@ -479,7 +481,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                     } else {
                         SoundFx::SND_35_BREAKDOWN_ROADVEHICLE_TOYLAND
                     };
-                    svc!(C, base.play_sound, v, u16::from(sound.to_underlying()));
+                    snd_play_vehicle_fx(sound.into(), v);
                 }
 
                 if !v.vehstatus().test(VehState::Hidden)
@@ -878,12 +880,10 @@ mod tests {
         };
     }
 
-    /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`; once `REENTER` is set it sees
-    /// the hidden flag the breakdown sound set.
-    extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
+    /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`.
+    extern "C" fn viewport(_: VehicleRef, force_update: bool, update_delta: bool) {
         assert!(force_update && !update_delta);
         if REENTER.get() {
-            assert!(v.vehstatus().test(VehState::Hidden));
             DIRTIED.set(true);
         }
     }
@@ -894,25 +894,19 @@ mod tests {
         unsafe { (*RECORD.get()).r#type = VehicleType::VEH_AIRCRAFT };
     }
 
-    /// The breakdown sound sees the zeroed speed, the started counter and the saturated
-    /// count, then hides the vehicle.
-    extern "C" fn breakdown_sound(
-        v: VehicleRef,
-        event: crate::newgrf_sound::VehicleSoundEvent,
-    ) -> bool {
-        assert_eq!(
-            event.to_underlying(),
-            SoundEvent::VSE_BREAKDOWN.to_underlying()
-        );
+    /// The breakdown sound sees the zeroed speed, the started counter and the saturated count.
+    fn breakdown_sound() {
+        let v = VehicleRef::of(RECORD.get());
         assert_eq!((v.cur_speed(), v.breakdown_ctr()), (0, 1));
         assert_eq!(native().breakdowns_since_last_service, 255);
-        v.set_vehstatus(v.vehstatus().set(VehState::Hidden));
-        true
+        assert!(!DIRTIED.get(), "the sound precedes MarkDirty");
     }
     extern "C" fn newgrf() -> *const newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static newgrf_vehicle::Services = {
-                let mut t = newgrf_vehicle::TEST_TABLE.with_sprite_groups(resolver_common);
+                let mut t = newgrf_vehicle::TEST_TABLE
+                    .with_shared(shared())
+                    .with_sprite_groups(resolver_common);
                 t.vehicle = resolver_vehicles();
                 t.capabilities = capabilities();
                 Box::leak(Box::new(t))
@@ -950,7 +944,6 @@ mod tests {
             maintenance: leak(maintenance()),
             newgrf,
             orders: tables::orders,
-            play_vehicle_sound: breakdown_sound,
             ..VEHICLE
         }
     }
@@ -1112,6 +1105,7 @@ mod tests {
             crate::window_func::testing::take();
             crate::news_func::testing::take();
             REENTER.set(false);
+            settings_client().sound.vehicle.set(true);
             let mut engine = Box::new(Lifecycle::default());
             engine.index = EngineID::from_base(NEW_ID);
             engine.r#type = VehicleType::VEH_ROAD;
@@ -1133,6 +1127,7 @@ mod tests {
                 e.put(OLD, engine);
                 e.put(NEW, engine);
                 e.put(EngineID::from_base(NEW_ID), engine);
+                e.put(tables::PLAIN_ENGINE, engine);
             });
             let record =
                 crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
@@ -1253,7 +1248,7 @@ mod tests {
         }
     }
 
-    /// `HandleBreakdown`'s cadence, its rereads after the reentrant sound and dirtying, and
+    /// `HandleBreakdown`'s cadence, its sound, its reread after the reentrant dirtying, and
     /// the loading countdown.
     #[test]
     fn breakdown_cadence_rereads_and_countdown() {
@@ -1284,15 +1279,20 @@ mod tests {
         assert!(f.breakdown(VehicleType::VEH_ROAD, 1, 2, 0));
         assert_eq!(native().breakdown_delay, 255);
 
-        // Starting a breakdown rereads the hidden flag after the sound and the type after
-        // the windows, and saturates the count at 255.
+        // Starting a breakdown plays the sound of the engine, which has no callback for it,
+        // rereads the type after the windows and saturates the count at 255. The vehicle is
+        // hidden, so there is no smoke.
         REENTER.set(true);
+        v.set_vehstatus(VehStates::from_element(VehState::Hidden));
+        crate::sound::testing::listen(Some(breakdown_sound));
         crate::window_func::testing::observe(Some(reenter));
         v.set_cur_speed(10);
         set(|n| n.breakdowns_since_last_service = 255);
         assert!(!f.breakdown(VehicleType::VEH_ROAD, 2, 2, 5));
         REENTER.set(false);
         crate::window_func::testing::observe(None);
+        // `SND_0F_BREAKDOWN_ROADVEHICLE`.
+        assert_eq!(crate::sound::testing::heard(), [13]);
         assert_eq!(
             (native().breakdown_delay, v.r#type()),
             (5, VehicleType::VEH_AIRCRAFT)

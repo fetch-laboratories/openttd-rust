@@ -738,6 +738,10 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
         if v.r#type() != VehicleType::VEH_EFFECT {
             crate::vehicle::occupancy::update_position(v, w.dimensions);
         }
+        v.set_coord(crate::geometry_type::Rect {
+            left: crate::vehicle_base::INVALID_COORD,
+            ..v.coord()
+        });
         (vs.load_viewport)(v);
     }
     Ok(())

@@ -32,6 +32,7 @@ use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::map_func::Map;
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_sound::VehicleSoundEvent;
+use crate::newgrf_sound::play_vehicle_sound;
 use crate::news_func::{
     add_tile_news_item, add_vehicle_advice_news_item, add_vehicle_news_item, delete_vehicle_news,
 };
@@ -45,6 +46,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::{settings_client, settings_game};
+use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
 use crate::station_base::{Airport, airport_has_hangar, station_airport_get_fta};
 use crate::station_type::StationHadVehicleOfType;
@@ -462,10 +464,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `VehicleServiceInDepot(v)`.
     fn service_in_depot(&self, v: Vehicle) {
         maintenance::vehicle_service_in_depot(v.base(), self.vs);
-    }
-    /// `PlayVehicleSound(v, event)`.
-    fn vehicle_sound(&self, v: Vehicle, event: crate::newgrf_sound::VehicleSoundEvent) -> bool {
-        Self::call(|| (self.vs.play_vehicle_sound)(v.base(), event))
     }
     /// `AircraftVehInfo(v->engine_type)->sfx`.
     fn engine_sfx(&self, v: Vehicle) -> SoundID {
@@ -898,9 +896,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `PlayAircraftSound`.
     fn play_aircraft_sound(&self, v: Vehicle) {
-        if !self.vehicle_sound(v, VehicleSoundEvent::VSE_START) {
+        if !play_vehicle_sound(self.vs, v.base(), VehicleSoundEvent::VSE_START, false) {
             let sfx = self.engine_sfx(v);
-            Self::call(|| self.vs.snd_play_vehicle_fx(sfx, v.base()));
+            snd_play_vehicle_fx(sfx, v.base());
         }
     }
 
@@ -1317,14 +1315,16 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if u.cur_speed() > 32 {
                 b.set_cur_speed(0);
                 u.set_cur_speed(u.cur_speed() - 1);
-                if u.cur_speed() == 32 && !self.vehicle_sound(v, VehicleSoundEvent::VSE_START) {
+                if u.cur_speed() == 32
+                    && !play_vehicle_sound(self.vs, v.base(), VehicleSoundEvent::VSE_START, false)
+                {
                     let mut sfx = self.engine_sfx(v);
                     /* For compatibility with old NewGRF we ignore the sfx property, unless a NewGRF-defined sound is used.
                      * The baseset has only one helicopter sound, so this only limits using plane or cow sounds. */
                     if u32::from(sfx.base()) < ORIGINAL_SAMPLE_COUNT {
                         sfx = SoundID::from(SoundFx::SND_18_TAKEOFF_HELICOPTER);
                     }
-                    Self::call(|| self.vs.snd_play_vehicle_fx(sfx, v.base()));
+                    snd_play_vehicle_fx(sfx, v.base());
                 }
             } else {
                 u.set_cur_speed(32);
@@ -1926,10 +1926,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         crate::station::spatial::modify_station_rating_around(self.ss, vt, b.owner(), -160, 30);
         if settings_client().sound.disaster.get() {
-            Self::call(|| {
-                self.vs
-                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v.base());
-            });
+            snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v.base());
         }
     }
 
@@ -2038,11 +2035,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             AirportAnimationTrigger::AirplaneTouchdown,
         );
 
-        if !self.vehicle_sound(v, VehicleSoundEvent::VSE_TOUCHDOWN) {
-            Self::call(|| {
-                self.vs
-                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_17_SKID_PLANE), v.base());
-            });
+        if !play_vehicle_sound(self.vs, v.base(), VehicleSoundEvent::VSE_TOUCHDOWN, false) {
+            snd_play_vehicle_fx(SoundFx::SND_17_SKID_PLANE.into(), v.base());
         }
     }
 

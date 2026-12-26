@@ -24,7 +24,6 @@
 #include "landscape.h"
 #include "newgrf_badge_config.h"
 #include "newgrf_cargo.h"
-#include "newgrf_sound.h"
 #include "newgrf_station.h"
 #include "industrytype.h"
 #include "newgrf_canal.h"

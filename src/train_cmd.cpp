@@ -15,12 +15,10 @@
 #include "train.h"
 #include "news_func.h"
 #include "company_func.h"
-#include "newgrf_sound.h"
 #include "newgrf_text.h"
 #include "strings_func.h"
 #include "viewport_func.h"
 #include "vehicle_func.h"
-#include "sound_func.h"
 #include "ai/ai.hpp"
 #include "game/game.hpp"
 #include "newgrf_station.h"
@@ -449,22 +447,6 @@ CommandCost CmdForceTrainProceed(DoCommandFlags flags, VehicleID veh_id)
 	CommandCost cost;
 	openttd_rust_train_force_proceed(&GetRustVehicleBuildServices(), RustCommandCost(&cost), flags.base(), veh_id.base(), &GetTrainServices(), &GetRustSharedServices());
 	return cost;
-}
-
-/** Play a sound for a train leaving the station. */
-void Train::PlayLeaveStationSound(bool force) const
-{
-	static const SoundFx sfx[] = {
-		SND_04_DEPARTURE_STEAM,
-		SND_0A_DEPARTURE_TRAIN,
-		SND_0A_DEPARTURE_TRAIN,
-		SND_47_DEPARTURE_MONORAIL,
-		SND_41_DEPARTURE_MAGLEV
-	};
-
-	if (PlayVehicleSound(this, VSE_START, force)) return;
-
-	SndPlayVehicleFx(sfx[RailVehInfo(this->GetEngineType())->engclass], this);
 }
 
 /**

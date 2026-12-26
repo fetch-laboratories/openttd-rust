@@ -38,17 +38,7 @@ struct OpenTTDRailCommandServices;
 struct OpenTTDTrainServices;
 struct OpenTTDRoadLeaves;
 struct OpenTTDAircraftLeaves;
-struct OpenTTDWaterGroundServices {
-	const OpenTTDAircraftLeaves *aircraft;
-	const OpenTTDCommandServices *commands;
-	const OpenTTDCompanyServices *company; ///< Current-company exchange.
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDRailCommandServices *rail_commands;
-	const OpenTTDRoadLeaves *road;
-	const OpenTTDTrainServices *train;
-	const OpenTTDVehicleServices *vehicles;
-	OpenTTDWaterRegions *(*water_regions)() noexcept OPENTTD_SERVICE_DEFAULT(water_regions);
-};
+/** The table (abi-table-water_ground.h) is defined only where C++ fills or checks it. */
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
 extern "C" void openttd_rust_clear_square(uint32_t, const OpenTTDSharedServices *);
 #endif /* RUST_GROUND_FFI_H */

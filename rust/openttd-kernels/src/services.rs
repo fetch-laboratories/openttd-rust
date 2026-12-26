@@ -255,20 +255,6 @@ pub struct Services {
     /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
     pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
     // NewGRF files and callbacks.
-    /// `target->data = source->data`: the native assignment, which counts the owners.
-    pub sound_data_assign:
-        extern "C" fn(*mut crate::sound_type::SoundEntry, *const crate::sound_type::SoundEntry),
-    /// `std::uninitialized_value_construct_n(first, count)`: the entries `_sounds.insert` adds.
-    pub sound_entries_construct: extern "C" fn(*mut crate::sound_type::SoundEntry, usize),
-    /// `std::destroy_n(first, count)`: the entries `_sounds.clear` ends.
-    pub sound_entries_destroy: extern "C" fn(*mut crate::sound_type::SoundEntry, usize),
-    /// `std::uninitialized_move_n(source, count, target)`, then `std::destroy_n(source,
-    /// count)`: the entries `_sounds` moves as it grows.
-    pub sound_entries_relocate: extern "C" fn(
-        *mut crate::sound_type::SoundEntry,
-        *mut crate::sound_type::SoundEntry,
-        usize,
-    ),
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     // Native library operations.
@@ -291,10 +277,6 @@ pub struct Services {
     pub mark_dirty: extern "C" fn(u32),
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     pub mark_dirty_height: extern "C" fn(u32, i32),
-    /// `SndPlayTileFx(sound, tile)`.
-    pub play_sound: extern "C" fn(u32, u16),
-    /// `PlayTileSound(file, sound_id, tile)`.
-    pub play_tile_sound: extern "C" fn(*const crate::newgrf::GRFFile, u16, u32),
     /// `MarkWholeScreenDirty`.
     pub screen_dirty: extern "C" fn(),
     // Fatal and diagnostic paths.
@@ -425,10 +407,6 @@ crate::abi::layouts! {
         station_pool,
         vehicle_pool,
         // NewGRF files and callbacks.
-        sound_data_assign,
-        sound_entries_construct,
-        sound_entries_destroy,
-        sound_entries_relocate,
         sprite_groups,
         // Native library operations.
         init_thread,
@@ -440,8 +418,6 @@ crate::abi::layouts! {
         cost_animation,
         mark_dirty,
         mark_dirty_height,
-        play_sound,
-        play_tile_sound,
         screen_dirty,
         // Fatal and diagnostic paths.
         bad_variant_access,
@@ -463,7 +439,6 @@ crate::abi::layouts! {
 pub fn fixture() -> Services {
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
-    extern "C" fn play_sound(_: u32, _: u16) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
         slope: crate::slope_type::Slope,
@@ -502,10 +477,6 @@ pub fn fixture() -> Services {
         station_pool: crate::test_tables::NO_STATIONS,
         vehicle_pool: crate::test_tables::NO_VEHICLES,
         // NewGRF files and callbacks.
-        sound_data_assign: crate::test_tables::unreachable2,
-        sound_entries_construct: crate::test_tables::unreachable2,
-        sound_entries_destroy: crate::test_tables::unreachable2,
-        sound_entries_relocate: crate::test_tables::unreachable3,
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
         init_thread: crate::test_tables::unreachable1,
@@ -517,8 +488,6 @@ pub fn fixture() -> Services {
         cost_animation: crate::test_tables::unreachable4,
         mark_dirty: tile,
         mark_dirty_height: tile_offset,
-        play_sound,
-        play_tile_sound: crate::test_tables::unreachable3,
         screen_dirty: crate::test_tables::unreachable0,
         // Fatal and diagnostic paths.
         bad_variant_access: crate::test_tables::unreachable0,

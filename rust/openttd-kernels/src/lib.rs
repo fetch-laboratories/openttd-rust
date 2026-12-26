@@ -178,6 +178,7 @@ mod map_type;
 mod math;
 mod md5;
 mod misc_cmd;
+mod mixer;
 mod movement;
 mod music;
 #[cfg(feature = "native-test-support")]
@@ -385,7 +386,9 @@ mod slope_func;
 pub mod slope_type;
 mod snow_line;
 mod social_integration;
+mod sound;
 mod sound_type;
+mod soundloader;
 pub mod source_type;
 mod spiral;
 mod sprite;
