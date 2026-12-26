@@ -1279,7 +1279,8 @@ def seeded_push(repo: Path) -> str:
         "Merge: Seeded failures",
         {
             "rust-toolchain.toml": toolchain,
-            "Cargo.toml": '[package]\nname = "seed"\nversion = "0.1.0"\n',
+            # The empty table stops Cargo from looking for a workspace above it (#1528).
+            "Cargo.toml": '[workspace]\n[package]\nname = "seed"\nversion = "0.1.0"\n',
             "src/lib.rs": "pub fn f( ) {}\n",
             "tools/seed.py": "import os\nx=1\n",
             "rust/oracle.txt": "row \n",

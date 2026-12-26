@@ -16,6 +16,7 @@ runs:
       run: |
         archive="$RUNNER_TEMP/opengfx-0.6.0-all.zip"
         curl --fail --location --retry 3 --retry-all-errors \
+          --connect-timeout 30 --speed-time 60 \
           https://cdn.openttd.org/opengfx-releases/0.6.0/opengfx-0.6.0-all.zip \
           --output "$archive"
         unzip -tq "$archive"
