@@ -87,11 +87,10 @@ Planned and reviewed, waiting only for a slot:
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
 - **#1404 PR 2** (movement, highlighting) needs its own plan now that PR 1a runs.
-- **#1507 PR 1b** (window system core: widgets, containers, the Rust window's record and trait; about 5,000, for a lead and one partner), after #1403 PRs 1 and 2; its shared commit and the containers can be written before. Eleven window owners build on it.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
-Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
+Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1404 PR 2 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
 Phase plans & standing maintenance:
 - Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5), [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). The network plans #730, #1199 and #668 may start beside phase 4 in #1505's order ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1505)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
@@ -125,11 +124,11 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
-| #1501 PR 1b (command posting; #1536) | Reviewed and green; its merge of `rust-migration` with #1403 PR 1, which root reads. It goes before #1540. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
-| #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`; #1540) | #1536's merge, with which it conflicts in four files. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1403 PR 2 (drawing text; about 1,400; #1542) | Its merge of `rust-migration` with PR 1 (merge 376), then its reviews. #1507 PR 1b waits for it |
-| #1404 PR 1a (viewport drawing, sprite sorting; #1541) | Its merge of `rust-migration` with #1403 PR 1. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
-| #1404 PR 1b (signs, text effects; about 3,000) | Written from PR 1a's branch; merges after PR 1a and #1403 PR 2 |
+| #1501 PR 1b (command posting; #1536) | Reviewed; an MSVC error threw it out of the queue once, and it queues again when its repair has passed the local checks. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
+| #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`; #1540) | #1541's merge, so that it takes one last base after all it conflicts with. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
+| #1507 PR 1b (window system core: widgets, containers, the Rust window's record and trait; about 5,000), a lead and one partner | Nothing: #1403 closed at merge 378. Eleven window owners build on it |
+| #1404 PR 1a (viewport drawing, sprite sorting; #1541) | Its last CI run, then the queue. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
+| #1404 PR 1b (signs, text effects; about 3,000) | Written from PR 1a's branch; merges after PR 1a |
 
 | Work | State | Next action |
 | --- | --- | --- |
