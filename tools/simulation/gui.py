@@ -220,6 +220,14 @@ def pause(label: str, rounds: int) -> Step:
     return Step(label, f"wait {rounds}", (), (), rounds)
 
 
+def together(label: str, *steps: Step) -> Step:
+    """Several inputs as one step, for what a script only prepares."""
+    act = tuple(
+        line for s in steps for line in (*s.approach, *s.act, f"round {s.wait}")
+    )
+    return Step(label, ", ".join(s.what for s in steps), (), act, 1)
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -311,6 +319,17 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
         click(f"main view: place the sign {name!r}", x, y),
         text(f"sign window: type {name!r}", name),
         key(f"sign window: accept {name!r}", "return"),
+    )
+
+
+def quick_sign(name: str, x: int, y: int) -> Step:
+    """Place a sign by the key of the landscaping toolbar, which is open. One without a name
+    is only closed: an empty name would delete it."""
+    return together(
+        f"main view: place the sign {name!r}" if name else "main view: place a sign",
+        key("", "o", 2),
+        click("", x, y, 4),
+        *((text("", name, 1), key("", "return", 4)) if name else (key("", "escape", 4),)),
     )
 
 
@@ -1276,6 +1295,80 @@ industry_list = CTRL+SHIFT+J
         ),
         save=LATER_SAVE,
     ),
+    # The sign list with its filter, and the sign window.
+    "gui-sign-list": Script(
+        "32bpp-optimized",
+        (
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            quick_sign("sign 10", 120, 300),
+            quick_sign("Beta", 200, 340),
+            quick_sign("sign 9", 280, 300),
+            quick_sign("", 360, 340),
+            quick_sign("alpha", 440, 300),
+            quick_sign("", 120, 380),
+            quick_sign("Sign 2", 200, 420),
+            quick_sign("Zeta", 280, 380),
+            menu("map"),
+            click("map menu: open the sign list", 130, 58),
+            drag("sign list: make it as small as it gets", (351, 149), (300, 60)),
+            wheel("sign list: scroll by the wheel", 100, 70, -1),
+            click("sign list: scroll by the arrow", 300, 84),
+            drag("sign list: scroll by the bar", (300, 68), (300, 50)),
+            drag("sign list: make it larger", (300, 99), (340, 139)),
+            unseen(key("sign list: enter the filter by its key", "f")),
+            text("sign list: filter", "sIgn"),
+            click("sign list: match the case", 302, 138),
+            text("sign list: a filter that nothing matches", "x"),
+            click("sign list: ignore the case, and still nothing matches", 302, 138),
+            click("sign list: clear the filter by its button", 262, 138),
+            unseen(click("sign list: enter the filter by a click", 100, 138)),
+            click("sign list: open the keyboard on the screen", 100, 138),
+            text("keyboard on the screen: type", "eta"),
+            key("keyboard on the screen: accept", "return"),
+            click("sign list: shade it", 313, 30),
+            click("sign list: unshade it", 313, 30),
+            click("sign list: clear the filter by its button again", 262, 138),
+            click("sign list: shade it again", 313, 30),
+            quick_sign("Newer", 120, 220),
+            click("sign list: unshade it, with a sign more", 313, 30),
+            click("main view: delete a sign by Ctrl", 285, 381, ctrl=True),
+            click("sign list: show the sign of a row", 60, 64),
+            click("main view: open that sign", 320, 236),
+            click("sign window: go to the sign before", 434, 255),
+            click("sign window: go to the first sign", 434, 255),
+            click("sign window: go back, to the last sign", 434, 255),
+            click("sign window: go on, to the first sign", 445, 255),
+            click("sign window: open an extra viewport", 444, 226, ctrl=True),
+            drag("main view: scroll away", (560, 300), (500, 330), button=RIGHT),
+            click("sign window: show the sign", 444, 226),
+            click("sign window: go to the last sign again", 434, 255),
+            click("sign window: go to the last sign but one", 434, 255),
+            text("sign window: type more", "9"),
+            click("sign window: accept, and the list keeps its order", 218, 255),
+            pause("sign list: the timer sorts the renamed sign", 200),
+            click("main view: open the renamed sign", 320, 236),
+            click("sign window: choose to move it", 399, 255),
+            click("sign window: choose not to", 399, 255),
+            click("sign window: choose to move it again", 399, 255),
+            unseen(click("sign window: enter the name", 300, 241)),
+            text("sign window: type more before the move", "th"),
+            click("main view: move the sign there", 500, 400),
+            click("main view: open the moved sign", 500, 400),
+            click("sign window: cancel", 279, 255),
+            click("main view: open the moved sign again", 500, 400),
+            click("sign window: delete it", 339, 255),
+            click("sign list: close it", 6, 30),
+            key("open the sign list by its global key, with the filter", "k"),
+            text("sign list: filter again", "sign"),
+            key("sign list: clear the filter", "escape"),
+            menu("settings"),
+            # Only the player has signs here, which stay in the list.
+            click("settings menu: hide the competitors' signs", 120, 198),
+        ),
+        ("CmdPlaceSign", "CmdRenameSign", "CmdMoveSign"),
+        files={"hotkeys.cfg": "[signlist]\nfocus_filter_box = F,GLOBAL+K\n"},
+    ),
     # The widgets in a language written from right to left. Without NewGRFs only the house
     # picker shows a matrix, and it opens only once a game setting allows it.
     "gui-right-to-left": Script(
@@ -1327,6 +1420,13 @@ industry_list = CTRL+SHIFT+J
             click("house picker: choose another house", 388, 147),
             *(click("house picker: make the pictures larger", 275, 59),) * 5,
             wheel("house picker: scroll its matrix", 388, 122, -1),
+            key("close the house picker", "delete"),
+            click("main toolbar: open the landscaping menu", 68, 11, 4),
+            click("landscaping menu: open the toolbar", 55, 33),
+            quick_sign("Alpha", 320, 300),
+            quick_sign("Beta", 320, 380),
+            click("main toolbar: open the map menu", 546, 11, 4),
+            click("map menu: open the sign list", 520, 58),
         ),
         ("CmdChangeSetting",),
         settings={
