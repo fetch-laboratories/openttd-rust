@@ -11,7 +11,6 @@ committed one with a human's company.
 import os
 import re
 import signal
-import subprocess
 import sys
 import time
 import zlib
@@ -192,14 +191,15 @@ class Game:
         return plan
 
 
-def revision(binary: Path, env: dict[str, str]) -> bytes:
+def revision(role: core.Role, folder: Path, job: core.Job) -> bytes:
     """The revision that `-h` prints in its first line."""
-    printed = subprocess.run(
+    binary = job.binaries[role]
+    printed = core.run_own_game(
         [str(binary), "-h"],
+        folder / "revision" / role,
         cwd=binary.parent,
-        env=env,
-        capture_output=True,
-        check=False,
+        env=job.env,
+        timeout=job.timeout,
     ).stdout
     first = printed.split(b"\n", 1)[0]
     if not first.startswith(b"OpenTTD "):
@@ -320,15 +320,8 @@ def crash(game: Game, save: Path, folder: Path) -> bytes:
     peers: list[Peer] = []
     try:
         with core.game_slot():
-            process = subprocess.Popen(
-                plan["command"],
-                cwd=plan["build"],
-                env=plan["env"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
+            process = core.open_own_game(
+                plan["command"], folder, plan["env"], cwd=plan["build"]
             )
             peers.append(Peer(process, folder, game.timeout))
             deadline = time.monotonic() + peers[0].step
@@ -375,7 +368,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         role: Game(
             job.binaries[role],
             job.builds[role],
-            revision(job.binaries[role], job.env),
+            revision(role, folder, job),
             job.timeout,
             job.env,
         )

@@ -6,6 +6,7 @@ in both roles, its two games run the candidate only, and nothing is compared.
 A scenario whose candidate leaves a sanitizer report, fails or writes no exit
 save then runs as usual, with both games: a report the original also makes is
 recorded as original behaviour, and every other one fails the scenario.
+`simulate --memcheck` runs the ordinary candidate so under Valgrind, and has no pair.
 """
 
 import shutil
@@ -14,7 +15,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
-from . import sanitizers
+from . import memcheck, sanitizers
 from .configuration import configuration
 from .game import Job, log_lines, prepare_scenario, run_game
 from .models import (
@@ -52,6 +53,8 @@ def reports(folder: Path) -> sanitizers.Findings:
                 found.add(f"Rust {line.strip()}", line)
     for reported in sorted(folder.rglob(sanitizers.REPORTS)):
         sanitizers.file_findings(reported.parent, roots, found, builds)
+    for key, text in memcheck.reports(folder):
+        found.add(key, text)
     return found
 
 
@@ -82,15 +85,15 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
 
 
 def run(
-    pair: Callable[..., Result],
+    pair: Callable[..., Result] | None,
     scenario: Scenario,
     binaries: dict[str, Path],
     builds: dict[str, Path],
     out: Path,
     *options: object,
 ) -> Result:
-    """The candidate's own result when it is clean, or else `pair`'s, which runs
-    both games. `options` are the pair's own from its limit on: the limit, the
+    """The candidate's own result when it is clean or there is no pair, or else
+    `pair`'s, which runs both games. `options` are the pair's own from its limit on: the limit, the
     timeout, the environment and the rest."""
     timeout, env = cast(int, options[1]), cast(dict[str, str], options[2])
     started = time.monotonic()
@@ -126,10 +129,13 @@ def run(
     record = AloneRecord(
         failures=failures, unprepared=unprepared, reports=sorted(found.reports)
     )
-    if not failures and not unprepared and not found.reports:
-        shutil.rmtree(folder, ignore_errors=True)
+    clean = not failures and not unprepared and not found.reports
+    if clean or pair is None:
         result["candidate_alone"] = record
-        result["passed"] = True
+        result["problems"] = [*failures, *unprepared, *record["reports"]]
+        result["passed"] = clean
+        if clean:
+            shutil.rmtree(folder, ignore_errors=True)
         result["seconds"] = round(time.monotonic() - started, 3)
         return result
     paired = pair(scenario, binaries, builds, out, *options)
