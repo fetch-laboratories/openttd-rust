@@ -269,6 +269,13 @@ class JobStopGuardTests(unittest.TestCase):
             "echo $(sleep 10)",
             "cd x && nice sleep 20 && ls",
             "cat <<'EOF' > n.md\ntext\nEOF\nsleep 60; tail out",
+            "bash -o pipefail -c 'sleep 6; tail out'",
+            "bash -c -- 'sleep 6; tail out'",
+            "bash -eo pipefail -c 'sleep 6'",
+            "bash +O extglob -c 'sleep 6'",
+            "bash --norc -c 'sleep 6'",
+            "bash --rcfile x -c 'sleep 6'",
+            "sleep 9 & sleep 6",
         ):
             with self.subTest(command=command):
                 code, reason = run(bash(command))
@@ -282,6 +289,12 @@ class JobStopGuardTests(unittest.TestCase):
             "kill 1234; sleep 1; kill -0 1234 || echo gone",
             "sleep 3; git status; sleep 2",
             "sleep 99 & pid=$!; kill $pid",
+            "sleep 6 >/dev/null 2>&1 &",
+            "sleep 6 &\necho $!",
+            "bash -c 'sleep 6' >/dev/null 2>&1 & echo queued",
+            "echo $(sleep 9) &",
+            "bash -o pipefail x.sh",
+            "bash -- x.sh -c 'sleep 9'",
             "grep -rn 'sleep 60' docs",
             'git commit -m "x; sleep 60"',
             "echo sleep 600",

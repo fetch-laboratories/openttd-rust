@@ -32,6 +32,7 @@ active (ADR 0049) and reads the result late; a background job's notification
 wakes the agent the moment it exits (#1575). The scan reaches into
 substitutions and `bash -c` or `sh -c` scripts. A `sleep` sent to the
 background with `&`, and every sleep in a `run_in_background` call, passes;
+a `( ... ) &` group is not read as one command, so its sleeps count;
 so do `time.sleep` in Python and sleeps in the scripts a command runs.
 
 Known limits: a start folder from a variable or substitution, `cd / && find .`,
@@ -83,7 +84,8 @@ WAIT_ALLOWED = 5.0
 SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 SLEEP_ARGUMENT = re.compile(r"([0-9]*\.?[0-9]+)([smhd]?)")
 SHELLS = {"bash", "sh", "dash", "zsh"}
-SCRIPT_OPTION = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+# Long shell options that take the next word as their value.
+SHELL_VALUED = {"--rcfile", "--init-file"}
 # Start folders a search may not use: the old hard disk is /mnt/storage.
 ROOTS = {"/", "/mnt", "/mnt/storage"}
 BY_NAME = {"pkill", "killall"}
@@ -142,6 +144,7 @@ class Command:
     # Command and process substitutions, and those in redirection targets.
     substitutions: list[list[Command]] = field(default_factory=list)
     after: str = ""
+    detached: bool = False  # ends with `&`: the shell does not wait for it
 
 
 @dataclass
@@ -182,6 +185,7 @@ class Level:
     def finish_command(self, operator: str) -> None:
         self.finish_word()
         last = self.commands[-1]
+        last.detached = last.detached or operator == "&"
         if operator == "\n" and not last.words and last.after in JOINING:
             return  # `a |` then a newline: the pipeline goes on
         self.commands.append(Command(after=operator))
@@ -734,24 +738,39 @@ def sleep_seconds(args: list[str]) -> float:
 
 
 def shell_script(invocation: Invocation) -> str | None:
-    """The script of `bash -c SCRIPT` or `sh -c SCRIPT`, or None."""
+    """The script of `bash -c SCRIPT` or `sh -c SCRIPT`, or None. With `-c`
+    the script is the first word that is no option: past `-o NAME`,
+    `+O NAME`, grouped letters such as `-ec` and the end of options `--`."""
     if invocation.name not in SHELLS:
         return None
-    for n, arg in enumerate(invocation.args):
-        if not arg.startswith("-"):
-            return None
-        if SCRIPT_OPTION.fullmatch(arg) and n + 1 < len(invocation.args):
-            return invocation.args[n + 1]
-    return None
+    args, n, script_option = invocation.args, 0, False
+    while n < len(args):
+        arg = args[n]
+        if arg == "--":
+            n += 1
+            break
+        if arg in SHELL_VALUED:
+            n += 2
+        elif arg.startswith("--") or arg in ("-", "+"):
+            n += 1
+        elif arg[:1] in ("-", "+"):
+            script_option = script_option or (arg[0] == "-" and "c" in arg[1:])
+            n += 2 if arg[-1] in "oO" else 1
+        else:
+            break
+    return args[n] if script_option and n < len(args) else None
 
 
 def waits(commands: list[Command], looped: bool = False) -> tuple[float, bool]:
-    """Seconds the commands sleep outside loops, and whether one sleeps in a loop."""
+    """Seconds the commands sleep outside loops, and whether one sleeps in a loop.
+    Sleeps in different branches of an `if` add up: the limit is cautious."""
     total, in_loop, depth = 0.0, False, 0
-    for n, command in enumerate(commands):
+    for command in commands:
         word = keyword(command)
         depth += word in ("while", "until", "for")
         depth -= word == "done" and depth > 0
+        if command.detached:
+            continue  # `... &`: the call does not wait for it
         inside = looped or depth > 0
         nested = [*command.substitutions]
         invocation = command_word(command.words)
@@ -764,8 +783,7 @@ def waits(commands: list[Command], looped: bool = False) -> tuple[float, bool]:
         for inner in nested:
             seconds, loop = waits(inner, inside)
             total, in_loop = total + seconds, in_loop or loop
-        detached = n + 1 < len(commands) and commands[n + 1].after == "&"
-        if invocation.name == "sleep" and not detached:
+        if invocation.name == "sleep":
             if inside:
                 in_loop = True
             else:
