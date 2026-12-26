@@ -602,6 +602,7 @@ class SanitizedTestsTests(unittest.TestCase):
         )
         self.assertEqual(command[-3:], ["--", "--test-threads", "3"])
         self.assertEqual(env["RUSTFLAGS"], migration.RUST_SANITIZER_FLAGS)
+        self.assertIn("--cfg openttd_sanitized", env["RUSTFLAGS"])
         self.assertEqual(env["RUSTC_BOOTSTRAP"], "1")
         self.assertEqual(env["CARGO_BUILD_JOBS"], "3")
         self.assertIn("detect_leaks=0", env["ASAN_OPTIONS"])

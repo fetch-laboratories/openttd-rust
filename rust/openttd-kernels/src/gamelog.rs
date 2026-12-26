@@ -473,7 +473,7 @@ fn change(change: LoggedChange) {
 }
 
 /// `Emergency`: logs a emergency savegame.
-fn emergency() {
+pub(crate) fn emergency() {
     /* Terminate any active action */
     stop_any_action();
     start_action(GamelogActionType::GLAT_EMERGENCY);
@@ -482,7 +482,7 @@ fn emergency() {
 }
 
 /// `TestEmergency`: finds out if current game is a loaded emergency savegame.
-fn test_emergency() -> bool {
+pub(crate) fn test_emergency() -> bool {
     changes().any(|lc| matches!(lc, LoggedChange::EmergencySave))
 }
 
@@ -818,7 +818,7 @@ fn info(last_ottd_rev: &mut u32, ever_modified: &mut u8, removed_newgrfs: &mut b
 /// `GetOverriddenIdentifier`: try to find the overridden GRF identifier of the given GRF, the
 /// 'previous' version of `c`. Returns the GRF identifier or that of `c` if none could be found,
 /// also with an empty log, whose last action the original reads all the same.
-fn get_overridden_identifier(c: &GRFConfig) -> &GRFIdentifier {
+pub(crate) fn get_overridden_identifier(c: &GRFConfig) -> &GRFIdentifier {
     let Some(la) = actions().last() else {
         return &c.ident;
     };
@@ -867,20 +867,6 @@ pub extern "C" fn openttd_rust_gamelog_reset() {
     reset();
 }
 
-/// `_gamelog.Emergency()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_emergency() {
-    emergency();
-}
-
-/// `_gamelog.TestEmergency()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_test_emergency() -> u8 {
-    test_emergency().into()
-}
-
 /// `_gamelog.Setting(name, oldval, newval)`.
 ///
 /// # Safety
@@ -921,15 +907,6 @@ pub extern "C" fn openttd_rust_gamelog_info(
     removed_newgrfs: &mut bool,
 ) {
     info(last_ottd_rev, ever_modified, removed_newgrfs);
-}
-
-/// `&_gamelog.GetOverriddenIdentifier(c)`: live until the log or the config next changes.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_get_overridden_identifier(
-    c: &GRFConfig,
-) -> *const GRFIdentifier {
-    get_overridden_identifier(c)
 }
 
 #[cfg(test)]

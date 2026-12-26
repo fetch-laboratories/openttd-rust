@@ -5,8 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `fmt::localtime(time(nullptr))`, for the dates of log lines and file names. The C runtime
-//! converts, so that Rust and the C++ that remains read the time zone from one source.
+//! `fmt::localtime(time(nullptr))` and `fmt::gmtime(time(nullptr))`, for the dates of log lines
+//! and file names. The C runtime converts, so that Rust and the C++ that remains read the time
+//! zone from one source.
 
 use std::ffi::c_int;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -34,23 +35,28 @@ struct Tm {
     runtime: [usize; 2],
 }
 
-/// A date and time of day in the local time zone.
-pub(crate) struct LocalTime(Tm);
+/// A date and time of day.
+pub(crate) struct DateTime(Tm);
 
-impl LocalTime {
+/// `time(nullptr)`.
+fn time() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| {
+        i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+    })
+}
+
+impl DateTime {
     /// The present: `fmt::localtime(time(nullptr))`.
     #[expect(unsafe_code, reason = "a C runtime call on two live variables")]
-    pub(crate) fn now() -> Self {
+    pub(crate) fn local() -> Self {
         unsafe extern "C" {
             #[cfg(not(windows))]
             fn localtime_r(time: *const i64, result: *mut Tm) -> *mut Tm;
             #[cfg(windows)]
             fn _localtime64_s(result: *mut Tm, time: *const i64) -> c_int;
         }
-        let since = SystemTime::now().duration_since(UNIX_EPOCH);
-        let time = since.map_or(0, |since| {
-            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        });
+        let time = time();
         let mut tm = Tm::default();
         // SAFETY: Both variables live for the call, and `Tm` is at least a `struct tm`.
         #[cfg(not(windows))]
@@ -61,6 +67,30 @@ impl LocalTime {
         #[cfg(windows)]
         unsafe {
             _localtime64_s(&raw mut tm, &raw const time)
+        };
+        Self(tm)
+    }
+
+    /// The present in Coordinated Universal Time: `fmt::gmtime(time(nullptr))`.
+    #[expect(unsafe_code, reason = "a C runtime call on two live variables")]
+    pub(crate) fn utc() -> Self {
+        unsafe extern "C" {
+            #[cfg(not(windows))]
+            fn gmtime_r(time: *const i64, result: *mut Tm) -> *mut Tm;
+            #[cfg(windows)]
+            fn _gmtime64_s(result: *mut Tm, time: *const i64) -> c_int;
+        }
+        let time = time();
+        let mut tm = Tm::default();
+        // SAFETY: As in `local`.
+        #[cfg(not(windows))]
+        unsafe {
+            gmtime_r(&raw const time, &raw mut tm)
+        };
+        // SAFETY: As above.
+        #[cfg(windows)]
+        unsafe {
+            _gmtime64_s(&raw mut tm, &raw const time)
         };
         Self(tm)
     }
@@ -89,6 +119,19 @@ impl LocalTime {
             tm.mday,
             tm.hour,
             tm.min
+        )
+    }
+    /// `{:%Y%m%d%H%M%S}`.
+    pub(crate) fn digits(&self) -> String {
+        let tm = &self.0;
+        format!(
+            "{:04}{:02}{:02}{:02}{:02}{:02}",
+            tm.year + 1900,
+            tm.mon + 1,
+            tm.mday,
+            tm.hour,
+            tm.min,
+            tm.sec
         )
     }
 }

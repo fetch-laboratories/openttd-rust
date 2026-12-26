@@ -179,7 +179,7 @@ TOWN_DATA = ReferenceStop(
     line="Reason: Assertion failed at line 164 of src/core/pool_type.hpp:"
     " index < this->first_unused",
     # `FatalErrorI` aborts; the crash handler writes its log, then `_exit(2)`
-    # (`HandleCrash` in src/os/unix/crashlog_unix.cpp).
+    # (`HandleCrash` in the original's src/os/unix/crashlog_unix.cpp).
     exit=2,
 )
 # The original's own stops, by scenario; each sanitized run proves them again.
