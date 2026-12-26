@@ -728,7 +728,7 @@ fn draw_window_viewport(viewport: *const Viewport, corner: Point) {
 /// the needs to be repainted. Returns true if the viewport contains a dirty block.
 fn mark_viewport_dirty(vp: &Viewport, area: Rect) -> bool {
     // Rounding wrt. zoom-out level
-    let rounding = (1 << vp.zoom.to_underlying()) - 1;
+    let rounding = scale_by_zoom(1, vp.zoom) - 1;
 
     let right = area
         .right

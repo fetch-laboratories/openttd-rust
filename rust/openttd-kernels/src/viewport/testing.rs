@@ -21,6 +21,7 @@ pub(crate) struct Mark {
     pub(crate) tile_height: i32,
 }
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static MARKS: RefCell<Vec<Mark>> = const { RefCell::new(Vec::new()) };
     static OBSERVER: Cell<Option<fn(TileIndex)>> = const { Cell::new(None) };
