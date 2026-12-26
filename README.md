@@ -208,8 +208,8 @@ See `src/3rdparty/opengl/khrplatform.h` for the complete license text.
 The catch2 implementation in `src/3rdparty/catch2` is licensed under the Boost Software License, Version 1.0.
 See `src/3rdparty/catch2/LICENSE.txt` for the complete license text.
 
-The icu scriptrun implementation in `src/3rdparty/icu` is licensed under the Unicode license.
-See `src/3rdparty/icu/LICENSE` for the complete license text.
+The icu scriptrun implementation in `rust/openttd-kernels/src/scriptrun.rs` is licensed under the Unicode license.
+See `rust/openttd-kernels/src/scriptrun/LICENSE` for the complete license text.
 
 The maintained Rust cryptography crates are pinned in `Cargo.lock`.
 See `rust/THIRD_PARTY_NOTICES.txt` for their notices and the retained Monocypher construction attribution.

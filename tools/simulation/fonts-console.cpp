@@ -166,7 +166,7 @@ static void Fonts()
 			for (bool global_aa : {false, true}) {
 				SetAntiAliasing(global_aa);
 				/* Without 32 bits per pixel the setting has no effect, which one scale shows. */
-				const bool is_brief = global_aa && (prefer_sprite || !GetFontAAState());
+				const bool is_brief = global_aa && (prefer_sprite || BlitterFactory::GetCurrentBlitter()->GetScreenDepth() != 32);
 				for (int scale : {100, 125, 200, 300, 500}) {
 					if (is_brief && scale != 125) continue;
 					SetScale(scale);
