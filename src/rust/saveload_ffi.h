@@ -10,7 +10,6 @@
 #include "services_ffi.h"
 #include "encoded_ffi.h"
 #include "rust_vector.h"
-#include "saveload_descriptor_ffi.h"
 
 enum ChunkType : uint8_t;
 struct ChunkHandler;
@@ -46,18 +45,6 @@ typedef struct OpenTTDRustSaveLoadCodec {
 	bool expect_table_header;
 } OpenTTDRustSaveLoadCodec;
 
-/** A SaveLoadTable: the span of a native SaveLoad array. */
-typedef struct OpenTTDSaveLoadTable {
-	const struct OpenTTDSaveLoadDescriptor *data;
-	size_t count;
-} OpenTTDSaveLoadTable;
-
-/** A SaveLoadCompatTable: the span of a native SaveLoadCompat array. */
-typedef struct OpenTTDSaveLoadCompatTable {
-	const struct OpenTTDSaveLoadCompatDescriptor *data;
-	size_t count;
-} OpenTTDSaveLoadCompatTable;
-
 /** Native leaves the codec calls, defined in saveload_table.h. */
 typedef struct OpenTTDSaveLoadServices OpenTTDSaveLoadServices;
 
@@ -72,12 +59,7 @@ void openttd_rust_saveload_dumper_close(void);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_flush(const OpenTTDSaveLoadServices *services, void *writer);
 
 int64_t openttd_rust_saveload_read_value(const void *ptr, uint32_t conv);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_write_value(const OpenTTDSaveLoadServices *services, void *ptr, uint32_t conv, int64_t val);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_copy(const OpenTTDSaveLoadServices *services, void *object, size_t length, uint32_t conv);
-void openttd_rust_saveload_set_array_index(uint32_t index);
-
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_object(const OpenTTDSaveLoadServices *services, void *object, const struct OpenTTDSaveLoadDescriptor *data, size_t count);
-
+void openttd_rust_saveload_write_value(void *ptr, uint32_t conv, int64_t val);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunks(const OpenTTDSaveLoadServices *services);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunks(const OpenTTDSaveLoadServices *services);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_check_chunks(const OpenTTDSaveLoadServices *services);
@@ -86,8 +68,11 @@ OpenTTDRustSaveLoadStatus openttd_rust_saveload_null_pointers(const OpenTTDSaveL
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunk(const OpenTTDSaveLoadServices *services, uint32_t id);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunk(const OpenTTDSaveLoadServices *services, uint32_t id);
 
-/* ScriptInstance::SaveEmpty, for SlScriptSaveEmpty. */
-OpenTTDRustSaveLoadStatus openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *services);
+/* The data of ScriptInstance::Save. */
+void openttd_rust_script_instance_save_byte(const OpenTTDSaveLoadServices *services, uint8_t script_sl_byte);
+void openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *services);
+void openttd_rust_script_instance_save_integer(const OpenTTDSaveLoadServices *services, int64_t value);
+void openttd_rust_script_instance_save_string(const OpenTTDSaveLoadServices *services, const uint8_t *data, size_t length);
 
 void openttd_rust_old_names_initialize(void);
 

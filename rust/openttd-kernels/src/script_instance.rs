@@ -192,15 +192,51 @@ fn load_script_byte(services: &OpenTTDSaveLoadServices) -> Result<u8, OpenTTDRus
     Ok(script_sl_byte)
 }
 
-/// `ScriptInstance::SaveEmpty`: store a value as an empty savegame. Under `NL_CALCLENGTH` it
-/// counts the byte, as `SlObject` does.
-pub(crate) fn save_empty(services: &OpenTTDSaveLoadServices) -> Status {
-    let mut script_sl_byte = 0;
+/// `SlObject(nullptr, _script_byte)` when saving `script_sl_byte`. Under `NL_CALCLENGTH` it
+/// counts the byte.
+fn save_byte(services: &OpenTTDSaveLoadServices, mut script_sl_byte: u8) -> Status {
     sl_object(
         services,
         std::ptr::null_mut(),
         &script_byte(&raw mut script_sl_byte),
     )
+}
+
+/// `ScriptInstance::SaveEmpty`: store a value as an empty savegame.
+pub(crate) fn save_empty(services: &OpenTTDSaveLoadServices) -> Status {
+    save_byte(services, 0)
+}
+
+/// `SlCopy(&value, 1, SLE_INT64)` of `SQSL_INT`'s value when saving.
+#[expect(unsafe_code, reason = "the codec's copy of the local integer")]
+fn save_integer(services: &OpenTTDSaveLoadServices, mut value: i64) -> Status {
+    // SAFETY: `value` is one `SLE_VAR_I64` value, and no other reference reaches it.
+    unsafe {
+        crate::saveload::copy(
+            services,
+            (&raw mut value).cast(),
+            1,
+            crate::saveload::VarType::from(VarTypes::SLE_INT64),
+        )
+    }
+}
+
+/// `SQSL_STRING`'s value when saving: the length with the terminating zero, which the caller
+/// has checked to be below 255, then `SlCopy(view.data(), len, SLE_CHAR)`.
+#[expect(unsafe_code, reason = "the codec's copy of the borrowed text")]
+fn save_string(services: &OpenTTDSaveLoadServices, view: &[u8]) -> Status {
+    save_byte(services, (view.len() + 1) as u8)?;
+    // SAFETY: `view` holds its length in values of `SLE_VAR_CHAR`'s one byte, which a save
+    // only reads.
+    unsafe {
+        crate::saveload::copy(
+            services,
+            view.as_ptr().cast_mut().cast(),
+            view.len(),
+            crate::saveload::VarType::from(VarTypes::SLE_CHAR),
+        )?;
+    }
+    save_byte(services, 0)
 }
 
 /// `SlCopy(&value, 1, ...)` of `SQSL_INT`'s value: a 32-bit integer widened before
@@ -353,13 +389,50 @@ pub(crate) fn load(
     }))
 }
 
+/// Why the byte calls below have no status: they write to the dumper's memory.
+const WRITING_CANNOT_FAIL: &str = "a script's data is written to memory";
+
+/// One byte of a script's data, for `ScriptInstance::SaveObject` and `Save`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_instance_save_byte(
+    services: &OpenTTDSaveLoadServices,
+    script_sl_byte: u8,
+) {
+    save_byte(services, script_sl_byte).expect(WRITING_CANNOT_FAIL);
+}
+
+/// An integer's value, for `ScriptInstance::SaveObject`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_instance_save_integer(
+    services: &OpenTTDSaveLoadServices,
+    value: i64,
+) {
+    save_integer(services, value).expect(WRITING_CANNOT_FAIL);
+}
+
+/// A string's length and text, for `ScriptInstance::SaveObject`.
+///
+/// # Safety
+/// `data` holds `length` live bytes; `length` is at most 253.
+#[expect(unsafe_code, reason = "the exported symbol and its borrowed text")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_instance_save_string(
+    services: &OpenTTDSaveLoadServices,
+    data: *const u8,
+    length: usize,
+) {
+    // SAFETY: The caller's contract; the borrow ends with the save.
+    let view = unsafe { crate::game_state::ffi_slice(data, length) };
+    save_string(services, view).expect(WRITING_CANNOT_FAIL);
+}
+
 /// `ScriptInstance::SaveEmpty` for its native caller, `ScriptInstance::Save`.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_instance_save_empty(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    crate::saveload::status(save_empty(services))
+pub extern "C" fn openttd_rust_script_instance_save_empty(services: &OpenTTDSaveLoadServices) {
+    save_empty(services).expect(WRITING_CANNOT_FAIL);
 }
 
 /// The bound table.
