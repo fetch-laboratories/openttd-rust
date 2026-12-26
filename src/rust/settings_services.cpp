@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file services_settings.cpp The native bodies that the settings of Rust (settings.rs) reach, bound before main. */
+/** @file settings_services.cpp The native bodies that the settings of Rust (settings.rs) reach, bound before main. */
 #include "../stdafx.h"
 #include "../error.h"
 #include "../genworld.h"

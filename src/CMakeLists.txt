@@ -223,7 +223,7 @@ add_files(
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp
-    rust/services_settings.cpp
+    rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp
