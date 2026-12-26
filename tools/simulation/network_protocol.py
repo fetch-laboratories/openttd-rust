@@ -44,6 +44,20 @@ RESOLVED = "resolved in:"
 SIGNATURE = "TCPConnecter stuck in Resolving (#693)"
 # The race is the pair of stores in the first and the start-up lock in the second.
 RACE_FILES = ("src/network/core/tcp_connect.cpp", "src/thread.h")
+REFUSAL = re.compile(r"only available to a network server|forbidden|Only the server")
+# What only a server may run, for a client to try, and the log of its console.
+SERVER_ONLY = (
+    "pause",
+    "unpause",
+    "resetengines",
+    "start_ai",
+    "stop_ai 1",
+    "reload_ai 1",
+    "rescan_ai",
+    "rescan_game",
+)
+REFUSED = "exec scripts/refused.scr"
+REFUSED_LOG = "refused.txt"
 CALLBACK = "_Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE"
 
 
@@ -55,6 +69,7 @@ class Summary(TypedDict):
     command_payloads: list[str]
     callbacks: int
     replayed: int
+    refused: list[str]
     rejected: str
     rng: list[int]
 
@@ -339,6 +354,8 @@ def start(
         "network574 server\n" if mode == "server" else ""
     )
     (scripts / "on_client.scr").write_text(f"network574 {mode}\n")
+    refused = [f"script {folder / REFUSED_LOG}", *SERVER_ONLY, "script"]
+    (scripts / "refused.scr").write_text("\n".join(refused) + "\n")
     if mode == "hold":
         (folder / "hold-map").touch()
         os.mkfifo(folder / "map-release")
@@ -431,6 +448,21 @@ def check_reconnect_seen(joiner: Peer, welcomes: list[int]) -> None:
         raise RuntimeError("joiner received a quit for an unknown client")
 
 
+def refused_lines(issuer: Peer) -> list[str]:
+    """What the issuer's console said of the commands that only a server may run: one line for
+    each, which names the command it refuses."""
+    log = (issuer.folder / REFUSED_LOG).read_text().splitlines()
+    refused = [
+        re.sub(r"^\[[-0-9: ]+\] ", "", line)
+        for line in log
+        if "Console log" not in line
+    ]
+    wrong = [line for line in refused if not REFUSAL.search(line)]
+    if len(refused) != len(SERVER_ONLY) or wrong:
+        raise RuntimeError(f"the client's refused commands logged {refused}")
+    return refused
+
+
 def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     server, issuer, joiner = peers
     sent = [
@@ -500,6 +532,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": len(callbacks),
         "replayed": replayed,
+        "refused": refused_lines(issuer),
         "rejected": rejected.hex(),
         "rng": [final[f"random_state[{i}]"] for i in (0, 1)],
     }
@@ -612,6 +645,8 @@ def session(
             joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             rejected = invalid_admission(server, host, port)
+            issuer.trigger(REFUSED)
+            issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
             issuer.trigger("reconnect 1")
             issuer.wait("NET574 ready issuer", 2, SEND_ERROR, connecting=True)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
@@ -760,7 +795,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         folder,
         result,
     )
-    for key in ("command_payloads", "callbacks", "rejected", "rng"):
+    for key in ("command_payloads", "callbacks", "refused", "rejected", "rng"):
         if summaries["reference"][key] != summaries["candidate"][key]:
             raise RuntimeError(f"mixed server-role {key} differs")
     if core.compare_pair(saves):
