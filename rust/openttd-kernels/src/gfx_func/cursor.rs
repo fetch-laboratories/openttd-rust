@@ -325,6 +325,17 @@ fn first_sprite() -> CursorSprite {
     first.expect("a cursor has a sprite once the windows exist")
 }
 
+/// Give the cursor a sprite that is neither the mouse nor the busy one, for a test's process.
+#[cfg(test)]
+pub(crate) fn set_test_cursor() {
+    let image = PalSpriteID {
+        sprite: CursorID::default(),
+        pal: PAL_NONE,
+    };
+    let pos = Point { x: 0, y: 0 };
+    with_sprites(|sprites| sprites.push(CursorSprite { image, pos }));
+}
+
 /// `SwitchAnimatedCursor`.
 fn switch_animated_cursor() {
     let frame = with_state(|state| {

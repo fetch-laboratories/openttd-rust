@@ -424,7 +424,7 @@ fn plyr_indices_narrow_then_meet_the_pools_checks() {
 /// `_random`, in company order.
 #[test]
 fn loaded_faces_get_their_styles() {
-    let mut codec = TestCodec::new(SaveLoadVersion(48));
+    let codec = TestCodec::new(SaveLoadVersion(48));
     let add = |id: u8, style: u32, bits: u32, label: &'static [u8]| {
         let c = CompanyRef(allocate_company(CompanyID::from_base(id), false));
         c.edit_face(|face| {
@@ -446,13 +446,13 @@ fn loaded_faces_get_their_styles() {
     let converted = convert_from_old_company_manager_face(0x8000_0000);
     assert_eq!(face(0), (1, converted.bits, &b"default/face2"[..]));
 
-    codec.set_version(SaveLoadVersion(354));
+    crate::saveload::set_version(SaveLoadVersion(354));
     let (_, shared) = fixture(&codec);
     add(0, 0, 0x8000_0002, b"");
     crate::afterload::company_faces(shared);
     assert_eq!(face(0), (2, 0x8000_0002, &b"default/face3"[..]));
 
-    codec.set_version(SaveLoadVersion::SLV_FACE_STYLES);
+    crate::saveload::set_version(SaveLoadVersion::SLV_FACE_STYLES);
     let (_, shared) = fixture(&codec);
     add(0, 0, 5, b"");
     add(1, 3, 0x10, get_company_manager_face_spec(1).unwrap().label);

@@ -198,9 +198,6 @@ extern "C" fn nothing_bool(_: bool) {}
 extern "C" fn not_dedicated() -> bool {
     false
 }
-extern "C" fn no_exception(_: *mut super::Frame) -> bool {
-    false
-}
 const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
     reset_windows: nothing,
     dedicated: not_dedicated,
@@ -221,6 +218,8 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     // The social plugins are told the size of the map after each switch.
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let shared = crate::test_kit::leak(*map.shared());
+    crate::services_assert::bind_test_services(shared, false);
+    crate::language::testing::install_empty_strings();
     let company = crate::test_kit::leak(crate::company::Services {
         finance: crate::test_kit::leak(crate::company::FinanceServices {
             networking: not_dedicated,
@@ -315,4 +314,47 @@ fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
             assert_eq!(take(), shown);
         }
     }
+}
+
+/// Whether `_exit_game = true` ran.
+static EXITED: Mutex<bool> = Mutex::new(false);
+extern "C" fn set_exit() {
+    *EXITED.lock().unwrap() = true;
+}
+extern "C" fn dedicated() -> bool {
+    true
+}
+extern "C" fn dedicated_world() -> *const crate::genworld::WorldServices {
+    const DEDICATED: crate::genworld::WorldServices = crate::genworld::WorldServices {
+        dedicated,
+        set_exit,
+        ..crate::test_tables::WORLD
+    };
+    &DEDICATED
+}
+
+/// A dedicated server whose first load, from the menu, fails closes instead of generating a
+/// world. The load is of a file that does not exist.
+#[test]
+fn a_dedicated_server_exits_when_its_first_load_fails() {
+    use crate::fileio_type::{DetailedFileType, SaveLoadOperation, Subdirectory};
+    use crate::openttd::GameMode;
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    crate::services_assert::bind_test_services(map.shared(), false);
+    crate::language::testing::install_empty_strings();
+    crate::saveload::test_codec::bind_control(map.shared());
+    let services = Services {
+        world: dedicated_world,
+        ..crate::test_tables::SESSION
+    };
+    super::set_game_mode(GameMode::GM_MENU);
+    let session = super::Session::new(&services, std::ptr::null_mut());
+    let input = super::LoadInput::File {
+        filename: b"missing-folder/game.sav".to_vec(),
+        fop: SaveLoadOperation::SLO_LOAD,
+        dft: DetailedFileType::DFT_GAME_FILE,
+        subdir: Subdirectory::NO_DIRECTORY,
+    };
+    assert_eq!(session.safe_load(input, GameMode::GM_NORMAL), Ok(false));
+    assert!(*EXITED.lock().unwrap());
 }

@@ -13,6 +13,7 @@
 #include "stdafx.h"
 #include "fileio_func.h"
 #include "fios.h"
+#include "saveload/saveload.h"
 #include "openttd.h"
 #include "screenshot.h"
 #include "settings_type.h"

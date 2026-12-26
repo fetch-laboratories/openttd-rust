@@ -606,17 +606,6 @@ pub unsafe extern "C" fn openttd_rust_fio_remove(filename: ByteSpan) -> u8 {
     u8::from(fio_remove(unsafe { filename.bytes() }))
 }
 
-/// `SanitizeFilename`, in place.
-///
-/// # Safety
-/// `filename` names `size` live bytes that nothing else uses during the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_sanitize_filename(filename: *mut u8, size: usize) {
-    // SAFETY: This function's contract.
-    sanitize_filename(unsafe { crate::game_state::ffi_slice_mut(filename, size) });
-}
-
 /// `ReadFileToMem`: whether the file is in the memory `allocate(target, length)` gave, and its
 /// length in `length`.
 ///

@@ -10,6 +10,7 @@
 #include "../stdafx.h"
 #include "../viewport_func.h"
 #include "../gamelog.h"
+#include "../linkgraph/linkgraphschedule.h"
 #include "../news_func.h"
 #include "../newgrf.h"
 #include "../newgrf_config.h"

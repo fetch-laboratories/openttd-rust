@@ -86,7 +86,7 @@ pub(super) fn on_save_thread() -> bool {
 }
 
 /// Starts a thread of a name with a body, or returns `None` and drops the body.
-type Start = fn(&'static str, Box<dyn FnOnce() + Send>) -> Option<JoinHandle<()>>;
+pub(super) type Start = fn(&'static str, Box<dyn FnOnce() + Send>) -> Option<JoinHandle<()>>;
 
 /// Run `job` on a new thread, which `start` starts. If the system starts none, the job comes back
 /// for the caller to run.

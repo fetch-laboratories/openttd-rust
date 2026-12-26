@@ -32,6 +32,29 @@ pub(crate) struct TestCodec {
     shared_services: Box<crate::services::Services>,
 }
 
+/// Bind the control's table for the test's process: `shared` with empty pools, and otherwise the
+/// test table.
+pub(crate) fn bind_control(shared: &crate::services::Services) {
+    use crate::test_kit::leak;
+    let table = OpenTTDSaveLoadServices {
+        orders: leak(crate::orders::Leaves {
+            scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
+                pool: crate::test_tables::NO_VEHICLES,
+                ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+            }),
+            // No order lists either: an empty pool is the same for every item.
+            pool: crate::test_tables::NO_VEHICLES,
+            ..crate::test_tables::ORDERS
+        }),
+        shared: leak(crate::services::Services {
+            company_identity: crate::test_kit::no_companies,
+            ..*shared
+        }),
+        ..OpenTTDSaveLoadServices::TEST_TABLE
+    };
+    super::control::bind(leak(table));
+}
+
 /// The outcome of a load: its status, the corruption message and the bytes left unread.
 pub(crate) struct Loaded {
     pub(crate) status: Status,
@@ -51,15 +74,6 @@ impl TestCodec {
                 ..crate::services::fixture()
             }),
         }
-    }
-
-    /// The file's version becomes `version`.
-    #[expect(
-        clippy::unused_self,
-        reason = "the codec's version is the test codec's"
-    )]
-    pub(super) fn set_version(&mut self, version: SaveLoadVersion) {
-        super::set_version(version);
     }
 
     /// The services the chunks run with: the shared test table.

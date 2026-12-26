@@ -301,6 +301,9 @@ pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
 /// The tables' default vehicle pool: no vehicles, and room for some.
 pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
+/// The tables' default renewal pool: no renewals.
+pub(crate) const NO_RENEWALS: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
 pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
@@ -385,7 +388,7 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     renew_delete: unreachable1,
     renew_new: unreachable0,
     renew_new_at: unreachable1,
-    renew_pool: std::ptr::null(),
+    renew_pool: NO_RENEWALS,
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.

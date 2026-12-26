@@ -1149,23 +1149,23 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 		},
 		.auth = [](void *socket) noexcept -> const NetworkAuthenticationHandler * { return static_cast<NetworkClientSocket *>(socket)->authentication_handler.get(); },
 		.auth_create = [](void *socket) noexcept { static_cast<NetworkClientSocket *>(socket)->authentication_handler = NetworkAuthenticationServerHandler::Create(&_password_provider, &_authorized_key_handler); },
-		.client_id = [](const NetworkClientInfo *ci) noexcept -> uint32_t { return ci->client_id; },
-		.client_name = [](const NetworkClientInfo *ci) noexcept {
-			const std::string &name = ci->client_name;
+		.client_id = [](const void *ci) noexcept -> uint32_t { return static_cast<const NetworkClientInfo *>(ci)->client_id; },
+		.client_name = [](const void *ci) noexcept {
+			const std::string &name = static_cast<const NetworkClientInfo *>(ci)->client_name;
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()};
 		},
-		.client_playas = [](const NetworkClientInfo *ci) noexcept -> uint8_t { return ci->client_playas.base(); },
-		.client_public_key = [](const NetworkClientInfo *ci) noexcept {
-			const std::string &key = ci->public_key;
+		.client_playas = [](const void *ci) noexcept -> uint8_t { return static_cast<const NetworkClientInfo *>(ci)->client_playas.base(); },
+		.client_public_key = [](const void *ci) noexcept {
+			const std::string &key = static_cast<const NetworkClientInfo *>(ci)->public_key;
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
 		},
 		.clients_connected = &_network_clients_connected,
 		.clients_on = &_network_game_info.clients_on,
-		.enable_encryption = [](void *socket, const uint8_t *peer, OpenTTDAuthStream *receive, OpenTTDAuthStream *send) noexcept {
+		.enable_encryption = [](void *socket, const uint8_t *peer, void *receive, void *send) noexcept {
 			auto *cs = static_cast<NetworkClientSocket *>(socket);
 			cs->peer_public_key = FormatNetworkPublicKey(peer);
-			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(receive);
-			cs->send_encryption_handler = MakeNetworkEncryptionHandler(send);
+			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(receive));
+			cs->send_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(send));
 			cs->authentication_handler = nullptr;
 		},
 		.get_client_ip = [](void *socket) noexcept {

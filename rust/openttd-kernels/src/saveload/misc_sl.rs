@@ -767,14 +767,14 @@ mod tests {
         set_competitors(11, true, 12);
         GAME.store(Randomizer { state: [14, 15] });
         crate::timer_game_tick::set_tick_counter(16);
-        let mut codec = TestCodec::new(SaveLoadVersion(30));
+        let codec = TestCodec::new(SaveLoadVersion(30));
         // The compat order's nulls at version 30, after the date.
         let rest = vec![0xEE; 37];
         for (version, date, expected) in [
             (30, vec![0x12, 0x34], 0x1234 + 701_265),
             (31, vec![0x00, 0x0B, 0x12, 0x34], 0x000B_1234),
         ] {
-            codec.set_version(SaveLoadVersion(version));
+            crate::saveload::set_version(SaveLoadVersion(version));
             let before = RustGlobals::take();
             let services = codec.services();
             let loaded = TestCodec::load_check_with(

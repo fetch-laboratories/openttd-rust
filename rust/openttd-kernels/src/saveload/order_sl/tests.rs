@@ -215,13 +215,13 @@ fn ordl_load_narrows_the_index_and_refuses_the_pools_errors() {
 fn ordr_loads_its_three_forms_into_the_old_order_pool() {
     // Type 1 to 3, flags 0 or 1, the orders 3, nothing, 5 and 7.
     let packed16: [u16; 4] = [0x0301, 0x0000, 0x0512, 0x0703];
-    let mut codec = TestCodec::new(SaveLoadVersion(0));
+    let codec = TestCodec::new(SaveLoadVersion(0));
     let expected = [(1, 0, 3, 0), (0, 0, 0, 3), (2, 1, 5, 4), (3, 0, 7, 0)];
     for (version, bytes) in [
         (0, packed16.map(u16::to_ne_bytes).concat()),
         (4, packed16.map(u16::to_be_bytes).concat()),
     ] {
-        codec.set_version(SaveLoadVersion(version));
+        crate::saveload::set_version(SaveLoadVersion(version));
         clear_old_orders();
         let loaded = codec.load(&ORDR, &riff(&bytes));
         assert_eq!(loaded.status, Ok(()), "version {version}");
@@ -233,7 +233,7 @@ fn ordr_loads_its_three_forms_into_the_old_order_pool() {
 
     // Type, flags, then the destination, from bit 16.
     let packed32: [u32; 3] = [0x0009_0101, 0x000A_0102, 0x0000_0000];
-    codec.set_version(SaveLoadVersion(5));
+    crate::saveload::set_version(SaveLoadVersion(5));
     clear_old_orders();
     let loaded = codec.load(&ORDR, &riff(&packed32.map(u32::to_be_bytes).concat()));
     assert_eq!(loaded.status, Ok(()));
@@ -244,7 +244,7 @@ fn ordr_loads_its_three_forms_into_the_old_order_pool() {
     assert_eq!(old_order(3), (0, 0, 0, 0));
 
     // Version 200: `next` in 32 bits, the refit cargo and times; no null bytes.
-    codec.set_version(SaveLoadVersion(200));
+    crate::saveload::set_version(SaveLoadVersion(200));
     clear_old_orders();
     let row = |r#type: u8, dest: u16, next: u32| -> Vec<u8> {
         [

@@ -595,7 +595,7 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.join_company = reinterpret_cast<const uint8_t *>(&_network_join.company),
 		.join_status = reinterpret_cast<uint8_t *>(&_network_join_status),
 		.join_waiting = &_network_join_waiting,
-		.map_buffer = [](void *game) noexcept -> RustVector<uint8_t> * { auto *cs = ClientFromGame(game); return cs->savegame.has_value() ? &*cs->savegame : nullptr; },
+		.map_buffer = [](void *game) noexcept -> void * { auto *cs = ClientFromGame(game); return cs->savegame.has_value() ? &*cs->savegame : nullptr; },
 		.map_create = [](void *game) noexcept { ClientFromGame(game)->savegame.emplace(); },
 		.map_release = [](void *game) noexcept { ClientFromGame(game)->savegame.reset(); },
 		.own_client_id = reinterpret_cast<uint32_t *>(&_network_own_client_id),

@@ -95,9 +95,8 @@ crate::abi::service_table! {
         /// `&_network_game_info.clients_on`.
         pub clients_on: *mut u8,
         /// Keep the peer's public key, install the encryption handlers of both directions and drop
-        /// the authentication.
-        pub enable_encryption:
-            extern "C" fn(*mut c_void, *const u8, *mut crate::auth::Stream, *mut crate::auth::Stream),
+        /// the authentication. The last two arguments are `OpenTTDAuthStream`s.
+        pub enable_encryption: extern "C" fn(*mut c_void, *const u8, *mut c_void, *mut c_void),
         /// `ServerNetworkGameSocketHandler::GetClientIP`, borrowed until the socket's address
         /// changes.
         pub get_client_ip: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,

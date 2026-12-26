@@ -409,12 +409,12 @@ fn clear_goods(st: *mut BaseStation) {
 #[expect(unsafe_code, reason = "reads the loaded packets and entries")]
 fn old_goods_entries_load_their_waiting_cargo_as_one_packet() {
     let vehicles = Vehicles::new();
-    let mut codec = TestCodec::new(SaveLoadVersion(6));
+    let codec = TestCodec::new(SaveLoadVersion(6));
     for (version, unknown, source_xy, feeder) in [
         (6, StationID::Invalid, 0, 0),
         (67, StationID::from_base(0xFF), 70_000, -9),
     ] {
-        codec.set_version(SaveLoadVersion(version));
+        crate::saveload::set_version(SaveLoadVersion(version));
         let services = services(&vehicles, &codec);
         let entry = |waiting_acceptance, cargo_source| OldGoods {
             waiting_acceptance,

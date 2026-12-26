@@ -13,7 +13,7 @@
 //! stores it.
 #![deny(unsafe_code)]
 
-use super::save_thread::{self, Job, Outcome};
+use super::save_thread::{self, Job, Outcome, Start, start_save_thread};
 use super::saveload_filter::{
     FileReader, FileWriter, LoadFilter, SAVEGAME_TAG_LZO, SAVELOAD_FORMATS, SaveFilter,
     SaveLoadError, SaveLoadFormat,
@@ -66,6 +66,7 @@ use crate::timer_game_tick::{TICKS_PER_SECOND, tick_counter};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
+use std::thread::JoinHandle;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -215,14 +216,16 @@ pub(super) fn services() -> &'static OpenTTDSaveLoadServices {
     unsafe { SERVICES.table() }
 }
 
-/// Bind the table during static initialization.
-///
-/// # Safety
-/// `services` and what it names live for the process.
-#[expect(unsafe_code, reason = "installs the process-lifetime table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_bind(services: *const OpenTTDSaveLoadServices) {
+/// Bind the table for the process.
+pub(super) fn bind(services: &'static OpenTTDSaveLoadServices) {
     SERVICES.exchange(services);
+}
+
+/// [`bind`] during static initialization.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_saveload_bind(services: &'static OpenTTDSaveLoadServices) {
+    bind(services);
 }
 
 /// Where the original throws out of a save or load. [`sl_error`] has done its part.
@@ -528,16 +531,25 @@ fn do_save(writer: Box<dyn SaveFilter>, threaded: bool) -> Result<SaveOrLoadResu
         format: get_savegame_format(&savegame_format()),
         exit_game: services().after_load().world().exit_game,
     };
-    let job = if threaded {
-        let start = |name, body| crate::thread::start_new_thread(name, body);
-        match save_thread::start_save_thread(job, start) {
-            Ok(()) => return Ok(SaveOrLoadResult::SL_OK),
+    Ok(write_save(job, threaded.then_some(start_thread as Start)))
+}
+
+/// `StartNewThread`, for a boxed body.
+fn start_thread(name: &'static str, body: Box<dyn FnOnce() + Send>) -> Option<JoinHandle<()>> {
+    crate::thread::start_new_thread(name, body)
+}
+
+/// The end of `DoSave`: compress and write the savegame, on the thread that `start` starts, or
+/// on the caller.
+fn write_save(job: Job, start: Option<Start>) -> SaveOrLoadResult {
+    let job = match start {
+        Some(start) => match start_save_thread(job, start) {
+            Ok(()) => return SaveOrLoadResult::SL_OK,
             Err(job) => job,
-        }
-    } else {
-        job
+        },
+        None => job,
     };
-    if threaded {
+    if start.is_some() {
         debug!(
             sl,
             1, "Cannot create savegame thread, reverting to single-threaded mode..."
@@ -557,7 +569,7 @@ fn do_save(writer: Box<dyn SaveFilter>, threaded: bool) -> Result<SaveOrLoadResu
     };
     save_file_done();
 
-    Ok(result)
+    result
 }
 
 /// `_savegame_format`, copied.
@@ -1067,3 +1079,6 @@ pub extern "C" fn openttd_rust_generate_default_save_name(sink: Sink, target: *m
     let name = generate_default_save_name();
     sink(target, name.as_ptr(), name.len());
 }
+
+#[cfg(test)]
+mod tests;

@@ -69,8 +69,8 @@ crate::abi::service_table! {
         pub join_status: *mut u8,
         /// `_network_join_waiting`.
         pub join_waiting: *mut u8,
-        /// The bytes of the `savegame`, null while there is none.
-        pub map_buffer: extern "C" fn(*mut c_void) -> *mut NativeVec<u8> => "RustVector<uint8_t> *",
+        /// The bytes of the `savegame`, a `RustVector<uint8_t>`, or null while there is none.
+        pub map_buffer: extern "C" fn(*mut c_void) -> *mut c_void,
         /// Make a new `savegame`.
         pub map_create: extern "C" fn(*mut c_void),
         /// Drop the `savegame`.
@@ -524,9 +524,14 @@ pub extern "C" fn openttd_rust_network_map_free(buffer: &mut NativeVec<u8>) {
     *buffer = NativeVec::new();
 }
 
+/// The bytes of `this->savegame`, or null.
+fn map_buffer(s: &Services, game: *mut socket::GameSocket) -> *mut NativeVec<u8> {
+    (s.map_buffer)(socket::shell(game)).cast()
+}
+
 /// `this->savegame != nullptr`.
 fn map_exists(s: &Services, game: *mut socket::GameSocket) -> bool {
-    !(s.map_buffer)(socket::shell(game)).is_null()
+    !map_buffer(s, game).is_null()
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_BEGIN`. The native shell owns the bytes
@@ -622,18 +627,15 @@ pub(crate) fn receive_server_map_data(
     // SAFETY: The unread bytes of the live packet, and the live `savegame`, which nothing else
     // borrows; both borrows end with the statement.
     let total = unsafe {
-        let buffer = &mut *(s.map_buffer)(socket::shell(game));
+        let buffer = &mut *map_buffer(s, game);
         buffer.edit(|buffer| buffer.extend_from_slice(crate::game_state::ffi_slice(data, size)));
         buffer.len()
     };
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "the original stores the size_t in the uint32_t"
-    )]
+    #[allow(clippy::cast_possible_wrap)]
     unsafe {
         (*p).transfer_commit(size as isize);
-        s.join_bytes.write(total as u32);
+        // The original stores the size_t in the uint32_t.
+        s.join_bytes.write((total & 0xFFFF_FFFF).try_into().unwrap_or(0));
     }
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,
@@ -671,7 +673,7 @@ pub(crate) fn receive_server_map_done(
     /* The map is done downloading, load it */
     // The load owns the bytes, because it can close this client.
     // SAFETY: The live `savegame`, which nothing else borrows; the borrow ends with the take.
-    let map = unsafe { std::mem::take(&mut *(s.map_buffer)(socket::shell(game))) };
+    let map = unsafe { std::mem::take(&mut *map_buffer(s, game)) };
 
     (s.clear_error_messages)();
 
@@ -1206,6 +1208,22 @@ fn check_newgrfs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The load reads the received bytes in order, less than it asks for at their end, and from
+    /// the first again after a reset.
+    #[test]
+    fn a_received_map_is_read_in_order() {
+        let mut map = MapReader::new(NativeVec::from_vec(vec![1, 2, 3, 4, 5]));
+        for _ in 0..2 {
+            let mut buf = [0; 3];
+            assert_eq!(map.read(&mut buf), Ok(3));
+            assert_eq!(buf, [1, 2, 3]);
+            assert_eq!(map.read(&mut buf), Ok(2));
+            assert_eq!(buf[..2], [4, 5]);
+            assert_eq!(map.read(&mut buf), Ok(0));
+            map.reset();
+        }
+    }
 
     /// One call the client-quit and join receivers make, across the news, client and window
     /// recorders, in the order made.

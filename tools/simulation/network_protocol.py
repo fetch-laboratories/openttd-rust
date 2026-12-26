@@ -336,6 +336,8 @@ def start(
                         if key.startswith("locale.")
                     },
                     "gui": {"threaded_saves": "false"},
+                    # The server compresses the map that it sends, on its save thread.
+                    "misc": {"savegame_format": "zlib"},
                     "network": {
                         "server_game_type": "local",
                         "server_port": str(port),
@@ -378,7 +380,7 @@ def start(
         "-mnull",
         *arguments,
         "-d",
-        "net=9,desync=1",
+        "net=9,desync=1,sl=1",
     ]
     (folder / "command.json").write_text(json.dumps(command))
     process = subprocess.Popen(
@@ -474,6 +476,14 @@ def refused_lines(issuer: Peer) -> list[str]:
     return refused
 
 
+def check_threaded_saves(peers: list[Peer]) -> None:
+    """The server's save thread wrote the maps that it sent."""
+    if any(
+        "Cannot create savegame thread" in line for peer in peers for line in peer.lines
+    ):
+        raise RuntimeError("the server saved a map without its thread")
+
+
 def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     server, issuer, joiner = peers
     sent = [
@@ -539,6 +549,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         for line in peer.lines
     ):
         raise RuntimeError("network sync failure")
+    check_threaded_saves(peers)
     return {
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": len(callbacks),

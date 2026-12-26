@@ -248,7 +248,7 @@ pub(crate) fn receive_client_auth_response(
     let peer = unsafe { (*owner).peer() };
     let receive = auth::create_client_to_server_encryption_handler(owner);
     let send = auth::create_server_to_client_encryption_handler(owner);
-    (s.enable_encryption)(native, peer, receive, send);
+    (s.enable_encryption)(native, peer, receive.cast(), send.cast());
 
     debug!(
         net,

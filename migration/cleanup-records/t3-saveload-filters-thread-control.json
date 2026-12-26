@@ -1,0 +1,14 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/afterload/sequence.rs | fn after_load_game | allow clippy::cognitive_complexity",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/afterload/sequence.rs | fn convert | allow clippy::cognitive_complexity",
+    "tool": "rust"
+  },
+  {
+    "from": "rust/openttd-kernels/src/afterload/sequence.rs | fn after_load_game | allow clippy::too_many_lines",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/afterload/sequence.rs | fn convert | allow clippy::too_many_lines",
+    "tool": "rust"
+  }
+]
