@@ -1035,6 +1035,9 @@ pref_sticky = true
 pref_width = 0
 pref_height = 0
 
+[game_options]
+pref_sticky = true
+
 [no_such_window]
 pref_sticky = true
 pref_width = 100
