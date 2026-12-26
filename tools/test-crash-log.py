@@ -59,6 +59,19 @@ class Masks(unittest.TestCase):
         flat = "\n".join(line.replace(": ", ":") for line in log().splitlines())
         self.assertNotEqual(crash_log.masked(flat), crash_log.masked(log()))
 
+    def test_only_the_version_of_libpng_is_left_out(self) -> None:
+        libraries = {"lzo": "2.10", "png": "1.6.43", "zlib": "1.3"}
+        info = {"os": {"os": "Unix"}, "libraries": libraries}
+        lines = json.dumps({"info": info}, indent=4).splitlines()
+        rest = crash_log.without_libpng(lines)
+        self.assertEqual(
+            [line for line in lines if line not in rest],
+            ['            "png": "1.6.43",'],
+        )
+        # A library elsewhere in the log, or without a version, stays.
+        kept = ['        "png": "1.6.43",', '            "png": "",']
+        self.assertEqual(crash_log.without_libpng(kept), kept)
+
 
 if __name__ == "__main__":
     unittest.main()

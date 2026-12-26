@@ -172,14 +172,19 @@ pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: 
     close_by_id(cls, number, force, data);
 }
 
-/// `CloseWindowByClass`: close all windows of a given class.
-pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
-    #[cfg(test)]
-    note(Effect::CloseWindowByClass(cls, data));
+/// The body of `CloseWindowByClass`.
+pub(crate) fn close_by_class(cls: WindowClass, data: i32) {
     // Note: the container remains stable, even when deleting windows.
     for w in windows_by_class(cls) {
         w.close(data);
     }
+}
+
+/// `CloseWindowByClass`: close all windows of a given class.
+pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
+    #[cfg(test)]
+    note(Effect::CloseWindowByClass(cls, data));
+    close_by_class(cls, data);
 }
 
 /// `CloseCompanyWindows`: close all windows of a company. We identify windows of a company by

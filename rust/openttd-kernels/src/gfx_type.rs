@@ -593,6 +593,7 @@ crate::abi::shared_records! {
 
 crate::abi::layouts! {
     fn abi_layout;
+    "Colour" ["gfx"] => Colour { r, g, b, a, };
     "CursorSprite" ["gfx"] => CursorSprite { image, pos };
     "PalSpriteID" ["sprite"] => PalSpriteID { sprite, pal };
     "Palette" ["blitter"] => Palette { palette, first_dirty, count_dirty, };

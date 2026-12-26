@@ -647,17 +647,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ADAPTER,
         "fleet",
         native_test_support=True,
-        wraps=(
-            "_Z24CloseConstructionWindowsv",
-            # The candidate marks the screen in Rust, where the fixture asks for the mark.
-            *(
-                ()
-                if link_target(build) == "openttd-rust"
-                else (
-                    "_Z20MarkWholeScreenDirtyv",
-                    "_Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb",
-                )
-            ),
+        # The candidate marks the screen in Rust, where the fixture asks for the mark.
+        wraps=()
+        if link_target(build) == "openttd-rust"
+        else (
+            "_Z20MarkWholeScreenDirtyv",
+            "_Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb",
         ),
     )
 

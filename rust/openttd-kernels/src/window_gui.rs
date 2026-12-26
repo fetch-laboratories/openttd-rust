@@ -992,9 +992,9 @@ impl WindowRef {
         /// Scale of this window -- used to determine how to resize.
         both scale, set_scale: i32;
         /// Resize information
-        get resize: ResizeInfo;
+        both resize, set_resize: ResizeInfo;
         /// Last known unshaded size (only valid while shaded).
-        get unshaded_size: Dimension;
+        both unshaded_size, set_unshaded_size: Dimension;
         /// Timer value of the `WindowFlag::Timeout` for flags.
         both timeout_timer, set_timeout_timer: u8;
         /// Timer value of the `WindowFlag::WhiteBorder` for flags.
@@ -1064,7 +1064,7 @@ impl WindowRef {
 
     /// `w->shade_select`: the selection widget to use for shading the window, if it can shade.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn shade_selection(self) -> Option<WidgetRef> {
+    pub(crate) fn shade_select(self) -> Option<WidgetRef> {
         WidgetRef::from_ptr(read_field!(self.as_ptr(), shade_select))
     }
 
@@ -1082,26 +1082,6 @@ impl WindowRef {
         unsafe { &raw mut (*self.as_ptr()).widget_lookup }
     }
 
-    /// Store `resize.step_width` and `resize.step_height`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_resize_steps(self, step_width: u32, step_height: u32) {
-        let resize = ResizeInfo {
-            step_width,
-            step_height,
-        };
-        write_field!(self.as_ptr(), resize, resize);
-    }
-
-    /// Store `unshaded_size`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_unshaded_size(self, width: i32, height: i32) {
-        let size = Dimension {
-            width: width.cast_unsigned(),
-            height: height.cast_unsigned(),
-        };
-        write_field!(self.as_ptr(), unshaded_size, size);
-    }
-
     /// `SetWhiteBorder`: set the white border flag of the window and initiate the timer.
     pub(crate) fn set_white_border(self) {
         self.set_flags(self.flags().set(WindowFlag::WhiteBorder));
@@ -1109,12 +1089,9 @@ impl WindowRef {
     }
 
     /// `UpdateQueryStringSize`: update size of all query strings of this window.
-    #[expect(unsafe_code, reason = "loads the entries of a member")]
     pub(crate) fn update_query_string_size(self) {
-        // SAFETY: The module's contract; `UpdateSize` changes the text alone, no entry.
-        let entries = unsafe { &(*self.as_ptr()).querystrings.entries }.iter();
-        for entry in entries {
-            (services().update_text_size)(entry.second);
+        for query in (0..).map_while(|position| self.query_string_at(position)) {
+            (services().update_text_size)(query.second);
         }
     }
 
@@ -1168,7 +1145,7 @@ impl WindowRef {
 
     /// `IsShaded`: is window shaded currently?
     pub(crate) fn is_shaded(self) -> bool {
-        self.shade_selection()
+        self.shade_select()
             .is_some_and(|select| select.shown_plane() == SZSP_HORIZONTAL)
     }
 
@@ -1517,7 +1494,8 @@ pub extern "C" fn openttd_rust_setup_widget_dimensions() {
 /// The constructor of `Window`: write the record and put the window in front of all others.
 ///
 /// # Safety
-/// `window` is the record of a window under construction, and `handler` lives for the process.
+/// `window` is the record of a window under construction, `handler` lives for the process, and
+/// `window_desc` is a description that outlives the window.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export that writes the caller's record")]
 pub unsafe extern "C" fn openttd_rust_window_init(

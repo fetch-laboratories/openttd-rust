@@ -34,7 +34,7 @@ from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
-from .landscape import png_file
+from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
 from .registry import sanitized
 
@@ -238,6 +238,8 @@ class Script:
     newgrf_lookups: bool = False
     # Files by name that lie beside the configuration file when the game starts.
     files: Mapping[str, str] = field(default_factory=dict)
+    # The files of screenshots that the original must write.
+    screenshots: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -1036,6 +1038,9 @@ pref_sticky = true
 pref_width = 0
 pref_height = 0
 
+[game_options]
+pref_sticky = true
+
 [no_such_window]
 pref_sticky = true
 pref_width = 100
@@ -1337,6 +1342,31 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    # Every picture the window takes. The game asks before it takes the whole world of this
+    # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.
+    "gui-screenshot": Script(
+        "8bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            menu("help"),
+            click("help menu: open the screenshot window", 560, 78),
+            click("screenshot window: take the screen", 70, 47),
+            click("screenshot window: take the view as it is", 70, 87),
+            click("screenshot window: take a heightmap", 70, 127),
+            click("screenshot window: take a map", 70, 147),
+            click("screenshot window: ask for the whole world", 70, 107),
+            click("the question: answer no", 270, 271),
+            click("screenshot window: ask for the view zoomed in", 70, 67),
+            click("the question: answer yes", 367, 271),
+        ),
+        settings={"misc": {"screenshot_format": "bmp"}},
+        save=ROOT / "migration/saves/road-flooding.sav",
+        screenshots=(
+            "Unnamed, 1955-06-08.bmp",
+            *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
+        ),
+    ),
 }
 
 
@@ -1609,6 +1639,22 @@ def configuration_lines(run_dir: Path) -> list[str]:
     ]
 
 
+def screenshots(run_dir: Path) -> list[Path]:
+    return sorted((run_dir / "screenshot").glob("*"))
+
+
+def screenshot_problem(reference: Path, candidate: Path) -> str | None:
+    """The first file that one game did not write, or not with the same bytes."""
+    folders = (reference, candidate)
+    names = [[path.name for path in screenshots(folder)] for folder in folders]
+    if names[0] != names[1]:
+        return f"{names[0]} -> {names[1]}"
+    for a, b in zip(*map(screenshots, folders), strict=True):
+        if not filecmp.cmp(a, b, shallow=False):
+            return f"{a.name}: {a.stat().st_size} -> {b.stat().st_size} bytes differ"
+    return None
+
+
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     """Inputs that reached nothing, which equal games would not show."""
     record = Record(run_dir)
@@ -1621,6 +1667,9 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     last = record.entries[-1].mark if record.entries else 0
     if last != 2 * len(steps(name)) - 1:
         problems.append(f"it ended in {described(name, last)}")
+    written = tuple(path.name for path in screenshots(run_dir))
+    if set(written) != set(SCRIPTS[name].screenshots):
+        problems.append(f"the original wrote the screenshots {written}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -1654,6 +1703,8 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     parts["configuration"] = first_change(
         configuration_lines(reference), configuration_lines(candidate)
     )
+    if SCRIPTS[name].screenshots:
+        parts["screenshots"] = screenshot_problem(reference, candidate)
     if differing := {part: found for part, found in parts.items() if found}:
         equal = [part for part in parts if part not in differing]
         result["problems"] += [

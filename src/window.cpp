@@ -589,14 +589,17 @@ static uint8_t WindowOnVehiclesSelect(OpenTTDWindow *w, const uint32_t *vehicles
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"
 
-/** Check the handler table, and the addresses that Rust takes for others: that of the record in a window (NativeWindow in window_gui.rs) and that of the record in a viewport. */
+/** Check the handler table, and the addresses that Rust takes for others: that of the record in a window (NativeWindow in window_gui.rs) and those of the records in a viewport and in a description. */
 bool CheckAbi_window()
 {
 	alignas(Window) static std::byte place[sizeof(Window)];
 	const OpenTTDWindow *record = reinterpret_cast<const Window *>(place);
 	const ViewportData viewport{};
 	const ViewportRecord *viewport_record = &viewport;
+	alignas(WindowDesc) static std::byte desc_place[sizeof(WindowDesc)];
+	const OpenTTDWindowDesc *desc_record = reinterpret_cast<const WindowDesc *>(desc_place);
 	return AbiServicesComplete(Window::handler_table) &&
+			reinterpret_cast<const std::byte *>(desc_record) == desc_place &&
 			reinterpret_cast<const std::byte *>(record) == place + sizeof(void *) &&
 			static_cast<const void *>(viewport_record) == static_cast<const void *>(&viewport);
 }

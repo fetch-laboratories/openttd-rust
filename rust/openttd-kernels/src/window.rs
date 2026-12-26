@@ -7,7 +7,8 @@
 
 //! What the window system does with windows (`window.cpp`): closing, focus, highlights, news for
 //! windows and repainting. Their list is in [`list`], the keyboard in `input`, what happens in each
-//! frame in [`update`], and what other modules call in `window_func.rs`. The mouse is still C++.
+//! frame in [`update`], and what other modules call in `window_func.rs`. Descriptions, opening and
+//! placing are in [`desc`], [`opening`] and [`placing`]. The mouse is still C++.
 //!
 //! Every call of a handler can close, open, raise or resize any window, also its own. So no
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
