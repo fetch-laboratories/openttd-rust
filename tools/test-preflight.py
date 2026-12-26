@@ -2896,6 +2896,7 @@ class CompileCheckTests(unittest.TestCase):
             self.assertEqual(check.check("base"), 0)
             changed.assert_not_called()
         self.assertIn("no configured build-rust", printed.call_args.args[0])
+        self.assertIn("NOT checked", printed.call_args.args[0])
 
     def test_a_loaded_check_never_takes_the_worktrees_lock(self) -> None:
         """A test's check locks a scratch tree, so it does not wait while
@@ -3215,7 +3216,7 @@ class CompileCheckTests(unittest.TestCase):
                 (["src/local.cpp"], ["src/local.cpp:2: unused variable"], "1 comp"),
                 # -Wunused-function has no counterpart at the build's MSVC level.
                 (["src/clean.h"], [], "1 compiles"),
-                (["src/windows.h"], [], "1 of which this host's build does not"),
+                (["src/windows.h"], [], "not checked in src/windows.h: no compile"),
                 (["src/deleted.h", "src/tests/a.cpp", "tools/a.py"], [], ""),
             ):
                 with (

@@ -708,6 +708,13 @@ def warning_pass(paths: list[str]) -> bool:
     ):
         units, unread = readers(touched)
         results = list(pool.map(lambda unit: replayed(unit[1], OUT, env), units))
+    if unread:
+        names = sorted(str(path.relative_to(ROOT.resolve())) for path in unread)
+        print(
+            f"NOTE warnings not checked in {', '.join(names)}: no compile that "
+            "build-rust has run reads them. Build first, unless they are another "
+            "platform's"
+        )
     found = set()
     for (source, _), (passed, lines) in zip(units, results, strict=True):
         if not passed:
@@ -725,9 +732,8 @@ def warning_pass(paths: list[str]) -> bool:
         print(f"FAIL warning that MSVC gives too: {path}:{line}: {reason}")
     elapsed = time.monotonic() - started
     print(
-        f"Warnings: {len(units)} compiles read for {len(touched)} changed files, "
-        f"{len(unread)} of which this host's build does not read, in {elapsed:.0f}s"
-        f"{cache_use(statistics)}"
+        f"Warnings: {len(units)} compiles read for {len(touched)} changed files "
+        f"in {elapsed:.0f}s{cache_use(statistics)}"
     )
     return not found
 
@@ -811,7 +817,8 @@ def checked(base: str) -> int:
     if not configured():
         print(
             "skipped: this worktree has no configured build-rust, and this check "
-            "never configures one; CI compiles the probes and adapters"
+            "never configures one; CI compiles the probes and adapters. Warnings "
+            "that MSVC gives too are NOT checked: only the merge queue would find one"
         )
         return 0
     OUT.mkdir(parents=True, exist_ok=True)
