@@ -86,7 +86,7 @@ Planned and reviewed, waiting only for a slot:
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
-- **#1404 PR 2** (movement, highlighting) needs its own plan now that PR 1a runs.
+- **#1404 PR 2** (movement, highlighting) is being planned; #1507 PRs 4 and 5 wait for it.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
