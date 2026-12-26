@@ -21,6 +21,7 @@ use crate::raw_field::read_field;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
+use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::{MAX_INTERFACE_SCALE, MIN_INTERFACE_SCALE, ZoomLevel};
 
@@ -601,7 +602,7 @@ pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
     clear_font_caches(FontSizes::ALL);
     load_string_width_table(FontSizes::REQUIRED);
 
-    (s.setup_widget_dimensions)();
+    setup_widget_dimensions();
     (s.update_all_virt_coords)();
 
     // Adjust all window sizes to match the new zoom level, so that they don't appear

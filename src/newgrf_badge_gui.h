@@ -59,7 +59,7 @@ bool HandleBadgeConfigurationDropDownClick(GrfSpecFeature feature, uint columns,
 
 std::pair<WidgetID, WidgetID> AddBadgeDropdownFilters(Window *window, WidgetID container_id, WidgetID widget, Colours colour, GrfSpecFeature feature);
 
-class NWidgetBadgeFilter : public NWidgetLeaf {
+class NWidgetBadgeFilter : public NWidgetCustom<NWidgetLeaf> {
 public:
 	NWidgetBadgeFilter(Colours colour, WidgetID index, GrfSpecFeature feature, BadgeClassID badge_class);
 

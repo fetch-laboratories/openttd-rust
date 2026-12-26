@@ -16,7 +16,6 @@
 #include "network/network_func.h"
 #include "video/video_driver.hpp"
 #include "viewport_func.h"
-#include "widget_type.h"
 #include "window_func.h"
 #include "window_gui.h"
 #include "zoom_type.h"
@@ -31,7 +30,6 @@ static_assert(S8BPP_NONE == 0 && sizeof(_support8bpp) == sizeof(Support8bpp));
 
 static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
-	.bevel_top = &WidgetDimensions::scaled.bevel.top,
 	.blitter_autodetected = &_blitter_autodetected,
 	.clear_system_sprites = []() noexcept { VideoDriver::GetInstance()->ClearSystemSprites(); },
 	.draw_overlapped_window_for_all = [](int32_t left, int32_t top, int32_t right, int32_t bottom) noexcept { DrawOverlappedWindowForAll(left, top, right, bottom); },
@@ -42,7 +40,6 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.reinit_all_windows = [](uint8_t zoom_changed) noexcept { ReInitAllWindows(zoom_changed != 0); },
 	.rescale_windows = [](uint8_t automatic, int32_t old_scale, int8_t old_gui_zoom) noexcept { RescaleWindows(automatic != 0, old_scale, static_cast<ZoomLevel>(old_gui_zoom)); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
-	.setup_widget_dimensions = []() noexcept { SetupWidgetDimensions(); },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
 	.undraw_chat_message = []() noexcept { if (_networking) NetworkUndrawChatMessage(); },
 	.update_all_virt_coords = []() noexcept { UpdateAllVirtCoords(); },

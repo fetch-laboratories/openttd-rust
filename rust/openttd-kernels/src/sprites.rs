@@ -11,6 +11,36 @@ pub const SPR_IMG_QUERY: SpriteID = 723;
 
 /// Extra graphic spritenumbers (`SPR_OPENTTD_BASE`).
 pub const SPR_OPENTTD_BASE: SpriteID = 4896;
+/// Resize icon to the right (`SPR_WINDOW_RESIZE_RIGHT`).
+pub const SPR_WINDOW_RESIZE_RIGHT: SpriteID = SPR_OPENTTD_BASE + 44;
+/// `SPR_ARROW_DOWN`.
+pub const SPR_ARROW_DOWN: SpriteID = SPR_OPENTTD_BASE + 45;
+/// `SPR_ARROW_UP`.
+pub const SPR_ARROW_UP: SpriteID = SPR_OPENTTD_BASE + 46;
+/// `SPR_ARROW_LEFT`.
+pub const SPR_ARROW_LEFT: SpriteID = SPR_OPENTTD_BASE + 47;
+/// `SPR_ARROW_RIGHT`.
+pub const SPR_ARROW_RIGHT: SpriteID = SPR_OPENTTD_BASE + 48;
+/// Pin icon (`SPR_PIN_UP`).
+pub const SPR_PIN_UP: SpriteID = SPR_OPENTTD_BASE + 51;
+/// `SPR_PIN_DOWN`.
+pub const SPR_PIN_DOWN: SpriteID = SPR_OPENTTD_BASE + 52;
+/// Resize icon to the left (`SPR_WINDOW_RESIZE_LEFT`).
+pub const SPR_WINDOW_RESIZE_LEFT: SpriteID = SPR_OPENTTD_BASE + 149;
+/// Shade the window icon (`SPR_WINDOW_SHADE`).
+pub const SPR_WINDOW_SHADE: SpriteID = SPR_OPENTTD_BASE + 151;
+/// Unshade the window icon (`SPR_WINDOW_UNSHADE`).
+pub const SPR_WINDOW_UNSHADE: SpriteID = SPR_OPENTTD_BASE + 152;
+/// `NewGRF` debug window icon (`SPR_WINDOW_DEBUG`).
+pub const SPR_WINDOW_DEBUG: SpriteID = SPR_OPENTTD_BASE + 153;
+/// `SPR_IMG_DELETE_LEFT`.
+pub const SPR_IMG_DELETE_LEFT: SpriteID = SPR_OPENTTD_BASE + 166;
+/// `SPR_IMG_DELETE_RIGHT`.
+pub const SPR_IMG_DELETE_RIGHT: SpriteID = SPR_OPENTTD_BASE + 167;
+/// `SPR_WINDOW_DEFSIZE`.
+pub const SPR_WINDOW_DEFSIZE: SpriteID = SPR_OPENTTD_BASE + 168;
+/// `SPR_CLOSEBOX`.
+pub const SPR_CLOSEBOX: SpriteID = 143;
 /// `OPENTTD_SPRITE_COUNT`.
 pub const OPENTTD_SPRITE_COUNT: u16 = 192;
 

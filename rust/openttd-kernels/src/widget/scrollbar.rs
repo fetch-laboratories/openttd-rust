@@ -1,0 +1,297 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! The scrollbar widgets, and what windows ask of a scrollbar. The safety contract is that of
+//! `widget_type.rs`.
+
+use super::{larger_sprite_size, padded, padding_size};
+use crate::game_state::GameState;
+use crate::geometry_type::{Dimension, Rect};
+use crate::gfx_type::WindowKeyCodes;
+use crate::language::current_text_dir;
+use crate::math::clamp;
+use crate::services_assert::{native_assert, not_reached};
+use crate::sprites::{SPR_ARROW_DOWN, SPR_ARROW_LEFT, SPR_ARROW_RIGHT, SPR_ARROW_UP};
+use crate::widget_type::{ScrollbarRef, ScrollbarStepping, WidgetRef, WidgetType};
+use crate::window_gui::{WindowRef, widget_dimensions};
+use crate::window_type::{EventState, WidgetID};
+use openttd_core::strings_type::TextDirection;
+
+/// The cached sizes of the buttons of a vertical and of a horizontal scrollbar. A width of zero
+/// marks one that is still to be measured.
+static BUTTON_DIMENSIONS: GameState<[Dimension; 2]> = GameState::new(UNKNOWN);
+
+const UNKNOWN: [Dimension; 2] = [Dimension {
+    width: 0,
+    height: 0,
+}; 2];
+
+/// `NWidgetScrollbar::InvalidateDimensionCache`: reset the cached dimensions.
+#[expect(unsafe_code, reason = "a store to this module's variable")]
+pub(super) fn invalidate_dimension_cache() {
+    // SAFETY: The contract of `widget_type.rs`; the store takes no reference.
+    unsafe { BUTTON_DIMENSIONS.get().write(UNKNOWN) };
+}
+
+/// The cached size of the button of a scrollbar, measured first if its width is still zero.
+#[expect(unsafe_code, reason = "loads and stores of this module's variable")]
+fn button_dimension(vertical: bool) -> Dimension {
+    let index = usize::from(!vertical);
+    // SAFETY: The contract of `widget_type.rs`; the load takes no reference.
+    let cached = unsafe { BUTTON_DIMENSIONS.get().read() }[index];
+    if cached.width != 0 {
+        return cached;
+    }
+    let scaled = widget_dimensions();
+    let (sprites, padding) = if vertical {
+        (
+            larger_sprite_size(SPR_ARROW_UP, SPR_ARROW_DOWN),
+            scaled.vscrollbar,
+        )
+    } else {
+        (
+            larger_sprite_size(SPR_ARROW_LEFT, SPR_ARROW_RIGHT),
+            scaled.hscrollbar,
+        )
+    };
+    let dimension = padded(sprites, padding_size(padding));
+    // SAFETY: The contract of `widget_type.rs`; `index` is 0 or 1, and the store takes no reference.
+    unsafe {
+        BUTTON_DIMENSIONS
+            .get()
+            .cast::<Dimension>()
+            .add(index)
+            .write(dimension);
+    };
+    dimension
+}
+
+/// `NWidgetScrollbar::GetVerticalDimension`: the size of a button of a vertical scrollbar.
+pub(super) fn get_vertical_dimension() -> Dimension {
+    button_dimension(true)
+}
+
+/// `NWidgetScrollbar::GetHorizontalDimension`: the size of a button of a horizontal scrollbar.
+pub(super) fn get_horizontal_dimension() -> Dimension {
+    button_dimension(false)
+}
+
+/// `SETTING_BUTTON_WIDTH` and `SETTING_BUTTON_HEIGHT`: the size of setting buttons.
+pub(super) fn setting_button_size() -> Dimension {
+    let button = get_horizontal_dimension();
+    Dimension {
+        width: button.width.wrapping_mul(2),
+        height: button.height,
+    }
+}
+
+/// `NWidgetScrollbar`.
+impl WidgetRef {
+    pub(super) fn scrollbar_setup_smallest_size(self) {
+        let (min_x, min_y) = match self.r#type() {
+            WidgetType::NWID_HSCROLLBAR => {
+                let button = get_horizontal_dimension();
+                (button.width.wrapping_mul(3), button.height)
+            }
+            WidgetType::NWID_VSCROLLBAR => {
+                let button = get_vertical_dimension();
+                (button.width, button.height.wrapping_mul(3))
+            }
+            _ => not_reached(),
+        };
+        self.set_absolute(true);
+        self.set_min_x(min_x);
+        self.set_min_y(min_y);
+
+        self.set_smallest_x(min_x);
+        self.set_smallest_y(min_y);
+    }
+}
+
+/// `Scrollbar::max_size_type`.
+const MAX_SIZE_TYPE: i32 = i32::MAX;
+/// `Scrollbar::npos`: no row.
+const NPOS: i32 = MAX_SIZE_TYPE;
+
+/// `ClampTo<Scrollbar::size_type>(size_t)`.
+fn clamp_to_size_type(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+/// `Scrollbar`.
+impl ScrollbarRef {
+    /// `SetStepSize`: set the distance to scroll when using the buttons or the wheel.
+    pub(crate) fn set_step_size(self, stepsize: usize) {
+        native_assert!(stepsize > 0);
+
+        self.store_stepsize(clamp_to_size_type(stepsize));
+    }
+
+    /// `SetCount`: sets the number of elements in the list.
+    ///
+    /// Note: updates the position if needed.
+    pub(crate) fn set_count(self, num: usize) {
+        native_assert!(num < MAX_SIZE_TYPE as usize);
+
+        self.store_count(clamp_to_size_type(num));
+        // Ensure position is within bounds
+        self.set_position(self.pos());
+    }
+
+    /// `SetCapacity`: set the capacity of visible elements.
+    ///
+    /// Note: updates the position if needed.
+    pub(crate) fn set_capacity(self, capacity: usize) {
+        native_assert!(capacity < MAX_SIZE_TYPE as usize);
+
+        self.store_cap(clamp_to_size_type(capacity));
+        // Ensure position is within bounds
+        self.set_position(self.pos());
+    }
+
+    /// `SetCapacityFromWidget`: set capacity of visible elements from the size and resize
+    /// properties of a widget of the window, less a padding.
+    ///
+    /// Note: updates the position if needed.
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "Scrollbar::SetCapacityFromWidget passes its int quotient as size_t (widget.cpp)"
+    )]
+    pub(crate) fn set_capacity_from_widget(self, w: WindowRef, widget: WidgetID, padding: i32) {
+        let nwid = w
+            .widget(widget)
+            .expect("the window has the scrolled widget");
+        let (current, resize) = if self.is_vertical() {
+            (nwid.current_y(), nwid.resize_y())
+        } else {
+            (nwid.current_x(), nwid.resize_x())
+        };
+        let capacity = current.cast_signed().wrapping_sub(padding) / resize.cast_signed();
+        self.set_capacity(capacity as usize);
+    }
+
+    /// `SetPosition`: sets the position of the first visible element.
+    /// Returns true iff the position has changed.
+    pub(crate) fn set_position(self, position: i32) -> bool {
+        let old_pos = self.pos();
+        let last = self.count().wrapping_sub(self.cap()).max(0);
+        self.store_pos(clamp(position, 0, last));
+        self.pos() != old_pos
+    }
+
+    /// `UpdatePosition`: updates the position of the first visible element by the given amount of
+    /// a stepping unit. If the position would be too low or high it will be clamped appropriately.
+    /// Returns true iff the position has changed.
+    pub(crate) fn update_position(self, difference: i32, unit: ScrollbarStepping) -> bool {
+        if difference == 0 {
+            return false;
+        }
+        let difference = match unit {
+            ScrollbarStepping::SS_SMALL => difference.wrapping_mul(self.stepsize()),
+            ScrollbarStepping::SS_BIG => difference.wrapping_mul(self.cap()),
+            _ => difference,
+        };
+        self.set_position(self.pos().wrapping_add(difference))
+    }
+
+    /// `ScrollTowards`: scroll towards the given position; if the item is visible nothing happens,
+    /// otherwise it will be shown either at the bottom or top of the window depending on where in
+    /// the list it was.
+    pub(crate) fn scroll_towards(self, position: i32) {
+        if position < self.pos() {
+            // scroll up to the item
+            self.set_position(position);
+        } else if position >= self.pos().wrapping_add(self.cap()) {
+            // scroll down so that the item is at the bottom
+            self.set_position(position.wrapping_sub(self.cap()).wrapping_add(1));
+        }
+    }
+
+    /// `GetScrolledRowFromWidget`: compute the row of a scrolled widget that a user clicked in.
+    ///
+    /// The parameters are those of [`WindowRef::get_row_from_widget`]. Returns the row number
+    /// clicked at. If clicked at a wrong position, [`NPOS`] is returned.
+    pub(crate) fn get_scrolled_row_from_widget(
+        self,
+        clickpos: i32,
+        w: WindowRef,
+        widget: WidgetID,
+        padding: i32,
+        line_height: i32,
+    ) -> i32 {
+        let mut pos = w.get_row_from_widget(clickpos, widget, padding, line_height);
+        if pos != i32::MAX {
+            pos = pos.wrapping_add(self.pos());
+        }
+        if pos < 0 || pos >= self.count() {
+            NPOS
+        } else {
+            pos
+        }
+    }
+
+    /// `UpdateListPositionOnKeyPress`: update the given list position as if it were on this scroll
+    /// bar when the given keycode was pressed. This does not update the actual position of this
+    /// scroll bar, that is left to the caller. It does, however use the capacity and count of the
+    /// scroll bar for the bounds and amount to scroll.
+    ///
+    /// When the count is 0 or the return is `ES_NOT_HANDLED`, then the position is not updated.
+    /// With `WKC_UP` and `WKC_DOWN` the position goes one up or down respectively.
+    /// With `WKC_PAGEUP` and `WKC_PAGEDOWN` the position goes one capacity up or down respectively.
+    /// With `WKC_HOME` the first position is selected and with `WKC_END` the last position is
+    /// selected. This function ensures that the position is in the range [0..count).
+    ///
+    /// Returns `ES_NOT_HANDLED` when another key than the 6 specific keys was pressed, otherwise
+    /// `ES_HANDLED`.
+    pub(crate) fn update_list_position_on_key_press(
+        self,
+        list_position: &mut i32,
+        keycode: WindowKeyCodes,
+    ) -> EventState {
+        let new_pos = match keycode {
+            // scroll up by one
+            WindowKeyCodes::WKC_UP => list_position.wrapping_sub(1),
+            // scroll down by one
+            WindowKeyCodes::WKC_DOWN => list_position.wrapping_add(1),
+            // scroll up a page
+            WindowKeyCodes::WKC_PAGEUP => list_position.wrapping_sub(self.cap()),
+            // scroll down a page
+            WindowKeyCodes::WKC_PAGEDOWN => list_position.wrapping_add(self.cap()),
+            // jump to beginning
+            WindowKeyCodes::WKC_HOME => 0,
+            // jump to end
+            WindowKeyCodes::WKC_END => self.count().wrapping_sub(1),
+            _ => return EventState::ES_NOT_HANDLED,
+        };
+
+        // If there are no elements, there is nothing to scroll/update.
+        if self.count() != 0 {
+            *list_position = clamp(new_pos, 0, self.count().wrapping_sub(1));
+        }
+        EventState::ES_HANDLED
+    }
+
+    /// `ScrollRect`: apply 'scroll' to a rect to be drawn in. `resize_step` is the resize step of
+    /// the widget/scrollbar (1 if the scrollbar is pixel-based.) Returns the scrolled rect.
+    pub(crate) fn scroll_rect(self, mut r: Rect, resize_step: i32) -> Rect {
+        let count = self.count().wrapping_mul(resize_step);
+        let position = self.pos().wrapping_mul(resize_step);
+
+        if self.is_vertical() {
+            r.top = r.top.wrapping_sub(position);
+            r.bottom = r.top.wrapping_add(count);
+        } else if current_text_dir() == TextDirection::TD_RTL {
+            r.right = r.right.wrapping_add(position);
+            r.left = r.right.wrapping_sub(count);
+        } else {
+            r.left = r.left.wrapping_sub(position);
+            r.right = r.left.wrapping_add(count);
+        }
+
+        r
+    }
+}

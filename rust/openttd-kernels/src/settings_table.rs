@@ -934,11 +934,6 @@ pub(crate) fn reinit_all_windows(zoom_changed: bool) {
     (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
 }
 
-/// `SetupWidgetDimensions`.
-pub(crate) fn setup_widget_dimensions() {
-    (crate::gfxinit::services().setup_widget_dimensions)();
-}
-
 /// `UpdateAllTownVirtCoords`.
 pub(crate) fn update_all_town_virt_coords() {
     (services().update_all_town_virt_coords)();
