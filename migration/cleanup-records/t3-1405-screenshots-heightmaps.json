@@ -1,0 +1,48 @@
+[
+    {
+        "kind": "growth",
+        "counter": "callback_slots",
+        "added": {
+            "rust/expanded.rs | screenshot::Services.file_to_saveload_name": 1,
+            "rust/expanded.rs | screenshot::Services.generate_default_save_name": 1,
+            "rust/expanded.rs | screenshot::Services.lock_video_buffer": 1,
+            "rust/expanded.rs | screenshot::Services.queue_screenshot": 1,
+            "rust/expanded.rs | screenshot::Services.set_screenshot_window_visibility": 1,
+            "rust/expanded.rs | screenshot::Services.show_query": 1,
+            "rust/expanded.rs | screenshot::Services.small_map_owner_pixels": 1,
+            "rust/expanded.rs | screenshot::Services.unlock_video_buffer": 1
+        },
+        "reason": "Eight C++ bodies that the screenshots call: the name of the chosen file, which heightmap import and the session's heightmap use too; the default name of a save; the lock of the video buffer around a crash's screenshot, and its unlock; the main thread's queue; the visibility of the screenshot window; the question before a huge screenshot; and the smallmap's colour of a tile's owner. Five slots go with this change: the four of the heightmap decoder and the session's heightmap_screenshot, with the fios field with_png.",
+        "existing_alternatives": "Rust reading _file_to_saveload, the video driver, the windows and the smallmap itself, which would pin C++ layouts that later work orders take apart.",
+        "retirement_condition": "Each slot when Rust owns the body it calls.",
+        "retiring_owner": "#1406 PR 2 (file_to_saveload_name, generate_default_save_name); #1508 (show_query); #1509 (set_screenshot_window_visibility); #1516 (small_map_owner_pixels); #1522 (queue_screenshot, lock_video_buffer, unlock_video_buffer)"
+    },
+    {
+        "kind": "growth",
+        "counter": "exports",
+        "added": {
+            "rust/expanded.rs | openttd_rust_full_screenshot_path": 1,
+            "rust/expanded.rs | openttd_rust_heightmap_dimensions": 1,
+            "rust/expanded.rs | openttd_rust_make_screenshot": 1,
+            "rust/expanded.rs | openttd_rust_make_screenshot_with_confirm": 1,
+            "rust/expanded.rs | openttd_rust_real_make_screenshot": 1,
+            "rust/expanded.rs | openttd_rust_screenshot_bind": 1,
+            "rust/expanded.rs | openttd_rust_screenshot_confirmation": 1
+        },
+        "reason": "The faces of the screenshots: MakeScreenshot for the console and the crash log, with the path it wrote; MakeScreenshotWithConfirm for the toolbar and the screenshot window; the body that the main thread's queue runs and the answer to the question, which C++ calls back; the binding of the table; and GetHeightmapDimensions, which replaces an export that took a C++ decoder. Three exports go: that one, openttd_rust_viewport_do_draw and openttd_rust_random_access_file_open.",
+        "existing_alternatives": "None: each has a C++ caller, or is called back from a C++ queue or window.",
+        "retirement_condition": "Each export with its last C++ caller.",
+        "retiring_owner": "#1399 PR 2 and #1523 PR 1b (openttd_rust_make_screenshot, openttd_rust_full_screenshot_path); #1509 (openttd_rust_make_screenshot_with_confirm); #1522 (openttd_rust_real_make_screenshot); #1508 (openttd_rust_screenshot_confirmation); #1517 (openttd_rust_heightmap_dimensions); openttd_rust_screenshot_bind with the table's last slot"
+    },
+    {
+        "kind": "growth",
+        "counter": "generated_records",
+        "added": {
+            "abi-table-screenshot.h": 10
+        },
+        "reason": "The generated declaration of the screenshots' table, one line for each slot.",
+        "existing_alternatives": "A handwritten C++ table, which the build could not compare with Rust's.",
+        "retirement_condition": "With the table's last slot.",
+        "retiring_owner": "The owners of the table's slots: #1406 PR 2, #1508, #1509, #1516 and #1522"
+    }
+]
