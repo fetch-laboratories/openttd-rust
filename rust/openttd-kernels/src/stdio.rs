@@ -369,7 +369,6 @@ pub(crate) fn until_nul(name: &[u8]) -> &[u8] {
 }
 
 /// `name` as a C string, which ends at the first NUL.
-#[cfg(not(windows))]
 pub(crate) fn c_string(name: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(until_nul(name)).unwrap_or_default()
 }

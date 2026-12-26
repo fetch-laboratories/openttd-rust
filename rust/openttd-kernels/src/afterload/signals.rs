@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(unix)]
 use libc::{SIGABRT, SIGFPE, SIGSEGV};
 #[cfg(windows)]
-const SIGABRT: c_int = 22;
+pub(crate) const SIGABRT: c_int = 22;
 #[cfg(windows)]
 const SIGFPE: c_int = 8;
 #[cfg(windows)]
@@ -44,18 +44,28 @@ fn signal(signum: c_int, handler: usize) -> usize {
             pub(super) fn signal(signum: super::c_int, handler: usize) -> usize;
         }
     }
-    // SAFETY: The callers pass this module's handler, or one that this call returned before.
+    // SAFETY: The callers pass a handler of the runtime's type, or one that this call returned before.
     unsafe { runtime::signal(signum, handler) }
+}
+
+/// `signal(signum, handler)` of a function: the previous handler.
+pub(crate) fn install_handler(signum: c_int, handler: extern "C" fn(c_int)) -> usize {
+    signal(signum, handler as *const () as usize)
 }
 
 /// `SetSignalHandlers`: replaces signal handlers of SIGSEGV and SIGABRT and stores pointers to
 /// original handlers in memory.
 fn set_signal_handlers() {
-    let handler: extern "C" fn(c_int) = handle_savegame_load_crash;
-    let handler = handler as *const () as usize;
-    PREV_SEGFAULT.store(signal(SIGSEGV, handler), Ordering::SeqCst);
-    PREV_ABORT.store(signal(SIGABRT, handler), Ordering::SeqCst);
-    PREV_FPE.store(signal(SIGFPE, handler), Ordering::SeqCst);
+    for (signum, previous) in [
+        (SIGSEGV, &PREV_SEGFAULT),
+        (SIGABRT, &PREV_ABORT),
+        (SIGFPE, &PREV_FPE),
+    ] {
+        previous.store(
+            install_handler(signum, handle_savegame_load_crash),
+            Ordering::SeqCst,
+        );
+    }
 }
 
 /// `ResetSignalHandlers`: resets signal handlers back to original handlers.

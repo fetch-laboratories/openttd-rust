@@ -20,7 +20,7 @@ use super::{
     CURRENT, CrashLog, after_crash_log_cleanup, dump, make_crash_log, print_crashed_section,
     services,
 };
-use crate::afterload::signals::saveload_crash_with_missing_newgrfs;
+use crate::afterload::signals::{SIGABRT, install_handler, saveload_crash_with_missing_newgrfs};
 use crate::console::close_console_log_if_active;
 use crate::gamelog;
 use crate::json::Value;
@@ -489,14 +489,8 @@ unsafe extern "system" fn vectored_exception_handler(ep: *mut EXCEPTION_POINTERS
 }
 
 /// Have [`custom_abort`] take the C runtime's abort signal.
-#[expect(unsafe_code, reason = "a C runtime call on a handler of this module")]
 fn intercept_abort() {
-    unsafe extern "C" {
-        fn signal(signum: c_int, handler: extern "C" fn(c_int)) -> usize;
-    }
-    const SIGABRT: c_int = 22;
-    // SAFETY: The handler has the type that the runtime calls.
-    unsafe { signal(SIGABRT, custom_abort) };
+    install_handler(SIGABRT, custom_abort);
 }
 
 /// `CustomAbort`.
