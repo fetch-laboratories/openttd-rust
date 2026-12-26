@@ -14,6 +14,8 @@
 //! The safety contract is that of `window_gui.rs`.
 
 pub(crate) mod desc;
+#[cfg(test)]
+mod desc_text;
 mod exports;
 pub(crate) mod handler;
 pub(crate) mod list;
@@ -36,8 +38,8 @@ use crate::window_func::find_window_by_id;
 use crate::window_gui::{NativeWindow, WindowFlag, WindowRef, services};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
-use rust_window::assert_none_borrowed;
 use list::{window_in_front_of, windows_from_back, windows_from_front};
+use rust_window::assert_none_borrowed;
 
 /// `_focused_window`: window that currently has focus. The main purpose is to generate
 /// `FocusLost` events, not to give next window in z-order focus when a window is closed.

@@ -68,7 +68,6 @@
 //! one named after the original dispatches, and the one that starts with `base_` is the body of the
 //! widget's own class, which such an override may call.
 
-use crate::viewport::{ViewportFocus, initialize_window_viewport};
 use crate::error_func::terminate;
 use crate::fontcache::get_height;
 use crate::game_state::GameState;
@@ -94,6 +93,7 @@ use crate::table::strings::{
     STR_TOOLTIP_HSCROLL_BAR_SCROLLS_LIST, STR_TOOLTIP_RESIZE, STR_TOOLTIP_SHADE,
     STR_TOOLTIP_STICKY, STR_TOOLTIP_VSCROLL_BAR_SCROLLS_LIST, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS,
 };
+use crate::viewport::{ViewportFocus, initialize_window_viewport};
 use crate::widget_type::{
     AspectFlag, CustomWidget, LeafDimensions, NWidContainerFlag, NWidContainerFlags, NWidgetClass,
     ResizeWidgetValues, SizingType, WidgetData, WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
@@ -112,6 +112,8 @@ mod draw;
 mod exports;
 pub mod part_functions;
 mod parts;
+#[cfg(test)]
+pub(crate) use parts::is_container_widget_type;
 mod scrollbar;
 #[cfg(test)]
 mod tests;

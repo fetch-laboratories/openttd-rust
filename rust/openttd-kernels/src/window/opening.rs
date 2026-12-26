@@ -10,8 +10,8 @@
 
 use super::desc::{WindowDefaultFlag, WindowPosition};
 use super::list::{bring_window_to_front, delete_closed_windows, is_empty, windows_from_back};
-use super::rust_window::assert_none_borrowed;
 use super::placing::{by_step, relocate_all_windows, resize_window, rtl};
+use super::rust_window::assert_none_borrowed;
 use super::{
     FOCUSED_WINDOW, LAST_SCROLL_WINDOW, MOUSEOVER_LAST_W, edit_box_in_global_focus, focused_window,
     set_focused_window, store,

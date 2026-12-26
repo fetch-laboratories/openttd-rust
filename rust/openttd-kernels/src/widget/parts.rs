@@ -33,7 +33,7 @@ fn is_attribute_widget_part_type(tp: WidgetType) -> bool {
 }
 
 /// `IsContainerWidgetType`: test if [`WidgetType`] is a container widget.
-pub(super) fn is_container_widget_type(tp: WidgetType) -> bool {
+pub(crate) fn is_container_widget_type(tp: WidgetType) -> bool {
     matches!(
         tp,
         WidgetType::NWID_HORIZONTAL

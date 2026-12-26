@@ -16,21 +16,21 @@ use super::{
     get_scaled_sprite_size, get_square_scaled_sprite_size, invalidate_leaf_dimension_cache,
     scrollbar,
 };
-use crate::tile_type::TileIndex;
-use crate::vehicle_type::VehicleID;
-use crate::viewport::ViewportFocus;
-use crate::zoom_type::ZoomLevel;
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
 use crate::services::{ByteSpan, ffi_slice};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
+use crate::tile_type::TileIndex;
+use crate::vehicle_type::VehicleID;
+use crate::viewport::ViewportFocus;
 use crate::widget_type::{
     NWidContainerFlags, NWidgetClass, NWidgetPart, ScrollbarRef, ScrollbarStepping, SizingType,
     WidgetData, WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
 };
 use crate::window_gui::{NativeWindow, SortButtonState, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID};
+use crate::zoom_type::ZoomLevel;
 use std::mem::MaybeUninit;
 
 /// The widget that C++ names.

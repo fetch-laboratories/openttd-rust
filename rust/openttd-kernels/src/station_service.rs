@@ -736,10 +736,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
             WindowNumber::from(base_station_base::index(st)),
         ); // update whole window
     } else {
-        crate::station_cmd::set_station_widget_dirty(
-            st,
-            WID_SV_ACCEPT_RATING_LIST,
-        ); // update only ratings list
+        crate::station_cmd::set_station_widget_dirty(st, WID_SV_ACCEPT_RATING_LIST); // update only ratings list
     }
 }
 /// The economy monthly loop for stations (`_economy_stations_monthly`).

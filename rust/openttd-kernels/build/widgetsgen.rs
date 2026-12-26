@@ -20,7 +20,9 @@ fn without_comments(header: &str) -> Result<String, String> {
         rest = comment.split_once("*/").ok_or("an open comment")?.1;
     }
     code.push_str(rest);
-    let lines = code.lines().map(|line| line.split("//").next().unwrap_or(line));
+    let lines = code
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or(line));
     Ok(lines.collect::<Vec<_>>().join("\n"))
 }
 
@@ -31,7 +33,11 @@ fn write_enum(source: &mut String, text: &str, file: &str) -> Result<(), String>
         .ok_or("an enumeration that is not of widget IDs")?;
     let (body, _) = body.split_once('}').ok_or("an open enumeration")?;
     let mut previous: Option<&str> = None;
-    for enumerator in body.split(',').map(str::trim).filter(|text| !text.is_empty()) {
+    for enumerator in body
+        .split(',')
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
         let (id, value) = match enumerator.split_once('=') {
             Some((id, value)) => (id.trim(), value.trim().replace(CAST.0, CAST.1)),
             None => {

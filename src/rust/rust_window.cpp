@@ -57,7 +57,7 @@ struct RustWindow final : Window {
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
 		std::string text;
-		this->handler->get_widget_string(this, widget, stringid.base(), [](void *target, const uint8_t *bytes, size_t length) noexcept {
+		this->handler->get_widget_string(this, widget, stringid, [](void *target, const uint8_t *bytes, size_t length) noexcept {
 			static_cast<std::string *>(target)->assign(reinterpret_cast<const char *>(bytes), length);
 		}, &text);
 		return text;
@@ -66,7 +66,7 @@ struct RustWindow final : Window {
 	Point OnInitialPosition(int16_t sm_width, int16_t sm_height, int window_number) override
 	{
 		Point pt;
-		this->handler->on_initial_position(this, sm_width, sm_height, window_number, &pt);
+		this->handler->on_initial_position(this, sm_width, sm_height, window_number, &pt.x, &pt.y);
 		return pt;
 	}
 

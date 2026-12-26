@@ -322,17 +322,15 @@ pub(super) fn handler_table<T: WindowHandler>() -> &'static WindowHandlerTable {
                     this.find_window_placement_and_resize(w, def_width, def_height, allow_resize);
                 }
             ),
-            get_widget_string: entry!(
-                |this,
-                 w: ConstWindow,
-                 widget: WidgetID,
-                 stringid: StringID,
-                 sink: crate::news_func::Sink,
-                 target: *mut c_void| {
-                    let text = this.get_widget_string(w, widget, stringid);
-                    sink(target, text.as_ptr(), text.len());
-                }
-            ),
+            get_widget_string: entry!(|this,
+                                       w: ConstWindow,
+                                       widget: WidgetID,
+                                       stringid: StringID,
+                                       sink: crate::news_func::Sink,
+                                       target: *mut c_void| {
+                let text = this.get_widget_string(w, widget, stringid);
+                sink(target, text.as_ptr(), text.len());
+            }),
             is_newgrf_inspectable: entry!(|this, w: ConstWindow| -> u8 {
                 this.is_newgrf_inspectable(w).into()
             }),
@@ -347,22 +345,22 @@ pub(super) fn handler_table<T: WindowHandler>() -> &'static WindowHandlerTable {
             on_drag_drop: entry!(|this, w: Window, pt: Point, widget: WidgetID| {
                 this.on_drag_drop(w, pt, widget);
             }),
-            on_dropdown_close: entry!(
-                |this,
-                 w: Window,
-                 pt: Point,
-                 widget: WidgetID,
-                 index: i32,
-                 click_result: i32,
-                 instant_close: u8| {
-                    this.on_dropdown_close(w, pt, widget, index, click_result, instant_close != 0);
-                }
-            ),
-            on_dropdown_select: entry!(
-                |this, w: Window, widget: WidgetID, index: i32, click_result: i32| {
-                    this.on_dropdown_select(w, widget, index, click_result);
-                }
-            ),
+            on_dropdown_close: entry!(|this,
+                                       w: Window,
+                                       pt: Point,
+                                       widget: WidgetID,
+                                       index: i32,
+                                       click_result: i32,
+                                       instant_close: u8| {
+                this.on_dropdown_close(w, pt, widget, index, click_result, instant_close != 0);
+            }),
+            on_dropdown_select: entry!(|this,
+                                        w: Window,
+                                        widget: WidgetID,
+                                        index: i32,
+                                        click_result: i32| {
+                this.on_dropdown_select(w, widget, index, click_result);
+            }),
             on_editbox_changed: entry!(|this, w: Window, widget: WidgetID| {
                 this.on_editbox_changed(w, widget);
             }),
@@ -375,19 +373,21 @@ pub(super) fn handler_table<T: WindowHandler>() -> &'static WindowHandlerTable {
                 this.on_hotkey(w, hotkey)
             }),
             on_init: entry!(|this, w: Window| { this.on_init(w) }),
-            on_initial_position: entry!(
-                |this,
-                 w: Window,
-                 sm_width: i16,
-                 sm_height: i16,
-                 window_number: i32,
-                 pt: *mut Point| {
-                    let number = WindowNumber::from_base(window_number);
-                    let place = this.on_initial_position(w, sm_width, sm_height, number);
-                    // SAFETY: As above.
-                    unsafe { pt.write(place) };
+            on_initial_position: entry!(|this,
+                                         w: Window,
+                                         sm_width: i16,
+                                         sm_height: i16,
+                                         window_number: i32,
+                                         x: *mut i32,
+                                         y: *mut i32| {
+                let number = WindowNumber::from_base(window_number);
+                let pt = this.on_initial_position(w, sm_width, sm_height, number);
+                // SAFETY: As above.
+                unsafe {
+                    x.write(pt.x);
+                    y.write(pt.y);
                 }
-            ),
+            }),
             on_invalidate_data: entry!(|this, w: Window, data: i32, gui_scope: u8| {
                 this.on_invalidate_data(w, data, gui_scope != 0);
             }),
@@ -410,20 +410,18 @@ pub(super) fn handler_table<T: WindowHandler>() -> &'static WindowHandlerTable {
                 let process = ViewportDragDropSelectionProcess::from_underlying(process);
                 this.on_place_drag(w, method, process, pt);
             }),
-            on_place_mouse_up: entry!(
-                |this,
-                 w: Window,
-                 method: u8,
-                 process: u8,
-                 pt: Point,
-                 start_tile: u32,
-                 end_tile: u32| {
-                    let method = ViewportPlaceMethod::from_underlying(method);
-                    let process = ViewportDragDropSelectionProcess::from_underlying(process);
-                    let [start, end] = [start_tile, end_tile].map(TileIndex::from_base);
-                    this.on_place_mouse_up(w, method, process, pt, start, end);
-                }
-            ),
+            on_place_mouse_up: entry!(|this,
+                                       w: Window,
+                                       method: u8,
+                                       process: u8,
+                                       pt: Point,
+                                       start_tile: u32,
+                                       end_tile: u32| {
+                let method = ViewportPlaceMethod::from_underlying(method);
+                let process = ViewportDragDropSelectionProcess::from_underlying(process);
+                let [start, end] = [start_tile, end_tile].map(TileIndex::from_base);
+                this.on_place_mouse_up(w, method, process, pt, start, end);
+            }),
             on_place_object: entry!(|this, w: Window, pt: Point, tile: u32| {
                 this.on_place_object(w, pt, TileIndex::from_base(tile));
             }),
@@ -448,23 +446,28 @@ pub(super) fn handler_table<T: WindowHandler>() -> &'static WindowHandlerTable {
                 this.on_scrollbar_scroll(w, widget);
             }),
             on_timeout: entry!(|this, w: Window| { this.on_timeout(w) }),
-            on_tooltip: entry!(
-                |this, w: Window, pt: Point, widget: WidgetID, close_cond: u8| -> u8 {
-                    let close_cond = TooltipCloseCondition::from_underlying(close_cond);
-                    this.on_tooltip(w, pt, widget, close_cond).into()
-                }
-            ),
+            on_tooltip: entry!(|this,
+                                w: Window,
+                                pt: Point,
+                                widget: WidgetID,
+                                close_cond: u8|
+             -> u8 {
+                let close_cond = TooltipCloseCondition::from_underlying(close_cond);
+                this.on_tooltip(w, pt, widget, close_cond).into()
+            }),
             on_vehicle_select: entry!(|this, w: Window, vehicle: u32| -> u8 {
                 this.on_vehicle_select(w, VehicleID::from_base(vehicle))
                     .into()
             }),
-            on_vehicles_select: entry!(
-                |this, w: Window, vehicles: *const VehicleID, count: usize| -> u8 {
-                    // SAFETY: As above.
-                    let vehicles = unsafe { crate::game_state::ffi_slice(vehicles, count) };
-                    this.on_vehicles_select(w, vehicles).into()
-                }
-            ),
+            on_vehicles_select: entry!(|this,
+                                        w: Window,
+                                        vehicles: *const VehicleID,
+                                        count: usize|
+             -> u8 {
+                // SAFETY: As above.
+                let vehicles = unsafe { crate::game_state::ffi_slice(vehicles, count) };
+                this.on_vehicles_select(w, vehicles).into()
+            }),
             show_newgrf_inspect_window: entry!(|this, w: ConstWindow| {
                 this.show_newgrf_inspect_window(w);
             }),

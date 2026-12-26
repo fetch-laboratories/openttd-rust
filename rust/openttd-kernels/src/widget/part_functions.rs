@@ -75,7 +75,10 @@ pub const fn set_minimal_text_lines(lines: u8, spacing: u8, size: FontSize) -> N
         spacing,
         size,
     };
-    part(WidgetType::WPT_MINTEXTLINES, NWidgetPartUnion { text_lines })
+    part(
+        WidgetType::WPT_MINTEXTLINES,
+        NWidgetPartUnion { text_lines },
+    )
 }
 
 /// `SetTextStyle`: widget part function for setting the text style. `size` is `FS_NORMAL` by
@@ -313,9 +316,15 @@ pub const fn ncontainer_id(
 /// function owns the widget that it returns.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "#1509: the toolbars, the first windows with such a part")
+    expect(
+        dead_code,
+        reason = "#1509: the toolbars, the first windows with such a part"
+    )
 )]
 pub(crate) const fn nwidget_function(func_ptr: fn() -> Option<WidgetRef>) -> NWidgetPart {
     let rust_func_ptr = func_ptr;
-    part(WidgetType::WPT_FUNCTION_RUST, NWidgetPartUnion { rust_func_ptr })
+    part(
+        WidgetType::WPT_FUNCTION_RUST,
+        NWidgetPartUnion { rust_func_ptr },
+    )
 }

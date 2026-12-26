@@ -452,8 +452,7 @@ fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
         // window to raise the location follow widget.
         let number = WindowNumber::from(vp.follow_vehicle());
         if let Some(vehicle_window) = find_window_by_id(WindowClass::WC_VEHICLE_VIEW, number) {
-            vehicle_window
-                .raise_widget_when_lowered(WID_VV_LOCATION);
+            vehicle_window.raise_widget_when_lowered(WID_VV_LOCATION);
         }
     }
 

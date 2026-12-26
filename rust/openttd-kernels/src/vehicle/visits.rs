@@ -930,11 +930,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         get_window_class_for_vehicle_type(v.r#type()),
         WindowNumber::from(v.owner()),
     );
-    set_window_widget_dirty(
-        WindowClass::WC_VEHICLE_VIEW,
-        index,
-        WID_VV_START_STOP,
-    );
+    set_window_widget_dirty(WindowClass::WC_VEHICLE_VIEW, index, WID_VV_START_STOP);
     set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, index);
     set_window_dirty(
         WindowClass::WC_STATION_VIEW,

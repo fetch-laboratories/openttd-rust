@@ -209,7 +209,10 @@ impl WindowRef {
     /// The closure may enter windows: only what is in a cell can change meanwhile.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "#1507 PR 5b: the first window that others look into")
+        expect(
+            dead_code,
+            reason = "#1507 PR 5b: the first window that others look into"
+        )
     )]
     pub(crate) fn with_state<T: WindowHandler, R>(self, read: impl FnOnce(&T) -> R) -> Option<R> {
         self.state_of_type().map(read)
@@ -218,7 +221,10 @@ impl WindowRef {
     /// The window's own data, if it is of type `T`. It lasts until the window is freed.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "#1507 PR 5b: the first window that others look into")
+        expect(
+            dead_code,
+            reason = "#1507 PR 5b: the first window that others look into"
+        )
     )]
     #[expect(unsafe_code, reason = "borrows the data that `new_window` boxed")]
     fn state_of_type<'a, T: WindowHandler>(self) -> Option<&'a T> {
@@ -286,3 +292,6 @@ pub(crate) fn allocate_window_desc_front(
     let is_open = bring_window_to_front_by_id(desc.desc().cls(), window_number).is_some();
     (!is_open).then(|| open(window_number))
 }
+
+#[cfg(test)]
+mod tests;

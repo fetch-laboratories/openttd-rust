@@ -945,11 +945,7 @@ fn normalise_train_head(x: Ctx, head: R) {
         VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.to_underlying(),
         false,
     );
-    set_window_widget_dirty(
-        WindowClass::WC_VEHICLE_VIEW,
-        id,
-        WID_VV_REFIT,
-    );
+    set_window_widget_dirty(WindowClass::WC_VEHICLE_VIEW, id, WID_VV_REFIT);
     /* If we don't have a unit number yet, set one. */
     let head = Ctx::vref(head);
     if head.unitnumber() != 0 {

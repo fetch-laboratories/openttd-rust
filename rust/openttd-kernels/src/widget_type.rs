@@ -47,6 +47,8 @@ impl ScrollbarStepping {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArrowWidgetValues(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(ArrowWidgetValues, u8; to_underlying);
 
 impl ArrowWidgetValues {
     /// Arrow to the left or in case of RTL to the right
@@ -63,6 +65,8 @@ impl ArrowWidgetValues {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResizeWidgetValues(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(ResizeWidgetValues, u8; to_underlying);
 
 impl ResizeWidgetValues {
     /// Bevel of resize box is shown.
@@ -245,6 +249,8 @@ impl AspectFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AspectFlags(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(AspectFlags, u8; to_underlying);
 impl_enum_bitset!(AspectFlags, AspectFlag, u8; from_element, test);
 
 /// `NWidgetDisplayFlags`: nested widget flags that affect display and interaction with 'real'

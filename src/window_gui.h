@@ -212,6 +212,16 @@ private:
 	WindowDesc& operator=(const WindowDesc &) = delete;
 };
 
+/**
+ * List of the descriptions of windows. Those of C++ register themselves, and those of Rust stand in RUST_WINDOW_DESCS (window/desc.rs).
+ * @return The descriptions, each with its source file and its place there. They are valid until the next call.
+ */
+inline std::span<const OpenTTDWindowDescEntry> WindowDescs()
+{
+	const RustVector<OpenTTDWindowDescEntry> &descs = *openttd_rust_window_descs();
+	return {descs.begin(), descs.end()};
+}
+
 /** State of a sort direction button. */
 enum SortButtonState : uint8_t {
 	SBS_OFF,  ///< Do not sort (with this button).

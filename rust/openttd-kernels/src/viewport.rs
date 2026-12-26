@@ -101,8 +101,8 @@ use crate::vehicle_base;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
-use crate::window_func::get_main_window;
 use crate::window::rust_window;
+use crate::window_func::get_main_window;
 use crate::window_gui::{WindowRecord, WindowRef};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
@@ -982,7 +982,10 @@ pub(crate) fn initialize_window_viewport(
     vp.set_height(place.bottom.wrapping_sub(place.top));
 
     // SAFETY: The viewport is new, and only this function knows its address.
-    unsafe { vp.as_ptr().write(initialized_viewport(vp.get(), focus, zoom)) };
+    unsafe {
+        vp.as_ptr()
+            .write(initialized_viewport(vp.get(), focus, zoom))
+    };
     with_open_viewports(|open| open.viewports.push(vp.as_ptr()));
 
     w.set_viewport(vp);

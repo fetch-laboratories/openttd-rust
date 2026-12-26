@@ -8,6 +8,7 @@
 //! Extra viewport window (`viewport_gui.cpp`), the first window of Rust and the example for the
 //! others. `window/rust_window.rs` explains what a window consists of.
 
+use crate::geometry_type::Point;
 use crate::gfx_type::Colours;
 use crate::settings_type::{ScrollWheelScrollingSetting, settings_client};
 use crate::sprites::{SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT};
@@ -26,7 +27,6 @@ use crate::viewport::movement::{get_tile_below_cursor, handle_zoom_message};
 use crate::viewport::placing::tile_virt_xy;
 use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 use crate::viewport_type::ZoomStateChange;
-use crate::geometry_type::Point;
 use crate::widget::part_functions::{
     end_container, ncontainer, ncontainer_flags, nwidget, nwidget_id, set_fill, set_padding,
     set_resize, set_sprite_tip, set_string_tip,

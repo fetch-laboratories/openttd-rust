@@ -21,8 +21,8 @@ use crate::raw_field::record_accessors;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::settings::{load_window_settings, save_window_settings};
 use crate::settings_internal::WindowPreferences;
-use crate::widget_type::NWidgetPart;
 use crate::viewport_gui::EXTRA_VIEWPORT_DESC;
+use crate::widget_type::NWidgetPart;
 use crate::window_type::WindowClass;
 use crate::zoom_func::scale_gui_trad;
 use openttd_core::impl_enum_bitset;
@@ -34,6 +34,8 @@ use std::ptr::NonNull;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowPosition(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(WindowPosition, u8; to_underlying);
 
 impl WindowPosition {
     /// Find a place automatically
@@ -50,6 +52,8 @@ impl WindowPosition {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowDefaultFlags(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(WindowDefaultFlags, u8; to_underlying);
 impl_enum_bitset!(WindowDefaultFlags, WindowDefaultFlag, u8; EMPTY, test);
 
 /// `WindowDefaultFlag`: window default widget/window handling flags. Only C++ tests the others.
@@ -181,6 +185,12 @@ impl WindowDescRef {
             Some(desc) => Some(Self(desc)),
             None => None,
         }
+    }
+
+    /// The address of the description.
+    #[cfg(test)]
+    pub(super) const fn as_ptr(self) -> *mut WindowDesc {
+        self.0.as_ptr()
     }
 
     record_accessors! {
