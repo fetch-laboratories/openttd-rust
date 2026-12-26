@@ -17,6 +17,7 @@
 #include "transport_type.h"
 #include "story_type.h"
 #include "company_type.h"
+#include "rust/viewport_ffi.h"
 
 struct Window;
 
@@ -67,9 +68,14 @@ void ShowGoalQuestion(uint16_t id, uint8_t type, uint32_t button_mask, EncodedSt
 /* story_gui.cpp */
 void ShowStoryBook(CompanyID company, StoryPageID page_id = StoryPageID::Invalid(), bool centered = false);
 
-/* viewport_gui.cpp */
-void ShowExtraViewportWindow(TileIndex tile = INVALID_TILE);
-void ShowExtraViewportWindowForTileUnderCursor();
+/* viewport_gui.rs */
+
+/**
+ * Show a new Extra Viewport window.
+ * @param tile Tile to center the view on. INVALID_TILE means to use the center of main viewport.
+ */
+inline void ShowExtraViewportWindow(TileIndex tile = INVALID_TILE) { openttd_rust_show_extra_viewport_window(tile.base()); }
+inline void ShowExtraViewportWindowForTileUnderCursor() { openttd_rust_show_extra_viewport_window_for_tile_under_cursor(); }
 
 /* bridge_gui.cpp */
 void ShowBuildBridgeWindow(TileIndex start, TileIndex end, TransportType transport_type, uint8_t bridge_type);

@@ -139,22 +139,6 @@ bool DoZoomInOutWindow(ZoomStateChange how, Window *w)
 	return true;
 }
 
-void ZoomInOrOutToCursorWindow(bool in, Window *w)
-{
-	assert(w != nullptr);
-
-	if (_game_mode != GM_MENU) {
-		if ((in && w->viewport->zoom <= _settings_client.gui.zoom_min) || (!in && w->viewport->zoom >= _settings_client.gui.zoom_max)) return;
-
-		Point pt = GetTileZoomCenterWindow(in, w);
-		if (pt.x != -1) {
-			ScrollWindowTo(pt.x, pt.y, -1, w, true);
-
-			DoZoomInOutWindow(in ? ZOOM_IN : ZOOM_OUT, w);
-		}
-	}
-}
-
 void FixTitleGameZoom(int zoom_adjust)
 {
 	if (_game_mode != GM_MENU) return;

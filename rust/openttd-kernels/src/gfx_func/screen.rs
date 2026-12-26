@@ -101,10 +101,14 @@ macro_rules! loads {
 loads! {
     /// `_ctrl_pressed`: is Ctrl pressed?
     ctrl_pressed: bool = CTRL_PRESSED;
+    /// `_dirkeys`: 1 = left, 2 = up, 4 = right, 8 = down
+    dirkeys: u8 = DIRKEYS;
     /// `_dirty_block_colour`: the colour of the dirty blocks that are shown.
     dirty_block_colour: u32 = DIRTY_BLOCK_COLOUR;
     /// `_font_zoom`: sprite font zoom level (not clamped).
     font_zoom: ZoomLevel = FONT_ZOOM;
+    /// `_fullscreen`.
+    fullscreen: bool = FULLSCREEN;
     /// `_gui_scale`: GUI scale, 100 is 100%.
     gui_scale: i32 = GUI_SCALE;
     /// `_gui_zoom`: GUI zoom level.

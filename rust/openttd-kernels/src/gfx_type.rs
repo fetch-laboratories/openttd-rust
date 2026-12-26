@@ -318,7 +318,34 @@ pub struct CursorSprite {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowKeyCodes(u16);
+crate::enum_type::impl_underlying!(WindowKeyCodes, u16; to_underlying);
 impl WindowKeyCodes {
+    /// Shift is held.
+    pub const WKC_SHIFT: Self = Self(0x8000);
+    /// Ctrl is held.
+    pub const WKC_CTRL: Self = Self(0x4000);
+    /// Alt is held.
+    pub const WKC_ALT: Self = Self(0x2000);
+    /// The meta key is held.
+    pub const WKC_META: Self = Self(0x1000);
+    /// Fake keycode bit to indicate global hotkeys
+    pub const WKC_GLOBAL_HOTKEY: Self = Self(0x0800);
+    /// All modifiers.
+    pub const WKC_SPECIAL_KEYS: Self = Self(
+        Self::WKC_SHIFT.0
+            | Self::WKC_CTRL.0
+            | Self::WKC_ALT.0
+            | Self::WKC_META.0
+            | Self::WKC_GLOBAL_HOTKEY.0,
+    );
+    /// Escape.
+    pub const WKC_ESC: Self = Self(1);
+    /// Backspace.
+    pub const WKC_BACKSPACE: Self = Self(2);
+    /// Insert.
+    pub const WKC_INSERT: Self = Self(3);
+    /// Delete.
+    pub const WKC_DELETE: Self = Self(4);
     /// Page up.
     pub const WKC_PAGEUP: Self = Self(5);
     /// Page down.
@@ -334,12 +361,79 @@ impl WindowKeyCodes {
     pub const WKC_UP: Self = Self(10);
     /// Arrow down.
     pub const WKC_DOWN: Self = Self(12);
+    /// Return.
+    pub const WKC_RETURN: Self = Self(13);
+    /// Space.
+    pub const WKC_SPACE: Self = Self(32);
+    /// Function key 1.
+    pub const WKC_F1: Self = Self(33);
+    /// Function key 2.
+    pub const WKC_F2: Self = Self(34);
+    /// Function key 3.
+    pub const WKC_F3: Self = Self(35);
+    /// Function key 4.
+    pub const WKC_F4: Self = Self(36);
+    /// Function key 5.
+    pub const WKC_F5: Self = Self(37);
+    /// Function key 6.
+    pub const WKC_F6: Self = Self(38);
+    /// Function key 7.
+    pub const WKC_F7: Self = Self(39);
+    /// Function key 8.
+    pub const WKC_F8: Self = Self(40);
+    /// Function key 9.
+    pub const WKC_F9: Self = Self(41);
+    /// Function key 10.
+    pub const WKC_F10: Self = Self(42);
+    /// Function key 11.
+    pub const WKC_F11: Self = Self(43);
+    /// Function key 12.
+    pub const WKC_F12: Self = Self(44);
+    /// Backquote is the key left of "1": we only store this key here, no matter what character is
+    /// really mapped to it on a particular keyboard.
+    pub const WKC_BACKQUOTE: Self = Self(45);
+    /// Pause.
+    pub const WKC_PAUSE: Self = Self(46);
+    /// Divide, of the numerical keyboard, as those that follow.
+    pub const WKC_NUM_DIV: Self = Self(138);
+    /// Multiply.
+    pub const WKC_NUM_MUL: Self = Self(139);
+    /// Minus.
+    pub const WKC_NUM_MINUS: Self = Self(140);
+    /// Plus.
+    pub const WKC_NUM_PLUS: Self = Self(141);
+    /// Enter.
+    pub const WKC_NUM_ENTER: Self = Self(142);
+    /// The decimal point.
+    pub const WKC_NUM_DECIMAL: Self = Self(143);
+    /// / Forward slash
+    pub const WKC_SLASH: Self = Self(144);
+    /// ; Semicolon
+    pub const WKC_SEMICOLON: Self = Self(145);
+    /// = Equals
+    pub const WKC_EQUALS: Self = Self(146);
+    /// [ Left square bracket
+    pub const WKC_L_BRACKET: Self = Self(147);
+    /// \ Backslash
+    pub const WKC_BACKSLASH: Self = Self(148);
+    /// ] Right square bracket
+    pub const WKC_R_BRACKET: Self = Self(149);
+    /// ' Single quote
+    pub const WKC_SINGLEQUOTE: Self = Self(150);
+    /// , Comma
+    pub const WKC_COMMA: Self = Self(151);
+    /// . Period
+    pub const WKC_PERIOD: Self = Self(152);
+    /// - Minus
+    pub const WKC_MINUS: Self = Self(153);
 }
 
 /// `StringAlignment`: how to align the to-be drawn text.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StringAlignment(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(StringAlignment, u8; to_underlying);
 impl StringAlignment {
     /// Left align the text.
     pub const SA_LEFT: Self = Self(0);

@@ -96,6 +96,7 @@ enum WidgetType : uint8_t {
 
 	WPT_FUNCTION, ///< Widget part for calling a user function.
 	WPT_ENDCONTAINER, ///< Widget part to denote end of a container.
+	WPT_FUNCTION_RUST, ///< Widget part for calling a function of Rust, which only Rust makes.
 
 	/* Pushable window widget types. */
 	WWT_MASK = 0x7F,

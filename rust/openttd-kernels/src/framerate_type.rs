@@ -49,6 +49,8 @@ impl PerformanceElement {
     pub const PFE_GL_LANDSCAPE: Self = Self(6);
     /// Time spent waiting for link graph background jobs
     pub const PFE_GL_LINKGRAPH: Self = Self(7);
+    /// Speed of drawing world and GUI.
+    pub const PFE_DRAWING: Self = Self(8);
     /// Time spent drawing world viewports in GUI
     pub const PFE_DRAWWORLD: Self = Self(9);
     /// Speed of mixing audio samples

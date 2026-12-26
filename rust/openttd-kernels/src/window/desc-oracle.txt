@@ -1,0 +1,3595 @@
+# Every window description of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888, as `_window_descs`
+# (src/window.cpp) holds it when `main` begins. gdb reads it from the reference build; nothing is compiled.
+# Reproduce: python3 tools/oracle-capture.py window_descs (GNU/Linux x86_64, gdb).
+# A block for each description, named by its source file and its place among those of the file. Below its members
+# stands a line for each widget, indented by its container, with the attributes in the order of the parts. What has
+# its default value is left out: an ID or a colour that is not given, and the zeros of the data. Strings, sprites,
+# colours, classes and flags are the numbers of the original, which `table::strings` and the other tables name.
+@@ ai/ai_gui.cpp 0
+class 91 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 94
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_CAPTION colour 10 data string 3821 tip 232
+  WWT_PANEL colour 10 id 0
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,8
+      NWID_VERTICAL pipspace 0,4,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHARROWBTN colour 3 id 1 data
+            WWT_PUSHARROWBTN colour 3 id 2 data arrow 1
+          WWT_TEXT id 3 fill 1,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHARROWBTN colour 3 id 4 data
+            WWT_PUSHARROWBTN colour 3 id 5 data arrow 1
+          WWT_TEXT id 6 fill 1,0
+        NWID_HORIZONTAL flags 1
+          WWT_PUSHTXTBTN colour 3 id 9 resize 1,0 fill 1,0 data string 3831 tip 3832
+          WWT_PUSHTXTBTN colour 3 id 10 resize 1,0 fill 1,0 data string 3833 tip 3834
+      WWT_FRAME colour 10 data string 3837 pipspace 0,4,0
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 10 id 7 minsize 288,112 fill 1,0 data matrix 1x8 tip 3824 scrollbar 8
+          NWID_VSCROLLBAR colour 10 id 8
+        WWT_PUSHTXTBTN colour 3 id 12 fill 1,0 data string 3841 tip 3842
+      NWID_HORIZONTAL pipspace 0,6,0
+        NWID_VERTICAL flags 1
+          WWT_PUSHTXTBTN colour 3 id 11 fill 1,1 data string 3838 tip 3840
+          WWT_PUSHTXTBTN colour 3 id 17 fill 1,1 data string 1707 tip 1722
+        NWID_VERTICAL flags 1
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHTXTBTN colour 3 id 13 resize 1,0 fill 1,0 data string 2081 tip 2082
+            WWT_PUSHTXTBTN colour 3 id 14 fill 1,1 resize 1,0 data string 3870 tip 3871
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHTXTBTN colour 3 id 15 fill 1,1 resize 1,0 data string 3872 tip 3873
+            WWT_PUSHTXTBTN colour 3 id 16 fill 1,1 resize 1,0 data string 3874 tip 3875
+@@ airport_gui.cpp 0
+class 3 parent 0 position 0 flags 1 key toolbar_air size 0x0 hotkeys airtoolbar parts 20
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2325 tip 232
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 0 fill 0,1 toolbarsize 2,1 data sprite 744 tip 2326
+    WWT_PANEL colour 7 minsize 4,0 fill 1,1
+    WWT_IMGBTN colour 7 id 1 fill 0,1 toolbarsize 1,1 data sprite 703 tip 241
+@@ airport_gui.cpp 1
+class 56 parent 3 position 1 flags 1 key - size 0x0 hotkeys - parts 67
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2327 tip 232
+  WWT_PANEL colour 7
+    NWID_VERTICAL pipspace 0,2,0 padding 3,3,3,3
+      NWID_VERTICAL pipspace 0,1,0
+        WWT_LABEL data string 2329 fill 1,0
+        WWT_DROPDOWN colour 14 id 0 fill 1,0 data tip 2328
+        WWT_EMPTY id 6 fill 1,0
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 14 id 1 fill 1,0 data matrix 1x5 tip 2328 scrollbar 2
+          NWID_VSCROLLBAR colour 14 id 2
+        WWT_LABEL data string 2189 fill 1,0
+        NWID_HORIZONTAL
+          WWT_PUSHARROWBTN colour 14 id 4 minsize 12,0 data
+          WWT_LABEL id 3 resize 1,0 fill 1,0
+          WWT_PUSHARROWBTN colour 14 id 5 minsize 12,0 data arrow 1
+        WWT_EMPTY id 7 fill 1,0 minsize 150,0
+        WWT_LABEL data string 2153 fill 1,0
+        NWID_HORIZONTAL pipspace 14,0,14 pipratio 1,0,1
+          NWID_HORIZONTAL flags 1
+            WWT_TEXTBTN colour 14 id 9 minsize 60,12 fill 1,0 data string 2154 tip 2156
+            WWT_TEXTBTN colour 14 id 10 minsize 60,12 fill 1,0 data string 2155 tip 2157
+      WWT_EMPTY id 11 resize 0,1 fill 1,0 mintextlines 2,2,0
+@@ autoreplace_gui.cpp 0
+class 26 parent 0 position 1 flags 1 key replace_vehicle_train size 500x140 hotkeys - parts 105
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL flags 1
+    WWT_PANEL colour 14
+      WWT_LABEL data string 3447 tip 3448 fill 1,1 mintextlines 1,2,0 resize 1,0
+    WWT_PANEL colour 14
+      WWT_LABEL data string 3449 tip 3450 fill 1,1 mintextlines 1,2,0 resize 1,0
+  NWID_HORIZONTAL flags 1
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        WWT_DROPDOWN colour 14 id 13 minsize 136,12 data tip 3471 fill 1,0 resize 1,0
+        WWT_DROPDOWN colour 14 id 14 data tip 3466
+      WWT_PANEL colour 14 resize 1,0
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 1 data string 228 tip 225 fill 1,1
+        WWT_DROPDOWN colour 14 id 3 resize 1,0 fill 1,1 data tip 226
+      NWID_HORIZONTAL
+        WWT_TEXTBTN colour 14 id 2 data string 242 tip 246
+        WWT_PANEL colour 14 resize 1,0 fill 1,1
+  NWID_HORIZONTAL flags 1
+    WWT_MATRIX colour 14 id 4 minsize 216,0 fill 1,1 data matrix 1x0 tip 3455 resize 1,1 scrollbar 5
+    NWID_VSCROLLBAR colour 14 id 5
+    WWT_MATRIX colour 14 id 6 minsize 216,0 fill 1,1 data matrix 1x0 tip 3456 resize 1,1 scrollbar 7
+    NWID_VSCROLLBAR colour 14 id 7
+  NWID_HORIZONTAL flags 1
+    WWT_PANEL colour 14 id 8 minsize 240,122 resize 1,0
+    NWID_VERTICAL
+      WWT_PANEL colour 14 id 9 minsize 240,122 resize 1,0
+      WWT_PUSHTXTBTN colour 14 id 15 minsize 138,12 data tip 3481 fill 1,0 resize 1,0
+  NWID_HORIZONTAL
+    NWID_PUSHBUTTON_DROPDOWN colour 14 id 10 minsize 139,12 data string 3457 tip 3460
+    WWT_PANEL colour 14 id 11 minsize 167,12 data tip 3473 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 12 minsize 150,12 data string 3464 tip 3465
+    WWT_RESIZEBOX colour 14
+@@ autoreplace_gui.cpp 1
+class 26 parent 0 position 1 flags 1 key replace_vehicle_road size 500x140 hotkeys - parts 94
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL flags 1
+    WWT_PANEL colour 14
+      WWT_LABEL data string 3447 tip 3448 fill 1,1 mintextlines 1,2,0 resize 1,0
+    WWT_PANEL colour 14
+      WWT_LABEL data string 3449 tip 3450 fill 1,1 mintextlines 1,2,0 resize 1,0
+  NWID_HORIZONTAL flags 1
+    NWID_VERTICAL
+      WWT_DROPDOWN colour 14 id 16 minsize 136,12 data tip 3472 fill 1,0 resize 1,0
+      WWT_PANEL colour 14 resize 1,0
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 1 data string 228 tip 225 fill 1,1
+        WWT_DROPDOWN colour 14 id 3 resize 1,0 fill 1,1 data tip 226
+      NWID_HORIZONTAL
+        WWT_TEXTBTN colour 14 id 2 data string 242 tip 246
+        WWT_PANEL colour 14 resize 1,0 fill 1,1
+  NWID_HORIZONTAL flags 1
+    WWT_MATRIX colour 14 id 4 minsize 216,0 fill 1,1 data matrix 1x0 tip 3455 resize 1,1 scrollbar 5
+    NWID_VSCROLLBAR colour 14 id 5
+    WWT_MATRIX colour 14 id 6 minsize 216,0 fill 1,1 data matrix 1x0 tip 3456 resize 1,1 scrollbar 7
+    NWID_VSCROLLBAR colour 14 id 7
+  NWID_HORIZONTAL flags 1
+    WWT_PANEL colour 14 id 8 minsize 240,122 resize 1,0
+    WWT_PANEL colour 14 id 9 minsize 240,122 resize 1,0
+  NWID_HORIZONTAL
+    NWID_PUSHBUTTON_DROPDOWN colour 14 id 10 minsize 139,12 data string 3457 tip 3460
+    WWT_PANEL colour 14 id 11 minsize 167,12 data tip 3473 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 12 minsize 150,12 data string 3464 tip 3465
+    WWT_RESIZEBOX colour 14
+@@ autoreplace_gui.cpp 2
+class 26 parent 0 position 1 flags 1 key replace_vehicle size 456x118 hotkeys - parts 87
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 minsize 433,14
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL flags 1
+    WWT_PANEL colour 14
+      WWT_LABEL data string 3447 tip 3448 fill 1,1 mintextlines 1,2,0 resize 1,0
+    WWT_PANEL colour 14
+      WWT_LABEL data string 3449 tip 3450 fill 1,1 mintextlines 1,2,0 resize 1,0
+  NWID_HORIZONTAL flags 1
+    WWT_PANEL colour 14 resize 1,0
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 1 data string 228 tip 225
+        WWT_DROPDOWN colour 14 id 3 resize 1,0 fill 1,1 data tip 226
+      NWID_HORIZONTAL
+        WWT_TEXTBTN colour 14 id 2 data string 242 tip 246
+        WWT_PANEL colour 14 resize 1,0 fill 1,1
+  NWID_HORIZONTAL flags 1
+    WWT_MATRIX colour 14 id 4 minsize 216,0 fill 1,1 data matrix 1x0 tip 3455 resize 1,1 scrollbar 5
+    NWID_VSCROLLBAR colour 14 id 5
+    WWT_MATRIX colour 14 id 6 minsize 216,0 fill 1,1 data matrix 1x0 tip 3456 resize 1,1 scrollbar 7
+    NWID_VSCROLLBAR colour 14 id 7
+  NWID_HORIZONTAL flags 1
+    WWT_PANEL colour 14 id 8 minsize 228,92 resize 1,0
+    WWT_PANEL colour 14 id 9 minsize 228,92 resize 1,0
+  NWID_HORIZONTAL
+    NWID_PUSHBUTTON_DROPDOWN colour 14 id 10 minsize 139,12 data string 3457 tip 3460
+    WWT_PANEL colour 14 id 11 minsize 167,12 data tip 3473 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 12 minsize 138,12 data string 3464 tip 3465
+    WWT_RESIZEBOX colour 14
+@@ bootstrap_gui.cpp 0
+class 96 parent 0 position 0 flags 8 key - size 0x0 hotkeys - parts 3
+  WWT_PANEL colour 0 id 0 resize 1,1
+@@ bootstrap_gui.cpp 1
+class 96 parent 0 position 2 flags 10 key - size 0x0 hotkeys - parts 11
+  NWID_HORIZONTAL
+    WWT_CAPTION colour 14 id 0 data string 2127
+  WWT_PANEL colour 14 id 1
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 2 data string 2129 fill 1,0
+@@ bootstrap_gui.cpp 2
+class 69 parent 0 position 2 flags 10 key - size 0x0 hotkeys - parts 13
+  WWT_CAPTION colour 14 data string 2114 tip 232
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_EMPTY id 0 fill 1,0
+      WWT_EMPTY id 1 fill 1,0 minsize 350,0
+@@ bootstrap_gui.cpp 3
+class 12 parent 0 position 2 flags 8 key - size 0x0 hotkeys - parts 12
+  NWID_HORIZONTAL
+    WWT_CAPTION colour 14 data string 2123 tip 232
+  WWT_PANEL colour 14 id 0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 1 data string 2125
+    WWT_PUSHTXTBTN colour 14 id 2 data string 2126
+@@ bridge_gui.cpp 0
+class 55 parent 3 position 1 flags 1 key build_bridge size 200x114 hotkeys - parts 27
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 data string 2260 tip 232
+    WWT_DEFSIZEBOX colour 7
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        WWT_TEXTBTN colour 7 id 1 fill 1,0 data string 228 tip 225
+        WWT_DROPDOWN colour 7 id 2 fill 1,0 data tip 226
+      WWT_MATRIX colour 7 id 3 fill 1,0 resize 0,22 data matrix 1x0 tip 2262 scrollbar 4
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 7 id 4
+      WWT_RESIZEBOX colour 7
+@@ build_vehicle_gui.cpp 0
+class 54 parent 0 position 1 flags 1 key build_vehicle size 240x268 hotkeys buildvehicle parts 65
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 textstyle 12,0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_VERTICAL
+    NWID_HORIZONTAL
+      WWT_PUSHTXTBTN colour 14 id 1 data string 228 tip 225
+      WWT_DROPDOWN colour 14 id 2 resize 1,0 fill 1,0 data tip 226
+    NWID_HORIZONTAL
+      WWT_TEXTBTN colour 14 id 5
+      WWT_DROPDOWN colour 14 id 3 resize 1,0 fill 1,0 data tip 227
+      WWT_IMGBTN colour 14 id 13 aspect 0.916667,1 resize 0,0 fill 0,1 data sprite 5087 tip 34897
+    WWT_PANEL colour 14
+      WWT_EDITBOX colour 14 id 4 resize 1,0 fill 1,0 padding 2,2,2,2 data string 222 tip 223
+    NWID_VERTICAL flags 1 id 14
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 6 resize 1,1 fill 1,0 data matrix 1x0 scrollbar 7
+    NWID_VSCROLLBAR colour 14 id 7
+  WWT_PANEL colour 14 id 8 minsize 240,122 resize 1,0
+  NWID_HORIZONTAL
+    NWID_SELECTION id 11
+      WWT_PUSHTXTBTN colour 14 id 9 resize 1,0 fill 1,0
+    WWT_PUSHTXTBTN colour 14 id 10 resize 1,0 fill 1,0
+    WWT_PUSHTXTBTN colour 14 id 12 resize 1,0 fill 1,0
+    WWT_RESIZEBOX colour 14
+@@ cheat_gui.cpp 0
+class 93 parent 0 position 1 flags 0 key cheats size 0x0 hotkeys - parts 14
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 1745 tip 232
+    WWT_SHADEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_VERTICAL padding 2,1,2,1
+      WWT_EMPTY id 1
+      WWT_EMPTY id 2
+@@ company_gui.cpp 0
+class 75 parent 0 position 1 flags 0 key company_finances size 0x0 hotkeys - parts 75
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_IMGBTN colour 14 id 1 data sprite 682 tip 238 aspect 0.857143,1
+    WWT_SHADEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_SELECTION id 2
+    WWT_PANEL colour 14
+      NWID_HORIZONTAL padding 2,1,2,1 pipspace 0,6,0
+        WWT_EMPTY id 3 minsize 120,0 fill 0,0
+        WWT_EMPTY id 4 minsize 86,0 fill 0,0
+        WWT_EMPTY id 5 minsize 86,0 fill 0,0
+        WWT_EMPTY id 6 minsize 86,0 fill 0,0
+  WWT_PANEL colour 14
+    NWID_HORIZONTAL padding 2,1,2,1 pipspace 0,6,0 pipratio 0,1,2
+      NWID_VERTICAL
+        WWT_TEXT data string 3129
+        WWT_TEXT data string 3130
+        WWT_TEXT data string 3128 padding 0,2,0,0
+      NWID_VERTICAL
+        WWT_TEXT id 12 alignment 22
+        WWT_TEXT id 10 alignment 22
+        WWT_EMPTY id 11 minsize 0,2
+        WWT_TEXT id 9 alignment 22
+      NWID_SELECTION id 8
+        NWID_VERTICAL pipratio 0,0,1
+          WWT_TEXT id 13
+          WWT_TEXT id 14
+  NWID_SELECTION id 15
+    NWID_HORIZONTAL flags 1
+      WWT_PUSHTXTBTN colour 14 id 16 fill 1,0 data tip 3136
+      WWT_PUSHTXTBTN colour 14 id 17 fill 1,0 data tip 3138
+      WWT_PUSHTXTBTN colour 14 id 18 fill 1,0 data string 3139 tip 3166
+@@ company_gui.cpp 1
+class 28 parent 0 position 1 flags 0 key company_colour_scheme size 0x0 hotkeys - parts 73
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 14 id 1 toolbarsize 1,1 fill 0,1 data sprite 743 tip 1758
+    WWT_IMGBTN colour 14 id 2 toolbarsize 1,1 fill 0,1 data sprite 731 tip 1759
+    WWT_IMGBTN colour 14 id 3 toolbarsize 1,1 fill 0,1 data sprite 732 tip 1760
+    WWT_IMGBTN colour 14 id 4 toolbarsize 1,1 fill 0,1 data sprite 733 tip 1761
+    WWT_IMGBTN colour 14 id 5 toolbarsize 1,1 fill 0,1 data sprite 734 tip 1762
+    WWT_IMGBTN colour 14 id 6 toolbarsize 1,1 fill 0,1 data sprite 5071 tip 1763
+    WWT_IMGBTN colour 14 id 7 toolbarsize 1,1 fill 0,1 data sprite 5072 tip 1764
+    WWT_IMGBTN colour 14 id 8 toolbarsize 1,1 fill 0,1 data sprite 5073 tip 1765
+    WWT_IMGBTN colour 14 id 9 toolbarsize 1,1 fill 0,1 data sprite 5074 tip 1766
+    WWT_PANEL colour 14 fill 1,1 resize 1,0
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 14 minsize 275,0 resize 1,0 fill 1,1 data matrix 1x0 tip 1769 scrollbar 15
+    NWID_VSCROLLBAR colour 14 id 15
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 10 fill 1,1 resize 1,0
+    WWT_DROPDOWN colour 14 id 11 fill 0,1 data tip 1767
+    NWID_SELECTION id 13
+      WWT_DROPDOWN colour 14 id 12 fill 0,1 data tip 1768
+    WWT_RESIZEBOX colour 14
+@@ company_gui.cpp 2
+class 29 parent 0 position 1 flags 1 key - size 0x0 hotkeys - parts 70
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 data string 1797 tip 232
+    WWT_IMGBTN colour 14 id 1 data sprite 682 tip 1803 aspect 0.857143,1
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 2
+      NWID_VERTICAL pipspace 0,2,0 padding 4,4,4,4
+        WWT_EMPTY id 10 minsize 92,119 fill 1,0
+        WWT_PUSHTXTBTN colour 14 id 8 fill 1,0 data string 1800 tip 1801
+        WWT_PUSHTXTBTN colour 14 id 9 fill 1,0 data string 1802 tip 1803
+        NWID_SELECTION id 5
+          NWID_VERTICAL
+            NWID_SPACER fill 1,1 resize 0,1
+            WWT_PUSHTXTBTN colour 14 id 11 fill 1,0 data string 1806 tip 1807
+            WWT_PUSHTXTBTN colour 14 id 12 fill 1,0 data string 1809 tip 1810
+            WWT_PUSHTXTBTN colour 14 id 13 fill 1,0 data string 1814 tip 1815
+    NWID_SELECTION id 6
+      NWID_VERTICAL
+        WWT_MATRIX colour 14 id 14 resize 1,0 fill 1,0 data matrix 1x1
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 14 id 15 resize 1,1 fill 1,1 data matrix 1x0 scrollbar 16
+          NWID_VSCROLLBAR colour 14 id 16
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 3 fill 1,0 resize 1,0 data string 251 tip 1798
+    WWT_PUSHTXTBTN colour 14 id 4 fill 1,0 resize 1,0 data string 252 tip 1799
+    NWID_SELECTION id 7
+      WWT_RESIZEBOX colour 14
+@@ company_gui.cpp 3
+class 86 parent 0 position 1 flags 0 key company_infrastructure size 0x0 hotkeys - parts 19
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 1 fill 1,1 resize 0,1 mintextlines 5,2,0 scrollbar 2
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 14 id 2
+      WWT_RESIZEBOX colour 14
+@@ company_gui.cpp 4
+class 51 parent 0 position 1 flags 0 key company size 0x0 hotkeys - parts 114
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_HORIZONTAL pipspace 0,6,0 padding 4,4,4,4
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_EMPTY id 1 minsize 92,119 fill 1,0
+        WWT_EMPTY id 2 fill 1,1 mintextlines 2,0,0
+      NWID_VERTICAL pipspace 0,2,0
+        NWID_HORIZONTAL pipspace 0,2,0
+          NWID_VERTICAL pipspace 0,2,0
+            WWT_TEXT id 3 fill 1,0
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_LABEL id 4 data string 3144
+              WWT_EMPTY id 5 minsize 30,0 fill 1,1
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_TEXT id 6 data string 3145 alignment 0
+              WWT_EMPTY id 7 mintextlines 4,0,0 fill 1,1
+          NWID_VERTICAL pipspace 0,2,0
+            NWID_SELECTION id 16
+              WWT_PUSHTXTBTN colour 14 id 17 data string 3161 tip 3162
+              WWT_TEXTBTN colour 14 id 18 data string 3159 tip 3160
+            NWID_SELECTION id 19
+              WWT_TEXTBTN colour 14 id 20 data string 3163 tip 3164
+              NWID_SPACER
+        WWT_TEXT id 8 fill 1,0
+        NWID_HORIZONTAL pipspace 0,2,0
+          WWT_TEXT id 9 data string 3152 alignment 0
+          WWT_EMPTY id 10 mintextlines 5,0,0 fill 1,0
+          NWID_VERTICAL pipratio 0,0,1
+            WWT_PUSHTXTBTN colour 14 id 21 data string 3165 tip 3166
+        NWID_HORIZONTAL pipspace 0,2,0 pipratio 1,0,0
+          NWID_VERTICAL pipspace 0,2,0
+            NWID_SELECTION id 24
+              WWT_PUSHTXTBTN colour 14 id 25 data string 3169 tip 3170
+            NWID_SELECTION id 22
+              WWT_PUSHTXTBTN colour 14 id 23 data string 3167 tip 3168
+            NWID_SELECTION id 26
+              WWT_PUSHTXTBTN colour 14 id 27 data string 1973 tip 1974
+  NWID_SELECTION id 11
+    NWID_HORIZONTAL flags 1
+      WWT_PUSHTXTBTN colour 14 id 12 fill 1,0 data string 3171 tip 3172
+      WWT_PUSHTXTBTN colour 14 id 13 fill 1,0 data string 3173 tip 3174
+      WWT_PUSHTXTBTN colour 14 id 14 fill 1,0 data string 3177 tip 3178
+      WWT_PUSHTXTBTN colour 14 id 15 fill 1,0 data string 3175 tip 3176
+@@ company_gui.cpp 5
+class 87 parent 0 position 1 flags 1 key - size 0x0 hotkeys - parts 29
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5
+    WWT_CAPTION colour 5 id 0
+  WWT_PANEL colour 5
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      NWID_HORIZONTAL pipspace 0,6,0
+        WWT_EMPTY id 1 fill 0,1
+        WWT_EMPTY id 2 minsize 240,0 fill 1,1
+      NWID_HORIZONTAL flags 1 pipspace 100,6,100
+        WWT_TEXTBTN colour 5 id 3 minsize 60,12 data string 1729 fill 1,0
+        WWT_TEXTBTN colour 5 id 4 minsize 60,12 data string 1728 fill 1,0
+@@ console_gui.cpp 0
+class 95 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 2
+  WWT_EMPTY id 0 resize 1,1
+@@ date_gui.cpp 0
+class 18 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 31
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 3794 tip 232
+  WWT_PANEL colour 13
+    NWID_VERTICAL pipspace 6,6,6
+      NWID_HORIZONTAL flags 1 pipspace 6,6,6
+        WWT_DROPDOWN colour 12 id 0 fill 1,0 data tip 3797
+        WWT_DROPDOWN colour 12 id 1 fill 1,0 data tip 3798
+        WWT_DROPDOWN colour 12 id 2 fill 1,0 data tip 3799
+      NWID_HORIZONTAL
+        NWID_SPACER fill 1,0
+        WWT_PUSHTXTBTN colour 13 id 3 minsize 100,12 data string 3795 tip 3796
+        NWID_SPACER fill 1,0
+@@ depot_gui.cpp 0
+class 48 parent 0 position 1 flags 0 key depot_train size 362x123 hotkeys - parts 60
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 13 aspect 0.857143,1
+      WWT_PUSHIMGBTN colour 14 id 14 aspect 0.857143,1 data sprite 5080 tip 3369
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 12 aspect 0.857143,1 data sprite 5081
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      WWT_MATRIX colour 14 id 6 resize 1,1 scrollbar 7
+      NWID_SELECTION id 8
+        NWID_HSCROLLBAR colour 14 id 9
+    NWID_VERTICAL
+      WWT_IMGBTN colour 14 id 1 resize 0,1 fill 0,1
+      NWID_SELECTION id 2
+        WWT_IMGBTN colour 14 id 3 data sprite 5001 tip 3423 resize 0,1 fill 0,1
+      WWT_PUSHIMGBTN colour 14 id 4
+      WWT_PUSHIMGBTN colour 14 id 5
+    NWID_VSCROLLBAR colour 14 id 7
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 10 fill 1,1 resize 1,0
+    WWT_TEXTBTN colour 14 id 11 fill 1,1 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 15 aspect 1.250000,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 16 data sprite 3090 aspect 0.916667,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 17 data sprite 3091 aspect 0.916667,1 fill 0,1
+    WWT_RESIZEBOX colour 14
+@@ depot_gui.cpp 1
+class 48 parent 0 position 1 flags 0 key depot_roadveh size 316x97 hotkeys - parts 60
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 13 aspect 0.857143,1
+      WWT_PUSHIMGBTN colour 14 id 14 aspect 0.857143,1 data sprite 5080 tip 3369
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 12 aspect 0.857143,1 data sprite 5081
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      WWT_MATRIX colour 14 id 6 resize 1,1 scrollbar 7
+      NWID_SELECTION id 8
+        NWID_HSCROLLBAR colour 14 id 9
+    NWID_VERTICAL
+      WWT_IMGBTN colour 14 id 1 resize 0,1 fill 0,1
+      NWID_SELECTION id 2
+        WWT_IMGBTN colour 14 id 3 data sprite 5001 tip 3423 resize 0,1 fill 0,1
+      WWT_PUSHIMGBTN colour 14 id 4
+      WWT_PUSHIMGBTN colour 14 id 5
+    NWID_VSCROLLBAR colour 14 id 7
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 10 fill 1,1 resize 1,0
+    WWT_TEXTBTN colour 14 id 11 fill 1,1 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 15 aspect 1.250000,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 16 data sprite 3090 aspect 0.916667,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 17 data sprite 3091 aspect 0.916667,1 fill 0,1
+    WWT_RESIZEBOX colour 14
+@@ depot_gui.cpp 2
+class 48 parent 0 position 1 flags 0 key depot_ship size 306x99 hotkeys - parts 60
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 13 aspect 0.857143,1
+      WWT_PUSHIMGBTN colour 14 id 14 aspect 0.857143,1 data sprite 5080 tip 3369
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 12 aspect 0.857143,1 data sprite 5081
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      WWT_MATRIX colour 14 id 6 resize 1,1 scrollbar 7
+      NWID_SELECTION id 8
+        NWID_HSCROLLBAR colour 14 id 9
+    NWID_VERTICAL
+      WWT_IMGBTN colour 14 id 1 resize 0,1 fill 0,1
+      NWID_SELECTION id 2
+        WWT_IMGBTN colour 14 id 3 data sprite 5001 tip 3423 resize 0,1 fill 0,1
+      WWT_PUSHIMGBTN colour 14 id 4
+      WWT_PUSHIMGBTN colour 14 id 5
+    NWID_VSCROLLBAR colour 14 id 7
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 10 fill 1,1 resize 1,0
+    WWT_TEXTBTN colour 14 id 11 fill 1,1 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 15 aspect 1.250000,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 16 data sprite 3090 aspect 0.916667,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 17 data sprite 3091 aspect 0.916667,1 fill 0,1
+    WWT_RESIZEBOX colour 14
+@@ depot_gui.cpp 3
+class 48 parent 0 position 1 flags 0 key depot_aircraft size 332x99 hotkeys - parts 60
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 13 aspect 0.857143,1
+      WWT_PUSHIMGBTN colour 14 id 14 aspect 0.857143,1 data sprite 5080 tip 3369
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 12 aspect 0.857143,1 data sprite 5081
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      WWT_MATRIX colour 14 id 6 resize 1,1 scrollbar 7
+      NWID_SELECTION id 8
+        NWID_HSCROLLBAR colour 14 id 9
+    NWID_VERTICAL
+      WWT_IMGBTN colour 14 id 1 resize 0,1 fill 0,1
+      NWID_SELECTION id 2
+        WWT_IMGBTN colour 14 id 3 data sprite 5001 tip 3423 resize 0,1 fill 0,1
+      WWT_PUSHIMGBTN colour 14 id 4
+      WWT_PUSHIMGBTN colour 14 id 5
+    NWID_VSCROLLBAR colour 14 id 7
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 10 fill 1,1 resize 1,0
+    WWT_TEXTBTN colour 14 id 11 fill 1,1 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 15 aspect 1.250000,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 16 data sprite 3090 aspect 0.916667,1 fill 0,1
+    WWT_PUSHIMGBTN colour 14 id 17 data sprite 3091 aspect 0.916667,1 fill 0,1
+    WWT_RESIZEBOX colour 14
+@@ dock_gui.cpp 0
+class 3 parent 0 position 0 flags 1 key toolbar_water size 0x0 hotkeys dockstoolbar parts 40
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2312 tip 232
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL_LTR
+    WWT_IMGBTN colour 7 id 0 toolbarsize 1,1 fill 0,1 data sprite 4984 tip 2314
+    WWT_IMGBTN colour 7 id 1 toolbarsize 1,1 fill 0,1 data sprite 5392 tip 2315
+    WWT_PANEL colour 7 minsize 4,0 fill 1,1
+    WWT_IMGBTN colour 7 id 2 toolbarsize 1,1 fill 0,1 data sprite 703 tip 241
+    WWT_IMGBTN colour 7 id 3 toolbarsize 1,1 fill 0,1 data sprite 748 tip 2316
+    WWT_IMGBTN colour 7 id 4 toolbarsize 1,1 fill 0,1 data sprite 746 tip 2317
+    WWT_IMGBTN colour 7 id 5 toolbarsize 1,1 fill 0,1 data sprite 693 tip 2318
+    WWT_IMGBTN colour 7 id 7 toolbarsize 1,1 fill 0,1 data sprite 5041 tip 2319
+@@ dock_gui.cpp 1
+class 4 parent 0 position 1 flags 1 key toolbar_water_scen size 0x0 hotkeys - parts 32
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2313 tip 232
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 0 toolbarsize 1,1 fill 0,1 data sprite 4984 tip 2320
+    WWT_IMGBTN colour 7 id 1 toolbarsize 1,1 fill 0,1 data sprite 5392 tip 2315
+    WWT_PANEL colour 7 minsize 4,0 fill 1,1
+    WWT_IMGBTN colour 7 id 2 toolbarsize 1,1 fill 0,1 data sprite 703 tip 241
+    WWT_IMGBTN colour 7 id 6 toolbarsize 1,1 fill 0,1 data sprite 5032 tip 2321
+    WWT_IMGBTN colour 7 id 7 toolbarsize 1,1 fill 0,1 data sprite 5041 tip 2319
+@@ dock_gui.cpp 2
+class 56 parent 3 position 1 flags 1 key - size 0x0 hotkeys - parts 31
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2324 tip 232
+  WWT_PANEL colour 7 id 0
+    NWID_VERTICAL pipspace 0,2,0 padding 3,3,3,3
+      NWID_VERTICAL pipspace 0,1,0
+        WWT_LABEL id 3 data string 2153 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 14,0,14
+          WWT_TEXTBTN colour 14 id 1 minsize 60,12 fill 1,0 data string 2154 tip 2156
+          WWT_TEXTBTN colour 14 id 2 minsize 60,12 fill 1,0 data string 2155 tip 2157
+      WWT_EMPTY id 4 resize 0,1 mintextlines 2,2,0
+@@ dock_gui.cpp 3
+class 59 parent 3 position 1 flags 1 key - size 0x0 hotkeys - parts 16
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2322 tip 232
+  WWT_PANEL colour 7 id 0
+    NWID_HORIZONTAL_LTR pipspace 0,2,0 pipratio 1,0,1 padding 3,3,3,3
+      WWT_TEXTBTN colour 14 id 1 data tip 2323
+      WWT_TEXTBTN colour 14 id 2 data tip 2323
+@@ dropdown.cpp 0
+class 16 parent 0 position 0 flags 4 key - size 0x0 hotkeys - parts 8
+  NWID_HORIZONTAL
+    WWT_PANEL colour 16 id 0 scrollbar 2
+    NWID_SELECTION id 1
+      NWID_VSCROLLBAR colour 16 id 2
+@@ engine_gui.cpp 0
+class 88 parent 0 position 2 flags 1 key - size 0x0 hotkeys - parts 23
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5
+    WWT_CAPTION colour 5 data string 3425 tip 232
+  WWT_PANEL colour 5
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_EMPTY id 0 minsize 300,0 fill 1,0
+      NWID_HORIZONTAL flags 1 pipspace 85,6,85
+        WWT_PUSHTXTBTN colour 5 id 1 data string 1729 fill 1,0
+        WWT_PUSHTXTBTN colour 5 id 2 data string 1728 fill 1,0
+@@ error_gui.cpp 0
+class 9 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 11
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 4
+    WWT_CAPTION colour 4 id 0 data string 3924
+  WWT_PANEL colour 4
+    WWT_EMPTY id 2 padding 20,10,20,10 fill 1,0 minsize 236,0
+@@ error_gui.cpp 1
+class 9 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 16
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 4
+    WWT_CAPTION colour 4 id 0
+  WWT_PANEL colour 4
+    NWID_HORIZONTAL
+      WWT_EMPTY id 1 padding 2,2,0,2 fill 0,1 minsize 92,119
+      WWT_EMPTY id 2 padding 20,10,20,10 fill 1,1 minsize 236,0
+@@ fios_gui.cpp 0
+class 14 parent 0 position 2 flags 0 key load_game size 500x294 hotkeys - parts 83
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_DEFSIZEBOX colour 14
+  WWT_PANEL colour 14 id 4 fill 1,0 resize 1,0
+  NWID_HORIZONTAL flags 1
+    NWID_VERTICAL
+      WWT_PANEL colour 14 fill 1,1 resize 1,1
+        NWID_HORIZONTAL padding 0,1,0,1 pipspace 6,6,0
+          WWT_TEXT fill 0,1 data string 2629
+          WWT_EDITBOX colour 14 id 3 fill 1,0 resize 1,0 data string 222 tip 223
+      NWID_HORIZONTAL
+        NWID_HORIZONTAL flags 1
+          WWT_PUSHTXTBTN colour 14 id 1 data string 260 tip 225 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 14 id 2 data string 261 tip 225 fill 1,0 resize 1,0
+        WWT_PUSHIMGBTN colour 14 id 6 aspect 1.000000,1 data sprite 4945 tip 2613
+      NWID_HORIZONTAL
+        WWT_PANEL colour 14 id 5
+          WWT_INSET colour 14 id 7 fill 1,1 padding 2,2,2,2 data tip 2615 resize 1,10 scrollbar 8
+        NWID_VSCROLLBAR colour 14 id 8
+      NWID_SELECTION id 13
+        WWT_PUSHTXTBTN colour 14 id 9 resize 1,0 data string 1707 tip 1722
+    NWID_VERTICAL
+      WWT_PANEL colour 14 id 14 resize 1,1 fill 1,1
+      WWT_PUSHTXTBTN colour 14 id 17 data string 2785 tip 2786 fill 1,0 resize 1,0
+      NWID_HORIZONTAL
+        NWID_HORIZONTAL flags 1
+          WWT_PUSHTXTBTN colour 14 id 15 data string 2669 tip 2670 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 14 id 16 data string 2621 tip 2622 fill 1,0 resize 1,0
+        WWT_RESIZEBOX colour 14
+@@ fios_gui.cpp 1
+class 14 parent 0 position 2 flags 0 key load_heightmap size 257x320 hotkeys - parts 62
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_DEFSIZEBOX colour 14
+  WWT_PANEL colour 14 id 4 fill 1,0 resize 1,0
+  WWT_PANEL colour 14 fill 1,1 resize 1,1
+    NWID_HORIZONTAL padding 0,1,0,1 pipspace 6,6,0
+      WWT_TEXT fill 0,1 data string 2629
+      WWT_EDITBOX colour 14 id 3 fill 1,0 resize 1,0 data string 222 tip 223
+  NWID_HORIZONTAL
+    NWID_HORIZONTAL flags 1
+      WWT_PUSHTXTBTN colour 14 id 1 data string 260 tip 225 fill 1,0 resize 1,0
+      WWT_PUSHTXTBTN colour 14 id 2 data string 261 tip 225 fill 1,0 resize 1,0
+    WWT_PUSHIMGBTN colour 14 id 6 aspect 1.000000,1 data sprite 4945 tip 2613
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 5
+      WWT_INSET colour 14 id 7 fill 1,1 padding 2,2,2,2 data tip 2615 resize 1,10 scrollbar 8
+    NWID_VSCROLLBAR colour 14 id 8
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 9 resize 1,0 fill 1,0 data string 1707 tip 1722
+    WWT_PUSHTXTBTN colour 14 id 16 resize 1,0 fill 1,0 data string 2621 tip 2623
+    WWT_RESIZEBOX colour 14
+@@ fios_gui.cpp 2
+class 14 parent 0 position 2 flags 0 key load_town_data size 257x320 hotkeys - parts 58
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_DEFSIZEBOX colour 14
+  WWT_PANEL colour 14 id 4 fill 1,0 resize 1,0
+  WWT_PANEL colour 14 fill 1,1 resize 1,1
+    NWID_HORIZONTAL padding 0,1,0,1 pipspace 6,6,0
+      WWT_TEXT fill 0,1 data string 2629
+      WWT_EDITBOX colour 14 id 3 fill 1,0 resize 1,0 data string 222 tip 223
+  NWID_HORIZONTAL
+    NWID_HORIZONTAL flags 1
+      WWT_PUSHTXTBTN colour 14 id 1 data string 260 tip 225 fill 1,0 resize 1,0
+      WWT_PUSHTXTBTN colour 14 id 2 data string 261 tip 225 fill 1,0 resize 1,0
+    WWT_PUSHIMGBTN colour 14 id 6 aspect 1.000000,1 data sprite 4945 tip 2613
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 5
+      WWT_INSET colour 14 id 7 fill 1,1 padding 2,2,2,2 data tip 2615 resize 1,10 scrollbar 8
+    NWID_VSCROLLBAR colour 14 id 8
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 16 resize 1,0 fill 1,0 data string 2621 tip 2624
+    WWT_RESIZEBOX colour 14
+@@ fios_gui.cpp 3
+class 14 parent 0 position 2 flags 0 key save_game size 500x294 hotkeys - parts 84
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_DEFSIZEBOX colour 14
+  WWT_PANEL colour 14 id 4 fill 1,0 resize 1,0
+  NWID_HORIZONTAL flags 1
+    NWID_VERTICAL
+      WWT_PANEL colour 14 fill 1,1 resize 1,1
+        NWID_HORIZONTAL padding 0,1,0,1 pipspace 6,6,0
+          WWT_TEXT fill 0,1 data string 2629
+          WWT_EDITBOX colour 14 id 3 fill 1,0 resize 1,0 data string 222 tip 223
+      NWID_HORIZONTAL
+        NWID_HORIZONTAL flags 1
+          WWT_PUSHTXTBTN colour 14 id 1 data string 260 tip 225 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 14 id 2 data string 261 tip 225 fill 1,0 resize 1,0
+        WWT_PUSHIMGBTN colour 14 id 6 aspect 1.000000,1 data sprite 4945 tip 2613
+      NWID_HORIZONTAL
+        WWT_PANEL colour 14 id 5
+          WWT_INSET colour 14 id 7 padding 2,2,2,2 data tip 2615 resize 1,10 scrollbar 8
+        NWID_VSCROLLBAR colour 14 id 8
+      WWT_PANEL colour 14
+        WWT_EDITBOX colour 14 id 10 padding 2,2,2,2 fill 1,0 resize 1,0 data string 2636 tip 2616
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 11 data string 2617 tip 2618 fill 1,0 resize 1,0
+        WWT_PUSHTXTBTN colour 14 id 12 data string 2619 tip 2620 fill 1,0 resize 1,0
+    NWID_VERTICAL
+      WWT_PANEL colour 14 id 14 resize 1,1 fill 1,1
+      NWID_HORIZONTAL
+        WWT_PANEL colour 14 resize 1,0 fill 1,1
+        WWT_RESIZEBOX colour 14
+@@ framerate_gui.cpp 0
+class 104 parent 0 position 1 flags 0 key framerate_display size 0x0 hotkeys - parts 50
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_VERTICAL padding 6,6,6,6 pipspace 0,2,0
+      WWT_TEXT id 1 data tip 2558 fill 1,0 resize 1,0
+      WWT_TEXT id 2 data tip 2560 fill 1,0 resize 1,0
+      WWT_TEXT id 3 data tip 2562 fill 1,0 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14
+      NWID_VERTICAL padding 6,6,6,6 pipspace 0,8,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          WWT_EMPTY id 5 scrollbar 9
+          WWT_EMPTY id 6 scrollbar 9
+          WWT_EMPTY id 7 scrollbar 9
+          WWT_EMPTY id 8 scrollbar 9
+        WWT_TEXT id 4 fill 1,0 resize 1,0
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 14 id 9
+      WWT_RESIZEBOX colour 14
+@@ framerate_gui.cpp 1
+class 105 parent 0 position 1 flags 0 key frametime_graph size 140x90 hotkeys - parts 12
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 textstyle 12,0
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_VERTICAL padding 6,6,6,6
+      WWT_EMPTY id 1
+@@ game/game_gui.cpp 0
+class 91 parent 0 position 2 flags 0 key settings_gs_config size 500x350 hotkeys - parts 84
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_CAPTION colour 10 data string 3822 tip 232
+    WWT_DEFSIZEBOX colour 10
+  WWT_PANEL colour 10 id 0
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,0
+      WWT_FRAME colour 10 data string 3835 fill 1,0 resize 1,0
+        WWT_MATRIX colour 10 id 1 minsize 288,14 fill 1,1 resize 1,0 data matrix 1x1 tip 3823
+      WWT_FRAME colour 10 data string 3836 fill 1,1 resize 1,0 pipspace 0,4,0
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 10 id 2 fill 1,0 resize 1,1 minsize 188,182 data matrix 1x0 scrollbar 3
+          NWID_VSCROLLBAR colour 10 id 3
+        WWT_PUSHTXTBTN colour 3 id 10 fill 1,0 resize 1,0 data string 3861
+      NWID_HORIZONTAL pipspace 0,6,0
+        NWID_VERTICAL flags 1
+          WWT_PUSHTXTBTN colour 3 id 4 fill 1,1 resize 1,0 data string 3839 tip 3840
+          WWT_PUSHTXTBTN colour 3 id 9 fill 1,1 resize 1,0 data string 1707 tip 1722
+        NWID_VERTICAL flags 1
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHTXTBTN colour 3 id 5 resize 1,0 fill 1,0 data string 2081 tip 2082
+            WWT_PUSHTXTBTN colour 3 id 6 fill 1,1 resize 1,0 minsize 93,0 data string 3870 tip 3871
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHTXTBTN colour 3 id 7 fill 1,1 resize 1,0 data string 3872 tip 3873
+            WWT_PUSHTXTBTN colour 3 id 8 fill 1,1 resize 1,0 data string 3874 tip 3875
+    NWID_HORIZONTAL
+      NWID_SPACER fill 1,0 resize 1,0
+      WWT_RESIZEBOX colour 10 data resizebox 1 tip 237
+@@ genworld_gui.cpp 0
+class 65 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 224
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 2637
+  WWT_PANEL colour 13
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,8
+      NWID_HORIZONTAL pipspace 0,6,0 pipratio 1,1,1
+        WWT_IMGBTN_2 colour 12 id 0 data sprite 4882 tip 1715
+        WWT_IMGBTN_2 colour 12 id 1 data sprite 4884 tip 1716
+        WWT_IMGBTN_2 colour 12 id 2 data sprite 4886 tip 1717
+        WWT_IMGBTN_2 colour 12 id 3 data sprite 4888 tip 1718
+      NWID_HORIZONTAL pipspace 0,6,0
+        NWID_HORIZONTAL pipspace 0,2,0
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            WWT_TEXT data string 2638 tip 2639 fill 1,1
+            WWT_TEXT data string 2661 tip 1244 fill 1,1
+            WWT_TEXT data string 2666 tip 1264 fill 1,1
+            WWT_TEXT data string 2665 tip 1258 fill 1,1
+            WWT_TEXT data string 2664 tip 1266 fill 1,1
+            WWT_TEXT data string 2696 tip 2697 fill 1,1
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_DROPDOWN colour 12 id 4 data tip 2639 fill 1,1
+              WWT_TEXT data string 2640 fill 0,1 alignment 5
+              WWT_DROPDOWN colour 12 id 5 data tip 2639 fill 1,1
+            WWT_DROPDOWN colour 12 id 26 data tip 1244 fill 1,1
+            WWT_DROPDOWN colour 12 id 30 data tip 1264 fill 1,1
+            WWT_DROPDOWN colour 12 id 29 data tip 1258 fill 1,1
+            WWT_DROPDOWN colour 12 id 28 data tip 1266 fill 1,1
+            WWT_DROPDOWN colour 12 id 31 data tip 2697 fill 1,1
+        NWID_HORIZONTAL pipspace 0,2,0
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            NWID_SELECTION id 39
+              WWT_TEXT data string 2653 tip 1252 fill 1,1
+              WWT_TEXT data string 2657 tip 1255 fill 1,1
+              NWID_SPACER fill 1,1
+            WWT_TEXT data string 2645 tip 2646 fill 1,1
+            WWT_TEXT data string 2643 tip 2644 fill 1,1
+            WWT_TEXT data string 2641 tip 2642 fill 1,1
+            WWT_TEXT data string 2647 tip 2648 fill 1,1
+            WWT_TEXT data string 2662 tip 2663 fill 1,1
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            NWID_SELECTION id 40
+              NWID_HORIZONTAL
+                WWT_IMGBTN colour 12 id 16 data sprite 4941 tip 2655 fill 0,1 aspect 0.916667,1
+                WWT_TEXTBTN colour 12 id 17 data tip 1252 fill 1,1
+                WWT_IMGBTN colour 12 id 18 data sprite 4942 tip 2654 fill 0,1 aspect 0.916667,1
+              NWID_HORIZONTAL
+                WWT_IMGBTN colour 12 id 19 data sprite 4941 tip 2659 fill 0,1 aspect 0.916667,1
+                WWT_TEXTBTN colour 12 id 20 data tip 1255 fill 1,1
+                WWT_IMGBTN colour 12 id 21 data sprite 4942 tip 2658 fill 0,1 aspect 0.916667,1
+              NWID_SPACER fill 1,1
+            NWID_HORIZONTAL
+              WWT_IMGBTN colour 12 id 13 data sprite 4941 tip 343 fill 0,1 aspect 0.916667,1
+              WWT_PUSHTXTBTN colour 12 id 14 data tip 2646 fill 1,1
+              WWT_IMGBTN colour 12 id 15 data sprite 4942 tip 344 fill 0,1 aspect 0.916667,1
+            WWT_DROPDOWN colour 12 id 7 data tip 2644 fill 1,1
+            WWT_DROPDOWN colour 12 id 6 data tip 2642 fill 1,1
+            WWT_DROPDOWN colour 12 id 8 data tip 2648 fill 1,1
+            WWT_DROPDOWN colour 12 id 27 data tip 2663 fill 1,1
+      NWID_VERTICAL
+        NWID_HORIZONTAL flags 1
+          WWT_TEXT data string 2698 padding 0,0,2,0 fill 1,1 alignment 6
+          WWT_TEXTBTN colour 12 id 32 data tip 2702 fill 1,1
+          WWT_TEXTBTN colour 12 id 33 data tip 2703 fill 1,1
+          WWT_TEXT data string 2699 padding 2,0,0,0 fill 1,1
+        NWID_HORIZONTAL flags 1
+          WWT_TEXT data string 2701 padding 0,0,2,0 fill 1,1 alignment 6
+          WWT_TEXTBTN colour 12 id 35 data tip 2705 fill 1,1
+          WWT_TEXTBTN colour 12 id 34 data tip 2704 fill 1,1
+          WWT_TEXT data string 2700 padding 2,0,0,0 fill 1,1
+      NWID_HORIZONTAL flags 1
+        WWT_PUSHTXTBTN colour 12 id 36 mintextlines 2,0,0 data string 2671 tip 2672 fill 1,0
+        WWT_PUSHTXTBTN colour 12 id 37 mintextlines 2,0,0 data string 2673 tip 2674 fill 1,0
+        WWT_PUSHTXTBTN colour 12 id 38 mintextlines 2,0,0 data string 2669 tip 2670 fill 1,0
+      WWT_PUSHTXTBTN colour 6 id 9 mintextlines 3,0,0 data string 2667 tip 2668 fill 1,1
+@@ genworld_gui.cpp 1
+class 65 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 205
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 2637
+  WWT_PANEL colour 13
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,8
+      NWID_HORIZONTAL pipspace 0,6,0 pipratio 1,1,1
+        WWT_IMGBTN_2 colour 12 id 0 data sprite 4882 tip 1715
+        WWT_IMGBTN_2 colour 12 id 1 data sprite 4884 tip 1716
+        WWT_IMGBTN_2 colour 12 id 2 data sprite 4886 tip 1717
+        WWT_IMGBTN_2 colour 12 id 3 data sprite 4888 tip 1718
+      NWID_HORIZONTAL pipspace 0,2,0
+        WWT_TEXT data string 2713 tip 2714
+        WWT_TEXT id 23 textstyle 6,0 data tip 2714 fill 1,0
+      NWID_HORIZONTAL pipspace 0,6,0
+        NWID_HORIZONTAL pipspace 0,2,0
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            WWT_TEXT data string 2715 tip 2716 fill 1,1
+            WWT_TEXT data string 2638 tip 2639 fill 1,1
+            WWT_TEXT data string 2712 tip 1277 fill 1,1
+            WWT_TEXT data string 2649 tip 2650 fill 1,1
+            WWT_TEXT data string 2664 tip 1266 fill 1,1
+            WWT_TEXT data string 2696 tip 2697 fill 1,1
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            WWT_TEXT id 24 data string 2717 tip 2716 fill 1,1
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_DROPDOWN colour 12 id 4 data tip 2639 fill 1,1
+              WWT_TEXT data string 2640 fill 0,1 alignment 5
+              WWT_DROPDOWN colour 12 id 5 data tip 2639 fill 1,1
+            WWT_DROPDOWN colour 12 id 25 data tip 1277 fill 1,1
+            NWID_HORIZONTAL
+              WWT_IMGBTN colour 12 id 10 data sprite 4941 tip 2652 fill 0,1 aspect 0.916667,1
+              WWT_TEXTBTN colour 12 id 11 data tip 2650 fill 1,1
+              WWT_IMGBTN colour 12 id 12 data sprite 4942 tip 2651 fill 0,1 aspect 0.916667,1
+            WWT_DROPDOWN colour 12 id 28 data tip 1266 fill 1,1
+            WWT_DROPDOWN colour 12 id 31 data tip 2697 fill 1,1
+        NWID_HORIZONTAL pipspace 0,2,0
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            NWID_SELECTION id 39
+              WWT_TEXT data string 2653 tip 1252 fill 1,1
+              WWT_TEXT data string 2657 tip 1255 fill 1,1
+              NWID_SPACER fill 1,1
+            WWT_TEXT data string 2645 tip 2646 fill 1,1
+            WWT_TEXT data string 2643 tip 2644 fill 1,1
+            WWT_TEXT data string 2641 tip 2642 fill 1,1
+            WWT_TEXT data string 2647 tip 2648 fill 1,1
+            NWID_SPACER fill 1,1
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            NWID_SELECTION id 40
+              NWID_HORIZONTAL
+                WWT_IMGBTN colour 12 id 16 data sprite 4941 tip 2655 fill 0,1 aspect 0.916667,1
+                WWT_TEXTBTN colour 12 id 17 data tip 1252 fill 1,1
+                WWT_IMGBTN colour 12 id 18 data sprite 4942 tip 2654 fill 0,1 aspect 0.916667,1
+              NWID_HORIZONTAL
+                WWT_IMGBTN colour 12 id 19 data sprite 4941 tip 2659 fill 0,1 aspect 0.916667,1
+                WWT_TEXTBTN colour 12 id 20 data tip 1255 fill 1,1
+                WWT_IMGBTN colour 12 id 21 data sprite 4942 tip 2658 fill 0,1 aspect 0.916667,1
+              NWID_SPACER fill 1,1
+            NWID_HORIZONTAL
+              WWT_IMGBTN colour 12 id 13 data sprite 4941 tip 343 fill 0,1 aspect 0.916667,1
+              WWT_PUSHTXTBTN colour 12 id 14 data tip 2646 fill 1,1
+              WWT_IMGBTN colour 12 id 15 data sprite 4942 tip 344 fill 0,1 aspect 0.916667,1
+            WWT_DROPDOWN colour 12 id 7 data tip 2644 fill 1,1
+            WWT_DROPDOWN colour 12 id 6 data tip 2642 fill 1,1
+            WWT_DROPDOWN colour 12 id 8 data tip 2648 fill 1,1
+            NWID_SPACER fill 1,1
+      NWID_HORIZONTAL flags 1
+        WWT_PUSHTXTBTN colour 12 id 36 mintextlines 2,0,0 data string 2671 tip 2672 fill 1,0
+        WWT_PUSHTXTBTN colour 12 id 37 mintextlines 2,0,0 data string 2673 tip 2674 fill 1,0
+        WWT_PUSHTXTBTN colour 12 id 38 mintextlines 2,0,0 data string 2669 tip 2670 fill 1,0
+      WWT_PUSHTXTBTN colour 6 id 9 mintextlines 3,0,0 data string 2667 tip 2668 fill 1,1
+@@ genworld_gui.cpp 2
+class 65 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 92
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 2723
+  WWT_PANEL colour 13
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,8
+      NWID_HORIZONTAL pipspace 0,6,0 pipratio 1,1,1
+        WWT_IMGBTN_2 colour 12 id 0 data sprite 4882 tip 1715
+        WWT_IMGBTN_2 colour 12 id 1 data sprite 4884 tip 1716
+        WWT_IMGBTN_2 colour 12 id 2 data sprite 4886 tip 1717
+        WWT_IMGBTN_2 colour 12 id 3 data sprite 4888 tip 1718
+      NWID_HORIZONTAL pipspace 0,6,0
+        NWID_VERTICAL flags 1 pipspace 0,4,0
+          WWT_PUSHTXTBTN colour 6 id 4 data string 2724 tip 2725 fill 1,1
+          WWT_PUSHTXTBTN colour 6 id 5 data string 2726 tip 2372 fill 1,1
+        NWID_HORIZONTAL pipspace 0,2,0
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            WWT_TEXT data string 2638 tip 2639 fill 0,1
+            WWT_TEXT data string 2645 tip 2646 fill 0,1
+            WWT_TEXT data string 2727 tip 2728 fill 0,1
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_DROPDOWN colour 12 id 6 data tip 2639 fill 1,1
+              WWT_TEXT data string 2640 fill 0,1 alignment 5
+              WWT_DROPDOWN colour 12 id 7 data tip 2639 fill 1,1
+            NWID_HORIZONTAL
+              WWT_IMGBTN colour 12 id 8 fill 0,1 data sprite 4941 tip 343 aspect 0.916667,1
+              WWT_PUSHTXTBTN colour 12 id 9 fill 1,1 data tip 2646
+              WWT_IMGBTN colour 12 id 10 fill 0,1 data sprite 4942 tip 344 aspect 0.916667,1
+            NWID_HORIZONTAL
+              WWT_IMGBTN colour 12 id 11 fill 0,1 data sprite 4941 tip 2729 aspect 0.916667,1
+              WWT_PUSHTXTBTN colour 12 id 12 fill 1,1 data tip 2728
+              WWT_IMGBTN colour 12 id 13 fill 0,1 data sprite 4942 tip 2730 aspect 0.916667,1
+@@ genworld_gui.cpp 3
+class 66 parent 0 position 2 flags 8 key - size 0x0 hotkeys - parts 15
+  WWT_CAPTION colour 14 data string 2732 tip 232
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_EMPTY id 0 fill 1,0
+      WWT_EMPTY id 1 fill 1,0
+      WWT_TEXTBTN colour 15 id 2 data string 2733 fill 1,0
+@@ goal_gui.cpp 0
+class 38 parent 0 position 1 flags 0 key list_goals size 500x127 hotkeys - parts 27
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    NWID_SELECTION id 1
+      WWT_PUSHTXTBTN colour 13 id 2 minsize 50,0 data string 2979 tip 2980
+      WWT_PUSHTXTBTN colour 13 id 3 minsize 50,0 data string 2981 tip 2982
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    WWT_PANEL colour 13 id 4 data tip 2987 scrollbar 5 resize 1,1 mintextlines 2,0,0
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 13 id 5
+      WWT_RESIZEBOX colour 13
+@@ goal_gui.cpp 1
+class 13 parent 0 position 2 flags 1 key - size 0x0 hotkeys - parts 37
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5
+    WWT_CAPTION colour 5 id 0 data string 2988 tip 232
+  WWT_PANEL colour 5
+    NWID_VERTICAL padding 20,10,20,10 pipspace 0,8,0
+      WWT_EMPTY id 1 minsize 300,0 fill 1,0
+      NWID_SELECTION id 2
+        NWID_HORIZONTAL flags 1 pipspace 85,6,85
+          WWT_PUSHTXTBTN colour 5 id 3 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 65,6,65
+          WWT_PUSHTXTBTN colour 5 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 5 id 4 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 25,6,25
+          WWT_PUSHTXTBTN colour 5 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 5 id 4 fill 1,0
+          WWT_PUSHTXTBTN colour 5 id 5 fill 1,0
+@@ goal_gui.cpp 2
+class 13 parent 0 position 2 flags 1 key - size 0x0 hotkeys - parts 37
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5
+    WWT_CAPTION colour 5 id 0 data string 2989 tip 232
+  WWT_PANEL colour 5
+    NWID_VERTICAL padding 20,10,20,10 pipspace 0,8,0
+      WWT_EMPTY id 1 minsize 300,0 fill 1,0
+      NWID_SELECTION id 2
+        NWID_HORIZONTAL flags 1 pipspace 85,6,85
+          WWT_PUSHTXTBTN colour 5 id 3 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 65,6,65
+          WWT_PUSHTXTBTN colour 5 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 5 id 4 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 25,6,25
+          WWT_PUSHTXTBTN colour 5 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 5 id 4 fill 1,0
+          WWT_PUSHTXTBTN colour 5 id 5 fill 1,0
+@@ goal_gui.cpp 3
+class 13 parent 0 position 2 flags 1 key - size 0x0 hotkeys - parts 37
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 3
+    WWT_CAPTION colour 3 id 0 data string 2990 tip 232
+  WWT_PANEL colour 3
+    NWID_VERTICAL padding 20,10,20,10 pipspace 0,8,0
+      WWT_EMPTY id 1 minsize 300,0 fill 1,0
+      NWID_SELECTION id 2
+        NWID_HORIZONTAL flags 1 pipspace 85,6,85
+          WWT_PUSHTXTBTN colour 3 id 3 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 65,6,65
+          WWT_PUSHTXTBTN colour 3 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 3 id 4 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 25,6,25
+          WWT_PUSHTXTBTN colour 3 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 3 id 4 fill 1,0
+          WWT_PUSHTXTBTN colour 3 id 5 fill 1,0
+@@ goal_gui.cpp 4
+class 13 parent 0 position 2 flags 1 key - size 0x0 hotkeys - parts 37
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 4
+    WWT_CAPTION colour 4 id 0 data string 2991 tip 232
+  WWT_PANEL colour 4
+    NWID_VERTICAL padding 20,10,20,10 pipspace 0,8,0
+      WWT_EMPTY id 1 minsize 300,0 fill 1,0
+      NWID_SELECTION id 2
+        NWID_HORIZONTAL flags 1 pipspace 85,6,85
+          WWT_PUSHTXTBTN colour 3 id 3 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 65,6,65
+          WWT_PUSHTXTBTN colour 3 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 3 id 4 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 25,6,25
+          WWT_PUSHTXTBTN colour 3 id 3 fill 1,0
+          WWT_PUSHTXTBTN colour 3 id 4 fill 1,0
+          WWT_PUSHTXTBTN colour 3 id 5 fill 1,0
+@@ graph_gui.cpp 0
+class 74 parent 0 position 1 flags 0 key graph_legend size 0x0 hotkeys - parts 10
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 527 tip 232
+    WWT_SHADEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 0
+    function
+@@ graph_gui.cpp 1
+class 77 parent 0 position 1 flags 0 key graph_operating_profit size 0x0 hotkeys - parts 27
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 495 tip 232
+    WWT_PUSHTXTBTN colour 13 id 0 minsize 50,0 data string 489 tip 490
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1
+    WWT_EMPTY id 3 minsize 576,160 fill 1,1 resize 1,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 2
+class 76 parent 0 position 1 flags 0 key graph_income size 0x0 hotkeys - parts 27
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 496 tip 232
+    WWT_PUSHTXTBTN colour 13 id 0 minsize 50,0 data string 489 tip 490
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1
+    WWT_EMPTY id 3 minsize 576,128 fill 1,1 resize 1,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 3
+class 78 parent 0 position 1 flags 0 key graph_delivered_cargo size 0x0 hotkeys - parts 27
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 497 tip 232
+    WWT_PUSHTXTBTN colour 13 id 0 minsize 50,0 data string 489 tip 490
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1
+    WWT_EMPTY id 3 minsize 576,128 fill 1,1 resize 1,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 4
+class 79 parent 0 position 1 flags 0 key graph_performance size 0x0 hotkeys - parts 30
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 498 tip 232
+    WWT_PUSHTXTBTN colour 13 id 13 minsize 50,0 data string 542 tip 526
+    WWT_PUSHTXTBTN colour 13 id 0 minsize 50,0 data string 489 tip 490
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1
+    WWT_EMPTY id 3 minsize 576,224 fill 1,1 resize 1,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 5
+class 80 parent 0 position 1 flags 0 key graph_company_value size 0x0 hotkeys - parts 27
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 499 tip 232
+    WWT_PUSHTXTBTN colour 13 id 0 minsize 50,0 data string 489 tip 490
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1
+    WWT_EMPTY id 3 minsize 576,224 fill 1,1 resize 1,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 6
+class 82 parent 0 position 1 flags 0 key graph_cargo_payment_rates size 0x0 hotkeys - parts 62
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 508 tip 232
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1 minsize 568,128
+    WWT_TEXT id 5 fill 1,0 resize 1,0 padding 0,2,0,2 data string 511 textstyle 16,1 alignment 5
+    NWID_HORIZONTAL
+      WWT_EMPTY id 3 minsize 495,0 fill 1,1 resize 1,1
+      NWID_VERTICAL
+        NWID_SPACER minsize 0,24 fill 0,1
+        WWT_PUSHTXTBTN colour 13 id 7 data string 512 tip 514 fill 1,0
+        WWT_PUSHTXTBTN colour 13 id 8 data string 513 tip 515 fill 1,0
+        NWID_SPACER minsize 0,4
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 13 id 9 fill 1,0 resize 0,2 data matrix 1x0 tip 516 scrollbar 10
+          NWID_VSCROLLBAR colour 13 id 10
+        NWID_SPACER minsize 0,24 fill 0,1
+      NWID_SPACER minsize 5,0 fill 0,1 resize 0,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 7
+class 84 parent 50 position 1 flags 0 key graph_industry_production size 0x0 hotkeys - parts 66
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 2
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1 minsize 568,128
+    NWID_HORIZONTAL
+      WWT_EMPTY id 3 minsize 495,0 fill 1,1 resize 1,1
+      NWID_VERTICAL
+        NWID_SPACER minsize 0,24 fill 0,1
+        WWT_MATRIX colour 13 id 11 fill 1,0 resize 0,0 data matrix 1x0 tip 506
+        NWID_SPACER minsize 0,4
+        WWT_PUSHTXTBTN colour 13 id 7 data string 512 tip 514 fill 1,0
+        WWT_PUSHTXTBTN colour 13 id 8 data string 513 tip 515 fill 1,0
+        NWID_SPACER minsize 0,4
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 13 id 9 fill 1,0 resize 0,2 data matrix 1x0 tip 516 scrollbar 10
+          NWID_VSCROLLBAR colour 13 id 10
+        NWID_SPACER minsize 0,4
+        WWT_MATRIX colour 13 id 12 fill 1,0 resize 0,0 data matrix 1x0 tip 507
+        NWID_SPACER minsize 0,24 fill 0,1
+      NWID_SPACER minsize 5,0 fill 0,1 resize 0,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 8
+class 85 parent 45 position 1 flags 0 key graph_town_cargo size 0x0 hotkeys - parts 66
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 2
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1 minsize 568,128
+    NWID_HORIZONTAL
+      WWT_EMPTY id 3 minsize 495,0 fill 1,1 resize 1,1
+      NWID_VERTICAL
+        NWID_SPACER minsize 0,24 fill 0,1
+        WWT_MATRIX colour 13 id 11 fill 1,0 resize 0,0 data matrix 1x0 tip 516
+        NWID_SPACER minsize 0,4
+        WWT_PUSHTXTBTN colour 13 id 7 data string 512 tip 514 fill 1,0
+        WWT_PUSHTXTBTN colour 13 id 8 data string 513 tip 515 fill 1,0
+        NWID_SPACER minsize 0,4
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 13 id 9 fill 1,0 resize 0,2 data matrix 1x0 tip 516 scrollbar 10
+          NWID_VSCROLLBAR colour 13 id 10
+        NWID_SPACER minsize 0,4
+        WWT_MATRIX colour 13 id 12 fill 1,0 resize 0,0 data matrix 1x0 tip 516
+        NWID_SPACER minsize 0,24 fill 0,1
+      NWID_SPACER minsize 5,0 fill 0,1 resize 0,1
+    NWID_HORIZONTAL
+      WWT_TEXT id 6 fill 1,0 resize 1,0 padding 0,2,0,2 textstyle 16,1 alignment 5
+      WWT_RESIZEBOX colour 13 id 4 data resizebox 1 tip 237
+@@ graph_gui.cpp 9
+class 83 parent 0 position 1 flags 0 key league_details size 0x0 hotkeys - parts 12
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 541 tip 232
+    WWT_SHADEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13
+    function padding 2,2,2,2
+  function
+@@ group_gui.cpp 0
+class 41 parent 0 position 1 flags 0 key list_groups_train size 525x246 hotkeys - parts 120
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 2
+      WWT_PANEL colour 14 id 12 fill 1,0
+      WWT_PANEL colour 14 id 13 fill 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 14 data matrix 1x0 tip 3266 fill 1,0 resize 0,1 scrollbar 15
+        NWID_VSCROLLBAR colour 14 id 15
+      WWT_PANEL colour 14 id 21 fill 1,1 mintextlines 3,2,0
+      NWID_HORIZONTAL
+        WWT_PUSHIMGBTN colour 14 id 16 data tip 3267
+        WWT_PUSHIMGBTN colour 14 id 17 data tip 3268
+        WWT_PUSHIMGBTN colour 14 id 18 data tip 3269
+        WWT_PUSHIMGBTN colour 14 id 19 data tip 3270
+        WWT_PANEL colour 14 fill 1,0
+        WWT_PUSHIMGBTN colour 14 id 20 data tip 3271
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        NWID_VERTICAL flags 1
+          WWT_TEXTBTN colour 14 id 1 fill 1,1 minsize 0,12 data string 3059 tip 224
+          WWT_PUSHTXTBTN colour 14 id 3 fill 1,1 minsize 0,12 data string 228 tip 225
+        NWID_VERTICAL flags 1
+          WWT_DROPDOWN colour 14 id 2 fill 1,1 minsize 0,12 data tip 224
+          WWT_DROPDOWN colour 14 id 4 fill 1,1 minsize 0,12 data tip 226
+        NWID_VERTICAL flags 1
+          WWT_PANEL colour 14 mintextlines 1,2,0 fill 0,1 resize 1,0
+          NWID_HORIZONTAL
+            WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 0,1 data tip 227
+            WWT_PANEL colour 14 minsize 0,12 fill 0,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 6 minsize 248,0 data matrix 1x0 resize 1,1 fill 1,0 scrollbar 7
+        NWID_VSCROLLBAR colour 14 id 7
+      WWT_PANEL colour 14 minsize 1,0 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 8 minsize 106,12 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 fill 1,0 resize 1,0
+        WWT_DROPDOWN colour 14 id 9 minsize 118,12 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 10 aspect 0.916667,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 11 aspect 0.916667,1 data sprite 3091 tip 3254
+        WWT_RESIZEBOX colour 14
+@@ group_gui.cpp 1
+class 42 parent 0 position 1 flags 0 key list_groups_roadveh size 460x246 hotkeys - parts 120
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 2
+      WWT_PANEL colour 14 id 12 fill 1,0
+      WWT_PANEL colour 14 id 13 fill 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 14 data matrix 1x0 tip 3266 fill 1,0 resize 0,1 scrollbar 15
+        NWID_VSCROLLBAR colour 14 id 15
+      WWT_PANEL colour 14 id 21 fill 1,1 mintextlines 3,2,0
+      NWID_HORIZONTAL
+        WWT_PUSHIMGBTN colour 14 id 16 data tip 3267
+        WWT_PUSHIMGBTN colour 14 id 17 data tip 3268
+        WWT_PUSHIMGBTN colour 14 id 18 data tip 3269
+        WWT_PUSHIMGBTN colour 14 id 19 data tip 3270
+        WWT_PANEL colour 14 fill 1,0
+        WWT_PUSHIMGBTN colour 14 id 20 data tip 3271
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        NWID_VERTICAL flags 1
+          WWT_TEXTBTN colour 14 id 1 fill 1,1 minsize 0,12 data string 3059 tip 224
+          WWT_PUSHTXTBTN colour 14 id 3 fill 1,1 minsize 0,12 data string 228 tip 225
+        NWID_VERTICAL flags 1
+          WWT_DROPDOWN colour 14 id 2 fill 1,1 minsize 0,12 data tip 224
+          WWT_DROPDOWN colour 14 id 4 fill 1,1 minsize 0,12 data tip 226
+        NWID_VERTICAL flags 1
+          WWT_PANEL colour 14 mintextlines 1,2,0 fill 0,1 resize 1,0
+          NWID_HORIZONTAL
+            WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 0,1 data tip 227
+            WWT_PANEL colour 14 minsize 0,12 fill 0,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 6 minsize 248,0 data matrix 1x0 resize 1,1 fill 1,0 scrollbar 7
+        NWID_VSCROLLBAR colour 14 id 7
+      WWT_PANEL colour 14 minsize 1,0 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 8 minsize 106,12 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 fill 1,0 resize 1,0
+        WWT_DROPDOWN colour 14 id 9 minsize 118,12 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 10 aspect 0.916667,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 11 aspect 0.916667,1 data sprite 3091 tip 3254
+        WWT_RESIZEBOX colour 14
+@@ group_gui.cpp 2
+class 43 parent 0 position 1 flags 0 key list_groups_ship size 460x246 hotkeys - parts 120
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 2
+      WWT_PANEL colour 14 id 12 fill 1,0
+      WWT_PANEL colour 14 id 13 fill 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 14 data matrix 1x0 tip 3266 fill 1,0 resize 0,1 scrollbar 15
+        NWID_VSCROLLBAR colour 14 id 15
+      WWT_PANEL colour 14 id 21 fill 1,1 mintextlines 3,2,0
+      NWID_HORIZONTAL
+        WWT_PUSHIMGBTN colour 14 id 16 data tip 3267
+        WWT_PUSHIMGBTN colour 14 id 17 data tip 3268
+        WWT_PUSHIMGBTN colour 14 id 18 data tip 3269
+        WWT_PUSHIMGBTN colour 14 id 19 data tip 3270
+        WWT_PANEL colour 14 fill 1,0
+        WWT_PUSHIMGBTN colour 14 id 20 data tip 3271
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        NWID_VERTICAL flags 1
+          WWT_TEXTBTN colour 14 id 1 fill 1,1 minsize 0,12 data string 3059 tip 224
+          WWT_PUSHTXTBTN colour 14 id 3 fill 1,1 minsize 0,12 data string 228 tip 225
+        NWID_VERTICAL flags 1
+          WWT_DROPDOWN colour 14 id 2 fill 1,1 minsize 0,12 data tip 224
+          WWT_DROPDOWN colour 14 id 4 fill 1,1 minsize 0,12 data tip 226
+        NWID_VERTICAL flags 1
+          WWT_PANEL colour 14 mintextlines 1,2,0 fill 0,1 resize 1,0
+          NWID_HORIZONTAL
+            WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 0,1 data tip 227
+            WWT_PANEL colour 14 minsize 0,12 fill 0,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 6 minsize 248,0 data matrix 1x0 resize 1,1 fill 1,0 scrollbar 7
+        NWID_VSCROLLBAR colour 14 id 7
+      WWT_PANEL colour 14 minsize 1,0 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 8 minsize 106,12 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 fill 1,0 resize 1,0
+        WWT_DROPDOWN colour 14 id 9 minsize 118,12 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 10 aspect 0.916667,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 11 aspect 0.916667,1 data sprite 3091 tip 3254
+        WWT_RESIZEBOX colour 14
+@@ group_gui.cpp 3
+class 44 parent 0 position 1 flags 0 key list_groups_aircraft size 460x246 hotkeys - parts 120
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 2
+      WWT_PANEL colour 14 id 12 fill 1,0
+      WWT_PANEL colour 14 id 13 fill 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 14 data matrix 1x0 tip 3266 fill 1,0 resize 0,1 scrollbar 15
+        NWID_VSCROLLBAR colour 14 id 15
+      WWT_PANEL colour 14 id 21 fill 1,1 mintextlines 3,2,0
+      NWID_HORIZONTAL
+        WWT_PUSHIMGBTN colour 14 id 16 data tip 3267
+        WWT_PUSHIMGBTN colour 14 id 17 data tip 3268
+        WWT_PUSHIMGBTN colour 14 id 18 data tip 3269
+        WWT_PUSHIMGBTN colour 14 id 19 data tip 3270
+        WWT_PANEL colour 14 fill 1,0
+        WWT_PUSHIMGBTN colour 14 id 20 data tip 3271
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        NWID_VERTICAL flags 1
+          WWT_TEXTBTN colour 14 id 1 fill 1,1 minsize 0,12 data string 3059 tip 224
+          WWT_PUSHTXTBTN colour 14 id 3 fill 1,1 minsize 0,12 data string 228 tip 225
+        NWID_VERTICAL flags 1
+          WWT_DROPDOWN colour 14 id 2 fill 1,1 minsize 0,12 data tip 224
+          WWT_DROPDOWN colour 14 id 4 fill 1,1 minsize 0,12 data tip 226
+        NWID_VERTICAL flags 1
+          WWT_PANEL colour 14 mintextlines 1,2,0 fill 0,1 resize 1,0
+          NWID_HORIZONTAL
+            WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 0,1 data tip 227
+            WWT_PANEL colour 14 minsize 0,12 fill 0,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_MATRIX colour 14 id 6 minsize 248,0 data matrix 1x0 resize 1,1 fill 1,0 scrollbar 7
+        NWID_VSCROLLBAR colour 14 id 7
+      WWT_PANEL colour 14 minsize 1,0 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 8 minsize 106,12 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 fill 1,0 resize 1,0
+        WWT_DROPDOWN colour 14 id 9 minsize 118,12 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 10 aspect 0.916667,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 11 aspect 0.916667,1 data sprite 3091 tip 3254
+        WWT_RESIZEBOX colour 14
+@@ help_gui.cpp 0
+class 107 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 53
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 1733
+  WWT_PANEL colour 7
+    NWID_HORIZONTAL pipspace 0,6,0 padding 10,8,10,8
+      WWT_FRAME colour 7 data string 1734
+        WWT_PUSHTXTBTN colour 6 id 5 data string 1741 minsize 128,12 fill 1,0
+        WWT_PUSHTXTBTN colour 6 id 6 data string 1742 minsize 128,12 fill 1,0
+        WWT_PUSHTXTBTN colour 6 id 7 data string 1743 minsize 128,12 fill 1,0
+        WWT_PUSHTXTBTN colour 6 id 8 data string 1744 minsize 128,12 fill 1,0
+      WWT_FRAME colour 7 data string 1735
+        WWT_PUSHTXTBTN colour 6 id 0 data string 1736 minsize 128,12 fill 1,0
+        WWT_PUSHTXTBTN colour 6 id 1 data string 1737 minsize 128,12 fill 1,0
+        WWT_PUSHTXTBTN colour 6 id 2 data string 1738 minsize 128,12 fill 1,0
+        WWT_PUSHTXTBTN colour 6 id 3 data string 1739 minsize 128,12 fill 1,0
+        WWT_PUSHTXTBTN colour 6 id 4 data string 1740 minsize 128,12 fill 1,0
+@@ highscore_gui.cpp 0
+class 97 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 3
+  WWT_PANEL colour 13 id 0 resize 1,1
+@@ highscore_gui.cpp 1
+class 98 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 3
+  WWT_PANEL colour 13 id 0 resize 1,1
+@@ industry_gui.cpp 0
+class 62 parent 0 position 1 flags 1 key build_industry size 170x212 hotkeys - parts 43
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2414 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+    WWT_STICKYBOX colour 7
+  NWID_SELECTION colour 7 id 0
+    NWID_VERTICAL
+      WWT_TEXTBTN colour 7 id 2 minsize 0,12 fill 1,0 resize 1,0 data string 2416 tip 2417
+      WWT_TEXTBTN colour 7 id 1 minsize 0,12 fill 1,0 resize 1,0 data string 2424 tip 2425
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 7 id 3 data matrix 1x0 tip 2415 fill 1,0 resize 1,1 scrollbar 4
+    NWID_VSCROLLBAR colour 7 id 4
+  WWT_PANEL colour 7 id 5 resize 1,0
+  NWID_HORIZONTAL
+    WWT_TEXTBTN colour 7 id 6 fill 1,0 resize 1,0 data string 2435 tip 2436
+    WWT_TEXTBTN colour 7 id 7 fill 1,0 resize 1,0
+    WWT_RESIZEBOX colour 7
+@@ industry_gui.cpp 1
+class 50 parent 0 position 1 flags 0 key view_industry size 260x120 hotkeys - parts 36
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 9
+    WWT_CAPTION colour 9 id 0
+    WWT_PUSHIMGBTN colour 9 id 3 aspect 0.857143,1 data sprite 5081 tip 3213
+    WWT_DEBUGBOX colour 9
+    WWT_SHADEBOX colour 9
+    WWT_DEFSIZEBOX colour 9
+    WWT_STICKYBOX colour 9
+  WWT_PANEL colour 9
+    WWT_INSET colour 9 padding 2,2,2,2
+      NWID_VIEWPORT id 1 minsize 254,86 fill 1,0 resize 1,1
+  WWT_PANEL colour 9 id 2 minsize 260,0 mintextlines 2,2,0 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 9 id 4 fill 1,0 resize 1,0 data string 2435 tip 2436
+    WWT_PUSHTXTBTN colour 9 id 5 fill 1,0 resize 1,0 data string 3214 tip 3215
+    WWT_RESIZEBOX colour 9
+@@ industry_gui.cpp 2
+class 34 parent 0 position 1 flags 0 key list_industries size 428x190 hotkeys industrydirectory parts 44
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        WWT_TEXTBTN colour 13 id 1 data string 228 tip 225
+        WWT_DROPDOWN colour 13 id 2 data tip 226
+        WWT_EDITBOX colour 13 id 5 fill 1,0 resize 1,0 data string 222 tip 223
+      NWID_HORIZONTAL
+        WWT_DROPDOWN colour 13 id 3 minsize 225,12 fill 0,1 data tip 227
+        WWT_DROPDOWN colour 13 id 4 minsize 225,12 fill 0,1 data tip 227
+        WWT_PANEL colour 13 resize 1,0
+      WWT_PANEL colour 13 id 6 data tip 3204 resize 1,1 scrollbar 8
+    NWID_VSCROLLBAR colour 13 id 8
+  NWID_HORIZONTAL
+    NWID_HSCROLLBAR colour 13 id 7
+    WWT_RESIZEBOX colour 13
+@@ industry_gui.cpp 3
+class 73 parent 0 position 1 flags 0 key industry_cargoes size 300x210 hotkeys - parts 31
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    WWT_PANEL colour 13 id 2 resize 1,10 scrollbar 3
+    NWID_VSCROLLBAR colour 13 id 3
+  NWID_HORIZONTAL
+    WWT_TEXTBTN colour 13 id 1 data string 2437 tip 2438
+    WWT_PANEL colour 13 fill 1,0 resize 0,0
+    WWT_DROPDOWN colour 13 id 5 fill 0,0 resize 0,0 data string 2441 tip 2442
+    WWT_DROPDOWN colour 13 id 4 fill 0,0 resize 0,0 data string 2439 tip 2440
+    WWT_RESIZEBOX colour 13
+@@ intro_gui.cpp 0
+class 63 parent 0 position 2 flags 8 key - size 0x0 hotkeys - parts 84
+  WWT_CAPTION colour 13 data string 1696
+  WWT_PANEL colour 13
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,8
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 0 toolbarsize 1,1 data string 1698 sprite 4083 tip 1709 alignment 4 fill 1,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 3 toolbarsize 1,1 data string 1701 sprite 738 tip 1711 alignment 4 fill 1,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 2 toolbarsize 1,1 data string 1700 sprite 679 tip 1712 alignment 4 fill 1,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 1 toolbarsize 1,1 data string 1699 sprite 724 tip 1710 alignment 4 fill 1,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 11 toolbarsize 1,1 data string 1705 sprite 684 tip 1720 alignment 4 fill 1,0
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 5 toolbarsize 1,1 data string 1703 sprite 743 tip 1714 alignment 4 fill 1,0
+      NWID_SELECTION id 6
+        NWID_VERTICAL
+          WWT_EMPTY id 7 fill 1,0
+      NWID_SELECTION id 8
+        NWID_VERTICAL
+          WWT_EMPTY id 9 fill 1,0
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 10 toolbarsize 1,1 data string 1704 sprite 751 tip 1719 alignment 4 fill 1,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 13 toolbarsize 1,1 data string 1707 sprite 739 tip 1722 alignment 4 fill 1,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 4 toolbarsize 1,1 data string 1702 sprite 708 tip 1713 alignment 4 fill 1,0
+        WWT_PUSHIMGTEXTBTN colour 12 id 12 toolbarsize 1,1 data string 1706 sprite 723 tip 1721 alignment 4 fill 1,0
+      NWID_VERTICAL
+        WWT_PUSHTXTBTN colour 12 id 14 toolbarsize 1,1 data string 1708 tip 1723
+@@ league_gui.cpp 0
+class 81 parent 0 position 1 flags 0 key performance_league size 0x0 hotkeys - parts 11
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 529 tip 232
+    WWT_SHADEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 0 minsize 400,0 mintextlines 15,2,0
+@@ league_gui.cpp 1
+class 81 parent 0 position 1 flags 0 key script_league size 0x0 hotkeys - parts 10
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 1 minsize 400,0 mintextlines 15,2,0
+@@ linkgraph/linkgraph_gui.cpp 0
+class 102 parent 0 position 1 flags 0 key toolbar_linkgraph size 0x0 hotkeys - parts 34
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 data string 2141 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_STICKYBOX colour 7
+  WWT_PANEL colour 7
+    NWID_HORIZONTAL padding 2,1,2,1 pipspace 0,4,0
+      WWT_PANEL colour 7 id 1
+        function
+      WWT_PANEL colour 7 id 14
+        NWID_VERTICAL flags 1
+          function
+          WWT_PUSHTXTBTN colour 14 id 30 data string 2142
+          WWT_PUSHTXTBTN colour 14 id 31 data string 2143
+      WWT_PANEL colour 7 id 32
+        NWID_VERTICAL flags 1
+          function
+          WWT_PUSHTXTBTN colour 14 id 97 data string 2142
+          WWT_PUSHTXTBTN colour 14 id 98 data string 2143
+@@ main_gui.cpp 0
+class 0 parent 0 position 0 flags 8 key - size 0x0 hotkeys global parts 2
+  NWID_VIEWPORT id 0 resize 1,1
+@@ misc_gui.cpp 0
+class 15 parent 0 position 1 flags 0 key - size 0x0 hotkeys - parts 11
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 2443 tip 232
+    WWT_PUSHIMGBTN colour 14 id 0 aspect 0.857143,1 data sprite 5081 tip 2444
+    WWT_DEBUGBOX colour 14
+  WWT_PANEL colour 14 id 1
+@@ misc_gui.cpp 1
+class 91 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 18
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 2551 tip 232
+  WWT_PANEL colour 14 pipspace 4,2,4
+    WWT_LABEL data string 2552
+    WWT_LABEL data string 2553
+    WWT_FRAME colour 14 padding 5,0,5,1
+      WWT_EMPTY id 0
+    WWT_LABEL id 1
+    WWT_LABEL id 2
+@@ misc_gui.cpp 2
+class 10 parent 0 position 0 flags 12 key - size 0x0 hotkeys - parts 1
+  WWT_EMPTY id 0
+@@ misc_gui.cpp 3
+class 11 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 33
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 textstyle 12,0
+  WWT_PANEL colour 14
+    WWT_EDITBOX colour 14 id 1 minsize 256,0 fill 1,0 padding 2,2,2,2
+  NWID_HORIZONTAL flags 1
+    NWID_SELECTION id 3
+      WWT_TEXTBTN colour 14 id 2 minsize 65,12 fill 1,1 data string 250
+    WWT_TEXTBTN colour 14 id 4 minsize 65,12 fill 1,1 data string 251
+    WWT_TEXTBTN colour 14 id 5 minsize 65,12 fill 1,1 data string 252
+    NWID_SELECTION id 7
+      WWT_TEXTBTN colour 14 id 6 minsize 65,12 fill 1,1 data string 253
+@@ misc_gui.cpp 4
+class 12 parent 0 position 2 flags 2 key - size 0x0 hotkeys - parts 23
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 4
+    WWT_CAPTION colour 4 id 0
+  WWT_PANEL colour 4
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_TEXT id 1 minsize 200,12
+      NWID_HORIZONTAL flags 1 pipspace 10,10,10
+        WWT_PUSHTXTBTN colour 3 id 2 minsize 71,12 fill 1,1 data string 1729
+        WWT_PUSHTXTBTN colour 3 id 3 minsize 71,12 fill 1,1 data string 1728
+@@ music_gui.cpp 0
+class 90 parent 0 position 1 flags 0 key - size 0x0 hotkeys - parts 65
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_DROPDOWN colour 14 id 4 data string 605 tip 607
+  WWT_PANEL colour 14
+    NWID_HORIZONTAL pipspace 2,4,2
+      NWID_VERTICAL
+        WWT_LABEL fill 1,0 data string 602
+        WWT_PANEL colour 14 id 1 fill 1,1 minsize 180,194 data tip 608
+        NWID_SPACER fill 1,0 minsize 0,2
+      NWID_VERTICAL
+        NWID_SPACER minsize 60,30
+        WWT_TEXTBTN colour 14 id 5 fill 1,0 data string 570 tip 592
+        WWT_TEXTBTN colour 14 id 6 fill 1,0 data string 571 tip 593
+        WWT_TEXTBTN colour 14 id 7 fill 1,0 data string 572 tip 594
+        WWT_TEXTBTN colour 14 id 8 fill 1,0 data string 573 tip 595
+        WWT_TEXTBTN colour 14 id 9 fill 1,0 data string 574 tip 596
+        WWT_TEXTBTN colour 14 id 10 fill 1,0 data string 575 tip 597
+        NWID_SPACER minsize 0,16
+        WWT_PUSHTXTBTN colour 14 id 11 fill 1,0 data string 604 tip 606
+        NWID_SPACER fill 0,1
+      NWID_VERTICAL
+        WWT_LABEL id 2 fill 1,0
+        WWT_PANEL colour 14 id 3 fill 1,1 minsize 180,194 data tip 609
+        NWID_SPACER fill 1,0 minsize 0,2
+@@ music_gui.cpp 1
+class 89 parent 0 position 1 flags 0 key music size 0x0 hotkeys - parts 118
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 569 tip 232
+    WWT_SHADEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      WWT_PANEL colour 14 fill 1,1
+      NWID_HORIZONTAL
+        WWT_PUSHIMGBTN colour 14 id 0 toolbarsize 1,1 data sprite 709 tip 587
+        WWT_PUSHIMGBTN colour 14 id 1 toolbarsize 1,1 data sprite 710 tip 588
+        WWT_PUSHIMGBTN colour 14 id 2 toolbarsize 1,1 data sprite 711 tip 589
+        WWT_PUSHIMGBTN colour 14 id 3 toolbarsize 1,1 data sprite 712 tip 590
+      WWT_PANEL colour 14 fill 1,1
+    WWT_PANEL colour 14 id 4
+      NWID_HORIZONTAL pipspace 6,6,6
+        NWID_VERTICAL pipspace 0,2,2 pipratio 1,0,1
+          WWT_LABEL fill 1,0 data string 576
+          WWT_EMPTY id 5 minsize 67,0 mintextlines 1,0,0 fill 1,0 data tip 591
+        NWID_VERTICAL pipspace 0,2,2 pipratio 1,0,1
+          WWT_LABEL fill 1,0 data string 577
+          WWT_EMPTY id 6 minsize 67,0 mintextlines 1,0,0 fill 1,0 data tip 591
+  WWT_PANEL colour 14 id 7
+    NWID_HORIZONTAL
+      NWID_VERTICAL pipratio 1,0,1 padding 6,6,6,6
+        WWT_TEXTBTN colour 14 id 12 minsize 50,0 data string 585 tip 598
+      NWID_VERTICAL pipspace 2,2,2 pipratio 1,0,1
+        WWT_LABEL id 8 fill 0,0 data string 583
+        WWT_INSET colour 14 id 9 fill 0,0
+      NWID_VERTICAL pipspace 2,2,2 pipratio 1,0,1
+        WWT_LABEL id 10 fill 1,0 data string 584
+        WWT_INSET colour 14 id 11 fill 1,0
+      NWID_VERTICAL pipratio 1,0,1 padding 6,6,6,6
+        WWT_PUSHTXTBTN colour 14 id 13 minsize 50,0 data string 586 tip 599
+  NWID_HORIZONTAL flags 1
+    WWT_TEXTBTN colour 14 id 14 fill 1,0 data string 570 tip 592
+    WWT_TEXTBTN colour 14 id 15 fill 1,0 data string 571 tip 593
+    WWT_TEXTBTN colour 14 id 16 fill 1,0 data string 572 tip 594
+    WWT_TEXTBTN colour 14 id 17 fill 1,0 data string 573 tip 595
+    WWT_TEXTBTN colour 14 id 18 fill 1,0 data string 574 tip 596
+    WWT_TEXTBTN colour 14 id 19 fill 1,0 data string 575 tip 597
+@@ network/network_chat_gui.cpp 0
+class 72 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 20
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14 id 0
+    WWT_PANEL colour 14 id 1
+      NWID_HORIZONTAL
+        WWT_TEXT id 2 minsize 62,12 padding 0,1,0,1 alignment 6
+        WWT_EDITBOX colour 14 id 3 minsize 100,0 padding 0,1,0,1 resize 1,0 data string 1985
+        WWT_PUSHTXTBTN colour 14 id 4 minsize 62,12 padding 0,1,0,1 data string 1975
+@@ network/network_content_gui.cpp 0
+class 69 parent 0 position 2 flags 2 key - size 0x0 hotkeys - parts 16
+  WWT_CAPTION colour 14 data string 2114 tip 232
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_EMPTY id 0 fill 1,0
+      WWT_EMPTY id 1 fill 1,0 minsize 350,0
+      WWT_PUSHTXTBTN colour 15 id 2 data string 251 fill 1,0
+@@ network/network_content_gui.cpp 1
+class 67 parent 0 position 2 flags 0 key list_content size 630x460 hotkeys - parts 114
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5
+    WWT_CAPTION colour 5 data string 2064
+    WWT_DEFSIZEBOX colour 5
+  WWT_PANEL colour 5 id 0
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,0
+      NWID_HORIZONTAL flags 1 pipspace 0,6,0
+        WWT_TEXT id 1 fill 1,0 resize 1,0 data string 2080 alignment 6
+        WWT_EDITBOX colour 5 id 2 fill 1,0 resize 1,0 data string 222 tip 223
+      NWID_HORIZONTAL flags 1 pipspace 0,6,0
+        NWID_VERTICAL pipspace 0,4,0
+          NWID_HORIZONTAL
+            NWID_VERTICAL
+              NWID_HORIZONTAL
+                WWT_PUSHTXTBTN colour 15 id 3 data string 1
+                WWT_PUSHTXTBTN colour 15 id 4 data string 2065 tip 2066
+                WWT_PUSHTXTBTN colour 15 id 5 resize 1,0 fill 1,0 data string 2067 tip 2068
+              WWT_MATRIX colour 5 id 6 resize 1,1 fill 1,1 scrollbar 7 data matrix 1x0 tip 2069
+            NWID_VSCROLLBAR colour 5 id 7
+          NWID_HORIZONTAL flags 1 pipspace 0,6,0
+            NWID_SELECTION id 17
+              WWT_PUSHTXTBTN colour 15 id 13 resize 1,0 fill 1,0 data string 2072 tip 2073
+              WWT_PUSHTXTBTN colour 15 id 12 resize 1,0 fill 1,0 data string 2070 tip 2071
+            WWT_PUSHTXTBTN colour 15 id 14 resize 1,0 fill 1,0 data string 2074 tip 2075
+        NWID_VERTICAL pipspace 0,4,0
+          WWT_PANEL colour 5 id 8 resize 1,1 fill 1,1
+          NWID_VERTICAL
+            NWID_HORIZONTAL flags 1
+              WWT_PUSHTXTBTN colour 15 id 15 resize 1,0 fill 1,0 data string 2081 tip 2082
+              WWT_PUSHTXTBTN colour 15 id 9 fill 1,0 resize 1,0 data string 3870 tip 3871
+            NWID_HORIZONTAL flags 1
+              WWT_PUSHTXTBTN colour 15 id 10 fill 1,0 resize 1,0 data string 3872 tip 3873
+              WWT_PUSHTXTBTN colour 15 id 11 fill 1,0 resize 1,0 data string 3874 tip 3875
+      NWID_HORIZONTAL flags 1 pipspace 0,6,0
+        WWT_PUSHTXTBTN colour 15 id 18 resize 1,0 fill 1,0 data string 2076 tip 2077
+        WWT_PUSHTXTBTN colour 15 id 16 resize 1,0 fill 1,0 data string 2083 tip 2084
+    NWID_HORIZONTAL
+      NWID_SPACER fill 1,0 resize 1,0
+      WWT_RESIZEBOX colour 5 data resizebox 1 tip 237
+@@ network/network_gui.cpp 0
+class 67 parent 0 position 2 flags 0 key list_servers size 1000x730 hotkeys - parts 121
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5
+    WWT_CAPTION colour 5 data string 1837 tip 232
+    WWT_DEFSIZEBOX colour 5
+  WWT_PANEL colour 5 id 0
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,0
+      NWID_HORIZONTAL pipspace 0,6,0
+        NWID_VERTICAL pipspace 0,8,0
+          NWID_HORIZONTAL pipspace 0,2,0
+            WWT_TEXT id 3 data string 221
+            WWT_EDITBOX colour 5 id 4 minsize 251,0 fill 1,0 resize 1,0 data string 222 tip 223
+          NWID_HORIZONTAL
+            NWID_VERTICAL
+              function
+              WWT_MATRIX colour 5 id 11 resize 1,1 fill 1,0 data matrix 1x0 tip 1854 scrollbar 12
+            NWID_VSCROLLBAR colour 5 id 12
+          NWID_VERTICAL
+            WWT_TEXT id 13 fill 1,0 data string 1855 resize 1,0
+            NWID_HORIZONTAL
+              WWT_PANEL colour 5 id 14 fill 1,0 resize 1,0 data tip 1856
+              WWT_EMPTY id 15 fill 0,0
+        NWID_VERTICAL pipspace 0,8,0
+          NWID_HORIZONTAL pipspace 0,2,0
+            WWT_TEXT id 1 data string 1838
+            WWT_EDITBOX colour 5 id 2 minsize 151,0 fill 1,0 resize 1,0 data string 1886 tip 1839
+          NWID_VERTICAL flags 1 pipspace 0,4,0
+            WWT_PANEL colour 5 id 16 minsize 140,0 mintextlines 15,0,0 resize 0,1
+            NWID_VERTICAL flags 1
+              NWID_SELECTION id 22
+                WWT_PUSHTXTBTN colour 15 id 21 fill 1,0 data string 2785 tip 2786
+              NWID_SELECTION id 20
+                WWT_PUSHTXTBTN colour 15 id 19 fill 1,0 data string 2669 tip 2670
+              NWID_HORIZONTAL flags 1
+                WWT_PUSHTXTBTN colour 15 id 17 fill 1,0 data string 1875
+                WWT_PUSHTXTBTN colour 15 id 18 fill 1,0 data string 1876 tip 1877
+      NWID_HORIZONTAL flags 1 pipspace 0,6,0
+        WWT_PUSHTXTBTN colour 15 id 23 resize 1,0 fill 1,0 data string 1878 tip 1879
+        WWT_PUSHTXTBTN colour 15 id 24 resize 1,0 fill 1,0 data string 1880 tip 1881
+        WWT_PUSHTXTBTN colour 15 id 25 resize 1,0 fill 1,0 data string 1882 tip 1883
+        WWT_PUSHTXTBTN colour 15 id 26 resize 1,0 fill 1,0 data string 1884 tip 1885
+    NWID_HORIZONTAL
+      NWID_SPACER fill 1,0 resize 1,0
+      WWT_RESIZEBOX colour 5 data resizebox 1 tip 237
+@@ network/network_gui.cpp 1
+class 67 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 111
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5
+    WWT_CAPTION colour 5 data string 1888 tip 232
+  WWT_PANEL colour 5 id 0
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,8
+      NWID_VERTICAL pipspace 0,4,0
+        NWID_VERTICAL pipspace 0,2,0
+          WWT_TEXT id 1 fill 1,0 data string 1889
+          WWT_EDITBOX colour 5 id 2 fill 1,0 data string 1901 tip 1890
+        NWID_HORIZONTAL flags 1 pipspace 0,6,0
+          NWID_VERTICAL pipspace 0,2,0
+            WWT_TEXT id 4 fill 1,0 data string 1893
+            WWT_DROPDOWN colour 5 id 5 fill 1,0 data tip 1894
+          NWID_VERTICAL pipspace 0,2,0
+            NWID_SPACER fill 1,1
+            WWT_PUSHTXTBTN colour 15 id 3 fill 1,0 data string 1891 tip 1892
+        NWID_HORIZONTAL flags 1 pipspace 0,6,0
+          NWID_VERTICAL pipspace 0,2,0
+            WWT_TEXT id 6 fill 1,0 data string 1896
+            NWID_HORIZONTAL
+              WWT_IMGBTN colour 5 id 7 aspect 0.916667,1 fill 0,1 data sprite 4941 tip 1897
+              WWT_PUSHTXTBTN colour 5 id 8 fill 1,0 data tip 1897
+              WWT_IMGBTN colour 5 id 9 aspect 0.916667,1 fill 0,1 data sprite 4942 tip 1897
+          NWID_VERTICAL pipspace 0,2,0
+            WWT_TEXT id 10 fill 1,0 data string 1899
+            NWID_HORIZONTAL
+              WWT_IMGBTN colour 5 id 11 aspect 0.916667,1 fill 0,1 data sprite 4941 tip 1900
+              WWT_PUSHTXTBTN colour 5 id 12 fill 1,0 data tip 1900
+              WWT_IMGBTN colour 5 id 13 aspect 0.916667,1 fill 0,1 data sprite 4942 tip 1900
+      NWID_VERTICAL pipspace 0,4,0
+        NWID_HORIZONTAL flags 1 pipspace 0,6,0
+          WWT_PUSHTXTBTN colour 15 id 14 data string 1698 tip 1709 fill 1,0
+          WWT_PUSHTXTBTN colour 15 id 15 data string 1699 tip 1710 fill 1,0
+        NWID_HORIZONTAL flags 1 pipspace 0,6,0
+          WWT_PUSHTXTBTN colour 15 id 16 data string 1700 tip 1712 fill 1,0
+          WWT_PUSHTXTBTN colour 15 id 17 data string 1701 tip 1711 fill 1,0
+      NWID_HORIZONTAL pipratio 1,0,1
+        WWT_PUSHTXTBTN colour 15 id 18 data string 251 minsize 128,12
+@@ network/network_gui.cpp 2
+class 68 parent 0 position 1 flags 0 key list_clients size 220x300 hotkeys - parts 100
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 1918 tip 232
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,2,0 padding 4,4,4,4
+      WWT_FRAME colour 14 data string 1919 pipspace 0,2,0
+        NWID_HORIZONTAL pipspace 0,2,0
+          WWT_TEXT data string 1920
+          WWT_TEXT id 2 fill 1,0 resize 1,0 data tip 1921 alignment 6
+          WWT_PUSHIMGBTN colour 14 id 3 aspect 0.857143,1 data sprite 5080 tip 1922
+        NWID_SELECTION id 1
+          NWID_VERTICAL pipspace 0,2,0
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_TEXT fill 1,0 resize 1,0 data string 1924
+              WWT_DROPDOWN colour 14 id 4 data tip 1925
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_TEXT data string 1926
+              WWT_TEXT id 5 fill 1,0 resize 1,0 data tip 1927 alignment 6
+            NWID_HORIZONTAL pipspace 0,2,0
+              WWT_TEXT data string 1928
+              WWT_TEXT id 6 fill 1,0 resize 1,0 data tip 1929 alignment 6
+      WWT_FRAME colour 14 data string 1930
+        NWID_HORIZONTAL pipspace 0,2,0
+          WWT_TEXT data string 1931
+          WWT_TEXT id 7 fill 1,0 resize 1,0 data tip 1932 alignment 6
+          WWT_PUSHIMGBTN colour 14 id 8 aspect 0.857143,1 data sprite 5080 tip 1933
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 9 minsize 180,0 resize 1,1 fill 1,1 data matrix 1x0 scrollbar 10
+    NWID_VSCROLLBAR colour 14 id 10
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14
+      WWT_TEXT id 11 fill 1,0 resize 1,0 padding 2,1,2,1 alignment 5 data tip 1948
+    WWT_RESIZEBOX colour 14
+@@ network/network_gui.cpp 3
+class 69 parent 0 position 2 flags 2 key - size 0x0 hotkeys - parts 17
+  WWT_CAPTION colour 14 data string 1902 tip 232
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_EMPTY id 0 fill 1,0
+      WWT_EMPTY id 1 fill 1,0 minsize 350,0
+      WWT_PUSHTXTBTN colour 15 id 2 minsize 101,12 data string 1914 fill 1,0
+@@ network/network_gui.cpp 4
+class 70 parent 0 position 2 flags 2 key - size 0x0 hotkeys - parts 29
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 4
+    WWT_CAPTION colour 4 id 0 data string 1961
+  WWT_PANEL colour 4
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_TEXT id 1 alignment 1 fill 1,1
+      NWID_HORIZONTAL flags 1 pipspace 0,6,0
+        WWT_PUSHTXTBTN colour 3 id 2 minsize 71,12 fill 1,1 data string 1963
+        WWT_PUSHTXTBTN colour 3 id 3 minsize 71,12 fill 1,1 data string 1964
+        WWT_PUSHTXTBTN colour 3 id 4 minsize 71,12 fill 1,1 data string 1965
+@@ network/network_gui.cpp 5
+class 71 parent 0 position 2 flags 2 key - size 0x0 hotkeys - parts 36
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 data string 1966
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_TEXT id 1 alignment 1 fill 1,1
+      NWID_HORIZONTAL flags 1 pipspace 0,6,0
+        WWT_PUSHTXTBTN colour 15 id 2 minsize 71,12 fill 1,1 data string 1968
+        WWT_PUSHTXTBTN colour 15 id 3 minsize 71,12 fill 1,1 data string 1969
+      NWID_HORIZONTAL flags 1 pipspace 0,6,0
+        WWT_PUSHTXTBTN colour 14 id 4 minsize 71,12 fill 1,1 data string 1970
+        WWT_PUSHTXTBTN colour 14 id 5 minsize 71,12 fill 1,1 data string 1971
+@@ newgrf_debug_gui.cpp 0
+class 100 parent 0 position 1 flags 0 key newgrf_inspect_chain size 400x300 hotkeys - parts 29
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 data string 2816 tip 232
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_HORIZONTAL
+      WWT_PUSHARROWBTN colour 14 id 2 data
+      WWT_PUSHARROWBTN colour 14 id 3 data arrow 1
+      WWT_EMPTY id 4 fill 1,0 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 5 minsize 300,0 scrollbar 6
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 14 id 6
+      WWT_RESIZEBOX colour 14
+@@ newgrf_debug_gui.cpp 1
+class 100 parent 0 position 1 flags 0 key newgrf_inspect size 400x300 hotkeys - parts 20
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 data string 2816 tip 232
+    WWT_PUSHTXTBTN colour 14 id 1 data string 2817 tip 2818
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 5 minsize 300,0 scrollbar 6
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 14 id 6
+      WWT_RESIZEBOX colour 14
+@@ newgrf_debug_gui.cpp 2
+class 101 parent 0 position 1 flags 0 key sprite_aligner size 400x300 hotkeys - parts 148
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_HORIZONTAL pipspace 0,6,0 padding 10,8,10,0
+      NWID_VERTICAL pipspace 0,4,0
+        NWID_HORIZONTAL flags 1 pipspace 0,2,0
+          WWT_PUSHTXTBTN colour 14 id 1 data string 2831 tip 2832 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 14 id 2 data string 2829 tip 2830 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 14 id 3 data string 2827 tip 2828 fill 1,0 resize 1,0
+        NWID_HORIZONTAL
+          NWID_SPACER fill 1,1 resize 1,0
+          WWT_PUSHIMGBTN colour 14 id 4 data sprite 4942 tip 2834 resize 0,0 minsize 11,11
+          NWID_SPACER fill 1,1 resize 1,0
+        NWID_HORIZONTAL_LTR pipspace 0,6,0
+          NWID_VERTICAL
+            NWID_SPACER fill 1,1 resize 0,1
+            WWT_PUSHIMGBTN colour 14 id 5 data sprite 4943 tip 2834 resize 0,0 minsize 11,11
+            NWID_SPACER fill 1,1 resize 0,1
+          WWT_PANEL colour 0 id 8 data tip 2833 resize 1,1 fill 1,1
+          NWID_VERTICAL
+            NWID_SPACER fill 1,1 resize 0,1
+            WWT_PUSHIMGBTN colour 14 id 6 data sprite 4944 tip 2834 resize 0,0 minsize 11,11
+            NWID_SPACER fill 1,1 resize 0,1
+        NWID_HORIZONTAL
+          NWID_SPACER fill 1,1 resize 1,0
+          WWT_PUSHIMGBTN colour 14 id 7 data sprite 4941 tip 2834 resize 0,0 minsize 11,11
+          NWID_SPACER fill 1,1 resize 1,0
+        WWT_LABEL id 9 fill 1,0 resize 1,0
+        WWT_LABEL id 10 fill 1,0 resize 1,0
+        NWID_HORIZONTAL flags 1 pipspace 0,2,0
+          WWT_TEXTBTN_2 colour 14 id 21 data string 2836 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 14 id 20 data string 2839 tip 2840 fill 1,0 resize 1,0
+          WWT_TEXTBTN colour 14 id 22 data string 2838 fill 1,0 resize 1,0
+      NWID_VERTICAL pipspace 0,4,0
+        WWT_TEXTBTN colour 14 id 11 data string 2843 tip 2844 fill 1,0
+        NWID_HORIZONTAL
+          WWT_MATRIX colour 14 id 12 resize 1,1 data matrix 1x0 fill 1,1 scrollbar 13
+          NWID_VSCROLLBAR colour 14 id 13
+        NWID_VERTICAL
+          WWT_TEXTBTN colour 14 id 14 data string 1565 fill 1,0
+          WWT_TEXTBTN colour 14 id 15 data string 1566 fill 1,0
+          WWT_TEXTBTN colour 14 id 16 data string 1567 fill 1,0
+          WWT_TEXTBTN colour 14 id 17 data string 1568 fill 1,0
+          WWT_TEXTBTN colour 14 id 18 data string 1569 fill 1,0
+          WWT_TEXTBTN colour 14 id 19 data string 1570 fill 1,0
+    NWID_HORIZONTAL
+      NWID_SPACER fill 1,0 resize 1,0
+      WWT_RESIZEBOX colour 14 data resizebox 1 tip 237
+@@ newgrf_gui.cpp 0
+class 20 parent 0 position 2 flags 0 key settings_newgrf_config size 500x208 hotkeys - parts 49
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_CAPTION colour 10 id 0
+    WWT_DEFSIZEBOX colour 10
+  NWID_SELECTION id 1
+    WWT_PANEL colour 10 resize 1,0 fill 1,0 pipspace 4,0,4
+      NWID_HORIZONTAL pipspace 4,0,4
+        WWT_PUSHARROWBTN colour 3 id 2 minsize 12,12 data
+        WWT_PUSHARROWBTN colour 3 id 3 minsize 12,12 data arrow 1
+        WWT_TEXT id 4 resize 1,0 fill 1,0 padding 4,0,0,0
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 10 id 6 minsize 188,182 resize 1,1 fill 1,0 data matrix 1x0 scrollbar 7
+    NWID_VSCROLLBAR colour 10 id 7
+  NWID_SELECTION id 9
+    WWT_PANEL colour 10 id 10 resize 1,0 fill 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 10 id 8 data string 2811 tip 2812
+    WWT_PANEL colour 10 resize 1,0 fill 1,0
+    WWT_RESIZEBOX colour 10
+@@ newgrf_gui.cpp 1
+class 91 parent 0 position 2 flags 0 key settings_newgrf size 300x263 hotkeys - parts 17
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_CAPTION colour 10 data string 2756 tip 232
+    WWT_DEFSIZEBOX colour 10
+  WWT_PANEL colour 10
+    function padding 10,8,10,0
+    NWID_HORIZONTAL
+      NWID_SPACER fill 1,0 resize 1,0
+      WWT_RESIZEBOX colour 10 data resizebox 1 tip 237
+@@ newgrf_gui.cpp 2
+class 103 parent 91 position 2 flags 2 key save_preset size 140x110 hotkeys - parts 31
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 2803 tip 232
+    WWT_DEFSIZEBOX colour 14
+  WWT_PANEL colour 14
+    NWID_HORIZONTAL
+      WWT_INSET colour 14 id 0 padding 2,2,1,2 data tip 2804 resize 1,10 scrollbar 1
+      NWID_VSCROLLBAR colour 14 id 1
+  WWT_PANEL colour 14
+    WWT_EDITBOX colour 14 id 2 padding 2,2,2,2 fill 1,0 resize 1,0 data string 2805 tip 2806
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 3 data string 2807 tip 2808 fill 1,0 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ newgrf_gui.cpp 3
+class 66 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 16
+  WWT_CAPTION colour 14 data string 2902 tip 232
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,8,0 padding 20,10,20,10
+      WWT_LABEL data string 2903 fill 1,0
+      WWT_EMPTY id 0 fill 1,0
+      WWT_EMPTY id 1 fill 1,0 minsize 400,0
+@@ news_gui.cpp 0
+class 31 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 22
+  WWT_PANEL colour 15 id 0
+    NWID_VERTICAL padding 1,1,1,1
+      NWID_LAYER
+        NWID_VERTICAL pipratio 0,0,1
+          NWID_HORIZONTAL pipratio 0,1,0
+            WWT_CLOSEBOX colour 15 id 3
+            WWT_LABEL id 4 textstyle 16,1 alignment 2
+        WWT_EMPTY id 9 mintextlines 8,0,2 minsize 400,0 padding 10,8,10,8 textstyle 16,2
+@@ news_gui.cpp 1
+class 31 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 39
+  WWT_PANEL colour 15 id 0
+    NWID_VERTICAL padding 1,1,1,1
+      NWID_LAYER
+        NWID_VERTICAL pipratio 0,0,1
+          NWID_HORIZONTAL pipratio 0,1,0
+            WWT_CLOSEBOX colour 15 id 3
+        WWT_LABEL id 12 fill 1,1 mintextlines 2,0,2 minsize 400,0 padding 10,8,10,8 data string 1 textstyle 16,2
+      WWT_PANEL colour 15 id 13 padding 1,1,1,1
+        NWID_VERTICAL
+          WWT_EMPTY id 14 mintextlines 1,0,2 minsize 350,0 padding 10,8,10,8 fill 1,0
+          WWT_EMPTY id 15 minsize 350,32 fill 1,0
+          WWT_EMPTY id 16 mintextlines 3,0,0 minsize 350,0 padding 10,8,10,8 fill 1,0
+@@ news_gui.cpp 2
+class 31 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 37
+  WWT_PANEL colour 15 id 0
+    NWID_VERTICAL padding 1,1,1,1
+      NWID_LAYER
+        NWID_VERTICAL pipratio 0,0,1
+          NWID_HORIZONTAL pipratio 0,1,0
+            WWT_CLOSEBOX colour 15 id 3
+        WWT_LABEL id 1 fill 1,1 mintextlines 1,0,2 minsize 400,0 padding 10,2,10,2 textstyle 16,2
+      NWID_HORIZONTAL
+        NWID_VERTICAL pipspace 0,2,0 padding 2,2,2,2
+          WWT_EMPTY id 10 fill 0,0 minsize 93,119
+          WWT_EMPTY id 11 fill 0,1 mintextlines 2,0,0
+        WWT_EMPTY id 8 fill 1,1 padding 10,8,10,8 minsize 300,0 textstyle 16,2
+@@ news_gui.cpp 3
+class 31 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 25
+  WWT_PANEL colour 15 id 0
+    NWID_VERTICAL padding 1,1,1,1
+      NWID_LAYER
+        NWID_VERTICAL pipratio 0,0,1
+          NWID_HORIZONTAL pipratio 0,1,0
+            WWT_CLOSEBOX colour 15 id 3
+            WWT_LABEL id 4 textstyle 16,1 alignment 2
+        WWT_EMPTY id 9 mintextlines 3,0,2 minsize 400,0 padding 10,2,10,2 textstyle 16,2
+      NWID_VIEWPORT id 7 minsize 426,70 padding 1,1,1,1
+@@ news_gui.cpp 4
+class 31 parent 0 position 0 flags 0 key - size 0x0 hotkeys - parts 24
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 5 id 3
+    WWT_EMPTY id 5
+    NWID_SELECTION id 18
+      WWT_TEXTBTN colour 5 id 17 aspect 1.250000,1 resize 1,0 data tip 769
+  WWT_PANEL colour 5 id 2
+    NWID_VERTICAL pipspace 0,2,0 padding 2,2,2,2
+      WWT_INSET colour 5 id 6
+        NWID_VIEWPORT id 7 minsize 274,47
+      WWT_EMPTY id 9 mintextlines 2,0,0 minsize 275,0 textstyle 12,0
+@@ news_gui.cpp 5
+class 35 parent 0 position 1 flags 0 key list_news size 400x140 hotkeys - parts 20
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 696 tip 232
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    WWT_PANEL colour 13 id 1 minsize 200,125 data tip 697 resize 1,12 scrollbar 2
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 13 id 2
+      WWT_RESIZEBOX colour 13
+@@ object_gui.cpp 0
+class 52 parent 3 position 1 flags 1 key build_object size 0x0 hotkeys buildobject parts 37
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2350 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      function
+      WWT_PANEL colour 7
+        NWID_VERTICAL pipspace 0,1,0 padding 3,3,3,3
+          WWT_LABEL data string 2189 fill 1,0
+          NWID_HORIZONTAL pipratio 1,0,1
+            NWID_MATRIX colour 7 id 0 pipspace 0,2,0
+              WWT_PANEL colour 14 id 1 data tip 2351
+          WWT_TEXT id 2 alignment 5
+          WWT_EMPTY id 3 fill 1,0 resize 1,0
+    function
+@@ order_gui.cpp 0
+class 25 parent 46 position 1 flags 1 key view_vehicle_orders_train size 384x100 hotkeys order parts 113
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHTXTBTN colour 14 id 1 minsize 61,14 data string 3620 tip 3621
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 2 minsize 372,62 data tip 3622 resize 1,1 scrollbar 3
+    NWID_VSCROLLBAR colour 14 id 3
+  NWID_HORIZONTAL
+    NWID_SELECTION id 21
+      NWID_HORIZONTAL flags 1
+        NWID_BUTTON_DROPDOWN colour 14 id 7 minsize 93,12 fill 1,0 data string 3626 tip 3631 resize 1,0
+        NWID_SELECTION id 18
+          NWID_BUTTON_DROPDOWN colour 14 id 10 minsize 93,12 fill 1,0 data string 3632 tip 3637 resize 1,0
+          WWT_PUSHTXTBTN colour 14 id 12 minsize 93,12 fill 1,0 data string 3644 tip 3645 resize 1,0
+        NWID_SELECTION id 19
+          NWID_BUTTON_DROPDOWN colour 14 id 11 minsize 93,12 fill 1,0 data string 3638 tip 3643 resize 1,0
+          NWID_BUTTON_DROPDOWN colour 14 id 13 minsize 93,12 fill 1,0 data string 34876 resize 1,0
+        NWID_SELECTION id 20
+          WWT_PANEL colour 14 minsize 93,12 fill 1,0 resize 1,0
+          NWID_BUTTON_DROPDOWN colour 14 id 14 minsize 93,12 fill 1,0 data string 3646 tip 3647 resize 1,0
+      NWID_HORIZONTAL flags 1
+        WWT_DROPDOWN colour 14 id 15 minsize 124,12 fill 1,0 data tip 3658 resize 1,0
+        WWT_DROPDOWN colour 14 id 16 minsize 124,12 fill 1,0 data tip 3667 resize 1,0
+        WWT_PUSHTXTBTN colour 14 id 17 minsize 124,12 fill 1,0 data tip 3676 resize 1,0
+    WWT_PUSHIMGBTN colour 14 id 24 aspect 1.000000,1 data sprite 4946 tip 3691
+  NWID_HORIZONTAL
+    NWID_HORIZONTAL flags 1
+      WWT_PUSHTXTBTN colour 14 id 4 minsize 124,12 fill 1,0 data string 3678 tip 3679 resize 1,0
+      NWID_SELECTION id 23
+        WWT_PUSHTXTBTN colour 14 id 5 minsize 124,12 fill 1,0 data string 3680 tip 3681 resize 1,0
+        WWT_PUSHTXTBTN colour 14 id 6 minsize 124,12 fill 1,0 data string 3683 tip 3684 resize 1,0
+      NWID_BUTTON_DROPDOWN colour 14 id 9 minsize 124,12 fill 1,0 data string 3685 tip 3690 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ order_gui.cpp 1
+class 25 parent 46 position 1 flags 1 key view_vehicle_orders size 384x100 hotkeys order parts 97
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 data string 3619 tip 232
+    WWT_PUSHTXTBTN colour 14 id 1 minsize 61,14 data string 3620 tip 3621
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 2 minsize 372,62 data tip 3622 resize 1,1 scrollbar 3
+    NWID_VSCROLLBAR colour 14 id 3
+  NWID_HORIZONTAL
+    NWID_SELECTION id 22
+      NWID_HORIZONTAL flags 1
+        NWID_BUTTON_DROPDOWN colour 14 id 10 minsize 124,12 fill 1,0 data string 3632 tip 3637 resize 1,0
+        NWID_BUTTON_DROPDOWN colour 14 id 11 minsize 124,12 fill 1,0 data string 3638 tip 3643 resize 1,0
+        NWID_BUTTON_DROPDOWN colour 14 id 14 minsize 124,12 fill 1,0 data string 3646 tip 3647 resize 1,0
+      NWID_HORIZONTAL flags 1
+        WWT_PUSHTXTBTN colour 14 id 12 minsize 186,12 fill 1,0 data string 3644 tip 3645 resize 1,0
+        NWID_BUTTON_DROPDOWN colour 14 id 13 minsize 124,12 fill 1,0 resize 1,0
+      NWID_HORIZONTAL flags 1
+        WWT_DROPDOWN colour 14 id 15 minsize 124,12 fill 1,0 data tip 3658 resize 1,0
+        WWT_DROPDOWN colour 14 id 16 minsize 124,12 fill 1,0 data tip 3667 resize 1,0
+        WWT_PUSHTXTBTN colour 14 id 17 minsize 124,12 fill 1,0 data string 34866 tip 3676 resize 1,0
+    WWT_PUSHIMGBTN colour 14 id 24 aspect 1.000000,1 data sprite 4946 tip 3691
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 4 minsize 124,12 fill 1,0 data string 3678 tip 3679 resize 1,0
+    NWID_SELECTION id 23
+      WWT_PUSHTXTBTN colour 14 id 5 minsize 124,12 fill 1,0 data string 3680 tip 3681 resize 1,0
+      WWT_PUSHTXTBTN colour 14 id 6 minsize 124,12 fill 1,0 data string 3683 tip 3684 resize 1,0
+    NWID_BUTTON_DROPDOWN colour 14 id 9 minsize 124,12 fill 1,0 data string 3685 tip 3690 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ order_gui.cpp 2
+class 25 parent 46 position 1 flags 1 key view_vehicle_orders_competitor size 384x86 hotkeys order parts 23
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 data string 3619 tip 232
+    WWT_PUSHTXTBTN colour 14 id 1 minsize 61,14 data string 3620 tip 3621
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 2 minsize 372,72 data tip 3622 resize 1,1 scrollbar 3
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 14 id 3
+      WWT_RESIZEBOX colour 14
+@@ osk_gui.cpp 0
+class 17 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 19
+  WWT_CAPTION colour 14 id 0 textstyle 12,0
+  WWT_PANEL colour 14
+    WWT_EDITBOX colour 14 id 1 minsize 252,0 padding 2,2,2,2
+  WWT_PANEL colour 14
+    NWID_VERTICAL padding 3,3,3,3 pipspace 0,2,0
+      function
+      function
+      function
+      function
+      function
+      function
+@@ rail_gui.cpp 0
+class 3 parent 0 position 0 flags 1 key toolbar_rail size 0x0 hotkeys railtoolbar parts 67
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 textstyle 12,0
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 1 fill 0,1 toolbarsize 1,1 data sprite 1251 tip 2171
+    WWT_IMGBTN colour 7 id 2 fill 0,1 toolbarsize 1,1 data sprite 1252 tip 2171
+    WWT_IMGBTN colour 7 id 3 fill 0,1 toolbarsize 1,1 data sprite 1253 tip 2171
+    WWT_IMGBTN colour 7 id 4 fill 0,1 toolbarsize 1,1 data sprite 1254 tip 2171
+    WWT_IMGBTN colour 7 id 5 fill 0,1 toolbarsize 1,1 data sprite 4949 tip 2172
+    WWT_PANEL colour 7 minsize 4,0
+    WWT_IMGBTN colour 7 id 6 fill 0,1 toolbarsize 1,1 data sprite 703 tip 241
+    WWT_IMGBTN colour 7 id 7 fill 0,1 toolbarsize 1,1 data sprite 1294 tip 2173
+    WWT_IMGBTN colour 7 id 8 fill 0,1 toolbarsize 1,1 data sprite 4972 tip 2174
+    WWT_IMGBTN colour 7 id 9 fill 0,1 toolbarsize 2,1 data sprite 1298 tip 2175
+    WWT_IMGBTN colour 7 id 10 fill 0,1 toolbarsize 1,1 data sprite 1291 tip 2176
+    WWT_IMGBTN colour 7 id 11 fill 0,1 toolbarsize 2,1 data sprite 2594 tip 2177
+    WWT_IMGBTN colour 7 id 12 fill 0,1 toolbarsize 1,1 data sprite 2430 tip 2178
+    WWT_IMGBTN colour 7 id 13 fill 0,1 toolbarsize 1,1 data sprite 714 tip 2179
+    WWT_IMGBTN colour 7 id 14 fill 0,1 toolbarsize 1,1 data sprite 4951 tip 2180
+@@ rail_gui.cpp 1
+class 56 parent 3 position 1 flags 1 key build_station_rail size 0x0 hotkeys buildrailstation parts 113
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2188 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      function
+      WWT_PANEL colour 7
+        NWID_VERTICAL pipspace 0,1,0 padding 3,3,3,3
+          WWT_LABEL minsize 144,11 fill 1,0 data string 2189
+          NWID_HORIZONTAL pipspace 0,2,0 pipratio 1,0,1
+            WWT_PANEL colour 14 id 0 fill 0,0 data tip 2190
+            WWT_PANEL colour 14 id 1 fill 0,0 data tip 2190
+          WWT_LABEL minsize 144,11 fill 1,0 data string 2191
+          NWID_HORIZONTAL pipratio 1,0,1
+            WWT_TEXTBTN colour 14 id 2 aspect 1.250000,1 data string 34883 tip 2192
+            WWT_TEXTBTN colour 14 id 3 aspect 1.250000,1 data string 34884 tip 2192
+            WWT_TEXTBTN colour 14 id 4 aspect 1.250000,1 data string 34885 tip 2192
+            WWT_TEXTBTN colour 14 id 5 aspect 1.250000,1 data string 34886 tip 2192
+            WWT_TEXTBTN colour 14 id 6 aspect 1.250000,1 data string 34887 tip 2192
+            WWT_TEXTBTN colour 14 id 7 aspect 1.250000,1 data string 34888 tip 2192
+            WWT_TEXTBTN colour 14 id 8 aspect 1.250000,1 data string 34889 tip 2192
+          WWT_LABEL minsize 144,11 fill 1,0 data string 2193
+          NWID_HORIZONTAL pipratio 1,0,1
+            WWT_TEXTBTN colour 14 id 9 aspect 1.250000,1 data string 34883 tip 2194
+            WWT_TEXTBTN colour 14 id 10 aspect 1.250000,1 data string 34884 tip 2194
+            WWT_TEXTBTN colour 14 id 11 aspect 1.250000,1 data string 34885 tip 2194
+            WWT_TEXTBTN colour 14 id 12 aspect 1.250000,1 data string 34886 tip 2194
+            WWT_TEXTBTN colour 14 id 13 aspect 1.250000,1 data string 34887 tip 2194
+            WWT_TEXTBTN colour 14 id 14 aspect 1.250000,1 data string 34888 tip 2194
+            WWT_TEXTBTN colour 14 id 15 aspect 1.250000,1 data string 34889 tip 2194
+          NWID_HORIZONTAL pipratio 1,0,1
+            WWT_TEXTBTN colour 14 id 16 minsize 75,12 data string 2195 tip 2196
+          WWT_LABEL data string 2153 fill 1,0
+          NWID_HORIZONTAL pipratio 1,0,1
+            WWT_TEXTBTN colour 14 id 17 minsize 60,12 data string 2154 tip 2156
+            WWT_TEXTBTN colour 14 id 18 minsize 60,12 data string 2155 tip 2157
+          WWT_EMPTY id 19 fill 1,1 resize 1,0 mintextlines 2,0,0
+    function
+@@ rail_gui.cpp 2
+class 7 parent 3 position 1 flags 1 key - size 0x0 hotkeys - parts 101
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 data string 2243 tip 232
+  NWID_HORIZONTAL
+    NWID_SELECTION id 17
+      NWID_VERTICAL flags 1
+        NWID_HORIZONTAL flags 1
+          WWT_PANEL colour 7 id 1 data tip 2244 toolbarsize 1,1
+          WWT_PANEL colour 7 id 2 data tip 2245 toolbarsize 1,1
+          WWT_PANEL colour 7 id 3 data tip 2246 toolbarsize 1,1
+          WWT_PANEL colour 7 id 4 data tip 2247 toolbarsize 1,1
+        NWID_HORIZONTAL flags 1
+          WWT_PANEL colour 7 id 7 data tip 2250 toolbarsize 1,1
+          WWT_PANEL colour 7 id 8 data tip 2251 toolbarsize 1,1
+          WWT_PANEL colour 7 id 9 data tip 2252 toolbarsize 1,1
+          WWT_PANEL colour 7 id 10 data tip 2253 toolbarsize 1,1
+    NWID_SELECTION id 18
+      WWT_PANEL colour 7 fill 0,0 minsize 4,0
+    NWID_VERTICAL flags 1
+      NWID_HORIZONTAL flags 1
+        WWT_PANEL colour 7 id 5 data tip 2248 toolbarsize 1,1
+        WWT_PANEL colour 7 id 6 data tip 2249 toolbarsize 1,1
+      NWID_HORIZONTAL flags 1
+        WWT_PANEL colour 7 id 11 data tip 2254 toolbarsize 1,1
+        WWT_PANEL colour 7 id 12 data tip 2255 toolbarsize 1,1
+    NWID_VERTICAL flags 1
+      WWT_IMGBTN colour 7 id 13 data sprite 5031 tip 2256 fill 0,1
+      WWT_PANEL colour 7 data tip 2257 fill 0,1
+        NWID_VERTICAL padding 2,2,2,2 pipratio 1,0,1
+          WWT_LABEL id 14 data tip 2257 textstyle 6,0 fill 1,1
+          NWID_HORIZONTAL pipratio 1,0,1
+            WWT_PUSHARROWBTN colour 14 id 15 minsize 9,12 data tip 2258
+            WWT_PUSHARROWBTN colour 14 id 16 minsize 9,12 data arrow 1 tip 2259
+@@ rail_gui.cpp 3
+class 59 parent 3 position 1 flags 1 key - size 0x0 hotkeys - parts 26
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2185 tip 232
+  WWT_PANEL colour 7
+    NWID_HORIZONTAL_LTR pipspace 0,2,0 pipratio 1,0,1 padding 3,3,3,3
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_TEXTBTN colour 14 id 3 data tip 2186
+        WWT_TEXTBTN colour 14 id 2 data tip 2186
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_TEXTBTN colour 14 id 0 data tip 2186
+        WWT_TEXTBTN colour 14 id 1 data tip 2186
+@@ rail_gui.cpp 4
+class 60 parent 3 position 1 flags 1 key build_waypoint size 0x0 hotkeys buildrailwaypoint parts 11
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2187 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+  NWID_HORIZONTAL
+    function
+    function
+@@ road_gui.cpp 0
+class 3 parent 0 position 0 flags 1 key toolbar_road size 0x0 hotkeys roadtoolbar parts 63
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 textstyle 12,0
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 1 fill 0,1 toolbarsize 1,1 data sprite 1310 tip 2277
+    WWT_IMGBTN colour 7 id 2 fill 0,1 toolbarsize 1,1 data sprite 1309 tip 2277
+    WWT_IMGBTN colour 7 id 3 fill 0,1 toolbarsize 1,1 data sprite 4978 tip 2279
+    WWT_IMGBTN colour 7 id 4 fill 0,1 toolbarsize 1,1 data sprite 703 tip 241
+    WWT_IMGBTN colour 7 id 5 fill 0,1 toolbarsize 1,1 data sprite 1295 tip 2281
+    WWT_IMGBTN colour 7 id 6 fill 0,1 toolbarsize 1,1 data sprite 4972 tip 2283
+    WWT_IMGBTN colour 7 id 7 fill 0,1 toolbarsize 1,1 data sprite 749 tip 2285
+    WWT_IMGBTN colour 7 id 8 fill 0,1 toolbarsize 1,1 data sprite 750 tip 2287
+    WWT_PANEL colour 7 fill 1,1
+    WWT_IMGBTN colour 7 id 9 fill 0,1 toolbarsize 1,1 data sprite 5030 tip 2289
+    WWT_IMGBTN colour 7 id 10 fill 0,1 toolbarsize 2,1 data sprite 2594 tip 2290
+    WWT_IMGBTN colour 7 id 11 fill 0,1 toolbarsize 1,1 data sprite 2429 tip 2292
+    WWT_IMGBTN colour 7 id 12 fill 0,1 toolbarsize 1,1 data sprite 714 tip 2294
+    WWT_IMGBTN colour 7 id 13 fill 0,1 toolbarsize 1,1 data sprite 5076 tip 2296
+@@ road_gui.cpp 1
+class 3 parent 0 position 0 flags 1 key toolbar_tramway size 0x0 hotkeys tramtoolbar parts 59
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 textstyle 12,0
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 1 fill 0,1 toolbarsize 1,1 data sprite 5987 tip 2278
+    WWT_IMGBTN colour 7 id 2 fill 0,1 toolbarsize 1,1 data sprite 5986 tip 2278
+    WWT_IMGBTN colour 7 id 3 fill 0,1 toolbarsize 1,1 data sprite 4980 tip 2280
+    WWT_IMGBTN colour 7 id 4 fill 0,1 toolbarsize 1,1 data sprite 703 tip 241
+    WWT_IMGBTN colour 7 id 5 fill 0,1 toolbarsize 1,1 data sprite 1295 tip 2282
+    WWT_IMGBTN colour 7 id 6 fill 0,1 toolbarsize 1,1 data sprite 4972 tip 2284
+    WWT_IMGBTN colour 7 id 7 fill 0,1 toolbarsize 1,1 data sprite 749 tip 2286
+    WWT_IMGBTN colour 7 id 8 fill 0,1 toolbarsize 1,1 data sprite 750 tip 2288
+    WWT_PANEL colour 7 fill 1,1
+    WWT_IMGBTN colour 7 id 10 fill 0,1 toolbarsize 2,1 data sprite 2594 tip 2291
+    WWT_IMGBTN colour 7 id 11 fill 0,1 toolbarsize 1,1 data sprite 2429 tip 2293
+    WWT_IMGBTN colour 7 id 12 fill 0,1 toolbarsize 1,1 data sprite 714 tip 2295
+    WWT_IMGBTN colour 7 id 13 fill 0,1 toolbarsize 1,1 data sprite 5076 tip 2297
+@@ road_gui.cpp 2
+class 4 parent 0 position 1 flags 1 key toolbar_road_scen size 0x0 hotkeys roadtoolbar parts 47
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 textstyle 12,0
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 1 fill 0,1 toolbarsize 1,1 data sprite 1310 tip 2277
+    WWT_IMGBTN colour 7 id 2 fill 0,1 toolbarsize 1,1 data sprite 1309 tip 2277
+    WWT_IMGBTN colour 7 id 3 fill 0,1 toolbarsize 1,1 data sprite 4978 tip 2279
+    WWT_IMGBTN colour 7 id 4 fill 0,1 toolbarsize 1,1 data sprite 703 tip 241
+    WWT_PANEL colour 7 fill 1,1
+    WWT_IMGBTN colour 7 id 9 fill 0,1 toolbarsize 1,1 data sprite 5030 tip 2289
+    WWT_IMGBTN colour 7 id 10 fill 0,1 toolbarsize 2,1 data sprite 2594 tip 2290
+    WWT_IMGBTN colour 7 id 11 fill 0,1 toolbarsize 1,1 data sprite 2429 tip 2292
+    WWT_IMGBTN colour 7 id 12 fill 0,1 toolbarsize 1,1 data sprite 714 tip 2294
+    WWT_IMGBTN colour 7 id 13 fill 0,1 toolbarsize 1,1 data sprite 5076 tip 2296
+@@ road_gui.cpp 3
+class 4 parent 0 position 1 flags 1 key toolbar_tram_scen size 0x0 hotkeys tramtoolbar parts 43
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 textstyle 12,0
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 1 fill 0,1 toolbarsize 1,1 data sprite 5987 tip 2278
+    WWT_IMGBTN colour 7 id 2 fill 0,1 toolbarsize 1,1 data sprite 5986 tip 2278
+    WWT_IMGBTN colour 7 id 3 fill 0,1 toolbarsize 1,1 data sprite 4980 tip 2280
+    WWT_IMGBTN colour 7 id 4 fill 0,1 toolbarsize 1,1 data sprite 703 tip 241
+    WWT_PANEL colour 7 fill 1,1
+    WWT_IMGBTN colour 7 id 10 fill 0,1 toolbarsize 2,1 data sprite 2594 tip 2291
+    WWT_IMGBTN colour 7 id 11 fill 0,1 toolbarsize 1,1 data sprite 2429 tip 2293
+    WWT_IMGBTN colour 7 id 12 fill 0,1 toolbarsize 1,1 data sprite 714 tip 2295
+    WWT_IMGBTN colour 7 id 13 fill 0,1 toolbarsize 1,1 data sprite 5076 tip 2297
+@@ road_gui.cpp 4
+class 59 parent 3 position 1 flags 1 key - size 0x0 hotkeys - parts 30
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 data string 2300 tip 232
+  WWT_PANEL colour 7
+    NWID_HORIZONTAL_LTR pipspace 0,2,0 pipratio 1,0,1 padding 3,3,3,3
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_TEXTBTN colour 14 id 4 fill 0,0 data tip 2301
+        WWT_TEXTBTN colour 14 id 3 fill 0,0 data tip 2301
+      NWID_VERTICAL pipspace 0,2,0
+        WWT_TEXTBTN colour 14 id 1 fill 0,0 data tip 2301
+        WWT_TEXTBTN colour 14 id 2 fill 0,0 data tip 2301
+@@ road_gui.cpp 5
+class 57 parent 3 position 1 flags 1 key build_station_road size 0x0 hotkeys buildroadstop parts 84
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      function
+      WWT_PANEL colour 7
+        NWID_VERTICAL pipspace 0,1,0 padding 3,3,3,3
+          NWID_SELECTION id 10
+            NWID_VERTICAL pipspace 0,2,0
+              NWID_HORIZONTAL pipspace 0,2,0 pipratio 1,0,1
+                NWID_HORIZONTAL_LTR pipspace 0,2,0
+                  WWT_PANEL colour 14 id 4 fill 0,0
+                  WWT_PANEL colour 14 id 1 fill 0,0
+                WWT_PANEL colour 14 id 5 fill 0,0
+              NWID_HORIZONTAL pipspace 0,2,0 pipratio 1,0,1
+                NWID_HORIZONTAL_LTR pipspace 0,2,0
+                  WWT_PANEL colour 14 id 3 fill 0,0
+                  WWT_PANEL colour 14 id 2 fill 0,0
+                WWT_PANEL colour 14 id 6 fill 0,0
+            NWID_VERTICAL pipratio 0,0,1
+              NWID_HORIZONTAL_LTR pipspace 0,2,0 pipratio 1,0,1
+                WWT_PANEL colour 14 id 5 fill 0,0
+                WWT_PANEL colour 14 id 6 fill 0,0
+          WWT_LABEL data string 2153 fill 1,0
+          NWID_HORIZONTAL pipratio 1,0,1
+            WWT_TEXTBTN colour 14 id 7 minsize 60,12 data string 2154 tip 2156
+            WWT_TEXTBTN colour 14 id 8 minsize 60,12 data string 2155 tip 2157
+          WWT_EMPTY id 9 fill 1,1 resize 1,0 mintextlines 2,0,0
+    function
+@@ road_gui.cpp 6
+class 57 parent 3 position 1 flags 1 key build_station_tram size 0x0 hotkeys buildtramstop parts 44
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      function
+      WWT_PANEL colour 7
+        NWID_VERTICAL pipspace 0,1,0 padding 3,3,3,3
+          NWID_HORIZONTAL_LTR pipspace 0,2,0 pipratio 1,0,1
+            WWT_PANEL colour 14 id 5 fill 0,0
+            WWT_PANEL colour 14 id 6 fill 0,0
+          WWT_LABEL data string 2153 fill 1,0
+          NWID_HORIZONTAL pipratio 1,0,1
+            WWT_TEXTBTN colour 14 id 7 minsize 60,12 data string 2154 tip 2156
+            WWT_TEXTBTN colour 14 id 8 minsize 60,12 data string 2155 tip 2157
+          WWT_EMPTY id 9 fill 1,1 resize 1,0 mintextlines 2,0,0
+    function
+@@ road_gui.cpp 7
+class 60 parent 3 position 1 flags 1 key build_road_waypoint size 0x0 hotkeys buildroadwaypoint parts 11
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2187 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+  NWID_HORIZONTAL
+    function
+    function
+@@ screenshot_gui.cpp 0
+class 106 parent 0 position 1 flags 0 key take_a_screenshot size 200x100 hotkeys - parts 33
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 3852
+    WWT_SHADEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_VERTICAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 0 fill 1,1 data string 3853 mintextlines 2,0,0
+    WWT_PUSHTXTBTN colour 14 id 1 fill 1,1 data string 3854 mintextlines 2,0,0
+    WWT_PUSHTXTBTN colour 14 id 2 fill 1,1 data string 3855 mintextlines 2,0,0
+    WWT_PUSHTXTBTN colour 14 id 3 fill 1,1 data string 3856 mintextlines 2,0,0
+    WWT_PUSHTXTBTN colour 14 id 4 fill 1,1 data string 3857 mintextlines 2,0,0
+    WWT_PUSHTXTBTN colour 14 id 5 fill 1,1 data string 3858 mintextlines 2,0,0
+@@ script/script_gui.cpp 0
+class 37 parent 0 position 2 flags 0 key settings_script_list size 200x234 hotkeys - parts 25
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_CAPTION colour 10 id 0
+    WWT_DEFSIZEBOX colour 10
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 10 id 1 minsize 188,112 fill 1,1 resize 1,1 data matrix 1x0 tip 3846 scrollbar 2
+    NWID_VSCROLLBAR colour 10 id 2
+  WWT_PANEL colour 10 id 3 mintextlines 8,8,0 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 10 id 4 resize 1,0 fill 1,0 data string 3850 tip 3851
+    WWT_RESIZEBOX colour 10
+@@ script/script_gui.cpp 1
+class 19 parent 0 position 2 flags 0 key settings_script size 500x208 hotkeys - parts 23
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_CAPTION colour 10 id 0
+    WWT_DEFSIZEBOX colour 10
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 10 id 1 minsize 188,182 resize 1,1 fill 1,0 data matrix 1x0 scrollbar 2
+    NWID_VSCROLLBAR colour 10 id 2
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 10 id 3 data string 3861
+    WWT_PANEL colour 10 resize 1,0 fill 1,0
+    WWT_RESIZEBOX colour 10
+@@ script/script_gui.cpp 2
+class 99 parent 0 position 1 flags 0 key script_debug size 600x450 hotkeys aidebug parts 72
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 3800 tip 232
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 0
+      function padding 2,0,2,1
+    WWT_TEXTBTN colour 14 id 3 minsize 100,20 data string 3816 tip 3817
+    WWT_TEXTBTN colour 14 id 1 resize 1,0 data tip 3802
+    NWID_VERTICAL
+      WWT_PUSHTXTBTN colour 14 id 2 minsize 100,20 fill 0,1 data string 3803 tip 3804
+      WWT_PUSHTXTBTN colour 14 id 4 minsize 100,20 fill 0,1 data string 3805 tip 3806
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      WWT_PANEL colour 14 id 5 minsize 287,180 resize 1,1 scrollbar 6
+      NWID_SELECTION id 22
+        NWID_HORIZONTAL
+          WWT_IMGBTN_2 colour 14 id 23 aspect 0.916667,1 fill 0,1 data sprite 3090 tip 3807
+          WWT_PANEL colour 14
+            NWID_HORIZONTAL
+              WWT_LABEL padding 4,2,2,2 data string 3808
+              WWT_EDITBOX colour 14 id 24 fill 1,1 resize 1,0 padding 2,2,2,2 data string 3809 tip 3810
+          WWT_TEXTBTN colour 14 id 25 minsize 100,0 fill 0,1 data string 3811 tip 3812
+          WWT_PUSHTXTBTN colour 14 id 26 minsize 100,0 fill 0,1 data string 3813 tip 3814
+      NWID_HSCROLLBAR colour 14 id 27
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 14 id 6
+      WWT_RESIZEBOX colour 14
+@@ settings_gui.cpp 0
+class 91 parent 0 position 2 flags 0 key game_options size 0x0 hotkeys - parts 478
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_CAPTION colour 10 data string 789 tip 232
+    WWT_DEFSIZEBOX colour 10
+  WWT_PANEL colour 10
+    NWID_HORIZONTAL flags 1 padding 10,8,10,8
+      WWT_TEXTBTN colour 3 id 0 mintextlines 2,0,0 data string 790 tip 791 fill 1,0 resize 1,0
+      WWT_TEXTBTN colour 3 id 1 mintextlines 2,0,0 data string 792 tip 793 fill 1,0 resize 1,0
+      WWT_TEXTBTN colour 3 id 2 mintextlines 2,0,0 data string 794 tip 795 fill 1,0 resize 1,0
+      WWT_TEXTBTN colour 3 id 3 mintextlines 2,0,0 data string 796 tip 797 fill 1,0 resize 1,0
+      WWT_TEXTBTN colour 3 id 4 mintextlines 2,0,0 data string 798 tip 799 fill 1,0 resize 1,0
+  WWT_PANEL colour 10
+    NWID_SELECTION id 5
+      NWID_VERTICAL padding 10,8,10,0
+        NWID_VERTICAL pipspace 0,8,0
+          WWT_FRAME colour 10 data string 861 textstyle 6,0
+            WWT_DROPDOWN colour 3 id 9 data tip 862 fill 1,0 resize 1,0
+          WWT_FRAME colour 10 data string 854 textstyle 6,0
+            WWT_DROPDOWN colour 3 id 8 data tip 855 fill 1,0 resize 1,0
+          WWT_FRAME colour 10 data string 805 textstyle 6,0
+            WWT_DROPDOWN colour 3 id 6 data tip 806 fill 1,0 resize 1,0
+          NWID_SELECTION id 55
+            WWT_FRAME colour 10 data string 888 textstyle 6,0 pipspace 0,4,0
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 56 data alternate 3 tip 890
+                WWT_TEXT id 57 fill 1,0 resize 1,0 textstyle 13,0
+              NWID_HORIZONTAL flags 1
+                WWT_TEXTBTN colour 3 id 59 fill 1,0 resize 1,0 data string 893 tip 894
+                WWT_TEXTBTN colour 3 id 58 fill 1,0 resize 1,0 data string 891 tip 892
+        NWID_SPACER fill 1,1 resize 1,1
+      NWID_VERTICAL padding 10,8,10,0
+        NWID_VERTICAL pipspace 0,8,0
+          WWT_FRAME colour 10 data string 876 textstyle 6,0
+            NWID_VERTICAL pipspace 0,2,0
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_TEXT data string 877 textstyle 13,0
+                WWT_EMPTY id 13 mintextlines 1,14,1 fill 1,0 resize 1,0 data tip 878
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 14 data alternate 3 tip 880
+                WWT_TEXT id 15 fill 1,0 resize 1,0 textstyle 13,0
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 16 data alternate 3 tip 882
+                WWT_TEXT id 17 fill 1,0 resize 1,0 textstyle 13,0
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 18 data alternate 3 tip 884
+                WWT_TEXT id 19 fill 1,0 resize 1,0 textstyle 13,0
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 20 data alternate 3 tip 886
+                WWT_TEXT id 21 fill 1,0 resize 1,0 textstyle 13,0
+          WWT_FRAME colour 10 data string 895 textstyle 6,0
+            NWID_VERTICAL pipspace 0,2,0
+              NWID_HORIZONTAL flags 1 pipspace 0,2,0
+                WWT_TEXT fill 1,0 resize 1,0 data string 866 textstyle 13,0
+                WWT_DROPDOWN colour 3 id 10 fill 1,0 data tip 867
+              NWID_HORIZONTAL flags 1 pipspace 0,2,0
+                WWT_TEXT fill 1,0 resize 1,0 data string 896 textstyle 13,0
+                WWT_DROPDOWN colour 3 id 53 fill 1,0 data tip 897
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 11 data alternate 3 tip 865
+                WWT_TEXT id 12 fill 1,0 resize 1,0 textstyle 13,0
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 49 data alternate 3 tip 871
+                WWT_TEXT id 50 fill 1,0 resize 1,0 textstyle 13,0
+              NWID_HORIZONTAL pipspace 0,6,0
+                WWT_BOOLBTN colour 10 id 51 data alternate 3 tip 874
+                WWT_TEXT id 52 fill 1,0 resize 1,0 textstyle 13,0
+              NWID_HORIZONTAL
+                WWT_EMPTY id 54 mintextlines 1,0,0 fill 1,0 resize 1,0
+          WWT_FRAME colour 10 data string 900 textstyle 6,0 pipspace 0,4,0 fill 1,0
+            NWID_HORIZONTAL pipspace 0,6,0
+              WWT_DROPDOWN colour 3 id 22 data tip 901 fill 1,0 resize 1,0
+              WWT_PUSHTXTBTN colour 3 id 23 data string 2780
+              WWT_PUSHTXTBTN colour 3 id 24 data string 909 tip 910
+            WWT_TEXT id 29 data string 1 tip 902 fill 1,0 resize 1,0
+            NWID_VERTICAL
+              NWID_HORIZONTAL flags 1
+                WWT_PUSHTXTBTN colour 3 id 25 resize 1,0 fill 1,0 data string 2081 tip 2082
+                WWT_PUSHTXTBTN colour 3 id 26 fill 1,0 resize 1,0 data string 3870 tip 3871
+              NWID_HORIZONTAL flags 1
+                WWT_PUSHTXTBTN colour 3 id 27 fill 1,0 resize 1,0 data string 3872 tip 3873
+                WWT_PUSHTXTBTN colour 3 id 28 fill 1,0 resize 1,0 data string 3874 tip 3875
+        NWID_SPACER fill 1,1 resize 1,1
+      NWID_VERTICAL padding 10,8,10,0
+        NWID_VERTICAL pipspace 0,8,0
+          WWT_FRAME colour 10 data string 800 textstyle 6,0 pipspace 0,8,0
+            NWID_HORIZONTAL pipspace 0,6,0
+              WWT_TEXT id 32 data string 801 textstyle 13,0
+              WWT_EMPTY id 33 mintextlines 1,14,1 fill 1,0 resize 1,0 data tip 591
+            NWID_HORIZONTAL pipspace 0,6,0
+              WWT_TEXT id 41 data string 802 textstyle 13,0
+              WWT_EMPTY id 42 mintextlines 1,14,1 fill 1,0 resize 1,0 data tip 591
+          WWT_FRAME colour 10 data string 903 textstyle 6,0 pipspace 0,4,0
+            NWID_HORIZONTAL pipspace 0,6,0
+              WWT_DROPDOWN colour 3 id 30 data tip 904 fill 1,0 resize 1,0
+              WWT_PUSHTXTBTN colour 3 id 31 data string 909 tip 910
+            WWT_EMPTY id 38 mintextlines 1,0,0 data tip 905 fill 1,0 resize 1,0
+            NWID_VERTICAL
+              NWID_HORIZONTAL flags 1
+                WWT_PUSHTXTBTN colour 3 id 34 resize 1,0 fill 1,0 data string 2081 tip 2082
+                WWT_PUSHTXTBTN colour 3 id 35 fill 1,0 resize 1,0 data string 3870 tip 3871
+              NWID_HORIZONTAL flags 1
+                WWT_PUSHTXTBTN colour 3 id 36 fill 1,0 resize 1,0 data string 3872 tip 3873
+                WWT_PUSHTXTBTN colour 3 id 37 fill 1,0 resize 1,0 data string 3874 tip 3875
+          WWT_FRAME colour 10 data string 906 textstyle 6,0 pipspace 0,4,0
+            NWID_HORIZONTAL pipspace 0,6,0
+              WWT_DROPDOWN colour 3 id 39 data tip 907 fill 1,0 resize 1,0
+              WWT_PUSHTXTBTN colour 3 id 40 data string 909 tip 910
+            NWID_HORIZONTAL pipspace 0,6,0
+              WWT_EMPTY id 48 mintextlines 1,0,0 data tip 908 fill 1,0 resize 1,0
+              NWID_VERTICAL pipratio 0,0,1
+                WWT_PUSHIMGBTN colour 3 id 43 toolbarsize 1,1 data sprite 713 tip 336
+            NWID_VERTICAL
+              NWID_HORIZONTAL flags 1
+                WWT_PUSHTXTBTN colour 3 id 44 resize 1,0 fill 1,0 data string 2081 tip 2082
+                WWT_PUSHTXTBTN colour 3 id 45 fill 1,0 resize 1,0 data string 3870 tip 3871
+              NWID_HORIZONTAL flags 1
+                WWT_PUSHTXTBTN colour 3 id 46 fill 1,0 resize 1,0 data string 3872 tip 3873
+                WWT_PUSHTXTBTN colour 3 id 47 fill 1,0 resize 1,0 data string 3874 tip 3875
+        NWID_SPACER fill 1,1 resize 1,1
+      NWID_VERTICAL padding 10,8,10,0
+        function
+        NWID_SPACER fill 1,1 resize 1,1
+      NWID_VERTICAL padding 10,8,10,0 pipspace 0,4,0
+        NWID_VERTICAL pipspace 0,2,0
+          NWID_HORIZONTAL pipspace 0,6,0
+            WWT_TEXT id 73 data string 1012 textstyle 13,0
+            WWT_DROPDOWN colour 3 id 75 data tip 1014 fill 1,0 resize 1,0
+          NWID_HORIZONTAL pipspace 0,6,0
+            WWT_TEXT id 74 data string 1013 textstyle 13,0
+            WWT_DROPDOWN colour 3 id 76 data tip 1020 fill 1,0 resize 1,0
+          NWID_HORIZONTAL pipspace 0,6,0
+            WWT_TEXT fill 0,1 data string 997 textstyle 13,0
+            WWT_EDITBOX colour 10 id 64 data string 222 tip 223 fill 1,0 resize 1,0
+        NWID_HORIZONTAL
+          WWT_PANEL colour 10 id 65 fill 1,1 resize 1,1 scrollbar 66
+          NWID_VSCROLLBAR colour 10 id 66
+        NWID_HORIZONTAL flags 1
+          WWT_PUSHTXTBTN colour 3 id 70 data string 998 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 3 id 71 data string 999 fill 1,0 resize 1,0
+          WWT_PUSHTXTBTN colour 3 id 72 data string 1000 fill 1,0 resize 1,0
+        WWT_EMPTY id 67 fill 1,0 resize 1,0
+        NWID_HORIZONTAL
+          WWT_EMPTY id 68 fill 1,0 resize 1,0 scrollbar 69
+          NWID_VSCROLLBAR colour 10 id 69
+    NWID_HORIZONTAL
+      NWID_SPACER fill 1,0 resize 1,0
+      WWT_RESIZEBOX colour 10 data resizebox 1 tip 237
+@@ settings_gui.cpp 1
+class 92 parent 0 position 2 flags 0 key - size 0x0 hotkeys - parts 67
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 data string 925 tip 232
+  WWT_PANEL colour 14
+    NWID_VERTICAL pipspace 0,8,0 padding 10,8,10,8
+      NWID_VERTICAL flags 1 pipspace 0,2,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHARROWBTN colour 3 id 0 data tip 927
+            WWT_PUSHARROWBTN colour 3 id 1 data arrow 1 tip 928
+          WWT_TEXT id 2 data tip 929 fill 1,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          WWT_PUSHBTN colour 0 id 3 data tip 931 fill 0,1
+          WWT_TEXT id 4 data tip 931 fill 1,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          WWT_PUSHBTN colour 0 id 5 data tip 933 fill 0,1
+          WWT_TEXT id 6 data tip 933 fill 1,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          WWT_PUSHBTN colour 0 id 7 data tip 935 fill 0,1
+          WWT_TEXT id 8 data tip 935 fill 1,0
+        NWID_HORIZONTAL pipspace 0,6,0
+          NWID_HORIZONTAL flags 1
+            WWT_PUSHARROWBTN colour 3 id 9 data tip 939
+            WWT_PUSHARROWBTN colour 3 id 10 data arrow 1 tip 940
+          WWT_TEXT id 11 data tip 938 fill 1,0
+      WWT_LABEL id 12 data tip 942
+@@ signs_gui.cpp 0
+class 36 parent 0 position 1 flags 0 key list_signs size 358x138 hotkeys signlist parts 34
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      WWT_PANEL colour 13 id 1 minsize 283,0 resize 1,1 fill 1,0 scrollbar 2
+      NWID_HORIZONTAL
+        WWT_PANEL colour 13 fill 1,1
+          WWT_EDITBOX colour 13 id 3 minsize 80,0 resize 1,0 fill 1,0 padding 2,2,2,2 data string 222 tip 223
+        WWT_TEXTBTN colour 13 id 4 data string 2906 tip 2907
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 13 id 2
+      WWT_RESIZEBOX colour 13
+@@ signs_gui.cpp 1
+class 11 parent 0 position 2 flags 1 key - size 0x0 hotkeys - parts 34
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 textstyle 12,0
+    WWT_PUSHIMGBTN colour 14 id 1 aspect 0.857143,1 data sprite 5081 tip 2909
+  WWT_PANEL colour 14
+    WWT_EDITBOX colour 14 id 2 minsize 256,0 data string 2912 padding 2,2,2,2
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 3 minsize 61,12 data string 252
+    WWT_PUSHTXTBTN colour 14 id 4 minsize 60,12 data string 251
+    WWT_PUSHTXTBTN colour 14 id 5 minsize 60,12 data string 2946
+    WWT_TEXTBTN colour 14 id 6 minsize 60,12 data string 253
+    WWT_PUSHARROWBTN colour 14 id 7 minsize 11,12 data tip 2911
+    WWT_PUSHARROWBTN colour 14 id 8 minsize 11,12 data arrow 1 tip 2910
+@@ smallmap_gui.cpp 0
+class 8 parent 0 position 1 flags 0 key smallmap size 484x314 hotkeys - parts 33
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  function
+  NWID_HORIZONTAL
+    NWID_SELECTION id 16
+      NWID_HORIZONTAL flags 1
+        WWT_PUSHTXTBTN colour 13 id 17 data string 677
+        WWT_PUSHTXTBTN colour 13 id 18 data string 676
+        WWT_TEXTBTN colour 13 id 19 data string 678 tip 682
+        NWID_SELECTION id 21
+          WWT_TEXTBTN colour 13 id 20 data string 679 tip 683
+        WWT_PANEL colour 13 fill 1,0 resize 1,0
+      WWT_PANEL colour 13 fill 1,0 resize 1,0
+    WWT_RESIZEBOX colour 13
+@@ station_gui.cpp 0
+class 40 parent 0 position 1 flags 0 key list_stations size 358x162 hotkeys - parts 69
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_TEXTBTN colour 14 id 3 aspect 1.250000,1 data string 34890 tip 3033 fill 0,1
+    WWT_TEXTBTN colour 14 id 4 aspect 1.250000,1 data string 34892 tip 3033 fill 0,1
+    WWT_TEXTBTN colour 14 id 5 aspect 1.250000,1 data string 34891 tip 3033 fill 0,1
+    WWT_TEXTBTN colour 14 id 7 aspect 1.250000,1 data string 34894 tip 3033 fill 0,1
+    WWT_TEXTBTN colour 14 id 6 aspect 1.250000,1 data string 34893 tip 3033 fill 0,1
+    WWT_PUSHTXTBTN colour 14 id 8 aspect 1.250000,1 data string 133 tip 3038 textstyle 16,1 fill 0,1
+    WWT_PANEL colour 14 minsize 5,0 fill 0,1
+    WWT_DROPDOWN colour 14 id 11 fill 1,0 data tip 3033
+    WWT_PANEL colour 14 resize 1,0 fill 1,1
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 9 minsize 81,12 data string 228 tip 225
+    WWT_DROPDOWN colour 14 id 10 minsize 163,12 data string 262 tip 226
+    WWT_PANEL colour 14 resize 1,0 fill 1,1
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 1 minsize 346,125 resize 1,10 data tip 3032 scrollbar 2
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 14 id 2
+      WWT_RESIZEBOX colour 14
+@@ station_gui.cpp 1
+class 47 parent 0 position 1 flags 0 key view_station size 249x117 hotkeys - parts 83
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_PUSHIMGBTN colour 14 id 10 aspect 0.857143,1 data sprite 5080 tip 3089
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 8 aspect 0.857143,1 data sprite 5081 tip 3088
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_TEXTBTN colour 14 id 1 minsize 81,12 fill 1,1 data string 3059
+    WWT_DROPDOWN colour 14 id 2 minsize 168,12 resize 1,0 fill 0,1 data tip 224
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 3 minsize 81,12 fill 1,1 data string 228 tip 225
+    WWT_DROPDOWN colour 14 id 4 minsize 168,12 resize 1,0 fill 0,1 data tip 226
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 5 minsize 237,44 resize 1,10 scrollbar 6
+    NWID_VSCROLLBAR colour 14 id 6
+  WWT_PANEL colour 14 id 7 minsize 249,23 resize 1,0
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 14 id 9 minsize 46,12 resize 1,0 fill 1,1 data string 3054 tip 3055
+    NWID_SELECTION id 12
+      WWT_TEXTBTN colour 14 id 11 minsize 45,12 resize 1,0 fill 1,1 data string 3095 tip 3096
+    WWT_TEXTBTN colour 14 id 17 minsize 45,12 resize 1,0 fill 1,1 data string 229 tip 230
+    WWT_PUSHTXTBTN colour 14 id 13 aspect 1.250000,1 fill 0,1 data string 34890 tip 3090
+    WWT_PUSHTXTBTN colour 14 id 14 aspect 1.250000,1 fill 0,1 data string 34892 tip 3091
+    WWT_PUSHTXTBTN colour 14 id 15 aspect 1.250000,1 fill 0,1 data string 34894 tip 3093
+    WWT_PUSHTXTBTN colour 14 id 16 aspect 1.250000,1 fill 0,1 data string 34893 tip 3092
+    WWT_RESIZEBOX colour 14
+@@ station_gui.cpp 2
+class 30 parent 0 position 1 flags 1 key build_station_join size 200x180 hotkeys - parts 16
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 id 0 data string 2162 tip 232
+    WWT_DEFSIZEBOX colour 7
+  NWID_HORIZONTAL
+    WWT_PANEL colour 7 id 1 resize 1,0 scrollbar 2
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 7 id 2
+      WWT_RESIZEBOX colour 7
+@@ statusbar_gui.cpp 0
+class 2 parent 0 position 0 flags 12 key - size 0x0 hotkeys - parts 11
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 0 minsize 140,12
+    WWT_PUSHBTN colour 14 id 1 minsize 40,12 data tip 688 resize 1,0
+    WWT_PUSHBTN colour 14 id 2 minsize 140,12
+@@ story_gui.cpp 0
+class 39 parent 0 position 1 flags 0 key view_story size 400x300 hotkeys - parts 30
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    WWT_PANEL colour 13 id 2 resize 1,1 scrollbar 3
+    NWID_VSCROLLBAR colour 13 id 3
+  NWID_HORIZONTAL
+    WWT_TEXTBTN colour 13 id 4 minsize 100,0 fill 0,0 data string 3027 tip 3028
+    NWID_BUTTON_DROPDOWN colour 13 id 1 minsize 93,12 fill 1,0 data tip 3026 resize 1,0
+    WWT_TEXTBTN colour 13 id 5 minsize 100,0 fill 0,0 data string 3029 tip 3030
+    WWT_RESIZEBOX colour 13
+@@ story_gui.cpp 1
+class 39 parent 0 position 2 flags 0 key view_story_gs size 400x300 hotkeys - parts 30
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    WWT_PANEL colour 13 id 2 resize 1,1 scrollbar 3
+    NWID_VSCROLLBAR colour 13 id 3
+  NWID_HORIZONTAL
+    WWT_TEXTBTN colour 13 id 4 minsize 100,0 fill 0,0 data string 3027 tip 3028
+    NWID_BUTTON_DROPDOWN colour 13 id 1 minsize 93,12 fill 1,0 data tip 3026 resize 1,0
+    WWT_TEXTBTN colour 13 id 5 minsize 100,0 fill 0,0 data string 3029 tip 3030
+    WWT_RESIZEBOX colour 13
+@@ subsidy_gui.cpp 0
+class 33 parent 0 position 1 flags 0 key list_subsidies size 500x127 hotkeys - parts 19
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 data string 3010 tip 232
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    WWT_PANEL colour 13 id 0 data tip 3016 resize 1,1 scrollbar 1
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 13 id 1
+      WWT_RESIZEBOX colour 13
+@@ terraform_gui.cpp 0
+class 64 parent 0 position 0 flags 1 key toolbar_landscape size 0x0 hotkeys terraform parts 45
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2345 tip 232
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 1 toolbarsize 1,1 fill 0,1 data sprite 695 tip 2346
+    WWT_IMGBTN colour 7 id 2 toolbarsize 1,1 fill 0,1 data sprite 694 tip 2347
+    WWT_IMGBTN colour 7 id 3 toolbarsize 1,1 fill 0,1 data sprite 4987 tip 2348
+    WWT_PANEL colour 7 minsize 4,0
+    WWT_IMGBTN colour 7 id 4 toolbarsize 1,1 fill 0,1 data sprite 703 tip 241
+    WWT_IMGBTN colour 7 id 5 toolbarsize 1,1 fill 0,1 data sprite 4791 tip 2349
+    WWT_PUSHIMGBTN colour 7 id 6 toolbarsize 1,1 fill 0,1 data sprite 742 tip 352
+    WWT_IMGBTN colour 7 id 7 toolbarsize 1,1 fill 0,1 data sprite 4082 tip 353
+    NWID_SELECTION id 0
+      WWT_PUSHIMGBTN colour 7 id 8 toolbarsize 1,1 fill 0,1 data sprite 4086 tip 354
+@@ terraform_gui.cpp 1
+class 64 parent 0 position 1 flags 1 key toolbar_landscape_scen size 0x0 hotkeys terraform_editor parts 83
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2367 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_STICKYBOX colour 7
+  WWT_PANEL colour 7
+    NWID_HORIZONTAL padding 2,2,2,7
+      NWID_SPACER fill 1,0
+      WWT_IMGBTN colour 14 id 2 toolbarsize 1,1 fill 0,1 data sprite 703 tip 241
+      WWT_IMGBTN colour 14 id 3 toolbarsize 1,1 fill 0,1 data sprite 695 tip 2346
+      WWT_IMGBTN colour 14 id 4 toolbarsize 1,1 fill 0,1 data sprite 694 tip 2347
+      WWT_IMGBTN colour 14 id 5 toolbarsize 1,1 fill 0,1 data sprite 4987 tip 2348
+      WWT_IMGBTN colour 14 id 6 toolbarsize 1,1 fill 0,1 data sprite 4084 tip 2368
+      NWID_SELECTION id 0
+        WWT_IMGBTN colour 14 id 7 toolbarsize 1,1 fill 0,1 data sprite 4085 tip 2369
+      WWT_PUSHIMGBTN colour 14 id 8 toolbarsize 1,1 fill 0,1 data sprite 4086 tip 354
+      NWID_SPACER fill 1,0
+    NWID_HORIZONTAL
+      NWID_SPACER fill 1,0
+      WWT_EMPTY id 1 minsize 59,31 data string 1
+      NWID_SPACER fill 1,0
+      NWID_VERTICAL
+        NWID_SPACER fill 0,1
+        WWT_IMGBTN colour 14 id 9 minsize 12,12 data sprite 4942 tip 2370
+        NWID_SPACER minsize 0,1
+        WWT_IMGBTN colour 14 id 10 minsize 12,12 data sprite 4941 tip 2371
+        NWID_SPACER fill 0,1
+      NWID_SPACER minsize 2,0
+    NWID_SPACER minsize 0,6
+    WWT_TEXTBTN colour 14 id 11 minsize 160,12 fill 1,0 data string 2373 tip 2372 padding 2,0,2,0
+    WWT_TEXTBTN colour 14 id 12 minsize 160,12 fill 1,0 data string 2374 tip 2375 padding 2,1,2,2
+@@ textfile_gui.cpp 0
+class 21 parent 0 position 2 flags 0 key textfile size 630x460 hotkeys - parts 52
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 10
+    WWT_PUSHARROWBTN colour 10 id 1 fill 0,1 minsize 15,1 data tip 3866
+    WWT_PUSHARROWBTN colour 10 id 2 fill 0,1 minsize 15,1 data arrow 1 tip 3867
+    WWT_CAPTION colour 10 id 0 data tip 232
+    WWT_TEXTBTN colour 10 id 3 data string 3868 tip 3869
+    WWT_DEFSIZEBOX colour 10
+  NWID_SELECTION id 5
+    WWT_PANEL colour 10
+      NWID_HORIZONTAL pipspace 6,0,6
+        NWID_SPACER minsize 1,0 mintextlines 2,0,3
+        NWID_VERTICAL
+          NWID_SPACER fill 1,1 resize 1,0
+          WWT_DROPDOWN colour 10 id 4 data string 3863 tip 3864 fill 1,0 resize 1,0
+          NWID_SPACER fill 1,1 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PANEL colour 10 id 6 minsize 200,125 resize 1,12 scrollbar 7
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 10 id 7
+  NWID_HORIZONTAL
+    NWID_HSCROLLBAR colour 10 id 8
+    WWT_RESIZEBOX colour 10
+@@ timetable_gui.cpp 0
+class 27 parent 46 position 1 flags 1 key view_vehicle_timetable size 400x130 hotkeys - parts 88
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHTXTBTN colour 14 id 1 minsize 61,14 data string 3746 tip 3747
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 id 2 minsize 388,82 resize 1,10 data tip 3748 scrollbar 4
+    NWID_SELECTION id 13
+      WWT_PANEL colour 14 id 3 minsize 110,0 fill 0,1 data tip 3748 scrollbar 4
+    NWID_VSCROLLBAR colour 14 id 4
+  WWT_PANEL colour 14 id 5 minsize 400,22 resize 1,0
+  NWID_HORIZONTAL
+    NWID_HORIZONTAL flags 1
+      NWID_VERTICAL flags 1
+        WWT_PUSHTXTBTN colour 14 id 7 resize 1,0 fill 1,1 data string 3773 tip 3774
+        WWT_PUSHTXTBTN colour 14 id 8 resize 1,0 fill 1,1 data string 3776 tip 3777
+      NWID_VERTICAL flags 1
+        WWT_PUSHTXTBTN colour 14 id 15 resize 1,0 fill 1,1 data string 3778 tip 3779
+        WWT_PUSHTXTBTN colour 14 id 16 resize 1,0 fill 1,1 data string 3781 tip 3782
+      NWID_VERTICAL flags 1
+        WWT_PUSHTXTBTN colour 14 id 6 resize 1,0 fill 1,1 data string 3770 tip 3771
+        WWT_PUSHTXTBTN colour 14 id 9 resize 1,0 fill 1,1 data string 3783 tip 3784
+      NWID_VERTICAL flags 1
+        WWT_PUSHTXTBTN colour 14 id 10 resize 1,0 fill 1,1 data string 3785 tip 3786
+        NWID_SELECTION id 14
+          WWT_PUSHTXTBTN colour 14 id 11 resize 1,0 fill 1,1 data tip 3789
+          WWT_PANEL colour 14 resize 1,0 fill 1,1
+    NWID_VERTICAL flags 1
+      WWT_PUSHIMGBTN colour 14 id 12 fill 0,1 data sprite 4946 tip 3691
+      WWT_RESIZEBOX colour 14 fill 0,1
+@@ toolbar_gui.cpp 0
+class 1 parent 0 position 0 flags 12 key - size 0x0 hotkeys maintoolbar parts 1
+  function
+@@ toolbar_gui.cpp 1
+class 1 parent 0 position 0 flags 12 key - size 0x0 hotkeys scenedit_maintoolbar parts 1
+  function
+@@ town_gui.cpp 0
+class 22 parent 0 position 1 flags 0 key view_town_authority size 317x222 hotkeys - parts 31
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_TEXTBTN colour 13 id 1 minsize 50,0 data string 2950 tip 2951
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13 id 2 minsize 317,92 resize 1,1
+  WWT_PANEL colour 13 id 3 minsize 317,52 resize 1,0 data tip 2955
+  WWT_PANEL colour 13 id 5 minsize 317,52 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 13 id 6 minsize 317,12 resize 1,0 fill 1,0 data string 2956 tip 2957
+    WWT_RESIZEBOX colour 13
+@@ town_gui.cpp 1
+class 45 parent 0 position 1 flags 0 key view_town size 260x150 hotkeys - parts 44
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_PUSHIMGBTN colour 13 id 5 aspect 0.857143,1 data sprite 5080 tip 2937
+    WWT_CAPTION colour 13 id 0
+    WWT_PUSHIMGBTN colour 13 id 3 aspect 0.857143,1 data sprite 5081 tip 2934
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13
+    WWT_INSET colour 13 padding 2,2,2,2
+      NWID_VIEWPORT id 1 minsize 254,86 fill 1,0 resize 1,1
+  WWT_PANEL colour 13 id 2 minsize 260,32 resize 1,0 fill 1,0
+  NWID_HORIZONTAL flags 1
+    WWT_PUSHTXTBTN colour 13 id 4 minsize 80,12 fill 1,1 resize 1,0 data string 2935 tip 2936
+    WWT_TEXTBTN colour 13 id 6 minsize 40,12 fill 1,1 resize 1,0 data string 229 tip 230
+    WWT_PUSHTXTBTN colour 13 id 11 fill 1,0 resize 1,0 data string 2938 tip 2939
+    WWT_RESIZEBOX colour 13
+@@ town_gui.cpp 2
+class 45 parent 0 position 1 flags 0 key view_town_scen size 260x150 hotkeys - parts 53
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_PUSHIMGBTN colour 13 id 5 aspect 0.857143,1 data sprite 5080 tip 2937
+    WWT_CAPTION colour 13 id 0 data tip 232
+    WWT_PUSHIMGBTN colour 13 id 3 aspect 0.857143,1 data sprite 5081 tip 2934
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  WWT_PANEL colour 13
+    WWT_INSET colour 13 padding 2,2,2,2
+      NWID_VIEWPORT id 1 minsize 254,86 fill 1,1 resize 1,1
+  WWT_PANEL colour 13 id 2 minsize 260,32 resize 1,0 fill 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 13 id 7 fill 1,1 resize 1,0 data string 2940 tip 2941
+    WWT_PUSHTXTBTN colour 13 id 8 fill 1,1 resize 1,0 data string 2942 tip 2943
+    WWT_PUSHTXTBTN colour 13 id 9 fill 1,1 resize 1,0 data string 2944 tip 2945
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 13 id 10 fill 1,1 resize 1,0 data string 2946 tip 2947
+    WWT_TEXTBTN colour 13 id 6 fill 1,1 resize 1,0 data string 229 tip 230
+    WWT_RESIZEBOX colour 13
+@@ town_gui.cpp 3
+class 32 parent 0 position 1 flags 0 key list_towns size 208x202 hotkeys towndirectory parts 37
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 13
+    WWT_CAPTION colour 13 id 0
+    WWT_SHADEBOX colour 13
+    WWT_DEFSIZEBOX colour 13
+    WWT_STICKYBOX colour 13
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      NWID_HORIZONTAL
+        WWT_TEXTBTN colour 13 id 1 data string 228 tip 225
+        WWT_DROPDOWN colour 13 id 2 data tip 226
+        WWT_EDITBOX colour 13 id 3 fill 1,0 resize 1,0 data string 222 tip 223
+      WWT_PANEL colour 13 id 4 data tip 2917 fill 1,0 resize 1,1 scrollbar 5
+      WWT_PANEL colour 13
+        WWT_TEXT id 6 padding 2,2,0,2 fill 1,0 resize 1,0
+    NWID_VERTICAL
+      NWID_VSCROLLBAR colour 13 id 5
+      WWT_RESIZEBOX colour 13
+@@ town_gui.cpp 4
+class 61 parent 0 position 1 flags 1 key build_town size 160x162 hotkeys - parts 109
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2378 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_STICKYBOX colour 7
+  WWT_PANEL colour 7
+    NWID_VERTICAL pipspace 0,2,0 padding 3,3,3,3
+      WWT_TEXTBTN colour 14 id 0 data string 2379 tip 2380 fill 1,0
+      NWID_SELECTION id 1
+        NWID_VERTICAL pipspace 0,2,0
+          WWT_PUSHTXTBTN colour 14 id 2 data string 2381 tip 2382 fill 1,0
+          WWT_PUSHTXTBTN colour 14 id 3 data string 2383 tip 2384 fill 1,0
+          WWT_PUSHTXTBTN colour 14 id 4 data string 2385 tip 2386 fill 1,0
+      WWT_LABEL data string 2389
+      WWT_EDITBOX colour 14 id 6 data string 2390 tip 2391 fill 1,0
+      WWT_PUSHTXTBTN colour 14 id 7 data string 2392 tip 2393 fill 1,0
+      WWT_LABEL data string 2394
+      NWID_VERTICAL
+        NWID_HORIZONTAL flags 1
+          WWT_TEXTBTN colour 14 id 9 data string 2395 tip 2399 fill 1,0
+          WWT_TEXTBTN colour 14 id 10 data string 2396 tip 2399 fill 1,0
+        NWID_HORIZONTAL flags 1
+          NWID_SELECTION id 8
+            WWT_TEXTBTN colour 14 id 11 data string 2397 tip 2399 fill 1,0
+          WWT_TEXTBTN colour 14 id 12 data string 2398 tip 2399 fill 1,0
+      WWT_TEXTBTN colour 14 id 13 data string 2400 tip 2401 fill 1,0
+      NWID_SELECTION id 14
+        NWID_VERTICAL pipspace 0,2,0
+          WWT_LABEL data string 2407
+          NWID_VERTICAL
+            NWID_HORIZONTAL flags 1
+              WWT_TEXTBTN colour 14 id 15 data string 2409 tip 2408 fill 1,0
+              WWT_TEXTBTN colour 14 id 16 data string 2410 tip 2408 fill 1,0
+            NWID_HORIZONTAL flags 1
+              WWT_TEXTBTN colour 14 id 17 data string 2411 tip 2408 fill 1,0
+              WWT_TEXTBTN colour 14 id 18 data string 2412 tip 2408 fill 1,0
+            WWT_TEXTBTN colour 14 id 19 data string 2413 tip 2408 fill 1,0
+      NWID_SELECTION id 20
+        NWID_VERTICAL pipspace 0,2,0
+          WWT_LABEL data string 2402
+          WWT_PUSHTXTBTN colour 14 id 5 data string 2387 tip 2388 fill 1,0
+          NWID_HORIZONTAL flags 1
+            WWT_TEXTBTN colour 14 id 21 data string 2403 tip 2404 fill 1,0
+            WWT_TEXTBTN colour 14 id 22 data string 2405 tip 2406 fill 1,0
+@@ town_gui.cpp 5
+class 53 parent 3 position 1 flags 1 key build_house size 0x0 hotkeys buildhouse parts 29
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2219 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_DEFSIZEBOX colour 7
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    NWID_VERTICAL
+      function
+      WWT_PANEL colour 7
+        NWID_VERTICAL pipspace 0,1,0 padding 3,3,3,3
+          WWT_EMPTY id 0 fill 1,1 mintextlines 10,0,0
+          WWT_TEXTBTN colour 14 id 1 minsize 60,12 data string 2234 tip 2235
+          WWT_TEXTBTN colour 14 id 2 minsize 60,12 data string 2236 tip 2237
+    function
+@@ transparency_gui.cpp 0
+class 6 parent 0 position 0 flags 0 key toolbar_transparency size 0x0 hotkeys - parts 51
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2130 tip 232
+    WWT_STICKYBOX colour 7
+  NWID_HORIZONTAL
+    WWT_IMGBTN colour 7 id 0 toolbarsize 1,1 fill 0,1 data sprite 4082 tip 2131
+    WWT_IMGBTN colour 7 id 1 toolbarsize 1,1 fill 0,1 data sprite 742 tip 2132
+    WWT_IMGBTN colour 7 id 2 toolbarsize 1,1 fill 0,1 data sprite 4077 tip 2133
+    WWT_IMGBTN colour 7 id 3 toolbarsize 1,1 fill 0,1 data sprite 741 tip 2134
+    WWT_IMGBTN colour 7 id 4 toolbarsize 1,1 fill 0,1 data sprite 1299 tip 2135
+    WWT_IMGBTN colour 7 id 5 toolbarsize 2,1 fill 0,1 data sprite 2594 tip 2136
+    WWT_IMGBTN colour 7 id 6 toolbarsize 1,1 fill 0,1 data sprite 4086 tip 2137
+    WWT_IMGBTN colour 7 id 7 toolbarsize 1,1 fill 0,1 data sprite 5669 tip 2138
+    WWT_IMGBTN colour 7 id 8 toolbarsize 1,1 fill 0,1 data sprite 731 tip 2139
+    WWT_PANEL colour 7 fill 1,1
+  WWT_PANEL colour 7 id 10 minsize 219,13 data tip 2140
+@@ tree_gui.cpp 0
+class 5 parent 0 position 1 flags 1 key build_tree size 0x0 hotkeys - parts 34
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 7
+    WWT_CAPTION colour 7 data string 2355 tip 232
+    WWT_SHADEBOX colour 7
+    WWT_STICKYBOX colour 7
+  WWT_PANEL colour 7
+    NWID_VERTICAL pipspace 0,1,0 padding 2,2,2,2
+      function
+      WWT_TEXTBTN colour 14 id 0 data string 2357 tip 2358
+      NWID_SELECTION id 1
+        NWID_VERTICAL pipspace 0,1,0
+          NWID_HORIZONTAL flags 1
+            WWT_TEXTBTN colour 14 id 2 fill 1,0 data string 2361 tip 2362
+            WWT_TEXTBTN colour 14 id 3 fill 1,0 data string 2363 tip 2364
+            WWT_TEXTBTN colour 14 id 4 fill 1,0 data string 2365 tip 2366
+          WWT_PUSHTXTBTN colour 14 id 5 data string 2359 tip 2360
+@@ vehicle_gui.cpp 0
+class 24 parent 46 position 1 flags 1 key view_vehicle_refit size 240x174 hotkeys - parts 37
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_DEFSIZEBOX colour 14
+  NWID_VERTICAL
+    WWT_PANEL colour 14 id 1 minsize 228,14 resize 1,0 scrollbar 3
+    NWID_SELECTION id 2
+      NWID_HSCROLLBAR colour 14 id 3
+  WWT_TEXTBTN colour 14 id 4 data string 3601 resize 1,0
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 5 minsize 228,112 resize 1,14 fill 1,1 data matrix 1x0 scrollbar 6
+    NWID_VSCROLLBAR colour 14 id 6
+  WWT_PANEL colour 14 id 7 mintextlines 2,2,0 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 8 fill 1,0 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 1
+class 41 parent 0 position 1 flags 0 key list_vehicles_train size 325x246 hotkeys - parts 98
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 2
+      WWT_CAPTION colour 14 id 0
+      NWID_HORIZONTAL
+        WWT_CAPTION colour 14 id 1
+        WWT_PUSHTXTBTN colour 14 id 3 minsize 61,14 data string 307 tip 308
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 1
+      WWT_TEXTBTN colour 14 id 4 minsize 0,12 fill 1,1 data string 3059 tip 224
+      WWT_PUSHTXTBTN colour 14 id 6 minsize 0,12 fill 1,1 data string 228 tip 225
+    NWID_VERTICAL flags 1
+      WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 1,1 data tip 224
+      WWT_DROPDOWN colour 14 id 7 minsize 0,12 fill 1,1 data tip 226
+    NWID_VERTICAL flags 1
+      WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        NWID_SELECTION id 9
+          WWT_DROPDOWN colour 14 id 8 minsize 0,12 fill 0,1 data tip 227
+        WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 10 minsize 248,0 fill 1,0 resize 1,1 data matrix 1x0 scrollbar 11
+    NWID_VSCROLLBAR colour 14 id 11
+  NWID_HORIZONTAL
+    NWID_SELECTION id 12
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 13 minsize 106,12 fill 0,1 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 resize 1,0 fill 1,1
+        WWT_DROPDOWN colour 14 id 14 minsize 118,12 fill 0,1 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 15 aspect 0.916667,1 fill 0,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 16 aspect 0.916667,1 fill 0,1 data sprite 3091 tip 3254
+      WWT_PANEL colour 14 fill 1,1 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 2
+class 42 parent 0 position 1 flags 0 key list_vehicles_roadveh size 260x246 hotkeys - parts 98
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 2
+      WWT_CAPTION colour 14 id 0
+      NWID_HORIZONTAL
+        WWT_CAPTION colour 14 id 1
+        WWT_PUSHTXTBTN colour 14 id 3 minsize 61,14 data string 307 tip 308
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 1
+      WWT_TEXTBTN colour 14 id 4 minsize 0,12 fill 1,1 data string 3059 tip 224
+      WWT_PUSHTXTBTN colour 14 id 6 minsize 0,12 fill 1,1 data string 228 tip 225
+    NWID_VERTICAL flags 1
+      WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 1,1 data tip 224
+      WWT_DROPDOWN colour 14 id 7 minsize 0,12 fill 1,1 data tip 226
+    NWID_VERTICAL flags 1
+      WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        NWID_SELECTION id 9
+          WWT_DROPDOWN colour 14 id 8 minsize 0,12 fill 0,1 data tip 227
+        WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 10 minsize 248,0 fill 1,0 resize 1,1 data matrix 1x0 scrollbar 11
+    NWID_VSCROLLBAR colour 14 id 11
+  NWID_HORIZONTAL
+    NWID_SELECTION id 12
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 13 minsize 106,12 fill 0,1 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 resize 1,0 fill 1,1
+        WWT_DROPDOWN colour 14 id 14 minsize 118,12 fill 0,1 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 15 aspect 0.916667,1 fill 0,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 16 aspect 0.916667,1 fill 0,1 data sprite 3091 tip 3254
+      WWT_PANEL colour 14 fill 1,1 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 3
+class 43 parent 0 position 1 flags 0 key list_vehicles_ship size 260x246 hotkeys - parts 98
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 2
+      WWT_CAPTION colour 14 id 0
+      NWID_HORIZONTAL
+        WWT_CAPTION colour 14 id 1
+        WWT_PUSHTXTBTN colour 14 id 3 minsize 61,14 data string 307 tip 308
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 1
+      WWT_TEXTBTN colour 14 id 4 minsize 0,12 fill 1,1 data string 3059 tip 224
+      WWT_PUSHTXTBTN colour 14 id 6 minsize 0,12 fill 1,1 data string 228 tip 225
+    NWID_VERTICAL flags 1
+      WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 1,1 data tip 224
+      WWT_DROPDOWN colour 14 id 7 minsize 0,12 fill 1,1 data tip 226
+    NWID_VERTICAL flags 1
+      WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        NWID_SELECTION id 9
+          WWT_DROPDOWN colour 14 id 8 minsize 0,12 fill 0,1 data tip 227
+        WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 10 minsize 248,0 fill 1,0 resize 1,1 data matrix 1x0 scrollbar 11
+    NWID_VSCROLLBAR colour 14 id 11
+  NWID_HORIZONTAL
+    NWID_SELECTION id 12
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 13 minsize 106,12 fill 0,1 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 resize 1,0 fill 1,1
+        WWT_DROPDOWN colour 14 id 14 minsize 118,12 fill 0,1 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 15 aspect 0.916667,1 fill 0,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 16 aspect 0.916667,1 fill 0,1 data sprite 3091 tip 3254
+      WWT_PANEL colour 14 fill 1,1 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 4
+class 44 parent 0 position 1 flags 0 key list_vehicles_aircraft size 260x246 hotkeys - parts 98
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    NWID_SELECTION id 2
+      WWT_CAPTION colour 14 id 0
+      NWID_HORIZONTAL
+        WWT_CAPTION colour 14 id 1
+        WWT_PUSHTXTBTN colour 14 id 3 minsize 61,14 data string 307 tip 308
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    NWID_VERTICAL flags 1
+      WWT_TEXTBTN colour 14 id 4 minsize 0,12 fill 1,1 data string 3059 tip 224
+      WWT_PUSHTXTBTN colour 14 id 6 minsize 0,12 fill 1,1 data string 228 tip 225
+    NWID_VERTICAL flags 1
+      WWT_DROPDOWN colour 14 id 5 minsize 0,12 fill 1,1 data tip 224
+      WWT_DROPDOWN colour 14 id 7 minsize 0,12 fill 1,1 data tip 226
+    NWID_VERTICAL flags 1
+      WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+      NWID_HORIZONTAL
+        NWID_SELECTION id 9
+          WWT_DROPDOWN colour 14 id 8 minsize 0,12 fill 0,1 data tip 227
+        WWT_PANEL colour 14 minsize 0,12 fill 1,1 resize 1,0
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 10 minsize 248,0 fill 1,0 resize 1,1 data matrix 1x0 scrollbar 11
+    NWID_VSCROLLBAR colour 14 id 11
+  NWID_HORIZONTAL
+    NWID_SELECTION id 12
+      NWID_HORIZONTAL
+        WWT_PUSHTXTBTN colour 14 id 13 minsize 106,12 fill 0,1 data tip 3255
+        WWT_PANEL colour 14 minsize 0,12 resize 1,0 fill 1,1
+        WWT_DROPDOWN colour 14 id 14 minsize 118,12 fill 0,1 data string 3240 tip 3241
+        WWT_PUSHIMGBTN colour 14 id 15 aspect 0.916667,1 fill 0,1 data sprite 3090 tip 3253
+        WWT_PUSHIMGBTN colour 14 id 16 aspect 0.916667,1 fill 0,1 data sprite 3091 tip 3254
+      WWT_PANEL colour 14 fill 1,1 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 5
+class 23 parent 46 position 1 flags 0 key view_vehicle_details_train size 405x178 hotkeys - parts 59
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0 data string 3538 tip 232
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14 id 1 resize 1,0 minsize 405,42
+  NWID_HORIZONTAL
+    WWT_MATRIX colour 14 id 7 resize 1,1 minsize 393,45 data matrix 1x0 fill 1,0 scrollbar 8
+    NWID_VSCROLLBAR colour 14 id 8
+  NWID_HORIZONTAL
+    WWT_PUSHARROWBTN colour 14 id 3 fill 0,1 data
+    WWT_PUSHARROWBTN colour 14 id 2 fill 0,1 data arrow 1
+    WWT_DROPDOWN colour 14 id 4 fill 0,1 data string 1 tip 3574
+    WWT_PANEL colour 14 id 5 fill 1,1 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHTXTBTN colour 14 id 9 minsize 96,12 data string 3591 tip 3592 fill 1,0 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 10 minsize 99,12 data string 3593 tip 3594 fill 1,0 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 11 minsize 99,12 data string 3595 tip 3596 fill 1,0 resize 1,0
+    WWT_PUSHTXTBTN colour 14 id 12 minsize 99,12 data string 3597 tip 3598 fill 1,0 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 6
+class 23 parent 46 position 1 flags 0 key view_vehicle_details size 405x113 hotkeys - parts 31
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14 id 1 minsize 405,42 resize 1,0
+  WWT_PANEL colour 14 id 6 minsize 405,45 resize 1,0
+  NWID_HORIZONTAL
+    WWT_PUSHARROWBTN colour 14 id 3 fill 0,1 data
+    WWT_PUSHARROWBTN colour 14 id 2 fill 0,1 data arrow 1
+    WWT_DROPDOWN colour 14 id 4 fill 0,1 data string 1 tip 3574
+    WWT_PANEL colour 14 id 5 fill 1,1 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 7
+class 46 parent 0 position 1 flags 0 key view_vehicle size 250x116 hotkeys vehicleview parts 66
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_PUSHIMGBTN colour 14 id 3 aspect 0.857143,1 data sprite 5080
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 4 aspect 0.857143,1 data sprite 5081
+    WWT_DEBUGBOX colour 14
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14
+      WWT_INSET colour 14 padding 2,2,2,2
+        NWID_VIEWPORT id 1 minsize 226,84 resize 1,1
+    NWID_VERTICAL
+      NWID_SELECTION id 11
+        WWT_PUSHIMGBTN colour 14 id 6 minsize 18,18 data sprite 4078
+        WWT_PUSHIMGBTN colour 14 id 10 minsize 18,18 data sprite 4078
+      NWID_SELECTION id 15
+        WWT_PUSHIMGBTN colour 14 id 14 minsize 18,18 data sprite 689 tip 3496
+      NWID_SELECTION id 12
+        WWT_PUSHIMGBTN colour 14 id 7 minsize 18,18 data sprite 692
+        WWT_PUSHIMGBTN colour 14 id 13 minsize 18,18 data sprite 715 tip 3498
+      WWT_PUSHIMGBTN colour 14 id 8 minsize 18,18 data sprite 690
+      WWT_PUSHIMGBTN colour 14 id 9 minsize 18,18 data sprite 691
+      WWT_PANEL colour 14 minsize 18,0 resize 0,1
+  NWID_HORIZONTAL
+    WWT_PUSHBTN colour 14 id 2 resize 1,0 fill 1,0
+    WWT_PUSHIMGBTN colour 14 id 5 aspect 0.857143,1 data sprite 5081 tip 3499
+    WWT_RESIZEBOX colour 14
+@@ vehicle_gui.cpp 8
+class 46 parent 0 position 1 flags 0 key view_vehicle_train size 250x134 hotkeys vehicleview parts 66
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_PUSHIMGBTN colour 14 id 3 aspect 0.857143,1 data sprite 5080
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 4 aspect 0.857143,1 data sprite 5081
+    WWT_DEBUGBOX colour 14
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14
+      WWT_INSET colour 14 padding 2,2,2,2
+        NWID_VIEWPORT id 1 minsize 226,84 resize 1,1
+    NWID_VERTICAL
+      NWID_SELECTION id 11
+        WWT_PUSHIMGBTN colour 14 id 6 minsize 18,18 data sprite 4078
+        WWT_PUSHIMGBTN colour 14 id 10 minsize 18,18 data sprite 4078
+      NWID_SELECTION id 15
+        WWT_PUSHIMGBTN colour 14 id 14 minsize 18,18 data sprite 689 tip 3496
+      NWID_SELECTION id 12
+        WWT_PUSHIMGBTN colour 14 id 7 minsize 18,18 data sprite 692
+        WWT_PUSHIMGBTN colour 14 id 13 minsize 18,18 data sprite 715 tip 3498
+      WWT_PUSHIMGBTN colour 14 id 8 minsize 18,18 data sprite 690
+      WWT_PUSHIMGBTN colour 14 id 9 minsize 18,18 data sprite 691
+      WWT_PANEL colour 14 minsize 18,0 resize 0,1
+  NWID_HORIZONTAL
+    WWT_PUSHBTN colour 14 id 2 resize 1,0 fill 1,0
+    WWT_PUSHIMGBTN colour 14 id 5 aspect 0.857143,1 data sprite 5081 tip 3499
+    WWT_RESIZEBOX colour 14
+@@ viewport_gui.cpp 0
+class 94 parent 0 position 1 flags 0 key extra_viewport size 300x268 hotkeys - parts 36
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_CAPTION colour 14 id 0
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    NWID_VIEWPORT id 1 padding 2,2,2,2 resize 1,1 fill 1,1
+  NWID_HORIZONTAL
+    WWT_PUSHIMGBTN colour 14 id 2 data sprite 735 tip 328
+    WWT_PUSHIMGBTN colour 14 id 3 data sprite 736 tip 329
+    NWID_HORIZONTAL flags 1
+      WWT_PUSHTXTBTN colour 14 id 4 fill 1,1 resize 1,0 data string 787 tip 788
+      WWT_PUSHTXTBTN colour 14 id 5 fill 1,1 resize 1,0 data string 785 tip 786
+  NWID_HORIZONTAL
+    WWT_PANEL colour 14 fill 1,1 resize 1,0
+    WWT_RESIZEBOX colour 14
+@@ waypoint_gui.cpp 0
+class 49 parent 0 position 1 flags 0 key view_waypoint size 260x118 hotkeys - parts 32
+  NWID_HORIZONTAL
+    WWT_CLOSEBOX colour 14
+    WWT_PUSHIMGBTN colour 14 id 3 aspect 0.857143,1 data sprite 5080 tip 3101
+    WWT_CAPTION colour 14 id 0
+    WWT_PUSHIMGBTN colour 14 id 2 aspect 0.857143,1 data sprite 5081 tip 3100
+    WWT_SHADEBOX colour 14
+    WWT_DEFSIZEBOX colour 14
+    WWT_STICKYBOX colour 14
+  WWT_PANEL colour 14
+    WWT_INSET colour 14 padding 2,2,2,2
+      NWID_VIEWPORT colour 14 id 1 minsize 256,88 resize 1,1
+  NWID_HORIZONTAL
+    WWT_TEXTBTN colour 14 id 5 minsize 50,12 resize 1,0 fill 1,1 data string 229 tip 230
+    WWT_PUSHTXTBTN colour 14 id 4 aspect 1.250000,1 data string 34894 tip 3093
+    WWT_RESIZEBOX colour 14
