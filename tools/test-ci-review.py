@@ -584,9 +584,7 @@ class BaseCoverageTests(BaseReviewRepo):
         self.assertEqual(self.pending(reviewed, [], owned=True), [self.SITE])
         # With no base update since the review, nothing is the base's.
         self.start = merged
-        self.assertEqual(
-            self.pending(merged, [], owned=True), [self.SITE, self.OTHER]
-        )
+        self.assertEqual(self.pending(merged, [], owned=True), [self.SITE, self.OTHER])
 
     def test_a_sole_behaviour_review_is_the_one_that_read_the_items(self) -> None:
         self.add({self.PATH: self.text(read=1)})

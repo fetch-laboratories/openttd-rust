@@ -3048,7 +3048,8 @@ def base_owned(reviewed: str, head: str, sites: list[str]) -> set[str]:
             f"{done.returncode}); run git fetch origin if a commit is missing from "
             f"this clone: {(done.stderr or done.stdout).strip()[-2000:]}"
         )
-    return {site for site, merged in zip(sites, json.loads(done.stdout)) if merged}
+    answers = json.loads(done.stdout)
+    return {site for site, merged in zip(sites, answers, strict=True) if merged}
 
 
 def unreviewed_exempt_unsafe(ctx: ReviewContext) -> list[str]:
