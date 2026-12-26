@@ -329,7 +329,11 @@ def quick_sign(name: str, x: int, y: int) -> Step:
         f"main view: place the sign {name!r}" if name else "main view: place a sign",
         key("", "o", 2),
         click("", x, y, 4),
-        *((text("", name, 1), key("", "return", 4)) if name else (key("", "escape", 4),)),
+        *(
+            (text("", name, 1), key("", "return", 4))
+            if name
+            else (key("", "escape", 4),)
+        ),
     )
 
 
