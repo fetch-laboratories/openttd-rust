@@ -55,7 +55,7 @@
     "kind": "growth",
     "counter": "tests_cpp",
     "added": {
-      "src/tests/company_economy.cpp": 5
+      "src/tests/company_economy.cpp": 4
     },
     "existing_alternatives": "Leaving the fixture's command tables bound, which would reach every later test of the process.",
     "reason": "The test's command tables are now bound for the process, not found through its own shared table, so it binds the game's again at its end.",
