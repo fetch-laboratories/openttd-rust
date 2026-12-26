@@ -2691,8 +2691,7 @@ mod tests {
     /// for one below the array and for one whose quotient only its lower 16 bits would make live.
     #[test]
     fn a_missing_town_is_replaced_by_the_closest() {
-        let map =
-            TestMap::new(6, 6).with_shared(|s| s.kdtree_partition = crate::kdtree::test_partition);
+        let map = TestMap::new(6, 6);
         let towns = crate::town::record::fixture::TestTowns::new();
         let tile = TileIndex::from_base;
         let far = towns.add_at(3, |t| t.xy = tile(64 * 60 + 60));

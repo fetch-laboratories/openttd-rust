@@ -53,7 +53,6 @@ struct OpenTTDSessionServices {
 	bool (*has_gui)() noexcept OPENTTD_SERVICE_DEFAULT(has_gui);
 	void (*leave_survey)() noexcept OPENTTD_SERVICE_DEFAULT(leave_survey);
 	OpenTTDSessionLoadArguments (*load_arguments)(OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(load_arguments);
-	void (*load_config)() noexcept OPENTTD_SERVICE_DEFAULT(load_config);
 	void (*music)() noexcept OPENTTD_SERVICE_DEFAULT(music);
 	bool (*network_available)() noexcept OPENTTD_SERVICE_DEFAULT(network_available);
 	void (*network_background)() noexcept OPENTTD_SERVICE_DEFAULT(network_background);

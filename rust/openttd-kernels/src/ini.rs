@@ -56,7 +56,7 @@ fn sync_data(name: &[u8]) -> bool {
 
 /// `IniFile::SaveToDisk(filename)`: save the Ini file's data to the disk. Returns whether saving
 /// succeeded, which a failed rename does not change.
-fn save_to_disk(ini: &IniLoadFile, filename: &[u8]) -> bool {
+pub(crate) fn save_to_disk(ini: &IniLoadFile, filename: &[u8]) -> bool {
     // First write the configuration to a (temporary) file and then rename
     // that file. This to prevent that when OpenTTD crashes during the save
     // you end up with a truncated configuration file.

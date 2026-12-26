@@ -53,7 +53,6 @@ public:
 
 	void UpdateDeltaXY() override;
 	bool IsPrimaryVehicle() const override                  { return this->IsNormalAircraft(); }
-	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
 
 	bool IsInDepot() const override
@@ -86,7 +85,5 @@ public:
 		return this->record->aircraft->cached_max_range;
 	}
 };
-
-void GetRotorImage(const Aircraft *v, EngineImageType image_type, VehicleSpriteSeq *result);
 
 #endif /* AIRCRAFT_H */

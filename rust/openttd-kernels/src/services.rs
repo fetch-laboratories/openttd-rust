@@ -241,10 +241,6 @@ pub struct Services {
     /// The variables of `rev.h`: a record constant for the process, read through
     /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
     pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
-    // Map reads and writes.
-    /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
-    pub apply_foundation:
-        extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
     // Pools.
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
@@ -258,17 +254,12 @@ pub struct Services {
     /// statements on the new thread. Growth record: the platform's thread leaves, which retire
     /// with #1523.
     pub init_thread: extern "C" fn(ByteSpan),
-    /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
-    pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
     /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
     pub network_client_info: extern "C" fn(u32) -> *mut c_void,
     /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
     pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `Utf8StringLength`.
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
-    // Presentation: cost animation.
-    /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
-    pub cost_animation: extern "C" fn(i32, i32, i32, i64),
     // Fatal and diagnostic paths.
     /// Native `std::bad_variant_access` of `std::get`; it does not return.
     pub bad_variant_access: extern "C" fn(),
@@ -389,8 +380,6 @@ crate::abi::layouts! {
         set_local_company_id,
         // Game state, read as values.
         revision,
-        // Map reads and writes.
-        apply_foundation,
         // Pools.
         station_pool,
         vehicle_pool,
@@ -398,12 +387,9 @@ crate::abi::layouts! {
         sprite_groups,
         // Native library operations.
         init_thread,
-        kdtree_partition,
         network_client_info,
         string_data,
         utf8_length,
-        // Presentation: cost animation.
-        cost_animation,
         // Fatal and diagnostic paths.
         bad_variant_access,
         fatal_error,
@@ -422,12 +408,6 @@ crate::abi::layouts! {
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture() -> Services {
-    extern "C" fn apply_foundation(
-        _: crate::slope_type::Foundation,
-        slope: crate::slope_type::Slope,
-    ) -> FoundationSlope {
-        FoundationSlope { z: 0, slope }
-    }
     extern "C" fn local_company() -> u8 {
         u8::MAX
     }
@@ -453,8 +433,6 @@ pub fn fixture() -> Services {
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
         revision: crate::test_tables::unreachable0,
-        // Map reads and writes.
-        apply_foundation,
         // Pools.
         station_pool: crate::test_tables::NO_STATIONS,
         vehicle_pool: crate::test_tables::NO_VEHICLES,
@@ -462,12 +440,9 @@ pub fn fixture() -> Services {
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
         init_thread: crate::test_tables::unreachable1,
-        kdtree_partition: crate::test_tables::unreachable2,
         network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,
-        // Presentation: cost animation.
-        cost_animation: crate::test_tables::unreachable4,
         // Fatal and diagnostic paths.
         bad_variant_access: crate::test_tables::unreachable0,
         fatal_error: crate::test_tables::unreachable2,

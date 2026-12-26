@@ -220,15 +220,18 @@ add_files(
     rust/highscore_ffi.h
     rust/news_table.h
     rust/string_sink_ffi.h
+    rust/texteff_ffi.h
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp
+    rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
     rust/viewport_ffi.h
+    rust/viewport_services.cpp
     rust/viewport_table.h
     rust/window_openers.cpp
     rust/window_openers_table.h
@@ -288,7 +291,6 @@ add_files(
     newgrf_badge_gui.h
     newgrf_badge_type.h
     newgrf_callbacks.h
-    newgrf_canal.cpp
     newgrf_canal.h
     newgrf_cargo.cpp
     newgrf_cargo.h
@@ -410,7 +412,6 @@ add_files(
     screenshot_pcx.cpp
     settingentry_gui.cpp
     settingentry_gui.h
-    settings.cpp
     settings_cmd.h
     settings_func.h
     settings_gui.cpp
@@ -488,7 +489,6 @@ add_files(
     textbuf.cpp
     textbuf_gui.h
     textbuf_type.h
-    texteff.cpp
     texteff.hpp
     textfile_gui.cpp
     textfile_gui.h
@@ -549,11 +549,9 @@ add_files(
     vehiclelist.cpp
     vehiclelist.h
     vehiclelist_cmd.h
-    viewport.cpp
     viewport_cmd.h
     viewport_func.h
     viewport_gui.cpp
-    viewport_kdtree.h
     viewport_type.h
     void_cmd.cpp
     void_map.h

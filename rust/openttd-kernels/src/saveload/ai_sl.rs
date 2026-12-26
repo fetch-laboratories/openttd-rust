@@ -25,7 +25,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::openttd::GameMode;
-use crate::script_config::{ScriptConfig, ScriptSettingSource};
+use crate::script_config::{ScriptConfig, ScriptSettingSource, with_record};
 use std::mem::offset_of;
 
 /// The original's `_ai_saveload_*` globals, which the tables address in place.
@@ -171,15 +171,6 @@ fn is_random() -> bool {
 /// `_ai_saveload_is_random = is_random`.
 fn set_is_random(is_random: bool) {
     with_globals(|g| g.is_random = is_random);
-}
-
-/// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
-/// returns; `f` reaches the record's scanner and nothing that reaches the record.
-#[expect(unsafe_code, reason = "the slots' live records")]
-fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -> R) -> R {
-    // SAFETY: The module's contract: a live record its slot holds, which no other borrow
-    // reaches during `f`.
-    f(unsafe { &mut *config })
 }
 
 /// `_ai_saveload_settings = config->SettingsToString()`.

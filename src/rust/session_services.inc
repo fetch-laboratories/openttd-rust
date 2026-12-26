@@ -45,7 +45,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.has_gui = []() noexcept { return VideoDriver::GetInstance()->HasGUI(); },
 		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
 		.load_arguments = [](OpenTTDSessionLoad *load) noexcept { return load == nullptr ? OpenTTDSessionLoadArguments{_file_to_saveload.file_op, _file_to_saveload.ftype.detailed, false} : OpenTTDSessionLoadArguments{load->operation, load->type, load->filter != nullptr}; },
-		.load_config = []() noexcept { LoadFromConfig(); },
 		.music = []() noexcept { MusicLoop(); },
 		.network_available = RustNetworkAvailable,
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },

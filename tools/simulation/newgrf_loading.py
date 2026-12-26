@@ -70,9 +70,25 @@ def param(target: int, value: int, operation: int = 0, source: int = 255) -> byt
 @dataclass(frozen=True)
 class Real:
     """A real sprite: inline in container version 1, and in version 2 a reference from the
-    data section (length 4, type 0xFD, an ID) to a record of the sprite section."""
+    data section (length 4, type 0xFD, an ID) to a record of the sprite section. A block of
+    one palette colour, of one pixel unless version 2 is given a size and an offset."""
 
     pixel: int = 0
+    width: int = 1
+    height: int = 1
+    x: int = 0
+    y: int = 0
+
+    def record(self) -> bytes:
+        """The version 2 record without its ID and length: palette pixels at normal zoom, the
+        size, the offsets, and the pixels as literal runs of the LZ coding."""
+        data, left = b"", self.width * self.height
+        while left > 0:
+            run = min(left, 127)
+            data += bytes((run,)) + bytes((self.pixel,)) * run
+            left -= run
+        size = struct.pack("<HHhh", self.height, self.width, self.x, self.y)
+        return bytes((0x04, 0)) + size + data
 
 
 @dataclass(frozen=True)
@@ -105,7 +121,7 @@ def grf(actions: Sequence[Sprite], version: int) -> bytes:
         dword if version == 2 else lambda n: struct.pack("<H", n)
     )
     body = length(4) + b"\xff" + dword(len(actions))
-    section = b""
+    section, sprites = b"", 0
     for action in actions:
         if isinstance(action, bytes):
             body += length(len(action)) + b"\xff" + action
@@ -114,15 +130,10 @@ def grf(actions: Sequence[Sprite], version: int) -> bytes:
         elif isinstance(action, Inline) or version == 1:
             body += inline_sprite(action.pixel, length)
         else:
-            ident = len(section) // 20 + 1
-            body += dword(4) + b"\xfd" + dword(ident)
-            section += (
-                dword(ident)
-                + dword(12)
-                + bytes((0x04, 0))
-                + struct.pack("<HHhh", 1, 1, 0, 0)
-                + bytes((1, action.pixel))
-            )
+            sprites += 1
+            body += dword(4) + b"\xfd" + dword(sprites)
+            record = action.record()
+            section += dword(sprites) + dword(len(record)) + record
     body += length(0)
     if version == 1:
         return body

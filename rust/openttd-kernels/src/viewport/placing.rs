@@ -14,6 +14,7 @@
 use super::drag::hide_measurement_tooltips;
 use super::highlight::{THD, get_autorail_ht};
 use super::movement::{get_tile_below_cursor, translate_xy_to_tile_coord};
+use super::signs::check_click_on_viewport_sign;
 use super::{
     SIZE, mark_all_viewports_dirty, mark_tile_dirty_by_tile, mark_tile_dirty_in, services,
 };
@@ -130,10 +131,16 @@ fn mark_straight_selection_dirty(world: &World<'_>) {
     };
     loop {
         // topmost dirty point
-        let top = remap_coords(top_x, top_y, world.tile_max_pixel_z(tile_at(top_x, top_y)));
+        let [north, west, east, south] = world.tile_corners(tile_at(top_x, top_y));
+        let top_z = north.max(west).max(east).max(south);
+        let top = remap_coords(top_x, top_y, top_z * TILE_HEIGHT.cast_signed());
 
-        // bottommost point
-        let bottom_z = world.tile_pixel_z(tile_at(bot_x, bot_y));
+        // bottommost point, often of the same tile
+        let bottom_z = if (bot_x, bot_y) == (top_x, top_y) {
+            north.min(west).min(east).min(south) * TILE_HEIGHT.cast_signed()
+        } else {
+            world.tile_pixel_z(tile_at(bot_x, bot_y))
+        };
         let bot = remap_coords(bot_x + SIZE, bot_y + SIZE, bottom_z);
 
         // the 'x' coordinate of 'top' and 'bot' is the same (and always in the same distance from
@@ -141,9 +148,9 @@ fn mark_straight_selection_dirty(world: &World<'_>) {
 
         // For halftile foundations on SLOPE_STEEP_S the sprite extents some more towards the top
         mark_all_viewports_dirty(Rect {
-            left: top.x - TILE_PIXELS * ZOOM_BASE - OVERLAY_WIDTH,
-            top: top.y - OVERLAY_WIDTH - TILE_HEIGHT.cast_signed() * ZOOM_BASE,
-            right: top.x + TILE_PIXELS * ZOOM_BASE + OVERLAY_WIDTH,
+            left: top.x - (TILE_PIXELS * ZOOM_BASE + OVERLAY_WIDTH),
+            top: top.y - (OVERLAY_WIDTH + TILE_HEIGHT.cast_signed() * ZOOM_BASE),
+            right: top.x + (TILE_PIXELS * ZOOM_BASE + OVERLAY_WIDTH),
             bottom: bot.y + OVERLAY_WIDTH,
         });
 
@@ -379,7 +386,7 @@ fn handle_viewport_clicked(vp: ViewportRef, x: i32, y: i32) -> bool {
         return true;
     }
 
-    if (services().check_click_on_viewport_sign)(vp.as_ptr(), x, y) != 0 {
+    if check_click_on_viewport_sign(&vp.get(), x, y) {
         return true;
     }
     let result = check_click_on_landscape(vp, x, y);
@@ -467,13 +474,17 @@ fn vp_start_pre_sizing() {
 
 /// `VpHandlePlaceSizingDrag`: handle the mouse while dragging for placement/resizing. Returns
 /// whether the event was handled.
-#[inline(never)] // Callgrind names it.
 fn vp_handle_place_sizing_drag() -> bool {
     let mode = special_mouse_mode();
     if mode != SpecialMouseMode::WSM_SIZING && mode != SpecialMouseMode::WSM_DRAGGING {
         return false;
     }
+    place_sizing_drag(mode)
+}
 
+/// The rest of `VpHandlePlaceSizingDrag`, in one of the two modes that drag.
+#[inline(never)] // Most passes of the mouse loop drag nothing.
+fn place_sizing_drag(mode: SpecialMouseMode) -> bool {
     // stop drag mode if the window has been closed
     let Some(w) = THD.get_callback_wnd() else {
         reset_object_to_place();

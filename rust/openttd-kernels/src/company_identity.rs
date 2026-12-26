@@ -112,6 +112,22 @@ pub extern "C" fn openttd_rust_company_colours() -> *mut u8 {
     (&raw mut COMPANY_COLOURS).cast()
 }
 
+/// `_company_colours[company]`, of a company below `MAX_COMPANIES`.
+#[expect(
+    unsafe_code,
+    reason = "loads one element of the process-lifetime array"
+)]
+pub(crate) fn company_colour(company: CompanyID) -> Colours {
+    native_assert!(company.base() < MAX_COMPANIES);
+    // SAFETY: The game-state mutex serializes the array; one element-sized load.
+    unsafe {
+        (&raw const COMPANY_COLOURS)
+            .cast::<Colours>()
+            .add(usize::from(company.base()))
+            .read()
+    }
+}
+
 /// `_company_colours[company] = colour`.
 #[allow(unsafe_code)] // One store to the process-lifetime array.
 pub(crate) fn set_company_colour(company: CompanyID, colour: Colours) {

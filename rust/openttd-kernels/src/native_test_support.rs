@@ -220,47 +220,6 @@ pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
     unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
 }
 
-/// The station kd-tree's builds, insertions, removals and searches over
-/// fixed ids, compared with the original `Kdtree` template.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_tree_sequence(
-    s: *const Services,
-    context: *mut std::ffi::c_void,
-    visit: extern "C" fn(*mut std::ffi::c_void, u32, u16),
-) {
-    let s = unsafe { &*s };
-    let xy = |id: u16, dim: usize| if dim == 0 { id % 3 } else { id % 5 };
-    let split = |keys: &mut [crate::kdtree::SplitKey<u16>]| crate::kdtree::native_split(s, keys);
-    let mut tree = crate::kdtree::Kdtree::new();
-    let observe = |tree: &crate::kdtree::Kdtree<u16>, phase| {
-        tree.contained([0, 0], [10, 10], &xy, |id| visit(context, phase, id));
-        tree.contained([1, 1], [2, 4], &xy, |id| visit(context, phase + 100, id));
-        if tree.count() != 0 {
-            visit(context, phase + 200, tree.nearest([1, 2], &xy));
-        }
-    };
-    tree.build(0..20, &xy, &split);
-    observe(&tree, 0);
-    let mut first = Vec::new();
-    tree.contained([0, 0], [10, 10], &xy, |id| first.push(id));
-    for (phase, id) in [(1, first[0]), (2, first[1])] {
-        tree.remove(id, &xy, &split);
-        observe(&tree, phase);
-    }
-    for id in 20..40 {
-        tree.insert(id, &xy, &split);
-        observe(&tree, u32::from(id));
-    }
-    for (phase, id) in [(40, 20), (41, 30), (42, 39)] {
-        tree.remove(id, &xy, &split);
-        observe(&tree, phase);
-    }
-    tree.build([], &xy, &split);
-    observe(&tree, 43);
-    tree.insert(12, &xy, &split);
-    observe(&tree, 44);
-}
-
 // Mixed widths force padding; the recursive pointer checks the generated native type.
 crate::abi::shared_records! {
     fn abi_record;

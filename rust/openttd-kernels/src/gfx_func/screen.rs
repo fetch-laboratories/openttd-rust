@@ -632,7 +632,7 @@ pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
     load_string_width_table(FontSizes::REQUIRED);
 
     setup_widget_dimensions();
-    (s.update_all_virt_coords)();
+    crate::afterload::sequence::update_all_virt_coords(crate::services_assert::shared());
 
     // Adjust all window sizes to match the new zoom level, so that they don't appear
     // to move around when the application is moved to a screen with different DPI.

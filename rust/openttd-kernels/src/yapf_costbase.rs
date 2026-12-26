@@ -26,7 +26,7 @@ pub(crate) fn st_slope_cost(world: &World<'_>, tile: TileIndex, td: Trackdir) ->
             /* we are entering the bridge */
             let tile_slope = world.tile_slope(tile);
             let axis = diag_dir_to_axis(world.get_tunnel_bridge_direction(tile));
-            return !crate::bridge::has_bridge_flat_ramp(world.shared, tile_slope, axis);
+            return !crate::bridge::has_bridge_flat_ramp(tile_slope, axis);
         }
         /* not bridge ramp */
         if world.is_tunnel_tile(tile) {

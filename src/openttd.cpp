@@ -94,7 +94,6 @@ bool HandleBootstrap();
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
 extern void OSOpenBrowser(const std::string &url);
 extern void ShowOSErrorBox(std::string_view buf, bool system);
-extern std::string _config_file;
 
 std::atomic<bool> _exit_game;
 GameSessionStats _game_session_stats; ///< Statistics about the current session.
@@ -377,8 +376,8 @@ struct AfterNewGRFScan : NewGRFScanCallback {
 		_settings_newgame.game_creation.generation_seed = generation_seed;
 
 		if (!dedicated_host.empty()) {
-			_network_bind_list.clear();
-			_network_bind_list.emplace_back(dedicated_host);
+			const OpenTTDByteSpan host = RustByteSpan(dedicated_host);
+			openttd_rust_string_list_assign(&_network_bind_list, &host, 1);
 		}
 		if (dedicated_port != 0) _settings_client.network.server_port = dedicated_port;
 
@@ -590,7 +589,7 @@ int openttd_main(std::span<std::string_view> arguments)
 				fmt::print(stderr, "Invalid generation seed: {}\n", mgo.opt);
 			}
 			break;
-		case 'c': _config_file = mgo.opt; break;
+		case 'c': RustBytesAssign(_config_file, mgo.opt); break;
 		case 'x': scanner->save_config = false; break;
 		case 'X': only_local_path = true; break;
 		case 'h': break; // handled below
@@ -657,18 +656,18 @@ int openttd_main(std::span<std::string_view> arguments)
 	bool valid_graphics_set;
 	if (!graphics_set.empty()) {
 		valid_graphics_set = BaseGraphics::SetSetByName(graphics_set);
-	} else if (BaseGraphics::ini_data.shortname != 0) {
-		graphics_set = BaseGraphics::ini_data.name;
-		valid_graphics_set = BaseGraphics::SetSetByShortname(BaseGraphics::ini_data.shortname);
-		if (valid_graphics_set && !BaseGraphics::ini_data.extra_params.empty()) {
+	} else if (_base_graphics_ini_data.shortname != 0) {
+		graphics_set = RustBytesView(_base_graphics_ini_data.name);
+		valid_graphics_set = BaseGraphics::SetSetByShortname(_base_graphics_ini_data.shortname);
+		if (valid_graphics_set && !_base_graphics_ini_data.extra_params.empty()) {
 			GRFConfig &extra_cfg = BaseGraphics::GetUsedSet()->GetOrCreateExtraConfig();
-			if (IsCompatible(extra_cfg, BaseGraphics::ini_data.extra_version)) {
-				SetParams(extra_cfg, BaseGraphics::ini_data.extra_params);
+			if (IsCompatible(extra_cfg, _base_graphics_ini_data.extra_version)) {
+				SetParams(extra_cfg, _base_graphics_ini_data.extra_params);
 			}
 		}
-	} else if (!BaseGraphics::ini_data.name.empty()) {
-		graphics_set = BaseGraphics::ini_data.name;
-		valid_graphics_set = BaseGraphics::SetSetByName(BaseGraphics::ini_data.name);
+	} else if (!_base_graphics_ini_data.name.empty()) {
+		graphics_set = RustBytesView(_base_graphics_ini_data.name);
+		valid_graphics_set = BaseGraphics::SetSetByName(RustBytesView(_base_graphics_ini_data.name));
 	} else {
 		valid_graphics_set = true;
 		BaseGraphics::SetSet(nullptr); // ignore error, continue to bootstrap GUI

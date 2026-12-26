@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "../viewport_func.h"
-#include "../viewport_kdtree.h"
 #include "../gamelog.h"
 #include "../news_func.h"
 #include "../newgrf.h"
@@ -46,18 +45,6 @@
 
 #include "../safeguards.h"
 
-
-/**
- * Update the viewport coordinates of all signs.
- */
-void UpdateAllVirtCoords()
-{
-	UpdateAllStationVirtCoords();
-	UpdateAllSignVirtCoords();
-	UpdateAllTownVirtCoords();
-	UpdateAllTextEffectVirtCoords();
-	RebuildViewportKdtree();
-}
 
 void ClearAllCachedNames()
 {
@@ -171,7 +158,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 	static const OpenTTDAfterLoadServices services{
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
-		.rebuild_viewport_kdtree = []() noexcept { RebuildViewportKdtree(); },
 		.reset_signal_handlers = []() noexcept { ResetSignalHandlers(); },
 		.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
 		.road = &GetRustRoadCommandServices(),

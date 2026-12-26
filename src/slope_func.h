@@ -217,19 +217,6 @@ inline Slope InclinedSlope(DiagDirection dir)
 	}
 }
 
-/**
- * Adds a halftile slope to a slope.
- *
- * @param s #Slope without a halftile slope.
- * @param corner The #Corner of the halftile.
- * @return The #Slope s with the halftile slope added.
- */
-static constexpr inline Slope HalftileSlope(Slope s, Corner corner)
-{
-	assert(IsValidCorner(corner));
-	return (Slope)(s | SLOPE_HALFTILE | (corner << 6));
-}
-
 
 /**
  * Tests for FOUNDATION_NONE.

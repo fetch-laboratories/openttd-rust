@@ -61,7 +61,6 @@ public:
 		return this->group[ROTSG_GROUND] != nullptr;
 	}
 
-	RoadType Index() const;
 };
 static_assert(sizeof(RoadTypeInfo) == sizeof(OpenTTDRoadTypeInfo) && alignof(RoadTypeInfo) == alignof(OpenTTDRoadTypeInfo));
 
@@ -128,7 +127,6 @@ inline Money RoadBuildCost(RoadType roadtype)
 	return openttd_rust_road_build_cost(roadtype);
 }
 
-void ResolveRoadTypeGUISprites(RoadTypeInfo *rti);
 RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
 
 extern RustVector<RoadType> &_sorted_roadtypes;

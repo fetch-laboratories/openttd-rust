@@ -1,11 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `std::sort` with the element order the original's Linux build gives. The C++ standard leaves
-//! the order of elements that compare equal to the library, so where the original sorts such
-//! elements the order its library produces is the specification, on every platform.
+//! `std::sort`, `std::nth_element` and `std::partition` with the element order the original's
+//! Linux build gives. The C++ standard leaves the order of elements that compare equal to the
+//! library, so where the original reorders such elements the order its library produces is the
+//! specification, on every platform.
 //!
-//! The order is libstdc++'s: quicksort partitions around a median of three until a range has at
-//! most [`THRESHOLD`] elements, heapsort for a range whose partitioning went too deep, and an
-//! insertion sort over the nearly sorted whole.
+//! The order is libstdc++'s. `sort` is a quicksort that partitions around a median of three until
+//! a range has at most [`THRESHOLD`] elements, a heapsort for a range whose partitioning went too
+//! deep, and an insertion sort over the nearly sorted whole. `nth_element` partitions the same way
+//! but follows only the part that holds the element it selects.
 
 use std::cmp::Ordering;
 
@@ -17,27 +19,88 @@ pub(crate) fn sort<T: Copy>(range: &mut [T], mut less: impl FnMut(&T, &T) -> boo
     let Some(log2) = range.len().checked_ilog2() else {
         return;
     };
-    partition(range, 2 * log2, &mut less);
+    quicksort(range, 2 * log2, &mut less);
     insertion_sort(range, &mut less);
+}
+
+/// `std::nth_element(range.begin(), range.begin() + nth, range.end(), less)`: puts at `nth` the
+/// element a sort would put there, no element before it ordering later and none after it earlier.
+pub(crate) fn nth_element<T: Copy>(
+    mut range: &mut [T],
+    mut nth: usize,
+    mut less: impl FnMut(&T, &T) -> bool,
+) {
+    if nth >= range.len() {
+        return;
+    }
+    let mut depth = 2 * range.len().ilog2();
+    while range.len() > 3 {
+        if depth == 0 {
+            heap_select(range, nth, &mut less);
+            return;
+        }
+        depth -= 1;
+        let cut = partition_around_median(range, &mut less);
+        let (head, tail) = std::mem::take(&mut range).split_at_mut(cut);
+        if cut <= nth {
+            range = tail;
+            nth -= cut;
+        } else {
+            range = head;
+        }
+    }
+    insertion_sort(range, &mut less);
+}
+
+/// `std::partition(range, first)`: moves the elements for which `first` holds before the others and
+/// returns where the others begin.
+pub(crate) fn partition<T>(range: &mut [T], mut first: impl FnMut(&T) -> bool) -> usize {
+    let (mut i, mut j) = (0, range.len());
+    loop {
+        while i < j && first(&range[i]) {
+            i += 1;
+        }
+        if i == j {
+            return i;
+        }
+        j -= 1;
+        while i < j && !first(&range[j]) {
+            j -= 1;
+        }
+        if i == j {
+            return i;
+        }
+        range.swap(i, j);
+        i += 1;
+    }
 }
 
 /// Partitions `range` until each part has at most [`THRESHOLD`] elements, every element of a
 /// part ordering no later than those of the next. A part still longer after `depth`
 /// partitionings is sorted outright.
-fn partition<T: Copy>(mut range: &mut [T], mut depth: u32, less: &mut impl FnMut(&T, &T) -> bool) {
+fn quicksort<T: Copy>(mut range: &mut [T], mut depth: u32, less: &mut impl FnMut(&T, &T) -> bool) {
     while range.len() > THRESHOLD {
         if depth == 0 {
             heapsort(range, less);
             return;
         }
         depth -= 1;
-        let pivot = median_of_three(range, less);
-        range.swap(0, pivot);
-        let cut = split(range, less);
+        let cut = partition_around_median(range, less);
         let (head, tail) = std::mem::take(&mut range).split_at_mut(cut);
-        partition(tail, depth, less);
+        quicksort(tail, depth, less);
         range = head;
     }
+}
+
+/// Partitions `range` around the median of three of its elements and returns where the second
+/// part begins.
+fn partition_around_median<T: Copy>(
+    range: &mut [T],
+    less: &mut impl FnMut(&T, &T) -> bool,
+) -> usize {
+    let pivot = median_of_three(range, less);
+    range.swap(0, pivot);
+    split(range, less)
 }
 
 /// The index of the median of the second, the middle and the last element.
@@ -82,12 +145,31 @@ fn split<T: Copy>(range: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) -> usi
     }
 }
 
-/// Sorts `range` through a heap whose root is the greatest element.
-fn heapsort<T: Copy>(range: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
+/// Makes `range` a heap whose root is the greatest element.
+fn make_heap<T: Copy>(range: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
     for parent in (0..range.len() / 2).rev() {
         let value = range[parent];
         sift(range, parent, value, less);
     }
+}
+
+/// Puts the element a sort would put at `nth` there, through a heap of the first `nth + 1`
+/// elements whose root each later, smaller element replaces.
+fn heap_select<T: Copy>(range: &mut [T], nth: usize, less: &mut impl FnMut(&T, &T) -> bool) {
+    let (heap, rest) = range.split_at_mut(nth + 1);
+    make_heap(heap, less);
+    for element in rest {
+        if less(element, &heap[0]) {
+            let value = std::mem::replace(element, heap[0]);
+            sift(heap, 0, value, less);
+        }
+    }
+    heap.swap(0, nth);
+}
+
+/// Sorts `range` through a heap.
+fn heapsort<T: Copy>(range: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
+    make_heap(range, less);
     for end in (1..range.len()).rev() {
         let value = range[end];
         range[end] = range[0];

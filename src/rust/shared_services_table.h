@@ -74,8 +74,6 @@ struct OpenTTDSharedServices {
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
 	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
-	/* Map reads and writes. */
-	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
 	/* Pools. */
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.
@@ -83,12 +81,9 @@ struct OpenTTDSharedServices {
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	/* Native library operations. */
 	void (*init_thread)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(init_thread); ///< SetCurrentThreadName(name), then CrashLog::InitThread(), on the new thread.
-	size_t (*kdtree_partition)(OpenTTDKdtreeKey *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(kdtree_partition);
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);
 	size_t (*utf8_length)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(utf8_length);
-	/* Presentation: cost animation. */
-	void (*cost_animation)(int32_t, int32_t, int32_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(cost_animation);
 	/* Fatal and diagnostic paths. */
 	void (*bad_variant_access)() noexcept OPENTTD_SERVICE_DEFAULT(bad_variant_access);
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);

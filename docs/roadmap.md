@@ -81,17 +81,16 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1507 PR 2** (widget drawing, scrollbar clicks, sliders, the parser; about 4,800), beside 3a. Also after #1548.
-2. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
-3. **#1523 PR 1b** (crash handling and the OS layer; about 4,700), since PR 1a merged at m382. #1406 PR 2 is better after it.
-4. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+1. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+
+Being planned: **#1405** (screenshots, image import), phase 4's last unplanned owner, and **#1447 PRs 2 and 3** (tile drawing; PR 1 merged at m387).
 
 Planned and reviewed, waiting on an open port:
-- **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it, #1321 PR 3 and #1399 PR 2, and ends phase 4.
+- **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it and #1399 PR 2 (#1321 closed at merge 386), and ends phase 4.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
-Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1404 PR 2 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
+Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1405 (screenshots), #1406 (save codec) and #1400 PR 2 (startup).
 
 Phase plans & standing maintenance:
 - Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5), [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). The network plans may start beside phase 4 in #1505's order: #730, then #1199 and #668 after its PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1505)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
@@ -127,15 +126,15 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 | Port | Waits on |
 | --- | --- |
 | #1507 PR 3a (window list, closing, focus, invalidation, repainting; about 4,200) | Written from #1548's head; merges after it. 3b follows |
+| #1507 PR 2 (widget drawing, scrollbar clicks, sliders, the parser; about 4,800), with a partner if its parts hold | Written from #1548's head; merges after it, in either order with 3a |
 | #1399 PR 2 (57 of the 76 console commands and all aliases; about 4,650) | Nothing. The other 19 commands wait for #730 PR 5 |
-| #1321 PR 3 (configuration files; about 3,300; it closes the issue) | Nothing |
-| #1447 PR 1 (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800) | Nothing. It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites |
-| #1404 PR 1b (signs, text effects; about 3,000; #1544) | One base update, its scenarios and last checks |
-| #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | #1404 PR 1b to merge first; #1548. #1507 PRs 4 and 5 wait for it |
+| #1406 PR 1 (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500) | Nothing. PR 2 follows |
+| #1523 PR 1b (crash handling and the OS layer; about 4,700) | Nothing. #1406 PR 2 is better after it |
+| #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | Its last base update, after merge 387; #1548. It goes next: #1507 PRs 2 and 3a and #1399 PR 2 (#1550) wait for it |
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Platform cadence | Passed at merge 375 ([51892353177](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51892353177)) | Next at merge 385 ([every 10th](root-workflow.md#cadences)) |
+| Platform cadence | Passed at merge 385 ([51937423623](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51937423623)) | Next at merge 395 ([every 10th](root-workflow.md#cadences)) |
 | Tools batch | [#1553](https://github.com/fetch-laboratories/openttd-rust/issues/1553) collects items | Pick at the stocktake after merge 394 |
 | Speed set & stocktake | Counts and profile at merge 382 (`.local/worktrees/root-stocktake-345`) | Next stocktake after merge 394 |
 

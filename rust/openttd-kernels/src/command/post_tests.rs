@@ -73,8 +73,11 @@ extern "C" fn networking() -> bool {
 extern "C" fn deity() -> u8 {
     Owner::OWNER_DEITY.base()
 }
-extern "C" fn cost_animation(x: i32, y: i32, _: i32, cost: i64) {
-    log(format!("cost {x} {y} {cost}"));
+/// Log the rising texts since the last call.
+fn log_texts() {
+    for text in crate::texteff::testing::take() {
+        log(format!("text {:?} {:?}", text.position, text.msg));
+    }
 }
 extern "C" fn estimate(cost: i64, x: i32, y: i32) {
     log(format!("estimate {x} {y} {cost}"));
@@ -96,6 +99,7 @@ extern "C" fn native_callback(
     results: ByteSpan,
 ) {
     assert_eq!((args.size, results.size), (0, 0));
+    log_texts();
     let succeeded = (FAKE_COMMAND_COSTS.success)(result);
     log(format!("callback {index} {cmd} {tile} {succeeded}"));
 }
@@ -119,7 +123,6 @@ fn install() {
     let shared = leak(crate::services::Services {
         movement: &raw const *movement,
         company_identity: crate::test_kit::company_identity,
-        cost_animation,
         local_company: deity,
         ..*crate::map_func::fixture::recording()
     });
@@ -163,6 +166,7 @@ fn install() {
     crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
     crate::viewport::testing::bind_shared(shared);
     crate::viewport::testing::bind_window_openers();
+    crate::texteff::testing::take();
     take();
     let screen = Rect {
         left: 0,
@@ -218,10 +222,11 @@ fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
         r#ref: 0x0403_0201,
     }
     .post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION);
+    log_texts();
     (succeeded, LOG.take())
 }
 
-/// `InternalPost` runs a command, then shows its cost, then calls the callback. A failure
+/// `InternalPost` runs a command, which costs nothing here, then calls the callback. A failure
 /// opens the error window with the caller's message before its callback. An estimate shows
 /// the cost and calls none.
 #[test]
@@ -236,7 +241,6 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             vec![
                 "reset object".to_owned(),
                 SCROLLED.to_owned(),
-                "cost 48 80 0".to_owned(),
                 format!("callback 13 {cmd} {tile} true"),
             ]
         )
@@ -305,13 +309,41 @@ fn a_post_at_a_tile_outside_the_map_does_nothing() {
 
 /// A command that adds to its cost, as the area commands do.
 struct AddsCost {
+    tile: TileIndex,
     amount: i64,
 }
-crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: AddsCost { amount });
+crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: AddsCost { tile, amount });
 impl PostedCommand for AddsCost {
     fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
         out.add_cost(self.amount);
     }
+}
+
+/// `InternalPostResult` shows what a command cost or earned at its tile, before the callback.
+#[test]
+fn a_local_post_shows_its_cost_before_it_calls_back() {
+    install();
+    crate::viewport::testing::bind();
+    let cmd = Commands::CMD_MONEY_CHEAT.to_underlying();
+    let tile = TILE.base();
+    let pt = crate::landscape::remap_coords(48, 80, 0);
+    let income = AddsCost {
+        tile: TILE,
+        amount: -7,
+    };
+    assert!(income.post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION));
+    log_texts();
+    let msg = crate::strings_func::get_encoded_string(
+        crate::table::strings::STR_INCOME_FLOAT_INCOME,
+        &[crate::strings_type::StringParameterData::Integer(7)],
+    );
+    assert_eq!(
+        LOG.take(),
+        [
+            format!("text {:?} {msg:?}", (pt.x, pt.y)),
+            format!("callback 13 {cmd} {tile} true"),
+        ]
+    );
 }
 
 /// `Do` runs the test and the execution each from an empty `CommandCost`, so an executed
@@ -321,7 +353,11 @@ fn a_run_takes_its_cost_from_the_execution_alone() {
     install();
     let cost = |out: Cost<'_>, ()| (out.succeeded(), out.get_cost());
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
-    assert_eq!(AddsCost { amount: 5 }.run(execute, cost), (true, 5));
+    let adds = AddsCost {
+        tile: TILE,
+        amount: 5,
+    };
+    assert_eq!(adds.run(execute, cost), (true, 5));
     let cheat = crate::misc_cmd::CmdMoneyCheat { amount: 7 };
     assert_eq!(cheat.run(DoCommandFlags::EMPTY, cost), (true, -7));
 }

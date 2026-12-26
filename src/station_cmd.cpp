@@ -13,7 +13,6 @@
 #include "aircraft.h"
 #include "bridge_map.h"
 #include "viewport_func.h"
-#include "viewport_kdtree.h"
 #include "command_func.h"
 #include "depot_func.h"
 #include "town.h"
@@ -124,33 +123,6 @@ bool IsHangar(Tile t)
  * @param tile the tile to search from.
  * @return the closest station or nullptr if too far.
  */
-
-/**
- * Update the virtual coords needed to draw the station sign.
- */
-void Station::UpdateVirtCoord()
-{
-	Point pt = RemapCoords2(TileX(this->Record().xy) * TILE_SIZE, TileY(this->Record().xy) * TILE_SIZE);
-
-	pt.y -= 32 * ZOOM_BASE;
-	if (this->Record().facilities.Test(StationFacility::Airport) && this->Record().airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
-
-	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(this->index));
-
-	this->sign.UpdatePosition(pt.x, pt.y, GetString(STR_VIEWPORT_STATION, this->index, this->Record().facilities), GetString(STR_STATION_NAME, this->index, this->Record().facilities));
-
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeStation(this->index));
-
-	SetWindowDirty(WC_STATION_VIEW, this->index);
-}
-
-/** Update the virtual coords needed to draw the station sign for all stations. */
-void UpdateAllStationVirtCoords()
-{
-	for (BaseStation *st : BaseStation::Iterate()) {
-		st->UpdateVirtCoord();
-	}
-}
 
 void ClearAllStationCachedNames()
 {

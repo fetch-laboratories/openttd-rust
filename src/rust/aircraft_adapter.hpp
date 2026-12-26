@@ -24,29 +24,9 @@ static void OPENTTD_RUST_CALL Aircraft_viewport(OpenTTDAircraftVehicle vehicle) 
 	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); RustVehicleUpdateViewport(v, true, false);
 }
 
-static void OPENTTD_RUST_CALL Aircraft_rotor_image(OpenTTDAircraftVehicle vehicle) noexcept
-{
-	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); GetRotorImage(v, EIT_ON_MAP, &v->Next()->Next()->Record().sprite_seq);
-}
-
-static bool OPENTTD_RUST_CALL Aircraft_rotor_image_if_changed(OpenTTDAircraftVehicle vehicle) noexcept
-{
-	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); Aircraft *rotor = v->Next()->Next(); VehicleSpriteSeq seq;
-	GetRotorImage(v, EIT_ON_MAP, &seq); if (rotor->Record().sprite_seq == seq) return true; rotor->Record().sprite_seq = seq; return false;
-}
-
-static void OPENTTD_RUST_CALL Aircraft_update_rotor_image(OpenTTDAircraftVehicle vehicle) noexcept
-{
-	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); Aircraft *rotor = v->Next()->Next(); VehicleSpriteSeq seq;
-	GetRotorImage(v, EIT_ON_MAP, &seq); rotor->Record().sprite_seq = seq;
-}
-
 static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.mass = &GetVehicleMassServices(),
-	.rotor_image = Aircraft_rotor_image,
-	.rotor_image_if_changed = Aircraft_rotor_image_if_changed,
 	.shared = &GetRustSharedServices(),
-	.update_rotor_image = Aircraft_update_rotor_image,
 	.vehicle = &GetRustVehicleServices(),
 	.viewport = Aircraft_viewport,
 };

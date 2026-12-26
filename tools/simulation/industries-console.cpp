@@ -214,6 +214,14 @@ static bool CallbackCases(Industry *i, IndustrySpec *spec, GRFFile &file)
 	fmt::print(stderr, "INDUSTRY-RESOLVER callbacks {}\n", equal);
 	return equal;
 }
+/* The candidate's scopes answer in Rust, without the original's virtual members. */
+#ifdef WITH_RUST
+static uint32_t FixtureRandomBits(const IndustryTileScopeResolver &scope) { return openttd_rust_industry_tile_random(&scope.context, &GetIndustryResolverServices()); }
+static uint32_t FixtureRandomTriggers(const IndustryTileScopeResolver &scope) { return openttd_rust_industry_tile_triggers(&scope.context, &GetIndustryResolverServices()); }
+#else
+static uint32_t FixtureRandomBits(const IndustryTileScopeResolver &scope) { return scope.GetRandomBits(); }
+static uint32_t FixtureRandomTriggers(const IndustryTileScopeResolver &scope) { return scope.GetRandomTriggers(); }
+#endif
 static bool RandomCases(Industry *i, IndustryTileSpec *spec, IndustryGfx gfx, TileIndex tile)
 {
 	FixtureCanAllocateGroups(2); auto *zero = FixtureNew<CallbackResultSpriteGroup>(0); auto *one = FixtureNew<CallbackResultSpriteGroup>(1);
@@ -229,7 +237,7 @@ static bool RandomCases(Industry *i, IndustryTileSpec *spec, IndustryGfx gfx, Ti
 		equal &= object.reseed[VSG_SCOPE_SELF] == 4 && object.reseed[VSG_SCOPE_PARENT] == 0x200 && object.GetUsedRandomTriggers().base() == 1;
 		std::array<int32_t, 1> regs{}; object.callback = CBID_INDTILE_SHAPE_CHECK;
 		equal &= object.ResolveCallback(regs) == ((bits & 0x200) != 0 ? 1 : 0);
-		fmt::print(stderr, "INDUSTRY-RESOLVER random-query {} {} {}\n", bits, object.GetReseedSum(), object.indtile_scope.GetRandomBits());
+		fmt::print(stderr, "INDUSTRY-RESOLVER random-query {} {} {}\n", bits, object.GetReseedSum(), FixtureRandomBits(object.indtile_scope));
 	}
 	FixtureDelete(self); FixtureDelete(parent); FixtureDelete(one); FixtureDelete(zero);
 	fmt::print(stderr, "INDUSTRY-RESOLVER randomized {}\n", equal);
@@ -306,7 +314,7 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	equal &= live_tile.GetScope(VSG_SCOPE_SELF) == &live_tile.indtile_scope && live_tile.GetScope(VSG_SCOPE_PARENT) == &live_tile.ind_scope;
 	result = GetIndustryTileCallback(CBID_INDTILE_SHAPE_CHECK, 0, 0, gfx, i, tile, regs);
 	equal &= result == 1 && static_cast<uint32_t>(regs[2]) == (((TileY(tile) - TileY(i->location.tile)) & 15) << 20 | ((TileX(tile) - TileX(i->location.tile)) & 15) << 16 | static_cast<uint8_t>(TileY(tile) - TileY(i->location.tile)) << 8 | static_cast<uint8_t>(TileX(tile) - TileX(i->location.tile)));
-	equal &= temporary_tile.indtile_scope.GetRandomBits() == 0 && temporary_tile.indtile_scope.GetRandomTriggers() == 0;
+	equal &= FixtureRandomBits(temporary_tile.indtile_scope) == 0 && FixtureRandomTriggers(temporary_tile.indtile_scope) == 0;
 	equal &= std::ranges::equal(_random.state, rng.state);
 	fmt::print(stderr, "INDUSTRY-RESOLVER checkpoint {}\n", equal);
 	equal &= VariableCases(i, &temporary, tile, gfx, file);

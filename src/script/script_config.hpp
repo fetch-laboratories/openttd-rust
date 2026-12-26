@@ -133,17 +133,6 @@ public:
 	void StringToSettings(std::string_view value) { openttd_rust_script_config_string_to_settings(this, RustByteSpan(value)); }
 
 	/**
-	 * Convert the custom settings to a string that can be stored in the config
-	 *  file or savegames.
-	 */
-	std::string SettingsToString() const
-	{
-		std::string result;
-		openttd_rust_script_config_settings_to_string(this, &result);
-		return result;
-	}
-
-	/**
 	 * Search a textfile file next to this script.
 	 * @param type The type of the textfile to search for.
 	 * @param slot #CompanyID to check status of.

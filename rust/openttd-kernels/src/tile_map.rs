@@ -584,6 +584,16 @@ impl crate::map_func::World<'_> {
             None => self.asserted_sized_retry(t, get_tile_z),
         }
     }
+    /// The heights of a tile's corners, for a caller that needs both `GetTileZ` and
+    /// `GetTileMaxZ`.
+    #[inline]
+    pub(crate) fn tile_corners(&self, t: TileIndex) -> [i32; 4] {
+        let (x, y) = self.size();
+        match corners(&self.types, t, x, y) {
+            Some(corners) => corners,
+            None => self.asserted_sized_retry(t, corners),
+        }
+    }
     /// `GetTilePixelZ`.
     #[inline]
     pub(crate) fn tile_pixel_z(&self, t: TileIndex) -> i32 {

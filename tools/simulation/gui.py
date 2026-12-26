@@ -32,7 +32,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core
+from . import core, newgrf_drawing
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
@@ -228,6 +228,8 @@ class Script:
     # Client settings that the harness does not set by itself.
     settings: Mapping[str, Mapping[str, int | bool | str]] = field(default_factory=dict)
     save: Path = SAVE
+    # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
+    newgrf_lookups: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -284,6 +286,47 @@ def autorail_pieces(where: str, x: int, y: int) -> tuple[Step, ...]:
     return tuple(
         move(f"autorail: {direction}, over {where}", x + across, y + down, 4)
         for direction, (across, down) in places.items()
+    )
+
+
+def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
+    return (
+        menu("landscaping"),
+        click(f"landscaping menu: choose to place the sign {name!r}", 575, 73),
+        click(f"main view: place the sign {name!r}", x, y),
+        text(f"sign window: type {name!r}", name),
+        key(f"sign window: accept {name!r}", "return"),
+    )
+
+
+# The settings menu's entries for names and signs, with the place of each. The save has no
+# station without facilities, no waypoint and no competitor.
+DISPLAYED = {
+    "town names": 98,
+    "station names": 108,
+    "train stations": 118,
+    "lorry stations": 128,
+    "bus stops": 138,
+    "docks": 148,
+    "airports": 158,
+    "ghost stations": 168,
+    "waypoint names": 178,
+    "signs": 188,
+    "competitors' names": 198,
+}
+NOT_IN_SAVE = {"ghost stations", "waypoint names", "competitors' names"}
+
+
+def display_options(verb: str) -> tuple[Step, ...]:
+    """Choose each of the entries once."""
+    return tuple(
+        step
+        for name, y in DISPLAYED.items()
+        for chosen in (click(f"settings menu: {verb} the {name}", 120, y),)
+        for step in (
+            menu("settings"),
+            unseen(chosen) if name in NOT_IN_SAVE else chosen,
+        )
     )
 
 
@@ -907,6 +950,136 @@ SCRIPTS = {
         ),
         settings={"gui": {"smooth_scroll": "false"}},
     ),
+    # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
+    "gui-config-errors": Script(
+        "8bpp-optimized",
+        (
+            click("the missing NewGRF's error: close it", 188, 210),
+            click("the first setting's error: close it", 188, 210),
+            click("the second setting's error: close it", 188, 210),
+            click("the list's error: close it", 188, 210),
+        ),
+        settings={
+            "gui": {"autosave_interval": "many", "window_snap_radius": "3x"},
+            "music": {"custom_1": "1,2,3"},
+            "newgrf": {"missing.grf": "1"},
+        },
+    ),
+    # What `viewport.cpp` and `texteff.cpp` draw over the world. The tree of the signs gives
+    # the third one before the second, which is drawn over it.
+    "gui-signs": Script(
+        "32bpp-anim",
+        (
+            wheel("main view: zoom out to 4x", 320, 240, -1),
+            drag("main view: scroll", (545, 325), (320, 240), button=RIGHT),
+            wheel("main view: zoom in to 2x", 320, 240, 1),
+            *placed_sign("Alpha", 200, 340),
+            *placed_sign("Beta with a long name", 232, 340),
+            *placed_sign("Gamma with a long name", 184, 332),
+            *placed_sign("Over the stations", 330, 250),
+            click("main view: click the upper one of two signs", 205, 328),
+            key("sign window: close it", "escape"),
+            click("main view: click the lower one of two signs", 150, 324),
+            text("sign window: type more", " too"),
+            click("sign window: choose to move the sign", 400, 254),
+            click("main view: move the sign there", 420, 200),
+            click("main view: click the sign to delete", 240, 332),
+            click("sign window: delete the sign", 340, 254),
+            click("main view: click a station over a sign", 345, 246),
+            click("station window: rename the station", 18, 29),
+            text("station name: type more", " Port"),
+            key("station name: accept", "return"),
+            key("close the station", "delete"),
+            click("main view: click the town's name", 300, 226),
+            click("town window: rename the town", 18, 29),
+            text("town name: type more", "by"),
+            key("town name: accept", "return"),
+            key("close the town", "delete"),
+            key("make signs transparent", "ctrl+1"),
+            key("make signs invisible", "ctrl+shift+1"),
+            click("main view: click the town's name without signs", 300, 226),
+            key("close the town again", "delete"),
+            unseen(click("main view: click an invisible station", 280, 246)),
+            key("make signs opaque", "ctrl+1"),
+            wheel("main view: zoom out to 4x again", 320, 240, -1),
+            wheel("main view: zoom out to 8x", 320, 240, -1),
+            *display_options("hide"),
+            *display_options("show"),
+            wheel("main view: zoom in to 2x again", 320, 240, 2),
+            click("main toolbar: end the pause", 10, 11),
+            pause("vehicles arrive, for income and percentages", 450),
+            key("hide the loading indicators", "ctrl+9"),
+            key("show the loading indicators", "ctrl+9"),
+            pause("a vehicle loads", 60),
+            key("close the finances of the new year", "delete"),
+            pause("a train arrives", 200),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            click("landscaping: choose the demolition", 560, 49),
+            click("main view: clear trees, for a cost that rises", 120, 400, 15),
+            click("main toolbar: pause while it rises", 10, 11),
+            wheel("main view: zoom in to the cost", 120, 380, 1),
+            unseen(pause("the cost does not rise", 30)),
+        ),
+        (
+            *("CmdPlaceSign", "CmdRenameSign", "CmdMoveSign"),
+            *("CmdRenameStation", "CmdRenameTown", "CmdClearArea"),
+        ),
+        save=LATER_SAVE,
+    ),
+    # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
+    # of the file on flat land and on a slope.
+    "gui-newgrf-lookups": Script(
+        "32bpp-optimized",
+        (
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose the signals", 511, 49),
+            click("rail toolbar: choose the depot", 432, 49),
+            click("rail toolbar: choose the tunnel", 585, 49),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: choose the file's class", 290, 116),
+            click("main toolbar: end the pause", 10, 11),
+            drag("main view: build a station on a slope", (388, 375), (324, 407)),
+            drag("main view: build one on flat land", (100, 420), (140, 440)),
+            key("close the rail toolbar", "delete"),
+            wheel("main view: zoom in", 364, 380, 2),
+            wheel("main view: zoom out", 364, 380, -2),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose the depot", 413, 49),
+            click("road toolbar: choose the bus station", 466, 49),
+            key("close the road toolbar", "delete"),
+            key("open the train list", "shift+f1"),
+            click("train list: open the second train", 480, 110),
+            click("train window: open the details", 241, 352),
+            key("close every window of the train", "shift+delete"),
+            key("open the train list again", "shift+f1"),
+            click("train list: open the available trains", 342, 248),
+            key("close every window of trains", "shift+delete"),
+            key("open the road vehicle list", "shift+f2"),
+            click("road vehicle list: open the available ones", 342, 248),
+            wheel("available vehicles: scroll to the bus", 120, 140, -20),
+            key("close every window of road vehicles", "shift+delete"),
+            key("open the ship list", "shift+f3"),
+            click("ship list: open the available ships", 342, 260),
+            key("close every window of ships", "shift+delete"),
+            key("open the aircraft list", "shift+f4"),
+            click("aircraft list: open the available aircraft", 342, 260),
+            wheel("available aircraft: scroll to the helicopters", 120, 140, -20),
+            key("close every window of aircraft", "shift+delete"),
+            menu("airports"),
+            click("airports menu: open the airport toolbar", 540, 33),
+            click("airport toolbar: choose the airport", 585, 49),
+            click("airport picker: open the classes", 519, 93),
+            click("airport picker: choose the large ones", 480, 116),
+            click("airport picker: choose the file's", 480, 265),
+            click("airport picker: choose the next layout", 631, 331),
+        ),
+        ("CmdBuildRailStation",),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+    ),
 }
 
 
@@ -999,19 +1172,26 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     libraries = [str(library(job.out, job.env))]
     if sanitized():
         libraries.insert(0, address_sanitizer(job.env))
+    save = comparable_save(scenario, job)
+    if SCRIPTS[scenario["gui"]].newgrf_lookups:
+        save = newgrf_drawing.lookup_save(save, save.parent)
     return {
         **scenario,
-        "save": str(comparable_save(scenario, job)),
+        "save": str(save),
         "preload": ":".join(libraries),
     }
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
     (run_dir / SCRIPT).write_text(script_text(scenario["gui"]))
+    if SCRIPTS[scenario["gui"]].newgrf_lookups:
+        newgrf_drawing.install_lookups(run_dir)
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-b", SCRIPTS[scenario["gui"]].blitter, "-d", "driver=1"]
+    script = SCRIPTS[scenario["gui"]]
+    levels = "driver=1,grf=1" if script.newgrf_lookups else "driver=1"
+    return ["-b", script.blitter, "-d", levels]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -1228,6 +1408,8 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
+    if SCRIPTS[name].newgrf_lookups:
+        newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [
             f"{mode}: {problem}"

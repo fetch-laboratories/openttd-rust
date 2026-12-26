@@ -1038,12 +1038,12 @@ uint NetworkServerKickOrBanIP(std::string_view ip, bool ban, std::string_view re
 	if (ban) {
 		bool contains = false;
 		for (const auto &iter : _network_ban_list) {
-			if (iter == ip) {
+			if (RustBytesView(iter) == ip) {
 				contains = true;
 				break;
 			}
 		}
-		if (!contains) _network_ban_list.emplace_back(ip);
+		if (!contains) openttd_rust_string_list_append(&_network_ban_list, RustByteSpan(ip));
 	}
 
 	uint n = 0;

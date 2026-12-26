@@ -80,7 +80,6 @@ const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
 		.links = &GetRustStationLinks(),
 		.loading = &GetRustStationLoading(),
 		.refit = &GetRustVehicleRefitServices(),
-		.remove_text_effect = +[](TextEffectID effect_id) noexcept { RemoveTextEffect(effect_id); },
 		.schedule = &LinkGraphSchedule::services,
 		.shared = &GetRustSharedServices(),
 		.station = &GetRustStationServices(),
@@ -305,6 +304,11 @@ void InitializeVehicles()
 const Engine *Vehicle::GetEngine() const
 {
 	return Engine::Get(this->GetEngineType());
+}
+
+void Vehicle::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
+{
+	openttd_rust_vehicle_get_image(&GetRustVehicleResolverServices(), RustVehicle(this), direction, image_type, result);
 }
 
 /**

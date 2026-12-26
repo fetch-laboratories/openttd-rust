@@ -29,7 +29,7 @@ use crate::test_tables as tt;
 use crate::tile_type::TileType;
 use crate::vehicle::lifecycle::tests::tables;
 use crate::vehicle::scheduler::SchedulerServices;
-use crate::vehicle_base::VehStates;
+use crate::vehicle_base::{VehStates, VehicleSpriteSeq};
 use std::cell::{Cell, RefCell};
 
 /* `GroundVehicleSubtypeFlags` (`ground_vehicle.hpp`), as masks. */
@@ -56,10 +56,11 @@ fn log(name: &str, v: VehicleRef) {
 fn drain() -> Vec<String> {
     LOG.with_borrow_mut(std::mem::take)
 }
-extern "C" fn get_image(v: VehicleRef) {
-    log("image", v);
-}
+/// The vehicle's image is in its record when its bounds are updated.
 extern "C" fn update_delta(v: VehicleRef) {
+    if v.sprite_seq().seq[0].sprite != 0 {
+        log("image", v);
+    }
     log("delta", v);
 }
 extern "C" fn load_viewport(v: VehicleRef) {
@@ -152,7 +153,6 @@ fn vehicle_table(
     tables::vehicles(&tables::Parts {
         base: VehicleServices {
             engine_pool: engines,
-            get_image,
             load_viewport,
             newgrf,
             update_delta,
@@ -363,12 +363,17 @@ fn an_aircraft_without_its_parts_ends_phase_2() {
             .collect();
         chain(&helicopter);
         let after = made(5, VehicleType::VEH_EFFECT, 0);
+        helicopter[0].set_direction(Direction::DIR_E);
         drain();
 
         let returned = after_load_vehicles_phase2(vs, false);
 
         assert_eq!(returned, Err(message));
-        assert_eq!(drain(), ["delta 0", "viewport 0", "image 1"]);
+        assert_eq!(drain(), ["delta 0", "viewport 0"]);
+        // The first aircraft sprite, facing east.
+        let mut image = VehicleSpriteSeq::EMPTY;
+        image.set(0x0EB5 + 2);
+        assert_eq!(helicopter[0].sprite_seq(), image);
         for v in [before, helicopter[0], after] {
             // `CalcPercentVehicleFilled` of a vehicle without capacity.
             assert_eq!(trip_occupancy(v), 100);
@@ -622,10 +627,14 @@ fn aircraft_tables(
     unsafe extern "C" fn viewport(a: aircraft::Vehicle) {
         log("full viewport", a.base());
     }
-    unsafe extern "C" fn rotor_image(a: aircraft::Vehicle) {
-        log("rotor image", a.base());
-    }
+    /// The shadow's call finds the rotor's new image, and clears it for the next step.
     extern "C" fn base_viewport(v: VehicleRef) {
+        if let Some(rotor) = v.next()
+            && rotor.sprite_seq().is_valid()
+        {
+            log("rotor image", rotor);
+            rotor.store_sprite_seq(VehicleSpriteSeq::EMPTY);
+        }
         log("part viewport", v);
     }
 
@@ -650,7 +659,6 @@ fn aircraft_tables(
         VehicleInfo { aircraft: info },
     )]);
     let controller = Box::leak(Box::new(aircraft::Leaves {
-        rotor_image,
         shared,
         viewport,
         ..tt::AIRCRAFT_LEAVES
@@ -771,7 +779,7 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     assert_eq!((v.x_pos(), v.y_pos(), v.z_pos()), (329, 170, 114));
     let steps = [
         "full viewport 2",
-        "rotor image 2",
+        "rotor image 4",
         "part viewport 3",
         "part viewport 4",
     ];

@@ -399,6 +399,25 @@ pub(crate) mod testing {
         list::push_front(w);
         w
     }
+    /// Take every window out of the list.
+    fn forget_windows() {
+        for w in list::windows_from_back() {
+            list::remove(w);
+        }
+    }
+    /// Make `window` the one window that is open, or none, with nothing in it.
+    pub(crate) fn set_open(window: Option<(WindowClass, WindowNumber)>) {
+        forget_windows();
+        if let Some((cls, number)) = window {
+            let nowhere = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            open_window(cls, number, nowhere, None, &NO_HANDLER);
+        }
+    }
     /// Close a window. Its record stays alive, as until the next `InputLoop`, and none of its
     /// callbacks is called.
     pub(crate) fn close_window(w: WindowRef) {
@@ -414,9 +433,7 @@ pub(crate) mod testing {
     /// is called as each walk over them begins, which is where a sound with a place is played.
     /// Neither adds to the recorded calls.
     pub(crate) fn set_viewports(viewports: &[Option<Viewport>], observe: Option<fn()>) {
-        for w in list::windows_from_back() {
-            list::remove(w);
-        }
+        forget_windows();
         for &viewport in viewports {
             let nowhere = Rect {
                 left: 0,

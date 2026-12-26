@@ -223,12 +223,19 @@ macro_rules! native_check {
 }
 pub(crate) use native_check;
 
-/// The shared table, for a body that no table reaches as a parameter: string formatting.
+/// The shared table, for a body that no table reaches as a parameter: string formatting and
+/// the sprite lookups that C++ drawing calls.
 #[expect(unsafe_code, reason = "a reference to the bound shared table")]
 pub(crate) fn shared() -> &'static crate::services::Services {
     let shared = SHARED.load(Ordering::Acquire);
     // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared table.
     unsafe { shared.as_ref() }.expect("the game binds the shared table before main")
+}
+
+/// Whether a test has bound a shared table.
+#[cfg(test)]
+pub(crate) fn is_shared_bound() -> bool {
+    !SHARED.load(Ordering::Acquire).is_null()
 }
 
 /// The canonical native `NOT_REACHED` operation, independent of assertion policy, reporting

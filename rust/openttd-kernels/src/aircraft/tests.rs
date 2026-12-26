@@ -623,9 +623,6 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
         sprites.seq[0].sprite = 1001;
         sprites.seq[1].sprite = 1002;
     }
-    extern "C" fn rotor_image(_: Vehicle) {
-        PARTS.with_borrow_mut(|(_, calls)| calls.push("rotor image"));
-    }
     extern "C" fn base_viewport(v: VehicleRef) {
         if PARTS.with_borrow(|(parts, _)| parts[1] == v) {
             // SAFETY: The test's live shadow.
@@ -636,6 +633,11 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
                 sprites.seq[..3],
                 [sprite(1001, 0), sprite(1002, 0), sprite(2003, 63)]
             );
+            // The rotor stands still, and its image is stored before the shadow moves.
+            let mut rotor = crate::vehicle_base::VehicleSpriteSeq::EMPTY;
+            rotor.set(crate::sprites::SPR_ROTOR_STOPPED);
+            let part = PARTS.with_borrow(|(parts, _)| parts[2]);
+            assert_eq!(part.sprite_seq(), rotor);
             moved("shadow", 1, (1, 0, 0));
         } else {
             moved("rotor", 2, (1, 0, 1 + 5));
@@ -648,16 +650,19 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
             calls.push(name);
         });
     }
+    extern "C" fn resolvers() -> *const crate::newgrf_vehicle::Services {
+        crate::test_kit::leak(crate::newgrf_vehicle::TEST_TABLE)
+    }
     crate::services_assert::isolate_test!(isolate_test_record);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
     leaves.shared = shared_over(&map);
     leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
         base_viewport,
+        newgrf: resolvers,
         ..crate::test_tables::VEHICLE
     });
     leaves.viewport = viewport;
-    leaves.rotor_image = rotor_image;
     let v = aircraft_of_parts(3);
     v.base()
         .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
@@ -677,10 +682,7 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
     w.set_aircraft_position(v, 1, 0, 1);
-    assert_eq!(
-        PARTS.take().1,
-        ["aircraft", "rotor image", "shadow", "rotor"]
-    );
+    assert_eq!(PARTS.take().1, ["aircraft", "shadow", "rotor"]);
     assert_eq!(take_checks(), []);
 }
 /// A shared table over `map`, whose movement table reaches the same map.

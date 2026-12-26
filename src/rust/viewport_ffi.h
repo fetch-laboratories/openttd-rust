@@ -18,6 +18,7 @@ struct SpriteBounds;
 struct SubSprite;
 struct Town;
 struct ViewportRecord;
+
 extern "C" {
 extern bool _draw_bounding_boxes;
 extern bool _draw_dirty_blocks;
@@ -38,10 +39,11 @@ void OPENTTD_RUST_CALL openttd_rust_end_sprite_combine();
 void OPENTTD_RUST_CALL openttd_rust_initialize_viewport(ViewportRecord *vp, bool follows_vehicle, uint32_t focus, int8_t zoom);
 uint8_t OPENTTD_RUST_CALL openttd_rust_mark_all_viewports_dirty(int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_mark_tile_dirty(uint32_t tile);
-/** Marks one viewport as dirty, if it displays a part of the area. */
-void OPENTTD_RUST_CALL openttd_rust_mark_viewport_dirty(const ViewportRecord *vp, int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_offset_ground_sprite(int32_t x, int32_t y);
+void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 void OPENTTD_RUST_CALL openttd_rust_start_sprite_combine();
+/** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
+void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
 void OPENTTD_RUST_CALL openttd_rust_viewport_do_draw(const ViewportRecord *vp, int32_t left, int32_t top, int32_t right, int32_t bottom);
 
 /** Cancel viewport vehicle following, and raise follow location widget if needed. */

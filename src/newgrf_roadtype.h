@@ -12,54 +12,28 @@
 
 #include "road.h"
 #include "newgrf_commons.h"
-#include "newgrf_spritegroup.h"
 
-/** Resolver for the railtype scope. */
-struct RoadTypeScopeResolver : public ScopeResolver {
-	TileIndex tile;      ///< Tracktile. For track on a bridge this is the southern bridgehead.
-	TileContext context; ///< Are we resolving sprites for the upper halftile, or on a bridge?
-	const RoadTypeInfo *rti;
+extern "C" {
+SpriteID openttd_rust_custom_road_sprite(const OpenTTDRoadTypeInfo *, uint32_t, RoadTypeSpriteGroup, TileContext, uint32_t *);
+uint32_t openttd_rust_inspect_road_type(uint32_t, uint8_t, bool *);
+}
 
-	/**
-	 * Constructor of the roadtype scope resolvers.
-	 * @param ro Surrounding resolver.
-	 * @param rti Associated RoadTypeInfo.
-	 * @param tile %Tile containing the track. For track on a bridge this is the southern bridgehead.
-	 * @param context Are we resolving sprites for the upper halftile, or on a bridge?
-	 */
-	RoadTypeScopeResolver(ResolverObject &ro, const RoadTypeInfo *rti, TileIndex tile, TileContext context)
-		: ScopeResolver(ro), tile(tile), context(context), rti(rti)
-	{
-	}
-
-	uint32_t GetRandomBits() const override;
-	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
-};
-
-/** Resolver object for road types. */
-struct RoadTypeResolverObject : public ResolverObject {
-	RoadTypeScopeResolver roadtype_scope; ///< Resolver for the roadtype scope.
-
-	RoadTypeResolverObject(const RoadTypeInfo *rti, TileIndex tile, TileContext context, RoadTypeSpriteGroup rtsg, uint32_t param1 = 0, uint32_t param2 = 0);
-
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
-	{
-		switch (scope) {
-			case VSG_SCOPE_SELF: return &this->roadtype_scope;
-			default:             return ResolverObject::GetScope(scope, relative);
-		}
-	}
-
-	GrfSpecFeature GetFeature() const override;
-	uint32_t GetDebugID() const override;
-};
-
-SpriteID GetCustomRoadSprite(const RoadTypeInfo *rti, TileIndex tile, RoadTypeSpriteGroup rtsg, TileContext context = TCX_NORMAL, uint *num_results = nullptr);
+/**
+ * Get the sprite to draw for the given tile.
+ * @param rti The road type data (spec).
+ * @param tile The tile to get the sprite for.
+ * @param rtsg The type of sprite to draw.
+ * @param context Where are we drawing the tile?
+ * @param[out] num_results If not nullptr, return the number of sprites in the spriteset.
+ * @return The sprite to draw.
+ */
+inline SpriteID GetCustomRoadSprite(const RoadTypeInfo *rti, TileIndex tile, RoadTypeSpriteGroup rtsg, TileContext context = TCX_NORMAL, uint *num_results = nullptr)
+{
+	return openttd_rust_custom_road_sprite(rti, tile.base(), rtsg, context, num_results);
+}
 
 RoadType GetRoadTypeTranslation(RoadTramType rtt, uint8_t tracktype, const GRFFile *grffile);
 uint8_t GetReverseRoadTypeTranslation(RoadType roadtype, const GRFFile *grffile);
-
-uint32_t GetTrackTypes(TileIndex tile, const GRFFile *grffile);
 
 void ClearRoadTypeLabelList();
 

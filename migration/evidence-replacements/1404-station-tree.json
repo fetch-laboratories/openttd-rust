@@ -1,0 +1,16 @@
+[
+  {
+    "retires": [
+      "ctest:Station tree - unsorted native STL traversal, strict splits and mutation timing"
+    ],
+    "oracle": "The same steps over the same coordinates, compiled from the pinned original's src/core/kdtree.hpp (tools/oracle-recipes/kdtree.patch). The candidate's copy of that header, which the case compared with, is gone.",
+    "observations": {
+      "All elements in the tree's order after building, each removal, each insertion and emptying": [
+        "rust:lib:kdtree::tests::order_after_each_change_matches_original"
+      ],
+      "The elements of a rectangle in the tree's order, and the nearest to a point": [
+        "rust:lib:kdtree::tests::order_after_each_change_matches_original"
+      ]
+    }
+  }
+]

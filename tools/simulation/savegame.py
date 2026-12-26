@@ -7,6 +7,7 @@ import re
 import struct
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
@@ -484,17 +485,15 @@ def ai_config(name: bytes) -> bytes:
     return gamma(len(name)) + name + b"\0" + struct.pack(">I", 1)
 
 
-def set_ai_slots(data: Buffer, slots: dict[int, Buffer]) -> bytes:
-    """Replace AIPL elements by company index; other chunks keep every byte."""
+def set_elements(
+    data: Buffer, cid: str, header: list[Field], new: Mapping[int, Buffer]
+) -> bytes:
+    """Replace or append elements of a table by index; other chunks keep every byte."""
     chunks = parse_save(data)
-    chunk = chunks["AIPL"]
-    if chunk["kind"] != 3 or chunk["header"] != [
-        {"type": 26, "key": "name"},
-        {"type": 26, "key": "settings"},
-        {"type": 6, "key": "version"},
-    ]:
-        raise RuntimeError("unexpected AIPL schema")
-    elements = dict(chunk["elements"]) | slots
+    chunk = chunks[cid]
+    if chunk["kind"] != 3 or chunk["header"] != header:
+        raise RuntimeError(f"unexpected {cid} schema")
+    elements = {**dict(chunk["elements"]), **new}
     reader = Reader(data, chunk["span"][0] + 5)
     reader.take(reader.gamma() - 1)
     body = b"".join(
@@ -504,11 +503,61 @@ def set_ai_slots(data: Buffer, slots: dict[int, Buffer]) -> bytes:
     prepared = bytes(data[: reader.pos] + body + b"\0" + data[chunk["span"][1] :])
     after = parse_save(prepared)
     if set(after) != set(chunks) or any(
-        data[slice(*chunks[cid]["span"])] != prepared[slice(*after[cid]["span"])]
-        for cid in set(chunks) - {"AIPL"}
+        data[slice(*chunks[other]["span"])] != prepared[slice(*after[other]["span"])]
+        for other in set(chunks) - {cid}
     ):
-        raise RuntimeError("AI configuration changed another chunk")
+        raise RuntimeError(f"the new {cid} elements changed another chunk")
     return prepared
+
+
+def set_ai_slots(data: Buffer, slots: Mapping[int, Buffer]) -> bytes:
+    """Replace AIPL elements by company index."""
+    header: list[Field] = [
+        {"type": 26, "key": "name"},
+        {"type": 26, "key": "settings"},
+        {"type": 6, "key": "version"},
+    ]
+    return set_elements(data, "AIPL", header, slots)
+
+
+@dataclass(frozen=True)
+class NewGRFRow:
+    """A NewGRF of a save, without parameters: its file, GRF ID and MD5 sum."""
+
+    filename: str
+    grfid: bytes
+    md5sum: bytes
+
+    def element(self) -> bytes:
+        name = self.filename.encode()
+        return (
+            gamma(len(name))
+            + name
+            + struct.pack(">I", int.from_bytes(self.grfid, "little"))
+            + gamma(len(self.md5sum))
+            + self.md5sum
+            + struct.pack(">I", 0)
+            + gamma(128)
+            + bytes(4 * 128)
+            + bytes((0, 0))  # No parameter is used; the DOS palette.
+        )
+
+
+def set_newgrfs(data: Buffer, newgrfs: Sequence[NewGRFRow]) -> bytes:
+    """Give a save that has no NewGRF these ones, in order."""
+    if parse_save(data)["NGRF"]["elements"]:
+        raise RuntimeError("the save has NewGRFs of its own")
+    header: list[Field] = [
+        {"type": 26, "key": "filename"},
+        {"type": 6, "key": "ident.grfid"},
+        {"type": 18, "key": "ident.md5sum"},
+        {"type": 6, "key": "version"},
+        {"type": 22, "key": "param"},
+        {"type": 2, "key": "num_params"},
+        {"type": 2, "key": "palette"},
+    ]
+    rows = {index: newgrf.element() for index, newgrf in enumerate(newgrfs)}
+    return set_elements(data, "NGRF", header, rows)
 
 
 def patch(
