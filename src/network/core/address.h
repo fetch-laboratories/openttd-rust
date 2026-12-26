@@ -139,8 +139,6 @@ public:
 		openttd_rust_get_sock_address(sock, &address);
 		return address;
 	}
-
-	static const std::string GetPeerName(SOCKET sock) { return NetworkAddress::GetPeerAddress(sock).GetAddressAsString(); }
 };
 static_assert(sizeof(NetworkAddress) == sizeof(OpenTTDNetworkAddress));
 

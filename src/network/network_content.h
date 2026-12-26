@@ -58,7 +58,6 @@ class ClientNetworkContentSocketHandler : public NetworkContentSocketHandler {
 protected:
 	std::optional<FileHandle> cur_file; ///< Currently downloaded file
 
-	friend class NetworkContentConnecter;
 	friend const OpenTTDContentServices &GetRustContentServices() noexcept;
 
 public:

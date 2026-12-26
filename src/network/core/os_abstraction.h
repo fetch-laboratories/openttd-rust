@@ -83,13 +83,9 @@ typedef unsigned long in_addr_t;
 class NetworkError : public OpenTTDNetworkError {
 private:
 	NetworkError() : OpenTTDNetworkError{} {}
-	friend NetworkError GetSocketError(SOCKET d);
 public:
 	NetworkError(NetworkError &&other) noexcept : OpenTTDNetworkError(other) { other.message = {}; }
 	~NetworkError() { openttd_rust_network_error_free(this); }
-
-	bool HasError() const { return this->error != 0; }
-	bool IsConnectInProgress() const { return openttd_rust_network_error_is_connect_in_progress(this) != 0; }
 
 	/**
 	 * Get the string representation of the error message.
@@ -111,13 +107,6 @@ public:
 
 inline bool SetNonBlocking(SOCKET d) { return openttd_rust_set_non_blocking(d) != 0; }
 inline bool SetNoDelay(SOCKET d) { return openttd_rust_set_no_delay(d) != 0; }
-inline bool SetReusePort(SOCKET d) { return openttd_rust_set_reuse_port(d) != 0; }
-inline NetworkError GetSocketError(SOCKET d)
-{
-	NetworkError error;
-	openttd_rust_get_socket_error(d, &error);
-	return error;
-}
 
 /* Make sure these structures have the size we expect them to be */
 static_assert(sizeof(in_addr)  ==  4); ///< IPv4 addresses should be 4 bytes.

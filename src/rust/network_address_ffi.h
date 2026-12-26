@@ -10,7 +10,6 @@ extern "C" {
 OpenTTDByteSpan openttd_rust_address_family_as_string(int family) noexcept;
 void openttd_rust_get_peer_address(SOCKET, OpenTTDNetworkAddress *) noexcept;
 void openttd_rust_get_sock_address(SOCKET, OpenTTDNetworkAddress *) noexcept;
-void openttd_rust_get_socket_error(SOCKET, OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_address_as_string(OpenTTDNetworkAddress *, bool with_family, void *text) noexcept;
 void openttd_rust_network_address_copy(OpenTTDNetworkAddress *, const OpenTTDNetworkAddress *) noexcept;
 void openttd_rust_network_address_free(OpenTTDNetworkAddress *) noexcept;
@@ -26,12 +25,10 @@ OpenTTDNetworkAddress *openttd_rust_network_broadcast_list(size_t *count) noexce
 OpenTTDByteSpan openttd_rust_network_error_as_string(OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_error_free(OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_error_get_last(OpenTTDNetworkError *) noexcept;
-uint8_t openttd_rust_network_error_is_connect_in_progress(const OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_find_broadcast_ips() noexcept;
 uint8_t openttd_rust_server_address_parse(OpenTTDByteSpan connection_string, uint16_t default_port, uint8_t *company_id, void *resolved) noexcept;
 uint8_t openttd_rust_set_no_delay(SOCKET) noexcept;
 uint8_t openttd_rust_set_non_blocking(SOCKET) noexcept;
-uint8_t openttd_rust_set_reuse_port(SOCKET) noexcept;
 void openttd_rust_socket_list_clear(RustVector<OpenTTDSocketListEntry> *) noexcept;
 OpenTTDByteSpan openttd_rust_socket_type_as_string(int socktype) noexcept;
 }

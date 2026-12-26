@@ -24,7 +24,7 @@ protected:
 	bool Receive_TURN_CONNECTED(Packet &p) override;
 
 public:
-	std::shared_ptr<TCPConnecter> connecter{}; ///< Connecter instance.
+	TCPConnecterHandle connecter{}; ///< Connecter instance.
 	bool connect_started = false;      ///< Whether we started the connection.
 
 	ClientNetworkTurnSocketHandler(std::string_view token, uint8_t tracking_number, std::string_view connection_string) : token(token), tracking_number(tracking_number), connection_string(connection_string) {}

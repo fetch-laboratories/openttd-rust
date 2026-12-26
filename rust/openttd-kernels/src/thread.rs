@@ -67,7 +67,8 @@ pub(crate) fn set_current_thread_name(name: &[u8]) {
 /// `None` if the system starts no thread.
 ///
 /// The original's thread first waits until its creator has stored the `std::thread`. `body`
-/// cannot reach the handle returned here, so nothing waits.
+/// cannot reach the handle returned here, so nothing waits here; the resolver of
+/// `tcp_connect.rs`, whose race the wait narrows, waits itself.
 pub(crate) fn start_new_thread(
     name: &'static str,
     body: impl FnOnce() + Send + 'static,
