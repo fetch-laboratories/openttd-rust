@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "ctest:Save/load registry - the Rust list holds each native chunk record once, in the original's order"
+    ],
+    "oracle": "No expectation of its own: it held the Rust registry's native entries to the records of the native chunk handlers. OPTS and PATS were the last native chunks, so both are gone, and every entry is a Rust handler.",
+    "observations": {
+      "The chunks of a save, in the original's order": [
+        "scenario:companies-reload"
+      ]
+    }
+  }
+]

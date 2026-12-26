@@ -59,7 +59,7 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - `thread::start_new_thread` is `StartNewThread` for a Rust body, with an 8 MiB stack. The new thread first calls the shared table's `init_thread` (its name and the crash handler, #1523). Where no thread starts, the job runs in the calling thread.
 - A job's `graph` is a private snapshot of the live graph: a copy of its nodes and edges with no shell and the index of the graph it copied (the original's job-to-graph link). The worker reads only the snapshot and the job's settings copy and writes `nodes` and `edge_flows` once, before `completed`.
 - `LinkGraphSchedule::schedule` and `running` are `VecDeque`s of record pointers in a process-wide Rust static. `LGRS` reads and writes them in place (`SL_REFLIST` over a Rust list), so a failed load leaves what it read and the null-pointers pass clears them; between load and pointer fixing they hold reference numbers.
-- `LGRP`, `LGRJ`, `LGRS` and `AfterLoadLinkGraphs` are Rust. The job's description copies the settings rows the native settings table gives once (a leaf that retires with the settings owner, #1321) and adds the job's own members.
+- `LGRP`, `LGRJ`, `LGRS` and `AfterLoadLinkGraphs` are Rust. The job's description takes the rows of `LINKGRAPH_SETTINGS` once, moved to the job's settings, and adds the job's own members.
 - **Flow publication boundary (#634):** the one entry is `cargo_flow::link_graph_job_destruct`, reached only from the scheduler's `JoinNext`, on the game thread, after the join and before the job's deletion. It asserts that the job was not aborted, and hands over the job's snapshot, its nodes' flow maps and its edge flows. It writes only the stations' `GoodsEntry` flows (`GetOrCreateData`, `ClearData`), the reroute and the station windows; no flow borrow spans a station call. Whether a cargo is distributed automatically is a live read of `_settings_game.linkgraph`.
 
 ## Cargo packets, cargo payments and road stops (#634)
@@ -87,6 +87,7 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - `OpenTTDAfterLoadServices` points at the session's and the vehicles' tables and holds the leaves into phases 4 and 5 (gamelog, viewport, news, pickers, signal handlers). The engine loader reaches it through a function, because its own table is part of the session's.
 - `saveload/oldloader_sl/main_chunk.rs` builds the old loader's table on the stack of each load, from the addresses of the process-wide globals, and runs `LoadTTDMain` and `LoadTTOMain`. C++ keeps `LoadOldSaveGame` and `GetOldSaveGameName`, which open the file (#1406).
 - The settings (`_settings_game`, `_settings_newgame`, `_settings_client`) are Rust statics (`settings_type.rs`) that C++ reads and writes in place, so each member that is written is a `Cell`.
+- A setting's descriptor is a row of a constant table (`table/settings.rs`), which the build script makes from `src/table/settings/*.ini`; those files stay byte for byte the original's. A row names its variable by its record and offset or by its Rust static, and its callbacks by the functions of `settings_table.rs`. `settings.rs` has every body that reads a row; a callback may change other settings, so no borrow of a record spans one. C++ sees a row's first member (`settings_internal.h`).
 
 ## Shared pool policy (#716)
 
