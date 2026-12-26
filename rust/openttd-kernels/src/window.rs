@@ -20,7 +20,7 @@ use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;
 use crate::game_state::GameState;
 use crate::geometry_type::Rect;
-use crate::gfx_func::screen::{cur_dpi_address, screen};
+use crate::gfx_func::screen::{screen, set_cur_dpi};
 use crate::gfx_type::{DrawPixelInfo, TextColour};
 use crate::math::is_inside_bs;
 use crate::progress::has_modal_progress;
@@ -440,7 +440,7 @@ fn draw_overlapped_window(w: WindowRef, area: Rect) {
 
     // Setup blitter, and dispatch a repaint event to the window
     let screen = screen();
-    let dpi = DrawPixelInfo {
+    set_cur_dpi(DrawPixelInfo {
         dst_ptr: current_blitter().move_to(screen.dst_ptr, area.left, area.top),
         left: area.left.wrapping_sub(w.left()),
         top: area.top.wrapping_sub(w.top()),
@@ -448,13 +448,7 @@ fn draw_overlapped_window(w: WindowRef, area: Rect) {
         height: area.bottom.wrapping_sub(area.top),
         pitch: screen.pitch,
         zoom: ZoomLevel::Min,
-    };
-    // SAFETY: `draw_overlapped_window_for_all` pointed `_cur_dpi` at a record of its own, to which
-    // it holds no reference.
-    #[expect(unsafe_code, reason = "a store to the record the drawing goes to")]
-    unsafe {
-        cur_dpi_address().write(dpi);
-    };
+    });
     w.on_paint();
 }
 

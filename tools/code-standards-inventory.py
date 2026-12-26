@@ -1080,6 +1080,11 @@ ORIGINAL_STATICS = (
         "SETTINGS_ERROR_LIST",
         "src/settings.cpp: _settings_error_list",
     ),
+    OriginalStatic(
+        f"{RUST}/window/list.rs",
+        "CLOSED_WINDOWS",
+        "src/window.cpp: Window::closed_windows",
+    ),
 )
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)

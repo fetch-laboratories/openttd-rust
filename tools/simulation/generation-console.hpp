@@ -3,7 +3,6 @@
 #include "heightmap.h"
 #include "landscape.h"
 #include "openttd.h"
-#include "progress.h"
 #include "fios.h"
 #include "core/random_func.hpp"
 #include "error.h"

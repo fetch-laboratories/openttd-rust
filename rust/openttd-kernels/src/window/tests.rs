@@ -139,6 +139,13 @@ fn walk(action: fn(WindowRef, Call)) -> Vec<i32> {
         .collect()
 }
 
+/// The edit boxes of a window, in words.
+#[expect(unsafe_code, reason = "reads a member of a window of these tests")]
+fn edit_boxes(w: WindowRef) -> String {
+    // SAFETY: The window is alive, and nothing changes it meanwhile.
+    unsafe { format!("{:?}", (*w.as_ptr()).querystrings) }
+}
+
 /// A window goes in front of those with its priority or a lower one, whether it is new or raised,
 /// and a closed one between them changes nothing. The topmost one is found under a point, but for
 /// a modal progress.
@@ -325,6 +332,7 @@ fn a_window_closes_step_by_step() {
         TOWN,
         parent.window_number(),
     );
+    assert!(edit_boxes(parent).contains("first"));
     set_focused_window(Some(parent));
     CALLS.take();
 
@@ -333,10 +341,7 @@ fn a_window_closes_step_by_step() {
             assert!(w.closed());
             assert_eq!(order(), [2, 3, 4, 5]);
             assert!(!is_callback_window(TOWN, w.window_number()));
-            // SAFETY: The window is alive.
-            #[expect(unsafe_code, reason = "reads a member of a window of this test")]
-            let querystrings = unsafe { format!("{:?}", (*w.as_ptr()).querystrings) };
-            assert!(!querystrings.contains("first"), "{querystrings}");
+            assert!(!edit_boxes(w).contains("first"));
             assert_eq!(focused_window(), Some(w));
         }
         if (number(w), call) == (2, Call::Close) {

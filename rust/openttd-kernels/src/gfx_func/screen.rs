@@ -165,6 +165,14 @@ pub(crate) fn cur_dpi_address() -> *mut DrawPixelInfo {
     unsafe { CUR_DPI.get().read() }
 }
 
+/// `*_cur_dpi = dpi`: change where the drawing goes, in the record that a caller made for it.
+#[expect(unsafe_code, reason = "writes the record the drawing goes to")]
+pub(crate) fn set_cur_dpi(dpi: DrawPixelInfo) {
+    // SAFETY: The contract of `gfx_func`: `_cur_dpi` points at a live record; the store takes no
+    // reference.
+    unsafe { CUR_DPI.get().read().write(dpi) };
+}
+
 /// Point `_cur_dpi` at a record that lives until it points elsewhere, and return the old one.
 #[expect(unsafe_code, reason = "a store to this module's variable")]
 pub(crate) fn replace_cur_dpi(dpi: *mut DrawPixelInfo) -> *mut DrawPixelInfo {
