@@ -167,11 +167,13 @@ pub(crate) unsafe fn langpack<'a>() -> &'a LoadedLanguagePack {
     unsafe { &*LANGPACK.get() }
 }
 
-/// `GetEllipsis`: get the ellipsis string for the current language. The caller reads no pack
-/// while it uses the string.
+/// `GetEllipsis`: get the ellipsis string for the current language.
+///
+/// # Safety
+/// During `'a` no pack is read ([`read_language_pack`]).
 #[expect(unsafe_code, reason = "a borrow of the static")]
-pub(crate) fn get_ellipsis() -> &'static [u8] {
-    // SAFETY: The module's contract, and this function's.
+pub(crate) unsafe fn get_ellipsis<'a>() -> &'a [u8] {
+    // SAFETY: The caller's contract.
     unsafe { langpack() }.ellipsis.as_slice()
 }
 

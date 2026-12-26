@@ -73,6 +73,7 @@ static_assert(TILE_HEIGHT == 8 && TILE_SIZE == 16);
 static_assert(S8BPP_NONE == 0 && S8BPP_HARDWARE == 2);
 static_assert(TC_INVALID == 0xFF && TC_IS_PALETTE_COLOUR == 0x100 && TC_NO_SHADE == 0x200 && TC_FORCED == 0x400);
 static_assert(FILLRECT_CHECKER == 1 && FILLRECT_RECOLOUR == 2);
+static_assert(SA_LEFT == 0 && SA_HOR_CENTER == 1 && SA_RIGHT == 2 && SA_HOR_MASK == 3 && SA_TOP == 0 && SA_VERT_CENTER == 4 && SA_BOTTOM == 8 && SA_VERT_MASK == 12 && SA_FORCE == 16);
 static_assert(SPM_NONE == 0 && SPM_REDRAW == 2);
 static_assert(MIN_INTERFACE_SCALE == 100 && MAX_INTERFACE_SCALE == 500);
 static_assert(SPR_CURSOR_MOUSE == 0 && SPR_CURSOR_ZZZ == 1);

@@ -179,7 +179,9 @@ fn draw_layout_line(
         // In any case, we'll use these dots for the abbreviation, so even if
         // another size would be chosen it won't have truncated too little for
         // the truncation dots.
-        let layout = Layouter::new(get_ellipsis(), i32::MAX, first_run.font.size); // Layout for truncation ellipsis.
+        // SAFETY: The borrow ends with the next line: laying out a text copies it and reads no pack.
+        let ellipsis = unsafe { get_ellipsis() };
+        let layout = Layouter::new(ellipsis, i32::MAX, first_run.font.size); // Layout for truncation ellipsis.
         let width = layout.get_bounds().0.cast_signed(); // Width of the ellipsis string.
         (layout, width)
     });

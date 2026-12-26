@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file gfx_ffi.h The screen, the cursor, and the drawing of shapes and sprites, which Rust owns (`gfx_func.rs`). */
+/** @file gfx_ffi.h The screen, the cursor, and the drawing of shapes, sprites and text, which Rust owns (`gfx_func.rs`). */
 #ifndef RUST_GFX_FFI_H
 #define RUST_GFX_FFI_H
 #include <cstddef>

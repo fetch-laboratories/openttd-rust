@@ -27,7 +27,7 @@
     "reason": "TextStyle carries the colour, alignment, underline and font size of a drawing call in one parameter; its C++ declaration comes from the Rust record. The gfxinit table has one line more, bevel_top, the address of the scaled bevel that the underline's thickness reads.",
     "existing_alternatives": "Four more parameters on each of the three drawing exports, and a second, handwritten C++ copy of the bevel's size.",
     "retirement_condition": "TextStyle's declaration with the last C++ caller of the drawing functions; bevel_top when Rust owns WidgetDimensions.",
-    "retiring_owner": "#1507"
+    "retiring_owner": "#1507 (windows, and bevel_top); #1404 (viewport signs) and #1448 (the rest), for TextStyle's last C++ callers"
   },
   {
     "kind": "growth",
@@ -39,15 +39,16 @@
     "reason": "The generated layout check of TextStyle, and the visitor's line for bevel_top.",
     "existing_alternatives": "None: generate-abi.py writes them for each shared record and service table.",
     "retirement_condition": "With the record and the slot they check.",
-    "retiring_owner": "#1507"
+    "retiring_owner": "#1507 (windows, and bevel_top); #1404 (viewport signs) and #1448 (the rest), for TextStyle's last C++ callers"
   },
   {
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/drawing-primitives-console.cpp": 157
+      "tools/simulation/drawing-primitives-console.cpp": 157,
+      "tools/simulation/strings-console.cpp": 2
     },
-    "reason": "The text part of the console adapter of drawing-primitives, compiled into both games: the pixels and result of each drawing call in a left-to-right and a right-to-left language, and what each measuring function returns.",
+    "reason": "The text part of the console adapter of drawing-primitives, compiled into both games: the pixels and result of each drawing call in a left-to-right and a right-to-left language, and what each measuring function returns. The adapter of strings-languages reads the ellipsis from the loaded pack, as GetEllipsis has no C++ caller left.",
     "existing_alternatives": "The gui and draw scenarios, whose windows hold no text too narrow for its ellipsis, cut at each edge, or coloured where it is cut; Rust tests, which have no original to compare with.",
     "retirement_condition": "With the harness's last C++ console adapters.",
     "retiring_owner": "#736"
