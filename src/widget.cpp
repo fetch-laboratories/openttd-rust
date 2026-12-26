@@ -130,7 +130,7 @@ static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
 	.network_draw_chat_message = []() noexcept { NetworkDrawChatMessage(); },
 	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },
-	.script_window_widget_click = [](WindowClass window_class, int32_t number, int32_t widget) noexcept {
+	.script_window_widget_click = [](uint16_t window_class, int32_t number, int32_t widget) noexcept {
 		Game::NewEvent(new ScriptEventWindowWidgetClick(static_cast<ScriptWindow::WindowClass>(window_class), number, widget));
 	},
 	.update_text_size = [](void *query) noexcept { static_cast<QueryString *>(query)->text.UpdateSize(); },
