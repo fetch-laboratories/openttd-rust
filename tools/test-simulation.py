@@ -2353,8 +2353,9 @@ class InstructionSpeedTests(unittest.TestCase):
     def test_effective_compiled_debug_rejects_overrides_and_stripping(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # The empty table stops Cargo from looking for a workspace above it (#1528).
             (root / "Cargo.toml").write_text(
-                '[package]\nname="openttd-kernels"\nversion="0.0.0"\nedition="2024"\n'
+                '[workspace]\n[package]\nname="openttd-kernels"\nversion="0.0.0"\nedition="2024"\n'
                 '[lib]\npath="lib.rs"\ncrate-type=["staticlib"]\n'
             )
             (root / "lib.rs").write_text(
