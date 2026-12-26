@@ -106,8 +106,30 @@ inline Dimension GetSpriteSize(SpriteID sprid, Point *offset = nullptr, ZoomLeve
 	openttd_rust_get_sprite_size(sprid, offset, to_underlying(zoom), &size);
 	return size;
 }
-Dimension GetScaledSpriteSize(SpriteID sprid); /* widget.cpp */
-Dimension GetSquareScaledSpriteSize(SpriteID sprid); /* widget.cpp */
+
+/**
+ * Scale sprite size for GUI.
+ * Offset is ignored.
+ */
+inline Dimension GetScaledSpriteSize(SpriteID sprid)
+{
+	Dimension size;
+	openttd_rust_get_scaled_sprite_size(sprid, &size);
+	return size;
+}
+
+/**
+ * Scale sprite size for GUI, as a square.
+ * Offset is ignored.
+ * @param sprid The sprite to get the size from.
+ * @return The square scaled dimension of the sprite.
+ */
+inline Dimension GetSquareScaledSpriteSize(SpriteID sprid)
+{
+	Dimension size;
+	openttd_rust_get_square_scaled_sprite_size(sprid, &size);
+	return size;
+}
 
 /**
  * Draw a sprite in a viewport.

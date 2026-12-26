@@ -932,11 +932,6 @@ pub(crate) fn reinit_all_windows(zoom_changed: bool) {
     (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
 }
 
-/// `SetupWidgetDimensions`.
-pub(crate) fn setup_widget_dimensions() {
-    (crate::gfxinit::services().setup_widget_dimensions)();
-}
-
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.
 #[expect(
     unsafe_code,

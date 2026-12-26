@@ -1911,16 +1911,16 @@ int SmallMapWindow::map_height_limit = -1;
  *       Both children should be both horizontally and vertically resizable and horizontally fillable.
  *       The bar should have a minimal size with a zero-size legends display. Child padding is not supported.
  */
-class NWidgetSmallmapDisplay : public NWidgetContainer {
+class NWidgetSmallmapDisplay : public NWidgetCustom<NWidgetContainer> {
 	const SmallMapWindow *smallmap_window = nullptr; ///< Window manager instance.
 public:
-	NWidgetSmallmapDisplay() : NWidgetContainer(NWID_VERTICAL) {}
+	NWidgetSmallmapDisplay() : NWidgetCustom(NWID_VERTICAL) {}
 
 	void SetupSmallestSize(Window *w) override
 	{
 		assert(this->children.size() == 2);
-		NWidgetBase *display = this->children.front().get();
-		NWidgetBase *bar = this->children.back().get();
+		NWidgetBase *display = this->children.front();
+		NWidgetBase *bar = this->children.back();
 
 		display->SetupSmallestSize(w);
 		bar->SetupSmallestSize(w);
@@ -1944,8 +1944,8 @@ public:
 		this->current_y = given_height;
 
 		assert(this->children.size() == 2);
-		NWidgetBase *display = this->children.front().get();
-		NWidgetBase *bar = this->children.back().get();
+		NWidgetBase *display = this->children.front();
+		NWidgetBase *bar = this->children.back();
 
 		if (sizing == ST_SMALLEST) {
 			this->smallest_x = given_width;

@@ -525,6 +525,8 @@ mod water_cmd;
 mod water_map;
 mod water_regions;
 mod waypoint_base;
+mod widget;
+mod widget_type;
 mod widgets;
 mod window_func;
 mod window_gui;

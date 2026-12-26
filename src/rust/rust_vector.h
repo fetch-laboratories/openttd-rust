@@ -3,6 +3,7 @@
 #ifndef RUST_RUST_VECTOR_H
 #define RUST_RUST_VECTOR_H
 #include <cstddef>
+#include <iterator>
 #include <span>
 /** Rust allocates and frees the items; native tables build borrowed views with zero capacity. */
 template <typename T>
@@ -17,6 +18,8 @@ struct RustVector {
 	const T *end() const { return this->items + this->count; }
 	T *begin() { return const_cast<T *>(this->items); }
 	T *end() { return const_cast<T *>(this->items) + this->count; }
+	std::reverse_iterator<const T *> rbegin() const { return std::reverse_iterator<const T *>(this->end()); }
+	std::reverse_iterator<const T *> rend() const { return std::reverse_iterator<const T *>(this->begin()); }
 	T &front() { return const_cast<T &>(this->items[0]); }
 	const T &front() const { return this->items[0]; }
 	T &back() { return const_cast<T &>(this->items[this->count - 1]); }

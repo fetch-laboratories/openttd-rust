@@ -56,8 +56,6 @@ crate::abi::service_table! {
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
         /// `VideoDriver::GetInstance()->AfterBlitterChange()`.
         pub after_blitter_change: extern "C" fn() -> u8,
-        /// `WidgetDimensions::scaled.bevel.top`: the height of the line below underlined text.
-        pub bevel_top: *const u8,
         /// `_blitter_autodetected`: was the blitter autodetected or specified by the user?
         pub blitter_autodetected: *const bool,
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
@@ -81,8 +79,6 @@ crate::abi::service_table! {
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
-        /// `SetupWidgetDimensions`.
-        pub setup_widget_dimensions: extern "C" fn(),
         /// `ShowInfoI(message)`.
         pub show_info: extern "C" fn(ByteSpan),
         /// `if (_networking) NetworkUndrawChatMessage()`.

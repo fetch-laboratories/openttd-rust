@@ -46,7 +46,36 @@
 #include "../train.h"
 #include "../vehicle_base.h"
 #include "../vehiclelist.h"
+#include "../table/sprites.h"
 #include "../viewport_func.h"
+#include "../window_gui.h"
+/* The values and layouts of widget_type.rs, window_gui.rs, window_type.rs and gfx_type.rs for widgets and windows. */
+static_assert(WWT_EMPTY == 0 && WWT_PANEL == 1 && WWT_INSET == 2 && WWT_IMGBTN == 3 && WWT_IMGBTN_2 == 4 && WWT_ARROWBTN == 5 && WWT_TEXTBTN == 6 && WWT_TEXTBTN_2 == 7 && WWT_BOOLBTN == 8 && WWT_IMGTEXTBTN == 9 && WWT_LABEL == 10 && WWT_TEXT == 11);
+static_assert(WWT_MATRIX == 12 && WWT_FRAME == 13 && WWT_CAPTION == 14 && WWT_DEBUGBOX == 15 && WWT_SHADEBOX == 16 && WWT_DEFSIZEBOX == 17 && WWT_STICKYBOX == 18 && WWT_RESIZEBOX == 19 && WWT_CLOSEBOX == 20 && WWT_DROPDOWN == 21 && WWT_EDITBOX == 22);
+static_assert(NWID_VERTICAL == 26 && NWID_MATRIX == 27 && NWID_SPACER == 28 && NWID_VIEWPORT == 31 && NWID_BUTTON_DROPDOWN == 32 && NWID_HSCROLLBAR == 33 && NWID_VSCROLLBAR == 34 && WWB_PUSHBUTTON == 1 << 7);
+static_assert(to_underlying(NWidgetClass::Base) == 0 && to_underlying(NWidgetClass::Container) == 1 && to_underlying(NWidgetClass::Stacked) == 2 && to_underlying(NWidgetClass::Layer) == 3 && to_underlying(NWidgetClass::Horizontal) == 4 && to_underlying(NWidgetClass::HorizontalLTR) == 5 && to_underlying(NWidgetClass::Vertical) == 6 && to_underlying(NWidgetClass::Matrix) == 7 && to_underlying(NWidgetClass::Spacer) == 8 && to_underlying(NWidgetClass::Background) == 9 && to_underlying(NWidgetClass::Viewport) == 10 && to_underlying(NWidgetClass::Scrollbar) == 11 && to_underlying(NWidgetClass::Leaf) == 12);
+static_assert(ST_SMALLEST == 0 && ST_RESIZE == 1 && to_underlying(AspectFlag::ResizeX) == 0 && to_underlying(AspectFlag::ResizeY) == 1);
+static_assert(NWidContainerFlag::EqualSize == 0 && NWidContainerFlag::BigFirst == 1 && RWV_SHOW_BEVEL == 0);
+static_assert(SZSP_VERTICAL == INT32_MAX / 2 && SZSP_HORIZONTAL == SZSP_VERTICAL + 1 && SZSP_BEGIN == SZSP_VERTICAL && INVALID_WIDGET == -1);
+static_assert(Scrollbar::SS_SMALL == 1 && Scrollbar::SS_BIG == 2 && Scrollbar::npos == INT32_MAX);
+static_assert(WKC_PAGEUP == 5 && WKC_PAGEDOWN == 6 && WKC_END == 7 && WKC_HOME == 8 && WKC_UP == 10 && WKC_DOWN == 12);
+static_assert(ES_HANDLED == 0 && ES_NOT_HANDLED == 1 && WC_NONE == 0 && SA_CENTER == (SA_HOR_CENTER | SA_VERT_CENTER));
+static_assert(SPR_WINDOW_RESIZE_RIGHT == SPR_OPENTTD_BASE + 44 && SPR_ARROW_DOWN == SPR_OPENTTD_BASE + 45 && SPR_ARROW_UP == SPR_OPENTTD_BASE + 46 && SPR_ARROW_LEFT == SPR_OPENTTD_BASE + 47 && SPR_ARROW_RIGHT == SPR_OPENTTD_BASE + 48);
+static_assert(SPR_PIN_UP == SPR_OPENTTD_BASE + 51 && SPR_PIN_DOWN == SPR_OPENTTD_BASE + 52 && SPR_WINDOW_RESIZE_LEFT == SPR_OPENTTD_BASE + 149 && SPR_WINDOW_SHADE == SPR_OPENTTD_BASE + 151 && SPR_WINDOW_UNSHADE == SPR_OPENTTD_BASE + 152);
+static_assert(SPR_WINDOW_DEBUG == SPR_OPENTTD_BASE + 153 && SPR_IMG_DELETE_LEFT == SPR_OPENTTD_BASE + 166 && SPR_IMG_DELETE_RIGHT == SPR_OPENTTD_BASE + 167 && SPR_WINDOW_DEFSIZE == SPR_OPENTTD_BASE + 168 && SPR_CLOSEBOX == 143);
+/** Whether the range of classes that a cast to \a Base accepts holds \a NWID exactly when \a NWID derives from it. */
+template <class Base, class NWID>
+static constexpr bool CLASS_RANGE_AGREES = std::is_base_of_v<Base, NWID> == (NWID::FIRST_CLASS >= Base::FIRST_CLASS && NWID::LAST_CLASS <= Base::LAST_CLASS);
+template <class NWID>
+static constexpr bool CLASS_RANGES_AGREE = CLASS_RANGE_AGREES<NWidgetBase, NWID> && CLASS_RANGE_AGREES<NWidgetContainer, NWID> && CLASS_RANGE_AGREES<NWidgetStacked, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetLayer, NWID> && CLASS_RANGE_AGREES<NWidgetPIPContainer, NWID> && CLASS_RANGE_AGREES<NWidgetHorizontal, NWID> && CLASS_RANGE_AGREES<NWidgetHorizontalLTR, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetVertical, NWID> && CLASS_RANGE_AGREES<NWidgetMatrix, NWID> && CLASS_RANGE_AGREES<NWidgetResizeBase, NWID> && CLASS_RANGE_AGREES<NWidgetSpacer, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetCore, NWID> && CLASS_RANGE_AGREES<NWidgetBackground, NWID> && CLASS_RANGE_AGREES<NWidgetViewport, NWID> && CLASS_RANGE_AGREES<NWidgetScrollbar, NWID> && CLASS_RANGE_AGREES<NWidgetLeaf, NWID>;
+static_assert(CLASS_RANGES_AGREE<NWidgetStacked> && CLASS_RANGES_AGREE<NWidgetLayer> && CLASS_RANGES_AGREE<NWidgetHorizontal> && CLASS_RANGES_AGREE<NWidgetHorizontalLTR> && CLASS_RANGES_AGREE<NWidgetVertical> && CLASS_RANGES_AGREE<NWidgetMatrix>);
+static_assert(CLASS_RANGES_AGREE<NWidgetSpacer> && CLASS_RANGES_AGREE<NWidgetBackground> && CLASS_RANGES_AGREE<NWidgetViewport> && CLASS_RANGES_AGREE<NWidgetScrollbar> && CLASS_RANGES_AGREE<NWidgetLeaf>);
+/* The record of a window is a base without padding at its end, behind the vtable pointer of Window. */
+static_assert(sizeof(OpenTTDWindow) == offsetof(OpenTTDWindow, unused) + sizeof(OpenTTDWindow::unused) && sizeof(OpenTTDWindow::unused) < alignof(OpenTTDWindow));
+
 #ifdef WITH_FREETYPE
 #include <ft2build.h>
 #include FT_FREETYPE_H
