@@ -33,9 +33,7 @@ TEST_CASE("WindowDesc - ini_key uniqueness")
 		if (ini_key.empty()) continue;
 
 		CAPTURE(ini_key);
-		CHECK((seen.find(ini_key) == std::end(seen)));
-
-		seen.insert(ini_key);
+		CHECK(seen.insert(ini_key).second);
 	}
 }
 
