@@ -107,6 +107,11 @@ pub(crate) fn stations_near(i: *mut Industry) -> *mut crate::station::StationLis
     // SAFETY: A live industry, supplied by the caller.
     unsafe { &raw mut (*i).stations_near }
 }
+/// `Industry::index`.
+pub(crate) fn index(i: *const Industry) -> IndustryID {
+    // SAFETY: A live industry; one field-sized read.
+    unsafe { (*i).index }
+}
 /// `Industry::neutral_station`.
 pub(crate) fn neutral_station(i: *const Industry) -> *mut BaseStation {
     // SAFETY: A live industry; one field-sized read.

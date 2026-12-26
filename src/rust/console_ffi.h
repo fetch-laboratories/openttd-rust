@@ -18,6 +18,5 @@ void openttd_rust_console_init();
 void openttd_rust_console_print(uint16_t colour_code, OpenTTDByteSpan string);
 void openttd_rust_console_suggestions(OpenTTDByteSpan query, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_newgrf_profilers_clear();
-void openttd_rust_newgrf_profilers_finish_all();
 }
 #endif /* RUST_CONSOLE_FFI_H */

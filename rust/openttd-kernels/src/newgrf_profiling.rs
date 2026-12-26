@@ -22,7 +22,7 @@ use crate::local_time::LocalTime;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, Services, result_sprite};
-use crate::timer_game_tick::tick_counter;
+use crate::timer_game_tick::{Priority, TPeriod, TimeoutTimer, tick_counter};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// `NewGRFProfiler::Call`: measurement of a single sprite group resolution
@@ -287,18 +287,25 @@ pub(crate) fn finish_all() -> u32 {
     total_microseconds
 }
 
+/// `_profiling_finish_timeout`: check whether profiling is active and should be finished.
+pub(crate) static PROFILING_FINISH_TIMEOUT: TimeoutTimer =
+    TimeoutTimer::new(TPeriod::new(Priority::NONE, 0), |_| {
+        finish_all();
+        Ok(())
+    });
+
 /// `NewGRFProfiler::StartTimer`: start the timeout timer that will finish all profiling sessions.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the original's static_cast<uint>(ticks)"
 )]
 pub(crate) fn start_timer(ticks: u64) {
-    (crate::console::services().profiling_timeout_reset)(ticks as u32);
+    PROFILING_FINISH_TIMEOUT.reset(TPeriod::new(Priority::NONE, ticks as u32));
 }
 
 /// `NewGRFProfiler::AbortTimer`: abort the timeout timer, so the timer callback is never called.
 pub(crate) fn abort_timer() {
-    (crate::console::services().profiling_timeout_abort)();
+    PROFILING_FINISH_TIMEOUT.abort();
 }
 
 /// Whether a file is selected, and whether its profiler is active.
@@ -374,14 +381,6 @@ pub(crate) fn abort_all() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_newgrf_profilers_clear() {
     clear();
-}
-
-/// `NewGRFProfiler::FinishAll` for the timeout timer: check whether profiling is active and
-/// should be finished.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_newgrf_profilers_finish_all() {
-    finish_all();
 }
 
 #[cfg(test)]

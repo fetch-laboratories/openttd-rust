@@ -3,12 +3,9 @@
 //! anywhere else, the `DATE` and `VIEW` chunks.
 //!
 //! The tables address each global in place: the saved scroll position and the cargo age
-//! counter are statics of this module, and the savegame ID is the session's; the clock, the
-//! tile loop cursor, the disaster delay, the company tick index, the tree counter and the
-//! pause mode are reached through their owners' storage. The globals C++ still stores (the
-//! tick counter, `_random`, the competitor timeout and the previewed date) are reached through
-//! the address record `OpenTTDDateAddresses`, which the handler reads once per entry. Every
-//! access is serialized by the game-state mutex; the codec loads and stores each field in
+//! counter are statics of this module, and the savegame ID is the session's; the other globals
+//! are reached through their owners' storage. C++ still stores the previewed date, which is
+//! reached through the address record `OpenTTDDateAddresses`. Every access is serialized by the game-state mutex; the codec loads and stores each field in
 //! place and forms no reference.
 #![deny(unsafe_code)]
 
@@ -51,12 +48,6 @@ crate::abi::shared_records! {
 #[repr(C)]
 #[derive(Debug)]
 pub struct DateAddresses {
-    /// `&_new_competitor_timeout.storage.elapsed`.
-    pub competitor_elapsed: *mut u32,
-    /// `&_new_competitor_timeout.fired`.
-    pub competitor_fired: *mut bool,
-    /// `&_new_competitor_timeout.period.value`.
-    pub competitor_period: *mut u32,
     /// `&_load_check_data.current_date`.
     pub load_check_current_date: *mut i32,
 }
@@ -64,9 +55,6 @@ pub struct DateAddresses {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDDateAddresses" ["probe"] => DateAddresses {
-        competitor_elapsed,
-        competitor_fired,
-        competitor_period,
         load_check_current_date,
     };
 }
@@ -116,16 +104,17 @@ fn date_addresses(services: &OpenTTDSaveLoadServices) -> DateAddresses {
     unsafe { services.date_addresses.read() }
 }
 
-/// `_date_desc`, over the globals the record `a` addresses and those Rust stores.
+/// `_date_desc`, over the globals in place.
 #[expect(
     clippy::too_many_lines,
     reason = "the original's table of 24 entries, one constructor each"
 )]
-fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
+fn date_desc() -> [SaveLoad; 24] {
     // Each owner is resolved once; its members' addresses are derived from it.
     let clock_storage = crate::timer_game_common::clock_storage();
     let clock = |offset: usize| -> *mut c_void { clock_storage.wrapping_byte_add(offset).cast() };
     let date = clock(offset_of!(ClockState, calendar_date));
+    let competitors = &crate::company::NEW_COMPETITOR_TIMEOUT;
     let cursor = crate::tile_loop::cur_tileloop_tile_storage().cast();
     let random_state = |i: usize| {
         crate::random_func::random_stream()
@@ -250,35 +239,35 @@ fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
          * the "fired" and "elapsed". */
         sleg_condvar(
             b"next_competitor_start",
-            a.competitor_period.cast(),
+            competitors.period_value().cast(),
             VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_109,
         ),
         sleg_condvar(
             b"next_competitor_start",
-            a.competitor_period.cast(),
+            competitors.period_value().cast(),
             VarTypes::SLE_UINT32,
             SaveLoadVersion::SLV_109,
             SaveLoadVersion::SLV_AI_START_DATE,
         ),
         sleg_condvar(
             b"competitors_interval",
-            a.competitor_period.cast(),
+            competitors.period_value().cast(),
             VarTypes::SLE_UINT32,
             SaveLoadVersion::SLV_AI_START_DATE,
             SaveLoadVersion::SL_MAX_VERSION,
         ),
         sleg_condvar(
             b"competitors_interval_elapsed",
-            a.competitor_elapsed.cast(),
+            competitors.elapsed().cast(),
             VarTypes::SLE_UINT32,
             SaveLoadVersion::SLV_AI_START_DATE,
             SaveLoadVersion::SL_MAX_VERSION,
         ),
         sleg_condvar(
             b"competitors_interval_fired",
-            a.competitor_fired.cast(),
+            competitors.fired().cast(),
             VarTypes::SLE_BOOL,
             SaveLoadVersion::SLV_AI_START_DATE,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -458,7 +447,7 @@ impl RustChunkHandler for DateChunkHandler {
     chunk!(b"DATE", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let date_desc = date_desc(&date_addresses(services));
+        let date_desc = date_desc();
         sl_table_header(services, &date_desc)?;
 
         set_array_index(0);
@@ -466,11 +455,7 @@ impl RustChunkHandler for DateChunkHandler {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        load_common(
-            services,
-            &date_desc(&date_addresses(services)),
-            &DATE_SL_COMPAT,
-        )
+        load_common(services, &date_desc(), &DATE_SL_COMPAT)
     }
 
     fn load_check(&self, services: &OpenTTDSaveLoadServices, _len: usize) -> Status {
@@ -539,20 +524,39 @@ mod tests {
     /// The globals C++ stores, as the test's own locals.
     #[derive(Default)]
     struct NativeGlobals {
-        competitor_elapsed: u32,
-        competitor_fired: bool,
-        competitor_period: u32,
         load_check_current_date: i32,
     }
 
     impl NativeGlobals {
         fn addresses(&mut self) -> DateAddresses {
             DateAddresses {
-                competitor_elapsed: &raw mut self.competitor_elapsed,
-                competitor_fired: &raw mut self.competitor_fired,
-                competitor_period: &raw mut self.competitor_period,
                 load_check_current_date: &raw mut self.load_check_current_date,
             }
+        }
+    }
+
+    /// The elapsed time, `fired` and period of the competitor timeout.
+    #[expect(unsafe_code, reason = "reads the timeout of one test's process")]
+    fn competitors() -> (u32, bool, u32) {
+        let timeout = &crate::company::NEW_COMPETITOR_TIMEOUT;
+        // SAFETY: The process runs one test.
+        unsafe {
+            (
+                timeout.elapsed().read().0,
+                timeout.fired().read(),
+                timeout.period_value().read(),
+            )
+        }
+    }
+    /// Store the members that [`competitors`] reads.
+    #[expect(unsafe_code, reason = "writes the timeout of one test's process")]
+    fn set_competitors(elapsed: u32, fired: bool, period: u32) {
+        let timeout = &crate::company::NEW_COMPETITOR_TIMEOUT;
+        // SAFETY: As `competitors`.
+        unsafe {
+            timeout.elapsed().write(std::num::Wrapping(elapsed));
+            timeout.fired().write(fired);
+            timeout.period_value().write(period);
         }
     }
 
@@ -725,7 +729,7 @@ mod tests {
         };
         assert_eq!(loaded, (9, 0x123, 0x45, 7, 0x0B));
         assert_eq!(GAME.copy().state, [0x0102_0304, 0x0506_0708]);
-        assert_eq!(native.competitor_period, 0x200);
+        assert_eq!(competitors().2, 0x200);
 
         let view = [&[0xFF, 0xFE][..], &[0x00, 0x10], &[0x02]].concat();
         let loaded = TestCodec::load_with(&services, &VIEW, &riff(&view));
@@ -772,11 +776,9 @@ mod tests {
         let _restore = RustGlobals::take();
         RustGlobals::fill();
         let mut native = NativeGlobals {
-            competitor_elapsed: 11,
-            competitor_fired: true,
-            competitor_period: 12,
             load_check_current_date: 13,
         };
+        set_competitors(11, true, 12);
         GAME.store(Randomizer { state: [14, 15] });
         crate::timer_game_tick::set_tick_counter(16);
         let addresses = native.addresses();
@@ -821,13 +823,11 @@ mod tests {
             );
             assert_eq!(
                 (
-                    native.competitor_elapsed,
-                    native.competitor_fired,
-                    native.competitor_period,
+                    competitors(),
                     GAME.copy().state,
                     crate::timer_game_tick::tick_counter(),
                 ),
-                (11, true, 12, [14, 15], 16),
+                ((11, true, 12), [14, 15], 16),
                 "version {version}"
             );
         }
@@ -857,12 +857,7 @@ mod tests {
 
         // SAFETY: As above.
         unsafe { *crate::session::savegame_id() = b"0123456789".to_vec() };
-        // SAFETY: The test's own locals.
-        unsafe { *addresses.competitor_period = 0x0102_0304 };
-        // SAFETY: As above.
-        unsafe { *addresses.competitor_elapsed = 0x0506_0708 };
-        // SAFETY: As above.
-        unsafe { *addresses.competitor_fired = true };
+        set_competitors(0x0506_0708, true, 0x0102_0304);
         let (status, bytes) = TestCodec::save_with(&services, &DATE);
         assert_eq!(status, Ok(()));
         let tail = [

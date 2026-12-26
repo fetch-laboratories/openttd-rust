@@ -391,9 +391,11 @@ impl BlitterKind {
         match self {
             Self::NULL => true,
             _ if services.with_dedicated => false,
-            Self::BPP32_SSE2 | Self::BPP32_SSE2_ANIM => services.with_sse && cpu::has_sse2(),
-            Self::BPP32_SSSE3 => services.with_sse && cpu::has_ssse3(),
-            Self::BPP32_SSE4 | Self::BPP32_SSE4_ANIM => services.with_sse && cpu::has_sse4_1(),
+            Self::BPP32_SSE2 | Self::BPP32_SSE2_ANIM => services.with_sse && crate::cpu::has_sse2(),
+            Self::BPP32_SSSE3 => services.with_sse && crate::cpu::has_ssse3(),
+            Self::BPP32_SSE4 | Self::BPP32_SSE4_ANIM => {
+                services.with_sse && crate::cpu::has_sse4_1()
+            }
             Self::BPP40_ANIM => services.with_opengl,
             _ => true,
         }
@@ -435,29 +437,6 @@ impl BlitterKind {
             _ => None,
         }
     }
-}
-
-/// The CPU features that `HasCPUIDFlag` reads for the SSE blitters.
-mod cpu {
-    /// Declare one feature's test, false on other architectures.
-    macro_rules! feature {
-        ($function:ident, $feature:tt, $flag:literal) => {
-            #[doc = concat!("`HasCPUIDFlag(", $flag, ")`.")]
-            pub(super) fn $function() -> bool {
-                #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-                {
-                    std::arch::is_x86_feature_detected!($feature)
-                }
-                #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-                {
-                    false
-                }
-            }
-        };
-    }
-    feature!(has_sse2, "sse2", "1, 3, 26");
-    feature!(has_ssse3, "ssse3", "1, 2, 9");
-    feature!(has_sse4_1, "sse4.1", "1, 2, 19");
 }
 
 /// The kind of the blitter that `SelectBlitter` made the active one.
