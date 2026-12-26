@@ -43,6 +43,7 @@ from simulation import (
     engines,
     gui,
     legacy_saves,
+    memcheck,
     newgrf_loading,
     newgrf_sets,
     old_saves,
@@ -60,7 +61,6 @@ from simulation import (
     game as game_module,
 )
 from simulation import instructions as ir
-from simulation import memcheck
 from simulation import models as simulate_models
 from simulation.instructions import SPEED_BUDGETS, speed_budget
 
