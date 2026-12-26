@@ -584,20 +584,15 @@ impl crate::map_func::World<'_> {
             None => self.asserted_sized_retry(t, get_tile_z),
         }
     }
-    /// `GetTilePixelZ` and `GetTileMaxPixelZ` of one tile, whose corners are read once.
+    /// The heights of a tile's corners, for a caller that needs both `GetTileZ` and
+    /// `GetTileMaxZ`.
     #[inline]
-    pub(crate) fn tile_pixel_z_range(&self, t: TileIndex) -> (i32, i32) {
+    pub(crate) fn tile_corners(&self, t: TileIndex) -> [i32; 4] {
         let (x, y) = self.size();
-        let corners = match corners(&self.types, t, x, y) {
+        match corners(&self.types, t, x, y) {
             Some(corners) => corners,
             None => self.asserted_sized_retry(t, corners),
-        };
-        let [north, west, east, south] =
-            corners.map(|z| z * crate::tile_type::TILE_HEIGHT.cast_signed());
-        (
-            north.min(west).min(east).min(south),
-            north.max(west).max(east).max(south),
-        )
+        }
     }
     /// `GetTilePixelZ`.
     #[inline]

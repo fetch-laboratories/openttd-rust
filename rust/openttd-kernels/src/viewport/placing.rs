@@ -130,12 +130,13 @@ fn mark_straight_selection_dirty(world: &World<'_>) {
     };
     loop {
         // topmost dirty point
-        let (low, high) = world.tile_pixel_z_range(tile_at(top_x, top_y));
-        let top = remap_coords(top_x, top_y, high);
+        let [north, west, east, south] = world.tile_corners(tile_at(top_x, top_y));
+        let top_z = north.max(west).max(east).max(south);
+        let top = remap_coords(top_x, top_y, top_z * TILE_HEIGHT.cast_signed());
 
         // bottommost point, often of the same tile
         let bottom_z = if (bot_x, bot_y) == (top_x, top_y) {
-            low
+            north.min(west).min(east).min(south) * TILE_HEIGHT.cast_signed()
         } else {
             world.tile_pixel_z(tile_at(bot_x, bot_y))
         };
@@ -146,9 +147,9 @@ fn mark_straight_selection_dirty(world: &World<'_>) {
 
         // For halftile foundations on SLOPE_STEEP_S the sprite extents some more towards the top
         mark_all_viewports_dirty(Rect {
-            left: top.x - TILE_PIXELS * ZOOM_BASE - OVERLAY_WIDTH,
-            top: top.y - OVERLAY_WIDTH - TILE_HEIGHT.cast_signed() * ZOOM_BASE,
-            right: top.x + TILE_PIXELS * ZOOM_BASE + OVERLAY_WIDTH,
+            left: top.x - (TILE_PIXELS * ZOOM_BASE + OVERLAY_WIDTH),
+            top: top.y - (OVERLAY_WIDTH + TILE_HEIGHT.cast_signed() * ZOOM_BASE),
+            right: top.x + (TILE_PIXELS * ZOOM_BASE + OVERLAY_WIDTH),
             bottom: bot.y + OVERLAY_WIDTH,
         });
 
