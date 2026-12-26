@@ -531,7 +531,8 @@
   "water-structures-lifecycle",
   "water-structures-mutate",
   "water-structures-reload",
-  "water-structures-route"
+  "water-structures-route",
+  "widget-layout"
  ],
  "soak": [
   "commands-generated-1",
@@ -867,7 +868,8 @@
   "tools/simulation/towns-console.cpp",
   "tools/simulation/type-reserve-fixture.hpp",
   "tools/simulation/vehicle-record-fixture.hpp",
-  "tools/simulation/water-console.cpp"
+  "tools/simulation/water-console.cpp",
+  "tools/simulation/widget-layout-console.cpp"
  ],
  "native_tests": [
   "src/tests/abi_layout.hpp",

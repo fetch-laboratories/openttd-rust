@@ -64,6 +64,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         towns,
         trees,
         vehicles,
+        widget_layout,
     )
 
     return (
@@ -92,6 +93,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         engines,
         newgrf_loading,
         sprite_cache,
+        widget_layout,
         network_protocol,
         content_protocol,
         admin_protocol,
