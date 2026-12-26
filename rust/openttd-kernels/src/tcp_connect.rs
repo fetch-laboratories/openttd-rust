@@ -610,6 +610,9 @@ impl Connecter {
     fn check_connection(&self, start: StartResolver) -> bool {
         match self.resolution.status() {
             Status::INIT => {
+                /* Start the thread delayed: the original does so that the vtable is loaded and
+                 * classes can overload functions used by Resolve() (in case threading is
+                 * disabled). Players see it as the check at which connecting starts. */
                 if let Some(thread) = start(self) {
                     self.resolve_thread.replace(Some(thread));
                     // This hides the status of a resolver that has already ended, and then the

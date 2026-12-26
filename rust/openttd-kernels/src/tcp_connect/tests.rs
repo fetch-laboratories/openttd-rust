@@ -180,7 +180,7 @@ fn addresses_alternate_only_when_ipv6_comes_first() {
     // The dropped entries still decide, and one family keeps its order.
     assert_eq!(ports(&v4_first, AF_INET6), [4, 5]);
     assert_eq!(ports(&v6_first, AF_INET), [1, 2, 3]);
-    assert!(ports(&v4, AF_INET6).is_empty());
+    assert_eq!(ports(&v4, AF_INET6), [] as [u16; 0]);
 }
 
 /// The resolver, run to its end before the game stores its own status.
@@ -337,13 +337,13 @@ thread_local! {
 }
 
 /// The resolver, behind the gate.
-fn resolver_waits(connecter: &Connecter) -> Option<JoinHandle<()>> {
+fn resolver_waits(connecter: &Connecter) -> JoinHandle<()> {
     let gate = GATE.take().expect("a gate");
     let resolution = std::sync::Arc::clone(&connecter.resolution);
-    Some(std::thread::spawn(move || {
+    std::thread::spawn(move || {
         gate.recv().expect("the gate opens");
         resolution.resolve(b"127.0.0.1:1", AF_UNSPEC);
-    }))
+    })
 }
 
 /// The network closes while a name is resolved: the list's end waits for the resolver, which still
@@ -354,7 +354,7 @@ fn an_owner_that_goes_away_during_resolving_waits_for_the_resolver() {
     let (open, gate) = channel();
     GATE.replace(Some(gate));
     let connecter = native(1, "127.0.0.1:1");
-    assert!(!connecter.check_connection(resolver_waits));
+    assert!(!connecter.check_connection(|c| Some(resolver_waits(c))));
     let resolution = std::sync::Arc::clone(&connecter.resolution);
     // C++ kills its handle first, which waits for nothing.
     openttd_rust_tcp_connecter_kill(&connecter);

@@ -745,7 +745,6 @@ mod tests {
                 crate::network_action::openttd_rust_network_actions_init(&raw mut storage);
                 Actions::from_storage(&raw mut storage)
             };
-            crate::tcp_connect::tests::create_idle(destroy);
             let result = server_start(&s, &f, &session, frame, work);
             (result, EVENTS.with(RefCell::take))
         };
@@ -786,12 +785,15 @@ mod tests {
             events.extend(started.iter().chain(tail).map(|e| String::from(*e)));
             events
         };
+        // It outlives the two starts that stop before the disconnect.
+        crate::tcp_connect::tests::create_idle(destroy);
         assert_eq!(run(b"exec scripts/pre_server.scr 0"), (Err(()), pre(1)));
         assert_eq!(run(b"exec scripts/pre_dedicated.scr 0"), (Err(()), pre(2)));
         assert_eq!(
             run(b"exec scripts/on_server.scr 0"),
             (Err(()), after_pre(&["exec scripts/on_server.scr 0"]))
         );
+        crate::tcp_connect::tests::create_idle(destroy);
         assert_eq!(
             run(b""),
             (
