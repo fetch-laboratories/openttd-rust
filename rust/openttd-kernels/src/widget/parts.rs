@@ -301,6 +301,9 @@ fn after_end_container(parts: &[NWidgetPart]) -> &[NWidgetPart] {
 /// `parent` is the container or background widget to use for storing the child widgets, and parts
 /// are added as much as possible. Returns the remaining parts.
 fn fill_widget_tree(mut parts: &[NWidgetPart], parent: WidgetRef) -> &[NWidgetPart] {
+    // If *parent == nullptr, only the first widget is read and returned. Otherwise, *parent must
+    // point to either a `NWidgetContainer` or a `NWidgetBackground` object, and parts are added as
+    // much as possible. Here a caller without a parent calls `make_filled_nwidget`.
     let class = parent.widget_class();
     native_assert!(class.is_container() || class == NWidgetClass::Background);
 
@@ -313,7 +316,8 @@ fn fill_widget_tree(mut parts: &[NWidgetPart], parent: WidgetRef) -> &[NWidgetPa
             break;
         };
 
-        // Add sub_widget to parent container.
+        // Add sub_widget to parent container if available, otherwise return the widget to the
+        // caller, which `make_filled_nwidget` does.
         parent.add(sub_widget);
     }
 

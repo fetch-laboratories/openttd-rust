@@ -181,7 +181,9 @@ fn matrix_step(extent: i32, num: u32, resize: u32) -> (i32, i32) {
 fn draw_matrix(r: Rect, colour: Colours, clicked: bool, num: Dimension, resize: Dimension) {
     draw_frame_rect(r, colour, FrameFlags::lowered_if(clicked));
 
+    // Width of a single column in the matrix.
     let (column_width, num_columns) = matrix_step(r.width(), num.width, resize.width);
+    // Height of a single row in the matrix.
     let (row_height, num_rows) = matrix_step(r.height(), num.height, resize.height);
 
     let bevel = widget_dimensions().bevel;
@@ -231,10 +233,8 @@ struct ScrollbarClicks {
     down: bool,
 }
 
-/// The two tracks of a scrollbar `extent` pixels wide or high that starts at `start`. These
-/// fractions are based on original 1x dimensions, but scale better.
+/// The two tracks of a scrollbar `extent` pixels wide or high that starts at `start`.
 fn tracks(start: i32, extent: i32) -> [i32; 2] {
-    // The tracks are positioned 3/11ths and 8/11ths from the start.
     [3, 8].map(|part| start.wrapping_add(extent.wrapping_mul(part) / 11))
 }
 
@@ -263,6 +263,9 @@ fn draw_vertical_scrollbar(
     gfx_fill_rect(bg, Fill::Opaque(c2));
     gfx_fill_rect(bg, Fill::Checker(c1));
 
+    // track positions. These fractions are based on original 1x dimensions, but scale better.
+    // left track is positioned 3/11ths from the left
+    // right track is positioned 8/11ths from the left
     // draw shaded lines
     let bevel = widget_dimensions().bevel;
     for x in tracks(r.left, r.width()) {
@@ -301,6 +304,9 @@ fn draw_horizontal_scrollbar(
     gfx_fill_rect(bg, Fill::Opaque(c2));
     gfx_fill_rect(bg, Fill::Checker(c1));
 
+    // track positions. These fractions are based on original 1x dimensions, but scale better.
+    // top track is positioned 3/11ths from the top
+    // bottom track is positioned 8/11ths from the top
     // draw shaded lines
     let bevel = widget_dimensions().bevel;
     for y in tracks(r.top, r.height()) {
@@ -322,7 +328,7 @@ fn draw_frame(r: Rect, colour: Colours, str: &[u8], style: TextStyle) {
     let (bevel, frametext) = (scaled.bevel, scaled.frametext);
     let text = r.shrink(frametext);
 
-    // By default the left side is the left side of the widget.
+    // by default the left side is the left side of the widget
     let x2 = if str.is_empty() {
         r.left
     } else {
@@ -342,8 +348,8 @@ fn draw_frame(r: Rect, colour: Colours, str: &[u8], style: TextStyle) {
     let outer = inner.expand(bevel);
     let inside = inner.shrink(bevel);
 
-    // Lines from the upper left corner to the start of the text, and from the end of the text to
-    // the upper right corner.
+    // Line from upper left corner to start of text
+    // Line from end of text to upper right corner
     let (start, end) = if current_text_dir() == TextDirection::TD_LTR {
         (text.left, x2)
     } else {
