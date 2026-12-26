@@ -8,6 +8,7 @@
 //! PCX screenshots provider (`screenshot_pcx.cpp`).
 
 use crate::debug::debug;
+use crate::math::clamp_u;
 use crate::screenshot::{Draw, LineBuffer, Picture};
 use crate::stdio::FileHandle;
 
@@ -90,7 +91,7 @@ pub(crate) fn make_image(name: &[u8], draw: Draw<'_>, picture: &Picture) -> bool
     }
 
     // use by default 64k temp memory
-    let maxlines = (65536 / w).clamp(16, 128);
+    let maxlines = clamp_u(65536 / w, 16, 128);
 
     // now generate the bitmap bits
     let mut buff = LineBuffer::new(w, maxlines, 8); // by default generate 128 lines at a time.

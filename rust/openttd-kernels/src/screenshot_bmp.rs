@@ -7,6 +7,7 @@
 
 //! BMP screenshot provider (`screenshot_bmp.cpp`).
 
+use crate::math::{align, clamp_u};
 use crate::screenshot::{Draw, LineBuffer, Picture};
 use crate::stdio::FileHandle;
 
@@ -20,6 +21,10 @@ fn write(f: &mut FileHandle, data: &[u8]) -> bool {
 }
 
 /// `ScreenshotProvider_Bmp::MakeImage`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original aligns a uint"
+)]
 pub(crate) fn make_image(name: &[u8], draw: Draw<'_>, picture: &Picture) -> bool {
     let (w, mut h) = (picture.width, picture.height);
     let bpp = match picture.pixelformat {
@@ -35,7 +40,7 @@ pub(crate) fn make_image(name: &[u8], draw: Draw<'_>, picture: &Picture) -> bool
     };
 
     // Each scanline must be aligned on a 32bit boundary
-    let bytewidth = w.wrapping_mul(bpp).wrapping_add(3) & !3; // bytes per line in file
+    let bytewidth = align(w.wrapping_mul(bpp) as usize, 4) as u32; // bytes per line in file
 
     // Size of palette. Only present for 8bpp mode
     let pal_size = if picture.pixelformat == 8 { 4 * 256 } else { 0 };
@@ -75,7 +80,7 @@ pub(crate) fn make_image(name: &[u8], draw: Draw<'_>, picture: &Picture) -> bool
 
     // Try to use 64k of memory, store between 16 and 128 lines
     let bytes_per_line = w.wrapping_mul(picture.pixelformat) / 8;
-    let maxlines = (65536 / bytes_per_line).clamp(16, 128); // number of lines per iteration
+    let maxlines = clamp_u(65536 / bytes_per_line, 16, 128); // number of lines per iteration
 
     let mut buff = LineBuffer::new(w, maxlines, picture.pixelformat); // buffer which is rendered to
     let mut line = vec![0; bytewidth as usize]; // one line, stored to file

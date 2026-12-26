@@ -7,6 +7,7 @@
 
 //! Read support for bmps (`bmp.h`, `bmp.cpp`).
 
+use crate::bitmath_func::gb_u8;
 use crate::random_access_file_type::RandomAccessFile;
 use crate::stdio::SEEK_SET;
 
@@ -76,7 +77,7 @@ fn bmp_read4(file: &mut RandomAccessFile, info: &BmpInfo, bitmap: &mut [u8]) -> 
                 return false; // the file is shorter than expected
             }
             let b = file.read_byte();
-            for (pixel, half) in pixels.iter_mut().zip([b >> 4, b & 0xF]) {
+            for (pixel, half) in pixels.iter_mut().zip([gb_u8(b, 4, 4), gb_u8(b, 0, 4)]) {
                 *pixel = half;
             }
         }
@@ -223,7 +224,7 @@ fn bmp_read4_rle(file: &mut RandomAccessFile, info: &BmpInfo, bitmap: &mut [u8])
                 if cursor.line_is_full() {
                     break;
                 }
-                cursor.put(if i % 2 == 0 { c >> 4 } else { c & 0xF });
+                cursor.put(gb_u8(c, if i % 2 == 0 { 4 } else { 0 }, 4));
             }
             continue;
         }
@@ -241,9 +242,9 @@ fn bmp_read4_rle(file: &mut RandomAccessFile, info: &BmpInfo, bitmap: &mut [u8])
             }
             if i % 2 == 0 {
                 b = file.read_byte();
-                cursor.put(b >> 4);
+                cursor.put(gb_u8(b, 4, 4));
             } else {
-                cursor.put(b & 0xF);
+                cursor.put(gb_u8(b, 0, 4));
             }
         }
         // Padding for 16 bit align

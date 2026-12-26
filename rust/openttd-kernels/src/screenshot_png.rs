@@ -12,6 +12,7 @@ use crate::base_media_graphics::GraphicsSet;
 use crate::company::CompanyRef;
 use crate::debug::{Bytes, debug, format};
 use crate::gfx_type::Colour;
+use crate::math::clamp_u;
 use crate::openttd::GameMode;
 use crate::png::write::{Encoder, Error, Texts};
 use crate::raw_field::read_field;
@@ -117,7 +118,7 @@ fn write_image(
     let mut encoder = Encoder::new(file, (w, h), palette.as_ref(), &texts, warn)?;
 
     // use by default 64k temp memory
-    let maxlines = (65536 / w).clamp(16, 128);
+    let maxlines = clamp_u(65536 / w, 16, 128);
 
     // now generate the bitmap bits
     let mut buff = LineBuffer::new(w, maxlines, picture.pixelformat); // by default generate 128 lines at a time.
