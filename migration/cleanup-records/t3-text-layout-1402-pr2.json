@@ -61,9 +61,9 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/text-layout-console.cpp": 169
+      "tools/simulation/text-layout-console.cpp": 175
     },
-    "reason": "The console adapter of the scenario text-layout, compiled into both games: every line, run, glyph, position and character index of 23 texts at up to six widths, in four languages, with sprite, TrueType and bitmap fonts. No scenario printed a layout, and the drawing scenarios show only what a screen holds.",
+    "reason": "The console adapter of the scenario text-layout, compiled into both games: every line, run, glyph, position and character index of 23 texts at up to six widths, with the clicks on each line, in four languages, with sprite, TrueType and bitmap fonts. No scenario printed a layout, and the drawing scenarios show only what a screen holds.",
     "existing_alternatives": "Drawing scenarios; Rust tests, which link neither ICU nor HarfBuzz and have no original to compare with.",
     "retirement_condition": "With the harness's last C++ console adapters.",
     "retiring_owner": "#736"
