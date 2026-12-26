@@ -4,8 +4,11 @@
 #include "3rdparty/fmt/ranges.h"
 #include "console_internal.h"
 #include "core/string_consumer.hpp"
+#include "network/core/http.h"
 #include "network/network_content.h"
 #include "network/network_func.h"
+#include "network/network_survey.h"
+#include "settings_type.h"
 #include "timer/timer_manager.h"
 #include "timer/timer_window.h"
 #include <chrono>
@@ -149,10 +152,38 @@ static std::unique_ptr<ContentInfo> Stub(std::string_view text)
 	return ci;
 }
 
+/** One transfer through the C++ callback; chunk sizes follow transport segmentation, so only the total is printed. */
+struct FetchCallback : HTTPCallback {
+	size_t total = 0;
+	std::string end;
+	void OnFailure() override { this->end += "failed"; }
+#ifdef WITH_RUST
+	void OnReceiveData(const char *data, size_t length) override
+#else
+	void OnReceiveData(std::unique_ptr<char[]> data, size_t length) override
+#endif
+	{
+		this->total += length;
+		if (data == nullptr) this->end += "done";
+	}
+	bool IsCancelled() const override { return false; }
+};
+
 static std::string Environment(const char *name)
 {
 	const char *value = std::getenv(name);
 	return value == nullptr ? "" : value;
+}
+
+/** Fetch a path from the server whose address the scenario gives under this name. */
+static void Fetch(std::string_view server, std::string_view path, std::string_view data)
+{
+	static std::vector<std::unique_ptr<FetchCallback>> callbacks; // A request may outlive a wait that ends early.
+	FetchCallback &callback = *callbacks.emplace_back(std::make_unique<FetchCallback>());
+	NetworkHTTPSocketHandler::Connect(Environment(fmt::format("CONTENT_PROBE_{}", server).c_str()) + std::string(path), &callback, std::string(data));
+	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+	while (callback.end.empty() && std::chrono::steady_clock::now() < end) Pump();
+	fmt::print(stderr, "CONTENT fetched {} {} {}\n", path, callback.end.empty() ? "timeout" : callback.end, callback.total);
 }
 
 /** The game's answer to each case of address/cases.txt, in the form of its lines. */
@@ -280,6 +311,11 @@ static bool ContentProbe(std::span<std::string_view> args)
 		_network_content_client.CloseConnection();
 	} else if (op == "connect") {
 		_network_content_client.Connect();
+	} else if (op == "fetch" && (args.size() == 4 || args.size() == 5)) {
+		Fetch(args[2], args[3], args.size() == 5 ? args[4] : std::string_view{});
+	} else if (op == "survey") {
+		_settings_client.network.participate_survey = PS_YES;
+		_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true);
 	} else if (op == "addresses") {
 		AddressCases();
 		AddressLookups();

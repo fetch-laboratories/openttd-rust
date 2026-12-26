@@ -23,6 +23,7 @@ pub(crate) mod records;
 #[cfg(test)]
 mod tests;
 
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -901,6 +902,13 @@ pub(crate) struct CmdSetVehicleVisibility {
 
 command_args!(CMD_SET_VEHICLE_VISIBILITY: CmdSetVehicleVisibility { engine_id, hide });
 
+impl PostedCommand for CmdSetVehicleVisibility {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_set_vehicle_visibility(crate::command_post::engines(), out, flags, *self);
+    }
+}
+
 /// `CmdSetVehicleVisibility`: set the visibility of an engine.
 fn cmd_set_vehicle_visibility(
     s: &Services,
@@ -936,6 +944,13 @@ pub(crate) struct CmdWantEnginePreview {
 
 command_args!(CMD_WANT_ENGINE_PREVIEW: CmdWantEnginePreview { engine_id });
 
+impl PostedCommand for CmdWantEnginePreview {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_want_engine_preview(crate::command_post::engines(), out, flags, *self);
+    }
+}
+
 /// `CmdWantEnginePreview`: accept an engine prototype. XXX - it is possible that the
 /// top-company changes while you are waiting to accept the offer? Then it becomes invalid
 fn cmd_want_engine_preview(
@@ -970,6 +985,13 @@ pub(crate) struct CmdEngineCtrl {
 }
 
 command_args!(CMD_ENGINE_CTRL: CmdEngineCtrl { engine_id, company_id, allow });
+
+impl PostedCommand for CmdEngineCtrl {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_engine_ctrl(crate::command_post::engines(), out, flags, *self);
+    }
+}
 
 /// `CmdEngineCtrl`: allow or forbid a specific company to use an engine.
 fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdEngineCtrl) {
@@ -1197,6 +1219,13 @@ pub(crate) struct CmdRenameEngine<'a> {
 }
 
 command_args!(CMD_RENAME_ENGINE: for<'a> CmdRenameEngine<'a> { engine_id, text });
+
+impl PostedCommand for CmdRenameEngine<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_rename_engine(crate::command_post::engines(), out, flags, *self);
+    }
+}
 
 /// `CmdRenameEngine`: rename an engine.
 fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdRenameEngine<'_>) {

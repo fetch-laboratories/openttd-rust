@@ -28,6 +28,8 @@
 
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
+use crate::command_type::DoCommandFlags;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
 use crate::direction_func::{
@@ -51,6 +53,7 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_sound::VehicleSoundEvent;
+use crate::newgrf_sound::play_vehicle_sound;
 use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::news_func::{add_tile_news_item, add_vehicle_news_item};
@@ -73,6 +76,7 @@ use crate::services::{Cost, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::slope_type::Slope;
+use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::station_type::RoadStopType;
 use crate::station_type::{
@@ -1528,7 +1532,7 @@ impl<'a> Game<'a> {
             22,
         );
         if settings_client().sound.disaster.get() {
-            service!(self.vs.play_sound)(v.v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
+            snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v.v);
         }
     }
 
@@ -1569,13 +1573,13 @@ impl<'a> Game<'a> {
     /// `StartRoadVehSound`.
     #[inline]
     fn start_road_veh_sound(&self, v: VehicleRef) {
-        if !service!(self.vs.play_vehicle_sound)(v, VehicleSoundEvent::VSE_START) {
+        if !play_vehicle_sound(self.vs, v, VehicleSoundEvent::VSE_START, false) {
             let mut s = v.get_engine(self.vs).road_veh_info().sfx();
             if s == SoundID::from(SoundFx::SND_19_DEPARTURE_OLD_RV_1) && (v.tick_counter() & 3) == 0
             {
                 s = SoundID::from(SoundFx::SND_1A_DEPARTURE_OLD_RV_2);
             }
-            service!(self.vs.play_sound)(v, s.base());
+            snd_play_vehicle_fx(s, v);
         }
     }
 
@@ -3575,6 +3579,15 @@ pub(crate) struct CmdTurnRoadVeh {
 }
 
 command_args!(CMD_TURN_ROADVEH: CmdTurnRoadVeh { veh_id }, location);
+
+impl PostedCommand for CmdTurnRoadVeh {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let entry = entry!(std::ptr::from_ref(
+            crate::command_post::vehicle_build().refit.road
+        ));
+        entry.cmd_turn_road_veh(out, flags, *self);
+    }
+}
 
 /// `CmdTurnRoadVeh`, over the positional base integers of the command.
 /// # Safety

@@ -64,7 +64,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Every port has merged, the last at merge 368 (#1527). Left: the memory check (#1533) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 77 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 and #1501 PR 1a have merged, #1501 PR 1b and #1520 run; phase 4's ready items keep precedence |
+| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 77 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506, #1520 and #1501 PR 1a have merged, #1501 PR 1b runs; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
@@ -78,7 +78,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games).
+Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
 1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
@@ -86,12 +86,11 @@ Planned and reviewed, waiting only for a slot:
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
-- **#1404 PR 1b** (signs, text effects; about 3,000), written from PR 1a's shared commit; it merges after PR 1a and #1403 PR 2. **#1404 PR 2** (movement, highlighting) needs its own plan once PR 1a runs.
-- **#1507 PR 1b** (window system core: widgets, containers, the Rust window's record and trait; about 5,000, for a lead and one partner), after #1403 PRs 1 and 2; its shared commit and the containers can be written before. Eleven window owners build on it.
+- **#1404 PR 2** (movement, highlighting) is being planned; #1507 PRs 4 and 5 wait for it.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
-Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
+Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1404 PR 2 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
 Phase plans & standing maintenance:
 - Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5), [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). The network plans #730, #1199 and #668 may start beside phase 4 in #1505's order ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1505)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
@@ -121,22 +120,20 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. They fill the seven [slots](team.md#slots).
+An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): five are taken, and the sixth stays free until a build waits less than about 20 minutes (48 at merge 374, 20 at merge 375).
 
 | Port | Waits on |
 | --- | --- |
-| #1501 PR 1b (command posting), with a partner if its two parts hold | Nothing. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
-| #1520 PR B (HTTP; PR A merged as #1532) | #1320 (the same CI files); then root's bootstrap Full |
-| #1402 PR 2 (text layout; #1534) | Its first review round. #1403 PR 2 waits for it |
-| #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`), with up to two partners once its shared commit is pushed | Nothing. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1403 PR 1 (screen, cursor, shapes, sprites; #1535), then PR 2 (drawing text; about 1,400) by the same agent | #1320 and #1402 PR 2, with which PR 1 conflicts; then its last preflight and `native`. PR 2 is being written on a join with #1402 PR 2; #1507 PR 1b waits for it |
-| #1404 PR 1a (viewport drawing, sprite sorting), with a partner if its parts hold | #1403 PR 1, on whose reviewed head it starts. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
-| #1320 (sound, mixer, sound loaders; #1525) | Its last merge of `rust-migration`; then a second bootstrap Full |
+| #1501 PR 1b (command posting; #1536) | Reviewed; an MSVC error threw it out of the queue once, and it queues again when its repair has passed the local checks. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
+| #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`; #1540) | #1541's merge, so that it takes one last base after all it conflicts with. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
+| #1507 PR 1b (window system core: widgets, containers, the Rust window's record and trait; about 5,000), a lead and one partner | Nothing: #1403 closed at merge 378. Eleven window owners build on it |
+| #1404 PR 1a (viewport drawing, sprite sorting; #1541) | Its last CI run, then the queue. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
+| #1404 PR 1b (signs, text effects; about 3,000) | Written from PR 1a's branch; merges after PR 1a |
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Platform cadence | Running at merge 365 | Next at merge 375 ([every 10th](root-workflow.md#cadences)) |
-| Tools batch | [#1528](https://github.com/fetch-laboratories/openttd-rust/issues/1528) collects items | Pick when #1525 and #1520 PR B have merged, since two items change workflow files |
+| Platform cadence | Passed at merge 375 ([51892353177](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51892353177)) | Next at merge 385 ([every 10th](root-workflow.md#cadences)) |
+| Tools batch | #1528 merged (m377) | Root opens the next collecting issue with its first item and picks at the stocktake after merge 382 |
 | Speed set & stocktake | Stocktake counts at merge 370, profile at merge 356 and owed for merge 370, in a slot that a port frees (`.local/worktrees/root-stocktake-345`). In a busy session run it in halves | Next stocktake after merge 382 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):

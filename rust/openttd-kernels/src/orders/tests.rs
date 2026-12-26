@@ -230,9 +230,9 @@ pub(crate) fn leaves() -> Fixture {
         .gui
         .order_review_system
         .set(2);
+    crate::command_post::bind(command_post());
     let shared = leak(crate::services::Services {
         local_company,
-        command_post,
         station_commands,
         vehicle_pool: pool_slot,
         ..crate::test_tables::SHARED

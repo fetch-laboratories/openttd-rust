@@ -183,7 +183,6 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 /// `crate::services::Services` with every callback unreachable.
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Tables of other owners.
-    command_post: unreachable0,
     company_identity: unreachable0,
     map: ptr::null_mut(),
     movement: ptr::null(),
@@ -209,19 +208,12 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
     // NewGRF files and callbacks.
-    sound_data_assign: unreachable2,
-    sound_entries_construct: unreachable2,
-    sound_entries_destroy: unreachable2,
-    sound_entries_relocate: unreachable3,
     sprite_groups: unreachable0,
     // Native library operations.
     init_thread: unreachable1,
     network_client_info: unreachable1,
     string_data: unreachable2,
     utf8_length: unreachable2,
-    // Presentation: sound and cost animation.
-    play_sound: unreachable2,
-    play_tile_sound: unreachable3,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,
@@ -485,27 +477,12 @@ pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
     };
 
 /// `crate::command_post::Services` with every callback unreachable.
-pub(crate) const COMMAND_POST: crate::command_post::Services = crate::command_post::Services {
-    command: unreachable0,
-    network: unreachable0,
-    session: unreachable0,
-};
+pub(crate) const COMMAND_POST: crate::command_post::Services =
+    crate::command_post::Services::TEST_TABLE;
 
 /// `crate::network_command::Services` with every callback unreachable.
 pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
-    crate::network_command::Services {
-        admin_log: unreachable2,
-        callback: unreachable1,
-        callback_count: 0,
-        company: &COMPANY,
-        execute: unreachable2,
-        has_unpack: unreachable2,
-        network: unreachable0,
-        next_client: unreachable2,
-        next_info: unreachable1,
-        replace_client_id: unreachable3,
-        sanitize_strings: unreachable2,
-    };
+    crate::network_command::Services::TEST_TABLE;
 
 /// `crate::network_frame::Services` with every callback unreachable.
 pub(crate) const NETWORK_FRAME: crate::network_frame::Services =
@@ -621,9 +598,7 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     modal: unreachable0,
     place_cursor: unreachable0,
     prepare_progress: unreachable0,
-    reset_object: unreachable0,
     reset_windows: unreachable0,
-    scroll: unreachable1,
     set_exit: unreachable0,
     set_modal: unreachable1,
     setup_windows: unreachable0,

@@ -671,7 +671,7 @@ fn afterload_keeps_the_backups_of_a_network_client_only() {
             openttd_rust_backup_create(vehicle(index, VehicleType::VEH_ROAD), user, fixture.leaves);
         }
         set_network(networking, server);
-        crate::afterload::clear_order_backups(fixture.leaves);
+        crate::afterload::clear_order_backups();
         assert_eq!(
             backups.live().len(),
             if kept { 2 } else { 0 },

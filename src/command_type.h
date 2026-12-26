@@ -449,15 +449,11 @@ template <typename... Targs>
 struct CommandFunctionTraitHelper<CommandCost(*)(DoCommandFlags, Targs...)> {
 	using Args = std::tuple<std::decay_t<Targs>...>;
 	using RetTypes = void;
-	using CbArgs = Args;
-	using CbProcType = void(*)(Commands, const CommandCost &);
 };
 template <template <typename...> typename Tret, typename... Tretargs, typename... Targs>
 struct CommandFunctionTraitHelper<Tret<CommandCost, Tretargs...>(*)(DoCommandFlags, Targs...)> {
 	using Args = std::tuple<std::decay_t<Targs>...>;
 	using RetTypes = std::tuple<std::decay_t<Tretargs>...>;
-	using CbArgs = std::tuple<std::decay_t<Tretargs>..., std::decay_t<Targs>...>;
-	using CbProcType = void(*)(Commands, const CommandCost &, Tretargs...);
 };
 
 /** Defines the traits of a command. */
@@ -468,8 +464,6 @@ template <Commands Tcmd> struct CommandTraits;
 		using ProcType = decltype(&proc_); \
 		using Args = typename CommandFunctionTraitHelper<ProcType>::Args; \
 		using RetTypes = typename CommandFunctionTraitHelper<ProcType>::RetTypes; \
-		using CbArgs = typename CommandFunctionTraitHelper<ProcType>::CbArgs; \
-		using RetCallbackProc = typename CommandFunctionTraitHelper<ProcType>::CbProcType; \
 		static constexpr Commands cmd = cmd_; \
 		static constexpr auto &proc = proc_; \
 		static constexpr CommandFlags flags = flags_; \

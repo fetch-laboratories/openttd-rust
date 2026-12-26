@@ -26,7 +26,7 @@ use crate::fontcache::{clear_font_caches, get_font_aa_state};
 use crate::game_state::{GameState, ServiceSlot};
 use crate::gfx_func::cursor::update_cursor_size;
 use crate::gfx_func::screen::support8bpp;
-use crate::gfx_type::{FontSize, FontSizes, PaletteType, SpriteID, Support8bpp};
+use crate::gfx_type::{FontSizes, PaletteType, SpriteID, Support8bpp};
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_config::{
@@ -56,6 +56,8 @@ crate::abi::service_table! {
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
         /// `VideoDriver::GetInstance()->AfterBlitterChange()`.
         pub after_blitter_change: extern "C" fn() -> u8,
+        /// `WidgetDimensions::scaled.bevel.top`: the height of the line below underlined text.
+        pub bevel_top: *const u8,
         /// `_blitter_autodetected`: was the blitter autodetected or specified by the user?
         pub blitter_autodetected: *const bool,
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
@@ -76,8 +78,6 @@ crate::abi::service_table! {
         /// Adjust all window sizes to match the new zoom level: the loop over the windows of
         /// `AdjustGUIZoom(automatic)`, with the old values of `_gui_scale` and `_gui_zoom`.
         pub rescale_windows: extern "C" fn(u8, i32, ZoomLevel),
-        /// `Layouter::ResetFontCache`.
-        pub reset_layout_cache: extern "C" fn(FontSize),
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,

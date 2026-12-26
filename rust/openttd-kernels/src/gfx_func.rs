@@ -6,8 +6,7 @@
  */
 
 //! Functions related to the gfx engine (`gfx.cpp`, `gfx_func.h`): the screen, the cursor, drawing
-//! shapes and sprites, and the width of characters, which text layout and the windows measure with.
-//! Drawing text is still C++.
+//! shapes, sprites and text, measuring text, and the width of characters.
 //!
 //! Contract: everything here runs under the game-state mutex or at startup, on whichever thread
 //! holds it. C++ reads and writes the variables of `gfx_func.h` in place under the same mutex. On
@@ -32,6 +31,7 @@ pub(crate) mod shapes;
 pub(crate) mod sprites;
 #[cfg(test)]
 pub(crate) mod testing;
+pub(crate) mod text;
 
 use crate::fontcache::clear_font_caches;
 use crate::fontcache::truetypefontcache::{get_glyph_width, map_char_to_glyph};

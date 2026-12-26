@@ -14,7 +14,7 @@ use crate::zoom_type::ZoomLevel;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewportScrollTarget(u8);
-crate::enum_type::impl_underlying!(ViewportScrollTarget, u8; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(ViewportScrollTarget, u8; to_underlying, from_underlying);
 impl ViewportScrollTarget {
     /// All players.
     pub const VST_EVERYONE: Self = Self(0);

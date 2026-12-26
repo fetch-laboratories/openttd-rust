@@ -83,7 +83,14 @@ fn log_draws() {
 }
 pub(crate) fn events() -> Vec<Event> {
     log_draws();
-    LOG.with_borrow_mut(std::mem::take)
+    let mut events = LOG.with_borrow_mut(std::mem::take);
+    let mut heard = crate::sound::testing::heard().into_iter();
+    for event in &mut events {
+        if let Event::Sound(id) = event {
+            *id = heard.next().expect("a sound in the view");
+        }
+    }
+    events
 }
 
 /// A 64x64 (or larger) map of real tile bytes, whose northern edges are playable: freeform
@@ -162,8 +169,9 @@ pub(crate) fn growth(tile: TileIndex) -> TreeGrowthStage {
 fn dirty(tile: TileIndex) {
     log(Event::Dirty(tile.base(), fields(tile)));
 }
-extern "C" fn sound(_: u32, id: u16) {
-    log(Event::Sound(id));
+/// A sound begins; [`events`] adds its ID.
+fn sound() {
+    log(Event::Sound(u16::MAX));
 }
 extern "C" fn record_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     log(Event::Assert);
@@ -231,12 +239,14 @@ fn set_settings() {
 }
 pub(crate) fn shared() -> &'static Services {
     crate::viewport::testing::observe_marks(dirty);
+    crate::sound::testing::listen(Some(sound));
     let fixture = crate::services::fixture();
     Box::leak(Box::new(Services {
+        // `GetSlopePixelZ` reaches the map through the movement table's shared one.
         movement: Box::leak(Box::new(crate::movement::MovementServices {
+            shared: crate::test_kit::leak(crate::services::fixture()),
             ..crate::test_tables::MOVEMENT
         })),
-        play_sound: sound,
         water_services,
         company_identity,
         ..fixture

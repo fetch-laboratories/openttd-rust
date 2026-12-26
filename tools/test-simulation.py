@@ -23,6 +23,7 @@ import unittest.mock
 import zlib
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -946,6 +947,38 @@ class ContinuedRunTests(unittest.TestCase):
             {p.name: p.read_bytes() for p in (self.run_dir / "results").iterdir()},
             results,
         )
+
+    def test_candidate_alone_runs_reports_and_continues_as_its_own_mode(self) -> None:
+        """#1533: such a scenario was not compared, so no line calls it equal."""
+        pairs: list[object] = []
+
+        def alone(
+            pair: object, scenario: simulate.Scenario, *args: object
+        ) -> dict[str, Any]:
+            result = self.scenario(scenario, *args)
+            pairs.append(pair)
+            failures = [] if result["passed"] else ["plain: candidate exited with 1"]
+            record = {"failures": failures, "unprepared": [], "reports": []}
+            return result | {"candidate_alone": record}
+
+        with (
+            patch.object(self.driver, "SANITIZE", True),
+            patch.object(simulation_cli.candidate_alone, "run", alone),
+        ):
+            self.cut_at = 3
+            with self.assertRaises(Cut):
+                self.main("--candidate-alone")
+            self.cut_at, self.dead = None, False
+            code, output = self.main()
+            self.assertEqual((code, len(pairs)), (2, 2))
+            self.assertIn("Continue refused: options", output)
+            code, output = self.main("--candidate-alone")
+        self.assertEqual((code, len(pairs)), (1, 5))
+        self.assertIs(cast(partial[object], pairs[0]).func, reference_stops.run)
+        self.assertIn("0/5 scenarios equal, 4 clean with the candidate alone", output)
+        self.assertEqual(output.count("not compared with the original"), 2)
+        report = json.loads((self.run_dir / "report.json").read_text())
+        self.assertEqual(report["mode"], "candidate-alone")
 
     def link_refusal(self, during: Callable[[], None]) -> list[str]:
         from simulation import continuation
@@ -2320,8 +2353,9 @@ class InstructionSpeedTests(unittest.TestCase):
     def test_effective_compiled_debug_rejects_overrides_and_stripping(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # The empty table stops Cargo from looking for a workspace above it (#1528).
             (root / "Cargo.toml").write_text(
-                '[package]\nname="openttd-kernels"\nversion="0.0.0"\nedition="2024"\n'
+                '[workspace]\n[package]\nname="openttd-kernels"\nversion="0.0.0"\nedition="2024"\n'
                 '[lib]\npath="lib.rs"\ncrate-type=["staticlib"]\n'
             )
             (root / "lib.rs").write_text(

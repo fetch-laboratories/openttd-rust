@@ -24,6 +24,7 @@ use crate::bitmath_func::{gb, gb_u8, has_bit};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement, PerformanceMeasurer};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_sound::VehicleSoundEvent as SoundEvent;
+use crate::newgrf_sound::play_vehicle_sound;
 use crate::openttd::GameMode;
 use crate::pool::{PoolDescriptor, PoolId};
 use crate::services_assert::native_assert;
@@ -469,7 +470,7 @@ fn after_tick<const COUNTED: bool>(vs: &VehicleServices, v: VehicleRef) {
         if COUNTED {
             crate::witness::hit(crate::witness::VEHICLE_RUNNING_SOUND);
         }
-        svc!(COUNTED, vs.play_vehicle_sound, v, SoundEvent::VSE_RUNNING);
+        play_vehicle_sound(vs, v, SoundEvent::VSE_RUNNING, false);
     }
 
     // Play an alternating running sound every 16 ticks
@@ -483,16 +484,12 @@ fn after_tick<const COUNTED: bool>(vs: &VehicleServices, v: VehicleRef) {
         if COUNTED {
             crate::witness::hit(crate::witness::VEHICLE_PERIODIC_SOUND);
         }
-        svc!(
-            COUNTED,
-            vs.play_vehicle_sound,
-            v,
-            if running {
-                SoundEvent::VSE_RUNNING_16
-            } else {
-                SoundEvent::VSE_STOPPED_16
-            }
-        );
+        let event = if running {
+            SoundEvent::VSE_RUNNING_16
+        } else {
+            SoundEvent::VSE_STOPPED_16
+        };
+        play_vehicle_sound(vs, v, event, false);
     }
 }
 

@@ -20,7 +20,6 @@
 #include "train.h"
 #include "aircraft.h"
 #include "newgrf_debug.h"
-#include "newgrf_sound.h"
 #include "newgrf_station.h"
 #include "group_gui.h"
 #include "strings_func.h"
@@ -215,7 +214,7 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 	this->pool_record.PublishShell(this);
 	/* Start the order's lifetime in the record's storage, with the defaults it already holds. */
 	new (this->record->orders->current_order.bytes) Order{};
-	this->coord.left         = INVALID_COORD;
+	this->record->coord.left = INVALID_COORD;
 	this->sprite_cache.old_coord.left = INVALID_COORD;
 }
 
@@ -456,10 +455,10 @@ void ViewportAddVehicles(DrawPixelInfo *dpi)
 			while (v != nullptr) {
 
 				if (!v->GetVehStatus().Test(VehState::Hidden) &&
-					l <= v->coord.right + xb &&
-					t <= v->coord.bottom + yb &&
-					r >= v->coord.left - xb &&
-					b >= v->coord.top - yb)
+					l <= v->record->coord.right + xb &&
+					t <= v->record->coord.bottom + yb &&
+					r >= v->record->coord.left - xb &&
+					b >= v->record->coord.top - yb)
 				{
 					/*
 					 * This vehicle can potentially be drawn as part of this viewport and
@@ -487,10 +486,10 @@ void ViewportAddVehicles(DrawPixelInfo *dpi)
 						v->sprite_cache.revalidate_before_draw = false;
 					}
 
-					if (l <= v->coord.right &&
-						t <= v->coord.bottom &&
-						r >= v->coord.left &&
-						b >= v->coord.top) DoDrawVehicle(v);
+					if (l <= v->record->coord.right &&
+						t <= v->record->coord.bottom &&
+						r >= v->record->coord.left &&
+						b >= v->record->coord.top) DoDrawVehicle(v);
 				}
 
 				v = v->hash_viewport_next;
@@ -538,12 +537,12 @@ Vehicle *CheckClickOnVehicle(const Viewport &vp, int x, int y)
 
 			while (v != nullptr) {
 				if (!v->GetVehStatus().Any({VehState::Hidden, VehState::Unclickable}) &&
-					x >= v->coord.left && x <= v->coord.right &&
-					y >= v->coord.top && y <= v->coord.bottom) {
+					x >= v->record->coord.left && x <= v->record->coord.right &&
+					y >= v->record->coord.top && y <= v->record->coord.bottom) {
 
 					dist = std::max(
-						abs(((v->coord.left + v->coord.right) >> 1) - x),
-						abs(((v->coord.top + v->coord.bottom) >> 1) - y)
+						abs(((v->record->coord.left + v->record->coord.right) >> 1) - x),
+						abs(((v->record->coord.top + v->record->coord.bottom) >> 1) - y)
 					);
 
 					if (dist < best_dist) {
@@ -611,17 +610,17 @@ void Vehicle::UpdateBoundingBoxCoordinates(bool update_cache) const
 		 * If the old coordinates are invalid, set the cache to the new coordinates for correct
 		 * behaviour the next time the coordinate cache is checked.
 		 */
-		this->sprite_cache.old_coord = this->coord.left == INVALID_COORD ? new_coord : this->coord;
+		this->sprite_cache.old_coord = this->record->coord.left == INVALID_COORD ? new_coord : this->record->coord;
 	}
 	else {
 		/* Extend the bounds of the existing cached bounding box so the next dirty window is correct */
-		this->sprite_cache.old_coord.left   = std::min(this->sprite_cache.old_coord.left,   this->coord.left);
-		this->sprite_cache.old_coord.top    = std::min(this->sprite_cache.old_coord.top,    this->coord.top);
-		this->sprite_cache.old_coord.right  = std::max(this->sprite_cache.old_coord.right,  this->coord.right);
-		this->sprite_cache.old_coord.bottom = std::max(this->sprite_cache.old_coord.bottom, this->coord.bottom);
+		this->sprite_cache.old_coord.left   = std::min(this->sprite_cache.old_coord.left,   this->record->coord.left);
+		this->sprite_cache.old_coord.top    = std::min(this->sprite_cache.old_coord.top,    this->record->coord.top);
+		this->sprite_cache.old_coord.right  = std::max(this->sprite_cache.old_coord.right,  this->record->coord.right);
+		this->sprite_cache.old_coord.bottom = std::max(this->sprite_cache.old_coord.bottom, this->record->coord.bottom);
 	}
 
-	this->coord = new_coord;
+	this->record->coord = new_coord;
 }
 
 /**
@@ -636,9 +635,9 @@ void Vehicle::UpdateViewport(bool dirty)
 	this->UpdateBoundingBoxCoordinates(true);
 
 	if (ignore_cached_coords) {
-		UpdateVehicleViewportHash(this, this->coord.left, this->coord.top, INVALID_COORD, INVALID_COORD);
+		UpdateVehicleViewportHash(this, this->record->coord.left, this->record->coord.top, INVALID_COORD, INVALID_COORD);
 	} else {
-		UpdateVehicleViewportHash(this, this->coord.left, this->coord.top, this->sprite_cache.old_coord.left, this->sprite_cache.old_coord.top);
+		UpdateVehicleViewportHash(this, this->record->coord.left, this->record->coord.top, this->sprite_cache.old_coord.left, this->sprite_cache.old_coord.top);
 	}
 
 	if (dirty) {
@@ -646,10 +645,10 @@ void Vehicle::UpdateViewport(bool dirty)
 			this->sprite_cache.is_viewport_candidate = this->MarkAllViewportsDirty();
 		} else {
 			this->sprite_cache.is_viewport_candidate = ::MarkAllViewportsDirty(
-				std::min(this->sprite_cache.old_coord.left, this->coord.left),
-				std::min(this->sprite_cache.old_coord.top, this->coord.top),
-				std::max(this->sprite_cache.old_coord.right, this->coord.right),
-				std::max(this->sprite_cache.old_coord.bottom, this->coord.bottom));
+				std::min(this->sprite_cache.old_coord.left, this->record->coord.left),
+				std::min(this->sprite_cache.old_coord.top, this->record->coord.top),
+				std::max(this->sprite_cache.old_coord.right, this->record->coord.right),
+				std::max(this->sprite_cache.old_coord.bottom, this->record->coord.bottom));
 		}
 	}
 }
@@ -660,7 +659,7 @@ void Vehicle::UpdateViewport(bool dirty)
  */
 bool Vehicle::MarkAllViewportsDirty() const
 {
-	return ::MarkAllViewportsDirty(this->coord.left, this->coord.top, this->coord.right, this->coord.bottom);
+	return ::MarkAllViewportsDirty(this->record->coord.left, this->record->coord.top, this->record->coord.right, this->record->coord.bottom);
 }
 
 /**

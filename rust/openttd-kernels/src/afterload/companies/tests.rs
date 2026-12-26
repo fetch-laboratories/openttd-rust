@@ -58,8 +58,8 @@ fn fixture(companies: Vec<Company>) -> (&'static Services, Vec<CompanyRef>) {
         identity: unsafe { &*crate::test_kit::company_identity() },
         ..crate::test_tables::COMPANY
     }));
+    crate::command_post::bind(command_post());
     let shared = leak(Services {
-        command_post,
         company_identity: crate::test_kit::company_identity,
         ..crate::test_tables::SHARED
     });

@@ -96,7 +96,7 @@ fn is_client(s: &crate::company::Services) -> bool {
 #[expect(unsafe_code, reason = "the process-wide core and the framerate guard")]
 pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
-    let s = l.companies();
+    let s = crate::command_post::company();
     if is_client(s) {
         // SAFETY: The game loop's thread, under the game-state mutex.
         unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GAMESCRIPT) };
@@ -176,7 +176,7 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind) -> Unwound {
     }
 
     let l = services();
-    let s = l.companies();
+    let s = crate::command_post::company();
     /* Clients shouldn't start GameScripts */
     if is_client(s) {
         return Ok(());
@@ -316,7 +316,7 @@ pub extern "C" fn openttd_rust_game_is_paused() -> u8 {
 /// `Game::NewEvent(event)`: queue a new event for a Game Script. The caller holds a
 /// reference to `event`, as the original's `ScriptObjectRef counter` does.
 pub(crate) fn new_native_event(event: *mut crate::script_host::ScriptEvent) {
-    let s = services().companies();
+    let s = crate::command_post::company();
     /* Clients should ignore events */
     if is_client(s) {
         return;
@@ -409,7 +409,7 @@ pub extern "C" fn openttd_rust_game_rescan(unwind: *mut ScriptUnwind) {
 /// slot, and the codec's native status is returned.
 pub(crate) fn save(sl: &OpenTTDSaveLoadServices) -> Status {
     let l = services();
-    let s = l.companies();
+    let s = crate::command_post::company();
     let host = instance();
     if !host.is_null() && (!(s.finance.networking)() || (s.network_server)()) {
         let cur_company = CompanyBackup::with(CompanyID::OWNER_DEITY);

@@ -328,7 +328,7 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
         .cast_signed();
     // SAFETY: The shared table returns the static water table, whose service returns the
     // current map's region owner. `&mut` is formed only for each `water_regions` call.
-    let regions = unsafe { ((*(t.ss.water_services)()).water_regions)() };
+    let regions = unsafe { &*(t.ss.water_services)() }.regions();
     let mut search = DepotSearch::take();
     search.visited_patch_hashes.clear();
     search.patches_to_search.clear();
@@ -638,7 +638,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
 
     maintenance::vehicle_service_in_depot(v.v, t.vs);
     crate::orders::leave_unbunching_depot(v.v);
-    (t.vs.play_leave_station_sound)(v.v);
+    crate::sound::play_leave_station_sound(t.vs, v.v, false);
     invalidate_window_data(
         WindowClass::WC_VEHICLE_DEPOT,
         WindowNumber::from(v.v.tile()),

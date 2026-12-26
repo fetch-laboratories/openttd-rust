@@ -189,7 +189,7 @@ static DEBUG_REMOTE_CONSOLE_QUEUES: Mutex<RemoteConsole> = Mutex::new(RemoteCons
 });
 
 /// `std::lock_guard`. A panic aborts, so no lock is ever poisoned.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

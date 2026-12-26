@@ -57,6 +57,12 @@ impl CompanyBackup {
         set_current_company(self.original_value);
     }
 
+    /// `Verify`: check whether the variable is currently equals the backup.
+    pub(crate) fn verify(&self) -> bool {
+        native_assert!(self.valid);
+        self.original_value == current_company()
+    }
+
     /// `IsValid`: checks whether the variable was already restored. Returns `true` while the
     /// backup is still to be trashed or restored.
     pub(crate) fn is_valid(&self) -> bool {

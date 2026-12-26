@@ -4,7 +4,6 @@
 #define RUST_VEHICLE_SERVICES_TABLE_H
 #include "vehicle_ffi.h"
 
-enum VehicleSoundEvent : uint8_t;
 #include "abi-table-vehicle_services.h"
 struct OpenTTDGroundPhysicsServices;
 struct OpenTTDGroundServices {

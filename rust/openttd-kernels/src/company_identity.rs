@@ -6,6 +6,7 @@
 //! the synchronous call; each field access is one field-sized load or store at its
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -402,6 +403,12 @@ pub(crate) struct CmdSetCompanyManagerFace {
 
 command_args!(CMD_SET_COMPANY_MANAGER_FACE: CmdSetCompanyManagerFace { style, bits });
 
+impl PostedCommand for CmdSetCompanyManagerFace {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_manager_face(crate::command_post::identity(), out, flags, *self);
+    }
+}
+
 /// Change the company manager's face.
 pub(crate) fn cmd_set_company_manager_face(
     s: &Services,
@@ -443,6 +450,12 @@ pub(crate) struct CmdSetCompanyColour {
 }
 
 command_args!(CMD_SET_COMPANY_COLOUR: CmdSetCompanyColour { scheme, primary, colour });
+
+impl PostedCommand for CmdSetCompanyColour {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_colour(crate::command_post::identity(), out, flags, *self);
+    }
+}
 
 /// Change the company's company-colour.
 #[allow(unsafe_code)] // The field-sized livery accesses and the vehicle cache stores.
@@ -604,6 +617,12 @@ pub(crate) struct CmdRenameCompany<'a> {
 
 command_args!(CMD_RENAME_COMPANY: for<'a> CmdRenameCompany<'a> { text });
 
+impl PostedCommand for CmdRenameCompany<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_company(crate::command_post::identity(), out, flags, *self);
+    }
+}
+
 /// Change the name of the company.
 pub(crate) fn cmd_rename_company(
     s: &Services,
@@ -660,6 +679,12 @@ pub(crate) struct CmdRenamePresident<'a> {
 }
 
 command_args!(CMD_RENAME_PRESIDENT: for<'a> CmdRenamePresident<'a> { text });
+
+impl PostedCommand for CmdRenamePresident<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_president(crate::command_post::identity(), out, flags, *self);
+    }
+}
 
 /// Change the name of the president.
 #[allow(unsafe_code)] // The nested command's result storage.

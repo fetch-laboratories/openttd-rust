@@ -1798,25 +1798,7 @@ Point GetViewportStationMiddle(const Viewport &vp, const Station *st)
  */
 CommandCost CmdScrollViewport(DoCommandFlags flags, TileIndex tile, ViewportScrollTarget target, uint32_t ref)
 {
-	if (_current_company != OWNER_DEITY) return CMD_ERROR;
-	switch (target) {
-		case VST_EVERYONE:
-			break;
-		case VST_COMPANY:
-			if (_local_company != (CompanyID)ref) return CommandCost();
-			break;
-		case VST_CLIENT:
-			if (_network_own_client_id != (ClientID)ref) return CommandCost();
-			break;
-		default:
-			return CMD_ERROR;
-	}
-
-	if (flags.Test(DoCommandFlag::Execute)) {
-		ResetObjectToPlace();
-		ScrollMainWindowToTile(tile);
-	}
-	return CommandCost();
+	return RustCommandProc<CMD_SCROLL_VIEWPORT>(flags, {tile, target, ref});
 }
 
 /** The record of a station or waypoint that is highlighted; null stays null. */

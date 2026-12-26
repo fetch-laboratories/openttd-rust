@@ -62,7 +62,7 @@ static_assert(ScriptError::ERR_NONE == 0 && ScriptError::ERR_UNKNOWN == 1 && Scr
 
 /**
  * Run a VM frame for a Rust core: what it raises goes to the core's caller's exception slot.
- * @param unwind The caller's exception slot.
+ * @param unwind The caller's exception slot, or nullptr where no exception can leave: the network's command queue. Raising there ends the game.
  * @param frame The frame.
  * @return Whether it returned without raising.
  */
@@ -72,6 +72,7 @@ static bool RustScriptLeaf(ScriptUnwind *unwind, F &&frame) noexcept
 	try {
 		frame();
 	} catch (...) {
+		if (unwind == nullptr) std::terminate();
 		*reinterpret_cast<std::exception_ptr *>(unwind) = std::current_exception();
 		return false;
 	}

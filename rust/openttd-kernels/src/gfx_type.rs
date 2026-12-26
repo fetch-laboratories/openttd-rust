@@ -43,7 +43,7 @@ impl Support8bpp {
 
 /// `FontSize`: available font sizes.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FontSize(u8);
 crate::enum_type::impl_underlying!(FontSize, u8);
 impl FontSize {
@@ -143,11 +143,13 @@ impl Colours {
 /// Colour of the strings, see `_string_colourmap` in `table/string_colours.rs` or
 /// `docs/ottd-colourtext-palette.png`.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextColour(u16);
 crate::enum_type::impl_underlying!(TextColour, u16);
 
 impl TextColour {
+    /// `TC_BLUE`.
+    pub const TC_BLUE: Self = Self(0x00);
     /// `TC_SILVER`.
     pub const TC_SILVER: Self = Self(0x01);
     /// `TC_RED`.
@@ -173,6 +175,11 @@ impl TextColour {
     pub const TC_NO_SHADE: Self = Self(0x200);
     /// Ignore colour changes from strings.
     pub const TC_FORCED: Self = Self(0x400);
+
+    /// Mask to test if `TextColour` (without flags) is within limits.
+    pub const TC_COLOUR_MASK: Self = Self(0xFF);
+    /// Mask to test if `TextColour` (with flags) is within limits.
+    pub const TC_FLAGS_MASK: Self = Self(0x700);
 
     /// `HasFlag(self, flag)`: whether a flag is set.
     pub(crate) const fn has_flag(self, flag: Self) -> bool {
@@ -299,6 +306,53 @@ pub struct CursorSprite {
     pub image: PalSpriteID,
     /// Relative position.
     pub pos: Point,
+}
+
+/// `StringAlignment`: how to align the to-be drawn text.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StringAlignment(u8);
+impl StringAlignment {
+    /// Left align the text.
+    pub const SA_LEFT: Self = Self(0);
+    /// Horizontally center the text.
+    pub const SA_HOR_CENTER: Self = Self(1 << 0);
+    /// Right align the text (must be a single bit).
+    pub const SA_RIGHT: Self = Self(2);
+    /// Mask for horizontal alignment.
+    pub const SA_HOR_MASK: Self = Self(3);
+
+    /// Top align the text.
+    pub const SA_TOP: Self = Self(0);
+    /// Vertically center the text.
+    pub const SA_VERT_CENTER: Self = Self(1 << 2);
+    /// Bottom align the text.
+    pub const SA_BOTTOM: Self = Self(2 << 2);
+    /// Mask for vertical alignment.
+    pub const SA_VERT_MASK: Self = Self(3 << 2);
+
+    /// Force the alignment, i.e. don't swap for RTL languages.
+    pub const SA_FORCE: Self = Self(1 << 4);
+
+    /// `self & flag`: whether a flag is set.
+    pub(crate) const fn has_flag(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+
+    /// `self & SA_HOR_MASK`.
+    pub(crate) const fn horizontal(self) -> Self {
+        Self(self.0 & Self::SA_HOR_MASK.0)
+    }
+
+    /// `self & SA_VERT_MASK`.
+    pub(crate) const fn vertical(self) -> Self {
+        Self(self.0 & Self::SA_VERT_MASK.0)
+    }
+
+    /// `self ^ flag`.
+    pub(crate) const fn toggled(self, flag: Self) -> Self {
+        Self(self.0 ^ flag.0)
+    }
 }
 
 /// `FillRectMode`: define the operation `GfxFillRect` performs.

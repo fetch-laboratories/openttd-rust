@@ -21,6 +21,7 @@
 
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
@@ -36,6 +37,7 @@ use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{TreePlacer, settings_client, settings_game};
+use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -156,6 +158,20 @@ crate::abi::shared_records! {
 }
 
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
+
+impl PostedCommand for CmdPlantTree {
+    #[expect(unsafe_code, reason = "the process-lifetime tables")]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The tables live for the process.
+        let trees = unsafe {
+            Trees::new(
+                crate::command_post::tile_procs().trees,
+                crate::command_post::shared(),
+            )
+        };
+        cmd_plant_tree(&trees, crate::command_post::command(), flags, self, out);
+    }
+}
 
 /// The immutable service tables of one entry. They are C++ statics, never world storage, so
 /// holding them across reentrant services is sound.
@@ -1114,10 +1130,8 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
             let r = random_func::random();
 
             if chance16_i(1, 200, r) && settings.ambient {
-                (c.s.play_sound)(
-                    tile.base(),
-                    u16::from(FOREST_SOUNDS[gb(r, 16, 2) as usize].to_underlying()),
-                );
+                let sound = FOREST_SOUNDS[gb(r, 16, 2) as usize];
+                snd_play_tile_fx(c.s, sound.into(), tile);
             }
         }
 
@@ -1164,7 +1178,7 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSet
                     } else {
                         SoundFx::SND_34_ARCTIC_SNOW_1
                     };
-                    (c.s.play_sound)(tile.base(), u16::from(sound.to_underlying()));
+                    snd_play_tile_fx(c.s, sound.into(), tile);
                 }
             }
             return;

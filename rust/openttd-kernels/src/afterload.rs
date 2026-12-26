@@ -1715,8 +1715,11 @@ pub(crate) fn after_load_story_book() {
 /// If we are a network server or not networking, then we just loaded a previously
 /// saved-by-server savegame. There are no clients with a backup, so clear it.
 /// Furthermore before savegame version `SLV_192` the actual content was always corrupt.
-pub(crate) fn clear_order_backups(s: &Leaves) {
-    if !s.networking() || s.network_server() || version_before(SaveLoadVersion::SLV_192) {
+pub(crate) fn clear_order_backups() {
+    if !crate::command_post::networking()
+        || crate::command_post::network_server()
+        || version_before(SaveLoadVersion::SLV_192)
+    {
         /* Note: The original cannot use CleanPool since that skips part of the destructor
          * and then leaks un-reachable Orders in the order pool. */
         for ob in iterate_order_backups() {
@@ -2835,8 +2838,8 @@ mod tests {
         static REGIONS: RefCell<crate::water_regions::Regions> =
             RefCell::new(crate::water_regions::Regions::new(64, 64));
     }
-    extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-        REGIONS.with(RefCell::as_ptr)
+    extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+        REGIONS.with(RefCell::as_ptr).cast()
     }
     extern "C" fn water_services() -> *const crate::water::WaterServices {
         static WATER: crate::game_state::GameState<crate::water::WaterServices> =
@@ -2848,7 +2851,6 @@ mod tests {
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
                 train: std::ptr::null(),
-                vehicles: std::ptr::null(),
                 water_regions,
             });
         WATER.get()

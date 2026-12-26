@@ -18,7 +18,6 @@
 #include "window_func.h"
 #include "debug.h"
 #include "network/network_content_gui.h"
-#include "gfx_layout.h"
 #include "core/string_builder.hpp"
 #include "core/utf8.hpp"
 #include "cargotype.h"
@@ -108,15 +107,6 @@ extern "C" LoadedLanguagePack _langpack; ///< The loaded language pack, which Ru
 std::string_view GetListSeparator()
 {
 	return RustBytesView(_langpack.list_separator);
-}
-
-/**
- * Get the ellipsis string for the current language.
- * @returns string containing ellipsis to use.
- */
-std::string_view GetEllipsis()
-{
-	return RustBytesView(_langpack.ellipsis);
 }
 
 std::string_view GetStringPtr(StringID string)
@@ -246,8 +236,6 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 	extern void MacOSSetCurrentLocaleName(std::string_view iso_code);
 	MacOSSetCurrentLocaleName(_current_language->header.isocode);
 #endif
-
-	Layouter::Initialize();
 
 	/* Some lists need to be sorted again after a language change. */
 	openttd_rust_game_text_reconsider_language();

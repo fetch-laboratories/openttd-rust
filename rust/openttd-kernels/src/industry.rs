@@ -43,6 +43,7 @@ use crate::random_func::chance16_i;
 use crate::script_event_types::ScriptEvent;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
+use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -475,11 +476,9 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
                 // Play sound since last month had production
                 let index = (((r >> 16) * u32::from(sounds)) >> 16) as usize;
                 let sound = SoundFx::from_underlying(unsafe { (&(*indsp).random_sounds)[index] });
-                (svc.shared().play_sound)(
-                    // SAFETY: A live industry under the game-state mutex; one field-sized load.
-                    unsafe { (*i).location.tile }.base(),
-                    u16::from(sound.to_underlying()),
-                );
+                // SAFETY: A live industry under the game-state mutex; one field-sized load.
+                let tile = unsafe { (*i).location.tile };
+                snd_play_tile_fx(svc.shared(), sound.into(), tile);
             }
         }
     }
@@ -594,18 +593,14 @@ pub(crate) unsafe fn on_tick_industry(services: *const Services) {
             (*b).sound_ctr = (*b).sound_ctr.wrapping_add(1);
             if (*b).sound_ctr == 75 {
                 if settings_client().sound.ambient.get() {
-                    (s.shared().play_sound)(
-                        (*b).sound_tile,
-                        u16::from(SoundFx::SND_37_LUMBER_MILL_2.to_underlying()),
-                    );
+                    let tile = TileIndex::from_base((*b).sound_tile);
+                    snd_play_tile_fx(s.shared(), SoundFx::SND_37_LUMBER_MILL_2.into(), tile);
                 }
             } else if (*b).sound_ctr == 160 {
                 (*b).sound_ctr = 0;
                 if settings_client().sound.ambient.get() {
-                    (s.shared().play_sound)(
-                        (*b).sound_tile,
-                        u16::from(SoundFx::SND_36_LUMBER_MILL_3.to_underlying()),
-                    );
+                    let tile = TileIndex::from_base((*b).sound_tile);
+                    snd_play_tile_fx(s.shared(), SoundFx::SND_36_LUMBER_MILL_3.into(), tile);
                 }
             }
         }
@@ -1834,6 +1829,11 @@ fn plant_random_farm_field(
         plant_farm_field(tile, id, map, s, landscape);
     }
 }
+/// `GetIndustryRustServices()`.
+fn production() -> &'static Services {
+    // SAFETY: The table lives for the process.
+    unsafe { &*crate::command_post::world().industry }
+}
 pub(crate) fn tick_map(s: &Services) -> Map {
     let world = crate::map_func::World::new(s.shared());
     Map {
@@ -1899,7 +1899,6 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
             tile::ambient_sound(tile, SoundFx::SND_38_LUMBER_MILL_1, s);
 
             crate::landscape_cmd::landscape_clear_as(
-                s.shared(),
                 tile,
                 CompanyID::OWNER_NONE,
                 DoCommandFlags::from_element(DoCommandFlag::Execute),

@@ -10,6 +10,7 @@
 #include "../console_internal.h"
 #include "../rust/network_client_ffi.h"
 #include "abi-table-network_client.h"
+#include "../rust/network_command_table.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/network_tcp_ffi.h"
@@ -378,7 +379,7 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 			CHECK(cp.err_msg == 0x1234);
 			CHECK(cp.frame == UINT32_MAX);
 			CHECK(cp.my_cmd);
-			CHECK(cp.callback == nullptr);
+			CHECK(cp.callback == 0);
 			CHECK(std::vector<uint8_t>(cp.data.data, cp.data.data + cp.data.size) == std::vector<uint8_t>{0, 1});
 		}
 		CHECK(waiting == test.waiting);
