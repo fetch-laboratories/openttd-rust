@@ -301,6 +301,53 @@ pub struct CursorSprite {
     pub pos: Point,
 }
 
+/// `StringAlignment`: how to align the to-be drawn text.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StringAlignment(u8);
+impl StringAlignment {
+    /// Left align the text.
+    pub const SA_LEFT: Self = Self(0);
+    /// Horizontally center the text.
+    pub const SA_HOR_CENTER: Self = Self(1 << 0);
+    /// Right align the text (must be a single bit).
+    pub const SA_RIGHT: Self = Self(2);
+    /// Mask for horizontal alignment.
+    pub const SA_HOR_MASK: Self = Self(3);
+
+    /// Top align the text.
+    pub const SA_TOP: Self = Self(0);
+    /// Vertically center the text.
+    pub const SA_VERT_CENTER: Self = Self(1 << 2);
+    /// Bottom align the text.
+    pub const SA_BOTTOM: Self = Self(2 << 2);
+    /// Mask for vertical alignment.
+    pub const SA_VERT_MASK: Self = Self(3 << 2);
+
+    /// Force the alignment, i.e. don't swap for RTL languages.
+    pub const SA_FORCE: Self = Self(1 << 4);
+
+    /// `self & flag`: whether a flag is set.
+    pub(crate) const fn has_flag(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+
+    /// `self & SA_HOR_MASK`.
+    pub(crate) const fn horizontal(self) -> Self {
+        Self(self.0 & Self::SA_HOR_MASK.0)
+    }
+
+    /// `self & SA_VERT_MASK`.
+    pub(crate) const fn vertical(self) -> Self {
+        Self(self.0 & Self::SA_VERT_MASK.0)
+    }
+
+    /// `self ^ flag`.
+    pub(crate) const fn toggled(self, flag: Self) -> Self {
+        Self(self.0 ^ flag.0)
+    }
+}
+
 /// `FillRectMode`: define the operation `GfxFillRect` performs.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

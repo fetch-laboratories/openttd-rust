@@ -126,8 +126,6 @@ public:
 	Layouter &operator=(const Layouter &) = delete;
 
 	size_t size() const { return this->lines.size(); }
-	bool empty() const { return this->lines.empty(); }
-	const LayoutLine *front() const { return this->lines.front(); }
 	const LayoutLine * const *begin() const { return this->lines.begin(); }
 	const LayoutLine * const *end() const { return this->lines.end(); }
 

@@ -4,14 +4,19 @@
 #include "console_internal.h"
 #include "blitter/factory.hpp"
 #include "core/backup_type.hpp"
+#include "core/utf8.hpp"
 #include "fontcache.h"
 #include "gfx_func.h"
+#include "language.h"
 #include "newgrf_debug.h"
 #include "palette_func.h"
 #include "settings_type.h"
 #include "spritecache.h"
 #include "string_func.h"
+#include "strings_func.h"
+#include "table/control_codes.h"
 #include "table/sprites.h"
+#include "table/strings.h"
 #include "video/null_v.h"
 #include "viewport_type.h"
 #include "window_func.h"
@@ -649,6 +654,188 @@ static void Texts()
 			}
 		}
 	}
+}
+
+/* Text: the language and the fonts are the game's, so this part changes them, and puts them back. */
+
+#ifdef WITH_RUST
+static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang.header; }
+#else
+static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang; }
+#endif
+
+static void ReadLanguage(std::string_view isocode)
+{
+	for (const LanguageMetadata &lang : _languages) {
+		if (isocode == Header(lang).isocode && ReadLanguagePack(&lang)) {
+			FontCache::ClearFontCaches(FONTSIZES_ALL);
+			return;
+		}
+	}
+	std::abort();
+}
+
+/** The font of sprites has no shadow; the other has one while it is smoothed. */
+static void UseFont(bool prefer_sprite)
+{
+	_fcsettings.prefer_sprite = prefer_sprite;
+	_fcsettings.global_aa = !prefer_sprite;
+	FontCache::LoadFontCaches(FONTSIZES_ALL);
+	LoadStringWidthTable(FONTSIZES_ALL);
+}
+
+/** The characters of these codes in UTF-8. */
+template <typename... Codes>
+static std::string Chars(Codes... codes)
+{
+	std::string result;
+	for (char32_t c : {static_cast<char32_t>(codes)...}) {
+		auto [buf, len] = EncodeUtf8(c);
+		result.append(buf, len);
+	}
+	return result;
+}
+
+/** How a text is aligned across. */
+struct AlignCase {
+	std::string_view name;
+	StringAlignment align;
+};
+static constexpr AlignCase ACROSS[] = {
+	{"left", SA_LEFT}, {"centre", SA_HOR_CENTER}, {"right", SA_RIGHT},
+	{"left-forced", SA_LEFT | SA_FORCE}, {"centre-forced", SA_HOR_CENTER | SA_FORCE}, {"right-forced", SA_RIGHT | SA_FORCE},
+};
+static constexpr AlignCase DOWN[] = {{"top", SA_TOP}, {"middle", SA_VERT_CENTER}, {"bottom", SA_BOTTOM}};
+
+/* The original's ICU layout breaks lines of a freed text when the paragraph is longer than 27 UTF-16 units, so the texts that wrap are shorter. */
+static const std::string SHORT_TEXT = "Bus 12";
+static const std::string LONG_TEXT = "Transportgesellschaften fahren (1950)";
+static const std::string HEBREW_TEXT = "\u05E8\u05DB\u05D1\u05EA 12 ab";
+static const std::string WRAPPED_TEXT = "Office trains go, ab";
+
+/** Print what a function returned beside what it drew. */
+static void Returned(int value) { format_append(NotingDriver::notes, " returned {}", value); }
+
+static void SingleLines(const std::string &prefix, const Part &part)
+{
+	const int l = part.left, t = part.top, r = part.Right(), b = part.Bottom();
+	auto step = [&](const std::string &name, Expect expect, int left, int right, int top, std::string_view text, TextColour colour = TC_BLACK, StringAlignment align = SA_LEFT, bool underline = false, FontSize fs = FS_NORMAL) {
+		Step(fmt::format("text/{}/{}", prefix, name), expect, [&]() { Returned(DrawString(left, right, top, text, colour, align, underline, fs)); });
+	};
+	for (const AlignCase &across : ACROSS) {
+		auto name = [&across](std::string_view what) { return fmt::format("{}-{}", what, across.name); };
+		step(name("short"), Expect::Drawn, l + 3, r - 3, t + 8, SHORT_TEXT, TC_WHITE, across.align);
+		step(name("short-odd"), Expect::Drawn, l + 3, r - 4, t + 8, SHORT_TEXT, TC_WHITE, across.align);
+		step(name("hebrew"), Expect::Drawn, l + 3, r - 3, t + 8, HEBREW_TEXT, TC_WHITE, across.align);
+		step(name("icon"), Expect::Drawn, l + 3, r - 3, t + 8, "a" + Chars(SCC_TRAIN) + "b", TC_WHITE, across.align);
+		step(name("truncated"), Expect::Drawn, l + 5, l + 60, t + 8, LONG_TEXT, TC_WHITE, across.align);
+		step(name("truncated-odd"), Expect::Drawn, l + 5, l + 59, t + 8, LONG_TEXT, TC_WHITE, across.align);
+		step(name("truncated-hebrew"), Expect::Drawn, l + 5, l + 28, t + 8, HEBREW_TEXT, TC_WHITE, across.align);
+		step(name("ellipsis-alone"), Expect::Any, l + 5, l + 19, t + 8, LONG_TEXT, TC_WHITE, across.align);
+		step(name("no-ellipsis"), Expect::Nothing, l + 5, l + 6, t + 8, LONG_TEXT, TC_WHITE, across.align);
+		step(name("underlined"), Expect::Drawn, l + 3, r - 3, t + 8, SHORT_TEXT, TC_RED, across.align, true);
+		step(name("underlined-truncated"), Expect::Drawn, l + 5, l + 60, t + 8, LONG_TEXT, TC_RED, across.align, true);
+	}
+	for (FontSize fs : FONTSIZES_ALL) step(fmt::format("size-{}", FontSizeToName(fs)), Expect::Drawn, l + 3, r - 3, t + 8, SHORT_TEXT, TC_GOLD, SA_LEFT, false, fs);
+
+	const std::string coloured = "a" + Chars(SCC_RED) + "b" + Chars(SCC_PUSH_COLOUR, SCC_BLACK) + "c" + Chars(SCC_POP_COLOUR) + "d " + SHORT_TEXT;
+	for (const TextCase &text : TEXT_COLOURS) {
+		step(fmt::format("colour-{}", text.name), Expect::Drawn, l + 3, r - 3, t + 8, SHORT_TEXT, text.colour);
+		step(fmt::format("coloured-{}", text.name), Expect::Drawn, l + 3, r - 3, t + 8, coloured, text.colour);
+		step(fmt::format("coloured-truncated-{}", text.name), Expect::Drawn, l + 3, l + 34, t + 8, coloured, text.colour, SA_LEFT, true);
+	}
+
+	/* Over each edge pixel by pixel, where at some place only the shadow is left. */
+	for (int i = -2; i <= 14; i++) {
+		step(fmt::format("over-left/{}", i), Expect::Any, l - i, r, t + 8, "l", TC_WHITE, SA_LEFT | SA_FORCE);
+		step(fmt::format("over-right/{}", i), Expect::Any, r - i, r + 40, t + 8, "l", TC_WHITE, SA_LEFT | SA_FORCE);
+		step(fmt::format("over-top/{}", i), Expect::Any, l + 8, r, t - i, SHORT_TEXT, TC_WHITE, SA_LEFT | SA_FORCE);
+		step(fmt::format("over-bottom/{}", i), Expect::Any, l + 8, r, b - i, SHORT_TEXT, TC_WHITE, SA_LEFT | SA_FORCE);
+	}
+	step("left-of-it", Expect::Nothing, l - 200, l - 100, t + 8, SHORT_TEXT);
+	step("right-of-it", Expect::Nothing, r + 100, r + 200, t + 8, SHORT_TEXT);
+	step("above-it", Expect::Nothing, l, r, t - 100, SHORT_TEXT);
+	step("below-it", Expect::Nothing, l, r, b + 100, SHORT_TEXT);
+	step("empty", Expect::Nothing, l, r, t + 8, "");
+	step("id", Expect::Drawn, l + 3, r - 3, t + 8, GetString(STR_BUTTON_OK), TC_WHITE);
+	Step(fmt::format("text/{}/string-id", prefix), Expect::Drawn, [&]() { Returned(DrawString(l + 3, r - 3, t + 8, STR_BUTTON_OK, TC_WHITE)); });
+}
+
+static void MultipleLines(const std::string &prefix, const Part &part)
+{
+	const int l = part.left, t = part.top, r = part.Right(), b = part.Bottom();
+	const Rect inside{l + 4, t + 4, l + 64, b - 4};
+	auto step = [&](const std::string &name, Expect expect, const Rect &rect, std::string_view text, StringAlignment align = SA_LEFT | SA_TOP, bool underline = false, FontSize fs = FS_NORMAL) {
+		Step(fmt::format("lines/{}/{}", prefix, name), expect, [&]() { Returned(DrawStringMultiLine(rect, text, TC_WHITE, align, underline, fs)); });
+		Step(fmt::format("lines/{}/clipping/{}", prefix, name), expect, [&]() { Returned(DrawStringMultiLineWithClipping(rect, text, TC_WHITE, align, underline, fs)); });
+	};
+	const std::string paragraphs = SHORT_TEXT + "\n\n" + Chars(SCC_RED) + "ab\n" + HEBREW_TEXT;
+	for (const AlignCase &down : DOWN) {
+		for (const AlignCase &across : ACROSS) {
+			const StringAlignment align = down.align | across.align;
+			auto name = [&](std::string_view what) { return fmt::format("{}-{}-{}", what, down.name, across.name); };
+			step(name("wrapped"), Expect::Drawn, inside, WRAPPED_TEXT, align);
+			step(name("wrapped-odd"), Expect::Drawn, {l + 4, t + 4, l + 63, b - 5}, WRAPPED_TEXT, align);
+			step(name("paragraphs"), Expect::Any, inside, paragraphs, align, true, FS_SMALL);
+			/* The first or the last lines have no room. */
+			step(name("low"), Expect::Any, {l + 4, t + 4, l + 64, t + 18}, "ab\ncd\nef\ngh", align);
+		}
+	}
+	step("no-height", Expect::Nothing, {l + 4, t + 20, l + 64, t + 19}, WRAPPED_TEXT);
+	step("left-of-it", Expect::Nothing, {l - 200, t, l - 100, b}, WRAPPED_TEXT);
+	step("right-of-it", Expect::Nothing, {r + 100, t, r + 200, b}, WRAPPED_TEXT);
+	step("above-it", Expect::Nothing, {l, t - 200, r, t - 100}, WRAPPED_TEXT);
+	step("below-it", Expect::Nothing, {l, b + 100, r, b + 200}, WRAPPED_TEXT);
+	step("over-all", Expect::Drawn, {l - 10, t - 10, l + 60, b + 30}, WRAPPED_TEXT);
+	Step(fmt::format("lines/{}/string-id", prefix), Expect::Drawn, [&]() { Returned(DrawStringMultiLine(inside, STR_BUTTON_OK, TC_WHITE)); });
+}
+
+static void Measures(const std::string &prefix)
+{
+	auto print = [&prefix](std::string_view name, const Dimension &d) { fmt::print(stderr, "DRAW measure/{}/{} {}x{}\n", prefix, name, d.width, d.height); };
+	static constexpr StringID LIST[] = {STR_BUTTON_OK, STR_BUTTON_CANCEL, STR_EMPTY, STR_UNDEFINED};
+	const std::string two_lines = SHORT_TEXT + "\n" + HEBREW_TEXT;
+	for (FontSize fs : FONTSIZES_ALL) {
+		const std::string size{FontSizeToName(fs)};
+		for (const std::string &text : {std::string{}, SHORT_TEXT, HEBREW_TEXT, two_lines, "a" + Chars(SCC_BIGFONT) + "b"}) {
+			print(size + "/box", GetStringBoundingBox(text, fs));
+			for (int width : {1000, 60, 25}) print(size + "/suggested", GetStringMultiLineBoundingBox(text, Dimension(width, 7), fs));
+		}
+		print(size + "/box-id", GetStringBoundingBox(STR_BUTTON_CANCEL, fs));
+		print(size + "/list", GetStringListBoundingBox(LIST, fs));
+		print(size + "/list-width", Dimension(GetStringListWidth(LIST, fs), GetStringListWidth({}, fs)));
+	}
+	for (int width : {1000, 60, 40, 25}) {
+		print("height", Dimension(GetStringHeight(WRAPPED_TEXT, width), GetStringHeight(STR_BUTTON_CANCEL, width)));
+		print("lines", Dimension(GetStringLineCount(WRAPPED_TEXT, width), GetStringLineCount(two_lines, width)));
+		print("suggested-id", GetStringMultiLineBoundingBox(STR_BUTTON_CANCEL, Dimension(width, 7)));
+	}
+}
+
+static void Strings()
+{
+	Backup<bool> prefer_sprite(_fcsettings.prefer_sprite, _fcsettings.prefer_sprite);
+	Backup<bool> global_aa(_fcsettings.global_aa, _fcsettings.global_aa);
+	for (std::string_view language : {"he_IL", "en_GB"}) {
+		ReadLanguage(language);
+		for (bool sprites : {true, false}) {
+			UseFont(sprites);
+			const std::string font = fmt::format("{}/{}", language, sprites ? "sprites" : "smooth");
+			if (!sprites && PixelSize() == 4 && !FontCache::Get(FS_NORMAL)->GetDrawGlyphShadow()) Blind(font);
+			for (const Part &part : PARTS) {
+				DrawPixelInfo dpi = part.Dpi();
+				AutoRestoreBackup backup(_cur_dpi, &dpi);
+				const std::string prefix = fmt::format("{}/{}", font, part.name);
+				SingleLines(prefix, part);
+				MultipleLines(prefix, part);
+			}
+			Measures(font);
+		}
+	}
+	prefer_sprite.Restore();
+	global_aa.Restore();
+	FontCache::LoadFontCaches(FONTSIZES_ALL);
+	LoadStringWidthTable(FONTSIZES_ALL);
 }
 
 static void SpriteSizes()
@@ -1337,6 +1524,7 @@ static bool DrawingPrimitivesScenario(std::span<std::string_view> args)
 	Sprites();
 	SubSprites();
 	Texts();
+	Strings();
 	SpriteSizes();
 	RgbaBuffers();
 	Picker();
