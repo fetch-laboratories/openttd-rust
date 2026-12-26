@@ -81,14 +81,12 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1404 PR 1a** (viewport drawing and sprite sorting; about 4,800, for a lead and one partner), on #1403 PR 1's reviewed head 14d0e06cbb. It is next on the longest chain: #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it.
-2. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
-3. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
+1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
+2. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800). It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
 
 Planned and reviewed, waiting on an open port:
-- **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a and #1400 PR 1.
+- **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
 - **#1404 PR 1b** (signs, text effects; about 3,000), written from PR 1a's shared commit; it merges after PR 1a and #1403 PR 2. **#1404 PR 2** (movement, highlighting) needs its own plan once PR 1a runs.
-- **#1403 PR 2** (drawing text; about 1,400), on #1402 PR 2's reviewed head with PR 1 merged or queued. #1507 PR 1b needs it.
 - **#1507 PR 1b** (window system core: widgets, containers, the Rust window's record and trait; about 5,000, for a lead and one partner), after #1403 PRs 1 and 2; its shared commit and the containers can be written before. Eleven window owners build on it.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
@@ -127,13 +125,13 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 
 | Port | Waits on |
 | --- | --- |
-| #1400 PR 1 (timers, cache check, high scores, CPU test; #1524) | Its last merge of `rust-migration`; it queues next |
 | #1501 PR 1b (command posting), with a partner if its two parts hold | Nothing. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
 | #1520 PR B (HTTP; PR A merged as #1532) | #1320 (the same CI files); then root's bootstrap Full |
 | #1402 PR 2 (text layout; #1534) | Its first review round. #1403 PR 2 waits for it |
 | #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`), with up to two partners once its shared commit is pushed | Nothing. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1403 PR 1 (screen, cursor, shapes, sprites; #1535) | Its first review round. #1404 PR 1a waits for it |
-| #1320 (sound, mixer, sound loaders; #1525) | #1400 PR 1, with which it conflicts; then a second bootstrap Full |
+| #1403 PR 1 (screen, cursor, shapes, sprites; #1535), then PR 2 (drawing text; about 1,400) by the same agent | #1320 and #1402 PR 2, with which PR 1 conflicts; then its last preflight and `native`. PR 2 is being written on a join with #1402 PR 2; #1507 PR 1b waits for it |
+| #1404 PR 1a (viewport drawing, sprite sorting), with a partner if its parts hold | #1403 PR 1, on whose reviewed head it starts. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
+| #1320 (sound, mixer, sound loaders; #1525) | Its last merge of `rust-migration`; then a second bootstrap Full |
 
 | Work | State | Next action |
 | --- | --- | --- |
