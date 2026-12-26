@@ -88,8 +88,8 @@ crate::abi::service_table! {
         /// `ShowQuery` of an encoded caption and message, whose answer goes to
         /// [`openttd_rust_screenshot_confirmation`].
         pub show_query: extern "C" fn(ByteSpan, ByteSpan),
-        /// `GetSmallMapOwnerPixels(tile, GetTileType(tile), IncludeHeightmap::Never)`.
-        pub small_map_owner_pixels: extern "C" fn(u32) -> u32,
+        /// `GetSmallMapOwnerPixels(tile, type, IncludeHeightmap::Never)`.
+        pub small_map_owner_pixels: extern "C" fn(u32, u8) -> u32,
         /// Destroy the `VideoDriver::VideoBufferLocker`.
         pub unlock_video_buffer: extern "C" fn(),
     }
@@ -739,7 +739,9 @@ fn minimap_screen_callback(world: &World<'_>, buf: *mut c_void, y: u32, pitch: u
     for row in y..y + n {
         for i in 0..pitch {
             let tile = map.tile_xy(map.max_x() - i, row);
-            let val = (services().small_map_owner_pixels)(tile.base()) as u8;
+            let val =
+                (services().small_map_owner_pixels)(tile.base(), world.kind(tile).to_underlying())
+                    as u8;
             let colour = cur_palette_colour(val);
             // Skip alpha
             let pixel = Colour::from_data(

@@ -6,7 +6,7 @@
 #include "../screenshot_gui.h"
 #include "../smallmap_gui.h"
 #include "../textbuf_gui.h"
-#include "../tile_map.h"
+#include "../tile_type.h"
 #include "../video/video_driver.hpp"
 #include "session_ffi.h"
 #include "screenshot_ffi.h"
@@ -36,9 +36,8 @@ static const OpenTTDScreenshotServices _rust_screenshot_services{
 	.show_query = [](OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept {
 		ShowQuery(RustEncodedString(caption), RustEncodedString(message), nullptr, ScreenshotConfirmationCallback);
 	},
-	.small_map_owner_pixels = [](uint32_t index) noexcept -> uint32_t {
-		TileIndex tile{index};
-		return GetSmallMapOwnerPixels(tile, GetTileType(tile), IncludeHeightmap::Never);
+	.small_map_owner_pixels = [](uint32_t tile, uint8_t type) noexcept -> uint32_t {
+		return GetSmallMapOwnerPixels(TileIndex{tile}, static_cast<TileType>(type), IncludeHeightmap::Never);
 	},
 	.unlock_video_buffer = []() noexcept { _video_buffer_lock.reset(); },
 };
