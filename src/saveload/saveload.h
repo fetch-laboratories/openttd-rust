@@ -475,59 +475,6 @@ enum ChunkType : uint8_t {
 	CH_READONLY, ///< Chunk is never saved.
 };
 
-/** Handlers and description of chunk. */
-struct ChunkHandler {
-	uint32_t id;                          ///< Unique ID (4 letters).
-	ChunkType type;                     ///< Type of the chunk. @see ChunkType
-	bool load_check; ///< The handler overrides LoadCheck; the codec runs the default for any other.
-
-	ChunkHandler(uint32_t id, ChunkType type, bool load_check = false) : id(id), type(type), load_check(load_check) {}
-
-	virtual ~ChunkHandler() = default;
-
-	/**
-	 * Save the chunk.
-	 * Must be overridden, unless Chunk type is CH_READONLY.
-	 */
-	virtual void Save() const { NOT_REACHED(); }
-
-	/**
-	 * Load the chunk.
-	 * Must be overridden.
-	 */
-	virtual void Load() const = 0;
-
-	/**
-	 * Fix the pointers.
-	 * Pointers are saved using the index of the pointed object.
-	 * On load, pointers are filled with indices and need to be fixed to point to the real object.
-	 * Must be overridden if the chunk saves any pointer.
-	 */
-	virtual void FixPointers() const {}
-
-	/**
-	 * Load the chunk for game preview.
-	 * Must be overridden if load_check is set; the codec skips the data of any other chunk.
-	 * @param len Number of bytes to skip.
-	 */
-	virtual void LoadCheck([[maybe_unused]] size_t len = 0) const { NOT_REACHED(); }
-
-	std::string GetName() const
-	{
-		return std::string()
-			+ static_cast<char>(this->id >> 24)
-			+ static_cast<char>(this->id >> 16)
-			+ static_cast<char>(this->id >> 8)
-			+ static_cast<char>(this->id);
-	}
-};
-
-/** A reference to ChunkHandler. */
-using ChunkHandlerRef = std::reference_wrapper<const ChunkHandler>;
-
-/** A table of ChunkHandler entries. */
-using ChunkHandlerTable = std::span<const ChunkHandlerRef>;
-
 /** A table of SaveLoad entries. */
 using SaveLoadTable = std::span<const struct SaveLoad>;
 
@@ -749,17 +696,6 @@ struct SaveLoadCompat : OpenTTDSaveLoadCompatDescriptor {
 inline constexpr VarType GetVarMemType(VarType type)
 {
 	return GB(type, 4, 4) << 4;
-}
-
-/**
- * Get the FileType of a setting. This describes the integer type
- * as it is represented in a savegame/file
- * @param type VarType holding information about the file-type
- * @return the SLE_FILE_* part of a variable-type description
- */
-inline constexpr VarType GetVarFileType(VarType type)
-{
-	return GB(type, 0, 4);
 }
 
 /**
@@ -1070,56 +1006,22 @@ inline bool IsSavegameVersionBefore(SaveLoadVersion major, uint8_t minor = 0)
 	return _sl_version < major || (minor > 0 && _sl_version == major && _sl_minor_version < minor);
 }
 
-/**
- * Checks if some version from/to combination falls within the range of the
- * active savegame version.
- * @param version_from Inclusive savegame version lower bound.
- * @param version_to   Exclusive savegame version upper bound. SL_MAX_VERSION if no upper bound.
- * @return Active savegame version falls within the given range.
- */
-inline bool SlIsObjectCurrentlyValid(SaveLoadVersion version_from, SaveLoadVersion version_to)
-{
-	extern const SaveLoadVersion SAVEGAME_VERSION;
-	return version_from <= SAVEGAME_VERSION && SAVEGAME_VERSION < version_to;
-}
-
-/**
- * Get the address of the variable. Null-variables don't have an address,
- * everything else has a callback function that returns the address based
- * on the saveload data and the current object for non-globals.
- */
-inline void *GetVariableAddress(const void *object, const SaveLoad &sld)
-{
-	/* Entry is a null-variable, mostly used to read old savegames etc. */
-	if (GetVarMemType(sld.conv) == SLE_VAR_NULL) {
-		assert(sld.address_proc == nullptr);
-		return nullptr;
-	}
-
-	/* Everything else should be a non-null pointer. */
-	assert(sld.address_proc != nullptr);
-	return sld.address_proc(const_cast<void *>(object), sld.extra_data);
-}
-
 int64_t ReadValue(const void *ptr, VarType conv);
 void WriteValue(void *ptr, VarType conv, int64_t val);
 
 void SlSetArrayIndex(uint index);
 static void SlSetArrayIndex(const ConvertibleThroughBase auto &index) { SlSetArrayIndex(index.base()); }
-int SlIterateArray();
 
 
 void SlScriptSaveEmpty();
 
 
 void SlCopy(void *object, size_t length, VarType conv);
-std::vector<SaveLoad> SlTableHeader(const SaveLoadTable &slt);
-std::vector<SaveLoad> SlCompatTableHeader(const SaveLoadTable &slt, const SaveLoadCompatTable &slct);
 void SlObject(void *object, const SaveLoadTable &slt);
 
 bool SaveloadCrashWithMissingNewGRFs();
 
-extern std::string _savegame_format;
+extern "C" RustVector<uint8_t> _savegame_format; ///< How to compress savegames: Rust's static (saveload.rs).
 extern bool _do_autosave;
 
 #endif /* SAVELOAD_H */

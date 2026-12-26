@@ -6,7 +6,6 @@
 #include "service_defaults.hpp"
 
 struct OpenTTDLiveGraphServices;
-struct OpenTTDSaveLoadTable;
 struct OpenTTDSharedServices;
 struct OpenTTDStationLinks;
 struct OpenTTDStationServices;

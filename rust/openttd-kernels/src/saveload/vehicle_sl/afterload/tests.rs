@@ -484,9 +484,6 @@ extern "C" fn orders_table() -> *const Orders {
 extern "C" fn company() -> *const crate::company::Services {
     COMPANY.get()
 }
-extern "C" fn settings() -> &'static crate::settings_table::Services {
-    leak(tt::SETTINGS)
-}
 extern "C" fn command() -> &'static crate::services::CommandServices {
     leak(crate::services::CommandServices {
         company,
@@ -503,10 +500,7 @@ extern "C" fn command_post() -> &'static crate::command_post::Services {
 /// The base vehicle table over an order list pool that records its allocations, the command and
 /// company tables, and a road engine and a train engine.
 fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
-    COMPANY.set(leak(crate::company::Services {
-        settings,
-        ..tt::COMPANY
-    }));
+    COMPANY.set(leak(tt::COMPANY));
     crate::command_post::bind(command_post());
     let shared = shared_table(&Services {
         company_identity: crate::test_kit::company_identity,

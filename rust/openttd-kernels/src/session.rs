@@ -183,14 +183,10 @@ pub struct Services {
     pub road_gui: extern "C" fn(),
     /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
     pub scripts_enabled: extern "C" fn() -> bool,
-    /// `BaseSounds::ini_set = name`.
-    pub set_sound_ini_set: extern "C" fn(ByteSpan),
     /// `SoundDriver::GetInstance()->MainLoop()`.
     pub sound: extern "C" fn(),
     /// `SoundDriver::GetInstance()->HasOutput()`.
     pub sound_has_output: extern "C" fn() -> bool,
-    /// `BaseSounds::ini_set.empty()`.
-    pub sound_ini_set_empty: extern "C" fn() -> bool,
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
     pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
     /// `CallWindowGameTickEvent()`.
@@ -627,7 +623,7 @@ impl<'a> Session<'a> {
     /// that can be heard, which then becomes the configured one.
     fn warn_about_fallback_sound_set(&self) {
         let s = self.s;
-        if !(s.sound_ini_set_empty)() {
+        if !crate::base_media_sounds::ini_set_empty() {
             return;
         }
         let Some(used_set) = SoundsSet::media().used_base_set() else {
@@ -643,7 +639,7 @@ impl<'a> Session<'a> {
                 &EncodedString::default(),
                 CompanyID::Invalid,
             );
-            (s.set_sound_ini_set)(ByteSpan::of(&used_set.name));
+            crate::base_media_sounds::set_ini_set(&used_set.name);
         }
     }
     /// The frame's network continuations, bound to this entry.
@@ -1725,10 +1721,8 @@ crate::abi::layouts! {
         reset_session_stats,
         road_gui,
         scripts_enabled,
-        set_sound_ini_set,
         sound,
         sound_has_output,
-        sound_ini_set_empty,
         vehicle_calendar_tables,
         window_tick,
 

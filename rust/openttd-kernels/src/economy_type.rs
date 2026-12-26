@@ -25,7 +25,7 @@ pub const LOCK_DEPOT_TILE_FACTOR: u32 = 2;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EconomyType(u8);
-crate::enum_type::impl_underlying!(EconomyType, u8; from_underlying);
+crate::enum_type::impl_underlying!(EconomyType, u8);
 
 impl EconomyType {
     /// Native `ET_BEGIN`.
@@ -318,6 +318,13 @@ impl PriceCategory {
     /// Price is affected by "construction cost" difficulty setting.
     pub const PCAT_CONSTRUCTION: Self = Self(2);
 }
+
+/// Minimum cargo scale, in percent.
+pub const MIN_CARGO_SCALE: i32 = 15;
+/// Maximum cargo scale, in percent.
+pub const MAX_CARGO_SCALE: i32 = 300;
+/// Default cargo scale, in percent.
+pub const DEF_CARGO_SCALE: i32 = 100;
 
 /// The "steps" in loan size, in British Pounds!
 pub const LOAN_INTERVAL: i32 = 10000;

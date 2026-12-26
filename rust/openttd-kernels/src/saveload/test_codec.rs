@@ -3,7 +3,7 @@
 //! the dumper, through the production codec and chunk entries.
 #![deny(unsafe_code)]
 
-use super::chunks::{self, Registered, RustChunkHandler};
+use super::chunks::{self, RustChunkHandler};
 use super::tests::SERVICES;
 use super::{
     OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, Status, codec, dumper_close,
@@ -78,7 +78,7 @@ impl TestCodec {
     /// `SlLoadChunk` of `handler` over `bytes`, the chunk's data after its ID.
     pub(super) fn load(&self, handler: &'static dyn RustChunkHandler, bytes: &[u8]) -> Loaded {
         self.read(SaveLoadAction::SLA_LOAD, bytes, |services| {
-            chunks::load_chunk(services, Registered::Rust(handler))
+            chunks::load_chunk(services, handler)
         })
     }
 
@@ -89,7 +89,7 @@ impl TestCodec {
         bytes: &[u8],
     ) -> Loaded {
         Self::read_with(services, SaveLoadAction::SLA_LOAD, bytes, |services| {
-            chunks::load_chunk(services, Registered::Rust(handler))
+            chunks::load_chunk(services, handler)
         })
     }
 
@@ -103,7 +103,7 @@ impl TestCodec {
             services,
             SaveLoadAction::SLA_LOAD_CHECK,
             bytes,
-            |services| chunks::load_check_chunk(services, Registered::Rust(handler)),
+            |services| chunks::load_check_chunk(services, handler),
         )
     }
 
@@ -206,7 +206,7 @@ impl TestCodec {
     ) -> (Status, Vec<u8>) {
         dumper_open();
         shared(|s| s.action = SaveLoadAction::SLA_SAVE.0);
-        let status = chunks::save_chunk(services, Registered::Rust(handler));
+        let status = chunks::save_chunk(services, handler);
         let size = dumper_size();
         let bytes = codec(|c| {
             c.blocks

@@ -32,7 +32,7 @@ macro_rules! globals {
         $(#[$doc])*
         #[unsafe(export_name = $cpp)]
         #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-        static $name: GameState<$type> = GameState::new($value);
+        pub(crate) static $name: GameState<$type> = GameState::new($value);
     )+};
 }
 globals! {
@@ -576,7 +576,7 @@ fn update_gui_zoom() {
 /// requested. `automatic` is set if the change is occurring due to OS DPI scaling being changed.
 /// Returns true when the zoom level has changed, caller must call `ReInitAllWindows(true)` after
 /// resizing the application's window/buffer.
-fn adjust_gui_zoom(automatic: bool) -> bool {
+pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
     let s = gfxinit::services();
     if (s.has_video_driver)() == 0 {
         return false;

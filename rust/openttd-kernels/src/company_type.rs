@@ -11,6 +11,10 @@ use crate::services::ByteSpan;
 
 /// `MAX_COMPANIES`: `CompanyID::End().base()`.
 pub const MAX_COMPANIES: u8 = CompanyID::End.base();
+/// The minimum interval (in minutes) between competitors.
+pub const MIN_COMPETITORS_INTERVAL: u32 = 0;
+/// The maximum interval (in minutes) between competitors.
+pub const MAX_COMPETITORS_INTERVAL: u32 = 500;
 
 /// Opaque native `Company`; valid only while its native pool shell lives.
 #[repr(C)]

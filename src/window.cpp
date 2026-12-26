@@ -24,7 +24,7 @@
 #include "querystring_gui.h"
 #include "strings_func.h"
 #include "settings_type.h"
-#include "settings_func.h"
+#include "settings_internal.h"
 #include "ini_type.h"
 #include "newgrf_debug.h"
 #include "hotkeys.h"
@@ -162,7 +162,7 @@ void WindowDesc::LoadFromConfig()
 	ini.LoadFromDisk(_windows_file, NO_DIRECTORY);
 	for (WindowDesc *wd : *_window_descs) {
 		if (wd->ini_key.empty()) continue;
-		IniLoadWindowSettings(ini, wd->ini_key, wd);
+		openttd_rust_ini_load_window_settings(ini, RustByteSpan(wd->ini_key), wd);
 	}
 }
 
@@ -186,7 +186,7 @@ void WindowDesc::SaveToConfig()
 	ini.LoadFromDisk(_windows_file, NO_DIRECTORY);
 	for (WindowDesc *wd : *_window_descs) {
 		if (wd->ini_key.empty()) continue;
-		IniSaveWindowSettings(ini, wd->ini_key, wd);
+		openttd_rust_ini_save_window_settings(ini, RustByteSpan(wd->ini_key), wd);
 	}
 	ini.SaveToDisk(_windows_file);
 }

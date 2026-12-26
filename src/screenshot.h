@@ -10,6 +10,7 @@
 #ifndef SCREENSHOT_H
 #define SCREENSHOT_H
 
+#include "rust/owned_bytes.h"
 std::string_view GetCurrentScreenshotExtension();
 
 /** Type of requested screenshot */
@@ -28,7 +29,7 @@ void MakeScreenshotWithConfirm(ScreenshotType t);
 bool MakeScreenshot(ScreenshotType t, const std::string &name, uint32_t width = 0, uint32_t height = 0);
 bool MakeMinimapWorldScreenshot();
 
-extern std::string _screenshot_format_name;
+extern "C" RustVector<uint8_t> _screenshot_format_name; ///< Extension of the current screenshot format: Rust's static (screenshot.rs).
 extern std::string _full_screenshot_path;
 
 #endif /* SCREENSHOT_H */

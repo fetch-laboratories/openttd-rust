@@ -1075,6 +1075,11 @@ ORIGINAL_STATICS = (
         "NEWGRF_PROFILERS",
         "src/newgrf_profiling.cpp: _newgrf_profilers",
     ),
+    OriginalStatic(
+        f"{RUST}/settings.rs",
+        "SETTINGS_ERROR_LIST",
+        "src/settings.cpp: _settings_error_list",
+    ),
 )
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)

@@ -11,7 +11,6 @@
 
 #include "survey.h"
 
-#include "settings_table.h"
 #include "network/network.h"
 #include "rev.h"
 #include "settings_type.h"
@@ -72,73 +71,8 @@
 
 #include "safeguards.h"
 
-/**
- * List of all the generic setting tables.
- *
- * There are a few tables that are special and not processed like the rest:
- * - _currency_settings
- * - _misc_settings
- * - _company_settings
- * - _win32_settings
- * As such, they are not part of this list.
- */
-static auto &GenericSettingTables()
-{
-	static const SettingTable _generic_setting_tables[] = {
-		_difficulty_settings,
-		_economy_settings,
-		_game_settings,
-		_gui_settings,
-		_linkgraph_settings,
-		_locale_settings,
-		_multimedia_settings,
-		_network_settings,
-		_news_display_settings,
-		_pathfinding_settings,
-		_script_settings,
-		_world_settings,
-	};
-	return _generic_setting_tables;
-}
-
-/**
- * Convert a settings table to JSON.
- *
- * @param survey The JSON object.
- * @param table The settings table to convert.
- * @param object The object to get the settings from.
- * @param skip_if_default If true, skip any settings that are on their default value.
- */
-static void SurveySettingsTable(JsonRef survey, const SettingTable &table, void *object, bool skip_if_default)
-{
-	for (auto &desc : table) {
-		const SettingDesc *sd = GetSettingDesc(desc);
-		/* Skip any old settings we no longer save/load. */
-		if (!SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)) continue;
-
-		const auto &name = sd->GetName();
-		if (skip_if_default && sd->IsDefaultValue(object)) continue;
-		survey[name] = sd->FormatValue(object);
-	}
-}
-
-/**
- * Convert settings to JSON.
- *
- * @param survey The JSON object.
- */
-void SurveySettings(JsonRef survey, bool skip_if_default)
-{
-	SurveySettingsTable(survey, _misc_settings, nullptr, skip_if_default);
-#if defined(_WIN32) && !defined(DEDICATED)
-	SurveySettingsTable(survey, _win32_settings, nullptr, skip_if_default);
-#endif
-	for (auto &table : GenericSettingTables()) {
-		SurveySettingsTable(survey, table, &_settings_game, skip_if_default);
-	}
-	SurveySettingsTable(survey, _currency_settings, &GetCustomCurrency(), skip_if_default);
-	SurveySettingsTable(survey, _company_settings, &_settings_client.company, skip_if_default);
-}
+/** Convert settings to JSON; skip_if_default leaves out any settings that are on their default value. */
+void SurveySettings(JsonRef survey, bool skip_if_default) { openttd_rust_survey_settings(survey.Get(), skip_if_default); }
 
 /**
  * Convert compiler information to JSON.

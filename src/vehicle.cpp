@@ -283,11 +283,6 @@ Money Vehicle::GetRunningCost() const
 	return openttd_rust_vehicle_running_cost(&GetRustVehicleSchedulerServices(), RustVehicle(this));
 }
 
-void ResetVehicleColourMap()
-{
-	openttd_rust_vehicle_reset_colour_map(&GetRustVehicleSchedulerServices());
-}
-
 /**
  * List of vehicles that should check for autoreplace this tick.
  * Mapping of vehicle -> leave depot immediately after autoreplace.
