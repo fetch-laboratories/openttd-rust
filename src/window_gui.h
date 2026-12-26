@@ -17,6 +17,7 @@
 #include "tile_type.h"
 #include "widget_type.h"
 #include "string_type.h"
+#include "abi-record-window_preferences.h"
 
 /**
  * Flags to describe the look of the frame

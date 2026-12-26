@@ -11,9 +11,9 @@
 #![deny(unsafe_code)]
 use super::{
     ChunkType, NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction,
-    SaveLoadVersion, Status, action, block_mode, corrupt, header, iterate_array,
-    not_reached, read_byte, read_size, read_uint16, read_uint32, set_version, shared, skip_array,
-    skip_bytes, write_byte, write_simple_gamma, write_uint32,
+    SaveLoadVersion, Status, action, block_mode, corrupt, header, iterate_array, not_reached,
+    read_byte, read_size, read_uint16, read_uint32, set_version, shared, skip_array, skip_bytes,
+    write_byte, write_simple_gamma, write_uint32,
 };
 use crate::debug::{Char, debug};
 use crate::services_assert::native_assert;

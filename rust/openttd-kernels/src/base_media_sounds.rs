@@ -27,6 +27,14 @@ pub(crate) fn ini_set_empty() -> bool {
     unsafe { &*BASE_SOUNDS_INI_SET.get() }.is_empty()
 }
 
+/// `BaseSounds::ini_set`: a copy of the setting's bytes.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "reads a string that C++ shares")]
+pub(crate) fn ini_set() -> Vec<u8> {
+    // SAFETY: As `ini_set_empty`.
+    unsafe { &*BASE_SOUNDS_INI_SET.get() }.to_vec()
+}
+
 /// `BaseSounds::ini_set = name`.
 #[expect(unsafe_code, reason = "assigns a string that C++ shares")]
 pub(crate) fn set_ini_set(name: &[u8]) {

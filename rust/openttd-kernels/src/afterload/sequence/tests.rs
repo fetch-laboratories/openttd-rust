@@ -243,6 +243,8 @@ fn an_older_save_deduces_the_competitor_timeout() {
                 competitor_fired: fired.as_ptr(),
                 competitor_period: period.as_ptr(),
                 load_check_current_date: std::ptr::null_mut(),
+                load_check_landscape: std::ptr::null_mut(),
+                load_check_starting_year: std::ptr::null_mut(),
             },
             session: &raw const session,
             ..Services::TEST_TABLE

@@ -549,6 +549,8 @@ mod tests {
         competitor_fired: bool,
         competitor_period: u32,
         load_check_current_date: i32,
+        load_check_landscape: u8,
+        load_check_starting_year: i32,
     }
 
     impl NativeGlobals {
@@ -558,6 +560,8 @@ mod tests {
                 competitor_fired: &raw mut self.competitor_fired,
                 competitor_period: &raw mut self.competitor_period,
                 load_check_current_date: &raw mut self.load_check_current_date,
+                load_check_landscape: (&raw mut self.load_check_landscape).cast(),
+                load_check_starting_year: (&raw mut self.load_check_starting_year).cast(),
             }
         }
     }
@@ -782,6 +786,8 @@ mod tests {
             competitor_fired: true,
             competitor_period: 12,
             load_check_current_date: 13,
+            load_check_landscape: 17,
+            load_check_starting_year: 18,
         };
         GAME.store(Randomizer { state: [14, 15] });
         crate::timer_game_tick::set_tick_counter(16);

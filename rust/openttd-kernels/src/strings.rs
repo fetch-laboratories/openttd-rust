@@ -19,7 +19,6 @@ mod units;
 
 pub(crate) use glyphs::{MissingGlyphSearcher, check_for_missing_glyphs};
 
-use crate::industrytype::NativeVec;
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
@@ -54,6 +53,7 @@ use crate::group::GroupRef;
 use crate::group_type::GroupID;
 use crate::industry::record::INDUSTRY_POOL;
 use crate::industry_type::{IndustryID, IndustryType};
+use crate::industrytype::NativeVec;
 use crate::industrytype::get_industry_spec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_callbacks::{CallbackID, VehicleCallbackMask};
@@ -1711,8 +1711,7 @@ pub extern "C" fn openttd_rust_get_string_ptr(string: u32) -> ByteSpan {
 #[cfg(test)]
 mod tests {
     use super::{SCC_COMMA, SCC_ZEROFILL_NUM, append_string};
-    use crate::industrytype::NativeVec;
-use crate::language::testing::{code, install_strings};
+    use crate::language::testing::{code, install_strings};
     use crate::strings_func::get_string;
     use crate::strings_type::StringParameterData::Integer;
     use crate::strings_type::{SPECSTR_COMPANY_NAME_START, SPECSTR_TOWNNAME_START, StringID};

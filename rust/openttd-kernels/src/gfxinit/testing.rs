@@ -39,11 +39,10 @@ macro_rules! recorded {
         })+
     };
 }
-recorded!(
-    clear_system_sprites,
-    network_after_newgrf_scan,
-    reinit_all_windows
-);
+recorded!(clear_system_sprites, network_after_newgrf_scan);
+extern "C" fn reinit_all_windows(zoom_changed: u8) {
+    record(format!("reinit_all_windows {zoom_changed}"));
+}
 
 extern "C" fn queue_real_change_blitter(name: ByteSpan) {
     record(format!("queue {}", text(name)));

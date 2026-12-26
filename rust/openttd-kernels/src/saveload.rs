@@ -2940,12 +2940,6 @@ mod tests {
     ) -> bool {
         unreachable!("unused service")
     }
-    extern "C" fn unused_chunk(_: *const ChunkHandler) -> bool {
-        unreachable!("unused service")
-    }
-    extern "C" fn unused_chunk_len(_: *const ChunkHandler, _: usize) -> bool {
-        unreachable!("unused service")
-    }
     extern "C" fn unused_compat(_: *const Descriptor, _: *mut CompatTable) -> bool {
         unreachable!("unused service")
     }
@@ -3213,13 +3207,15 @@ mod tests {
             s.read_end = unsafe { start.add(bytes.len()) };
             s.next_offs = 0;
         });
-        let chunk = Chunk {
-            id: u32::from_be_bytes(*b"SIGN"),
-            r#type: ChunkType::CH_TABLE,
-            load_check: false,
-            handler: std::ptr::null(),
-        };
-        let result = chunks::load_chunk(&SERVICES, chunks::Registered::Native(&chunk));
+        struct Unreached;
+        impl chunks::RustChunkHandler for Unreached {
+            chunks::chunk!(b"SIGN", CH_TABLE);
+
+            fn load(&self, _: &OpenTTDSaveLoadServices) -> Status {
+                unreachable!("the chunk is corrupt before its handler runs")
+            }
+        }
+        let result = chunks::load_chunk(&SERVICES, &Unreached);
         shared(|s| (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut()));
         (result, codec(|c| std::mem::take(&mut c.error)))
     }

@@ -54,7 +54,7 @@ impl SettingFlag {
 /// `SettingFlags`: a set of [`SettingFlag`].
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SettingFlags(u16);
+pub struct SettingFlags(pub(crate) u16);
 openttd_core::impl_enum_bitset!(SettingFlags, SettingFlag, u16; EMPTY, test, set);
 impl SettingFlags {
     /// `SettingFlags({flags...})`.
@@ -72,7 +72,7 @@ impl SettingFlags {
 /// `SettingCategory`: a grouping of the settings.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SettingCategory(u8);
+pub struct SettingCategory(pub(crate) u8);
 impl SettingCategory {
     /// No category.
     pub const SC_NONE: Self = Self(0);
@@ -144,7 +144,7 @@ crate::abi::shared_records! {
     }
     /// The members of `WindowDesc` that the rows of `window_settings.ini` address.
     #[derive(Debug)]
-    "OpenTTDWindowPreferences" ["setting_desc"] => pub struct WindowPreferences {
+    "OpenTTDWindowPreferences" ["window_preferences"] => pub struct WindowPreferences {
         /// Preferred stickyness.
         pub pref_sticky: bool,
         /// User-preferred width of the window. Zero if unset.

@@ -908,6 +908,25 @@ impl SaveLoad {
         self.base.length
     }
 
+    /// The fields the capture of the setting tables prints; a string has no length there, and the
+    /// original's type.
+    #[cfg(test)]
+    pub(crate) fn oracle_fields(&self) -> String {
+        let Descriptor {
+            mut cmd,
+            conv,
+            mut length,
+            version_from,
+            version_to,
+            ..
+        } = self.base;
+        if cmd == SaveLoadType::SL_RUSTSTR {
+            (cmd, length) = (SaveLoadType::SL_STDSTR, 0);
+        }
+        let cmd = cmd.0;
+        format!("{cmd} {conv} {length} {} {}", version_from.0, version_to.0)
+    }
+
     /// `SlIsObjectCurrentlyValid(version_from, version_to)`: is the object valid in the current
     /// savegame version?
     pub(crate) fn is_currently_valid(&self) -> bool {

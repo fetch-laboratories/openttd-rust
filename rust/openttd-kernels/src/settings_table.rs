@@ -75,6 +75,7 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness::{self, hit};
+use std::ffi::c_void;
 
 /// `IntSettingDesc::GetRange`'s `{min, max}` result, for C++.
 #[repr(C)]
@@ -110,10 +111,10 @@ crate::abi::service_table! {
         pub network_update_client_name: extern "C" fn(ByteSpan),
         /// `NetworkUpdateServerGameType()`.
         pub network_update_server_game_type: extern "C" fn(),
-        /// `NetworkValidateClientName(client_name)`, which may change the name.
-        pub network_validate_client_name: extern "C" fn(*mut NativeVec<u8>) -> u8,
-        /// `NetworkValidateServerName(server_name)`, which may change the name.
-        pub network_validate_server_name: extern "C" fn(*mut NativeVec<u8>) -> u8,
+        /// `NetworkValidateClientName(client_name)` of a `NativeVec<u8>`, which may change the name.
+        pub network_validate_client_name: extern "C" fn(*mut c_void) -> u8,
+        /// `NetworkValidateServerName(server_name)` of a `NativeVec<u8>`, which may change the name.
+        pub network_validate_server_name: extern "C" fn(*mut c_void) -> u8,
         /// `PositionMainToolbar(nullptr)`.
         pub position_main_toolbar: extern "C" fn(),
         /// `PositionNetworkChatWindow(nullptr)`.
@@ -909,9 +910,9 @@ pub(crate) fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
 }
 
 /// Whether `validate` accepts `name`, which it may change also when it refuses.
-fn validate_name(validate: extern "C" fn(*mut NativeVec<u8>) -> u8, name: &mut Vec<u8>) -> bool {
+fn validate_name(validate: extern "C" fn(*mut c_void) -> u8, name: &mut Vec<u8>) -> bool {
     let mut bytes = NativeVec::from_vec(std::mem::take(name));
-    let valid = validate(&raw mut bytes) != 0;
+    let valid = validate((&raw mut bytes).cast()) != 0;
     *name = bytes.into_vec();
     valid
 }

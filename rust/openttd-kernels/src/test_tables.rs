@@ -421,7 +421,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     shared: &SHARED,
     engines: unreachable0,
     objectives: unreachable0,
-    settings: unreachable0,
     station_lifecycle: unreachable0,
     allocate_company: unreachable2,
     change_window_owner: unreachable2,

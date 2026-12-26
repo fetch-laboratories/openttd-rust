@@ -244,9 +244,10 @@ impl Row<'_> {
         match (name, defined) {
             ("UNIX", true) => Ok(Some("#[cfg(unix)]\n")),
             ("UNIX", false) => Ok(Some("#[cfg(not(unix))]\n")),
-            // `defined(WITH_FREETYPE) || defined(_WIN32)` in `settings_table.cpp`.
+            // `defined(WITH_FREETYPE) || defined(_WIN32)` in `settings_table.cpp`. The tests
+            // hold every row to the original's.
             ("HAS_TRUETYPE_FONT", true) => {
-                Ok(Some("#[cfg(any(feature = \"freetype\", windows))]\n"))
+                Ok(Some("#[cfg(any(feature = \"freetype\", windows, test))]\n"))
             }
             ("DEDICATED", _) => known(dedicated),
             // macOS is no target (docs/adr/0044-supported-targets-no-releases.md).

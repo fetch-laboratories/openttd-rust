@@ -35,6 +35,14 @@ pub(crate) fn support8bpp() -> Support8bpp {
     unsafe { SUPPORT8BPP.get().read() }
 }
 
+/// `_support8bpp = value`.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_support8bpp(value: Support8bpp) {
+    // SAFETY: As `support8bpp`.
+    unsafe { SUPPORT8BPP.get().write(value) };
+}
+
 /// The first character of the width table.
 const FIRST: u32 = 32;
 /// The number of characters in the width table.

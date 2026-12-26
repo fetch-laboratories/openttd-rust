@@ -35,6 +35,14 @@ pub(crate) fn set_current_company(company: CompanyID) {
     unsafe { CURRENT_COMPANY.get().write(company) };
 }
 
+/// `_company_manager_face = value`.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "assigns a string that C++ shares")]
+pub(crate) fn set_company_manager_face(value: &[u8]) {
+    // SAFETY: The module's contract, and `value` is live for the call.
+    unsafe { NativeVec::assign(COMPANY_MANAGER_FACE.get(), value.as_ptr(), value.len()) };
+}
+
 /// `_company_manager_face`: a copy of the setting's bytes.
 #[expect(unsafe_code, reason = "reads a string that C++ shares")]
 pub(crate) fn company_manager_face() -> Vec<u8> {

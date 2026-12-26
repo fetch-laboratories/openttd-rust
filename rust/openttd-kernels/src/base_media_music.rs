@@ -8,8 +8,8 @@
 //! Generic functions for replacing base music data (`base_media_music.h`). The bodies are in
 //! [`crate::music`]; [`crate::base_media_base`] states the contract.
 
-use crate::game_state::GameState;
 use crate::base_media_base::BaseSet;
+use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 
 /// Maximum number of songs in the 'class' playlists.

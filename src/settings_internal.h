@@ -109,7 +109,7 @@ struct IntSettingDesc : SettingDesc {
 	std::pair<StringParameter, StringParameter> GetValueParams(int32_t value) const
 	{
 		OpenTTDSettingValueParams params = openttd_rust_setting_get_value_params(*this, value);
-		return {params.str, params.has_value ? StringParameter{params.value} : StringParameter{}};
+		return {params.str, params.has_value ? StringParameter(params.value) : StringParameter{}};
 	}
 	int32_t GetDefaultValue() const { return openttd_rust_setting_get_default_value(*this); }
 	std::tuple<int32_t, uint32_t> GetRange() const

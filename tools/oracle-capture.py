@@ -259,6 +259,10 @@ def type_tables(lines: Sequence[str]) -> list[str]:
     return [row for name in ("rail", "road") for row in section(name, s[name])]
 
 
+def setting_tables(lines: Sequence[str]) -> list[str]:
+    return [row for name, rows in streams(lines).items() for row in section(name, rows)]
+
+
 def manager_faces(lines: Sequence[str]) -> list[str]:
     return list(lines)
 
@@ -804,6 +808,30 @@ RECIPE: dict[str, Recipe] = {
             "-Wl,--gc-sections",
             "-I",
             str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
+    ),
+    "setting_tables": Recipe(
+        oracle="table/settings-oracle.txt",
+        fixture=None,
+        convert=setting_tables,
+        # The original's own build wrote table/settings.h. The bodies of the callbacks never run,
+        # so what they name elsewhere stays unresolved; what a table's row names, the program
+        # defines.
+        flags=(
+            "-DUNIX",
+            "-DWITH_FREETYPE",
+            "-DFMT_HEADER_ONLY",
+            "-Wno-multichar",
+            "-no-pie",
+            "-Wl,--unresolved-symbols=ignore-all",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated/script/api"),
+            "-I",
+            str(probe.REFERENCE / "src/script/api"),
+            "-I",
+            str(probe.REFERENCE / "src/3rdparty/squirrel/include"),
         ),
     ),
     "yapf_base": Recipe(

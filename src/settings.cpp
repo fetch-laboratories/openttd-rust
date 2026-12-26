@@ -691,7 +691,7 @@ void LoadFromConfig(bool startup)
 
 		/* Display scheduled errors */
 		openttd_rust_take_setting_errors([](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg) noexcept {
-			ScheduleErrorMessage(ErrorMessageData{EncodedString{std::string{RustByteSpanView(summary_msg)}}, EncodedString{std::string{RustByteSpanView(detailed_msg)}}});
+			ScheduleErrorMessage(ErrorMessageData{RustEncodedString(summary_msg), RustEncodedString(detailed_msg)});
 		});
 		if (FindWindowById(WC_ERRMSG, 0) == nullptr) ShowFirstError();
 	}
@@ -829,9 +829,10 @@ void DeleteGRFPresetFromConfig(std::string_view config_name)
 	ini.SaveToDisk(_config_file);
 }
 
-/** Call a validation of a name, which may change the name also when it refuses. */
-static uint8_t ValidateSettingName(bool (*validate)(std::string &), RustVector<uint8_t> *name) noexcept
+/** Call a validation of a name, a RustVector<uint8_t>, which may change the name also when it refuses. */
+static uint8_t ValidateSettingName(bool (*validate)(std::string &), void *bytes) noexcept
 {
+	auto *name = static_cast<RustVector<uint8_t> *>(bytes);
 	std::string text{RustBytesView(*name)};
 	bool valid = validate(text);
 	RustBytesAssign(*name, text);
@@ -851,8 +852,8 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.network_server_send_config_update = []() noexcept { NetworkServerSendConfigUpdate(); },
 		.network_update_client_name = [](OpenTTDByteSpan client_name) noexcept { NetworkUpdateClientName(std::string{RustByteSpanView(client_name)}); },
 		.network_update_server_game_type = []() noexcept { NetworkUpdateServerGameType(); },
-		.network_validate_client_name = [](RustVector<uint8_t> *client_name) noexcept { return ValidateSettingName(NetworkValidateClientName, client_name); },
-		.network_validate_server_name = [](RustVector<uint8_t> *server_name) noexcept { return ValidateSettingName(NetworkValidateServerName, server_name); },
+		.network_validate_client_name = [](void *client_name) noexcept { return ValidateSettingName(NetworkValidateClientName, client_name); },
+		.network_validate_server_name = [](void *server_name) noexcept { return ValidateSettingName(NetworkValidateServerName, server_name); },
 		.position_main_toolbar = []() noexcept { PositionMainToolbar(nullptr); },
 		.position_network_chat_window = []() noexcept { PositionNetworkChatWindow(nullptr); },
 		.position_news_message = []() noexcept { PositionNewsMessage(nullptr); },

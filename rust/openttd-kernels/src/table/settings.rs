@@ -23,7 +23,7 @@ use crate::driver::{
     RIGHTCLICK_EMULATE,
 };
 use crate::economy_type::{self, EconomyType, MAX_LOAN_LIMIT};
-#[cfg(any(feature = "freetype", windows))]
+#[cfg(any(feature = "freetype", windows, test))]
 use crate::fontcache::{FCSETTINGS, FontCacheSettings};
 use crate::game_state::GameState;
 use crate::genworld::{self, TgenSmoothness};

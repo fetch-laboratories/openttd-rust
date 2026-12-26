@@ -65,7 +65,7 @@ crate::abi::shared_records! {
 
 impl IniItem {
     /// `IniItem::IniItem(name)`: a new item, which has no value.
-    fn new(name: &[u8]) -> Self {
+    pub(crate) fn new(name: &[u8]) -> Self {
         Self {
             name: NativeVec::from_vec(str_make_valid(name)),
             value: NativeVec::new(),
