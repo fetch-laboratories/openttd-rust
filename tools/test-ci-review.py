@@ -54,6 +54,8 @@ from ci_test_support import (
     workflow,
 )
 
+GROWTH_X = {"kind": "growth", "counter": "x", "added": {"src/a.cpp": 1}}
+
 
 class FoundByTests(unittest.TestCase):
     """enqueue lists post-review commits without `Found-by:` (#1183 item 1)."""
@@ -530,7 +532,11 @@ class BaseCoverageTests(BaseReviewRepo):
         merged = self.base_merge({"tools/x.py": "base\n"})
         self.refused(merged, [early, merged])
 
-    def pending(self, reviewed: str, named: list[str], *items: str) -> list[str]:
+    def pending(
+        self, reviewed: str, named: list[str], *items: str, owned: bool = False
+    ) -> list[str]:
+        """The items still pending; with `owned`, base_owned clears those that
+        base updates alone changed, else it is left out to judge base reviews."""
         ctx, _ = self.facts(reviewed, named, items)
         environment = {"GIT_DIR": str(self.repo / ".git")}
         with (
@@ -538,8 +544,47 @@ class BaseCoverageTests(BaseReviewRepo):
             patch.object(
                 ci, "changed_exempt_unsafe_sites", return_value=[self.SITE, self.OTHER]
             ),
+            patch.object(
+                ci,
+                "base_owned",
+                side_effect=ci.base_owned if owned else lambda *_: set(),
+            ),
         ):
             return ci.changed_unsafe_since_review(ctx)[1]
+
+    def test_an_item_only_base_updates_changed_needs_no_review(self) -> None:
+        """#1574 (and #1328 before it): a clean base update brought the change,
+        so no review names it; the branch's own change still needs one."""
+
+        def text(base: int = 0, own: int = 0, other: int = 0) -> str:
+            return (
+                '#[expect(unsafe_code, reason = "a live record")]\n'
+                "fn read(p: *const u8) -> u8 {\n"
+                f"    let a = {base};\n"
+                + "    let _ = a;\n" * 3
+                + f"    unsafe {{ *p.add({own}) }}\n}}\n"
+                + "// Lines that keep the edits below in separate hunks.\n" * 8
+                + self.ITEM.format(name="other", n=other)
+            )
+
+        self.base_merge({self.PATH: text()})
+        self.add({self.PATH: text(own=5)})
+        reviewed = self.start = self.add({"tools/x.py": "reviewed\n"})
+        # The base changes `other`, and `read` apart from the branch's change.
+        self.on("base", {self.PATH: text(base=1, other=1)}, "base side")
+        self.git("merge", "-q", "--no-ff", "-m", "Update: Merge base", "base")
+        self.ref("base")
+        merged = self.git("rev-parse", "HEAD")
+        self.assertEqual(
+            self.git("show", f"{merged}:{self.PATH}"), text(1, 5, 1).rstrip()
+        )
+        self.assertEqual(self.pending(reviewed, [], owned=True), [])
+        # The branch's own edit after the review needs one again.
+        self.add({self.PATH: text(1, 6, 1)})
+        self.assertEqual(self.pending(reviewed, [], owned=True), [self.SITE])
+        # With no base update since the review, nothing is the base's.
+        self.start = merged
+        self.assertEqual(self.pending(merged, [], owned=True), [self.SITE, self.OTHER])
 
     def test_a_sole_behaviour_review_is_the_one_that_read_the_items(self) -> None:
         self.add({self.PATH: self.text(read=1)})
@@ -2939,8 +2984,9 @@ class ReviewerTests(unittest.TestCase):
             )
             self.assertEqual(code, 0, err)
 
-    def test_no_review_after_the_third_round_without_an_override(self) -> None:
-        """ADR 0059: the first stage is one round and any later review another."""
+    def test_no_review_after_the_third_round_even_with_an_override(self) -> None:
+        """ADR 0059: the first stage is one round and any later review another;
+        no review starts after the third, whatever --override says (#1574)."""
         rounds = [
             "review-170-behaviour",
             "review-170-porting",
@@ -2963,26 +3009,84 @@ class ReviewerTests(unittest.TestCase):
                     self.assertIn("a review after its 3 rounds", err)
             logged.assert_not_called()
             self.assertFalse((ledger / "170.json").exists())
-            # An override passes a stage limit as it passes the round limit.
-            for argv, name in (
-                (["records", "--commits", "c1"], "records-porting"),
-                (["behaviour"], "behaviour-2"),
-            ):
-                code, _, _ = self.run_reviewer(
-                    rounds, *argv, "--override", " ", ledger=ledger
+            # An override passes no round.
+            for kind in ("recheck", "base", "records"):
+                with self.subTest(override=kind):
+                    code, out, err = self.run_reviewer(
+                        rounds,
+                        kind,
+                        "--commits",
+                        "c1",
+                        "--override",
+                        "a late fix",
+                        ledger=ledger,
+                    )
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn("accepts any pending cleanup record itself", err)
+            logged.assert_not_called()
+            self.assertFalse((ledger / "170.json").exists())
+            # A second whole-PR review at the cap is a fourth round too.
+            for kind in ("behaviour", "porting"):
+                with self.subTest(override=kind):
+                    code, out, err = self.run_reviewer(
+                        rounds, kind, "--override", "a late fix", ledger=ledger
+                    )
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn("a review after its 3 rounds", err)
+            logged.assert_not_called()
+            self.assertFalse((ledger / "170.json").exists())
+
+            # A start an older CLI reserved past the cap is not printed again,
+            # even when the reports that fill the rounds were posted after it.
+            def reserve(at: str) -> Path:
+                where = ledger / f"late-{at[:4]}"
+                where.mkdir()
+                (where / "170.json").write_text(
+                    json.dumps(
+                        [
+                            {
+                                "name": "review-170-records-porting",
+                                "kind": "records",
+                                "at": at,
+                                "call": {"task": "Review PR 170", "target": {}},
+                            }
+                        ]
+                    )
                 )
-                self.assertEqual(code, 1)
+                return where
+
+            for at in ("2099-01-01T00:00:00Z", "2000-01-01T00:00:00Z"):
+                late = reserve(at)
+                for extra in ((), ("--override", "a late fix")):
+                    with self.subTest(at=at, extra=extra):
+                        code, out, err = self.run_reviewer(
+                            rounds, "records", "--again", *extra, ledger=late
+                        )
+                        self.assertEqual((code, out), (1, ""))
+                        self.assertIn("a review after its 3 rounds", err)
+                # Within the cap the same retry prints the call.
                 code, out, err = self.run_reviewer(
-                    rounds, *argv, "--override", "a late fix", ledger=ledger
+                    rounds[:3], "records", "--again", ledger=late
                 )
                 self.assertEqual(code, 0, err)
-                self.assertIn(f"/root/review-170-{name},", json.loads(out)["task"])
-                logged.assert_called_with(
-                    "reviewer-override",
-                    f"PR #170 review-170-{name}",
-                    HEAD,
-                    "a late fix",
-                )
+            logged.assert_not_called()
+            # Below the cap an override still passes a stage limit, such as a
+            # second whole-PR review.
+            code, _, _ = self.run_reviewer(
+                rounds[:3], "behaviour", "--override", " ", ledger=ledger
+            )
+            self.assertEqual(code, 1)
+            code, out, err = self.run_reviewer(
+                rounds[:3], "behaviour", "--override", "a late fix", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("/root/review-170-behaviour-2,", json.loads(out)["task"])
+            logged.assert_called_with(
+                "reviewer-override",
+                "PR #170 review-170-behaviour-2",
+                HEAD,
+                "a late fix",
+            )
 
     def test_a_re_check_waits_for_every_first_stage_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3579,7 +3683,7 @@ class ReviewGateTests(unittest.TestCase):
                 "a merge", ("base",), "; ci.py reviewer 170 base"
             )
         },
-        "unaccepted_records": {"return_value": ["growth x"]},
+        "unaccepted": {"return_value": [GROWTH_X]},
         "changed_unsafe_since_review": {"return_value": (BASE, ["f | unsafe_code"])},
     }
 
@@ -3693,7 +3797,7 @@ class ReviewGateTests(unittest.TestCase):
         # enqueue names only porting (never behaviour or premature records).
         with (
             patch.object(ci, "unreviewed_base_updates"),
-            patch.object(ci, "unaccepted_records", return_value=["growth x"]),
+            patch.object(ci, "unaccepted", return_value=[GROWTH_X]),
             patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
             self.assertRaises(ValueError) as raised,
         ):
@@ -3704,7 +3808,7 @@ class ReviewGateTests(unittest.TestCase):
         # Both Stage-1 reviews in flight: wait for reports, no start or override.
         with (
             patch.object(ci, "unreviewed_base_updates"),
-            patch.object(ci, "unaccepted_records", return_value=["growth x"]),
+            patch.object(ci, "unaccepted", return_value=[GROWTH_X]),
             patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
             self.assertRaises(ValueError) as raised,
         ):
@@ -3900,7 +4004,6 @@ class ReviewGateTests(unittest.TestCase):
             (None, used, "recheck reported findings"),
             (None, [], "lacks required independent Stage-1"),
             ("unreviewed_base_updates", clean, "a merge"),
-            ("unaccepted_records", clean, "growth x"),
             ("changed_unsafe_since_review", clean, "f | unsafe_code"),
         )
         for check, reports, text in cases:
@@ -3951,6 +4054,22 @@ class ReviewGateTests(unittest.TestCase):
                     "enqueue-override", "PR #170", HEAD, "read it"
                 )
                 self.assertIn(text, str(harness.printed.call_args_list))
+        # The merge group refuses a record without an acceptance whatever enqueue
+        # is told, so --override passes none: it prints root's block (#1574).
+        with (
+            patch.object(ci, "unreviewed_base_updates"),
+            patch.object(ci, "unaccepted", return_value=[GROWTH_X]),
+            patch.object(ci.preflight_stamp, "log_override") as logged,
+            self.assertRaises(ValueError) as raised,
+        ):
+            EnqueueHarness().enqueue(rows=rows, reports=clean, override="read it")
+        logged.assert_not_called()
+        text = str(raised.exception)
+        self.assertIn("growth x", text)
+        self.assertIn("--override passes no cleanup acceptance", text)
+        block = re.search(r"```cleanup-acceptance\n(.*?)\n```", text, re.S)
+        assert block is not None
+        self.assertEqual(json.loads(block[1]), {"head": HEAD, "accept": [GROWTH_X]})
         # Local clone errors are never swallowed by --override.
         with (
             patch.object(
