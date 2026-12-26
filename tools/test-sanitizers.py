@@ -117,7 +117,6 @@ class SanitizedGameTests(unittest.TestCase):
             root = Path(directory)
             build_probe(root)
             run_dir = root / "games/run"
-            run_dir.mkdir(parents=True)
             sanitized = replace(
                 configuration.configuration(), sanitize=True, candidate_build=root
             )
@@ -140,7 +139,37 @@ class SanitizedGameTests(unittest.TestCase):
                     f"[t] dbg: before\n[t] dbg: after {after}\n",
                 )
             self.assertEqual({key.split()[0] for key in found}, {"UBSan", "ASan"})
-            self.assertEqual(list(run_dir.iterdir()), [])
+            self.assertFalse(run_dir.exists())
+
+    def test_a_plan_that_a_module_builds_runs_with_the_options(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_probe(root)
+            sanitized = replace(
+                configuration.configuration(), sanitize=True, candidate_build=root
+            )
+            exits = []
+            with (
+                patch.object(configuration, "_current", sanitized),
+                patch.object(game, "GAME_LOCK", root / "game.lock"),
+            ):
+                for arguments in ([], ["x", "y"]):
+                    run_dir = root / f"run-{len(arguments)}"
+                    run_dir.mkdir()
+                    plan: core.Plan = {
+                        "dir": run_dir,
+                        "command": [str(root / "probe"), *arguments],
+                        "env": {},
+                        "build": root,
+                        "timeout": 60,
+                        "isolate": False,
+                        "instructions": None,
+                        "native_threads": False,
+                    }
+                    exits.append(core.execute_game(plan)["exit"])
+                found = candidate_alone.reports(root).reports
+            self.assertEqual(exits, [0, 1])
+            self.assertEqual({key.split()[0] for key in found}, {"UBSan", "ASan"})
 
 
 # What the simulation modules start themselves that is no game of a scenario. Every

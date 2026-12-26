@@ -75,6 +75,7 @@ def run_own_game(
     modules compare and lay out again; the stderr returned has no reports in it (#1533)."""
     folder = run
     if sanitized():
+        run.parent.mkdir(parents=True, exist_ok=True)
         folder = Path(tempfile.mkdtemp(prefix=f"{run.name}-game-", dir=run.parent))
     completed = subprocess.run(
         command,
@@ -440,7 +441,6 @@ def prepare_game(
         env.update(WITNESS_ENVIRONMENT)
     for module in hook_modules(scenario, "game_environment"):
         env.update(cast(GameEnvironment, module.game_environment)(scenario))
-    env.update(sanitizer_environment(run_dir))
     if configuration().memcheck:
         command = [*memcheck.command(run_dir), *command]
     plan = Plan(
@@ -459,7 +459,8 @@ def prepare_game(
 
 
 def execute_game(plan: Plan) -> Executed:
-    """Execute an already prepared game; leave output decoding to read_game."""
+    """Execute an already prepared game; leave output decoding to read_game.
+    A sanitized one gets its options here, since a module may build its own plan."""
     run_dir, command = plan["dir"], plan["command"]
     # How this folder's game ended, and for which role's build: a reference
     # stop is proven from the folders of every game a scenario ran (#1241).
@@ -484,7 +485,7 @@ def execute_game(plan: Plan) -> Executed:
                     *command,
                 ],
                 cwd=plan["build"],
-                env=plan["env"],
+                env={**plan["env"], **sanitizer_environment(run_dir)},
                 stdout=out,
                 stderr=err,
                 timeout=plan["timeout"],
