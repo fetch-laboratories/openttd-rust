@@ -69,7 +69,8 @@ def write_config(scenario: Scenario, build: Path, run_dir: Path) -> None:
     for section, settings in scenario.get("settings", {}).items():
         for name, value in settings.items():
             text = set_option(text, section, f"{name} = {value}")
-    text = set_option(text, "misc", "savegame_format = none")
+    if "savegame_format" not in scenario.get("settings", {}).get("misc", {}):
+        text = set_option(text, "misc", "savegame_format = none")
     # The null video driver writes save/autosave/exit.sav when it stops.
     text = set_option(text, "gui", "autosave_on_exit = true")
     (run_dir / "openttd.cfg").write_text(text)

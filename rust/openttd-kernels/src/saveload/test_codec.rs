@@ -4,7 +4,6 @@
 #![deny(unsafe_code)]
 
 use super::chunks::{self, RustChunkHandler};
-use super::tests::SERVICES;
 use super::{
     OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, Status, codec, dumper_close,
     dumper_open, dumper_size, shared,
@@ -71,7 +70,7 @@ impl TestCodec {
         OpenTTDSaveLoadServices {
             shared: &raw const *self.shared_services,
             read: end_of_input,
-            ..SERVICES
+            ..OpenTTDSaveLoadServices::TEST_TABLE
         }
     }
 

@@ -35,7 +35,7 @@ use crate::network_internal::{NETWORK_BAN_LIST, NETWORK_BIND_LIST, NETWORK_HOST_
 use crate::openttd::{GameMode, save_config};
 use crate::owned_bytes;
 use crate::saveload::descriptor::var_size;
-use crate::saveload::{VarTypes, read_value, write_integer};
+use crate::saveload::{VarTypes, read_value, write_value};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::game_mode;
@@ -274,7 +274,7 @@ fn load_int_list(str: Option<&[u8]>, array: *mut c_void, nelems: usize, r#type: 
 
     for (i, item) in items.into_iter().enumerate() {
         let p = array.wrapping_byte_add(i * elem_size);
-        write_integer(p, r#type.into(), i64::from(item));
+        write_value(p, r#type.into(), i64::from(item));
     }
     true
 }
@@ -423,7 +423,7 @@ impl SettingDesc {
 
     /// `IntSettingDesc::Write`: set the value of a setting.
     fn write_int(&self, object: *mut c_void, val: i32) {
-        write_integer(self.save.address(object), self.save.conv(), i64::from(val));
+        write_value(self.save.address(object), self.save.conv(), i64::from(val));
     }
 
     /// `IntSettingDesc::Read`: read the integer from the the actual setting.

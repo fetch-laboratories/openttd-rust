@@ -1354,7 +1354,7 @@ impl CompanyRow {
         ];
         strings
             .into_iter()
-            .chain(COMPANY_DESC.iter().map(SaveLoad::copy))
+            .chain(COMPANY_DESC.iter().cloned())
             .collect()
     }
 

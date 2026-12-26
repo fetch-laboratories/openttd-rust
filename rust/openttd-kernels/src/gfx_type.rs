@@ -150,6 +150,8 @@ crate::enum_type::impl_underlying!(TextColour, u16);
 impl TextColour {
     /// `TC_BEGIN`: used for iterations.
     pub const TC_BEGIN: Self = Self(0x00);
+    /// `TC_FROMSTRING`: the colour that the string itself begins with.
+    pub const TC_FROMSTRING: Self = Self(0x00);
     /// `TC_BLUE`.
     pub const TC_BLUE: Self = Self(0x00);
     /// `TC_SILVER`.

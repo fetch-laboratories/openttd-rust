@@ -16,8 +16,13 @@ use crate::language::current_text_dir;
 use crate::math::clamp;
 use crate::services_assert::{native_assert, not_reached};
 use crate::sprites::{SPR_ARROW_DOWN, SPR_ARROW_LEFT, SPR_ARROW_RIGHT, SPR_ARROW_UP};
-use crate::widget_type::{ScrollbarRef, ScrollbarStepping, WidgetRef, WidgetType};
-use crate::window_gui::{WindowRef, widget_dimensions};
+use crate::widget_type::{
+    NWidgetClass, NWidgetDisplayFlag, ScrollbarRef, ScrollbarStepping, WidgetRef, WidgetType,
+};
+use crate::window_gui::{
+    WindowRef, scroller_click_timeout, set_scroller_click_timeout, start_scrollbar_drag,
+    widget_dimensions,
+};
 use crate::window_type::{EventState, WidgetID};
 use openttd_core::strings_type::TextDirection;
 
@@ -81,11 +86,131 @@ pub(super) fn get_horizontal_dimension() -> Dimension {
 }
 
 /// `SETTING_BUTTON_WIDTH` and `SETTING_BUTTON_HEIGHT`: the size of setting buttons.
-pub(super) fn setting_button_size() -> Dimension {
+pub(crate) fn setting_button_size() -> Dimension {
     let button = get_horizontal_dimension();
     Dimension {
         width: button.width.wrapping_mul(2),
         height: button.height,
+    }
+}
+
+/// `HandleScrollbarHittest`: compute the position of the draggable part of a scrollbar, whose
+/// widget extends from `mi` to `ma`.
+///
+/// Returns the minimum and the maximum coordinate of the draggable part.
+pub(super) fn handle_scrollbar_hittest(
+    sb: ScrollbarRef,
+    mut mi: i32,
+    mut ma: i32,
+    horizontal: bool,
+) -> (i32, i32) {
+    // Base for reversion
+    let rev_base = mi.wrapping_add(ma);
+    let button_size = if horizontal {
+        get_horizontal_dimension().width
+    } else {
+        get_vertical_dimension().height
+    }
+    .cast_signed();
+
+    mi = mi.wrapping_add(button_size); // now points to just after the up/left-button
+    ma = ma.wrapping_sub(button_size); // now points to just before the down/right-button
+
+    let count = sb.count();
+    let cap = sb.cap();
+
+    if count > cap {
+        let mut height = ma.wrapping_add(1).wrapping_sub(mi);
+        let slider_height = button_size.max(cap.wrapping_mul(height) / count);
+        height = height.wrapping_sub(slider_height);
+
+        mi = mi.wrapping_add(height.wrapping_mul(sb.pos()) / count.wrapping_sub(cap));
+        ma = mi.wrapping_add(slider_height).wrapping_sub(1);
+    }
+
+    // Reverse coordinates for RTL.
+    if horizontal && current_text_dir() == TextDirection::TD_RTL {
+        return (rev_base.wrapping_sub(ma), rev_base.wrapping_sub(mi));
+    }
+
+    (mi, ma)
+}
+
+/// `ScrollbarClickHandler`: special handling for the scrollbar widget type. Handles the special
+/// scrolling buttons and other scrolling.
+///
+/// `w` is the window on which a scroll was performed, `nw` the scrollbar widget, and `x` and `y`
+/// the coordinates of the mouse click.
+pub(super) fn scrollbar_click_handler(w: WindowRef, nw: WidgetRef, x: i32, y: i32) {
+    let (pos, mi, size) = if nw.r#type() == WidgetType::NWID_HSCROLLBAR {
+        (x, nw.pos_x(), nw.current_x())
+    } else {
+        (y, nw.pos_y(), nw.current_y())
+    };
+    native_assert!(nw.widget_class() == NWidgetClass::Scrollbar);
+    scrollbar_click_positioning(w, nw, pos, mi, mi.wrapping_add_unsigned(size));
+}
+
+/// `ScrollbarClickPositioning`: compute new position of the scrollbar after a click and updates the
+/// window flags.
+///
+/// `pos` is the coordinate of the mouse click along the scrollbar `nw`, and `mi` and `ma` are the
+/// minimum and the maximum coordinate of the scroll bar.
+fn scrollbar_click_positioning(w: WindowRef, nw: WidgetRef, pos: i32, mi: i32, ma: i32) {
+    let sb = ScrollbarRef(nw);
+    let horizontal = nw.r#type() == WidgetType::NWID_HSCROLLBAR;
+    let (button, up) = if horizontal {
+        let rtl = current_text_dir() == TextDirection::TD_RTL;
+        (get_horizontal_dimension().width, if rtl { 1 } else { -1 })
+    } else {
+        (get_vertical_dimension().height, -1)
+    };
+    let button_size = button.cast_signed();
+
+    // An arrow stays pressed even when it is too early to scroll again.
+    let press = |flag: NWidgetDisplayFlag, difference: i32| {
+        nw.set_disp_flag(flag);
+        let mut changed = false;
+        if scroller_click_timeout() <= 1 {
+            set_scroller_click_timeout(3);
+            changed = sb.update_position(difference, ScrollbarStepping::SS_SMALL);
+        }
+        w.set_mouse_capture_widget(nw.index());
+        changed
+    };
+
+    let changed = if pos < mi.wrapping_add(button_size) {
+        // Pressing the upper button?
+        press(NWidgetDisplayFlag::ScrollbarUp, up)
+    } else if pos >= ma.wrapping_sub(button_size) {
+        // Pressing the lower button?
+        press(NWidgetDisplayFlag::ScrollbarDown, -up)
+    } else {
+        let (start, end) = handle_scrollbar_hittest(sb, mi, ma, horizontal);
+
+        if pos < start {
+            sb.update_position(up, ScrollbarStepping::SS_BIG)
+        } else if pos > end {
+            sb.update_position(-up, ScrollbarStepping::SS_BIG)
+        } else {
+            start_scrollbar_drag(
+                start.wrapping_sub(mi).wrapping_sub(button_size),
+                ma.wrapping_sub(mi)
+                    .wrapping_sub(button_size.wrapping_mul(2))
+                    .wrapping_sub(end.wrapping_sub(start)),
+            );
+            w.set_mouse_capture_widget(nw.index());
+            false
+        }
+    };
+
+    if changed {
+        // Position changed so refresh the window
+        w.on_scrollbar_scroll(nw.index());
+        w.set_dirty();
+    } else {
+        // No change so only refresh this scrollbar
+        nw.set_dirty(w);
     }
 }
 

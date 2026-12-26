@@ -11,7 +11,7 @@
 //! Contract: as [`super`]'s. A string is made while nothing of this module is borrowed.
 
 use super::kdtree::{ItemID, find_contained, sign_maxwidth};
-use super::{mark_viewport_dirty, services, with_drawer, with_open_viewports};
+use super::{mark_viewport_dirty, with_drawer, with_open_viewports};
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{has_bit, set_bit};
 use crate::company_identity::company_colour;
@@ -45,7 +45,7 @@ use crate::transparency::{
 use crate::viewport_type::{
     TrackedViewportSign, Viewport, ViewportSign, ViewportStringFlag, ViewportStringFlags,
 };
-use crate::window_gui::{FrameFlag, FrameFlags, widget_dimensions};
+use crate::window_gui::{FrameFlag, FrameFlags, draw_frame_rect, widget_dimensions};
 use crate::window_openers::{
     handle_click_on_sign, show_station_view_window, show_town_view_window, show_waypoint_window,
 };
@@ -509,25 +509,18 @@ fn viewport_draw_string(ss: &StringSpriteToDraw, zoom: ZoomLevel) {
         right: x.wrapping_add(w).wrapping_sub(1),
         bottom: y.wrapping_add(h).wrapping_sub(1),
     };
-    let draw_frame_rect = |flags: FrameFlags| {
-        (services().draw_frame_rect)(
-            frame.left,
-            frame.top,
-            frame.right,
-            frame.bottom,
-            ss.colour,
-            flags,
-        );
-    };
-
     let mut colour = TextColour::TC_WHITE;
     if ss.flags.test(ViewportStringFlag::ColourRect) {
         if ss.colour != Colours::INVALID_COLOUR {
-            draw_frame_rect(FrameFlags::EMPTY);
+            draw_frame_rect(frame, ss.colour, FrameFlags::EMPTY);
         }
         colour = TextColour::TC_BLACK;
     } else if ss.flags.test(ViewportStringFlag::TransparentRect) {
-        draw_frame_rect(FrameFlags::from_element(FrameFlag::Transparent));
+        draw_frame_rect(
+            frame,
+            ss.colour,
+            FrameFlags::from_element(FrameFlag::Transparent),
+        );
     }
 
     if ss.flags.test(ViewportStringFlag::TextColour) && ss.colour != Colours::INVALID_COLOUR {

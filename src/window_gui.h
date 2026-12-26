@@ -19,6 +19,7 @@
 #include "tile_type.h"
 #include "widget_type.h"
 #include "string_type.h"
+#include "abi-record-gfx_text.h"
 #include "abi-record-window_preferences.h"
 
 /**
@@ -113,14 +114,20 @@ extern "C" WidgetDimensions _widget_dimensions_scaled; ///< Rust owns it, and sc
 inline constexpr WidgetDimensions &WidgetDimensions::scaled = _widget_dimensions_scaled;
 
 /* widget.cpp */
-void DrawFrameRect(int left, int top, int right, int bottom, Colours colour, FrameFlags flags);
+/** Draw a frame between the given edges, in the given colours; the flags control how it looks. */
+inline void DrawFrameRect(int left, int top, int right, int bottom, Colours colour, FrameFlags flags) { openttd_rust_draw_frame_rect(left, top, right, bottom, colour, flags.base()); }
 
 inline void DrawFrameRect(const Rect &r, Colours colour, FrameFlags flags)
 {
 	DrawFrameRect(r.left, r.top, r.right, r.bottom, colour, flags);
 }
 
-void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_colour, std::string_view str, StringAlignment align, FontSize fs);
+/** Draw a caption bar in the colour of the window, whose 'owner' may give it another one. */
+inline void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_colour, std::string_view str, StringAlignment align, FontSize fs)
+{
+	const TextStyle style{text_colour, align, false, fs};
+	openttd_rust_draw_caption(&r, colour, owner.base(), {reinterpret_cast<const uint8_t *>(str.data()), str.size()}, &style);
+}
 
 /* window.cpp */
 using WindowList = std::list<Window *>;
@@ -492,10 +499,21 @@ public:
 
 	void SetWidgetDirty(WidgetID widget_index) const;
 
-	void DrawWidgets() const;
-	void DrawViewport() const;
-	void DrawSortButtonState(WidgetID widget, SortButtonState state) const;
-	static int SortButtonWidth();
+	/** Paint all widgets of a window. */
+	void DrawWidgets() const { openttd_rust_window_draw_widgets(this); }
+
+	/**
+	 * Draw a sort button's up or down arrow symbol.
+	 * @param widget Sort button widget
+	 * @param state State of sort button
+	 */
+	void DrawSortButtonState(WidgetID widget, SortButtonState state) const { openttd_rust_window_draw_sort_button_state(this, widget, state); }
+
+	/**
+	 * Get width of up/down arrow of sort button state.
+	 * @return Width of space required by sort button arrow.
+	 */
+	static int SortButtonWidth() { return NWidgetScrollbar::GetVerticalDimension().width + 1; }
 
 	Window *FindChildWindow(WindowClass wc = WC_INVALID) const;
 	Window *FindChildWindowById(WindowClass wc, WindowNumber number) const;
@@ -938,6 +956,7 @@ inline const NWID *Window::GetWidget(WidgetID widnum) const
 
 /* What widgets and scrollbars need of a window. */
 
+inline void NWidgetBase::Draw(const Window *w) { openttd_rust_nwidget_draw(this, w); }
 inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_setup_smallest_size(this, w); }
 
 /**
@@ -1018,11 +1037,16 @@ inline WidgetID GetWidgetFromPos(const Window *w, int x, int y)
 	return (nw != nullptr) ? nw->GetIndex() : INVALID_WIDGET;
 }
 
+extern "C" {
 extern Point _cursorpos_drag_start;
 
 extern int _scrollbar_start_pos;
 extern int _scrollbar_size;
 extern uint8_t _scroller_click_timeout;
+
+extern bool _draw_widget_outlines; ///< Whether to outline all widgets.
+extern bool _window_highlight_colour; ///< If false, highlight is white, otherwise the by the widget defined colour.
+}
 
 extern bool _scrolling_viewport;
 extern bool _mouse_hovering;
@@ -1039,7 +1063,8 @@ extern "C" SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse, which R
 
 void SetFocusedWindow(Window *w);
 
-void ScrollbarClickHandler(Window *w, NWidgetCore *nw, int x, int y);
+/** Handle a click at a position of a scrollbar: its buttons and other scrolling. */
+inline void ScrollbarClickHandler(Window *w, NWidgetCore *nw, int x, int y) { openttd_rust_scrollbar_click_handler(w, nw, x, y); }
 
 /**
  * Apply 'scroll' to a rect to be drawn in.
