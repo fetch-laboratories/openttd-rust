@@ -33,7 +33,6 @@ extern "C" fn other_management(_: u8) -> u8 {
 thread_local! {
     /// What the post did, in order.
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static SHIFT: Cell<bool> = const { Cell::new(false) };
     static NETWORKING: Cell<bool> = const { Cell::new(false) };
     static COMMAND: Cell<Option<&'static CommandServices>> = const { Cell::new(None) };
     static NETWORK: Cell<Option<&'static crate::network_command::Services>> =
@@ -42,9 +41,6 @@ thread_local! {
 }
 fn log(entry: String) {
     LOG.with_borrow_mut(|log| log.push(entry));
-}
-extern "C" fn shift_pressed() -> bool {
-    SHIFT.get()
 }
 extern "C" fn networking() -> bool {
     NETWORKING.get()
@@ -126,7 +122,6 @@ fn install() {
         estimate,
         finance,
         shared,
-        shift_pressed,
         ..crate::test_tables::COMMANDS
     })));
     NETWORK.set(Some(leak(crate::network_command::Services {
@@ -193,7 +188,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             ]
         )
     );
-    SHIFT.set(true);
+    crate::gfx_func::screen::set_shift_pressed(true);
     assert_eq!(
         post(ViewportScrollTarget::VST_EVERYONE),
         (true, vec!["estimate 48 80 0".to_owned()])

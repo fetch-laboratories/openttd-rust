@@ -1,0 +1,64 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | http::Services.is_cancelled": 1,
+      "rust/expanded.rs | http::Services.on_failure": 1,
+      "rust/expanded.rs | http::Services.on_receive_data": 1,
+      "rust/expanded.rs | network_content::Services.mirror_uri": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "None: the survey is still C++ and has the only C++ callback of a transfer. For the mirror's URI, the slot http_mirror it replaces, which also started the transfer that Rust now starts itself.",
+    "kind": "growth",
+    "reason": "The three virtual functions of HTTPCallback, which NetworkSurveyHandler implements in C++; and NetworkContentMirrorUriString(), whose environment variable and default core/config.cpp still holds. The two slots http_get and http_mirror of the content table go.",
+    "retirement_condition": "The three with the last C++ callback, the survey handler's or the scenario console's; mirror_uri with core/config.cpp.",
+    "retiring_owner": "#1519 (the survey); #736 (the scenario's console); #730 PR 4 (core/config.cpp)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_http_connect": 1,
+      "rust/expanded.rs | openttd_rust_http_initialize": 1,
+      "rust/expanded.rs | openttd_rust_http_receive": 1,
+      "rust/expanded.rs | openttd_rust_http_uninitialize": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "None: the clients had no Rust form. The three exports openttd_rust_content_http_*, by which the C++ callback reached the content client, go.",
+    "kind": "growth",
+    "reason": "What C++ still calls of the HTTP client: the survey starts a transfer, NetworkBackgroundLoop receives, and NetworkStartUp and NetworkShutDown start and stop it.",
+    "retirement_condition": "connect with the last C++ callback, the survey handler's or the scenario console's; the others with NetworkBackgroundLoop, NetworkStartUp and NetworkShutDown.",
+    "retiring_owner": "#1519 and #736 (connect); #730 PR 3 (receive, initialize, uninitialize)"
+  },
+  {
+    "added": {
+      "abi-table-http.h": 6
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A hand-written C++ table beside Rust's.",
+    "kind": "growth",
+    "reason": "The generated declaration of the callback table (service_table!), which docs/porting.md asks of every new table.",
+    "retirement_condition": "With the last C++ callback, the survey handler's or the scenario console's.",
+    "retiring_owner": "#1519 (the survey); #736 (the scenario's console)"
+  },
+  {
+    "added": {
+      "generated/abi-layout-http.inc": 1,
+      "generated/abi-visit-OpenTTDHttpCallbackServices.hpp": 7
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "None: tools/generate-abi.py writes both for every service table.",
+    "kind": "growth",
+    "reason": "The generated layout check and the visitor by which service_tables.cpp checks that C++ fills all three slots.",
+    "retirement_condition": "With the callback table.",
+    "retiring_owner": "#1519 (the survey); #736 (the scenario's console)"
+  },
+  {
+    "added": {
+      "tools/simulation/content_protocol-console.cpp": 26
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The Rust tests alone, which cannot ask the original's client.",
+    "kind": "growth",
+    "reason": "Two steps of the scenario's console, built with both games: a transfer through the C++ callback, for redirects, errors, a refused connection and an untrusted certificate; and a survey through _survey.Transmit.",
+    "retirement_condition": "With the scenario's console, or when the original is no longer compared.",
+    "retiring_owner": "#736"
+  }
+]

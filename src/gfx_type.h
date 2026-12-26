@@ -12,6 +12,7 @@
 
 #include "core/enum_type.hpp"
 #include "core/geometry_type.hpp"
+#include "rust/rust_vector.h"
 #include "zoom_type.h"
 
 typedef uint32_t SpriteID;  ///< The number of a sprite, without mapping bits and colourtables
@@ -106,12 +107,6 @@ enum WindowKeyCodes : uint16_t {
 	WKC_MINUS       = 153, ///< - Minus
 };
 
-/** A single sprite of a list of animated cursors */
-struct AnimCursor {
-	CursorID sprite; ///< Must be set to LAST_ANIM when it is the last sprite of the loop
-	uint8_t display_time; ///< Amount of ticks this sprite will be shown
-};
-
 struct CursorSprite {
 	PalSpriteID image; ///< Image.
 	Point pos; ///< Relative position.
@@ -119,46 +114,13 @@ struct CursorSprite {
 	constexpr CursorSprite(SpriteID spr, PaletteID pal, int x, int y) : image({spr, pal}), pos({x, y}) {}
 };
 
-/** Collection of variables for cursor-display and -animation */
-struct CursorVars {
-	/* Logical mouse position */
-	Point pos;                    ///< logical mouse position
-	Point delta;                  ///< relative mouse movement in this tick
-	int wheel;                    ///< mouse wheel movement
-	bool fix_at;                  ///< mouse is moving, but cursor is not (used for scrolling)
+/* DrawPixelInfo, SubSprite, AnimCursor and CursorVarsRecord, from the types above. */
+#include "abi-record-gfx.h"
 
-	/* 2D wheel scrolling for moving around the map */
-	bool wheel_moved;
-	float v_wheel;
-	float h_wheel;
-
-	/* Mouse appearance */
-	std::vector<CursorSprite> sprites; ///< Sprites comprising cursor.
-	Point total_offs, total_size; ///< union of sprite properties
-
-	Point draw_pos, draw_size;    ///< position and size bounding-box for drawing
-
-	std::span<const AnimCursor> animate_list{}; ///< in case of animated cursor, list of frames
-	std::span<const AnimCursor>::iterator animate_cur = std::end(animate_list);  ///< in case of animated cursor, current frame
-	uint animate_timeout;           ///< in case of animated cursor, number of ticks to show the current cursor
-
-	bool visible;                 ///< cursor is visible
-	bool dirty;                   ///< the rect occupied by the mouse is dirty (redraw)
-	bool in_window;               ///< mouse inside this window, determines drawing logic
-
-	/* Drag data */
-	bool vehchain;                ///< vehicle chain is dragged
-
+/** Collection of variables for cursor-display. Rust owns the only one, #_cursor (`gfx_func/cursor.rs`). */
+struct CursorVars : CursorVarsRecord {
 	void UpdateCursorPositionRelative(int delta_x, int delta_y);
 	bool UpdateCursorPosition(int x, int y);
-};
-
-/** Data about how and where to blit pixels. */
-struct DrawPixelInfo {
-	void *dst_ptr;
-	int left, top, width, height;
-	int pitch;
-	ZoomLevel zoom;
 };
 
 /** Packed colour union to access the alpha, red, green, and blue channels from a 32 bit number for big-endian systems. */
@@ -241,15 +203,6 @@ inline std::string_view FontSizeToName(FontSize fs)
 	return SIZE_TO_NAME[fs];
 }
 
-/**
- * Used to only draw a part of the sprite.
- * Draw the subsprite in the rect (sprite_x_offset + left, sprite_y_offset + top) to (sprite_x_offset + right, sprite_y_offset + bottom).
- * Both corners are included in the drawing area.
- */
-struct SubSprite {
-	int left, top, right, bottom;
-};
-
 enum Colours : uint8_t {
 	COLOUR_BEGIN,
 	COLOUR_DARK_BLUE = COLOUR_BEGIN,
@@ -274,7 +227,7 @@ enum Colours : uint8_t {
 DECLARE_INCREMENT_DECREMENT_OPERATORS(Colours)
 DECLARE_ENUM_AS_ADDABLE(Colours)
 
-/** Colour of the strings, see _string_colourmap in table/string_colours.h or docs/ottd-colourtext-palette.png */
+/** Colour of the strings, see _string_colourmap or docs/ottd-colourtext-palette.png */
 enum TextColour : uint16_t {
 	TC_BEGIN       = 0x00,
 	TC_FROMSTRING  = 0x00,

@@ -27,13 +27,30 @@ pub fn rect_height(top: i32, bottom: i32) -> i32 {
     bottom.wrapping_sub(top).wrapping_add(1)
 }
 
+/// `CentreBounds`: determine where to position a centred object. `min` is the top or left
+/// coordinate, `max` the bottom or right one and `size` the height or width of the object to draw.
+pub(crate) const fn centre_bounds(min: i32, max: i32, size: i32) -> i32 {
+    min.wrapping_add(max).wrapping_sub(size).wrapping_add(1) / 2
+}
+
 /// `Point`: coordinates of a point in 2D.
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Point {
     /// X coordinate.
     pub x: i32,
     /// Y coordinate.
     pub y: i32,
+}
+
+/// `Dimension`: dimensions (a width and height) of a rectangle in 2D
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dimension {
+    /// The width.
+    pub width: u32,
+    /// The height.
+    pub height: u32,
 }
 
 /// `Rect`: specification of a rectangle with absolute coordinates of all edges
@@ -52,5 +69,7 @@ pub struct Rect {
 
 crate::abi::layouts! {
     fn abi_layout;
+    "Dimension" ["gfx"] => Dimension { width, height };
+    "Point" ["gfx"] => Point { x, y };
     "Rect" ["scheduler"] => Rect { left, top, right, bottom };
 }

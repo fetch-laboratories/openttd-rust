@@ -23,7 +23,6 @@
 
 #include "table/sprites.h"
 #include "table/strings.h"
-#include "table/string_colours.h"
 
 #include "safeguards.h"
 

@@ -15,7 +15,6 @@ SpriteFile *OPENTTD_RUST_CALL openttd_rust_get_origin_file(uint32_t sprite);
 void *OPENTTD_RUST_CALL openttd_rust_get_raw_sprite(uint32_t sprite, uint8_t type, OpenTTDSpriteAllocator *allocator, const OpenTTDSpriteEncoder *encoder);
 uint32_t OPENTTD_RUST_CALL openttd_rust_get_sprite_local_id(uint32_t sprite);
 uint8_t OPENTTD_RUST_CALL openttd_rust_get_sprite_type(uint32_t sprite);
-void OPENTTD_RUST_CALL openttd_rust_gfx_clear_font_sprite_cache();
 void OPENTTD_RUST_CALL openttd_rust_gfx_clear_sprite_cache();
 void *OPENTTD_RUST_CALL openttd_rust_sprite_allocate_data(int8_t zoom, size_t size);
 uint8_t OPENTTD_RUST_CALL openttd_rust_sprite_exists(uint32_t sprite);

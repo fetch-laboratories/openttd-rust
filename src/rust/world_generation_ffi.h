@@ -29,7 +29,6 @@ struct OpenTTDWorldServices {
 	const OpenTTDTownFoundingServices *town;
 
 	/* Leaves: one call to a native body or one member operation on a C++ global. */
-	void (*busy)(bool) noexcept OPENTTD_SERVICE_DEFAULT(busy);
 	void (*close_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_windows);
 	bool (*dedicated)() noexcept OPENTTD_SERVICE_DEFAULT(dedicated);
 	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);

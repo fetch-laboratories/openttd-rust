@@ -169,7 +169,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.cost_animation = RustCostOrIncomeAnimation,
 	.mark_dirty = RustMarkTileDirty,
 	.mark_dirty_height = RustMarkTileDirtyHeight,
-	.screen_dirty = RustScreenDirty,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,
@@ -195,6 +194,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #endif
 #if (defined(WITH_HARFBUZZ) && defined(WITH_FREETYPE) && defined(WITH_ICU_I18N)) != defined(OPENTTD_RUST_HARFBUZZ)
 #	error "The Rust archive's harfbuzz feature must match this game's WITH_HARFBUZZ"
+#endif
+
+/* Rust calls libcurl (cargo feature curl) where this game has it. */
+#if defined(WITH_CURL) != defined(OPENTTD_RUST_CURL)
+#	error "The Rust archive's curl feature must match this game's WITH_CURL"
 #endif
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */

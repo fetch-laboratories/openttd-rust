@@ -157,6 +157,13 @@ mod host;
 pub mod house;
 mod house_definition;
 pub mod house_type;
+mod http;
+#[cfg(all(unix, feature = "curl"))]
+mod http_curl;
+#[cfg(any(windows, feature = "curl", test))]
+mod http_shared;
+#[cfg(windows)]
+mod http_winhttp;
 #[cfg(feature = "icu-i18n")]
 mod icu;
 mod industry;

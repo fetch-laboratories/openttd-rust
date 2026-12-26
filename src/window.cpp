@@ -3018,7 +3018,7 @@ void HandleMouseEvents()
 		/* Mark whole screen dirty, and wait for the next realtime tick, when drawing is finished. */
 		Blitter *blitter = BlitterFactory::GetCurrentBlitter();
 		_newgrf_debug_sprite_picker.clicked_pixel = blitter->MoveTo(_screen.dst_ptr, _cursor.pos.x, _cursor.pos.y);
-		_newgrf_debug_sprite_picker.sprites.clear();
+		openttd_rust_sprite_picker_clear();
 		_newgrf_debug_sprite_picker.mode = SPM_REDRAW;
 		MarkWholeScreenDirty();
 	} else {
@@ -3416,6 +3416,27 @@ void ReInitWindow(Window *w, bool zoom_changed)
 		w->UpdateQueryStringSize();
 	}
 	w->ReInit();
+}
+
+/**
+ * Adjust all window sizes to match the new zoom level, so that they don't appear
+ * to move around when the application is moved to a screen with different DPI.
+ * @param automatic Set if the change is occurring due to OS DPI scaling being changed.
+ * @param old_scale The #_gui_scale before the change.
+ * @param old_gui_zoom The #_gui_zoom before the change.
+ */
+void RescaleWindows(bool automatic, int old_scale, ZoomLevel old_gui_zoom)
+{
+	auto zoom_shift = old_gui_zoom - _gui_zoom;
+	for (Window *w : Window::Iterate()) {
+		if (automatic) {
+			w->left   = (w->left   * _gui_scale) / old_scale;
+			w->top    = (w->top    * _gui_scale) / old_scale;
+		}
+		if (w->viewport != nullptr) {
+			w->viewport->zoom = Clamp(w->viewport->zoom - zoom_shift, _settings_client.gui.zoom_min, _settings_client.gui.zoom_max);
+		}
+	}
 }
 
 /** Re-initialize all windows. */

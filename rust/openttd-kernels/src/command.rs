@@ -26,6 +26,7 @@ use crate::endian_buffer::{
     CommandResults, Destination, EndianBufferWriter, PackCommand, packed, set_client_id,
 };
 use crate::game_state::GameState;
+use crate::gfx_func::screen::shift_pressed;
 use crate::network_command::{CommandCallback, Reply};
 use crate::network_type::ClientID;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
@@ -550,7 +551,7 @@ fn internal_post_before(
      * However, in case of incoming network commands,
      * map generation or the pause button we do want
      * to execute. */
-    let estimate_only = (s.shift_pressed)()
+    let estimate_only = shift_pressed()
         && is_local_company(s.shared)
         && !crate::genworld::generating()
         && !network_command

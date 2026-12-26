@@ -40,6 +40,7 @@ use crate::economy_type::{
     MIN_PRICE_MODIFIER, Price, PriceCategory, SCORE_MAX, ScoreID, ScoreInfo,
 };
 use crate::endian_buffer::command_args;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
 use crate::network_command::CommandCallback;
@@ -828,7 +829,7 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     }
 
     // ... and redraw the whole screen.
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
     invalidate_window_classes_data(WindowClass::WC_SIGN_LIST, -1, false);
     invalidate_window_classes_data(WindowClass::WC_GOALS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_COMPANY_COLOUR, -1, false);
@@ -1825,7 +1826,7 @@ pub(crate) fn cmd_company_ctrl(
                         // all clients so everything is in sync
                         (s.sync_company_settings)(CompanyRef::get(s, current_company()).settings());
 
-                        (s.shared.screen_dirty)();
+                        mark_whole_screen_dirty();
                     }
                 }
             }
@@ -2932,7 +2933,7 @@ pub(crate) fn change_ownership_of_company_items(
 
     set_current_company(cur_company);
 
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
 }
 
 /// `ChangeOwnershipOfCompanyItems`, for the native function.

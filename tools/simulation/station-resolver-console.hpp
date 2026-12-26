@@ -199,7 +199,11 @@ static std::vector<std::string> *_definition_draws = nullptr;
 static std::vector<const DrawTileSeqStruct *> _definition_spans; ///< The start of each recorded sequence.
 extern "C" void __real__Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb(const TileInfo *ti, const DrawTileSprites *dts, TransparencyOption to, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned);
 extern "C" void __real__Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb(int x, int y, const DrawTileSprites *dts, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned);
+#ifdef WITH_RUST
+extern "C" void __real_openttd_rust_draw_sprite(uint32_t img, uint32_t pal, int32_t x, int32_t y, const SubSprite *sub, int8_t zoom);
+#else
 extern "C" void __real__Z10DrawSpritejjiiPK9SubSprite9ZoomLevel(SpriteID img, PaletteID pal, int x, int y, const SubSprite *sub, ZoomLevel zoom);
+#endif
 extern "C" void __real__Z16DrawGroundSpritejjPK9SubSpriteii(SpriteID image, PaletteID pal, const SubSprite *sub, int extra_offs_x, int extra_offs_y);
 static void RecordDefinitionSequence(const char *consumer, const DrawTileSprites *dts, int32_t orig_offset, uint32_t newgrf_offset)
 {
@@ -220,11 +224,19 @@ extern "C" void __wrap__Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb(int x
 	if (_definition_draws == nullptr) return __real__Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb(x, y, dts, orig_offset, newgrf_offset, default_palette, child_offset_is_unsigned);
 	RecordDefinitionSequence("gui", dts, orig_offset, newgrf_offset);
 }
+#ifdef WITH_RUST
+extern "C" void __wrap_openttd_rust_draw_sprite(uint32_t img, uint32_t pal, int32_t x, int32_t y, const SubSprite *sub, int8_t zoom)
+{
+	if (_definition_draws == nullptr) return __real_openttd_rust_draw_sprite(img, pal, x, y, sub, zoom);
+	_definition_draws->push_back(fmt::format("gui-sprite {} {}", img, pal));
+}
+#else
 extern "C" void __wrap__Z10DrawSpritejjiiPK9SubSprite9ZoomLevel(SpriteID img, PaletteID pal, int x, int y, const SubSprite *sub, ZoomLevel zoom)
 {
 	if (_definition_draws == nullptr) return __real__Z10DrawSpritejjiiPK9SubSprite9ZoomLevel(img, pal, x, y, sub, zoom);
 	_definition_draws->push_back(fmt::format("gui-sprite {} {}", img, pal));
 }
+#endif
 extern "C" void __wrap__Z16DrawGroundSpritejjPK9SubSpriteii(SpriteID image, PaletteID pal, const SubSprite *sub, int extra_offs_x, int extra_offs_y)
 {
 	if (_definition_draws == nullptr) return __real__Z16DrawGroundSpritejjPK9SubSpriteii(image, pal, sub, extra_offs_x, extra_offs_y);

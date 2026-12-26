@@ -97,7 +97,6 @@
 #include "widgets/vehicle_widget.h"
 
 #include "table/strings.h"
-#include "table/string_colours.h"
 
 #include "safeguards.h"
 
@@ -194,7 +193,6 @@ TileHighlightData _thd;
 static TileInfo _cur_ti;
 bool _draw_bounding_boxes = false;
 bool _draw_dirty_blocks = false;
-uint _dirty_block_colour = 0;
 static VpSpriteSorter _vp_sprite_sorter = nullptr;
 
 static Point MapXYZToViewport(const Viewport &vp, int x, int y, int z)

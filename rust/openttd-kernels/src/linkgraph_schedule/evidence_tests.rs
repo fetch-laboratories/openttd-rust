@@ -540,7 +540,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         finance,
         shared,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        shift_pressed: no,
         ..crate::test_tables::COMMANDS
     }));
     let post =

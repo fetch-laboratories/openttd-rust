@@ -75,7 +75,6 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 
 /* Command lifecycle leaves: input and presentation only. None reenters a command;
  * allocation or error-formatting failure terminates under noexcept. */
-static bool CommandShiftPressed() noexcept { return _shift_pressed; }
 static void CommandErrorMessage(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
 {
 	ShowErrorMessage(RustEncodedString(summary_msg), x, y, *const_cast<CommandCost *>(NativeCost(res)));
@@ -100,7 +99,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.infrastructure_dirty = RustInfrastructureDirty,
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.shared = &GetRustSharedServices(),
-		.shift_pressed = CommandShiftPressed,
 	};
 	return services;
 }
