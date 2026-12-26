@@ -5,13 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file screenshot.h Functions to make screenshots. */
+/** @file screenshot.h Functions to make screenshots. The bodies are Rust (`screenshot.rs`). */
 
 #ifndef SCREENSHOT_H
 #define SCREENSHOT_H
 
 #include "rust/owned_bytes.h"
-std::string_view GetCurrentScreenshotExtension();
+#include "rust/screenshot_ffi.h"
 
 /** Type of requested screenshot */
 enum ScreenshotType : uint8_t {
@@ -24,12 +24,9 @@ enum ScreenshotType : uint8_t {
 	SC_MINIMAP,     ///< Minimap screenshot.
 };
 
-bool MakeHeightmapScreenshot(std::string_view filename);
-void MakeScreenshotWithConfirm(ScreenshotType t);
-bool MakeScreenshot(ScreenshotType t, const std::string &name, uint32_t width = 0, uint32_t height = 0);
-bool MakeMinimapWorldScreenshot();
+inline void MakeScreenshotWithConfirm(ScreenshotType t) { openttd_rust_make_screenshot_with_confirm(t); }
+inline bool MakeScreenshot(ScreenshotType t, std::string_view name, uint32_t width = 0, uint32_t height = 0) { return openttd_rust_make_screenshot(t, RustByteSpan(name), width, height) != 0; }
 
 extern "C" RustVector<uint8_t> _screenshot_format_name; ///< Extension of the current screenshot format: Rust's static (screenshot.rs).
-extern std::string _full_screenshot_path;
 
 #endif /* SCREENSHOT_H */

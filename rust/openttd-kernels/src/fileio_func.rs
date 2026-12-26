@@ -205,7 +205,6 @@ pub(crate) fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8>
 }
 
 /// `FioFindDirectory`: the first valid directory of `subdir`.
-#[expect(unsafe_code, reason = "a copy of the static's path")]
 pub(crate) fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     // Find and return the first valid directory
     for sp in valid_searchpaths() {
@@ -216,6 +215,12 @@ pub(crate) fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     }
 
     // Could not find the directory, fall back to a base path
+    personal_dir()
+}
+
+/// A copy of `_personal_dir`.
+#[expect(unsafe_code, reason = "a copy of the static's path")]
+pub(crate) fn personal_dir() -> Vec<u8> {
     // SAFETY: The module's contract: only startup writes it; the borrow ends with the copy.
     unsafe { (*PERSONAL_DIR.get()).as_slice().to_vec() }
 }

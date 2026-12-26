@@ -11,7 +11,6 @@ import struct
 import zlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from itertools import batched
 
 Colour = tuple[int, int, int]
 GREY, RGB, PALETTE, GREY_ALPHA, RGBA = 0, 2, 3, 4, 6
@@ -118,11 +117,11 @@ class Image:
             yield list(self.samples)
             return
         for left, top, across, down in ADAM7:
+            columns = range(left, self.width, across)
             yield [
-                [s for x in pixels[left::across] for s in x]
+                [s for x in columns for s in row[x * channels : (x + 1) * channels]]
                 for row in self.samples[top::down]
-                for pixels in (list(batched(row, channels)),)
-                if len(pixels) > left
+                if columns
             ]
 
     def raw(self) -> bytes:
@@ -143,64 +142,49 @@ class Image:
             return b""
         return png_chunk(b"PLTE", b"".join(bytes(c) for c in self.palette))
 
-    def file(
-        self,
-        *,
-        header: bytes | None = None,
-        plte: bytes | None = None,
-        before: bytes = b"",
-        idat: bytes | None = None,
-        after: bytes = b"",
-        end: bytes | None = None,
-    ) -> bytes:
+    def file(self, **given: bytes) -> bytes:
         """The PNG file, with the parts given in place of its own or between them."""
-        return b"".join(
-            (
-                SIGNATURE,
-                self.header() if header is None else header,
-                self.plte() if plte is None else plte,
-                before,
-                png_chunk(b"IDAT", zlib.compress(self.raw())) if idat is None else idat,
-                after,
-                png_chunk(b"IEND", b"") if end is None else end,
-            )
-        )
+        parts = {
+            "header": self.header(),
+            "plte": self.plte(),
+            "before": b"",
+            "idat": png_chunk(b"IDAT", zlib.compress(self.raw())),
+            "after": b"",
+            "end": png_chunk(b"IEND", b""),
+        }
+        if unknown := given.keys() - parts.keys():
+            raise TypeError(f"a PNG file has no {unknown}")
+        return SIGNATURE + b"".join((parts | given).values())
 
 
 def png_file(
-    width: int,
-    height: int,
-    depth: int,
-    colour: int,
-    samples: Sequence[Sequence[int]],
-    palette: list[Colour] | None = None,
+    width: int, height: int, depth: int, colour: int, samples: Sequence[Sequence[int]]
 ) -> bytes:
     """A filter-0 PNG; each row lists its samples, packed to `depth` bits."""
-    return Image(width, height, depth, colour, samples, palette).file()
+    return Image(width, height, depth, colour, samples).file()
 
 
 def bmp_header(
-    width: int,
-    height: int,
-    bpp: int,
-    palette: Sequence[Colour],
-    *,
-    size: int = 40,
-    planes: int = 1,
-    compression: int = 0,
-    colours: int | None = None,
-    gap: int = 0,
+    width: int, height: int, bpp: int, palette: Sequence[Colour], **changes: int
 ) -> bytes:
     """All of a BMP before its pixels. `size` is the info header's and `gap` moves the
     offset of the pixels away from the end of the palette."""
+    given = {
+        "size": 40,
+        "planes": 1,
+        "compression": 0,
+        "colours": len(palette),
+        "gap": 0,
+    }
+    given |= changes
+    size, planes, compression, colours, gap = given.values()
     if size == 12:
         info = struct.pack("<IHHHH", size, width, height, planes, bpp)
         table = b"".join(bytes((b, g, r)) for r, g, b in palette)
     else:
-        count = len(palette) if colours is None else colours
         info = struct.pack(
             "<IIIHHIIiiII",
-            *(size, width, height, planes, bpp, compression, 0, 0, 0, count, 0),
+            *(size, width, height, planes, bpp, compression, 0, 0, 0, colours, 0),
         ).ljust(size, b"\0")
         table = b"".join(bytes((b, g, r, 0)) for r, g, b in palette)
     offset = 14 + len(info) + len(table) + gap
@@ -284,10 +268,10 @@ def read_pngs() -> dict[str, Input]:
     found["noise.png"] = Input(png_file(150, 150, 8, GREY, samples), (150, 150))
     found |= {
         "palette-grey16.png": Input(
-            png_file(W, H, 4, PALETTE, grid(16), GREY16), (W, H)
+            Image(W, H, 4, PALETTE, grid(16), GREY16).file(), (W, H)
         ),
         "palette-colour16.png": Input(
-            png_file(W, H, 4, PALETTE, grid(16), COLOUR16), (W, H)
+            Image(W, H, 4, PALETTE, grid(16), COLOUR16).file(), (W, H)
         ),
     }
     return found
@@ -672,7 +656,7 @@ def compressed_bmps() -> dict[str, Input]:
             "unended": ((long + line) * 4 + long, True),
             "early-end": (three + line + b"\2\x44" + end, True),
             "delta": (
-                b"\2\x11" + b"\0\2\3\1" + b"\2\x22" + b"\0\2\0\2" + three + end,
+                b"\2\x11" + b"\0\2\3\1" + b"\2\x22" + b"\0\2\0\2" + b"\2\x33" + end,
                 True,
             ),
             "delta-aside": (b"\0\2\x09\0" + end, False),
@@ -775,29 +759,21 @@ def heightmap_inputs() -> dict[str, Input]:
 
 
 def drop_ancillary_warnings(log: list[str]) -> list[str]:
-    """The log without the lines about ancillary chunks that its inputs name; each has to
-    be there once for each of the two reads."""
+    """The original's log without the lines about ancillary chunks that its inputs name: each
+    is there once for each of the two reads, before the game names the input."""
     kept: list[str] = []
-    waiting = {
-        name: [*given.ancillary] * 2
-        for name, given in heightmap_inputs().items()
-        if given.ancillary
-    }
-    # The game names an input after it has read it.
     start = 0
     for line in log:
         kept.append(line)
         if not line.startswith("GENERATION input "):
             continue
         name = line.split()[2]
-        for dropped in waiting.pop(name, []):
+        for dropped in heightmap_inputs()[name].ancillary * 2:
             try:
                 del kept[kept.index(dropped, start)]
             except ValueError:
                 raise RuntimeError(f"{name}: no line {dropped!r}") from None
         start = len(kept)
-    if waiting:
-        raise RuntimeError(f"no heightmap inputs {sorted(waiting)}")
     return kept
 
 

@@ -13,7 +13,6 @@ uint8_t openttd_rust_random_access_file_at_end(const OpenTTDRandomAccessFile &fi
 void openttd_rust_random_access_file_close(OpenTTDRandomAccessFile *file);
 size_t openttd_rust_random_access_file_get_pos(const OpenTTDRandomAccessFile &file);
 /** Fills the uninitialized `file` and returns 0, or leaves it alone: 1 when the file cannot be opened, 2 when it cannot be read. */
-uint8_t openttd_rust_random_access_file_open(OpenTTDRandomAccessFile *file, OpenTTDByteSpan filename, Subdirectory subdir);
 void openttd_rust_random_access_file_read_block(OpenTTDRandomAccessFile &file, uint8_t *ptr, size_t size);
 uint8_t openttd_rust_random_access_file_read_byte(OpenTTDRandomAccessFile &file);
 uint32_t openttd_rust_random_access_file_read_dword(OpenTTDRandomAccessFile &file);

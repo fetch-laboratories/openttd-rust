@@ -14,7 +14,6 @@
 #include "fileio_func.h"
 #include "fios.h"
 #include "openttd.h"
-#include "screenshot.h"
 #include "settings_type.h"
 #include "rust/fileio_ffi.h"
 #include "rust/service_table_check.hpp"
@@ -42,11 +41,6 @@ static const OpenTTDFiosServices _rust_fios_services{
 	.fios_is_hidden_file = [](OpenTTDByteSpan path) noexcept -> uint8_t { return FiosIsHiddenFile(OTTD2FS(RustByteSpanView(path))); },
 	.fios_is_root = [](OpenTTDByteSpan path) noexcept -> uint8_t { return FiosIsRoot(std::string{RustByteSpanView(path)}); },
 	.personal_dir = RustByteSpan(PERSONAL_DIR),
-#ifdef WITH_PNG
-	.with_png = 1,
-#else
-	.with_png = 0,
-#endif /* WITH_PNG */
 };
 /* Bound before main, as -g and -q ask for the type of a file while the command line is read. */
 [[maybe_unused]] static const bool _rust_fios_bound = (openttd_rust_fios_bind(&_rust_fios_services), true);
@@ -123,7 +117,7 @@ std::string FiosMakeSavegameName(std::string_view name)
 std::string FiosMakeHeightmapName(std::string_view name)
 {
 	std::string filename;
-	openttd_rust_fios_make_heightmap_name(RustByteSpan(name), RustByteSpan(GetCurrentScreenshotExtension()), RustStringAppend, &filename);
+	openttd_rust_fios_make_heightmap_name(RustByteSpan(name), RustStringAppend, &filename);
 	return filename;
 }
 

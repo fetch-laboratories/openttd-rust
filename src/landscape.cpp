@@ -512,7 +512,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 #include "rust/presentation_services.h"
 
 #include "rust/generation_services.hpp"
-#include "rust/heightmap_services.hpp"
 
 #include "rust/landscape_generation_frame.hpp"
 
@@ -543,13 +542,11 @@ static_assert(SPR_MAPGEN_BEGIN == 4845);
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDLandscapeGenerationServices.hpp"
-#include "abi-visit-OpenTTDHeightmapInput.hpp"
 #include "abi-visit-OpenTTDMovementServices.hpp"
 #include "abi-visit-OpenTTDWaterGroundServices.hpp"
 bool CheckAbi_landscape()
 {
-	RustHeightmapInput heightmap;
-	return AbiServicesComplete(GetRustLandscapeGenerationServices()) && AbiServicesComplete(heightmap.view) &&
+	return AbiServicesComplete(GetRustLandscapeGenerationServices()) &&
 		AbiServicesComplete(GetRustWaterGroundServices()) &&
 		AbiServicesComplete(GetRustMovementServices());
 }

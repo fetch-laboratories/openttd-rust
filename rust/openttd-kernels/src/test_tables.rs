@@ -559,7 +559,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     console_exception: unreachable1,
     desync_save: unreachable1,
     failed: unreachable1,
-    heightmap_screenshot: unreachable1,
     intro_load: unreachable1,
     load: unreachable2,
     network_actions: unreachable1,

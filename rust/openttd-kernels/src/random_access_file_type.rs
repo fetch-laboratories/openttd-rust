@@ -7,15 +7,14 @@
 
 //! Class related to random access to files (`random_access_file_type.h`).
 //!
-//! The record is the base of the C++ `RandomAccessFile`, whose constructor and destructor call
-//! this module and which `SpriteFile` derives from. An export's `file` names a live record that
+//! The record is the base of the C++ `RandomAccessFile`, whose destructor calls this module and
+//! which `SpriteFile` derives from. An export's `file` names a live record that
 //! only the calling thread uses, under the game-state mutex or at startup.
 
 use crate::debug::{Bytes, debug, format};
 use crate::fileio_func::{PATHSEPCHAR, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
-use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::stdio::{SEEK_CUR, SEEK_SET, close_file, position_to_size, read_file, seek_file};
 use std::ffi::{c_int, c_void};
@@ -54,31 +53,27 @@ crate::abi::shared_records! {
     }
 }
 
-/// Why a file did not open; the C++ constructor turns each into its `UserError`.
-#[repr(transparent)]
+/// Why a file did not open; [`RandomAccessFile::open`] turns each into its `UserError`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OpenStatus(u8);
-impl OpenStatus {
-    /// The file is open.
-    pub const OPEN: Self = Self(0);
+pub(crate) enum OpenError {
     /// "Cannot open file '{}'".
-    pub const CANNOT_OPEN: Self = Self(1);
+    CannotOpen,
     /// "Cannot read file '{}'".
-    pub const CANNOT_READ: Self = Self(2);
+    CannotRead,
 }
 
 impl RandomAccessFile {
     /// `RandomAccessFile::RandomAccessFile(filename, subdir)`: open the file with the name
     /// `filename` at the disk, searched for in the sub directory `subdir`.
-    pub(crate) fn new(filename: &[u8], subdir: Subdirectory) -> Result<Self, OpenStatus> {
+    pub(crate) fn new(filename: &[u8], subdir: Subdirectory) -> Result<Self, OpenError> {
         let mut file_size = 0;
         let file_handle = fio_fopen_file(filename, b"rb", subdir, Some(&mut file_size))
-            .ok_or(OpenStatus::CANNOT_OPEN)?;
+            .ok_or(OpenError::CannotOpen)?;
 
         // When files are in a tar-file, the begin of the file might not be at 0.
         let pos = file_handle.tell();
         if pos < 0 {
-            return Err(OpenStatus::CANNOT_READ);
+            return Err(OpenError::CannotRead);
         }
         let pos = position_to_size(pos);
 
@@ -109,14 +104,10 @@ impl RandomAccessFile {
     /// [`RandomAccessFile::new`] of a file that has to open: the game ends with the constructor's
     /// `UserError` when it does not.
     pub(crate) fn open(filename: &[u8], subdir: Subdirectory) -> Self {
-        let status = match Self::new(filename, subdir) {
+        let action = match Self::new(filename, subdir) {
             Ok(file) => return file,
-            Err(status) => status,
-        };
-        let action = if status == OpenStatus::CANNOT_OPEN {
-            "open"
-        } else {
-            "read"
+            Err(OpenError::CannotOpen) => "open",
+            Err(OpenError::CannotRead) => "read",
         };
         crate::gfxinit::user_error(&format(format_args!(
             "Cannot {action} file '{}'",
@@ -248,29 +239,6 @@ impl Drop for RandomAccessFile {
 }
 
 /* Exports for the C++ class of random_access_file_type.h. */
-
-/// `RandomAccessFile::RandomAccessFile`: fill the uninitialized `file` when the status is
-/// [`OpenStatus::OPEN`], and leave it alone otherwise.
-///
-/// # Safety
-/// `file` is storage for the record, and `filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export that fills the caller's storage")]
-pub unsafe extern "C" fn openttd_rust_random_access_file_open(
-    file: *mut RandomAccessFile,
-    filename: ByteSpan,
-    subdir: Subdirectory,
-) -> OpenStatus {
-    // SAFETY: This function's contract.
-    match RandomAccessFile::new(unsafe { filename.bytes() }, subdir) {
-        Ok(record) => {
-            // SAFETY: As above; the storage holds no record yet.
-            unsafe { file.write(record) };
-            OpenStatus::OPEN
-        }
-        Err(status) => status,
-    }
-}
 
 /// `RandomAccessFile::~RandomAccessFile`: close the file and free its names.
 ///

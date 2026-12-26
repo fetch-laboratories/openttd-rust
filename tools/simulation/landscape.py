@@ -280,7 +280,9 @@ def check(
     result: core.Result,
 ) -> None:
     if scenario.get("generation_probe"):
-        run["log"] = drop_ancillary_warnings(run["log"])
+        # Not the candidate's, whose reader does not look into those chunks.
+        if role == "reference":
+            run["log"] = drop_ancillary_warnings(run["log"])
         lines = [line for line in run["log"] if line.startswith("GENERATION ")]
         if "GENERATION missing false" not in lines:
             raise RuntimeError("missing heightmap failure evidence")

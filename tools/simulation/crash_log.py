@@ -125,6 +125,11 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
+# The original's line about libpng, which it leaves out where it is built without it. The
+# candidate reads and writes PNG files itself.
+LIBPNG = re.compile(r'            "png": "\d+\.\d+\.\d+",')
+
+
 def masked(log: str) -> list[str]:
     """The log's lines, with the values of MASKED and the game log's revisions cut."""
     lines: list[str] = []
@@ -192,6 +197,7 @@ def compare(name: str, logs: dict[str, str]) -> None:
         if found := problems(name, json.loads(log)):
             raise RuntimeError(f"{role} crash log of {name}: " + "; ".join(found))
     reference, candidate = (masked(logs[role]) for role in core.ROLES)
+    reference = [line for line in reference if not LIBPNG.fullmatch(line)]
     if reference != candidate:
         first = core.first_difference(reference, candidate)
         raise RuntimeError(f"the crash logs of {name} differ: {first}")

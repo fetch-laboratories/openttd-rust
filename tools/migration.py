@@ -136,7 +136,7 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         "--features",
         "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,"
         "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,"
-        "openttd-kernels/opusfile,openttd-kernels/curl",
+        "openttd-kernels/opusfile,openttd-kernels/curl,openttd-kernels/zlib",
         *options,
         "--",
         "-D",

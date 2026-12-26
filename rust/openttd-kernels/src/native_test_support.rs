@@ -22,11 +22,10 @@ use crate::clear_map::{
 use crate::direction_type::DiagDirection;
 use crate::genworld::GWAbortProc;
 use crate::gfx_type::SpriteType;
-use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::GenerationServices;
 use crate::map_func::{MapStorage, TileTypeAccess, World};
 use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
-use crate::services::Services;
+use crate::services::{ByteSpan, Services};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
@@ -177,18 +176,18 @@ pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbort
 
 /// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.
 /// # Safety
-/// As `landscape_generation::load_heightmap`.
+/// As `landscape_generation::load_heightmap`; `filename` views live bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
+pub unsafe extern "C" fn openttd_test_load_heightmap(
     a: *const GenerationServices,
-    input: *const HeightmapInput,
     dft: u8,
+    filename: ByteSpan,
 ) -> u8 {
     u8::from(unsafe {
         crate::landscape_generation::load_heightmap(
             a,
-            input,
             crate::fileio_type::DetailedFileType::from_underlying(dft),
+            filename.bytes(),
         )
     })
 }

@@ -18,10 +18,12 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TypeVar, cast
 
 from . import core, crash_log, drawing
 from .network_protocol import Peer, StepExpired, clean_up
+
+T = TypeVar("T")
 
 NAME = "screenshot-formats"
 HUMAN_SAVE = core.ROOT / "migration/saves/padhattan-ridge-1996.sav"
@@ -36,6 +38,8 @@ OWN_NAMES = {
 PIPE = 1 << 16
 # The x86-64 number of the call a game writes with, as /proc shows it.
 WRITE = "1"
+# A line of the log about a picture that was not written.
+REFUSAL = r"\[misc:.*(\[libpng\]|bpp screenshot)"
 
 # Every kind of picture but the whole world. `blocks` crosses the 1600 pixels that the game
 # draws at once and two flushes of the PNG writer; `small` is smaller than a tile.
@@ -233,13 +237,7 @@ def take(game: Game, case: Case, save: Path, folder: Path) -> Shown:
     return Shown(
         files,
         said((folder / LOG).read_text().splitlines()),
-        said(
-            [
-                line
-                for line in log
-                if re.search(r"\[misc:.*(\[libpng\]|screenshot)", line)
-            ]
-        ),
+        [line for line in said(log) if re.search(REFUSAL, line)],
     )
 
 
@@ -273,8 +271,11 @@ def problems(case: Case, shown: Shown) -> Iterator[str]:
         failures -= 2
     if failed != failures:
         yield f"{failed} pictures failed, not {failures}"
-    # A side that is too long, its reason, and the full disk; PCX refuses each picture.
-    refusals = {"png": 3, "bmp": 0, "pcx": failures if failures > 3 else 0}[case.format]
+    # A side that is too long, its reason, and the full disk. PCX refuses the map of the owners,
+    # and each picture with 32 bits a pixel, before it opens the file.
+    refusals = {"png": 3, "bmp": 0, "pcx": 1}[case.format]
+    if case.format == "pcx" and case.blitter.startswith("32"):
+        refusals = failures
     if len(shown.misc) != refusals:
         yield f"{len(shown.misc)} lines about refused pictures, not {refusals}"
     if case.format == "png":
@@ -359,7 +360,7 @@ def waiting_bytes(pipe: int) -> int:
     return int.from_bytes(count, sys.byteorder)
 
 
-def both[T](run: Callable[[core.Role], T]) -> tuple[T, T]:
+def both(run: Callable[[core.Role], T]) -> tuple[T, T]:
     """The two games' results. They run at the same time."""
     with ThreadPoolExecutor(len(core.ROLES)) as pool:
         reference, candidate = pool.map(run, core.ROLES)

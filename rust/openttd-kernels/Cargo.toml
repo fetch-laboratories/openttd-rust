@@ -24,6 +24,8 @@ harfbuzz = ["freetype", "icu-i18n"]
 opusfile = []
 # Native `WITH_CURL` (CMake `CURL_FOUND`): `http_curl.rs` calls the installed libcurl, but on Windows.
 curl = []
+# Native `WITH_ZLIB` (CMake `ZLIB_FOUND`): `zlib.rs` calls the installed zlib, over which `png.rs` reads and writes.
+zlib = []
 
 [lib]
 crate-type = ["staticlib"]
