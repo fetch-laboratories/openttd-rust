@@ -1091,7 +1091,7 @@ impl PostedCommand for CmdChangeSetting<&[u8]> {
 
 /// `CmdChangeSetting`: network-safe changing of settings (server-only). The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
-/// returns it, and keeps the facade's `CommandCost()` otherwise.
+/// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_setting(
     cost: Cost<'_>,
     flags: DoCommandFlags,
@@ -1152,7 +1152,7 @@ impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
 
 /// `CmdChangeCompanySetting`: change one of the per-company settings. The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
-/// returns it, and keeps the facade's `CommandCost()` otherwise.
+/// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_company_setting(
     cost: Cost<'_>,
     flags: DoCommandFlags,
