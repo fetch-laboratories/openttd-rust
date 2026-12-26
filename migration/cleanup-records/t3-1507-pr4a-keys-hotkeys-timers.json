@@ -35,7 +35,7 @@
     "source_contract": "`TimeoutTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
     "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
     "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
-    "retiring_owner": "#1508 to #1519 (six windows have a timeout)",
+    "retiring_owner": "#1508, #1509 or #1518 (the first ported window with a timeout)",
     "retirement_condition": "With its first production caller."
   },
   {
@@ -48,7 +48,7 @@
     "source_contract": "`TimeoutTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
     "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
     "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
-    "retiring_owner": "#1508 to #1519 (six windows have a timeout)",
+    "retiring_owner": "#1508, #1509 or #1518 (the first ported window with a timeout)",
     "retirement_condition": "With its first production caller."
   },
   {
@@ -106,7 +106,7 @@
       "rust/expanded.rs | openttd_rust_window_base_on_dropdown_close": 1,
       "rust/expanded.rs | openttd_rust_window_base_on_hotkey": 1
     },
-    "reason": "The faces of the keyboard and of UpdateWindows for the video drivers, those of the hotkeys for their C++ lists and for the start and end of the game, the two default bodies that C++ windows inherit, and _caret_timer, which textbuf.cpp reads in place. Eight exports go: four of ini files, the cursor's tick and drawing, the text effects' movement and the scheduled events.",
+    "reason": "The faces of the keyboard and of UpdateWindows for the video drivers, those of the hotkeys for their C++ lists and for the start and end of the game, the two default bodies that C++ windows inherit, and _caret_timer, which textbuf.cpp reads in place. Six exports go: four of ini files, the text effects' movement and the scheduled events.",
     "existing_alternatives": "The C++ bodies, which this change deletes.",
     "retirement_condition": "Each with its last C++ caller.",
     "retiring_owner": "#1522 (the drivers' calls); #1508 (_caret_timer); #1508 to #1519 (the lists of hotkeys, the default bodies and the realtime tick, with the C++ windows); #1400 (loading and saving the hotkeys)"
@@ -140,11 +140,12 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/content_protocol-console.cpp": 1
+      "tools/simulation/content_protocol-console.cpp": 1,
+      "tools/simulation/drawing-primitives-console.cpp": 2
     },
-    "reason": "The content server's fixture is compiled for both games, and passes the time to the timers of windows through the export where the original has TimerManager<TimerWindow>::Elapsed.",
-    "existing_alternatives": "A C++ definition of Elapsed in the game that only this fixture would call.",
-    "retirement_condition": "With the fixture.",
+    "reason": "The content server's fixture is compiled for both games, and passes the time to the timers of windows through the export where the original has TimerManager<TimerWindow>::Elapsed. The drawing fixture calls the cursor's tick and drawing through two exports, whose faces in gfx_func.h no longer have a caller in the game.",
+    "existing_alternatives": "C++ definitions in the game that only these fixtures would call.",
+    "retirement_condition": "With the fixtures.",
     "retiring_owner": "#736"
   }
 ]

@@ -412,6 +412,20 @@ fn update_cursor_position(x: i32, y: i32) -> bool {
     false
 }
 
+/// `CursorTick`, for the scenario `drawing-primitives`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_cursor_tick() {
+    cursor_tick();
+}
+
+/// `DrawMouseCursor`, for the scenario `drawing-primitives`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_draw_mouse_cursor() {
+    draw_mouse_cursor();
+}
+
 /// `SetAnimatedMouseCursor`.
 ///
 /// # Safety

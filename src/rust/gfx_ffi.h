@@ -29,9 +29,11 @@ extern const PixelColour _string_colourmap[17]; ///< Colour mapping for #TextCol
 void OPENTTD_RUST_CALL openttd_rust_add_dirty_block(int32_t left, int32_t top, int32_t right, int32_t bottom);
 uint8_t OPENTTD_RUST_CALL openttd_rust_adjust_gui_zoom(bool automatic);
 void OPENTTD_RUST_CALL openttd_rust_change_game_speed(bool enable_fast_forward);
+void OPENTTD_RUST_CALL openttd_rust_cursor_tick();
 void OPENTTD_RUST_CALL openttd_rust_draw_box(int32_t x, int32_t y, const Point *edges);
 void OPENTTD_RUST_CALL openttd_rust_draw_char_centered(uint32_t c, const Rect *r, uint16_t colour);
 void OPENTTD_RUST_CALL openttd_rust_draw_dirty_blocks();
+void OPENTTD_RUST_CALL openttd_rust_draw_mouse_cursor();
 void OPENTTD_RUST_CALL openttd_rust_draw_rect_outline(const Rect *r, uint8_t colour, int32_t width, int32_t dash);
 void OPENTTD_RUST_CALL openttd_rust_draw_sprite(uint32_t img, uint32_t pal, int32_t x, int32_t y, const SubSprite *sub, int8_t zoom);
 void OPENTTD_RUST_CALL openttd_rust_draw_sprite_ignore_padding(uint32_t img, uint32_t pal, const Rect *r, uint8_t align);
