@@ -394,17 +394,6 @@ void SlSetArrayIndex(uint index)
 }
 
 /**
- * Iterate through the elements of an array and read the whole thing
- * @return The index of the object, or -1 if we have reached the end of current block
- */
-int SlIterateArray()
-{
-	int32_t index;
-	SlRaise(openttd_rust_saveload_iterate_array(&_sl_services, &index));
-	return index;
-}
-
-/**
  * Return a signed-long version of the value of a setting
  * @param ptr pointer to the variable
  * @param conv type of variable, can be a non-clean

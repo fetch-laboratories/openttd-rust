@@ -399,14 +399,14 @@ impl SettingDesc {
             }
             VarTypes::SLE_VAR_U32 => {
                 /* Override the minimum value. No value below this->min, except special value 0 */
-                let uval = val as u32;
-                if self.test(SettingFlag::GuiZeroIsSpecial) && uval == 0 {
+                let unsigned = val as u32;
+                if self.test(SettingFlag::GuiZeroIsSpecial) && unsigned == 0 {
                     return val;
                 }
                 if !self.test(SettingFlag::GuiDropdown) {
                     /* Clamp value-type setting to its valid range */
-                    clamp_u(uval, min_val as u32, max_val) as i32
-                } else if uval < min_val as u32 || uval > max_val {
+                    clamp_u(unsigned, min_val as u32, max_val) as i32
+                } else if unsigned < min_val as u32 || unsigned > max_val {
                     /* Reset invalid discrete setting to its default value */
                     self.get_default_value()
                 } else {
@@ -570,7 +570,6 @@ impl SettingDesc {
         clippy::cast_sign_loss,
         reason = "`(uint32_t)Read(object)`, and `(uint)Read(object)` of an index or a bit mask"
     )]
-    #[expect(clippy::cast_possible_truncation, reason = "a bit's number, below 32")]
     pub(crate) fn format_value(&self, object: *mut c_void) -> Vec<u8> {
         match &self.body {
             Body::Int(_) => {
@@ -598,7 +597,7 @@ impl SettingDesc {
                     if !result.is_empty() {
                         result.push(b'|');
                     }
-                    result.extend(format_single_value(many, id as u32));
+                    result.extend(format_single_value(many, u32::from(id)));
                 }
                 result
             }

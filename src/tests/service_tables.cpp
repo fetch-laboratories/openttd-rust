@@ -10,6 +10,7 @@
 #include "../newgrf_text_type.h"
 #include "abi-visit-OpenTTDSubsidyServices.hpp"
 #include "../settings_type.h"
+#include "../rust/settings_ffi.h"
 #include "../rust/settings_table_ffi.h"
 #include "../rust/newgrf_vehicle_table.h"
 #include "../rust/landscape_command_ffi.h"

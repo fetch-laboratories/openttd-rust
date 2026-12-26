@@ -144,6 +144,10 @@ crate::abi::shared_records! {
     }
     /// The members of `WindowDesc` that the rows of `window_settings.ini` address.
     #[derive(Debug)]
+    #[expect(
+        clippy::struct_field_names,
+        reason = "the original's member names, which the C++ windows and the setting table use"
+    )]
     "OpenTTDWindowPreferences" ["window_preferences"] => pub struct WindowPreferences {
         /// Preferred stickyness.
         pub pref_sticky: bool,
@@ -176,6 +180,11 @@ impl Limits {
 /// unwanted bit. The return value denotes whether the value, potentially after the changes, is
 /// allowed to be used/set in the configuration.
 type PreChangeCheck = fn(&mut i32) -> bool;
+/// `IntSettingDesc::GetValueParamsCallback`: the string that describes a value, and the number in
+/// it where it has one.
+type GetValueParamsCallback = fn(&IntSettingDesc, i32) -> (StringID, Option<i32>);
+/// `IntSettingDesc::GetRangeCallback`.
+type GetRangeCallback = fn(&IntSettingDesc) -> (i32, u32);
 /// `OneOfManySettingDesc::OnConvert`: callback prototype for conversion error.
 pub(crate) type OnConvert = fn(&[u8]) -> Option<u32>;
 
@@ -196,11 +205,10 @@ pub(crate) struct IntSettingDesc {
     pub(crate) post_callback: Option<fn(i32)>,
     pub(crate) get_title_cb: Option<fn(&Self) -> StringID>,
     pub(crate) get_help_cb: Option<fn(&Self) -> StringID>,
-    /// The string that describes a value, and the number in it where it has one.
-    pub(crate) get_value_params_cb: Option<fn(&Self, i32) -> (StringID, Option<i32>)>,
+    pub(crate) get_value_params_cb: Option<GetValueParamsCallback>,
     /// Callback to set the correct default value.
     pub(crate) get_def_cb: Option<fn(&Self) -> i32>,
-    pub(crate) get_range_cb: Option<fn(&Self) -> (i32, u32)>,
+    pub(crate) get_range_cb: Option<GetRangeCallback>,
 }
 
 /// `StringSettingDesc`: string settings.
@@ -251,7 +259,12 @@ impl SettingDesc {
         flags: SettingFlags,
         startup: bool,
         save: SaveLoad,
-        limits: Limits,
+        Limits {
+            cat,
+            min,
+            max,
+            interval,
+        }: Limits,
         body: Body,
     ) -> Self {
         let kind = match &body {
@@ -263,11 +276,11 @@ impl SettingDesc {
         Self {
             record: SettingDescRecord {
                 flags,
-                cat: limits.cat,
+                cat,
                 kind,
-                min: limits.min,
-                max: limits.max,
-                interval: limits.interval,
+                min,
+                max,
+                interval,
             },
             startup,
             save,

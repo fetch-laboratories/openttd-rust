@@ -526,7 +526,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
             shared,
             ..crate::test_tables::STATION_WORLD
         }),
-        ..Services::TEST_TABLE
     });
     with(|f| f.services = schedule);
     let guard = InstallGuard { schedule };

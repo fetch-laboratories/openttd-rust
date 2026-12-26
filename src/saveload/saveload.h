@@ -699,17 +699,6 @@ inline constexpr VarType GetVarMemType(VarType type)
 }
 
 /**
- * Get the FileType of a setting. This describes the integer type
- * as it is represented in a savegame/file
- * @param type VarType holding information about the file-type
- * @return the SLE_FILE_* part of a variable-type description
- */
-inline constexpr VarType GetVarFileType(VarType type)
-{
-	return GB(type, 0, 4);
-}
-
-/**
  * Return expect size in bytes of a VarType
  * @param type VarType to get size of.
  * @return size of type in bytes.
@@ -1017,43 +1006,11 @@ inline bool IsSavegameVersionBefore(SaveLoadVersion major, uint8_t minor = 0)
 	return _sl_version < major || (minor > 0 && _sl_version == major && _sl_minor_version < minor);
 }
 
-/**
- * Checks if some version from/to combination falls within the range of the
- * active savegame version.
- * @param version_from Inclusive savegame version lower bound.
- * @param version_to   Exclusive savegame version upper bound. SL_MAX_VERSION if no upper bound.
- * @return Active savegame version falls within the given range.
- */
-inline bool SlIsObjectCurrentlyValid(SaveLoadVersion version_from, SaveLoadVersion version_to)
-{
-	extern const SaveLoadVersion SAVEGAME_VERSION;
-	return version_from <= SAVEGAME_VERSION && SAVEGAME_VERSION < version_to;
-}
-
-/**
- * Get the address of the variable. Null-variables don't have an address,
- * everything else has a callback function that returns the address based
- * on the saveload data and the current object for non-globals.
- */
-inline void *GetVariableAddress(const void *object, const SaveLoad &sld)
-{
-	/* Entry is a null-variable, mostly used to read old savegames etc. */
-	if (GetVarMemType(sld.conv) == SLE_VAR_NULL) {
-		assert(sld.address_proc == nullptr);
-		return nullptr;
-	}
-
-	/* Everything else should be a non-null pointer. */
-	assert(sld.address_proc != nullptr);
-	return sld.address_proc(const_cast<void *>(object), sld.extra_data);
-}
-
 int64_t ReadValue(const void *ptr, VarType conv);
 void WriteValue(void *ptr, VarType conv, int64_t val);
 
 void SlSetArrayIndex(uint index);
 static void SlSetArrayIndex(const ConvertibleThroughBase auto &index) { SlSetArrayIndex(index.base()); }
-int SlIterateArray();
 
 
 void SlScriptSaveEmpty();

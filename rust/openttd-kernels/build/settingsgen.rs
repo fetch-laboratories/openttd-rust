@@ -411,7 +411,29 @@ fn expression(text: &str) -> Result<String, String> {
     if text.is_empty() || !text.chars().all(known) {
         return Err(format!("the expression `{text}`"));
     }
+    // The factors 0 and 1, which only line a row up with its neighbours.
+    let text = match text.split_once(" * ") {
+        Some(("0", _)) => "0",
+        Some(("1", factor)) => factor,
+        _ => text,
+    };
+    let (sign, digits) = text.split_at(usize::from(text.starts_with('-')));
+    if digits.len() > 4 && digits.bytes().all(|c| c.is_ascii_digit()) {
+        return Ok(format!("{sign}{}", grouped(digits)));
+    }
     Ok(text.replace("::", "_"))
+}
+
+/// A number with a separator before each three digits.
+fn grouped(digits: &str) -> String {
+    let mut text = String::new();
+    for (i, digit) in digits.char_indices() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push('_');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 /// The text of a C++ string literal without escapes, as a byte string literal.
@@ -468,45 +490,66 @@ fn word_lists(preamble: &Group, lists: &mut Vec<(String, String)>) -> Result<(),
 
 /// The `SettingDesc` of one row.
 fn descriptor(row: &Row<'_>, base: &str, validated: bool) -> Result<String, String> {
-    if let Some((key, _)) = row
-        .row
-        .items
-        .iter()
-        .find(|(key, _)| !KEYS.contains(&format!(" {key} ")))
-    {
+    let keys = &row.row.items;
+    if let Some((key, _)) = (keys.iter()).find(|(key, _)| !KEYS.contains(&format!(" {key} "))) {
         return Err(format!("the key `{key}`"));
     }
     let kind = row.row.name.as_str();
     let (_, what) = kind
         .split_once('_')
         .ok_or_else(|| format!("the kind `{kind}`"))?;
+    let conv = if what == "BOOL" {
+        "VarTypes::SLE_BOOL".to_owned()
+    } else {
+        var_type(row.get("type")?)?
+    };
+    let save = save(row, what, base, &conv)?;
+    let (flags, startup) = (row.flags()?, row.get("startup")?);
+    if startup != "true" && startup != "false" {
+        return Err(format!("the startup value `{startup}`"));
+    }
+    let (limits, body) = match what {
+        "LIST" => {
+            let def = text_literal(row.get("def")?)?;
+            ("Limits::NONE".to_owned(), format!("Body::List({def})"))
+        }
+        "SSTR" => ("Limits::NONE".to_owned(), string_body(row)?),
+        _ => {
+            // Only the templates of these two kinds have words.
+            let words = if what == "OMANY" || what == "MMANY" {
+                row.words()?
+            } else {
+                String::new()
+            };
+            let limits = limits(row, what, &words, validated.then_some(&conv))?;
+            (limits, int_body(row, what, &words)?)
+        }
+    };
+    Ok(format!(
+        "SettingDesc::new({flags}, {startup}, {save}, {limits}, {body})"
+    ))
+}
 
+/// The `SaveLoad` of a row, whose variable has the type `conv`.
+fn save(row: &Row<'_>, what: &str, base: &str, conv: &str) -> Result<String, String> {
+    let kind = row.row.name.as_str();
     let name = if kind.starts_with("SDTG_") {
         text_literal(row.get("name")?)?
     } else {
         format!("b\"{}\"", row.get("var")?)
     };
     let place = row.place(kind, base)?;
-    let conv = if what == "BOOL" {
-        "VarTypes::SLE_BOOL".to_owned()
-    } else {
-        var_type(row.get("type")?)?
-    };
     let (cmd, length) = match what {
         "VAR" | "BOOL" | "OMANY" | "MMANY" => ("SL_VAR", "1".to_owned()),
         "SSTR" => ("SL_RUSTSTR", "place.size".to_owned()),
         // `lengthof` of the member, where the row gives no length.
         "LIST" if kind == "SDTG_LIST" => {
             let length = row.get("length")?;
-            length
-                .parse::<u16>()
-                .map_err(|_| format!("the length `{length}`"))?;
+            let number = length.parse::<u16>();
+            number.map_err(|error| format!("the length `{length}`: {error}"))?;
             ("SL_ARR", length.to_owned())
         }
-        "LIST" => (
-            "SL_ARR",
-            "place.size / var_size(CONV)".replace("CONV", &conv),
-        ),
+        "LIST" => ("SL_ARR", format!("place.size / var_size({conv})")),
         _ => return Err(format!("the kind `{kind}`")),
     };
     let version = |key| {
@@ -514,68 +557,60 @@ fn descriptor(row: &Row<'_>, base: &str, validated: bool) -> Result<String, Stri
         identifier(version)?;
         Ok::<_, String>(format!("SaveLoadVersion::{version}"))
     };
-    let save = format!(
+    Ok(format!(
         "{{ let place = {place}; save({name}, SaveLoadType::{cmd}, place, {conv}, {length}, {}, {}) }}",
         version("from")?,
         version("to")?
-    );
-    let (flags, startup) = (row.flags()?, row.get("startup")?);
-    if startup != "true" && startup != "false" {
-        return Err(format!("the startup value `{startup}`"));
-    }
-    let string_like = |body: String| {
-        format!("SettingDesc::new({flags}, {startup}, {save}, Limits::NONE, {body})")
-    };
-    match what {
-        "LIST" => {
-            return Ok(string_like(format!(
-                "Body::List({})",
-                text_literal(row.get("def")?)?
-            )));
-        }
-        "SSTR" => {
-            // Only the template of `SDTC_SSTR` passes a length.
-            let max_length = if kind == "SDTC_SSTR" {
-                expression(row.get("length")?)?
-            } else {
-                "0".to_owned()
-            };
-            return Ok(string_like(format!(
-                "Body::String(StringSettingDesc {{ def: {}, max_length: uint({max_length}), pre_check: {}, post_callback: {} }})",
-                text_literal(row.get("def")?)?,
-                row.callback("pre_cb")?,
-                row.callback("post_cb")?
-            )));
-        }
-        _ => {}
-    }
+    ))
+}
 
-    let words = if what == "OMANY" || what == "MMANY" {
-        row.words()?
+/// The body of a string.
+fn string_body(row: &Row<'_>) -> Result<String, String> {
+    // Only the template of `SDTC_SSTR` passes a length.
+    let max_length = if row.row.name == "SDTC_SSTR" {
+        expression(row.get("length")?)?
     } else {
-        String::new()
+        "0".to_owned()
     };
+    Ok(format!(
+        "Body::String(StringSettingDesc {{ def: {}, max_length: uint({max_length}), pre_check: {}, post_callback: {} }})",
+        text_literal(row.get("def")?)?,
+        row.callback("pre_cb")?,
+        row.callback("post_cb")?
+    ))
+}
+
+/// The category and the bounds of a number; the maximum must fit the type `validated`.
+fn limits(
+    row: &Row<'_>,
+    what: &str,
+    words: &str,
+    validated: Option<&String>,
+) -> Result<String, String> {
+    let zero = || "0".to_owned();
     let (min, max, interval) = match what {
-        "BOOL" => ("0".to_owned(), "1".to_owned(), "0".to_owned()),
-        "OMANY" => ("0".to_owned(), expression(row.get("max")?)?, "0".to_owned()),
-        "MMANY" => (
-            "0".to_owned(),
-            format!("(1 << {words}.len()) - 1"),
-            "0".to_owned(),
-        ),
+        "BOOL" => (zero(), "1".to_owned(), zero()),
+        "OMANY" => (zero(), expression(row.get("max")?)?, zero()),
+        "MMANY" => (zero(), format!("(1 << {words}.len()) - 1"), zero()),
         _ => (
             expression(row.get("min")?)?,
             expression(row.get("max")?)?,
             expression(row.get("interval")?)?,
         ),
     };
-    let max = if validated {
-        format!("valid_max({max}, {conv})")
-    } else {
-        max
+    let max = match validated {
+        Some(conv) => format!("valid_max({max}, {conv})"),
+        None => max,
     };
     let cat = row.get("cat")?;
     identifier(cat)?;
+    Ok(format!(
+        "Limits {{ cat: SettingCategory::{cat}, min: int({min}), max: uint({max}), interval: int({interval}) }}"
+    ))
+}
+
+/// The body of a number.
+fn int_body(row: &Row<'_>, what: &str, words: &str) -> Result<String, String> {
     let def = match (what, row.get("def")?) {
         ("BOOL", "true") => "1".to_owned(),
         ("BOOL", "false") => "0".to_owned(),
@@ -599,11 +634,11 @@ fn descriptor(row: &Row<'_>, base: &str, validated: bool) -> Result<String, Stri
         row.callback("val_cb")?,
         row.callback("def_cb")?
     );
-    let body = match what {
+    Ok(match what {
         "BOOL" => format!("Body::Bool({int})"),
         // Only the template of `SDT_OMANY` passes `load`.
         "OMANY" => {
-            let convert = if kind == "SDT_OMANY" {
+            let convert = if row.row.name == "SDT_OMANY" {
                 row.callback("load")?
             } else {
                 "None".to_owned()
@@ -612,10 +647,7 @@ fn descriptor(row: &Row<'_>, base: &str, validated: bool) -> Result<String, Stri
         }
         "MMANY" => format!("Body::ManyOfMany({int}, {words})"),
         _ => format!("Body::Int({int})"),
-    };
-    Ok(format!(
-        "SettingDesc::new({flags}, {startup}, {save}, Limits {{ cat: SettingCategory::{cat}, min: int({min}), max: uint({max}), interval: int({interval}) }}, {body})"
-    ))
+    })
 }
 
 /// The table of one file, whose word lists go to `lists` with their names.

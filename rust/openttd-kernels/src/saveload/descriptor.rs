@@ -836,20 +836,15 @@ pub(crate) const fn var_size(conv: VarTypes) -> usize {
     }
 }
 
-/// `SaveLoad{name, cmd, conv, length, from, to, address_proc, extra}` of a setting.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the members of `SaveLoad` in the order the original's `SLE_GENERAL_NAME` lists them"
-)]
+/// `SaveLoad{name, cmd, conv, length, from, to, address_proc, extra}` of a setting between the
+/// versions `from` and `to`, whose variable is at `address_proc(object, extra)`.
 pub(crate) const fn setting_save(
     name: &'static [u8],
     cmd: SaveLoadType,
     conv: VarTypes,
     length: usize,
-    from: SaveLoadVersion,
-    to: SaveLoadVersion,
-    address_proc: SaveLoadAddrProc,
-    extra: usize,
+    (from, to): (SaveLoadVersion, SaveLoadVersion),
+    (address_proc, extra): (SaveLoadAddrProc, usize),
 ) -> SaveLoad {
     let mut sld = entry(name, cmd, extra, conv, from, to);
     sld.base.length = length as u16;

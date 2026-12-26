@@ -540,15 +540,6 @@ pub(crate) fn reset_vehicle_colour_map(pool: &Pool) {
     }
 }
 
-/// [`reset_vehicle_colour_map`] for the native `ResetVehicleColourMap`.
-#[expect(unsafe_code, reason = "the native export of the pool walk")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_reset_colour_map(
-    s: &crate::vehicle::scheduler::SchedulerServices,
-) {
-    reset_vehicle_colour_map(&s.pool());
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// Cached often queried (`NewGRF`) values.

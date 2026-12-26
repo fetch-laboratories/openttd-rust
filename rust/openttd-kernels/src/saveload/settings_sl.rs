@@ -132,9 +132,9 @@ fn load_settings(
     services: &OpenTTDSaveLoadServices,
     settings: impl Iterator<Item = &'static SettingDesc> + Clone,
     object: *mut c_void,
-    slct: &[SaveLoadCompat],
+    compat: &[SaveLoadCompat],
 ) -> Status {
-    let slt = sl_compat_table_header(services, &get_settings_desc(settings.clone(), true), slct)?;
+    let slt = sl_compat_table_header(services, &get_settings_desc(settings.clone(), true), compat)?;
 
     let array = !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY);
     if array && iterate_array(services)? == -1 {

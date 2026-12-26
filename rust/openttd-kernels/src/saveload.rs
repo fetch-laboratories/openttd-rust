@@ -2703,21 +2703,6 @@ pub extern "C" fn openttd_rust_saveload_flush(
     status(flush(services, writer))
 }
 
-/// `SlIterateArray`.
-///
-/// # Safety
-/// `index` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_iterate_array(
-    services: &OpenTTDSaveLoadServices,
-    index: *mut i32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(iterate_array(services).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *index = v }
-    }))
-}
-
 /// `ReadValue`.
 ///
 /// # Safety
@@ -3199,14 +3184,6 @@ mod tests {
     /// `SlLoadChunk` on a table chunk whose data starts with the array terminator, read
     /// from an in-place buffer: its status and the corruption message.
     fn load_table_without_header() -> (Status, Vec<u8>) {
-        let mut bytes = [ChunkType::CH_TABLE.0, 0];
-        let start = bytes.as_mut_ptr();
-        shared(|s| {
-            s.read_cursor = start;
-            // SAFETY: One past the end of `bytes`.
-            s.read_end = unsafe { start.add(bytes.len()) };
-            s.next_offs = 0;
-        });
         struct Unreached;
         impl chunks::RustChunkHandler for Unreached {
             chunks::chunk!(b"SIGN", CH_TABLE);
@@ -3215,6 +3192,15 @@ mod tests {
                 unreachable!("the chunk is corrupt before its handler runs")
             }
         }
+
+        let mut bytes = [ChunkType::CH_TABLE.0, 0];
+        let start = bytes.as_mut_ptr();
+        shared(|s| {
+            s.read_cursor = start;
+            // SAFETY: One past the end of `bytes`.
+            s.read_end = unsafe { start.add(bytes.len()) };
+            s.next_offs = 0;
+        });
         let result = chunks::load_chunk(&SERVICES, &Unreached);
         shared(|s| (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut()));
         (result, codec(|c| std::mem::take(&mut c.error)))

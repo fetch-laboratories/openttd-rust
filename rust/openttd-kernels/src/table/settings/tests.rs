@@ -47,9 +47,11 @@ fn int(sd: &SettingDesc, int: &IntSettingDesc, load: bool) -> String {
 
 /// The words of a descriptor.
 fn words(many: &[&[u8]]) -> String {
-    many.iter()
+    let quoted: Vec<String> = many
+        .iter()
         .map(|one| format!(" \"{}\"", text(one)))
-        .collect()
+        .collect();
+    quoted.concat()
 }
 
 /// A descriptor as the capture program prints it.

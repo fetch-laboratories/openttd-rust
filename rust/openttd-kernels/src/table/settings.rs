@@ -42,7 +42,26 @@ use crate::settings_internal::{
     Body, IntSettingDesc, Limits, SettingCategory, SettingDesc, SettingFlag, SettingFlags,
     StringSettingDesc, WindowPreferences as WindowDesc,
 };
-use crate::settings_table::*;
+use crate::settings_table::{
+    can_change_timetable_mode, can_update_service_interval, change_minutes_per_year,
+    change_network_restart_time, change_timekeeping_units, check_dynamic_engines,
+    check_freeform_edges, check_max_height_level, check_road_side, convert_landscape,
+    difficulty_noise_change, get_default_service_interval, get_minutes_per_year_range,
+    get_service_interval_range, invalidate_company_livery_window, invalidate_newgrf_change_windows,
+    mark_whole_screen_dirty, max_no_ais_change, max_vehicles_changed,
+    network_server_update_game_info, network_update_client_name, network_update_server_game_type,
+    network_validate_client_name, network_validate_server_name, redraw_smallmap,
+    reinit_all_windows, replace_asterisk_with_empty_password, reset_signal_variant,
+    road_veh_acceleration_model_changed, road_veh_slope_steepness_changed,
+    service_interval_settings_value_text, setting_help_wallclock, setting_title_wallclock,
+    settings_disable_elrail, settings_value_absolute, settings_value_velocity_unit,
+    setup_widget_dimensions, sprite_zoom_min_changed, station_catchment_changed,
+    station_spread_changed, town_founding_changed, train_acceleration_model_changed,
+    train_slope_steepness_changed, update_all_service_interval, update_all_town_virt_coords,
+    update_client_config_values, update_consists, update_freeform_edges, update_linkgraph_colours,
+    update_newgrf_config_palette, update_service_interval, v_position_main_toolbar,
+    v_position_statusbar, zoom_min_max_changed,
+};
 use crate::settings_type::{
     BorderFlagPresets, ClientSettings, CompanySettings, GameSettings, IndustryDensity,
     LinkGraphSettings, OLD_DIFF_LEVEL, OLD_UNITS, OLD_VDS, ParticipateSurvey, PlaceHouses,
@@ -145,13 +164,7 @@ constants! {
     MIN_SERVINT_MINUTES = order_func::MIN_SERVINT_MINUTES;
     MIN_SNOWLINE_HEIGHT = tile_type::MIN_SNOWLINE_HEIGHT;
     NETWORK_ADMIN_PORT = network_config::NETWORK_ADMIN_PORT;
-    NETWORK_CLIENT_NAME_LENGTH = network_config::NETWORK_CLIENT_NAME_LENGTH;
     NETWORK_DEFAULT_PORT = network_config::NETWORK_DEFAULT_PORT;
-    NETWORK_INVITE_CODE_LENGTH = network_config::NETWORK_INVITE_CODE_LENGTH;
-    NETWORK_INVITE_CODE_SECRET_LENGTH = network_config::NETWORK_INVITE_CODE_SECRET_LENGTH;
-    NETWORK_NAME_LENGTH = network_config::NETWORK_NAME_LENGTH;
-    NETWORK_PASSWORD_LENGTH = network_config::NETWORK_PASSWORD_LENGTH;
-    NETWORK_SECRET_KEY_LENGTH = network_config::NETWORK_SECRET_KEY_LENGTH;
     NUM_TLS = TownLayout::NUM_TLS.to_underlying();
     PH_ALLOWED_CONSTRUCTED = PlaceHouses::PH_ALLOWED_CONSTRUCTED.to_underlying();
     PH_FORBIDDEN = PlaceHouses::PH_FORBIDDEN.to_underlying();
@@ -202,6 +215,23 @@ constants! {
     ZoomLevel_Out2x = ZoomLevel::Out2x.to_underlying();
 }
 
+/// A constant that the original has as an `int` or a `uint`.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "the constructors take each `NETWORK_*_LENGTH`, far below `INT32_MAX`, as `uint32_t max_length`"
+)]
+const fn length(value: usize) -> i64 {
+    value as i64
+}
+
+const NETWORK_CLIENT_NAME_LENGTH: i64 = length(network_config::NETWORK_CLIENT_NAME_LENGTH);
+const NETWORK_INVITE_CODE_LENGTH: i64 = length(network_config::NETWORK_INVITE_CODE_LENGTH);
+const NETWORK_INVITE_CODE_SECRET_LENGTH: i64 =
+    length(network_config::NETWORK_INVITE_CODE_SECRET_LENGTH);
+const NETWORK_NAME_LENGTH: i64 = length(network_config::NETWORK_NAME_LENGTH);
+const NETWORK_PASSWORD_LENGTH: i64 = length(network_config::NETWORK_PASSWORD_LENGTH);
+const NETWORK_SECRET_KEY_LENGTH: i64 = length(network_config::NETWORK_SECRET_KEY_LENGTH);
+
 /// `to_underlying(value)` of a constant that is an integer already.
 const fn to_underlying(value: i64) -> i64 {
     value
@@ -239,7 +269,11 @@ const fn uint(value: i64) -> u32 {
 
 /// `static_assert(max <= MAX_$type)`: the maximum of a row fits its variable.
 const fn valid_max(max: i64, conv: VarTypes) -> i64 {
-    let bits = 8 * var_size(conv) as u32;
+    let bits = match var_size(conv) {
+        1 => 8,
+        2 => 16,
+        _ => 32,
+    };
     let signed = matches!(
         conv,
         VarTypes::SLE_INT8 | VarTypes::SLE_INT16 | VarTypes::SLE_INT32
@@ -343,10 +377,8 @@ const fn save(
         cmd,
         conv,
         length,
-        from,
-        to,
-        place.address,
-        place.offset,
+        (from, to),
+        (place.address, place.offset),
     )
 }
 
