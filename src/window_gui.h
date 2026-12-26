@@ -20,6 +20,7 @@
 #include "widget_type.h"
 #include "string_type.h"
 #include "abi-record-window_preferences.h"
+#include "rust/window_func_ffi.h"
 
 /**
  * Flags to describe the look of the frame
@@ -121,12 +122,6 @@ inline void DrawFrameRect(const Rect &r, Colours colour, FrameFlags flags)
 }
 
 void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_colour, std::string_view str, StringAlignment align, FontSize fs);
-
-/* window.cpp */
-using WindowList = std::list<Window *>;
-extern WindowList _z_windows;
-extern Window *_focused_window;
-
 
 /** How do we the window to be placed? */
 enum WindowPosition : uint8_t {
@@ -240,23 +235,47 @@ enum TooltipCloseCondition : uint8_t {
 	TCC_EXIT_VIEWPORT,
 };
 
-/* The record of a window, from the types above. */
+#include "abi-record-querystring.h"
+struct QueryStrings;
+extern "C" QueryString **OPENTTD_RUST_CALL openttd_rust_window_query_string(QueryStrings *querystrings, WidgetID index);
+
+/** QueryString associated to WWT_EDITBOX widgets, sorted by widget ID. Only Rust adds and removes entries. */
+struct QueryStrings : RustVector<OpenTTDQueryStringEntry> {
+	/**
+	 * Get the place of a query string, which is added if there is none.
+	 * @param index The index of the edit box.
+	 * @return The place, valid until the next one is added.
+	 */
+	QueryString *&operator[](WidgetID index) { return *openttd_rust_window_query_string(this, index); }
+
+	/**
+	 * Find the entry of an edit box.
+	 * @param index The index of the edit box.
+	 * @return The entry, or end() if there is none.
+	 */
+	const OpenTTDQueryStringEntry *find(WidgetID index) const { return std::ranges::find(this->begin(), this->end(), index, &OpenTTDQueryStringEntry::first); }
+
+	/** Count the entries of an edit box, which are one or none. */
+	size_t count(WidgetID index) const { return this->find(index) != this->end() ? 1 : 0; }
+};
+
+/* The record of a window, from the types above, and the ends of the list of windows. */
 #include "abi-record-window.h"
+#include "abi-record-window_list.h"
+extern "C" OpenTTDWindowList _window_list; ///< List of windows opened at the screen, linked in the windows from the back to the front.
 
 /**
  * Data structure for an opened window. Rust defines the members that it reads or writes, in the record.
  */
 struct Window : OpenTTDWindow {
 private:
-	static std::vector<Window *> closed_windows;
+	static const OpenTTDWindowHandler handler_table; ///< The callbacks of every C++ window.
+	friend bool CheckAbi_window();
 
 protected:
 	void InitializeData(WindowNumber window_number);
 	void InitializePositionSize(int x, int y, int min_width, int min_height);
 	virtual void FindWindowPlacementAndResize(int def_width, int def_height, bool allow_resize);
-
-	std::vector<int> scheduled_invalidation_data{}; ///< Data of scheduled OnInvalidateData() calls.
-	bool scheduled_resize = false; ///< Set if window has been resized.
 
 	/* Protected to prevent deletion anywhere outside Window::DeleteClosedWindows(). */
 	virtual ~Window();
@@ -274,22 +293,36 @@ public:
 
 	WindowDesc &window_desc; ///< Window description
 
-	std::unique_ptr<ViewportData> viewport; ///< Pointer to viewport data, if present.
-	std::map<WidgetID, QueryString*> querystrings{}; ///< QueryString associated to WWT_EDITBOX widgets.
-
-	Window *parent = nullptr; ///< Parent window.
-	WindowList::iterator z_position{};
-
 	template <class NWID>
 	inline const NWID *GetWidget(WidgetID widnum) const;
 	template <class NWID>
 	inline NWID *GetWidget(WidgetID widnum);
 
-	const Scrollbar *GetScrollbar(WidgetID widnum) const;
-	Scrollbar *GetScrollbar(WidgetID widnum);
+	inline const Scrollbar *GetScrollbar(WidgetID widnum) const;
+	inline Scrollbar *GetScrollbar(WidgetID widnum);
 
-	const QueryString *GetQueryString(WidgetID widnum) const;
-	QueryString *GetQueryString(WidgetID widnum);
+	/**
+	 * Return the querystring associated to a editbox.
+	 * @param widnum Editbox widget index
+	 * @return QueryString or nullptr.
+	 */
+	const QueryString *GetQueryString(WidgetID widnum) const
+	{
+		auto query = this->querystrings.find(widnum);
+		return query != this->querystrings.end() ? query->second : nullptr;
+	}
+
+	/**
+	 * Return the querystring associated to a editbox.
+	 * @param widnum Editbox widget index
+	 * @return QueryString or nullptr.
+	 */
+	QueryString *GetQueryString(WidgetID widnum)
+	{
+		auto query = this->querystrings.find(widnum);
+		return query != this->querystrings.end() ? query->second : nullptr;
+	}
+
 	void UpdateQueryStringSize();
 
 	virtual const struct Textbuf *GetFocusedTextbuf() const;
@@ -319,9 +352,17 @@ public:
 		this->white_border_timer = WHITE_BORDER_DURATION;
 	}
 
-	void DisableAllWidgetHighlight();
-	void SetWidgetHighlight(WidgetID widget_index, TextColour highlighted_colour);
-	bool IsWidgetHighlighted(WidgetID widget_index) const;
+	/** Disable the highlighted status of all widgets. */
+	void DisableAllWidgetHighlight() { openttd_rust_window_disable_all_widget_highlight(this); }
+
+	/**
+	 * Sets the highlighted status of a widget.
+	 * @param widget_index index of this widget in the window
+	 * @param highlighted_colour Colour of highlight, or TC_INVALID to disable.
+	 */
+	void SetWidgetHighlight(WidgetID widget_index, TextColour highlighted_colour) { openttd_rust_window_set_widget_highlight(this, widget_index, highlighted_colour); }
+
+	inline bool IsWidgetHighlighted(WidgetID widget_index) const;
 
 	/**
 	 * Sets the enabled/disabled status of a widget.
@@ -445,8 +486,15 @@ public:
 		return this->GetWidget<NWidgetCore>(widget_index)->IsLowered();
 	}
 
-	void UnfocusFocusedWidget();
-	bool SetFocusedWidget(WidgetID widget_index);
+	/** Makes no widget on this window have focus. The function however doesn't change which window has focus. */
+	void UnfocusFocusedWidget() { openttd_rust_window_unfocus_focused_widget(this); }
+
+	/**
+	 * Set focus within this window to the given widget. The function however doesn't change which window has focus.
+	 * @param widget_index Index of the widget in the window to set the focus to.
+	 * @return Focus has changed.
+	 */
+	bool SetFocusedWidget(WidgetID widget_index) { return openttd_rust_window_set_focused_widget(this, widget_index) != 0; }
 
 	EventState HandleEditBoxKey(WidgetID wid, char32_t key, uint16_t keycode);
 	virtual void InsertTextString(WidgetID wid, std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end);
@@ -454,7 +502,11 @@ public:
 	void HandleButtonClick(WidgetID widget);
 	int GetRowFromWidget(int clickpos, WidgetID widget, int padding, int line_height = -1) const { return openttd_rust_window_get_row_from_widget(this, clickpos, widget, padding, line_height); }
 
-	void RaiseButtons(bool autoraise = false);
+	/**
+	 * Raise the buttons of the window.
+	 * @param autoraise Raise only the push buttons of the window.
+	 */
+	void RaiseButtons(bool autoraise = false) { openttd_rust_window_raise_buttons(this, autoraise); }
 
 	/**
 	 * Sets the enabled/disabled status of a list of widgets.
@@ -490,21 +542,45 @@ public:
 		(this->RaiseWidgetWhenLowered(widgets), ...);
 	}
 
-	void SetWidgetDirty(WidgetID widget_index) const;
+	/**
+	 * Invalidate a widget, i.e. mark it as being changed and in need of redraw.
+	 * @param widget_index the widget to redraw.
+	 */
+	void SetWidgetDirty(WidgetID widget_index) const { openttd_rust_window_set_widget_dirty(this, widget_index); }
 
 	void DrawWidgets() const;
 	void DrawViewport() const;
 	void DrawSortButtonState(WidgetID widget, SortButtonState state) const;
 	static int SortButtonWidth();
 
-	Window *FindChildWindow(WindowClass wc = WC_INVALID) const;
-	Window *FindChildWindowById(WindowClass wc, WindowNumber number) const;
-	void CloseChildWindows(WindowClass wc = WC_INVALID) const;
-	void CloseChildWindowById(WindowClass wc, WindowNumber number) const;
-	virtual void Close(int data = 0);
-	static void DeleteClosedWindows();
+	/**
+	 * Find the Window whose parent pointer points to this window
+	 * @param wc Window class of the window to find; #WC_INVALID if class does not matter
+	 * @return a Window pointer that is the child of this window, or \c nullptr otherwise
+	 */
+	Window *FindChildWindow(WindowClass wc = WC_INVALID) const { return openttd_rust_window_find_child_window(this, wc); }
 
-	void SetDirty() const;
+	/**
+	 * Close all children a window might have in a head-recursive manner
+	 * @param wc Window class of the window to remove; #WC_INVALID if class does not matter
+	 */
+	void CloseChildWindows(WindowClass wc = WC_INVALID) const { openttd_rust_window_close_child_windows(this, wc); }
+
+	/**
+	 * Close all children a window might have in a head-recursive manner
+	 * @param wc Window class of the window to remove.
+	 * @param number Window number of the window to remove.
+	 */
+	void CloseChildWindowById(WindowClass wc, WindowNumber number) const { openttd_rust_window_close_child_window_by_id(this, wc, number); }
+
+	/** Hide the window and all its child windows, and mark them for a later deletion. */
+	virtual void Close([[maybe_unused]] int data = 0) { openttd_rust_window_base_close(this); }
+
+	/** Delete all closed windows. */
+	static void DeleteClosedWindows() { openttd_rust_delete_closed_windows(); }
+
+	/** Mark entire window as dirty (in need of re-paint) */
+	void SetDirty() const { openttd_rust_window_set_dirty(this); }
 	void ReInit(int rx = 0, int ry = 0, bool reposition = false);
 
 	/** Is window shaded currently? */
@@ -515,11 +591,15 @@ public:
 
 	void SetShaded(bool make_shaded);
 
-	void ScheduleResize();
-	void ProcessScheduledResize();
-	void InvalidateData(int data = 0, bool gui_scope = true);
-	void ProcessScheduledInvalidations();
-	void ProcessHighlightedInvalidations();
+	/** Mark this window as resized and in need of OnResize() event. */
+	void ScheduleResize() { this->scheduled_resize = true; }
+
+	/**
+	 * Mark this window's data as invalid (in need of re-computing)
+	 * @param data The data to invalidate with
+	 * @param gui_scope Whether the function is called from GUI scope.
+	 */
+	void InvalidateData(int data = 0, bool gui_scope = true) { openttd_rust_window_invalidate_data(this, data, gui_scope); }
 
 	/*** Event handling ***/
 
@@ -584,13 +664,13 @@ public:
 	/**
 	 * The window has gained focus.
 	 */
-	virtual void OnFocus();
+	virtual void OnFocus() { openttd_rust_window_base_on_focus(this); }
 
 	/**
 	 * The window has lost focus.
 	 * @param closing True iff the window has lost focus in the process of closing.
 	 */
-	virtual void OnFocusLost(bool closing);
+	virtual void OnFocusLost([[maybe_unused]] bool closing) { openttd_rust_window_base_on_focus_lost(this); }
 
 	/**
 	 * A key has been pressed.
@@ -830,34 +910,38 @@ public:
 		typedef size_t difference_type;
 		typedef std::forward_iterator_tag iterator_category;
 
-		explicit WindowIterator(WindowList::iterator start) : it(start)
-		{
-			this->Validate();
-		}
-		explicit WindowIterator(const Window *w) : it(w->z_position) {}
+		WindowIterator() = default;
+		/**
+		 * Begin at a window, even a closed one.
+		 * @param w The window, or \c nullptr to begin at the end.
+		 */
+		explicit WindowIterator(const Window *w) : it(const_cast<Window *>(w)) {}
 
 		bool operator==(const WindowIterator &other) const { return this->it == other.it; }
-		Window * operator*() const { return *this->it; }
+		Window * operator*() const { return static_cast<Window *>(this->it); }
 		WindowIterator & operator++() { this->Next(); this->Validate(); return *this; }
 
-		bool IsEnd() const { return this->it == _z_windows.end(); }
+		bool IsEnd() const { return this->it == nullptr; }
+
+		/**
+		 * Begin where the iteration over all windows does.
+		 * @return The iterator of the first window that is not closed.
+		 */
+		static WindowIterator Begin()
+		{
+			WindowIterator begin;
+			begin.it = TtoBack ? _window_list.front : _window_list.back;
+			begin.Validate();
+			return begin;
+		}
 
 	private:
-		WindowList::iterator it;
+		OpenTTDWindow *it = nullptr;
 		void Validate()
 		{
-			while (!this->IsEnd() && *this->it == nullptr) this->Next();
+			while (!this->IsEnd() && this->it->closed) this->Next();
 		}
-		void Next()
-		{
-			if constexpr (!TtoBack) {
-				++this->it;
-			} else if (this->it == _z_windows.begin()) {
-				this->it = _z_windows.end();
-			} else {
-				--this->it;
-			}
-		}
+		void Next() { this->it = TtoBack ? this->it->z_previous : this->it->z_next; }
 	};
 	using IteratorToFront = WindowIterator<false>; //!< Iterate in Z order towards front.
 	using IteratorToBack = WindowIterator<true>; //!< Iterate in Z order towards back.
@@ -869,17 +953,8 @@ public:
 	template <bool Tfront>
 	struct AllWindows {
 		AllWindows() {}
-		WindowIterator<Tfront> begin()
-		{
-			if constexpr (Tfront) {
-				auto back = _z_windows.end();
-				if (back != _z_windows.begin()) --back;
-				return WindowIterator<Tfront>(back);
-			} else {
-				return WindowIterator<Tfront>(_z_windows.begin());
-			}
-		}
-		WindowIterator<Tfront> end() { return WindowIterator<Tfront>(_z_windows.end()); }
+		WindowIterator<Tfront> begin() { return WindowIterator<Tfront>::Begin(); }
+		WindowIterator<Tfront> end() { return WindowIterator<Tfront>(); }
 	};
 	using Iterate = AllWindows<false>; //!< Iterate all windows in whatever order is easiest.
 	using IterateFromBack = AllWindows<false>; //!< Iterate all windows in Z order from back to front.
@@ -936,6 +1011,31 @@ inline const NWID *Window::GetWidget(WidgetID widnum) const
 	return const_cast<Window *>(this)->GetWidget<NWID>(widnum);
 }
 
+/**
+ * Gets the highlighted status of a widget.
+ * @param widget_index index of this widget in the window
+ * @return status of the widget ie: highlighted = true, not highlighted = false
+ */
+inline bool Window::IsWidgetHighlighted(WidgetID widget_index) const
+{
+	const NWidgetBase *nwid = this->GetWidget<NWidgetBase>(widget_index);
+	return nwid != nullptr && nwid->IsHighlighted();
+}
+
+/**
+ * Return the Scrollbar to a widget index.
+ * @param widnum Scrollbar widget index
+ * @return Scrollbar to the widget
+ */
+inline const Scrollbar *Window::GetScrollbar(WidgetID widnum) const { return this->GetWidget<NWidgetScrollbar>(widnum); }
+
+/**
+ * Return the Scrollbar to a widget index.
+ * @param widnum Scrollbar widget index
+ * @return Scrollbar to the widget
+ */
+inline Scrollbar *Window::GetScrollbar(WidgetID widnum) { return this->GetWidget<NWidgetScrollbar>(widnum); }
+
 /* What widgets and scrollbars need of a window. */
 
 inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_setup_smallest_size(this, w); }
@@ -945,6 +1045,19 @@ inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_set
  * @param w Window owning the widget.
  */
 inline void NWidgetBase::SetDirty(const Window *w) const { openttd_rust_nwidget_set_dirty(this, w); }
+
+void InitializeWindowViewport(Window *w, int x, int y, int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
+
+/**
+ * Initialize the viewport of the window.
+ * @param w            Window owning the viewport.
+ * @param focus        Either the tile index or vehicle ID to focus.
+ * @param zoom         Zoom level.
+ */
+inline void NWidgetViewport::InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
+{
+	InitializeWindowViewport(w, this->pos_x, this->pos_y, this->current_x, this->current_y, focus, zoom);
+}
 
 /**
  * Set capacity of visible elements from the size and resize properties of a widget.
@@ -981,7 +1094,7 @@ public:
 };
 
 Window *BringWindowToFrontById(WindowClass cls, WindowNumber number);
-Window *FindWindowFromPt(int x, int y);
+inline Window *FindWindowFromPt(int x, int y) { return openttd_rust_find_window_from_pt(x, y); }
 
 /**
  * Open a new window.
@@ -1037,7 +1150,7 @@ enum SpecialMouseMode : uint8_t {
 };
 extern "C" SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse, which Rust stores.
 
-void SetFocusedWindow(Window *w);
+inline void SetFocusedWindow(Window *w) { openttd_rust_set_focused_window(w); }
 
 void ScrollbarClickHandler(Window *w, NWidgetCore *nw, int x, int y);
 
@@ -1081,7 +1194,7 @@ inline void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoo
  */
 inline Viewport *IsPtInWindowViewport(const Window *w, int x, int y)
 {
-	Viewport *vp = w->viewport.get();
+	Viewport *vp = w->viewport;
 	return vp != nullptr && openttd_rust_is_pt_in_viewport(vp, x, y) != 0 ? vp : nullptr;
 }
 

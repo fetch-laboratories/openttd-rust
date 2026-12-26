@@ -21,6 +21,7 @@ use crate::raw_field::read_field;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
+use crate::window::draw_overlapped_window_for_all;
 use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::{MAX_INTERFACE_SCALE, MIN_INTERFACE_SCALE, ZoomLevel};
@@ -412,7 +413,12 @@ pub(crate) fn redraw_screen_rect(left: i32, top: i32, right: i32, bottom: i32) {
 
     (gfxinit::services().undraw_chat_message)();
 
-    (gfxinit::services().draw_overlapped_window_for_all)(left, top, right, bottom);
+    draw_overlapped_window_for_all(Rect {
+        left,
+        top,
+        right,
+        bottom,
+    });
 
     (crate::blitter::services().make_dirty)(
         left,

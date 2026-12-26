@@ -6,7 +6,8 @@
  */
 
 //! The record of a window, its handler table, the dimensions of widgets and the special mouse mode
-//! (`window_gui.h`).
+//! (`window_gui.h`). What the window system does with windows is in `window.rs`, their list in
+//! `window/list.rs`.
 //!
 //! C++ makes every window: its `Window` inherits the record, and its constructor and destructor
 //! call [`openttd_rust_window_init`] and [`openttd_rust_window_destroy`]. The safety contract: a
@@ -19,14 +20,17 @@ use crate::company_type::Owner;
 use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::{Dimension, Point, RectPadding};
 use crate::gfx_func::screen::{add_dirty_block, gui_scale};
-use crate::raw_field::record_accessors;
+use crate::industrytype::NativeVec;
+use crate::raw_field::{read_field, record_accessors, write_field};
+use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::strings_func::sink_into;
 use crate::strings_type::{EncodedString, StringID};
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::{ViewportDragDropSelectionProcess, ViewportPlaceMethod};
-use crate::viewport_type::ViewportRef;
-use crate::widget_type::{WidgetLookup, WidgetRecord, WidgetRef, find_widget};
+use crate::viewport_type::{Viewport, ViewportRef};
+use crate::widget_type::{WidgetLookup, WidgetRecord, WidgetRef, find_widget, widget_at};
+use crate::window::list;
 use crate::window_openers::openers;
 use crate::window_type::{INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
@@ -288,7 +292,7 @@ pub(crate) fn setup_widget_dimensions() {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowFlags(u16);
-impl_enum_bitset!(WindowFlags, WindowFlag, u16; test);
+impl_enum_bitset!(WindowFlags, WindowFlag, u16; test, set, reset);
 
 /// `WindowFlag`.
 #[repr(transparent)]
@@ -298,10 +302,76 @@ pub struct WindowFlag(u8);
 impl WindowFlag {
     /// Window is made sticky by user
     pub const Sticky: Self = Self(4);
+    /// Window has a widget that has a highlight.
+    pub const Highlighted: Self = Self(7);
+}
+
+/// The address of a C++ `Window`, or null. C++ compares and follows it, so it is not the record's,
+/// which `Window` has behind its vtable pointer. Only this type converts between the two.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeWindow(*mut c_void);
+
+impl NativeWindow {
+    /// `nullptr`.
+    pub(crate) const NULL: Self = Self(std::ptr::null_mut());
+    /// Where `Window` has its record: right behind the vtable pointer. `CheckAbi_window` compares.
+    const RECORD_OFFSET: usize = size_of::<*const ()>();
+
+    /// The address of a window, or null for none.
+    pub(crate) fn from_window(w: Option<WindowRef>) -> Self {
+        w.map_or(Self::NULL, |w| {
+            Self(w.as_ptr().wrapping_byte_sub(Self::RECORD_OFFSET).cast())
+        })
+    }
+
+    /// The window at the address, or none for null.
+    pub(crate) fn window(self) -> Option<WindowRef> {
+        if self == Self::NULL {
+            return None;
+        }
+        let record = self.0.wrapping_byte_add(Self::RECORD_OFFSET);
+        WindowRef::from_ptr(record.cast())
+    }
+}
+
+/// `Window::querystrings`: the query strings of the edit boxes of a window by widget ID, in the
+/// order of the IDs. A `QueryString` is C++'s.
+#[repr(C)]
+#[derive(Debug)]
+pub struct QueryStrings {
+    /// The entries, sorted by ID.
+    entries: NativeVec<QueryStringEntry>,
+}
+
+impl QueryStrings {
+    /// A window without edit boxes.
+    const fn new() -> Self {
+        Self {
+            entries: NativeVec::new(),
+        }
+    }
+
+    /// `querystrings[index]`: the place of the query string, which is null when it is new.
+    fn entry(&mut self, index: WidgetID) -> &mut *mut c_void {
+        let found = self
+            .entries
+            .binary_search_by_key(&index, |entry| entry.first);
+        let position = found.unwrap_or_else(|position| {
+            let entry = QueryStringEntry {
+                first: index,
+                second: std::ptr::null_mut(),
+            };
+            self.entries.insert(position, entry);
+            position
+        });
+        &mut self.entries[position].second
+    }
 }
 
 crate::abi::layouts! {
     fn abi_layout;
+    "QueryStrings" ["window"] => QueryStrings { entries => items };
     "WidgetDimensions" ["widget"] => WidgetDimensions {
         imgbtn, inset, vscrollbar, hscrollbar, bevel, fullbevel, framerect, frametext, matrix,
         shadebox, stickybox, debugbox, defsizebox, resizebox, closebox, captiontext, dropdowntext,
@@ -324,6 +394,19 @@ crate::abi::shared_records! {
     /// in whether a derived class may use it.
     #[derive(Debug)]
     "OpenTTDWindow" ["window"] => pub struct WindowRecord {
+        /// The window in front of this one in the list, which every walk reads.
+        pub z_next: *mut WindowRecord => "OpenTTDWindow *",
+        /// Window class
+        pub window_class: WindowClass => "WindowClass",
+        /// Whether the window is closed. It keeps its place in the list until it is freed, but no
+        /// walk finds it.
+        pub closed: bool,
+        /// Set if window has been resized.
+        pub scheduled_resize: bool,
+        /// Window number within the window class
+        pub window_number: WindowNumber => "WindowNumber",
+        /// The window behind this one in the list.
+        pub z_previous: *mut WindowRecord => "OpenTTDWindow *",
         /// The callbacks of the window.
         pub handler: *const WindowHandlerTable => "const OpenTTDWindowHandler *",
         /// Currently focused nested widget, or null if no nested widget has focus.
@@ -336,6 +419,14 @@ crate::abi::shared_records! {
         /// Selection widget (`NWID_SELECTION`) to use for shading the window. If null, window
         /// cannot shade.
         pub shade_select: *mut WidgetRecord => "NWidgetStacked *",
+        /// Pointer to viewport data, if present. C++ makes and frees it, for its member `overlay`.
+        pub viewport: *mut Viewport => "ViewportData *",
+        /// `QueryString` associated to `WWT_EDITBOX` widgets.
+        pub querystrings: QueryStrings => "QueryStrings",
+        /// Data of scheduled `OnInvalidateData()` calls.
+        pub scheduled_invalidation_data: NativeVec<i32> => "RustVector<int32_t>",
+        /// Parent window.
+        pub parent: NativeWindow => "Window *",
         /// Scale of this window -- used to determine how to resize.
         pub scale: i32,
         /// x position of left edge of the window
@@ -353,10 +444,6 @@ crate::abi::shared_records! {
         /// ID of current mouse capture widget (e.g. dragged scrollbar). `INVALID_WIDGET` if no
         /// widget has mouse capture.
         pub mouse_capture_widget: WidgetID,
-        /// Window number within the window class
-        pub window_number: WindowNumber => "WindowNumber",
-        /// Window class
-        pub window_class: WindowClass => "WindowClass",
         /// Window flags
         pub flags: WindowFlags => "WindowFlags",
         /// Timer value of the `WindowFlag::Timeout` for flags.
@@ -366,8 +453,16 @@ crate::abi::shared_records! {
         /// The owner of the content shown in this window. Company colour is acquired from this
         /// variable.
         pub owner: Owner => "Owner",
-        /// The place of the members that are still C++'s, in place of padding.
-        pub unused: [u8; 5],
+        /// In place of padding.
+        pub unused: [u8; 3],
+    }
+    /// An entry of [`QueryStrings`], with the names of a `std::map`'s.
+    #[derive(Clone, Copy, Debug)]
+    "OpenTTDQueryStringEntry" ["querystring"] => pub struct QueryStringEntry {
+        /// The index of the edit box.
+        pub first: WidgetID,
+        /// Its query string.
+        pub second: *mut c_void => "QueryString *",
     }
     /// The size of a widget, as `UpdateWidgetSize` gets and changes it.
     #[derive(Clone, Copy, Debug)]
@@ -388,10 +483,24 @@ crate::abi::service_table! {
     /// The callbacks of a kind of window. Each entry takes the window first. There is one table
     /// for all windows of C++, whose entries make the virtual calls.
     "OpenTTDWindowHandler" ["window_gui"] => pub struct WindowHandlerTable {
+        /// `Close(data)`.
+        pub close: extern "C" fn(*mut WindowRecord, i32),
+        /// Delete the window, with its record.
+        pub destroy: extern "C" fn(*mut WindowRecord),
         /// `GetWidgetString(widget, stringid)`, whose bytes go to the sink.
         pub get_widget_string: extern "C" fn(*const WindowRecord, WidgetID, StringID, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
         /// `IsNewGRFInspectable()`.
         pub is_newgrf_inspectable: extern "C" fn(*const WindowRecord) -> u8,
+        /// `OnFocus()`.
+        pub on_focus: extern "C" fn(*mut WindowRecord),
+        /// `OnFocusLost(closing)`.
+        pub on_focus_lost: extern "C" fn(*mut WindowRecord, u8),
+        /// `OnGameTick()`.
+        pub on_game_tick: extern "C" fn(*mut WindowRecord),
+        /// `OnInvalidateData(data, gui_scope)`.
+        pub on_invalidate_data: extern "C" fn(*mut WindowRecord, i32, u8),
+        /// `OnPaint()`.
+        pub on_paint: extern "C" fn(*mut WindowRecord),
         /// `OnPlaceDrag(select_method, select_proc, pt)`.
         pub on_place_drag: extern "C" fn(*mut WindowRecord, u8, u8, Point),
         /// `OnPlaceMouseUp(select_method, select_proc, pt, start_tile, end_tile)`.
@@ -400,11 +509,17 @@ crate::abi::service_table! {
         pub on_place_object: extern "C" fn(*mut WindowRecord, Point, u32),
         /// `OnPlaceObjectAbort()`.
         pub on_place_object_abort: extern "C" fn(*mut WindowRecord),
+        /// `OnResize()`.
+        pub on_resize: extern "C" fn(*mut WindowRecord),
         /// `UpdateWidgetSize(widget, size, padding, fill, resize)`.
         pub update_widget_size: extern "C" fn(*mut WindowRecord, WidgetID, *mut WidgetSize),
     }
     /// What the window system calls in C++, apart from windows.
     "OpenTTDWindowSystemServices" ["window_gui"] => pub struct Services {
+        /// `VideoDriver::GetInstance()->EditBoxGainedFocus()`.
+        pub edit_box_gained_focus: extern "C" fn(),
+        /// `VideoDriver::GetInstance()->EditBoxLostFocus()`.
+        pub edit_box_lost_focus: extern "C" fn(),
         /// `GetToolbarMaximalImageSize()`.
         pub get_toolbar_maximal_image_size: extern "C" fn(*mut Dimension),
     }
@@ -472,7 +587,7 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The bound native table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-fn services() -> &'static Services {
+pub(crate) fn services() -> &'static Services {
     // SAFETY: Bound before `main`, for the process.
     unsafe { SERVICES.table() }
 }
@@ -481,11 +596,21 @@ impl WindowRecord {
     /// A window with the original's initial values of all members.
     pub(crate) fn new(handler: *const WindowHandlerTable) -> Self {
         Self {
+            z_next: std::ptr::null_mut(),
+            window_class: WindowClass::WC_NONE,
+            closed: false,
+            scheduled_resize: false,
+            window_number: WindowNumber::from_base(0),
+            z_previous: std::ptr::null_mut(),
             handler,
             nested_focus: std::ptr::null(),
             nested_root: std::ptr::null_mut(),
             widget_lookup: WidgetLookup::new(),
             shade_select: std::ptr::null_mut(),
+            viewport: std::ptr::null_mut(),
+            querystrings: QueryStrings::new(),
+            scheduled_invalidation_data: NativeVec::new(),
+            parent: NativeWindow::NULL,
             scale: gui_scale(),
             left: 0,
             top: 0,
@@ -500,13 +625,11 @@ impl WindowRecord {
                 height: 0,
             },
             mouse_capture_widget: INVALID_WIDGET,
-            window_number: WindowNumber::from_base(0),
-            window_class: WindowClass::WC_NONE,
             flags: WindowFlags(0),
             timeout_timer: 0,
             white_border_timer: 0,
             owner: Owner::INVALID_OWNER,
-            unused: [0; 5],
+            unused: [0; 3],
         }
     }
 }
@@ -549,7 +672,11 @@ impl WindowRef {
         /// Window class
         get window_class: WindowClass;
         /// Window flags
-        get flags: WindowFlags;
+        both flags, set_flags: WindowFlags;
+        /// Set if window has been resized.
+        both scheduled_resize, set_scheduled_resize: bool;
+        /// The owner of the content shown in this window.
+        both owner, set_owner: Owner;
         @private get handler: *const WindowHandlerTable;
         @private get nested_root: *mut WidgetRecord;
     }
@@ -569,6 +696,84 @@ impl WindowRef {
         find_widget(unsafe { &raw const (*self.as_ptr()).widget_lookup }, widnum)
     }
 
+    /// Load each widget of the lookup when it is reached, in the order of the IDs.
+    pub(crate) fn widgets(self) -> impl Iterator<Item = WidgetRef> {
+        (0..).map_while(move |position| self.widget_at(position))
+    }
+
+    /// The widget at a position of the lookup, if there are that many.
+    #[expect(unsafe_code, reason = "names a member of the live record")]
+    fn widget_at(self, position: usize) -> Option<WidgetRef> {
+        // SAFETY: The module's contract; naming the member forms no reference.
+        widget_at(
+            unsafe { &raw const (*self.as_ptr()).widget_lookup },
+            position,
+        )
+    }
+
+    /// `w->nested_root`: the root of the nested tree, once it is created.
+    pub(crate) fn root(self) -> Option<WidgetRef> {
+        WidgetRef::from_ptr(self.nested_root())
+    }
+
+    /// `w->nested_focus`: the nested widget that has the focus in this window, if one has.
+    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
+    pub(crate) fn nested_focus(self) -> Option<WidgetRef> {
+        WidgetRef::from_ptr(read_field!(self.as_ptr(), nested_focus).cast_mut())
+    }
+
+    /// `w->nested_focus = widget`.
+    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
+    pub(crate) fn set_nested_focus(self, widget: Option<WidgetRef>) {
+        let widget = widget.map_or(std::ptr::null(), |widget| widget.as_ptr().cast_const());
+        write_field!(self.as_ptr(), nested_focus, widget);
+    }
+
+    /// `w->parent`: the parent window, if there is one.
+    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
+    pub(crate) fn parent(self) -> Option<Self> {
+        read_field!(self.as_ptr(), parent).window()
+    }
+
+    /// `w->querystrings.clear()`.
+    #[expect(unsafe_code, reason = "changes a member under a borrow of its own")]
+    pub(crate) fn clear_querystrings(self) {
+        // SAFETY: The module's contract; the borrow ends with the call, which enters no other code.
+        unsafe { &mut (*self.as_ptr()).querystrings.entries }.edit(Vec::clear);
+    }
+
+    /// `w->scheduled_invalidation_data.push_back(data)`.
+    #[expect(unsafe_code, reason = "changes a member under a borrow of its own")]
+    pub(crate) fn push_scheduled_invalidation(self, data: i32) {
+        // SAFETY: As for `clear_querystrings`.
+        unsafe { &mut (*self.as_ptr()).scheduled_invalidation_data }.push(data);
+    }
+
+    /// `w->scheduled_invalidation_data.clear()`.
+    #[expect(unsafe_code, reason = "changes a member under a borrow of its own")]
+    pub(crate) fn clear_scheduled_invalidations(self) {
+        // SAFETY: As for `clear_querystrings`.
+        unsafe { &mut (*self.as_ptr()).scheduled_invalidation_data }.edit(Vec::clear);
+    }
+
+    /// `w->scheduled_invalidation_data.size()`.
+    #[expect(unsafe_code, reason = "loads one element of a member")]
+    pub(crate) fn scheduled_invalidations(self) -> usize {
+        // SAFETY: The module's contract; naming the member forms no reference.
+        unsafe { NativeVec::raw_parts(&raw const (*self.as_ptr()).scheduled_invalidation_data) }.1
+    }
+
+    /// `w->scheduled_invalidation_data[position]`, if there are that many.
+    #[expect(unsafe_code, reason = "loads one element of a member")]
+    pub(crate) fn scheduled_invalidation(self, position: usize) -> Option<i32> {
+        // SAFETY: As for `scheduled_invalidations`, and the element is one of those counted.
+        unsafe {
+            let (data, count) =
+                NativeVec::raw_parts(&raw const (*self.as_ptr()).scheduled_invalidation_data);
+            (position < count).then(|| data.add(position).read())
+        }
+    }
+
     /// `UpdateWidgetSize`: update size and resize step of a widget in the window.
     pub(crate) fn update_widget_size(self, widget: WidgetID, size: &mut WidgetSize) {
         (self.callbacks().update_widget_size)(self.as_ptr(), widget, size);
@@ -580,6 +785,48 @@ impl WindowRef {
         let (sink, target) = sink_into(&mut text);
         (self.callbacks().get_widget_string)(self.as_ptr(), widget, stringid, sink, target);
         text
+    }
+
+    /// `Close`: hide the window and all its child windows, and mark them for a later deletion.
+    pub(crate) fn close(self, data: i32) {
+        (self.callbacks().close)(self.as_ptr(), data);
+    }
+
+    /// Delete the window, whose address nothing uses afterwards.
+    pub(crate) fn destroy(self) {
+        (self.callbacks().destroy)(self.as_ptr());
+    }
+
+    /// `OnFocus`: the window has gained focus.
+    pub(crate) fn on_focus(self) {
+        (self.callbacks().on_focus)(self.as_ptr());
+    }
+
+    /// `OnFocusLost`: the window has lost focus. `closing` is true iff it has lost focus in the
+    /// process of closing.
+    pub(crate) fn on_focus_lost(self, closing: bool) {
+        (self.callbacks().on_focus_lost)(self.as_ptr(), closing.into());
+    }
+
+    /// `OnGameTick`: called once per (game) tick.
+    pub(crate) fn on_game_tick(self) {
+        (self.callbacks().on_game_tick)(self.as_ptr());
+    }
+
+    /// `OnInvalidateData`: some data on this window has become invalid. `gui_scope` is whether the
+    /// call is done from GUI scope: you may not do everything when not in GUI scope.
+    pub(crate) fn on_invalidate_data(self, data: i32, gui_scope: bool) {
+        (self.callbacks().on_invalidate_data)(self.as_ptr(), data, gui_scope.into());
+    }
+
+    /// `OnPaint`: the window must be repainted.
+    pub(crate) fn on_paint(self) {
+        (self.callbacks().on_paint)(self.as_ptr());
+    }
+
+    /// `OnResize`: called after the window got resized.
+    pub(crate) fn on_resize(self) {
+        (self.callbacks().on_resize)(self.as_ptr());
     }
 
     /// `IsNewGRFInspectable`: is the data related to this window `NewGRF` inspectable?
@@ -635,10 +882,9 @@ impl WindowRef {
     }
 
     /// `w->viewport`: the viewport of the window, if it has one.
+    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
     pub(crate) fn viewport(self) -> Option<ViewportRef> {
-        ViewportRef::from_ptr((crate::window_func::services().window_viewport)(
-            self.as_ptr(),
-        ))
+        ViewportRef::from_ptr(read_field!(self.as_ptr(), viewport))
     }
 
     /// `SetDirty`: mark entire window as dirty (in need of re-paint).
@@ -725,7 +971,7 @@ pub extern "C" fn openttd_rust_setup_widget_dimensions() {
     setup_widget_dimensions();
 }
 
-/// Write the record of a new window.
+/// The constructor of `Window`: write the record and put the window in front of all others.
 ///
 /// # Safety
 /// `window` is the record of a window under construction, and `handler` lives for the process.
@@ -737,21 +983,47 @@ pub unsafe extern "C" fn openttd_rust_window_init(
 ) {
     // SAFETY: This function's contract: the memory is the caller's and holds no record yet.
     unsafe { window.write(WindowRecord::new(handler)) };
+    list::push_front(WindowRef::new(window));
 }
 
-/// Free the widgets of a window and its lookup.
+/// The destructor of `Window`, but for the viewport: take the window out of the list, and free
+/// what it owns.
 ///
 /// # Safety
 /// `window` is the record of a window under destruction, which nothing uses afterwards.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export that ends the caller's record")]
 pub unsafe extern "C" fn openttd_rust_window_destroy(window: *mut WindowRecord) {
-    // The original destroys its members from the last to the first: the lookup before the widgets.
-    // SAFETY: This function's contract; the window owns its lookup.
-    unsafe { std::ptr::drop_in_place(&raw mut (*window).widget_lookup) };
-    if let Some(root) = WidgetRef::from_ptr(WindowRef::new(window).nested_root()) {
+    let w = WindowRef::new(window);
+    // Make sure the window is closed, deletion is allowed only in `delete_closed_windows`.
+    native_assert!(w.closed());
+    list::remove(w);
+    let root = w.root();
+    // The lookup ends before the widgets that it names.
+    // SAFETY: This function's contract; the window owns these members.
+    unsafe {
+        std::ptr::drop_in_place(&raw mut (*window).querystrings);
+        std::ptr::drop_in_place(&raw mut (*window).scheduled_invalidation_data);
+        std::ptr::drop_in_place(&raw mut (*window).widget_lookup);
+    }
+    if let Some(root) = root {
         root.delete();
     }
+}
+
+/// `querystrings[index]`: the place of the query string of an edit box, which is null when it is
+/// new. It lasts until the next call for the same window.
+///
+/// # Safety
+/// `querystrings` is a member of a live window.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export that changes the caller's live window")]
+pub unsafe extern "C" fn openttd_rust_window_query_string(
+    querystrings: *mut QueryStrings,
+    index: WidgetID,
+) -> *mut *mut c_void {
+    // SAFETY: This function's contract; the borrow ends with the call.
+    unsafe { &mut *querystrings }.entry(index)
 }
 
 /// `Window::GetRowFromWidget`.

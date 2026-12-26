@@ -1749,7 +1749,7 @@ mod evidence_tests {
     extern "C" fn objectives() -> &'static crate::objectives::Services {
         &OBJECTIVES
     }
-    extern "C" fn change_window_owner(old: Owner, new: Owner) {
+    fn change_window_owner(old: Owner, new: Owner) {
         // The stations have their new owner by now.
         let station = station_owner().base();
         trace(format!(
@@ -1758,7 +1758,7 @@ mod evidence_tests {
             new.base()
         ));
     }
-    extern "C" fn close_company_windows(c: CompanyID) {
+    fn close_company_windows(c: CompanyID) {
         trace(format!("close windows {}", c.base()));
     }
     extern "C" fn delete_company(c: *mut OpenTTDCompany) {
@@ -1772,7 +1772,12 @@ mod evidence_tests {
         trace(format!("{effect:?}"));
     }
     fn window_call(effect: &crate::window_func::testing::Effect) {
-        trace(format!("{effect:?}"));
+        use crate::window_func::testing::Effect as Window;
+        match *effect {
+            Window::ChangeWindowOwner(old, new) => change_window_owner(old, new),
+            Window::CloseCompanyWindows(company) => close_company_windows(company),
+            _ => trace(format!("{effect:?}")),
+        }
     }
 
     use crate::test_kit::leak;
@@ -1845,8 +1850,6 @@ mod evidence_tests {
                 ..COMPANY_IDENTITY
             }),
             objectives,
-            change_window_owner,
-            close_company_windows,
             delete_company,
             show_buy_company_dialog,
             network_server: no,

@@ -20,6 +20,7 @@
 #include "core/geometry_func.hpp"
 #include "settings_type.h"
 #include "querystring_gui.h"
+#include "video/video_driver.hpp"
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -929,35 +930,6 @@ void NWidgetViewport::DrawSelf(const Window *w)
 	DrawOutline(w, this);
 }
 
-/**
- * Initialize the viewport of the window.
- * @param w            Window owning the viewport.
- * @param focus        Either the tile index or vehicle ID to focus.
- * @param zoom         Zoom level.
- */
-void NWidgetViewport::InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
-{
-	InitializeWindowViewport(w, this->pos_x, this->pos_y, this->current_x, this->current_y, focus, zoom);
-}
-
-/**
- * Update the position and size of the viewport (after eg a resize).
- * @param w Window owning the viewport.
- */
-void NWidgetViewport::UpdateViewportCoordinates(Window *w)
-{
-	if (w->viewport == nullptr) return;
-
-	Viewport &vp = *w->viewport;
-	vp.left = w->left + this->pos_x;
-	vp.top  = w->top + this->pos_y;
-	vp.width  = this->current_x;
-	vp.height = this->current_y;
-
-	vp.virtual_width  = ScaleByZoom(vp.width, vp.zoom);
-	vp.virtual_height = ScaleByZoom(vp.height, vp.zoom);
-}
-
 void NWidgetScrollbar::DrawSelf(const Window *w)
 {
 	if (this->current_x == 0 || this->current_y == 0) return;
@@ -1229,6 +1201,8 @@ template class NWidgetCustom<NWidgetVertical>;
 template class NWidgetCustom<NWidgetLeaf>;
 
 static const OpenTTDWindowSystemServices _rust_window_system_services{
+	.edit_box_gained_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxGainedFocus(); },
+	.edit_box_lost_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxLostFocus(); },
 	.get_toolbar_maximal_image_size = [](Dimension *size) noexcept { *size = GetToolbarMaximalImageSize(); },
 };
 /* Bound before main, as the other tables are. */
@@ -1603,21 +1577,4 @@ std::unique_ptr<NWidgetBase> MakeCompanyButtonRows(WidgetID widget_first, Widget
 	}
 	if (hor != nullptr) vert->Add(std::move(hor));
 	return vert;
-}
-
-/**
- * Unfocuses the focused widget of the window,
- * if the focused widget is contained inside the container.
- * @param parent_window Window which contains this container.
- */
-void NWidgetContainer::UnfocusWidgets(Window *parent_window)
-{
-	assert(parent_window != nullptr);
-	if (parent_window->nested_focus != nullptr) {
-		for (auto &widget : this->children) {
-			if (parent_window->nested_focus == widget) {
-				parent_window->UnfocusFocusedWidget();
-			}
-		}
-	}
 }

@@ -611,7 +611,6 @@ public:
 	/** Return whether the container is empty. */
 	inline bool IsEmpty() { return this->children.empty(); }
 
-	void UnfocusWidgets(Window *parent_window);
 	void DrawSelf(const Window *w);
 
 	/**
@@ -620,7 +619,7 @@ public:
 	 */
 	inline void Clear(Window *parent_window)
 	{
-		this->UnfocusWidgets(parent_window);
+		openttd_rust_nwidget_unfocus_widgets(this, parent_window);
 		openttd_rust_nwidget_clear(this);
 	}
 
@@ -796,9 +795,14 @@ public:
 
 	NWidgetViewport(WidgetID index) { openttd_rust_nwidget_init_viewport(this, index); }
 
-	void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
+	inline void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
 	void DrawSelf(const Window *w);
-	void UpdateViewportCoordinates(Window *w);
+
+	/**
+	 * Update the position and size of the viewport (after eg a resize).
+	 * @param w Window owning the viewport.
+	 */
+	void UpdateViewportCoordinates(Window *w) { openttd_rust_nwidget_update_viewport_coordinates(this, w); }
 };
 
 /**

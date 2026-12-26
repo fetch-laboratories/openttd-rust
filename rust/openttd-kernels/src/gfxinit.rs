@@ -60,8 +60,6 @@ crate::abi::service_table! {
         pub blitter_autodetected: *const bool,
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
         pub clear_system_sprites: extern "C" fn(),
-        /// `DrawOverlappedWindowForAll(left, top, right, bottom)`.
-        pub draw_overlapped_window_for_all: extern "C" fn(i32, i32, i32, i32),
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
         /// `VideoDriver::GetInstance() != nullptr`.

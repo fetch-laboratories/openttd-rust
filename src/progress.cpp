@@ -12,9 +12,6 @@
 
 #include "safeguards.h"
 
-/** Are we in a modal progress or not? */
-bool _in_modal_progress = false;
-
 /**
  * Set the modal progress state.
  * @param state The new state; are we modal or not?

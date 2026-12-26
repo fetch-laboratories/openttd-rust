@@ -14,11 +14,11 @@
 #include "company_type.h"
 #include "core/geometry_type.hpp"
 #include "zoom_type.h"
+#include "rust/window_func_ffi.h"
 
-Window *FindWindowById(WindowClass cls, WindowNumber number);
-Window *FindWindowByClass(WindowClass cls);
-Window *GetMainWindow();
-void ChangeWindowOwner(Owner old_owner, Owner new_owner);
+inline Window *FindWindowById(WindowClass cls, WindowNumber number) { return openttd_rust_find_window_by_id(cls, number); }
+inline Window *FindWindowByClass(WindowClass cls) { return openttd_rust_find_window_by_class(cls); }
+inline Window *GetMainWindow() { return openttd_rust_get_main_window(); }
 
 void ResizeWindow(Window *w, int x, int y, bool clamp_to_screen = true, bool schedule_resize = true);
 int PositionMainToolbar(Window *w);
@@ -35,16 +35,16 @@ void ResetWindowSystem();
 void SetupColoursAndInitialWindow();
 void InputLoop();
 
-void InvalidateWindowData(WindowClass cls, WindowNumber number, int data = 0, bool gui_scope = false);
+inline void InvalidateWindowData(WindowClass cls, WindowNumber number, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_data(cls, number, data, gui_scope); }
 void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowData(cls, number, data.base(), gui_scope); }
-void InvalidateWindowClassesData(WindowClass cls, int data = 0, bool gui_scope = false);
+inline void InvalidateWindowClassesData(WindowClass cls, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_classes_data(cls, data, gui_scope); }
 void InvalidateWindowClassesData(WindowClass cls, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowClassesData(cls, data.base(), gui_scope); }
 
 void CloseNonVitalWindows();
 void CloseAllNonVitalWindows();
 void DeleteAllMessages();
 void CloseConstructionWindows();
-void HideVitalWindows();
+inline void HideVitalWindows() { openttd_rust_hide_vital_windows(); }
 void ShowVitalWindows();
 
 /**
@@ -54,14 +54,14 @@ void ShowVitalWindows();
 void ReInitAllWindows(bool zoom_changed);
 void RescaleWindows(bool automatic, int old_scale, ZoomLevel old_gui_zoom);
 
-void SetWindowWidgetDirty(WindowClass cls, WindowNumber number, WidgetID widget_index);
-void SetWindowDirty(WindowClass cls, WindowNumber number);
-void SetWindowClassesDirty(WindowClass cls);
+inline void SetWindowWidgetDirty(WindowClass cls, WindowNumber number, WidgetID widget_index) { openttd_rust_set_window_widget_dirty(cls, number, widget_index); }
+inline void SetWindowDirty(WindowClass cls, WindowNumber number) { openttd_rust_set_window_dirty(cls, number); }
+inline void SetWindowClassesDirty(WindowClass cls) { openttd_rust_set_window_classes_dirty(cls); }
 
-void CloseWindowById(WindowClass cls, WindowNumber number, bool force = true, int data = 0);
-void CloseWindowByClass(WindowClass cls, int data = 0);
+inline void CloseWindowById(WindowClass cls, WindowNumber number, bool force = true, int data = 0) { openttd_rust_close_window_by_id(cls, number, force, data); }
+inline void CloseWindowByClass(WindowClass cls, int data = 0) { openttd_rust_close_window_by_class(cls, data); }
 
-bool EditBoxInGlobalFocus();
+inline bool EditBoxInGlobalFocus() { return openttd_rust_edit_box_in_global_focus() != 0; }
 bool FocusedWindowIsConsole();
 Point GetCaretPosition();
 

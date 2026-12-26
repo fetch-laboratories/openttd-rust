@@ -100,7 +100,7 @@ use crate::window_gui::{
     widget_dimensions,
 };
 use crate::window_type::{INVALID_WIDGET, WidgetID};
-use crate::zoom_func::scale_gui_trad;
+use crate::zoom_func::{scale_by_zoom, scale_gui_trad};
 use crate::zoom_type::ZoomLevel;
 use openttd_core::strings_type::TextDirection;
 
@@ -546,6 +546,33 @@ impl WidgetRef {
         }
     }
 
+    /// `NWidgetContainer::UnfocusWidgets`: unfocuses the focused widget of the window, if the
+    /// focused widget is contained inside the container.
+    pub(crate) fn unfocus_widgets(self, parent_window: WindowRef) {
+        if parent_window.nested_focus().is_none() {
+            return;
+        }
+        for widget in self.children() {
+            if parent_window.nested_focus() == Some(widget) {
+                parent_window.unfocus_focused_widget();
+            }
+        }
+    }
+
+    /// `NWidgetViewport::UpdateViewportCoordinates`: update the position and size of the viewport
+    /// (after eg a resize) of the window owning it.
+    pub(crate) fn update_viewport_coordinates(self, w: WindowRef) {
+        let Some(vp) = w.viewport() else { return };
+
+        vp.set_left(w.left().wrapping_add(self.pos_x()));
+        vp.set_top(w.top().wrapping_add(self.pos_y()));
+        vp.set_width(self.current_x().cast_signed());
+        vp.set_height(self.current_y().cast_signed());
+
+        vp.set_virtual_width(scale_by_zoom(vp.width(), vp.zoom()));
+        vp.set_virtual_height(scale_by_zoom(vp.height(), vp.zoom()));
+    }
+
     /// The methods of a class of a window file.
     #[expect(unsafe_code, reason = "borrows a table of the process")]
     fn custom_table(self) -> Option<&'static CustomWidget> {
@@ -868,7 +895,7 @@ impl WidgetRef {
 
     /// `GetWidgetOfType`: retrieve a widget by its type. Returns the first widget of the specified
     /// type, or none if no widget can be found. No class of a window file overrides it.
-    fn get_widget_of_type(self, tp: WidgetType) -> Option<Self> {
+    pub(crate) fn get_widget_of_type(self, tp: WidgetType) -> Option<Self> {
         let this = (self.r#type() == tp).then_some(self);
         let below = || {
             self.children()

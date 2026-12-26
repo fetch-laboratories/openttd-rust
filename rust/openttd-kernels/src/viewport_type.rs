@@ -119,13 +119,13 @@ impl ViewportRef {
     record_accessors! {
         self => self.0.as_ptr();
         /// Screen coordinate left edge of the viewport
-        get left: i32;
+        both left, set_left: i32;
         /// Screen coordinate top edge of the viewport
-        get top: i32;
+        both top, set_top: i32;
         /// Screen width of the viewport
-        get width: i32;
+        both width, set_width: i32;
         /// Screen height of the viewport
-        get height: i32;
+        both height, set_height: i32;
         /// Virtual left coordinate
         both virtual_left, set_virtual_left: i32;
         /// Virtual top coordinate

@@ -68,7 +68,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.sound = []() noexcept { SoundDriver::GetInstance()->MainLoop(); },
 		.sound_has_output = []() noexcept { return SoundDriver::GetInstance()->HasOutput(); },
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
-		.window_tick = []() noexcept { CallWindowGameTickEvent(); },
 
 		.console_exception = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<OpenTTDConsoleException *>(&f->exception); },
 		.desync_save = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, RustSaveDesyncGame); },

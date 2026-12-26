@@ -32,7 +32,6 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
 	.blitter_autodetected = &_blitter_autodetected,
 	.clear_system_sprites = []() noexcept { VideoDriver::GetInstance()->ClearSystemSprites(); },
-	.draw_overlapped_window_for_all = [](int32_t left, int32_t top, int32_t right, int32_t bottom) noexcept { DrawOverlappedWindowForAll(left, top, right, bottom); },
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
 	.has_video_driver = []() noexcept -> uint8_t { return VideoDriver::GetInstance() != nullptr; },
 	.network_after_newgrf_scan = []() noexcept { NetworkAfterNewGRFScan(); },

@@ -163,7 +163,6 @@ struct SessionFixture {
 		services.world = []() noexcept -> const OpenTTDWorldServices * { return &active->world; };
 		finance.networking = []() noexcept { return true; };
 		companies.network_server = []() noexcept { return false; };
-		world.modal = []() noexcept { return false; };
 		services.state_frame_begin = [](OpenTTDSessionFrameStorage *p) noexcept { return reinterpret_cast<OpenTTDSessionFrame *>(p); };
 		services.state_frame_end = [](OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept { return true; };
 		services.vehicle_calendar_tables = []() noexcept { return active->tables; }; services.vehicle_tick_begin = [](OpenTTDSessionFrame *) noexcept { return active->tables; };
@@ -175,7 +174,6 @@ struct SessionFixture {
 		services.station = &stations;
 		services.links = &links;
 		services.visits = &visits;
-		services.window_tick = Nothing;
 		services.news = Nothing;
 		world.landscape = &storage;
 		storage.shared = &shared;

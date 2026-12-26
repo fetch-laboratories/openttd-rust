@@ -126,6 +126,9 @@ impl WidgetType {
     /// Vertical scrollbar
     pub const NWID_VSCROLLBAR: Self = Self(34);
 
+    /// The first type that is not one of an ordinary widget.
+    const WWT_LAST: u8 = 23;
+
     /// The bit of a pushable widget type.
     const WWB_PUSHBUTTON: u8 = 1 << 7;
     /// Normal push-button (no toggle button) with custom drawing
@@ -141,6 +144,17 @@ impl WidgetType {
     /// Button with a drop-down, which does not stay pressed.
     pub const NWID_PUSHBUTTON_DROPDOWN: Self =
         Self(Self::NWID_BUTTON_DROPDOWN.0 | Self::WWB_PUSHBUTTON);
+
+    /// `type & WWB_PUSHBUTTON`: whether the widget is a push-button.
+    pub(crate) const fn is_push_button(self) -> bool {
+        self.0 & Self::WWB_PUSHBUTTON != 0
+    }
+
+    /// `(type & ~WWB_PUSHBUTTON) < WWT_LAST`: whether it is an ordinary widget, also as a
+    /// push-button.
+    pub(crate) const fn is_ordinary(self) -> bool {
+        self.0 & !Self::WWB_PUSHBUTTON < Self::WWT_LAST
+    }
 }
 
 /// `SizingType`: different forms of sizing nested widgets, using
@@ -741,6 +755,7 @@ impl WidgetRef {
         get toolbar_size: u8;
         /// Plane being displayed (for `NWID_SELECTION` only).
         both shown_plane, set_shown_plane: i32;
+        @private set highlight_colour, set_highlight_colour: TextColour;
         @private both disp_flags, set_disp_flags: NWidgetDisplayFlags;
         /// Data of the widget.
         get widget_data: WidgetData;
@@ -809,6 +824,21 @@ impl WidgetRef {
     /// `IsHighlighted`: return whether the widget is highlighted.
     pub(crate) fn is_highlighted(self) -> bool {
         self.disp_flags().test(NWidgetDisplayFlag::Highlight)
+    }
+
+    /// `SetHighlighted`: highlight the widget (blink) in a colour, or not for `TC_INVALID`. Only a
+    /// 'real' widget can be highlighted.
+    pub(crate) fn set_highlighted(self, highlight_colour: TextColour) {
+        if !self.widget_class().is_core() {
+            return;
+        }
+        let flags = self.disp_flags();
+        self.set_disp_flags(if highlight_colour == TextColour::TC_INVALID {
+            flags.reset(NWidgetDisplayFlag::Highlight)
+        } else {
+            flags.set(NWidgetDisplayFlag::Highlight)
+        });
+        self.set_highlight_colour(highlight_colour);
     }
 
     /// `SetDisabled`: disable (grey-out) or enable the widget.
@@ -921,6 +951,21 @@ pub(crate) fn find_widget(
 ) -> Option<WidgetRef> {
     // SAFETY: The lookup belongs to a live window, and the borrow ends with the call.
     unsafe { &*widget_lookup }.find(index)
+}
+
+/// The widget at a position of a lookup, if there are that many. The entry is loaded alone, so a
+/// loop over all of them holds no reference to the lookup.
+#[expect(unsafe_code, reason = "loads one entry of the lookup")]
+pub(crate) fn widget_at(widget_lookup: *const WidgetLookup, position: usize) -> Option<WidgetRef> {
+    // SAFETY: The lookup belongs to a live window, and the entry is one of those it counts.
+    let widget = unsafe {
+        let (entries, count) = NativeVec::raw_parts(&raw const (*widget_lookup).entries);
+        if position >= count {
+            return None;
+        }
+        (*entries.add(position)).second
+    };
+    WidgetRef::from_ptr(widget)
 }
 
 /// `Scrollbar`: the scrollbar part of a scrollbar widget. It holds the address of the whole widget.

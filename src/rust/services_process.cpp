@@ -233,22 +233,8 @@ static_assert(WID_SV_CLOSE_AIRPORT == 11);
 static_assert(WID_VV_START_STOP == 2 && WID_VV_LOCATION == 4 && WID_VV_REFIT == 7);
 
 static const OpenTTDWindowServices _rust_window_services{
-	.close_window_by_class = [](uint16_t cls, int32_t data) noexcept { CloseWindowByClass(static_cast<WindowClass>(cls), data); },
-	.close_window_by_id = [](uint16_t cls, int32_t number, bool force, int32_t data) noexcept { CloseWindowById(static_cast<WindowClass>(cls), number, force, data); },
 	.delete_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.find_window_by_id = [](uint16_t cls, int32_t number) noexcept -> OpenTTDWindow * { return FindWindowById(static_cast<WindowClass>(cls), number); },
-	.find_window_from_pt = [](int32_t x, int32_t y) noexcept -> OpenTTDWindow * { return FindWindowFromPt(x, y); },
 	.invalidate_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { InvalidateNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.invalidate_window_classes_data = [](uint16_t cls, int32_t data, bool gui_scope) noexcept { InvalidateWindowClassesData(static_cast<WindowClass>(cls), data, gui_scope); },
-	.invalidate_window_data = [](uint16_t cls, int32_t number, int32_t data, bool gui_scope) noexcept { InvalidateWindowData(static_cast<WindowClass>(cls), number, data, gui_scope); },
-	.set_window_classes_dirty = [](uint16_t cls) noexcept { SetWindowClassesDirty(static_cast<WindowClass>(cls)); },
-	.set_window_dirty = [](uint16_t cls, int32_t number) noexcept { SetWindowDirty(static_cast<WindowClass>(cls), number); },
-	.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget_index) noexcept { SetWindowWidgetDirty(static_cast<WindowClass>(cls), number, widget_index); },
-	.window_from_back = [](const OpenTTDWindow *previous) noexcept -> OpenTTDWindow * {
-		Window::IteratorToFront it = previous == nullptr ? Window::IterateFromBack{}.begin() : ++Window::IteratorToFront(static_cast<const Window *>(previous));
-		return it.IsEnd() ? nullptr : *it;
-	},
-	.window_viewport = [](const OpenTTDWindow *w) noexcept -> ViewportRecord * { return static_cast<const Window *>(w)->viewport.get(); },
 };
 [[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
 #include "abi-visit-OpenTTDWindowServices.hpp"

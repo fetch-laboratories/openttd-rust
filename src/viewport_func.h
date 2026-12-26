@@ -23,8 +23,6 @@ static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference i
 
 inline void SetSelectionRed(bool b) { openttd_rust_set_selection_red(b); }
 
-void InitializeWindowViewport(Window *w, int x, int y, int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-
 inline Point GetTileBelowCursor()
 {
 	Point pt;

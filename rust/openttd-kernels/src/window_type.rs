@@ -75,14 +75,28 @@ impl WindowClass {
     pub const WC_BUILD_TOOLBAR: Self = Self(3);
     /// Small map.
     pub const WC_SMALLMAP: Self = Self(8);
+    /// Error message.
+    pub const WC_ERRMSG: Self = Self(9);
     /// Tooltip window
     pub const WC_TOOLTIPS: Self = Self(10);
+    /// Query string window.
+    pub const WC_QUERY_STRING: Self = Self(11);
+    /// Popup with confirm question.
+    pub const WC_CONFIRM_POPUP_QUERY: Self = Self(12);
     /// Popup with a set of buttons, designed to ask the user a question.
     pub const WC_GOAL_QUESTION: Self = Self(13);
     /// Saveload window.
     pub const WC_SAVELOAD: Self = Self(14);
+    /// Drop down menu.
+    pub const WC_DROPDOWN_MENU: Self = Self(16);
+    /// On Screen Keyboard.
+    pub const WC_OSK: Self = Self(17);
     /// Script settings.
     pub const WC_SCRIPT_SETTINGS: Self = Self(19);
+    /// `NewGRF` parameters.
+    pub const WC_GRF_PARAMETERS: Self = Self(20);
+    /// Textfile.
+    pub const WC_TEXTFILE: Self = Self(21);
     /// Town authority.
     pub const WC_TOWN_AUTHORITY: Self = Self(22);
     /// Vehicle details.
@@ -99,6 +113,8 @@ impl WindowClass {
     pub const WC_COMPANY_COLOUR: Self = Self(28);
     /// Select station (when joining stations).
     pub const WC_SELECT_STATION: Self = Self(30);
+    /// News window.
+    pub const WC_NEWS_WINDOW: Self = Self(31);
     /// Town directory.
     pub const WC_TOWN_DIRECTORY: Self = Self(32);
     /// Sign list.
@@ -139,13 +155,19 @@ impl WindowClass {
     pub const WC_BUILD_VEHICLE: Self = Self(54);
     /// Build industry.
     pub const WC_BUILD_INDUSTRY: Self = Self(62);
+    /// Landscape generation (in Scenario Editor).
+    pub const WC_GENERATE_LANDSCAPE: Self = Self(65);
     /// Progress report of landscape generation; window numbers: 0 =
     /// `GenerationProgressWidgets`, 1 = `ScanProgressWidgets`.
     pub const WC_MODAL_PROGRESS: Self = Self(66);
+    /// Network window.
+    pub const WC_NETWORK_WINDOW: Self = Self(67);
     /// Client list.
     pub const WC_CLIENT_LIST: Self = Self(68);
     /// Network status window.
     pub const WC_NETWORK_STATUS_WINDOW: Self = Self(69);
+    /// Network ask relay window.
+    pub const WC_NETWORK_ASK_RELAY: Self = Self(70);
     /// Chatbox.
     pub const WC_SEND_NETWORK_MSG: Self = Self(72);
     /// Legend for graphs.
@@ -174,14 +196,26 @@ impl WindowClass {
     pub const WC_TOWN_CARGO_GRAPH: Self = Self(85);
     /// Company infrastructure overview.
     pub const WC_COMPANY_INFRASTRUCTURE: Self = Self(86);
+    /// Buyout company (merger).
+    pub const WC_BUY_COMPANY: Self = Self(87);
     /// Engine preview window.
     pub const WC_ENGINE_PREVIEW: Self = Self(88);
     /// Game options window.
     pub const WC_GAME_OPTIONS: Self = Self(91);
+    /// Custom currency.
+    pub const WC_CUSTOM_CURRENCY: Self = Self(92);
+    /// Console.
+    pub const WC_CONSOLE: Self = Self(95);
+    /// Highscore.
+    pub const WC_HIGHSCORE: Self = Self(97);
+    /// Endscreen.
+    pub const WC_ENDSCREEN: Self = Self(98);
     /// Script debug window.
     pub const WC_SCRIPT_DEBUG: Self = Self(99);
     /// Linkgraph legend.
     pub const WC_LINKGRAPH_LEGEND: Self = Self(102);
+    /// Save preset.
+    pub const WC_SAVE_PRESET: Self = Self(103);
     /// Invalid window.
     pub const WC_INVALID: Self = Self(0xFFFF);
 }

@@ -542,7 +542,6 @@ inline bool FillDrawPixelInfo(DrawPixelInfo *n, const Rect &r)
 }
 
 /* window.cpp */
-void DrawOverlappedWindowForAll(int left, int top, int right, int bottom);
 
 /**
  * Set or unset the ZZZ cursor.

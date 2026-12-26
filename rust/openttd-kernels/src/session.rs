@@ -189,8 +189,6 @@ pub struct Services {
     pub sound_has_output: extern "C" fn() -> bool,
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
     pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
-    /// `CallWindowGameTickEvent()`.
-    pub window_tick: extern "C" fn(),
 
     /// The frame's exception slot, which the clocks' callbacks fill.
     pub console_exception:
@@ -1348,7 +1346,7 @@ impl<'a> Session<'a> {
         }
 
         /* Don't execute the state loop during pause or when modal windows are open. */
-        if pause_mode().any() || (self.world().modal)() {
+        if pause_mode().any() || crate::progress::has_modal_progress() {
             // SAFETY: `StateGameLoop` runs serialized by the game-state mutex on the game
             // loop's thread, as do the measurements below.
             unsafe {
@@ -1361,7 +1359,7 @@ impl<'a> Session<'a> {
                 PerformanceMeasurer::paused(PerformanceElement::PFE_GL_LANDSCAPE);
             }
 
-            if !(self.world().modal)() {
+            if !crate::progress::has_modal_progress() {
                 crate::company::update_landscaping_limits(s.company());
             }
             if (s.scripts_enabled)() && game_mode() == GameMode::GM_NORMAL {
@@ -1393,7 +1391,7 @@ impl<'a> Session<'a> {
             );
             crate::company::update_landscaping_limits(s.company());
 
-            (s.window_tick)();
+            crate::window_func::call_window_game_tick_event();
             (s.news)();
         } else {
             if crate::debug::level(|l| l.desync) > 2
@@ -1443,7 +1441,7 @@ impl<'a> Session<'a> {
             }
             crate::company::update_landscaping_limits(s.company());
 
-            (s.window_tick)();
+            crate::window_func::call_window_game_tick_event();
             (s.news)();
             cur_company.restore();
         }
@@ -1511,7 +1509,7 @@ impl<'a> Session<'a> {
         }
 
         /* switch game mode? */
-        if switch_mode() != SwitchMode::SM_NONE && !(self.world().modal)() {
+        if switch_mode() != SwitchMode::SM_NONE && !crate::progress::has_modal_progress() {
             if self.switch_to_mode(switch_mode()).is_err() {
                 self.actions().push(Resume::LoopSwitch);
                 return Err(());
@@ -1543,7 +1541,7 @@ impl<'a> Session<'a> {
 
         crate::debug::debug_send_remote_messages();
 
-        if (s.company().finance.networking)() && !(self.world().modal)() {
+        if (s.company().finance.networking)() && !crate::progress::has_modal_progress() {
             /* Multiplayer */
             if crate::network_frame::game_loop(s, s.network(), self.frame, work).is_err() {
                 work.push(Resume::LoopEnd);
@@ -1709,7 +1707,6 @@ crate::abi::layouts! {
         sound,
         sound_has_output,
         vehicle_calendar_tables,
-        window_tick,
 
         console_exception,
         desync_save,

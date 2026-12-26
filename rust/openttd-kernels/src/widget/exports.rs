@@ -15,12 +15,13 @@ use super::{
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
 use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::widget_type::{
     NWidContainerFlags, NWidgetClass, ScrollOffsets, ScrollbarRef, ScrollbarStepping, SizingType,
     WidgetData, WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
 };
-use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID};
 use std::mem::MaybeUninit;
 
@@ -76,6 +77,36 @@ pub unsafe extern "C" fn openttd_rust_nwidget_delete(nwid: *mut WidgetRecord) {
 #[expect(unsafe_code, reason = "export over the caller's live objects")]
 pub unsafe extern "C" fn openttd_rust_nwidget_clear(nwid: *mut WidgetRecord) {
     live(nwid).clear();
+}
+
+/// `NWidgetContainer::UnfocusWidgets`.
+///
+/// # Safety
+/// `nwid` is a live widget, and `parent_window` a live window.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_nwidget_unfocus_widgets(
+    nwid: *mut WidgetRecord,
+    parent_window: NativeWindow,
+) {
+    native_assert!(parent_window != NativeWindow::NULL);
+    if let Some(parent_window) = parent_window.window() {
+        live(nwid).unfocus_widgets(parent_window);
+    }
+}
+
+/// `NWidgetViewport::UpdateViewportCoordinates`.
+///
+/// # Safety
+/// `nwid` is a live widget, and `w` a live window.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_nwidget_update_viewport_coordinates(
+    nwid: *mut WidgetRecord,
+    w: NativeWindow,
+) {
+    let w = w.window().expect("a live window");
+    live(nwid).update_viewport_coordinates(w);
 }
 
 /// The constructor of `NWidgetBase`: write the record.
