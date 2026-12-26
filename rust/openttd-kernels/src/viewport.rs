@@ -387,7 +387,6 @@ fn visibility(
 /// type.
 #[expect(
     unsafe_code,
-    clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     reason = "a store to the module's static; the original compares and passes `int` coordinates as unsigned"
 )]
@@ -475,7 +474,7 @@ fn viewport_add_landscape(world: &World<'_>, area: Rect) {
 
             let tilecoord = Point {
                 x: (row - column) / 2,
-                y: (row + column) / 2,
+                y: i32::midpoint(row, column),
             };
             native_assert!(column == tilecoord.y - tilecoord.x);
             native_assert!(row == tilecoord.y + tilecoord.x);

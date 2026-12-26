@@ -12,6 +12,7 @@
 use std::arch::x86 as arch;
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64 as arch;
+use std::cmp::Reverse;
 
 /// The bounding box of a sprite, in world coordinates. The fourth lane of each half is zero, so
 /// that a comparison of whole halves is one of the three coordinates.
@@ -289,7 +290,8 @@ impl Sorter {
 
             // Sort all preceding sprites by order and assign new orders in reverse (as original
             // sorter did). No two orders are equal.
-            self.preceding.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+            self.preceding
+                .sort_unstable_by_key(|&(order, _)| Reverse(order));
 
             self.nodes[at(s)].order = ORDER_COMPARED;
             self.stack.push(s); // Still need to output so push it back for now

@@ -166,32 +166,28 @@ impl ViewportDrawer {
             return;
         }
 
-        let sel;
-        if is_halftile_slope(ti.tileh) {
+        let sel = if is_halftile_slope(ti.tileh) {
             let halftile_corner = get_halftile_slope_corner(ti.tileh);
-            let sel2 =
-                SPR_HALFTILE_SELECTION_FLAT + SpriteID::from(halftile_corner.to_underlying());
             self.draw_selection_sprite(
-                sel2,
+                SPR_HALFTILE_SELECTION_FLAT + SpriteID::from(halftile_corner.to_underlying()),
                 pal,
                 ti.position(),
                 7 + HEIGHT,
                 FoundationPart::FOUNDATION_PART_HALFTILE,
             );
 
-            let opposite_corner = opposite_corner(halftile_corner);
+            let corner = opposite_corner(halftile_corner);
             let base = if is_steep_slope(ti.tileh) {
                 SPR_HALFTILE_SELECTION_DOWN
-            } else if ti.tileh & slope_with_one_corner_raised(opposite_corner) != Slope::SLOPE_FLAT
-            {
+            } else if ti.tileh & slope_with_one_corner_raised(corner) != Slope::SLOPE_FLAT {
                 SPR_HALFTILE_SELECTION_UP
             } else {
                 SPR_HALFTILE_SELECTION_FLAT
             };
-            sel = base + SpriteID::from(opposite_corner.to_underlying());
+            base + SpriteID::from(corner.to_underlying())
         } else {
-            sel = SPR_SELECT_TILE + slope_to_sprite_offset(ti.tileh);
-        }
+            SPR_SELECT_TILE + slope_to_sprite_offset(ti.tileh)
+        };
         self.draw_selection_sprite(
             sel,
             pal,
@@ -311,9 +307,9 @@ impl ViewportDrawer {
             self.draw_tile_selection_rect(world, ti, PALETTE_TILE_RED_PULSATING);
         }
 
-        let tht = get_tile_highlight_type(world, ti.tile);
+        let coverage = get_tile_highlight_type(world, ti.tile);
         // `DrawTileHighlightType`: draw tile highlight for coverage area highlight.
-        match tht {
+        match coverage {
             TileHighlightType::None => {}
             TileHighlightType::White => self.draw_tile_selection_rect(world, ti, PAL_NONE),
             TileHighlightType::Blue => {
@@ -384,7 +380,7 @@ impl ViewportDrawer {
         // Check if it's inside the outer area?
         let outersize: Point = read_field!(thd, outersize);
         if !is_redsq
-            && matches!(tht, TileHighlightType::None | TileHighlightType::Red)
+            && matches!(coverage, TileHighlightType::None | TileHighlightType::Red)
             && outersize.x > 0
         {
             let offs: Point = read_field!(thd, offs);
