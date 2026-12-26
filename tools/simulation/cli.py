@@ -15,7 +15,13 @@ from typing import Any
 
 from validation_execution import file_lock
 
-from . import candidate_alone, configuration, continuation, reference_stops
+from . import (
+    candidate_alone,
+    configuration,
+    continuation,
+    memcheck,
+    reference_stops,
+)
 from .game import copy_runtime, link_or_copy
 from .instructions import Profiling, digest
 from .models import ROOT, Result, Scenario
@@ -69,6 +75,14 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         help=(
             "with --sanitize: run the candidate only and compare nothing; a "
             "scenario whose candidate reports something then runs both games"
+        ),
+    )
+    parser.add_argument(
+        "--memcheck",
+        action="store_true",
+        help=(
+            "run the ordinary candidate only, under Valgrind's memcheck; every "
+            "report fails its scenario, and nothing is compared"
         ),
     )
     parser.add_argument(
@@ -166,6 +180,17 @@ def check_sanitized(
         )
     if args.candidate_alone and (not sanitize or args.self):
         parser.error("--candidate-alone requires --sanitize, without --self")
+    if args.memcheck and (
+        sanitize
+        or args.self
+        or args.instructions
+        or args.pass_count
+        or args.benchmark
+        or args.frozen_runtimes
+    ):
+        parser.error("--memcheck runs the ordinary candidate alone, without profiling")
+    if args.memcheck and not memcheck.installed():
+        parser.error("--memcheck needs valgrind on PATH")
 
 
 def check_run_dir(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -190,6 +215,8 @@ def main(driver: ModuleType | None = None) -> int:
         import migration as driver
 
     migration = driver
+    parser = argument_parser()
+    args = parser.parse_args()
     configuration.configure(
         configuration.Configuration(
             common_local=migration.COMMON_LOCAL,
@@ -197,10 +224,9 @@ def main(driver: ModuleType | None = None) -> int:
             reference_build=migration.REFERENCE_BUILD,
             candidate_build=migration.CANDIDATE_BUILD,
             sanitize=migration.SANITIZE,
+            memcheck=args.memcheck,
         )
     )
-    parser = argument_parser()
-    args = parser.parse_args()
 
     if args.jobs < 1:
         parser.error("--jobs must be positive")
@@ -571,11 +597,15 @@ def run_simulation(
 
 
 def scenario_runner(args: argparse.Namespace) -> Callable[..., Result]:
+    if args.memcheck:
+        return partial(candidate_alone.run, None)
     pair = partial(reference_stops.run, run_scenario)
     return partial(candidate_alone.run, pair) if args.candidate_alone else pair
 
 
 def report_mode(args: argparse.Namespace) -> str:
+    if args.memcheck:
+        return "memcheck"
     if args.candidate_alone:
         return "candidate-alone"
     return "reference-vs-reference" if args.self else "reference-vs-candidate"
@@ -596,6 +626,7 @@ def run_options(
         names=list(args.names),
         sanitize=bool(migration.SANITIZE),
         candidate_alone=args.candidate_alone,
+        memcheck=args.memcheck,
     )
 
 

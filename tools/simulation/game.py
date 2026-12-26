@@ -16,6 +16,7 @@ from typing import IO, Any, Literal, cast
 
 from validation_execution import file_lock
 
+from . import memcheck
 from .configuration import configuration
 from .console_adapter import prepared_console
 from .console_settings import refuse_unsaved
@@ -375,6 +376,8 @@ def prepare_game(
         from . import sanitizers
 
         env.update(sanitizers.environment(run_dir))
+    if configuration().memcheck:
+        command = [*memcheck.command(run_dir), *command]
     plan = Plan(
         dir=run_dir,
         command=command,

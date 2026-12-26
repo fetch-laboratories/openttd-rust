@@ -1,0 +1,62 @@
+"""Games of the ordinary candidate under Valgrind's memcheck: `simulate --memcheck`.
+
+Memcheck sees what the sanitized games do not (#1533): a read of memory that
+nothing has written, and accesses inside libraries that are not instrumented.
+`candidate_alone` runs the games; every report fails its scenario.
+"""
+
+import re
+import shutil
+from collections.abc import Iterator
+from html import unescape
+from pathlib import Path
+
+# Each game's reports, in its folder; a forked process writes its own file.
+REPORTS = "memcheck"
+OPTIONS = (
+    "--quiet",
+    "--error-limit=no",
+    "--num-callers=30",
+    "--child-silent-after-fork=yes",
+    "--xml=yes",
+)
+ERROR = re.compile(r"<error>.*?</error>", re.S)
+FRAME = re.compile(r"<frame>(.*?)</frame>", re.S)
+RUST_HASH = re.compile(r"::h[0-9a-f]{16}$")
+
+
+def installed() -> bool:
+    return shutil.which("valgrind") is not None
+
+
+def command(run_dir: Path) -> list[str]:
+    """What the launch of the game in `run_dir` begins with."""
+    folder = run_dir / REPORTS
+    folder.mkdir(exist_ok=True)
+    return ["valgrind", *OPTIONS, f"--xml-file={folder / 'report.%p.xml'}"]
+
+
+def field(text: str, name: str) -> str:
+    found = re.search(rf"<{name}>(.*?)</{name}>", text, re.S)
+    return unescape(found[1]) if found else ""
+
+
+def site(error: str, game: str) -> str:
+    """The first frame in the game itself, or else the first of all."""
+    frames = FRAME.findall(error.split("</stack>")[0])
+    own = [frame for frame in frames if Path(field(frame, "obj")).name == game]
+    frame = (own or frames or [""])[0]
+    place = RUST_HASH.sub("", field(frame, "fn")) or "?"
+    line = field(frame, "line")
+    return f"{place} ({field(frame, 'file')}:{line})" if line else place
+
+
+def reports(folder: Path) -> Iterator[tuple[str, str]]:
+    """Each report under `folder`: its kind and site, and its text. A game that
+    was stopped leaves its file open, so this reads whole errors, not a tree."""
+    for path in sorted(folder.rglob(f"{REPORTS}/report.*.xml")):
+        text = path.read_text(errors="replace")
+        game = Path(field(text, "exe")).name
+        for error in ERROR.findall(text):
+            kind = field(error, "kind")
+            yield f"Memcheck {kind} in {site(error, game)}", error

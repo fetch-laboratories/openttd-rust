@@ -13,7 +13,15 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch
 
-from simulation import candidate_alone, cli, configuration, core, game, sanitizers
+from simulation import (
+    candidate_alone,
+    cli,
+    configuration,
+    core,
+    game,
+    memcheck,
+    sanitizers,
+)
 
 import migration
 
@@ -106,6 +114,18 @@ OVERFLOW = (
 OVERFLOW_KEY = "UBSan src/a.cpp in Foo(int): shift exponent N"
 
 
+MEMCHECK_XML = """<valgrindoutput><args><argv><exe>/run/openttd-rust</exe></argv></args>
+<error><kind>UninitCondition</kind><stack>
+<frame><obj>/lib/libc.so.6</obj><fn>memcmp</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>kernels::orders::reallocate::h0123456789abcdef</fn>
+<file>orders.rs</file><line>372</line></frame></stack>
+<auxwhat>created by</auxwhat><stack><frame><obj>/run/openttd-rust</obj><fn>x</fn></frame></stack>
+</error>
+<error><kind>InvalidRead</kind><stack>
+<frame><obj>/lib/libc.so.6</obj><fn>__strlen_avx2</fn></frame></stack></error>
+<error><kind>InvalidWrite</kind><stack>"""
+
+
 class CandidateAloneTests(unittest.TestCase):
     """`simulate --sanitize --candidate-alone` (#1533)."""
 
@@ -120,6 +140,7 @@ class CandidateAloneTests(unittest.TestCase):
         # What the candidate's plain game, or a preparation game, writes.
         self.stderr = ""
         self.prepared_stderr: str | None = None
+        self.memcheck = ""
         self.prepare_error: Exception | None = None
         # The pair's result.
         self.original: list[str] = []
@@ -154,6 +175,9 @@ class CandidateAloneTests(unittest.TestCase):
         self.games.append((str(binary), folder.parent.name))
         folder.mkdir(parents=True)
         (folder / "stderr.log").write_text("" if desync else self.stderr)
+        if self.memcheck and not desync:
+            (folder / memcheck.REPORTS).mkdir()
+            (folder / memcheck.REPORTS / "report.7.xml").write_text(self.memcheck)
         return {"exit": self.exit, "snapshots": [folder / self.save]}
 
     def pair(self, scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
@@ -181,12 +205,12 @@ class CandidateAloneTests(unittest.TestCase):
             "sanitizer": {"original": self.original},
         }
 
-    def run_one(self) -> dict[str, Any]:
+    def run_one(self, pair: bool = True) -> dict[str, Any]:
         self.games.clear()
         self.pairs.clear()
         return dict(
             candidate_alone.run(
-                cast(Any, self.pair),
+                cast(Any, self.pair) if pair else None,
                 cast(Any, {"name": "one"}),
                 {"reference": Path("reference"), "candidate": Path("candidate")},
                 {
@@ -301,6 +325,26 @@ class CandidateAloneTests(unittest.TestCase):
         self.pair_problems = ["snapshots: candidate exited with 1"]
         self.assertFalse(self.run_one()["passed"])
 
+    def test_without_a_pair_a_report_fails_with_its_site(self) -> None:
+        """`simulate --memcheck`: a game's XML, cut off as a stopped game leaves it."""
+        self.assertTrue(self.run_one(pair=False)["passed"])
+        self.memcheck = MEMCHECK_XML
+        result = self.run_one(pair=False)
+        self.assertEqual(self.pairs, [])
+        self.assertFalse(result["passed"])
+        self.assertEqual(
+            result["problems"],
+            [
+                "Memcheck InvalidRead in __strlen_avx2",
+                "Memcheck UninitCondition in kernels::orders::reallocate (orders.rs:372)",
+            ],
+        )
+        self.assertTrue(self.folder().exists())
+        self.memcheck, self.prepare_error = "", RuntimeError("no console")
+        self.assertEqual(
+            self.run_one(pair=False)["problems"], ["RuntimeError: no console"]
+        )
+
     def test_the_option_needs_sanitized_games(self) -> None:
         for sanitize, extra in ((False, []), (True, ["--self"])):
             with (
@@ -315,6 +359,31 @@ class CandidateAloneTests(unittest.TestCase):
             ):
                 cli.main(migration)
             self.assertIn("--candidate-alone requires --sanitize", shown.getvalue())
+
+    def test_memcheck_wraps_each_game_of_the_ordinary_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            command = memcheck.command(Path(directory))
+            self.assertEqual(command[0], "valgrind")
+            self.assertIn(f"--xml-file={directory}/memcheck/report.%p.xml", command)
+            self.assertTrue((Path(directory) / "memcheck").is_dir())
+        for sanitize, extra, found, message in (
+            (True, [], True, "runs the ordinary candidate alone"),
+            (False, ["--self"], True, "runs the ordinary candidate alone"),
+            (False, [], False, "needs valgrind on PATH"),
+        ):
+            with (
+                self.subTest(message, sanitize=sanitize),
+                patch.object(migration, "SANITIZE", sanitize),
+                patch.object(memcheck, "installed", return_value=found),
+                patch.object(configuration, "_current", configuration.configuration()),
+                patch.object(
+                    sys, "argv", ["simulate.py", "--memcheck", *extra, "--list"]
+                ),
+                contextlib.redirect_stderr(io.StringIO()) as shown,
+                self.assertRaises(SystemExit),
+            ):
+                cli.main(migration)
+            self.assertIn(message, shown.getvalue())
 
 
 class ReportTests(unittest.TestCase):
