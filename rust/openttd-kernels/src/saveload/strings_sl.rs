@@ -253,8 +253,11 @@ mod tests {
 
 #[cfg(test)]
 mod conversion_tests {
-    use super::super::test_codec::TestCodec;
-    use super::super::{OpenTTDSaveLoadServices, SaveLoadVersion, VarType, VarTypes, write_value};
+    use super::super::test_codec::{TestCodec, gamma};
+    use super::super::{
+        OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, VarType, VarTypes, std_string,
+        write_value,
+    };
     use super::{initialize_old_names, reset_old_names, with_old_names};
     use std::ffi::c_void;
 
@@ -294,5 +297,66 @@ mod conversion_tests {
         );
         assert_eq!(string, "N\u{20AC}1".as_bytes());
         reset_old_names();
+    }
+
+    /// `std::string::data` and `length` of the test's `Vec<u8>`.
+    #[expect(unsafe_code, reason = "the test's string and the codec's length slot")]
+    extern "C" fn data(ptr: *const c_void, length: *mut usize) -> *const u8 {
+        // SAFETY: As `resize`.
+        unsafe {
+            let string = &*ptr.cast::<Vec<u8>>();
+            *length = string.len();
+            string.as_ptr()
+        }
+    }
+    extern "C" fn replay(
+        _: *const u8,
+        _: usize,
+        _: *const crate::encoded::View,
+        _: *const crate::encoded::Diagnostic,
+    ) -> bool {
+        true
+    }
+
+    /// `SlStdString` reencodes the encoded strings of old saves, in the native string: from the
+    /// escape style before version 350, with the codes of before version 169, and with
+    /// unsigned numbers before version 353. The values are those of the original's
+    /// `FixSCCEncoded` and `FixSCCEncodedNegative` test cases (`src/tests/string_func.cpp`), the
+    /// first one of both in turn.
+    #[test]
+    fn old_encoded_strings_are_reencoded_in_the_native_string() {
+        let unsigned = "\u{E000}22\u{1E}\u{E002}ffffffffffffffff";
+        let negative = "\u{E000}777\u{1E}\u{E002}-1";
+        for (version, saved, expected) in [
+            (349, "\u{E000}22:-1", unsigned),
+            (168, "\u{E028}0:\u{E028}1", "\u{E000}0\u{1E}\u{E000}1"),
+            (349, "\u{E000}4:\"Foo\"", "\u{E000}4\u{1E}\u{E003}Foo"),
+            (352, negative, "\u{E000}777\u{1E}\u{E002}ffffffffffffffff"),
+            (353, negative, negative),
+        ] {
+            let codec = TestCodec::new(SaveLoadVersion(version));
+            let shared = crate::services::Services {
+                string_data: data,
+                ..crate::services::fixture()
+            };
+            let services = OpenTTDSaveLoadServices {
+                shared: &raw const shared,
+                string_resize: resize,
+                replay_encoded: replay,
+                ..codec.services()
+            };
+            let mut string = b"previous".to_vec();
+            let bytes = [gamma(saved.len()).as_slice(), saved.as_bytes()].concat();
+            let loaded =
+                TestCodec::read_with(&services, SaveLoadAction::SLA_LOAD, &bytes, |services| {
+                    std_string(
+                        services,
+                        (&raw mut string).cast(),
+                        VarType::from(VarTypes::SLE_STR.or(VarTypes::SLF_ALLOW_CONTROL)),
+                    )
+                });
+            assert_eq!((loaded.status, loaded.unread), (Ok(()), 0), "{version}");
+            assert_eq!(string, expected.as_bytes(), "{version}: {saved:?}");
+        }
     }
 }
