@@ -266,6 +266,16 @@ class SimulationDeterminismTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         self.assertIn("misspelled", stderr.getvalue())
 
+    def test_the_memory_check_names_default_scenarios_once(self) -> None:
+        """A renamed scenario would stop the whole run at its selection (#1533)."""
+        path = simulate.ROOT / "tools/simulation/memory-check.txt"
+        lines = path.read_text().splitlines()
+        names = [line for line in lines if not line.startswith("#")]
+        self.assertGreater(len(names), 100)
+        self.assertEqual(len(names), len(set(names)))
+        default = {scenario["name"] for scenario in simulate.scenario_list(False)}
+        self.assertEqual(set(names) - default, set())
+
     def test_exact_and_substring_selectors_preserve_selection(self) -> None:
         output = io.StringIO()
         with (
