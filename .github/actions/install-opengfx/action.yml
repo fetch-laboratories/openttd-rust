@@ -10,6 +10,24 @@ runs:
         path: ${{ runner.temp }}/opengfx-0.6.0-all.zip
         key: opengfx-0.6.0-${{ runner.os }}
 
+    # GitHub's own Windows image has no unzip (#1573); Python reads the archive there.
+    - name: Provide unzip
+      shell: bash
+      run: |
+        if command -v unzip >/dev/null; then exit 0; fi
+        bin="$RUNNER_TEMP/opengfx-unzip"
+        mkdir -p "$bin"
+        cat > "$bin/unzip" <<'SH'
+        #!/bin/bash
+        # The two forms used below: unzip -tq ARCHIVE, and unzip -o ARCHIVE -d DESTINATION.
+        if [ "$1" = -tq ]; then
+          exec python -c 'import sys, zipfile; sys.exit(zipfile.ZipFile(sys.argv[1]).testzip() is not None)' "$2"
+        fi
+        exec python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$2" "$4"
+        SH
+        chmod +x "$bin/unzip"
+        echo "$bin" >> "$GITHUB_PATH"
+
     - name: Download and validate OpenGFX archive
       if: steps.archive.outputs.cache-hit != 'true'
       shell: bash

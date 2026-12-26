@@ -150,7 +150,7 @@ jobs:
   # confirmed the save; after an unconfirmed save the job runs and refreshes the cache.
   windows:
     needs: [policy, platform-reference]
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' || github.event_name == 'workflow_dispatch') && inputs.profile != 'native' && needs.policy.outputs.windows-saved != 'true' }}
+    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' || github.event_name == 'workflow_dispatch') && needs.policy.outputs.windows-saved != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -165,6 +165,9 @@ jobs:
       checkout-ref: ${{ inputs.checkout-ref }}
       arch: ${{ matrix.arch }}
       semantic-subset: ${{ needs.platform-reference.result == 'success' }}
+      # Native builds and tests Windows before the queue on a free runner: each Windows-only
+      # error from 12-21 to 12-26 first failed in the queue or a paid platform run (#1573).
+      free-runner: ${{ inputs.profile == 'native' }}
       cache-only: ${{ inputs.checkout-ref == '' && github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' && needs.policy.outputs.covered == 'true' }}
 
   # Keeps the 32-bit Rust tests Windows x86 supplied, wherever that job ran them (#899),
@@ -249,11 +252,9 @@ jobs:
         import json
         import os
         results = json.loads(os.environ['RESULTS'])
-        required = ['linux', 'check_annotations', 'rust-32bit']
-        if os.environ['PROFILE'] in ('platform', 'full'):
-            required.append('windows')
-        elif os.environ['PROFILE'] != 'native':
+        if os.environ['PROFILE'] not in ('native', 'platform', 'full'):
             raise SystemExit('Unsupported platform profile')
+        required = ['linux', 'windows', 'check_annotations', 'rust-32bit']
         failed = [job for job in required if results.get(job, {}).get('result') != 'success']
         if failed:
             raise SystemExit(f'Required builds/checks did not succeed: {failed}')
