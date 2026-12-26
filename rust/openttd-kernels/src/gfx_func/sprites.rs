@@ -577,3 +577,47 @@ pub unsafe extern "C" fn openttd_rust_get_sprite_size(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::get_aligned_position;
+    use crate::geometry_type::{Dimension, Rect};
+    use crate::gfx_type::StringAlignment;
+    use crate::language::testing::set_right_to_left;
+
+    /// `GetAlignedPosition` (`widget.cpp`): a right-to-left language swaps the sides, unless the
+    /// alignment is forced. Every image of the game is centred or forced, so no window shows it.
+    #[test]
+    fn an_image_changes_sides_in_a_right_to_left_language() {
+        let r = Rect {
+            left: 10,
+            top: 20,
+            right: 59,
+            bottom: 49,
+        };
+        let d = Dimension {
+            width: 10,
+            height: 6,
+        };
+        let sides = || {
+            [
+                StringAlignment::SA_LEFT,
+                StringAlignment::SA_HOR_CENTER,
+                StringAlignment::SA_RIGHT,
+                StringAlignment::SA_RIGHT.with(StringAlignment::SA_FORCE),
+            ]
+            .map(|align| get_aligned_position(r, d, align).x)
+        };
+        assert_eq!(sides(), [10, 30, 50, 50]);
+        set_right_to_left();
+        assert_eq!(sides(), [50, 30, 10, 50]);
+
+        let heights = [
+            StringAlignment::SA_TOP,
+            StringAlignment::SA_VERT_CENTER,
+            StringAlignment::SA_BOTTOM,
+        ]
+        .map(|align| get_aligned_position(r, d, align).y);
+        assert_eq!(heights, [20, 32, 44]);
+    }
+}
