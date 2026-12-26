@@ -2969,10 +2969,6 @@ pub(crate) fn check_build_above_road(
     x.check_build_above_road(x.c(cost), tile, flags);
 }
 
-// The exports below are the native facades' shims: each takes the command's parameters as
-// base integers, with the facade's scratch results, and builds the command's argument
-// struct. Every entry shares the module's contract.
-
 /// `UpdateNearestTownForRoadTiles`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]

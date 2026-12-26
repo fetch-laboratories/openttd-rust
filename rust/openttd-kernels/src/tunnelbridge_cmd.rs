@@ -2012,10 +2012,6 @@ pub(crate) fn terraform_tile_tunnel_bridge(
     x.terraform_tile_tunnel_bridge(x.c(cost), x.c(res), tile, flags, z_new, tileh_new);
 }
 
-// The exports below are the native facades' shims: each takes the command's parameters as
-// base integers and builds the command's argument struct, with the original's local results
-// on this stack frame. Every entry shares the module's contract.
-
 /// `_build_tunnel_endtile`, for the GUI.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]

@@ -1111,10 +1111,6 @@ pub(crate) fn check_build_above_water(
     x.check_build_above_water(x.c(cost), tile, flags, height);
 }
 
-// The exports below are the native facades' shims: each takes the command's parameters as
-// base integers and builds the command's argument struct. Every entry shares the module's
-// contract.
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWaterCommandServices" ["common"] => WaterCommandServices {

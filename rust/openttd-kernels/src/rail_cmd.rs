@@ -3366,10 +3366,6 @@ pub(crate) unsafe fn check_build_above_track(
     x.check_build_above_track(x.c(cost), tile, flags);
 }
 
-// The exports below are the native command facades' shims: each takes the command's
-// parameters as base integers, with the facade's scratch results, and builds the command's
-// argument struct. Every entry shares the module's contract.
-
 #[cfg(test)]
 mod tests {
     use super::*;
