@@ -78,7 +78,6 @@ struct OpenTTDSessionServices {
 	SaveOrLoadResult (*load)(OpenTTDSessionFrame *, OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(load);
 	OpenTTDNetworkActionsStorage *(*network_actions)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(network_actions);
 	bool (*newgrfs_scanned)(OpenTTDSessionFrame *, NewGRFScanCallback *) noexcept OPENTTD_SERVICE_DEFAULT(newgrfs_scanned);
-	bool (*post_ai)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(post_ai);
 	const OpenTTDRoadCommandContext *(*road_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_begin);
 	void (*road_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_end);
 	SaveOrLoadResult (*save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);

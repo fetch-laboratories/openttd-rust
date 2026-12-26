@@ -381,11 +381,6 @@ void DrawFoundation(TileInfo *ti, Foundation f)
 	}
 }
 
-void DoClearSquare(TileIndex tile)
-{
-	openttd_rust_clear_square(tile.base(), &GetRustSharedServices());
-}
-
 /**
  * Returns information about trackdirs and signal states.
  * If there is any trackbit at 'side', return all trackdirbits.

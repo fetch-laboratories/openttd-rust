@@ -20,12 +20,6 @@
 class AI {
 public:
 	/**
-	 * Is it possible to start a new AI company?
-	 * @return True if a new AI company can be started.
-	 */
-	static bool CanStartNew();
-
-	/**
 	 * Start a new AI company.
 	 * @param company At which slot the AI company should start.
 	 */
@@ -89,8 +83,6 @@ public:
 
 	/** Wrapper function for AIScanner::GetAIConsoleList */
 	static void GetConsoleList(std::string &output, bool newest_only);
-	/** Wrapper function for AIScanner::GetAIConsoleLibraryList */
-	static void GetConsoleLibraryList(std::string &output);
 	/** Wrapper function for AIScanner::GetAIInfoList */
 	static const ScriptInfoList *GetInfoList();
 	/** Wrapper function for AIScanner::GetUniqueAIInfoList */

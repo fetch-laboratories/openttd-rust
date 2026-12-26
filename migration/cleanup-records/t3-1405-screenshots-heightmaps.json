@@ -29,10 +29,10 @@
             "rust/expanded.rs | openttd_rust_screenshot_bind": 1,
             "rust/expanded.rs | openttd_rust_screenshot_confirmation": 1
         },
-        "reason": "The faces of the screenshots: MakeScreenshot for the console and the crash log, with the path it wrote; MakeScreenshotWithConfirm for the toolbar and the screenshot window; the body that the main thread's queue runs and the answer to the question, which C++ calls back; the binding of the table; and GetHeightmapDimensions, which replaces an export that took a C++ decoder. Three exports go: that one, openttd_rust_viewport_do_draw and openttd_rust_random_access_file_open.",
+        "reason": "The faces of the screenshots: MakeScreenshot for the crash log, with the path it wrote; MakeScreenshotWithConfirm for the toolbar and the screenshot window; the body that the main thread's queue runs and the answer to the question, which C++ calls back; the binding of the table; and GetHeightmapDimensions, which replaces an export that took a C++ decoder. Three exports go: that one, openttd_rust_viewport_do_draw and openttd_rust_random_access_file_open.",
         "existing_alternatives": "None: each has a C++ caller, or is called back from a C++ queue or window.",
         "retirement_condition": "Each export with its last C++ caller.",
-        "retiring_owner": "#1399 PR 2 and #1523 PR 1b (openttd_rust_make_screenshot, openttd_rust_full_screenshot_path); #1509 (openttd_rust_make_screenshot_with_confirm); #1522 (openttd_rust_real_make_screenshot); #1508 (openttd_rust_screenshot_confirmation); #1517 (openttd_rust_heightmap_dimensions); openttd_rust_screenshot_bind with the table's last slot"
+        "retiring_owner": "#1523 PR 1b (openttd_rust_make_screenshot, openttd_rust_full_screenshot_path); #1509 (openttd_rust_make_screenshot_with_confirm); #1522 (openttd_rust_real_make_screenshot); #1508 (openttd_rust_screenshot_confirmation); #1517 (openttd_rust_heightmap_dimensions); openttd_rust_screenshot_bind with the table's last slot"
     },
     {
         "kind": "growth",

@@ -134,13 +134,6 @@ pub(crate) fn can_start_new(s: &crate::company::Services) -> bool {
         || ((s.network_server)() && settings_game().ai.ai_in_multiplayer.get())
 }
 
-/// `AI::CanStartNew` for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_can_start_new() -> u8 {
-    u8::from(can_start_new(crate::command_post::company()))
-}
-
 /// `AI::StartNew`: start a new AI company at the slot of `company`.
 #[expect(
     unsafe_code,

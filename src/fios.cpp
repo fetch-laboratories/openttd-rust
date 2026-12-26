@@ -58,17 +58,6 @@ void FileList::BuildFileList(AbstractFileType abstract_filetype, SaveLoadOperati
 }
 
 /**
- * Find file information of a file by its name from the file list.
- * @param file The filename to return information about. Can be the actual name
- *             or a numbered entry into the filename list.
- * @return The information on the file, or \c nullptr if the file is not available.
- */
-const FiosItem *FileList::FindItem(std::string_view file)
-{
-	return openttd_rust_file_list_find_item(this, RustByteSpan(file));
-}
-
-/**
  * Get the current path/working directory.
  */
 std::string FiosGetCurrentPath()

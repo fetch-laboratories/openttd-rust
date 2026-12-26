@@ -310,14 +310,10 @@ impl Registry {
     }
 
     /// `ScriptScanner::GetConsoleList`: append the list of registered scripts to print on
-    /// the console to `output`, piece by piece as `fmt::format_to` writes it.
-    ///
-    /// # Safety
-    /// `output` is a live native `std::string` no other reference reaches during the call.
-    #[allow(unsafe_code, reason = "appends to the caller's native string")]
-    pub unsafe fn get_console_list(&self, output: *mut c_void, newest_only: bool) {
-        // SAFETY: The caller's contract, for every append below.
-        let append = |bytes: &[u8]| unsafe { crate::string_services::append(output, bytes) };
+    /// the console through `append`, piece by piece as `fmt::format_to` writes it. `append`
+    /// reaches no registry.
+    #[expect(unsafe_code, reason = "reads the live records the registry owns")]
+    fn get_console_list(&self, mut append: impl FnMut(&[u8]), newest_only: bool) {
         append(b"List of ");
         append(self.kind.scanner_name());
         append(b":\n");
@@ -400,6 +396,17 @@ pub(crate) fn has_script(kind: ScriptInfoKind, ci: &ContentInfo, md5sum: bool) -
     // SAFETY: The registry is live while its scanner exists, and the search changes none.
     let registry = unsafe { &*registry(kind) };
     !registry.find_same_script(ci, md5sum).is_null()
+}
+
+/// `AI::GetConsoleList` and `Game::GetConsoleList`, and `GetConsoleLibraryList` of both, by the
+/// `kind` of the scanner: the list of its scripts as the console prints it.
+#[expect(unsafe_code, reason = "a borrow of the live registry")]
+pub(crate) fn console_list(kind: ScriptInfoKind, newest_only: bool) -> Vec<u8> {
+    let mut output = Vec::new();
+    // SAFETY: As `has_script`.
+    let registry = unsafe { &*registry(kind) };
+    registry.get_console_list(|bytes| output.extend_from_slice(bytes), newest_only);
+    output
 }
 
 /// `ScriptFileChecksumCreator`: the exclusive or of the checksums of a script's files.
@@ -585,8 +592,10 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_get_console_list(
     output: *mut c_void,
     newest_only: bool,
 ) {
+    // SAFETY: The caller's contract, for each piece.
+    let append = |bytes: &[u8]| unsafe { crate::string_services::append(output, bytes) };
     // SAFETY: The caller's contract.
-    unsafe { (*registry).get_console_list(output, newest_only) };
+    unsafe { &*registry }.get_console_list(append, newest_only);
 }
 
 /// `ScriptScanner::FindMainScript`: the record of the first script matching `ci`, whose main

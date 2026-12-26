@@ -122,14 +122,6 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
     }
 }
 
-/// # Safety
-/// The table and its native map services stay live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_clear_square(tile: u32, s: *const Services) {
-    // SAFETY: the caller's contract.
-    do_clear_square(TileIndex::from_base(tile), unsafe { &*s });
-}
-
 /// Landscape branch witnesses, also hit by the water and station loops.
 #[repr(usize)]
 pub(crate) enum Witness {

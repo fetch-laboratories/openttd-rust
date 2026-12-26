@@ -713,7 +713,7 @@ fn real_make_screenshot(t: ScreenshotType, name: &[u8], width: u32, height: u32)
 /// [`real_make_screenshot`].
 ///
 /// Returns true iff the screenshot was successfully made.
-fn make_screenshot(t: ScreenshotType, name: &[u8], width: u32, height: u32) -> bool {
+pub(crate) fn make_screenshot(t: ScreenshotType, name: &[u8], width: u32, height: u32) -> bool {
     if t == ScreenshotType::SC_CRASHLOG {
         // Video buffer might or might not be locked.
         (services().lock_video_buffer)();
