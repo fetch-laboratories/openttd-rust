@@ -446,6 +446,10 @@ def clear_cases(scene: Scene, tile: int, slope: int) -> Iterator[Case]:
     m3, m4, m5 = (scene.member(m, tile) for m in ("m3", "m4", "m5"))
     if m5 >> 2 & 7 != 3:
         yield ("clear", m5 >> 2 & 7, m5 & 3, m3 >> 4 & 1, slope)
+        if m5 >> 2 & 7 == 2 and not m3 >> 4 & 1:
+            # The lowest bit of `TileHash`, which chooses one of two sets of rocks.
+            x, y = tile % WIDTH, tile // WIDTH
+            yield ("rocks", (x ^ x >> 2 ^ y) - (y >> 2) & 1)
         return
     yield ("field", m3 & 15, slope)
     fences = (m3 >> 5, m4 >> 2 & 7, m4 >> 5, scene.member("m6", tile) >> 2 & 7)
@@ -509,10 +513,17 @@ def rail_cases(scene: Scene, tile: int, slope: int) -> Iterator[Case]:
         yield ("foundation", slope, foundation)
         yield ("walls", foundation, scene.block(tile))
     yield ground_case(slope, foundation, ground)
+    held = 0
     if reserved := m2 >> 8 & 7:
-        yield ("reserved", 1 << reserved - 1, slope)
-        if m2 >> 11 & 1:
-            yield ("reserved", tracks & ~(1 << reserved - 1), slope)
+        held = tracks if m2 >> 11 & 1 else 1 << reserved - 1
+    for track in TRACKS:
+        if held & track:
+            yield ("reserved", track, slope)
+    if kind == MAGLEV and founded(slope, foundation)[0] == 0:
+        yield ("whole track", tracks)
+        for track in TRACKS:
+            if held & track:
+                yield ("reserved whole track", track)
     if m5 >> 6 & 1:
         for track in TRACKS:
             shift = 4 if track in (LOWER, RIGHT) else 0
@@ -554,6 +565,10 @@ def bridge_cases(scene: Scene, tile: int, kind: int, z: int) -> Iterator[Case]:
             yield ("wires at bridge", axis - 1, m5 & 63, min(clearance, 2))
     if electric:
         yield ("wires on bridge", axis - 1, tile % WIDTH & 1, tile // WIDTH & 1)
+        if scene.member("type", tile + step) >> 4 == BRIDGE:
+            # The last wire is a short one if the length is odd.
+            length = (tile - head) // step
+            yield ("last wire", axis - 1, length % 2)
 
 
 NEAR_WIRES = ("track", "plain rail", "station", "crossing", "tunnel", "bridge", "depot")
@@ -567,6 +582,9 @@ def catenary_cases(scene: Scene, tile: int, kind: int, slope: int) -> Iterator[C
         yield ("wires at crossing", m5 & 1, slope)
     elif kind == BRIDGE:
         yield ("wires at head", m5 >> 7, m5 & 3, slope)
+        dx, dy = STEPS[m5 & 3]
+        if m5 & 0x80 and scene.member("type", tile + dy * WIDTH + dx) >> 4 == BRIDGE:
+            yield ("wires at joined heads", m5 & 3)
     elif m5 >> 6 == 3:
         yield ("wires at depot", m5 & 3)
     else:
@@ -698,6 +716,12 @@ CASES: dict[str, set[Case]] = {
     "wires at depot": product("wires at depot", range(4)),
     "wires at bridge": product("wires at bridge", range(2), TRACKS, (1, 2)),
     "wires on bridge": product("wires on bridge", range(2), range(2), range(2)),
+    "last wire": product("last wire", range(2), range(2)),
+    "wires at joined heads": product("wires at joined heads", range(4)),
+    # What `newgrf` changes: maglev track and rocks.
+    "whole track": product("whole track", range(1, 64)),
+    "reserved whole track": product("reserved whole track", TRACKS),
+    "rocks": product("rocks", range(2)),
 }
 
 
@@ -723,9 +747,11 @@ LAND_TREE_GROUNDS = sorted(TREE_GROUNDS)
 
 def propose_water(scene: Scene, spot: Spot) -> Tile:
     """Water on the level, rivers down a slope and the coast at sea level."""
-    if spot.low:
-        return water(COAST if spot.slope in SHORES else OPEN, SEA)
-    return water(OPEN, RIVER) if spot.slope in (0, *INCLINED) else GRASS_LAND
+    if spot.low and spot.slope in SHORES:
+        return water(COAST, SEA)
+    if spot.slope in (0, *INCLINED):
+        return water(OPEN, SEA if spot.low else RIVER)
+    return GRASS_LAND
 
 
 def propose_rail(
@@ -868,17 +894,19 @@ def rail_bridges(
 
 
 def wire_fixtures(scene: Scene) -> Iterator[tuple[int, int, Callable[[int], None]]]:
-    """Tunnels, and bridges from inclined heads."""
+    """Tunnels, and bridges of an odd length and of none, from inclined heads."""
     for axis in range(2):
         size = (6, 3) if axis == AXIS_X else (3, 6)
         yield *size, lambda at, a=axis: scene.tunnel(at + WIDTH + 1, a, ELECTRIC)
-        under = [rail((Y, X)[axis], ELECTRIC)] * 2
-        yield (
-            *size,
-            lambda at, a=axis, u=under: scene.bridge(
-                at + WIDTH + 1, a, u, Heads(ELECTRIC, inclined=True)
-            ),
-        )
+        for length in (0, 3):
+            size = (length + 4, 3) if axis == AXIS_X else (3, length + 4)
+            under = [rail((Y, X)[axis], ELECTRIC)] * length
+            yield (
+                *size,
+                lambda at, a=axis, u=under: scene.bridge(
+                    at + WIDTH + 1, a, u, Heads(ELECTRIC, inclined=True)
+                ),
+            )
     yield from rail_bridges(scene, ELECTRIC)
 
 
@@ -979,17 +1007,18 @@ class Sight(NamedTuple):
 
 # Land, track of every type, catenary and water, in one scene.
 MIXED = (
-    Part(range(18, 36), "land"),
-    Part(range(36, 56), "catenary", level=1),
+    Part(range(18, 33), "land"),
+    Part(range(33, 56), "catenary", level=1),
     Part(range(56, 74), "catenary"),
-    Part(range(74, 92), "rail"),
+    Part(range(74, 92), "rail", still=0.4),
     Part(range(92, 127), "water", level=1),
 )
 MIXED_CLAIMS = (
     *("river slope", "water building", "foundation", "signal", "reserved"),
-    *("reserved depot", "rail depot", "depot slope", "bridge over rail", "wire place"),
+    *("reserved depot", "rail depot", "bridge over rail", "wire place"),
     *("wires beside", "wires at station", "wires at crossing", "wires at head"),
-    *("wires at depot", "wires at bridge", "wires on bridge"),
+    *("wires at depot", "wires at bridge", "wires on bridge", "last wire"),
+    "wires at joined heads",
 )
 
 
@@ -1040,13 +1069,14 @@ SCENES: dict[str, Sight] = {
     "draw-tiles-catenary": Sight(
         (
             Part(range(18, 80), "catenary"),
-            Part(range(80, 100), "catenary", level=1),
-            Part(range(100, 127), "catenary", still=0.7),
+            Part(range(80, 103), "catenary", level=1),
+            Part(range(103, 127), "catenary", still=0.7),
         ),
         (
             *("wires", "wire place", "wires beside", "wires at station"),
             *("wires at crossing", "wires at head", "wires at depot"),
-            *("wires at bridge", "wires on bridge"),
+            *("wires at bridge", "wires on bridge", "last wire"),
+            "wires at joined heads",
         ),
     ),
     "draw-tiles-transparent": Sight(
@@ -1063,7 +1093,7 @@ SCENES: dict[str, Sight] = {
     ),
     "draw-tiles-newgrf": Sight(
         (*MIXED[:-1], Part(MIXED[-1].rows, "edges", level=1)),
-        (*MIXED_CLAIMS, "edges"),
+        (*MIXED_CLAIMS, "edges", "whole track", "reserved whole track", "rocks"),
         {"gui": {"show_track_reservation": "true"}},
         newgrf=True,
     ),
@@ -1152,7 +1182,7 @@ def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
     chunks = savegame.parse_save(data)
     scene = build(chunks, sight.parts, sight.seed)
     census(scene, sight.claims)
-    depots = depot_elements(scene, len(chunks["DEPT"]["elements"]))
+    depots = depot_elements(scene, 1 + max(i for i, _ in chunks["DEPT"]["elements"]))
     header = chunks["DEPT"]["header"]
     assert header is not None
     data = savegame.set_elements(data, "DEPT", header, depots)
@@ -1253,6 +1283,7 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
 
 def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
     if scenario["name"] in CLIMATES:
+        drawing.check_base_graphics(job)
         return dict(scenario, save=str(generated_save(scenario["name"], job)))
     source = drawing.comparable_save(scenario, job)
     scene = scene_save(source, source.parent, SCENES[scenario["name"]])
