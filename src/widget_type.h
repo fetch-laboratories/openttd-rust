@@ -1018,6 +1018,12 @@ public:
 	virtual void Draw(const Window *w);
 };
 
+/* The classes that window files derive from; widget.cpp holds the methods. */
+extern template class NWidgetCustom<NWidgetBase>;
+extern template class NWidgetCustom<NWidgetContainer>;
+extern template class NWidgetCustom<NWidgetVertical>;
+extern template class NWidgetCustom<NWidgetLeaf>;
+
 
 /**
  * Return the biggest possible size of a nested widget.
