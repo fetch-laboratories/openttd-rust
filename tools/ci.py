@@ -1705,21 +1705,22 @@ def finished_clashes(repository: str, pr: int, head: str) -> list[Clash]:
         )
         others = {row["number"]: row for row in listed if row["number"] != pr}
         heads = [(number, row["head"]["sha"]) for number, row in others.items()]
+        tip = stacked_base.read_remote(run).tip
         # A draft's stamp is the slow read, so only a conflicting draft's is sought.
         return [
             Clash(number, files)
-            for number, files in stacked_base.clashes(run, head, heads).items()
+            for number, files in stacked_base.clashes(run, tip, head, heads).items()
             if not others[number]["draft"]
-            or stamped(run, others[number]["head"]["sha"])
+            or stamped(run, tip, others[number]["head"]["sha"])
         ]
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"open PRs not compared for conflicts: {error}", file=sys.stderr)
         return []
 
 
-def stamped(run: stacked_base.Git, head: str) -> bool:
+def stamped(run: stacked_base.Git, tip: str, head: str) -> bool:
     """Whether a PR's head has a preflight stamp of its own branch."""
-    mine = stacked_base.commits(run, head, f"^origin/{PROTECTED_REF}")
+    mine = stacked_base.commits(run, head, f"^{tip}")
     return preflight_stamp.stamp_for(head, mine) is not None
 
 

@@ -597,6 +597,18 @@ class EnqueueTests(Stack):
         with patch.object(ci.preflight_stamp, "ROOT", self.root):
             ci.preflight_stamp.record(self.base, draft)
         self.assertIn("#2", self.finished_clashes(9, ours, ready | {2: True}))
+        # The base has moved: #1 conflicts with it alone, and #4 took part of it.
+        moved = self.commit("other", self.base, "merged")
+        self.push(moved, TIP)
+        both = self.commit("other", self.commit("own", self.base), "ours too")
+        self.pull(4, self.commit("late", moved))
+        old = ready | {4: False}
+        self.assertEqual(self.finished_clashes(9, ours, {1: False, 4: False}), "")
+        self.assertEqual(self.finished_clashes(9, both, old), "")
+        self.assertIn("with #2,", self.finished_clashes(9, ours, old))
+        late = self.commit("later", moved)
+        self.assertEqual(self.finished_clashes(4, late, {1: False}), "")
+        self.push(self.base, TIP)
         # Silent with no conflict, and a failed read stops nothing.
         self.assertEqual(self.finished_clashes(9, ours, {1: False, 9: False}), "")
         self.assertEqual(self.printed, "")

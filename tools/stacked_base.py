@@ -149,22 +149,37 @@ def queue_clash(
     return None
 
 
+def conflicts(run: Git, base: str, head: str) -> tuple[str, list[str]]:
+    """The commit that joins `head` to `base`, or an empty name with the files that
+    conflict."""
+    try:
+        return join(run, base, [head]), []
+    except subprocess.CalledProcessError as error:
+        # `git merge-tree` exits 1 on a conflict.
+        if error.returncode != 1:
+            raise
+        return "", sorted(set(CONFLICTED.findall(error.output)))
+
+
 def clashes(
-    run: Git, head: str, others: Iterable[tuple[int, str]]
+    run: Git, tip: str, head: str, others: Iterable[tuple[int, str]]
 ) -> dict[int, list[str]]:
     """Those of the PRs `others`, given with their heads, that `head` cannot merge
-    with, each compared alone, and the files that conflict."""
+    behind on the protected `tip`, each taken alone, and the files that conflict.
+    A PR that conflicts with `tip` itself needs a base update first, whichever
+    merges ahead: it is no other PR's conflict, and none is `head`'s then."""
     others = list(others)
-    fetch(run, [head, *(sha for _, sha in others)])
+    fetch(run, [tip, head, *(sha for _, sha in others)])
+    # Joined first: two heads alone also conflict over what the base has since
+    # taken from one of them.
+    ours, _ = conflicts(run, tip, head)
+    if not ours:
+        return {}
     found = {}
     for number, sha in others:
-        try:
-            run("merge-tree", "--write-tree", head, sha)
-        except subprocess.CalledProcessError as error:
-            # `git merge-tree` exits 1 on a conflict.
-            if error.returncode != 1:
-                raise
-            found[number] = sorted(set(CONFLICTED.findall(error.output)))
+        theirs, _ = conflicts(run, tip, sha)
+        if theirs and (files := conflicts(run, theirs, ours)[1]):
+            found[number] = files
     return found
 
 
