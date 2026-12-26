@@ -389,6 +389,10 @@ pub const SPR_CURSOR_TRAMWAY_NESW: CursorID = SPR_TRAMWAY_BASE + 2;
 pub const SPR_CURSOR_TRAMWAY_NWSE: CursorID = SPR_TRAMWAY_BASE + 3;
 /// `SPR_CURSOR_AUTOTRAM`.
 pub const SPR_CURSOR_AUTOTRAM: CursorID = SPR_OPENTTD_BASE + 85;
+/// `SPR_CURSOR_MOUSE`.
+pub const SPR_CURSOR_MOUSE: CursorID = 0;
+/// `SPR_CURSOR_ZZZ`.
+pub const SPR_CURSOR_ZZZ: CursorID = 1;
 /// `SPR_CURSOR_ROAD_DEPOT`.
 pub const SPR_CURSOR_ROAD_DEPOT: CursorID = 1297;
 /// `SPR_CURSOR_ROAD_TUNNEL`.
@@ -412,6 +416,15 @@ pub const PALETTE_TO_STRUCT_YELLOW: PaletteID = 801;
 pub const PALETTE_TO_TRANSPARENT: PaletteID = 802;
 /// Recolour sprite for newspaper-greying (`PALETTE_NEWSPAPER`).
 pub const PALETTE_NEWSPAPER: PaletteID = 803;
+/// Recolour sprite greying of crashed vehicles (`PALETTE_CRASH`).
+pub const PALETTE_CRASH: PaletteID = 804;
+/// Exchange any colour by black, needed for painting fictive tiles outside map
+/// (`PALETTE_ALL_BLACK`).
+pub const PALETTE_ALL_BLACK: PaletteID = SPR_PALETTE_BASE;
+/// Set if palette is actually a magic text recolour (`PALETTE_TEXT_RECOLOUR`).
+pub const PALETTE_TEXT_RECOLOUR: u8 = 31;
+/// Number of bits of the sprite containing the recolour palette (`PALETTE_WIDTH`).
+pub const PALETTE_WIDTH: u8 = 24;
 /// Number of bits for the sprite number (`SPRITE_WIDTH`).
 pub const SPRITE_WIDTH: u8 = 24;
 /// Maximum number of sprites that can be loaded at a given time (`MAX_SPRITES`).

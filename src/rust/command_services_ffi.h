@@ -29,7 +29,6 @@ struct OpenTTDCommandServices {
 	void (*infrastructure_dirty)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(infrastructure_dirty);
 	const OpenTTDLandscapeCommandServices *(*landscape_commands)() noexcept OPENTTD_SERVICE_DEFAULT(landscape_commands);
 	const OpenTTDSharedServices *shared;
-	bool (*shift_pressed)() noexcept OPENTTD_SERVICE_DEFAULT(shift_pressed);
 };
 const OpenTTDCommandServices &GetRustCommandServices() noexcept;
 /* Predicates return 0 or 1 as uint8_t; see command.rs. */

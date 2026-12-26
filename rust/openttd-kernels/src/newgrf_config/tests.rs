@@ -423,13 +423,10 @@ fn text_of(text: &GRFTextWrapper) -> Option<Vec<u8>> {
         .map(|span| unsafe { span.bytes() }.to_vec())
 }
 
-/// `SetModalProgress`, `MarkWholeScreenDirty` and the window calls join the calls that
+/// `SetModalProgress` and the window calls join the calls that
 /// `gfxinit::testing` records.
 extern "C" fn set_modal(state: bool) {
     crate::gfxinit::testing::record(format!("modal {state}"));
-}
-extern "C" fn screen_dirty() {
-    crate::gfxinit::testing::record("dirty");
 }
 fn window(effect: &Effect) {
     let name = match effect {
@@ -457,10 +454,7 @@ fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>
     count.set(9);
     crate::gfxinit::testing::install(
         &crate::gfxinit::testing::table(),
-        &crate::services::Services {
-            screen_dirty,
-            ..crate::test_tables::SHARED
-        },
+        &crate::test_tables::SHARED,
         |_| {},
     );
     let world = crate::genworld::WorldServices {
@@ -473,6 +467,7 @@ fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>
     take();
     crate::window_func::testing::observe(Some(window));
     crate::gfxinit::testing::take();
+    crate::gfx_func::testing::watch_screen();
     let result = scan_newgrf_files(
         &world,
         scanned.map(|result| {
@@ -483,20 +478,20 @@ fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>
         }),
     );
     crate::window_func::testing::observe(None);
+    assert!(crate::gfx_func::testing::take_whole_screen_dirty());
     // SAFETY: As above.
     let skip = unsafe { *SKIP_ALL_NEWGRF_SCANNING.get() };
     (result, crate::gfxinit::testing::take(), count.get(), skip)
 }
 
 /// What a scan does up to its callback, and after it.
-const BEFORE: [&str; 5] = [
+const BEFORE: [&str; 4] = [
     "modal true",
-    "dirty",
     "network_after_newgrf_scan",
     "saveload",
     "options",
 ];
-const AFTER: [&str; 3] = ["close", "modal false", "dirty"];
+const AFTER: [&str; 2] = ["close", "modal false"];
 
 /// The calls of a scan with `middle` between them.
 fn calls<'a>(middle: &[&'a str]) -> Vec<&'a str> {

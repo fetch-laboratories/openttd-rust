@@ -22,6 +22,7 @@ use crate::fileio_func::tar::tar_scanner_do_scan;
 use crate::fileio_func::{TarScannerMode, TarScannerModes, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::industrytype::NativeVec;
 use crate::md5::{MD5Hash, md5_of_file};
 use crate::newgrf::GrfLoadingStage;
@@ -1625,7 +1626,6 @@ pub(crate) fn scan_newgrf_files(
     on_scanned: Option<impl FnOnce() -> bool>,
 ) -> bool {
     let grf = crate::gfxinit::grf_services();
-    let mark_whole_screen_dirty = || (grf.shared().screen_dirty)();
 
     // First set the modal progress. This ensures that it will eventually let go of the paint
     // mutex.

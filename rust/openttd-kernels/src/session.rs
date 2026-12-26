@@ -27,6 +27,8 @@ use crate::framerate_type::{
 };
 use crate::game_state::GameState;
 use crate::genworld::{GWDoneProc, GenWorldMode};
+use crate::gfx_func::cursor::cursor;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::network_action::{Actions, Resume};
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
@@ -123,8 +125,6 @@ pub struct Services {
     /// The world generation's table.
     pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
 
-    /// `&_cursor.fix_at`.
-    pub cursor_fix_at: *mut bool,
     /// `&_display_opt`.
     pub display_opt: *const u8,
     /// `&_file_to_saveload.ftype.abstract`.
@@ -274,34 +274,28 @@ impl Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
     }
-    /// `_cursor.fix_at = value`; one field-sized store.
-    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
-    fn set_cursor_fix_at(&self, value: bool) {
-        // SAFETY: The module's contract: the process-lifetime global, serialized.
-        unsafe { self.cursor_fix_at.write(value) }
-    }
     /// `_display_opt`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn display_opt(&self) -> u8 {
-        // SAFETY: As `set_cursor_fix_at`.
+        // SAFETY: The module's contract: the process-lifetime global, serialized.
         unsafe { self.display_opt.read() }
     }
     /// `_file_to_saveload.ftype.abstract`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     pub(crate) fn file_to_saveload_abstract(&self) -> AbstractFileType {
-        // SAFETY: As `set_cursor_fix_at`.
+        // SAFETY: As `display_opt`.
         unsafe { self.file_to_saveload_abstract.read() }
     }
     /// `_is_network_server`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn is_network_server(&self) -> bool {
-        // SAFETY: As `set_cursor_fix_at`.
+        // SAFETY: As `display_opt`.
         unsafe { self.is_network_server.read() }
     }
     /// `_is_network_server = value`; one field-sized store.
     #[expect(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_is_network_server(&self, value: bool) {
-        // SAFETY: As `set_cursor_fix_at`.
+        // SAFETY: As `display_opt`.
         unsafe { self.is_network_server.write(value) }
     }
 }
@@ -725,7 +719,7 @@ impl<'a> Session<'a> {
 
         (s.fix_title_zoom)();
         set_pause_mode(PauseModes::default());
-        s.set_cursor_fix_at(false);
+        cursor().fix_at.set(false);
 
         check_for_missing_glyphs(None);
 
@@ -828,7 +822,7 @@ impl<'a> Session<'a> {
         }
 
         self.check_engines_and_industries();
-        (s.shared().screen_dirty)();
+        mark_whole_screen_dirty();
         Ok(())
     }
     /// `CheckEngines()` then `CheckIndustries()` of `MakeNewGameDone`.
@@ -1172,7 +1166,7 @@ impl<'a> Session<'a> {
                     true,
                 )?;
                 (s.generate_id)();
-                (s.shared().screen_dirty)();
+                mark_whole_screen_dirty();
 
                 self.update_social_integration(GameMode::GM_EDITOR);
             }
@@ -1267,7 +1261,7 @@ impl<'a> Session<'a> {
                     true,
                 )?;
                 /* XXX: set date */
-                (s.shared().screen_dirty)();
+                mark_whole_screen_dirty();
             }
 
             _ => crate::services_assert::not_reached(),
@@ -1667,7 +1661,6 @@ crate::abi::layouts! {
         visits,
         world,
 
-        cursor_fix_at,
         display_opt,
         file_to_saveload_abstract,
         is_network_server,

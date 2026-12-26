@@ -126,8 +126,6 @@ pub struct CommandServices {
     pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
     /// `GetRustSharedServices()`: the shared table.
     pub shared: &'static Services,
-    /// `_shift_pressed`.
-    pub shift_pressed: extern "C" fn() -> bool,
 }
 
 impl CommandServices {
@@ -277,8 +275,6 @@ pub struct Services {
     pub mark_dirty: extern "C" fn(u32),
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     pub mark_dirty_height: extern "C" fn(u32, i32),
-    /// `MarkWholeScreenDirty`.
-    pub screen_dirty: extern "C" fn(),
     // Fatal and diagnostic paths.
     /// Native `std::bad_variant_access` of `std::get`; it does not return.
     pub bad_variant_access: extern "C" fn(),
@@ -360,7 +356,6 @@ crate::abi::layouts! {
         infrastructure_dirty,
         landscape_commands,
         shared,
-        shift_pressed,
     };
     "OpenTTDCommandCostServices" ["probe"] => crate::services::CommandCostServices {
         add,
@@ -418,7 +413,6 @@ crate::abi::layouts! {
         cost_animation,
         mark_dirty,
         mark_dirty_height,
-        screen_dirty,
         // Fatal and diagnostic paths.
         bad_variant_access,
         fatal_error,
@@ -488,7 +482,6 @@ pub fn fixture() -> Services {
         cost_animation: crate::test_tables::unreachable4,
         mark_dirty: tile,
         mark_dirty_height: tile_offset,
-        screen_dirty: crate::test_tables::unreachable0,
         // Fatal and diagnostic paths.
         bad_variant_access: crate::test_tables::unreachable0,
         fatal_error: crate::test_tables::unreachable2,

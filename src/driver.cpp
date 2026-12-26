@@ -39,6 +39,35 @@ bool _blitter_autodetected;          ///< Was the blitter autodetected or specif
 static const std::string HWACCELERATION_TEST_FILE = "hwaccel.dat"; ///< Filename to test if we crashed last time we tried to use hardware acceleration.
 
 /**
+ * Change the resolution of the screen, unless it is this one already.
+ * @param width The new width.
+ * @param height The new height.
+ * @return Whether the screen has the resolution.
+ */
+bool ChangeResInGame(int width, int height)
+{
+	return (_screen.width == width && _screen.height == height) || VideoDriver::GetInstance()->ChangeResolution(width, height);
+}
+
+bool ToggleFullScreen(bool fs)
+{
+	bool result = VideoDriver::GetInstance()->ToggleFullscreen(fs);
+	if (_fullscreen != fs && _resolutions.empty()) {
+		Debug(driver, 0, "Could not find a suitable fullscreen resolution");
+	}
+	return result;
+}
+
+void SortResolutions()
+{
+	std::sort(_resolutions.begin(), _resolutions.end());
+
+	/* Remove any duplicates from the list. */
+	auto last = std::unique(_resolutions.begin(), _resolutions.end());
+	_resolutions.erase(last, _resolutions.end());
+}
+
+/**
  * Get a string parameter the list of parameters.
  * @param parm The parameters.
  * @param name The parameter name we're looking for.

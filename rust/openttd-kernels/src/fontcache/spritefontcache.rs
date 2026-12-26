@@ -14,8 +14,8 @@
 use super::{FontMetrics, GlyphID, SPRITE_GLYPH, get_default_font_height};
 use crate::control_codes::SCC_SPRITE_START;
 use crate::game_state::GameState;
+use crate::gfx_func::screen::font_zoom;
 use crate::gfx_type::{FontSize, FontSizes, SpriteID, SpriteType};
-use crate::gfxinit;
 use crate::node_hash::NodeMap;
 use crate::services_assert::{native_assert, not_reached};
 use crate::spritecache::{get_sprite, sprite_exists};
@@ -33,12 +33,8 @@ const ASCII_LETTERSTART: u32 = 32;
 /// `ScaleFontTrad`: scale traditional pixel dimensions to font zoom level, for drawing sprite
 /// fonts. `value` is the pixel amount at `ZOOM_BASE` (traditional "normal" interface size);
 /// returns the pixel amount at `_font_zoom` (current interface size).
-#[expect(unsafe_code, reason = "one load of the native `_font_zoom`")]
 fn scale_font_trad(value: i32) -> i32 {
-    // SAFETY: The table names the process-wide variable, which changes under the game-state mutex.
-    un_scale_by_zoom(value * ZOOM_BASE, unsafe {
-        gfxinit::services().font_zoom.read()
-    })
+    un_scale_by_zoom(value * ZOOM_BASE, font_zoom())
 }
 
 /// `_char_maps`: glyph map for each font size.

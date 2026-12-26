@@ -10,6 +10,7 @@ use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::map_func::Map;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
@@ -1247,7 +1248,7 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
     crate::cargo_storage::CargoPacket::invalidate_all_from_source(
         crate::source_type::Source::town(super::index(t)),
     );
-    (unsafe { &*(*s.founding).shared }.screen_dirty)();
+    mark_whole_screen_dirty();
     w::hit(w::TOWN_COMMAND_DESTRUCT);
 }
 /// `Town::PostDestructor`: invalidate the caches that refer to the removed town.
@@ -1302,7 +1303,6 @@ pub(super) mod fixture {
     ) -> &'static CommandServices {
         let shared = leak(Services {
             road_commands,
-            screen_dirty: tables::noop0,
             ..*shared
         });
         let growth = leak(tables::TOWN_LEAVES);

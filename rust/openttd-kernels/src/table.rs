@@ -24,6 +24,7 @@ pub(crate) mod palettes;
 pub(crate) mod pricebase;
 pub(crate) mod railtypes;
 pub(crate) mod roadtypes;
+pub(crate) mod string_colours;
 pub mod strings;
 pub(crate) mod town_land;
 pub(crate) mod unicode;

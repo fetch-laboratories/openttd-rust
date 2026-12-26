@@ -171,7 +171,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.cost_animation = RustCostOrIncomeAnimation,
 	.mark_dirty = RustMarkTileDirty,
 	.mark_dirty_height = RustMarkTileDirtyHeight,
-	.screen_dirty = RustScreenDirty,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,

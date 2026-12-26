@@ -17,7 +17,9 @@ use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::direction_type::DiagDirection;
 use crate::game_state::GameState;
+use crate::gfx_func::cursor::set_mouse_cursor_busy;
 use crate::gfx_func::load_string_width_table;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::FontSizes;
 use crate::landscape_generation;
 use crate::openttd::{GameMode, SwitchMode};
@@ -234,8 +236,6 @@ pub struct WorldServices {
     /// `GenerateTowns`' table.
     pub town: *const crate::town::founding::FoundingServices,
 
-    /// `SetMouseCursorBusy(busy)`.
-    pub busy: extern "C" fn(bool),
     /// `CloseAllNonVitalWindows`.
     pub close_windows: extern "C" fn(),
     /// `_network_dedicated`.
@@ -379,7 +379,7 @@ impl GenWorld<'_> {
 fn cleanup_generation(s: &WorldServices) {
     set_generating(false);
 
-    (s.busy)(false);
+    set_mouse_cursor_busy(false);
     (s.set_modal)(false);
     let info = GenWorldInfo::get();
     info.proc.set(None);
@@ -390,7 +390,7 @@ fn cleanup_generation(s: &WorldServices) {
         0,
     );
     (s.show_error)();
-    (s.shared().screen_dirty)();
+    mark_whole_screen_dirty();
 }
 
 /// The internal, real, generate function. It returns false when its frame holds an exception
@@ -995,7 +995,6 @@ crate::abi::layouts! {
         objects,
         town,
 
-        busy,
         close_windows,
         dedicated,
         exit_game,
@@ -1111,7 +1110,6 @@ mod tests {
             let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
                 company_identity: crate::test_kit::no_companies,
                 local_company,
-                screen_dirty: nothing,
                 set_local_company_id,
                 ..crate::test_tables::SHARED
             }));

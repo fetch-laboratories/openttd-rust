@@ -1437,7 +1437,6 @@ mod lengths {
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             finance: finance(),
             shared: shared(),
-            shift_pressed: tt::const_false0,
             ..tt::COMMANDS
         })
     }

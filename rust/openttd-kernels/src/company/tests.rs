@@ -995,9 +995,6 @@ mod startup_tests {
     extern "C" fn legend() {
         trace("legend");
     }
-    extern "C" fn screen_dirty() {
-        trace("screen");
-    }
     extern "C" fn command_post() -> &'static crate::command_post::Services {
         // SAFETY: Leaked by `services` for the test process.
         unsafe { &*POST.get() }
@@ -1138,7 +1135,6 @@ mod startup_tests {
     fn shared() -> &'static crate::services::Services {
         leak(crate::services::Services {
             utf8_length,
-            screen_dirty,
             company_identity,
             local_company: local,
             set_local_company_id: set_local,
@@ -1171,6 +1167,7 @@ mod startup_tests {
     /// network leg (`NetworkServerNewCompany`) seeing a non-server company table.
     fn services(network: bool, is_server: bool) -> &'static Services {
         reset();
+        crate::gfx_func::testing::watch_screen();
         NETWORKING.set(network);
         SERVER.set(is_server);
         let shared = shared();
@@ -1499,20 +1496,22 @@ mod startup_tests {
                             "local",
                             "classes",
                             "construction",
-                            "screen",
                             "classes",
                             "classes",
                             "classes",
                             "colourmap",
                             "face",
                             "sync",
-                            "screen",
                         ]
                         .map(str::to_owned),
                     );
                 }
                 expected.extend(["classes", "classes", "classes", "zero"].map(str::to_owned));
                 assert_eq!(traced(), expected, "matching client {matching_client}");
+                assert_eq!(
+                    crate::gfx_func::testing::take_whole_screen_dirty(),
+                    matching_client
+                );
                 assert_eq!(
                     LOCAL.get(),
                     if matching_client {
@@ -1692,9 +1691,6 @@ mod evidence_tests {
         // SAFETY: The test's own record, out of the pool and no longer referenced.
         unsafe { crate::vehicle_base::VehicleRecord::delete(part) };
     }
-    extern "C" fn screen_dirty() {
-        trace("screen");
-    }
     /// The identity table the shared table reaches: the world's company pool.
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         thread_local! {
@@ -1804,7 +1800,6 @@ mod evidence_tests {
         crate::services::Services {
             local_company,
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
-            screen_dirty,
             company_identity,
             station_pool: station_pool(),
             station_commands,
@@ -1840,6 +1835,7 @@ mod evidence_tests {
         TABLE.with(|t| *t)
     }
     fn services() -> Services {
+        crate::gfx_func::testing::watch_screen();
         let shared = shared();
         Services {
             shared,
@@ -2052,9 +2048,7 @@ mod evidence_tests {
 
     /// The walk's calls of a takeover of company 1 by company 0 after its towns, in order.
     fn takeover_walk() -> Vec<String> {
-        ["window owner 1 0 station 0", "screen"]
-            .map(str::to_owned)
-            .to_vec()
+        vec!["window owner 1 0 station 0".to_owned()]
     }
 
     /// Evidence 3: `DoAcquireCompany`, hostile and not: the merger news with both names and, when not
@@ -2295,6 +2289,7 @@ mod evidence_tests {
         );
         assert!(read_field!(record(1).vehicle_defaults(), servint_ispercent));
         assert_eq!(traced(), takeover_walk());
+        assert!(crate::gfx_func::testing::take_whole_screen_dirty());
         assert_eq!(objectives_left(), objectives_kept());
         assert_eq!(awards(), [(0, 0), (1, 2)]);
         drop(world);
@@ -2345,8 +2340,9 @@ mod evidence_tests {
             ]
         );
         let mut steps = traced();
-        steps.retain(|s| s.starts_with("destroy") || s == "screen");
-        assert_eq!(steps, ["destroy vehicle 1", "destroy vehicle 0", "screen"]);
+        steps.retain(|s| s.starts_with("destroy"));
+        assert_eq!(steps, ["destroy vehicle 1", "destroy vehicle 0"]);
+        assert!(crate::gfx_func::testing::take_whole_screen_dirty());
         assert!(crate::group::GroupRef::iterate().next().is_none());
         assert_eq!(station_owner(), Owner::OWNER_NONE);
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
@@ -2570,7 +2566,6 @@ mod evidence_tests {
             company: post_company,
             shared,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            shift_pressed: no,
             ..COMMANDS
         }));
         POST.set(leak(crate::command_post::Services {

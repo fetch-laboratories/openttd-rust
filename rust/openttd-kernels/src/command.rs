@@ -21,6 +21,7 @@ use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{PackCommand, packed};
 use crate::game_state::GameState;
+use crate::gfx_func::screen::shift_pressed;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
 use crate::openttd::{GameMode, PauseMode};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost};
@@ -682,7 +683,7 @@ fn internal_post_before(
      * However, in case of incoming network commands,
      * map generation or the pause button we do want
      * to execute. */
-    let estimate_only = (s.shift_pressed)()
+    let estimate_only = shift_pressed()
         && is_local_company(s.shared)
         && !crate::genworld::generating()
         && !network_command

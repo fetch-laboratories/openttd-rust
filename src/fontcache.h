@@ -155,13 +155,6 @@ public:
 
 inline constinit FontCache FontCache::fonts[FS_END]{FS_NORMAL, FS_SMALL, FS_LARGE, FS_MONO};
 
-/** Get the Sprite for a glyph */
-inline const Sprite *GetGlyph(FontSize size, char32_t key)
-{
-	FontCache *fc = FontCache::Get(size);
-	return fc->GetGlyph(fc->MapCharToGlyph(key));
-}
-
 /** Get the width of a glyph */
 inline uint GetGlyphWidth(FontSize size, char32_t key)
 {

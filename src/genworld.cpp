@@ -108,7 +108,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.objects = &GetRustObjectServices(),
 		.town = &GetRustTownFoundingServices(),
 
-		.busy = [](bool value) noexcept { SetMouseCursorBusy(value); },
 		.close_windows = []() noexcept { CloseAllNonVitalWindows(); },
 		.dedicated = RustNetworkDedicated,
 		.exit_game = RustExitGame,
