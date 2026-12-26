@@ -78,10 +78,9 @@ fn a_throw_in_the_scheduled_script_reaches_the_calendar() {
     let _files = scripts();
     scripts::SCHEDULED_MONTHLY_TIMER.register_calendar();
     crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+    // `CalendarTime::DEF_MINUTES_PER_YEAR`: a day has 74 ticks.
     let economy = &crate::settings_type::settings_game().economy;
-    economy
-        .minutes_per_calendar_year
-        .set(crate::timer_game_calendar::CalendarTime::DEF_MINUTES_PER_YEAR as u16);
+    economy.minutes_per_calendar_year.set(12);
     // The last tick of a month's last day.
     let last_day = |month, day| {
         let year = CalendarYear::from_base(1950);

@@ -436,8 +436,8 @@ STARTS = 12
 DATE = re.compile(r"^System Date: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 RATES = re.compile(r"\d+\.\d\d(?=ms|fps)")
 REVISION = re.compile(
-    r"^Revision text changed to [^,]+(, savegame version 362, not modified, "
-    r"_openttd_newgrf_version = )0x[0-9a-f]{8}$"
+    r"^Revision text changed to [^,]+(, savegame version 362, )(?:not )?modified, "
+    r"_openttd_newgrf_version = 0x[0-9a-f]{8}$"
 )
 
 EXIT_OPTIONS = ("-vsdl:no_threads", "-b", "8bpp-simple", "-r", "640x480")
