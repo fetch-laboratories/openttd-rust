@@ -27,7 +27,7 @@ use crate::tile_type::{TILE_PIXELS, TILE_SIZE, TileIndex};
 use crate::vehicle_type::VehicleID;
 use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::{Viewport, ViewportRef, ZoomStateChange};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_LOCATION;
 use crate::window::find_window_from_pt;
 use crate::window::list::{window_in_front_of, windows_from_back};
 use crate::window_func::{find_window_by_id, get_main_window};
@@ -458,7 +458,7 @@ fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
         let number = WindowNumber::from(vp.follow_vehicle());
         if let Some(vehicle_window) = find_window_by_id(WindowClass::WC_VEHICLE_VIEW, number) {
             vehicle_window
-                .raise_widget_when_lowered(VehicleViewWidgets::WID_VV_LOCATION.to_underlying());
+                .raise_widget_when_lowered(WID_VV_LOCATION);
         }
     }
 
