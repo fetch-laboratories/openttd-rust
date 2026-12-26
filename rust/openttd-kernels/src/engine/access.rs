@@ -44,6 +44,9 @@ impl EngineRef {
         /// `Engine::company_avail`: bit for each company whether the engine is available for that
         /// company.
         get company_avail: CompanyMask as base;
+        /// `Engine::original_image_index`: original vehicle image index, thus the image index of
+        /// the overridden vehicle.
+        get original_image_index: u8;
         /// `Engine::reliability`: current reliability of the engine.
         get reliability: u16;
         /// `Engine::reliability_spd_dec`: speed of reliability decay between services (per day).

@@ -189,7 +189,12 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	}
 	town->ratings[0] = old_rating; town->received = old_received; town->cache.population = old_population;
 	HouseResolverObject future(first, tile, town, CBID_HOUSE_ALLOW_CONSTRUCTION, 0, 0, true);
-	const size_t psa_count = town->psa_list.size(); future.GetScope(VSG_SCOPE_PARENT)->StorePSA(0, 409);
+	const size_t psa_count = town->psa_list.size();
+#ifdef WITH_RUST
+	openttd_rust_town_scope_store(&GetHouseResolverServices(), &future.town_scope.context, future.CommonState(), 0, 409);
+#else
+	future.GetScope(VSG_SCOPE_PARENT)->StorePSA(0, 409);
+#endif
 	require(psa_count == town->psa_list.size());
 	program.var_scope = VSG_SCOPE_PARENT;
 	FixtureAssign(program.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 409}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 3}});

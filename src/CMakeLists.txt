@@ -288,7 +288,6 @@ add_files(
     newgrf_badge_gui.h
     newgrf_badge_type.h
     newgrf_callbacks.h
-    newgrf_canal.cpp
     newgrf_canal.h
     newgrf_cargo.cpp
     newgrf_cargo.h

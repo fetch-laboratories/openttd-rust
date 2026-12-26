@@ -78,12 +78,6 @@ bool IsObjectSpecAvailable(const ObjectSpec *spec)
 /* Instantiate ObjectClass. */
 template class NewGRFClass<ObjectSpec, ObjectClassID, OBJECT_CLASS_MAX>;
 
-/* virtual */ uint32_t ObjectScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_object_random_bits(&this->context);
-}
-
-
 /** Used by the resolver to get values for feature 0F deterministic spritegroups. */
 /* virtual */ uint32_t ObjectScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {

@@ -7,6 +7,13 @@
 #include "airport-spec-fixture.hpp"
 #include "override-manager-fixture.hpp"
 #include "storage-fixture.hpp"
+/* The candidate's scopes answer in Rust, without the original's virtual members. */
+#ifdef WITH_RUST
+static uint32_t FixtureRandomBits(const AirportScopeResolver &scope) { return openttd_rust_airport_random_bits(&scope.state); }
+static uint32_t FixtureRandomBits(const AirportTileScopeResolver &scope) { return openttd_rust_airport_tile_random_bits(&scope.state); }
+#else
+static uint32_t FixtureRandomBits(const ScopeResolver &scope) { return scope.GetRandomBits(); }
+#endif
 static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoCommandFlags exec, bool reloaded = false)
 {
 	FixtureGRFFile file; FixtureAssign(file.badge_list, {BadgeID{0}, BadgeID{1}}); file.grfid = 0x41503418; file.grf_version = 8;
@@ -124,7 +131,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	for (uint8_t bit : {0, 7, 16, 17}) {
 		random->lowest_randbit = bit; ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(random)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(random));
 		AirportResolverObject a(tile, st, spec, 0); AirportTileResolverObject t(ats, tile, st);
-		fmt::print(stderr, "STCMD airport-random {} {} {} {} {}\n", bit, a.airport_scope.GetRandomBits(), t.tiles_scope.GetRandomBits(), a.ResolveCallback({}), t.ResolveCallback({}));
+		fmt::print(stderr, "STCMD airport-random {} {} {} {} {}\n", bit, FixtureRandomBits(a.airport_scope), FixtureRandomBits(t.tiles_scope), a.ResolveCallback({}), t.ResolveCallback({}));
 	}
 	StationNeed(rng.state[0] == _random.state[0] && rng.state[1] == _random.state[1], __LINE__);
 	ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det));

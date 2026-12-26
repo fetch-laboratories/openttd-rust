@@ -105,7 +105,7 @@ Foundation GetBridgeFoundation(Slope tileh, Axis axis)
  */
 bool HasBridgeFlatRamp(Slope tileh, Axis axis)
 {
-	return openttd_rust_bridge_flat_ramp(&GetRustSharedServices(), tileh, axis);
+	return openttd_rust_bridge_flat_ramp(tileh, axis) != 0;
 }
 
 /**

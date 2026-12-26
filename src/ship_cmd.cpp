@@ -40,29 +40,9 @@
 #include "rust/vehicle_services.h"
 #include "safeguards.h"
 
-static const uint16_t _ship_sprites[] = {0x0E5D, 0x0E55, 0x0E65, 0x0E6D};
-
-template <>
-bool IsValidImageIndex<VEH_SHIP>(uint8_t image_index)
-{
-	return image_index < lengthof(_ship_sprites);
-}
-
-
 static void GetShipIcon(EngineID engine, EngineImageType image_type, VehicleSpriteSeq *result)
 {
-	const Engine *e = Engine::Get(engine);
-	uint8_t spritenum = e->VehInfo<ShipVehicleInfo>().image_index;
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		GetCustomVehicleIcon(engine, DIR_W, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = e->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_SHIP>(spritenum));
-	result->Set(DIR_W + _ship_sprites[spritenum]);
+	openttd_rust_ship_icon(&GetRustVehicleResolverServices(), engine.base(), image_type, result);
 }
 
 void DrawShipEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type)
@@ -100,23 +80,6 @@ void GetShipSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, i
 	height = UnScaleGUI(rect.Height());
 	xoffs  = UnScaleGUI(rect.left);
 	yoffs  = UnScaleGUI(rect.top);
-}
-
-void Ship::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
-{
-	uint8_t spritenum = this->Record().spritenum;
-
-	if (image_type == EIT_ON_MAP) direction = this->GetRotation();
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		GetCustomVehicleSprite(this, direction, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = this->GetEngine()->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_SHIP>(spritenum));
-	result->Set(_ship_sprites[spritenum] + direction);
 }
 
 void Ship::UpdateDeltaXY()

@@ -29,6 +29,7 @@ use crate::debug::debug;
 use crate::direction_type::{Axis, DiagDirection, Direction};
 use crate::engine::bindings::GrfProps;
 use crate::game_state::GameState;
+use crate::gfx_type::SpriteID;
 use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::math::clamp;
@@ -47,13 +48,14 @@ use crate::newgrf_commons::{
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
     ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
-    VarSpriteGroupScope,
+    VarSpriteGroupScope, result_num_sprites, result_sprite,
 };
 use crate::random_func;
 use crate::raw_field::read_field;
 use crate::services::{CommandCost, Cost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
+use crate::sprites::SPR_RAIL_PLATFORM_Y_FRONT;
 use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
 use crate::strings_type::StringID;
 use crate::viewport::mark_tile_dirty_by_tile;
@@ -701,19 +703,6 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     }
 }
 
-/// `StationScopeResolver::GetRandomBits`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_bits`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_random_bits(
-    scope: *const StationScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_bits(scope) }
-}
-
 /// `StationScopeResolver::GetRandomTriggers`.
 ///
 /// # Safety
@@ -727,19 +716,6 @@ pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> 
     } else {
         u32::from(base_station_base::waiting_random_triggers(st).base())
     }
-}
-
-/// `StationScopeResolver::GetRandomTriggers`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_triggers`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_random_triggers(
-    scope: *const StationScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_triggers(scope) }
 }
 
 /// `ClampTo<uint16_t>(date - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)`: a build date,
@@ -1703,6 +1679,97 @@ pub(crate) unsafe fn get_debug_id(station_scope: *const StationScopeResolver) ->
     // SAFETY: The caller's contract.
     let statspec = unsafe { (*station_scope).statspec };
     u32::from(read_field!(statspec, grf_prop.local_id))
+}
+
+/// `GetCustomStationRelocation`: resolve sprites for drawing a station tile. `statspec` is the
+/// station spec, `st` the station (null in GUI), `tile` the station tile being drawn
+/// (`INVALID_TILE` in GUI) and `var10` the value to put in variable 10; normally 0; 1 when
+/// resolving the groundsprite and `StationSpecFlag::SeparateGround` is set. Returns the first
+/// sprite of the Action 1 spriteset to use, minus an offset of `SPR_RAIL_PLATFORM_Y_FRONT`
+/// (0x42D) to accommodate for weird `NewGRF` specs.
+pub(crate) fn get_custom_station_relocation(
+    statspec: *const StationSpec,
+    st: *mut BaseStation,
+    tile: TileIndex,
+    var10: u32,
+) -> SpriteID {
+    let mut object =
+        StationResolverObject::new(statspec, st, tile, CallbackID::CBID_NO_CALLBACK, var10, 0);
+    let group = object.resolve_result_sprite_group();
+
+    /* A zero-length ResultSpriteGroup is valid because the output value is an offset, not a sprite ID within the ResultSpriteGroup. */
+    if group.is_null() {
+        return 0;
+    }
+    result_sprite(group).wrapping_sub(SPR_RAIL_PLATFORM_Y_FRONT)
+}
+
+/// `GetCustomStationFoundationRelocation`: resolve the sprites for custom station foundations.
+/// `statspec` is the station spec, `st` the station, `tile` the station tile being drawn,
+/// `layout` the spritelayout as returned by previous callback and `edge_info` information about
+/// northern tile edges; whether they need foundations or merge into adjacent tile's
+/// foundations. Returns the first sprite of a set of foundation sprites for various slopes, or
+/// 0 if default foundations shall be drawn.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "static_cast<uint32_t> of the int32_t register"
+)]
+pub(crate) fn get_custom_station_foundation_relocation(
+    statspec: *const StationSpec,
+    st: *mut BaseStation,
+    tile: TileIndex,
+    layout: u32,
+    edge_info: u32,
+) -> SpriteID {
+    /* callback_param1 == 2 means  we are resolving the foundation sprites. */
+    let mut object = StationResolverObject::new(
+        statspec,
+        st,
+        tile,
+        CallbackID::CBID_NO_CALLBACK,
+        2,
+        layout | (edge_info << 16),
+    );
+
+    let group = object.resolve_result_sprite_group();
+    /* Note: SpriteGroup::Resolve zeroes all registers, so register 0x100 is initialised to 0. (compatibility) */
+    let offset = crate::newgrf_spritegroup::get_register(0x100) as u32;
+    if group.is_null() || u32::from(result_num_sprites(group)) <= offset {
+        return 0;
+    }
+
+    result_sprite(group) + offset
+}
+
+/// `GetCustomStationRelocation`, for the C++ drawing.
+///
+/// # Safety
+/// `statspec` is live and `st` null or live.
+#[expect(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_custom_station_relocation(
+    statspec: *const StationSpec,
+    st: *mut BaseStation,
+    tile: TileIndex,
+    var10: u32,
+) -> SpriteID {
+    get_custom_station_relocation(statspec, st, tile, var10)
+}
+
+/// `GetCustomStationFoundationRelocation`, for the C++ drawing.
+///
+/// # Safety
+/// `statspec` and `st` are live.
+#[expect(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_custom_station_foundation_relocation(
+    statspec: *const StationSpec,
+    st: *mut BaseStation,
+    tile: TileIndex,
+    layout: u32,
+    edge_info: u32,
+) -> SpriteID {
+    get_custom_station_foundation_relocation(statspec, st, tile, layout, edge_info)
 }
 
 /// `GetStationCallback`: perform the station callback `callback` with `param1` and `param2`

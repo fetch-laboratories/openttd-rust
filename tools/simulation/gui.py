@@ -31,7 +31,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core
+from . import core, newgrf_drawing
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
@@ -197,6 +197,8 @@ class Script:
     # Client settings that the harness does not set by itself.
     settings: Mapping[str, Mapping[str, int | bool | str]] = field(default_factory=dict)
     save: Path = SAVE
+    # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
+    newgrf_lookups: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -665,6 +667,59 @@ SCRIPTS = {
         ),
         save=LATER_SAVE,
     ),
+    # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
+    # of the file on flat land and on a slope.
+    "gui-newgrf-lookups": Script(
+        "32bpp-optimized",
+        (
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose the signals", 511, 49),
+            click("rail toolbar: choose the depot", 432, 49),
+            click("rail toolbar: choose the tunnel", 585, 49),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: choose the file's class", 290, 116),
+            click("main toolbar: end the pause", 10, 11),
+            drag("main view: build a station on a slope", (388, 375), (324, 407)),
+            drag("main view: build one on flat land", (100, 420), (140, 440)),
+            key("close the rail toolbar", "delete"),
+            wheel("main view: zoom in", 364, 380, 2),
+            wheel("main view: zoom out", 364, 380, -2),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose the depot", 413, 49),
+            click("road toolbar: choose the bus station", 466, 49),
+            key("close the road toolbar", "delete"),
+            key("open the train list", "shift+f1"),
+            click("train list: open the second train", 480, 110),
+            click("train window: open the details", 241, 352),
+            key("close every window of the train", "shift+delete"),
+            key("open the train list again", "shift+f1"),
+            click("train list: open the available trains", 342, 248),
+            key("close every window of trains", "shift+delete"),
+            key("open the road vehicle list", "shift+f2"),
+            click("road vehicle list: open the available ones", 342, 248),
+            wheel("available vehicles: scroll to the bus", 120, 140, -20),
+            key("close every window of road vehicles", "shift+delete"),
+            key("open the ship list", "shift+f3"),
+            click("ship list: open the available ships", 342, 260),
+            key("close every window of ships", "shift+delete"),
+            key("open the aircraft list", "shift+f4"),
+            click("aircraft list: open the available aircraft", 342, 260),
+            wheel("available aircraft: scroll to the helicopters", 120, 140, -20),
+            key("close every window of aircraft", "shift+delete"),
+            menu("airports"),
+            click("airports menu: open the airport toolbar", 540, 33),
+            click("airport toolbar: choose the airport", 585, 49),
+            click("airport picker: open the classes", 519, 93),
+            click("airport picker: choose the large ones", 480, 116),
+            click("airport picker: choose the file's", 480, 265),
+            click("airport picker: choose the next layout", 631, 331),
+        ),
+        ("CmdBuildRailStation",),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+    ),
 }
 
 
@@ -757,19 +812,26 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     libraries = [str(library(job.out, job.env))]
     if sanitized():
         libraries.insert(0, address_sanitizer(job.env))
+    save = comparable_save(scenario, job)
+    if SCRIPTS[scenario["gui"]].newgrf_lookups:
+        save = newgrf_drawing.lookup_save(save, save.parent)
     return {
         **scenario,
-        "save": str(comparable_save(scenario, job)),
+        "save": str(save),
         "preload": ":".join(libraries),
     }
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
     (run_dir / SCRIPT).write_text(script_text(scenario["gui"]))
+    if SCRIPTS[scenario["gui"]].newgrf_lookups:
+        newgrf_drawing.install_lookups(run_dir)
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-b", SCRIPTS[scenario["gui"]].blitter, "-d", "driver=1"]
+    script = SCRIPTS[scenario["gui"]]
+    levels = "driver=1,grf=1" if script.newgrf_lookups else "driver=1"
+    return ["-b", script.blitter, "-d", levels]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -986,6 +1048,8 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
+    if SCRIPTS[name].newgrf_lookups:
+        newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [
             f"{mode}: {problem}"

@@ -51,6 +51,7 @@ use crate::track_func::track_to_track_bits;
 use crate::track_type::TrackBits;
 use crate::train::{self, CCF_SAVELOAD, CCF_TRACK, Handle, TrainForceProceeding};
 use crate::vehicle::{VehicleRef, VehicleServices, get_new_vehicle_pos};
+use crate::vehicle_base::update_image;
 use crate::vehicle_base::{VehState, get_if_valid, vehicles_of};
 use crate::vehicle_func::count_vehicles_in_chain;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
@@ -702,12 +703,12 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
         }
         match v.r#type() {
             VehicleType::VEH_ROAD | VehicleType::VEH_TRAIN | VehicleType::VEH_SHIP => {
-                (vs.get_image)(v);
+                update_image(vs.newgrf(), v);
             }
 
             VehicleType::VEH_AIRCRAFT if aircraft::is_normal_aircraft(v.subtype()) => {
                 let a = aircraft::Vehicle::of(v);
-                (vs.get_image)(v);
+                update_image(vs.newgrf(), v);
 
                 /* The aircraft's shadow will have the same image as the aircraft, but no colour */
                 let shadow = v.next().ok_or(c"Missing shadow for aircraft")?;
@@ -718,8 +719,7 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
                 if v.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
                     shadow.next().ok_or(c"Missing rotor for helicopter")?;
 
-                    // SAFETY: The live helicopter, whose rotor the slot writes.
-                    unsafe { (scheduler.aircraft().rotor_image)(a) };
+                    aircraft::update_rotor_image(vs.newgrf(), v);
                 }
 
                 aircraft::update_cache(scheduler.aircraft(), a, true);

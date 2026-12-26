@@ -98,7 +98,7 @@ static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexce
 	else if (auto *at = dynamic_cast<AirportTileScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::AirportTile, &at->state, scope);
 	else if (auto *rs = dynamic_cast<RoadStopScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::RoadStop, &rs->state, scope);
 	else if (auto *h = dynamic_cast<HouseScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::House, &h->context, scope);
-	else *out = ScopeValue(typeid(*scope) == typeid(ScopeResolver) ? OpenTTDScopeClass::Base : OpenTTDScopeClass::Unported, nullptr, scope);
+	else *out = ScopeValue(OpenTTDScopeClass::Base, nullptr, scope);
 }
 static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noexcept
 {
@@ -135,8 +135,6 @@ static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noex
 	} else if (auto *o = dynamic_cast<ObjectResolverObject *>(ro)) {
 		out->resolver_class = OpenTTDResolverClass::Object; out->state = &o->object_scope.context;
 		ScopeBinding(&o->object_scope, &out->self_scope);
-	} else if (typeid(*ro) != typeid(ResolverObject)) {
-		out->resolver_class = OpenTTDResolverClass::Unported;
 	}
 }
 /**
@@ -159,22 +157,15 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 {
 	static const OpenTTDSpriteGroupServices services{
 		.airport = &GetAirportResolverServices(),
-		.debug_id = [](const NativeResolverObject *ro) noexcept { return Native(ro)->GetDebugID(); },
 		.divide = IntDivide,
-		.feature = [](const NativeResolverObject *ro) noexcept -> uint8_t { return Native(ro)->GetFeature(); },
 		.house = &GetHouseResolverServices(),
 		.industry = &GetIndustryResolverServices(),
 		.native = [](const SpriteGroup *g, OpenTTDResolverObject *ro) noexcept { return WithResolver(ro, [&](ResolverObject &object) { return RustResult(static_cast<const NativeSpriteGroup *>(g)->Resolve(object)); }); },
 		.object = &GetRustObjectServices(),
-		.random_bits = [](const NativeScopeResolver *s) noexcept { return Native(s)->GetRandomBits(); },
-		.random_triggers = [](const NativeScopeResolver *s) noexcept { return Native(s)->GetRandomTriggers(); },
 		.remainder = IntRemainder,
 		.resolver_binding = [](NativeResolverObject *ro, OpenTTDResolverScopes *out) noexcept { ResolverBinding(Native(ro), out); },
-		.scope = [](NativeResolverObject *ro, uint8_t scope, uint8_t relative) noexcept { return reinterpret_cast<NativeScopeResolver *>(Native(ro)->GetScope(static_cast<VarSpriteGroupScope>(scope), relative)); },
 		.scope_binding = [](NativeScopeResolver *s, OpenTTDScopeResolver *out) noexcept { ScopeBinding(Native(s), out); },
 		.shared = &GetRustSharedServices(),
-		.store_psa = [](NativeScopeResolver *s, uint32_t reg, int32_t value) noexcept { Native(s)->StorePSA(reg, value); },
-		.variable = [](const NativeScopeResolver *s, uint8_t var, uint32_t param, bool *available) noexcept { return Native(s)->GetVariable(var, param, *available); },
 		.vehicle = &GetRustVehicleResolverServices(),
 	};
 	return services;
@@ -187,13 +178,10 @@ ResolverResult ResolverObject::DoResolve()
 {
 	return NativeResult(openttd_rust_resolver_resolve(&GetRustSpriteGroupServices(), this->CommonState()));
 }
-uint32_t ScopeResolver::GetRandomBits() const { return openttd_rust_scope_default_random(); }
-uint32_t ScopeResolver::GetRandomTriggers() const { return openttd_rust_scope_default_random(); }
 uint32_t ScopeResolver::GetVariable(uint8_t variable, uint32_t, bool &available) const
 {
 	return openttd_rust_scope_default_variable(variable, &available);
 }
-void ScopeResolver::StorePSA(uint, int32_t) {}
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDSpriteGroupServices.hpp"
 bool CheckAbi_spritegroup() { return AbiServicesComplete(GetRustSpriteGroupServices()); }
