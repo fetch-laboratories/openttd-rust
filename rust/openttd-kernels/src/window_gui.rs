@@ -34,18 +34,20 @@ use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::sprites::PALETTE_TO_TRANSPARENT;
-use crate::strings_func::sink_into;
+use crate::strings_func::{get_string, sink_into};
 use crate::strings_type::{EncodedString, StringID};
+use crate::table::strings::STR_NULL;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::{ViewportDragDropSelectionProcess, ViewportPlaceMethod};
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::widget_type::stacked_zero_size_planes::SZSP_HORIZONTAL;
 use crate::widget_type::{
-    NWidgetPart, WidgetLookup, WidgetRecord, WidgetRef, find_widget, lookup_widgets,
+    NWidgetClass, NWidgetPart, WidgetLookup, WidgetRecord, WidgetRef, find_widget, lookup_widgets,
 };
 use crate::window::desc::{WindowDesc, WindowDescRef};
 use crate::window::list;
+use crate::window::rust_window::assert_none_borrowed;
 use crate::window_openers::openers;
 use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
@@ -671,6 +673,8 @@ crate::abi::shared_records! {
         pub window_desc: *mut WindowDesc => "OpenTTDWindowDesc *",
         /// Parent window.
         pub parent: NativeWindow => "Window *",
+        /// The own data of a window that is Rust (`window/rust_window.rs`), or null.
+        pub state: *mut c_void,
         /// Scale of this window -- used to determine how to resize.
         pub scale: i32,
         /// x position of left edge of the window
@@ -886,7 +890,7 @@ pub(crate) fn set_special_mouse_mode(mode: SpecialMouseMode) {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooltipCloseCondition(u8);
-crate::enum_type::impl_underlying!(TooltipCloseCondition, u8; to_underlying);
+crate::enum_type::impl_underlying!(TooltipCloseCondition, u8; to_underlying, from_underlying);
 impl TooltipCloseCondition {
     /// The tip goes when the right button does.
     pub const TCC_RIGHT_CLICK: Self = Self(0);
@@ -941,6 +945,7 @@ impl WindowRecord {
             scheduled_invalidation_data: NativeVec::new(),
             window_desc,
             parent: NativeWindow::NULL,
+            state: std::ptr::null_mut(),
             scale: gui_scale(),
             left: 0,
             top: 0,
@@ -1013,20 +1018,23 @@ impl WindowRef {
         /// Scale of this window -- used to determine how to resize.
         both scale, set_scale: i32;
         /// Resize information
-        get resize: ResizeInfo;
+        both resize, set_resize: ResizeInfo;
         /// Last known unshaded size (only valid while shaded).
-        get unshaded_size: Dimension;
+        both unshaded_size, set_unshaded_size: Dimension;
         /// Timer value of the `WindowFlag::Timeout` for flags.
         both timeout_timer, set_timeout_timer: u8;
         /// Timer value of the `WindowFlag::WhiteBorder` for flags.
         both white_border_timer, set_white_border_timer: u8;
+        /// The own data of a window that is Rust, or null.
+        both state, set_state: *mut c_void;
         @private get handler: *const WindowHandlerTable;
         @private get nested_root: *mut WidgetRecord;
     }
 
-    /// The callbacks of the window.
+    /// The callbacks of the window. Whoever takes them is about to enter it.
     #[expect(unsafe_code, reason = "borrows a table of the process")]
     fn callbacks(self) -> &'static WindowHandlerTable {
+        assert_none_borrowed();
         // SAFETY: The constructor of the window stored the address of a static table.
         unsafe { &*self.handler() }
     }
@@ -1037,6 +1045,14 @@ impl WindowRef {
     pub(crate) fn widget(self, widnum: WidgetID) -> Option<WidgetRef> {
         // SAFETY: The module's contract; naming the member forms no reference.
         find_widget(unsafe { &raw const (*self.as_ptr()).widget_lookup }, widnum)
+    }
+
+    /// `GetWidget<NWidgetViewport>`: the widget of the window's viewport, which has the number
+    /// `widnum`.
+    pub(crate) fn viewport_widget(self, widnum: WidgetID) -> WidgetRef {
+        let widget = self.widget(widnum).expect("the window has the widget");
+        native_assert!(widget.widget_class() == NWidgetClass::Viewport);
+        widget
     }
 
     /// The widgets that have an ID, in the order of the IDs.
@@ -1085,7 +1101,7 @@ impl WindowRef {
 
     /// `w->shade_select`: the selection widget to use for shading the window, if it can shade.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn shade_selection(self) -> Option<WidgetRef> {
+    pub(crate) fn shade_select(self) -> Option<WidgetRef> {
         WidgetRef::from_ptr(read_field!(self.as_ptr(), shade_select))
     }
 
@@ -1103,26 +1119,6 @@ impl WindowRef {
         unsafe { &raw mut (*self.as_ptr()).widget_lookup }
     }
 
-    /// Store `resize.step_width` and `resize.step_height`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_resize_steps(self, step_width: u32, step_height: u32) {
-        let resize = ResizeInfo {
-            step_width,
-            step_height,
-        };
-        write_field!(self.as_ptr(), resize, resize);
-    }
-
-    /// Store `unshaded_size`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_unshaded_size(self, width: i32, height: i32) {
-        let size = Dimension {
-            width: width.cast_unsigned(),
-            height: height.cast_unsigned(),
-        };
-        write_field!(self.as_ptr(), unshaded_size, size);
-    }
-
     /// `SetWhiteBorder`: set the white border flag of the window and initiate the timer.
     pub(crate) fn set_white_border(self) {
         self.set_flags(self.flags().set(WindowFlag::WhiteBorder));
@@ -1136,12 +1132,9 @@ impl WindowRef {
     }
 
     /// `UpdateQueryStringSize`: update size of all query strings of this window.
-    #[expect(unsafe_code, reason = "loads the entries of a member")]
     pub(crate) fn update_query_string_size(self) {
-        // SAFETY: The module's contract; `UpdateSize` changes the text alone, no entry.
-        let entries = unsafe { &(*self.as_ptr()).querystrings.entries }.iter();
-        for entry in entries {
-            (services().update_text_size)(entry.second);
+        for query in (0..).map_while(|position| self.query_string_at(position)) {
+            (services().update_text_size)(query.second);
         }
     }
 
@@ -1195,7 +1188,7 @@ impl WindowRef {
 
     /// `IsShaded`: is window shaded currently?
     pub(crate) fn is_shaded(self) -> bool {
-        self.shade_selection()
+        self.shade_select()
             .is_some_and(|select| select.shown_plane() == SZSP_HORIZONTAL)
     }
 
@@ -1471,6 +1464,26 @@ impl WindowRef {
         (self.callbacks().on_place_object_abort)(self.as_ptr());
     }
 
+    /// `Window::GetWidgetString`: get the raw string for a widget, to which `stringid` is assigned.
+    pub(crate) fn base_get_widget_string(stringid: StringID) -> Vec<u8> {
+        if stringid == STR_NULL {
+            return Vec::new();
+        }
+        get_string(stringid, [])
+    }
+
+    /// `w->viewport.get()`: the viewport of a window that has one, as the original follows the
+    /// pointer without a check.
+    pub(crate) fn viewport_data(self) -> ViewportRef {
+        self.viewport().expect("the window has a viewport")
+    }
+
+    /// `w->viewport.reset(viewport)`, for a window without one.
+    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
+    pub(crate) fn set_viewport(self, viewport: ViewportRef) {
+        write_field!(self.as_ptr(), viewport, viewport.as_ptr());
+    }
+
     /// `w->viewport`: the viewport of the window, if it has one.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
     pub(crate) fn viewport(self) -> Option<ViewportRef> {
@@ -1492,6 +1505,11 @@ impl WindowRef {
         if let Some(widget) = self.widget(widget_index) {
             widget.set_disabled(disab_stat);
         }
+    }
+
+    /// `DisableWidget`: sets a widget to disabled.
+    pub(crate) fn disable_widget(self, widget_index: WidgetID) {
+        self.set_widget_disabled_state(widget_index, true);
     }
 
     /// `RaiseWidgetWhenLowered`: marks a widget as raised and dirty (redraw), when it is marked
@@ -1602,7 +1620,8 @@ pub extern "C" fn openttd_rust_setup_widget_dimensions() {
 /// The constructor of `Window`: write the record and put the window in front of all others.
 ///
 /// # Safety
-/// `window` is the record of a window under construction, and `handler` lives for the process.
+/// `window` is the record of a window under construction, `handler` lives for the process, and
+/// `window_desc` is a description that outlives the window.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export that writes the caller's record")]
 pub unsafe extern "C" fn openttd_rust_window_init(

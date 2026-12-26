@@ -204,6 +204,8 @@ impl WindowClass {
     pub const WC_BUY_COMPANY: Self = Self(87);
     /// Engine preview window.
     pub const WC_ENGINE_PREVIEW: Self = Self(88);
+    /// Extra viewport; window numbers ascend from 0.
+    pub const WC_EXTRA_VIEWPORT: Self = Self(94);
     /// Game options window.
     pub const WC_GAME_OPTIONS: Self = Self(91);
     /// Custom currency.

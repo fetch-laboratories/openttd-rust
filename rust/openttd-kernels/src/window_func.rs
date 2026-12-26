@@ -20,6 +20,7 @@ use crate::services_assert::native_assert;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
+use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowFlag, WindowRef};
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 #[cfg(test)]
@@ -130,6 +131,7 @@ pub(crate) fn invalidate_window_data(
 ) {
     #[cfg(test)]
     note(Effect::InvalidateWindowData(cls, number, data, gui_scope));
+    assert_none_borrowed();
     for w in windows_by_id(cls, number) {
         w.invalidate_data(data, gui_scope);
     }
@@ -141,6 +143,7 @@ pub(crate) fn invalidate_window_data(
 pub(crate) fn invalidate_window_classes_data(cls: WindowClass, data: i32, gui_scope: bool) {
     #[cfg(test)]
     note(Effect::InvalidateWindowClassesData(cls, data, gui_scope));
+    assert_none_borrowed();
     for w in windows_by_class(cls) {
         w.invalidate_data(data, gui_scope);
     }
@@ -157,6 +160,7 @@ pub(crate) fn call_window_game_tick_event() {
 
 /// The body of `CloseWindowById`.
 fn close_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
+    assert_none_borrowed();
     if let Some(w) = find_window_by_id(cls, number)
         && (force || !w.flags().test(WindowFlag::Sticky))
     {
@@ -172,14 +176,20 @@ pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: 
     close_by_id(cls, number, force, data);
 }
 
-/// `CloseWindowByClass`: close all windows of a given class.
-pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
-    #[cfg(test)]
-    note(Effect::CloseWindowByClass(cls, data));
+/// The body of `CloseWindowByClass`.
+pub(crate) fn close_by_class(cls: WindowClass, data: i32) {
+    assert_none_borrowed();
     // Note: the container remains stable, even when deleting windows.
     for w in windows_by_class(cls) {
         w.close(data);
     }
+}
+
+/// `CloseWindowByClass`: close all windows of a given class.
+pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
+    #[cfg(test)]
+    note(Effect::CloseWindowByClass(cls, data));
+    close_by_class(cls, data);
 }
 
 /// `CloseCompanyWindows`: close all windows of a company. We identify windows of a company by
@@ -188,6 +198,7 @@ pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
 pub(crate) fn close_company_windows(id: CompanyID) {
     #[cfg(test)]
     note(Effect::CloseCompanyWindows(id));
+    assert_none_borrowed();
     // Note: the container remains stable, even when deleting windows.
     for w in windows_from_back() {
         if w.owner() == id {
@@ -376,7 +387,7 @@ pub(crate) mod testing {
                 pref_height: 0,
             },
             default_pos: WindowPosition::WDP_AUTO,
-            flags: WindowDefaultFlags::NONE,
+            flags: WindowDefaultFlags::EMPTY,
             cls,
             parent_cls: WindowClass::WC_NONE,
             default_width_trad: 0,

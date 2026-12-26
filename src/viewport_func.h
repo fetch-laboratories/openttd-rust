@@ -42,7 +42,6 @@ inline Point GetTileBelowCursor()
 inline bool MarkAllViewportsDirty(int left, int top, int right, int bottom) { return openttd_rust_mark_all_viewports_dirty(left, top, right, bottom) != 0; }
 
 bool DoZoomInOutWindow(ZoomStateChange how, Window *w);
-void ZoomInOrOutToCursorWindow(bool in, Window * w);
 void FixTitleGameZoom(int zoom_adjust = 0);
 
 /**
@@ -101,7 +100,6 @@ inline void SetTileSelectSize(int w, int h) { openttd_rust_set_tile_select_size(
 
 inline void SetTileSelectBigSize(int ox, int oy, int sx, int sy) { openttd_rust_set_tile_select_big_size(ox, oy, sx, sy); }
 
-inline void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom) { openttd_rust_viewport_do_draw(&vp, left, top, right, bottom); }
 
 inline bool ScrollMainWindowToTile(TileIndex tile, bool instant = false) { return openttd_rust_scroll_main_window_to_tile(tile.base(), instant) != 0; }
 inline bool ScrollMainWindowTo(int x, int y, int z = -1, bool instant = false) { return openttd_rust_scroll_main_window_to(x, y, z, instant) != 0; }

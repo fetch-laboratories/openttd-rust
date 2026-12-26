@@ -183,10 +183,10 @@ extern "C" {
 int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_height(const OpenTTDWindowDesc *desc);
 int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_width(const OpenTTDWindowDesc *desc);
 void OPENTTD_RUST_CALL openttd_rust_window_desc_load_from_config();
-void OPENTTD_RUST_CALL openttd_rust_window_desc_register(WindowDesc *desc);
+void OPENTTD_RUST_CALL openttd_rust_window_desc_register(WindowDesc *desc, OpenTTDByteSpan file);
 void OPENTTD_RUST_CALL openttd_rust_window_desc_save_to_config();
 void OPENTTD_RUST_CALL openttd_rust_window_desc_unregister(WindowDesc *desc);
-const RustVector<WindowDesc *> *OPENTTD_RUST_CALL openttd_rust_window_descs(); ///< List of all WindowDescs.
+const RustVector<OpenTTDWindowDescEntry> *OPENTTD_RUST_CALL openttd_rust_window_descs(); ///< List of the descriptions of both languages, valid until the next call.
 }
 
 /**
@@ -201,11 +201,6 @@ struct WindowDesc : OpenTTDWindowDesc {
 
 	~WindowDesc() { openttd_rust_window_desc_unregister(this); }
 
-	const std::source_location source_location; ///< Source location of this definition
-
-	/** Get the nested widget parts describing the window. */
-	std::span<const NWidgetPart> Parts() const { return {this->nwid_parts, this->nwid_part_count}; }
-
 	static void LoadFromConfig() { openttd_rust_window_desc_load_from_config(); }
 	static void SaveToConfig() { openttd_rust_window_desc_save_to_config(); }
 
@@ -219,12 +214,12 @@ private:
 };
 
 /**
- * List of WindowDescs. WindowDesc is a self-registering class so all WindowDescs will be included in the list.
- * @return The descriptions.
+ * List of the descriptions of windows. Those of C++ register themselves, and those of Rust stand in RUST_WINDOW_DESCS (window/desc.rs).
+ * @return The descriptions, each with its source file and its place there. They are valid until the next call.
  */
-inline std::span<const WindowDesc * const> WindowDescs()
+inline std::span<const OpenTTDWindowDescEntry> WindowDescs()
 {
-	const RustVector<WindowDesc *> &descs = *openttd_rust_window_descs();
+	const RustVector<OpenTTDWindowDescEntry> &descs = *openttd_rust_window_descs();
 	return {descs.begin(), descs.end()};
 }
 
@@ -1116,8 +1111,6 @@ inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_set
  */
 inline void NWidgetBase::SetDirty(const Window *w) const { openttd_rust_nwidget_set_dirty(this, w); }
 
-void InitializeWindowViewport(Window *w, int x, int y, int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-
 /**
  * Initialize the viewport of the window.
  * @param w            Window owning the viewport.
@@ -1126,7 +1119,9 @@ void InitializeWindowViewport(Window *w, int x, int y, int width, int height, st
  */
 inline void NWidgetViewport::InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
 {
-	InitializeWindowViewport(w, this->pos_x, this->pos_y, this->current_x, this->current_y, focus, zoom);
+	const bool follows_vehicle = std::holds_alternative<VehicleID>(focus);
+	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
+	openttd_rust_nwidget_initialize_viewport(this, w, follows_vehicle, target, to_underlying(zoom));
 }
 
 /**
@@ -1258,13 +1253,7 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
  */
 inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
 
-inline Point GetTileZoomCenterWindow(bool in, Window *w)
-{
-	Point pt;
-	openttd_rust_get_tile_zoom_center_window(in, w, &pt);
-	return pt;
-}
-
+inline void ZoomInOrOutToCursorWindow(bool in, Window *w) { openttd_rust_zoom_in_or_out_to_cursor_window(in, w); }
 inline void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out) { openttd_rust_handle_zoom_message(w, &vp, widget_zoom_in, widget_zoom_out); }
 
 /**

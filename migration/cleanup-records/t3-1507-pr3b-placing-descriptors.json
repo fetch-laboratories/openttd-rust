@@ -41,7 +41,7 @@
     "reason": "The functions of window.cpp that open, place, move and size windows, close groups of them and set up the window system, each called by C++ windows or by the parts of window.cpp still to be ported under one inline face with the original's name; the constructor, destructor, default sizes and file of a window description; and three variables that C++ stores in place.",
     "existing_alternatives": "Slots from Rust into C++ bodies, of which this change deletes eleven. A function without a C++ caller got no export: ResetWindowSystem, CloseConstructionWindows, RescaleWindows.",
     "retirement_condition": "Each export with its last C++ caller; those of the descriptions with the last C++ description.",
-    "retiring_owner": "#1507 (window.cpp); #1508 to #1519 (the C++ windows and their descriptions, and _toolbar_width with #1509); #1400 (openttd.cpp and main_gui.cpp); #1522 (win32_v.cpp); phase 6 (script_window.cpp)"
+    "retiring_owner": "#1507 (window.cpp); #1508 to #1519 (the C++ windows and their descriptions, and _toolbar_width with #1509); #1400 (openttd.cpp, misc.cpp and main_gui.cpp); #736 (test_window_desc.cpp); #1522 (win32_v.cpp); phase 6 (script_window.cpp)"
   },
   {
     "kind": "growth",
@@ -56,5 +56,27 @@
     "existing_alternatives": "The members of the C++ class WindowDesc behind services, and the bodies in window.cpp that made the virtual calls.",
     "retirement_condition": "The records and the handler table with the last C++ window; the slot with the edit boxes; each function with the window it belongs to.",
     "retiring_owner": "#1508 to #1519 (the records and the handler table, with the C++ windows); #1508 (the edit box, the console and the error window); #1511 (the depot window); #1519 (the chat box)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/test_window_desc.cpp": 12
+    },
+    "reason": "The original's four cases on window descriptions reach the list, the key and the widget parts through the record that Rust defines, where they declared the C++ vector of window.cpp themselves. No case or check is added.",
+    "existing_alternatives": "A std::vector, a std::string_view and a std::span kept in C++ for this test alone.",
+    "retirement_condition": "With the last C++ window description.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows and their descriptions); #736 (the test file)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/company-control-console.inc": 10
+    },
+    "reason": "The company probe sees CloseConstructionWindows by a construction window that records each request to close it. It wrapped the C++ function, which is gone, and Rust closes the windows past any wrap.",
+    "existing_alternatives": "A C++ face of CloseConstructionWindows kept for its one fixture, which the candidate would still not call.",
+    "retirement_condition": "With the console fixture.",
+    "retiring_owner": "#736"
   }
 ]

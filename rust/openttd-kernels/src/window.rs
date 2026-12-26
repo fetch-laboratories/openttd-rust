@@ -8,18 +8,24 @@
 //! What the window system does with windows (`window.cpp`): closing, focus, highlights, news for
 //! windows and repainting. Their list is in [`list`], the keyboard in `input`, what happens in each
 //! frame in [`update`], the mouse in `mouse`, and what other modules call in `window_func.rs`.
+//! Descriptions, opening and placing are in [`desc`], [`opening`] and [`placing`]. A window that is
+//! Rust itself is described in [`rust_window`].
 //!
 //! Every call of a handler can close, open, raise or resize any window, also its own. So no
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
 //! The safety contract is that of `window_gui.rs`.
 
 pub(crate) mod desc;
+#[cfg(test)]
+mod desc_text;
 mod exports;
+pub(crate) mod handler;
 mod input;
 pub(crate) mod list;
 mod mouse;
 pub(crate) mod opening;
 pub(crate) mod placing;
+pub(crate) mod rust_window;
 pub(crate) mod update;
 
 use crate::backup_type::CurDpiBackup;
@@ -38,6 +44,7 @@ use crate::window_gui::{NativeWindow, WindowFlag, WindowRef, services};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
 use list::{window_in_front_of, windows_from_back, windows_from_front};
+use rust_window::assert_none_borrowed;
 
 /// `_focused_window`: window that currently has focus. The main purpose is to generate
 /// `FocusLost` events, not to give next window in z-order focus when a window is closed.
@@ -75,6 +82,7 @@ fn is_edit_box(widget: Option<WidgetRef>) -> bool {
 
 /// `SetFocusedWindow`: set the window that has the focus.
 pub(crate) fn set_focused_window(w: Option<WindowRef>) {
+    assert_none_borrowed();
     let old_focused = focused_window();
     if old_focused == w {
         return;
@@ -329,6 +337,7 @@ impl WindowRef {
     /// `CloseChildWindows`: close all children a window might have in a head-recursive manner. `wc`
     /// is the window class of the window to remove; `WC_INVALID` if class does not matter.
     pub(crate) fn close_child_windows(self, wc: WindowClass) {
+        assert_none_borrowed();
         while let Some(child) = self.find_child_window(wc) {
             child.close(0);
         }
@@ -337,6 +346,7 @@ impl WindowRef {
     /// `CloseChildWindowById`: close all children a window might have in a head-recursive manner,
     /// by their class and window number.
     pub(crate) fn close_child_window_by_id(self, wc: WindowClass, number: WindowNumber) {
+        assert_none_borrowed();
         while let Some(child) = self.find_child_window_by_id(wc, number) {
             child.close(0);
         }

@@ -27,7 +27,7 @@ use crate::vehicle_type::VehicleType;
 use crate::viewport::testing::{bind_shared, bind_viewport_services, install_map, view};
 use crate::widget_type::WidgetRecord;
 use crate::window_func::testing::open_window;
-use crate::window_gui::{WindowHandlerTable, WindowRecord};
+use crate::window_gui::{ResizeInfo, WindowHandlerTable, WindowRecord};
 use crate::window_type::WindowNumber;
 use std::cell::RefCell;
 
@@ -325,7 +325,10 @@ fn sizing_at_the_left_takes_whole_steps_to_either_side() {
     root.set_smallest_x(130);
     root.set_resize_x(7);
     root.set_resize_y(10);
-    w.set_resize_steps(7, 10);
+    w.set_resize(ResizeInfo {
+        step_width: 7,
+        step_height: 10,
+    });
     move_mouse(502, 198);
     start_window_sizing(w, true);
     set_ctrl_and_left_button(false, true);

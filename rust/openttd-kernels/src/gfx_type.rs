@@ -432,6 +432,8 @@ impl WindowKeyCodes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StringAlignment(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(StringAlignment, u8; to_underlying);
 impl StringAlignment {
     /// Left align the text.
     pub const SA_LEFT: Self = Self(0);
@@ -593,6 +595,7 @@ crate::abi::shared_records! {
 
 crate::abi::layouts! {
     fn abi_layout;
+    "Colour" ["gfx"] => Colour { r, g, b, a, };
     "CursorSprite" ["gfx"] => CursorSprite { image, pos };
     "PalSpriteID" ["sprite"] => PalSpriteID { sprite, pal };
     "Palette" ["blitter"] => Palette { palette, first_dirty, count_dirty, };

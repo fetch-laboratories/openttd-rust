@@ -33,6 +33,9 @@ under src/, every source whose own text has a condition on an option of CI's
 Dedicated job also compiles for syntax with those options, since `native` leaves
 that job to the merge queue (#1357). Sources that see the options only through a
 header are too many to compile here, so only the queue finds an error in one.
+A warning in a changed file under src/ of a kind that MSVC reports too fails the
+check, since CI's annotation check fails on MSVC's (#1553). The warnings are the
+build's own: its cache replays each compile (`warning_pass`), so build first.
 Where `ccache` is installed, every compile but no link
 runs through it, in a cache of the check's own (`probe.cached`, #1350), so a
 repeat compiles only what changed; the `built in`, `Dedicated options` and
@@ -617,6 +620,133 @@ def clang_pass(
     )
 
 
+# GCC's and Clang's names for warnings MSVC gives at the build's level: C4100,
+# C4101 and C4189, C4018, and C4715. src/ has none of them, or the annotation
+# check would fail every run, so one in a changed file is the change's own and
+# the base need not be compiled.
+MSVC_KINDS = (
+    "-Wunused-parameter",
+    "-Wunused-variable",
+    "-Wsign-compare",
+    "-Wreturn-type",
+)
+MSVC_WARNING = re.compile(
+    rf"^(\S+?):(\d+):\d+: warning: .* \[({'|'.join(MSVC_KINDS)})\]$"
+)
+# A game source's compile as Ninja runs it. The Clang pass reads src/tests/.
+GAME_COMPILE = re.compile(r" -o (\S+) -c (\S+/src/(?!tests/)\S+\.(?:c|cpp))$")
+
+
+GAME_SOURCE = re.compile(r"^src/(?!tests/).*\.(c|cpp|h|hpp|inc)$")
+
+
+def ninja(*tool: str) -> list[str]:
+    """The lines of one of Ninja's read-only tools on the build."""
+    program = migration.cmake_cache(BUILD)["CMAKE_MAKE_PROGRAM"]
+    command = [program, "-C", str(BUILD), "-t", *tool]
+    return subprocess.check_output(command, text=True).splitlines()
+
+
+def readers(touched: set[Path]) -> tuple[list[tuple[Path, str]], set[Path]]:
+    """The build's compiles, each with its source, that together read every touched
+    file the build reads: each touched source's own, then for the headers those
+    leave, as few others as cover them. Beside them the files none reads."""
+    units = {
+        match[1]: (Path(match[2]).resolve(), line)
+        for line in ninja("commands")
+        if (match := GAME_COMPILE.search(line))
+        # Not a source deleted since the build was configured.
+        and Path(match[2]).is_file()
+    }
+    reads: dict[str, set[Path]] = {
+        unit: {source} & touched for unit, (source, _) in units.items()
+    }
+    names = {os.path.relpath(path, BUILD.resolve()): path for path in touched}
+    names |= {str(path): path for path in touched}
+    unit = ""
+    for line in ninja("deps"):
+        if not line.startswith(" "):
+            unit = line.partition(":")[0]
+        elif unit in reads and (path := names.get(line.strip())):
+            reads[unit].add(path)
+    chosen = [unit for unit, (source, _) in units.items() if source in touched]
+    left = touched.difference(*(reads[unit] for unit in chosen))
+    while (
+        left
+        and reads
+        and (best := max(reads, key=lambda unit: len(reads[unit] & left)))
+    ):
+        if not reads[best] & left:
+            break
+        chosen.append(best)
+        left -= reads[best]
+    return [units[unit] for unit in chosen], left
+
+
+def replayed(command: str, folder: Path, env: dict[str, str]) -> tuple[bool, list[str]]:
+    """Whether one of the build's compiles passed, and its output lines. Under the
+    build's own command and cache a compile it has run is read, not repeated."""
+    argv = shlex.split(command)
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        for flag in ("-o", "-MF"):
+            if flag in argv:
+                argv[argv.index(flag) + 1] = f"{scratch}/{flag[1:]}"
+        result = subprocess.run(
+            argv, cwd=BUILD, env=env, capture_output=True, text=True, check=False
+        )
+    return not result.returncode, result.stderr.splitlines()
+
+
+def warning_pass(paths: list[str]) -> bool:
+    """Whether the build gave no warning of MSVC_KINDS in a changed file (#1553)."""
+    touched = {
+        (ROOT / path).resolve()
+        for path in paths
+        if GAME_SOURCE.match(path) and (ROOT / path).is_file()
+    }
+    if not touched:
+        return True
+    started = time.monotonic()
+    statistics = OUT / "warnings-ccache.log"
+    statistics.unlink(missing_ok=True)
+    env = migration.compiler_cache_environment(migration.environment(), "candidate")
+    env["CCACHE_STATSLOG"] = str(statistics)
+    with (
+        migration.candidate_lock(BUILD, shared=True),
+        ThreadPoolExecutor(workers()) as pool,
+    ):
+        units, unread = readers(touched)
+        results = list(pool.map(lambda unit: replayed(unit[1], OUT, env), units))
+    if unread:
+        names = sorted(str(path.relative_to(ROOT.resolve())) for path in unread)
+        print(
+            f"NOTE warnings not checked in {', '.join(names)}: no compile that "
+            "build-rust has run reads them. Build first, unless they are another "
+            "platform's"
+        )
+    found = set()
+    for (source, _), (passed, lines) in zip(units, results, strict=True):
+        if not passed:
+            print(
+                f"NOTE {source.relative_to(ROOT.resolve())} does not compile against "
+                "build-rust, so its warnings are not checked; run python3 "
+                "tools/migration.py build, then this again"
+            )
+        for match in filter(None, map(MSVC_WARNING.match, lines)):
+            path = (BUILD / match[1]).resolve()
+            if path in touched:
+                found.add((path.relative_to(ROOT.resolve()), int(match[2]), match[0]))
+    for path, line, text in sorted(found):
+        reason = text.partition(" warning: ")[2]
+        print(f"FAIL warning that MSVC gives too: {path}:{line}: {reason}")
+    elapsed = time.monotonic() - started
+    print(
+        f"Warnings: {len(units)} compiles read for {len(touched)} changed files "
+        f"in {elapsed:.0f}s{cache_use(statistics)}"
+    )
+    return not found
+
+
 @contextmanager
 def exclusive() -> Generator[None]:
     """One check at a time per worktree: each clears and fills the same tree.
@@ -696,7 +826,8 @@ def checked(base: str) -> int:
     if not configured():
         print(
             "skipped: this worktree has no configured build-rust, and this check "
-            "never configures one; CI compiles the probes and adapters"
+            "never configures one; CI compiles the probes and adapters. Warnings "
+            "that MSVC gives too are NOT checked: only the merge queue would find one"
         )
         return 0
     OUT.mkdir(parents=True, exist_ok=True)
@@ -768,7 +899,13 @@ def checked(base: str) -> int:
             f"{newer[0]}: the adapters linked against older objects, so a result "
             "here can be wrong; run python3 tools/migration.py build, then this again"
         )
-    broken = include_removed(base, paths) and not dedicated_pass(fresh, env)
+    # A list, so that neither pass's failure hides the other's findings.
+    broken = not all(
+        [
+            not include_removed(base, paths) or dedicated_pass(fresh, env),
+            warning_pass(paths),
+        ]
+    )
     if not shutil.which("clang++", path=env.get("PATH")):
         print("Clang pass skipped: no clang++ on this host")
         return 1 if failed or broken else 0

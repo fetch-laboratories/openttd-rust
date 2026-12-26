@@ -1,9 +1,12 @@
 //! List every module that invokes `layouts!`, `shared_records!` or `service_table!`, so `abi::layout` needs no registry file,
 //! generate `table::strings` from the master language file as strgen assigns its IDs, and
-//! generate the tables of `table::settings` from `src/table/settings/*.ini`.
+//! generate the tables of `table::settings` from `src/table/settings/*.ini`, and the widget IDs of
+//! `widgets` from `src/widgets/*.h`.
 
 #[path = "build/settingsgen.rs"]
 mod settingsgen;
+#[path = "build/widgetsgen.rs"]
+mod widgetsgen;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -86,6 +89,14 @@ fn write_settings(out_dir: &Path) -> io::Result<()> {
     write_if_changed(&out_dir.join("settings.rs"), &tables)
 }
 
+/// The widget IDs.
+fn write_widgets(out_dir: &Path) -> io::Result<()> {
+    const WIDGETS: &str = "../../src/widgets";
+    println!("cargo:rerun-if-changed={WIDGETS}");
+    let constants = widgetsgen::constants(Path::new(WIDGETS)).map_err(io::Error::other)?;
+    write_if_changed(&out_dir.join("widgets.rs"), &constants)
+}
+
 /// `icu.rs` binds the installed ICU library, which ends each symbol with the suffix `CMake`
 /// passes. Without one, as in a check that links nothing, the names have none.
 fn link_icu() {
@@ -106,6 +117,7 @@ fn main() -> io::Result<()> {
     let out_dir = env::var("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     write_strings(Path::new(&out_dir))?;
     write_settings(Path::new(&out_dir))?;
+    write_widgets(Path::new(&out_dir))?;
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }
@@ -125,6 +137,10 @@ fn main() -> io::Result<()> {
         if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
             println!("cargo:rustc-link-lib=opusfile");
         }
+    }
+    // zlib.rs binds the installed library, which Rust.cmake links on Windows likewise.
+    if env::var_os("CARGO_FEATURE_ZLIB").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {
+        println!("cargo:rustc-link-lib=z");
     }
     // Windows has a client of its own, whatever features its checks set.
     if env::var_os("CARGO_FEATURE_CURL").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {

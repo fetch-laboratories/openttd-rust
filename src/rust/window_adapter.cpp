@@ -26,10 +26,9 @@ WindowDesc::WindowDesc(WindowPosition def_pos, std::string_view ini_key, int16_t
 			WindowClass window_class, WindowClass parent_class, WindowDefaultFlags flags,
 			const std::span<const NWidgetPart> nwid_parts, HotkeyList *hotkeys,
 			const std::source_location location) :
-	OpenTTDWindowDesc{{}, def_pos, flags, window_class, parent_class, def_width_trad, def_height_trad, RustByteSpan(ini_key), nwid_parts.data(), nwid_parts.size(), hotkeys},
-	source_location(location)
+	OpenTTDWindowDesc{{}, def_pos, flags, window_class, parent_class, def_width_trad, def_height_trad, RustByteSpan(ini_key), nwid_parts.data(), nwid_parts.size(), hotkeys}
 {
-	openttd_rust_window_desc_register(this);
+	openttd_rust_window_desc_register(this, RustByteSpan(std::string_view{location.file_name()}));
 }
 
 std::string Window::GetWidgetString([[maybe_unused]] WidgetID widget, StringID stringid) const
@@ -303,45 +302,19 @@ static uint8_t WindowOnVehiclesSelect(OpenTTDWindow *w, const uint32_t *vehicles
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"
 
-/** Check the handler table, and the addresses that Rust takes for others: that of the record in a window (NativeWindow in window_gui.rs) and that of the record in a viewport. */
+/** Check the handler table, and the addresses that Rust takes for others: that of the record in a window (NativeWindow in window_gui.rs) and those of the records in a viewport and in a description. */
 bool CheckAbi_window()
 {
 	alignas(Window) static std::byte place[sizeof(Window)];
 	const OpenTTDWindow *record = reinterpret_cast<const Window *>(place);
 	const ViewportData viewport{};
 	const ViewportRecord *viewport_record = &viewport;
+	alignas(WindowDesc) static std::byte desc_place[sizeof(WindowDesc)];
+	const OpenTTDWindowDesc *desc_record = reinterpret_cast<const WindowDesc *>(desc_place);
 	return AbiServicesComplete(Window::handler_table) &&
+			reinterpret_cast<const std::byte *>(desc_record) == desc_place &&
 			reinterpret_cast<const std::byte *>(record) == place + sizeof(void *) &&
 			static_cast<const void *>(viewport_record) == static_cast<const void *>(&viewport);
-}
-
-/**
- * Initialize viewport of the window for use.
- * @param w Window to use/display the viewport in
- * @param x Offset of left edge of viewport with respect to left edge window \a w
- * @param y Offset of top edge of viewport with respect to top edge window \a w
- * @param width Width of the viewport
- * @param height Height of the viewport
- * @param focus Either the tile index or vehicle ID to focus.
- * @param zoom Zoomlevel to display
- */
-void InitializeWindowViewport(Window *w, int x, int y,
-	int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
-{
-	assert(w->viewport == nullptr);
-
-	auto vp = std::make_unique<ViewportData>();
-
-	vp->left = x + w->left;
-	vp->top = y + w->top;
-	vp->width = width;
-	vp->height = height;
-
-	const bool follows_vehicle = std::holds_alternative<VehicleID>(focus);
-	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
-	openttd_rust_initialize_viewport(vp.get(), follows_vehicle, target, to_underlying(zoom));
-
-	w->viewport = vp.release();
 }
 
 /**

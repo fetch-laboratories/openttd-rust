@@ -318,17 +318,3 @@ std::optional<FileHandle> FileHandle::Open(const std::string &filename, std::str
 {
 	return FileHandle::Adopt(openttd_rust_file_open(RustByteSpan(filename), RustByteSpan(mode)));
 }
-
-/**
- * Create the RandomAccesFile.
- * @param filename Name of the file at the disk.
- * @param subdir   The sub directory to search this file in.
- */
-RandomAccessFile::RandomAccessFile(std::string_view filename, Subdirectory subdir)
-{
-	switch (openttd_rust_random_access_file_open(this, RustByteSpan(filename), subdir)) {
-		case 1: UserError("Cannot open file '{}'", filename);
-		case 2: UserError("Cannot read file '{}'", filename);
-		default: break;
-	}
-}

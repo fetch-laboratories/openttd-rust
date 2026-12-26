@@ -158,6 +158,11 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
+# The original's line about libpng, which it leaves out where it is built without it. The
+# candidate reads and writes PNG files itself.
+LIBPNG = re.compile(r'            "png": "\d+\.\d+\.\d+",')
+
+
 def masked(log: str) -> list[str]:
     """The log's lines, with the values of MASKED and the game log's revisions cut."""
     lines: list[str] = []
@@ -178,6 +183,11 @@ def masked(log: str) -> list[str]:
             line = REVISION_LINE.sub(r"\1<revision>\2<modified>\3<newgrf>", line)
         lines.append(line)
     return lines
+
+
+def without_libpng(lines: list[str]) -> list[str]:
+    """The lines of the original's log that the candidate's has too."""
+    return [line for line in lines if not LIBPNG.fullmatch(line)]
 
 
 @dataclass(frozen=True)
@@ -261,6 +271,7 @@ def compare(name: str, logs: dict[str, str], crash: Crash) -> None:
             raise RuntimeError(f"{role} crash log of {name}: " + "; ".join(found))
     compare_host(name, parsed)
     reference, candidate = (masked(logs[role]) for role in core.ROLES)
+    reference = without_libpng(reference)
     if reference != candidate:
         first = core.first_difference(reference, candidate)
         raise RuntimeError(f"the crash logs of {name} differ: {first}")
@@ -365,8 +376,9 @@ def state(pid: int) -> str:
     return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
 
 
-def crash_at_rest(server: Peer, signum: int) -> None:
-    """Send a signal that crashes it to the paused server, in its sleep between two frames. Every frame, a paused one
+def crash_at_rest(server: Peer, signum: int, rest: str = CLOCK_NANOSLEEP) -> None:
+    """Send a signal that crashes it to the paused server, in its sleep between two frames or
+    in the system call that `rest` numbers. Every frame, a paused one
     too, makes the Game Script's owner the current company for a moment, which the log
     then holds; and in a frame the handler could find the allocator's lock held.
 
@@ -383,7 +395,7 @@ def crash_at_rest(server: Peer, signum: int) -> None:
             time.sleep(0.0001)
         # The call that the main thread is in, or -1 when it is in none.
         call = Path(f"/proc/{pid}/syscall").read_text().split()[0]
-        at_rest = state(pid) == "T" and call == CLOCK_NANOSLEEP
+        at_rest = state(pid) == "T" and call == rest
         if at_rest and libc.tgkill(pid, pid, signum) != 0:
             # To the main thread: a signal to the process can go to any of its threads.
             raise OSError(ctypes.get_errno(), "tgkill")

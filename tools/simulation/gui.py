@@ -9,14 +9,19 @@ To write a scenario, read positions from the images of the original that this ma
 for each step:
 
     python3 -m tools.simulation.gui gui-toolbar
+
+With `--where` it prints instead every window that is open after each step, with the ID,
+the type and the place of each widget, as gdb reads them from the original.
 """
 
+import argparse
 import array
 import contextlib
 import filecmp
 import json
 import math
 import os
+import re
 import shutil
 import sys
 from collections.abc import Generator, Iterator, Mapping
@@ -33,8 +38,8 @@ if __name__ == "__main__":
 from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
-from .game import EXIT_STATUS, command_lines
-from .landscape import png_file
+from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
+from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
 from .registry import sanitized
 
@@ -270,6 +275,8 @@ class Script:
     newgrf_lookups: bool = False
     # Files by name that lie beside the configuration file when the game starts.
     files: Mapping[str, str] = field(default_factory=dict)
+    # The files of screenshots that the original must write.
+    screenshots: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -665,6 +672,46 @@ SCRIPTS = {
             click("game options: allow no less than 1x", 170, 210, 30),
         ),
         settings={"gui": {"newgrf_developer_tools": "true"}},
+    ),
+    # What an extra viewport does itself (`viewport_gui.cpp`): its zoom buttons at the two
+    # limits, its other buttons, its number, and what `windows.cfg` keeps of it. The main
+    # view follows a vehicle, which moving the view away must end.
+    "gui-extra-viewport": Script(
+        "32bpp-anim",
+        (
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first shown", 400, 80),
+            click("road vehicles: close them", 6, 30),
+            double_click("vehicle window: let the main view follow it", 203, 264, 30),
+            key("close the vehicle window", "delete"),
+            menu("map"),
+            click("map menu: open an extra viewport, which cannot zoom in", 130, 38),
+            click("extra viewport: zoom out by the button", 33, 265),
+            click("extra viewport: zoom in by the button", 11, 265),
+            wheel("extra viewport: zoom out by the wheel to the limit", 60, 150, -3),
+            wheel("extra viewport: zoom in by the wheel to the limit", 60, 150, 3),
+            drag("extra viewport: scroll it", (120, 150), (60, 100), button=RIGHT),
+            click("extra viewport: move the main view to its place", 90, 265, 60),
+            drag("main view: scroll away", (400, 300), (330, 210), button=RIGHT),
+            click("extra viewport: move it to the main view's place", 190, 265, 60),
+            wheel("extra viewport: zoom out", 60, 150, -1),
+            click("extra viewport: move the main view, which is closer", 90, 265, 60),
+            drag("extra viewport: scroll it back", (60, 100), (120, 150), button=RIGHT),
+            click("extra viewport: move it, which is farther", 190, 265, 60),
+            drag("extra viewport: make it larger", (294, 284), (380, 340)),
+            click("extra viewport: keep it open", 379, 30, ctrl=True),
+            click("extra viewport: keep its size for others", 366, 30, ctrl=True),
+            menu("map"),
+            click("map menu: open a second one", 130, 38),
+            unseen(move("main view: point at a tile", 60, 420)),
+            key("open a third at the tile below the mouse", "v"),
+            unseen(move("main toolbar: point at no tile", 300, 11)),
+            key("open a fourth at the main view's place", "v"),
+            click("first extra viewport: close it", 6, 30),
+            key("open another, which takes its number", "v"),
+        ),
+        # `ZoomLevel::Normal` and `ZoomLevel::Out2x`.
+        settings={"gui": {"zoom_min": 2, "zoom_max": 3}},
     ),
     # What `viewport.cpp` draws over the tiles that a tool, a station or a town selects.
     # Trees are invisible, as they would hide it.
@@ -1067,6 +1114,9 @@ pref_height = 20
 pref_sticky = true
 pref_width = 0
 pref_height = 0
+
+[game_options]
+pref_sticky = true
 
 [no_such_window]
 pref_sticky = true
@@ -1508,6 +1558,31 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    # Every picture the window takes. The game asks before it takes the whole world of this
+    # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.
+    "gui-screenshot": Script(
+        "8bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            menu("help"),
+            click("help menu: open the screenshot window", 560, 78),
+            click("screenshot window: take the screen", 70, 47),
+            click("screenshot window: take the view as it is", 70, 87),
+            click("screenshot window: take a heightmap", 70, 127),
+            click("screenshot window: take a map", 70, 147),
+            click("screenshot window: ask for the whole world", 70, 107),
+            click("the question: answer no", 270, 271),
+            click("screenshot window: ask for the view zoomed in", 70, 67),
+            click("the question: answer yes", 367, 271),
+        ),
+        settings={"misc": {"screenshot_format": "bmp"}},
+        save=ROOT / "migration/saves/road-flooding.sav",
+        screenshots=(
+            "Unnamed, 1955-06-08.bmp",
+            *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
+        ),
+    ),
 }
 
 
@@ -1780,6 +1855,22 @@ def configuration_lines(run_dir: Path) -> list[str]:
     ]
 
 
+def screenshots(run_dir: Path) -> list[Path]:
+    return sorted((run_dir / "screenshot").glob("*"))
+
+
+def screenshot_problem(reference: Path, candidate: Path) -> str | None:
+    """The first file that one game did not write, or not with the same bytes."""
+    folders = (reference, candidate)
+    names = [[path.name for path in screenshots(folder)] for folder in folders]
+    if names[0] != names[1]:
+        return f"{names[0]} -> {names[1]}"
+    for a, b in zip(*map(screenshots, folders), strict=True):
+        if not filecmp.cmp(a, b, shallow=False):
+            return f"{a.name}: {a.stat().st_size} -> {b.stat().st_size} bytes differ"
+    return None
+
+
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     """Inputs that reached nothing, which equal games would not show."""
     record = Record(run_dir)
@@ -1792,6 +1883,9 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     last = record.entries[-1].mark if record.entries else 0
     if last != 2 * len(steps(name)) - 1:
         problems.append(f"it ended in {described(name, last)}")
+    written = tuple(path.name for path in screenshots(run_dir))
+    if set(written) != set(SCRIPTS[name].screenshots):
+        problems.append(f"the original wrote the screenshots {written}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -1825,6 +1919,8 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     parts["configuration"] = first_change(
         configuration_lines(reference), configuration_lines(candidate)
     )
+    if SCRIPTS[name].screenshots:
+        parts["screenshots"] = screenshot_problem(reference, candidate)
     if differing := {part: found for part, found in parts.items() if found}:
         equal = [part for part in parts if part not in differing]
         result["problems"] += [
@@ -1865,19 +1961,62 @@ def _original() -> Generator[tuple[Path, Path, dict[str, str]]]:
         yield build / "openttd", build, migration.environment()
 
 
+def print_places(name: str, job: core.Job, scenario: Scenario) -> int:
+    """Run the original below gdb and print where its windows are after each step."""
+    run_dir = job.out / "run"
+    plan = prepare_game(
+        scenario, job.binaries["reference"], job.builds["reference"], run_dir, 900
+    )
+    places = run_dir / "places.txt"
+    plan["env"]["OPENTTD_GUI_WHERE"] = str(places)
+    # gdb starts the launcher, so that the limit on threads and the preloaded library
+    # reach the game alone.
+    plan["command"] = [
+        *("gdb", "-batch", "-nx", "-x", str(ROOT / "tools/simulation/gui_where.py")),
+        *("--args", sys.executable, str(ROOT / "tools/simulation/game_launcher.py")),
+        *plan["command"],
+    ]
+    plan["native_threads"] = True
+    done = execute_game(plan)
+    lines = places.read_text().splitlines() if places.is_file() else []
+    if done["exit"] != 0 or f"mark {2 * len(steps(name)) - 1}" not in lines:
+        print((run_dir / "stderr.log").read_text()[-2000:])
+        return 1
+    before: list[str] = []
+    for part in "\n".join(lines).split("mark ")[1:]:
+        mark, _, shown = part.partition("\n")
+        index, is_input = divmod(int(mark), 2)
+        # The windows at the first mark of a step are those that the one before left.
+        if index == 0 or (is_input and steps(name)[index].approach):
+            continue
+        print(f"after {described(name, 2 * index - 1)}:")
+        # A window's widgets are indented below its own line.
+        windows = re.split(r"\n(?=  \S)", shown.rstrip("\n"))
+        for window in windows:
+            title = window.partition("\n")[0]
+            print(f"{title}, all as before" if window in before else window)
+        before = windows
+    return os.EX_OK
+
+
 def main() -> int:
     """Run the original on one scenario and write its screen after each step."""
-    if len(sys.argv) != 2 or sys.argv[1] not in SCRIPTS:
-        print(f"usage: python3 -m tools.simulation.gui {{{','.join(SCRIPTS)}}}")
-        return 2
-    name = sys.argv[1]
-    out = ROOT / ".local/gui" / name
+    arguments = argparse.ArgumentParser(prog="python3 -m tools.simulation.gui")
+    arguments.add_argument("name", choices=SCRIPTS)
+    arguments.add_argument(
+        "--where", action="store_true", help="print the places of windows and widgets"
+    )
+    parsed = arguments.parse_args()
+    name = parsed.name
+    out = ROOT / ".local/gui" / (f"{name}-where" if parsed.where else name)
     # A library built before an edit of its source must not be used again.
     shutil.rmtree(out, ignore_errors=True)
     with _original() as (binary, build, env):
         job = core.Job({"reference": binary}, {"reference": build}, out, 300, env)
         found = next(s for s in scenarios(False) if s["name"] == name)
         scenario = prepare(found, job, cast(Result, {}))
+        if parsed.where:
+            return print_places(name, job, scenario)
         run = job.reference(scenario, out / "run")
     print(f"exit {run['exit']} after {run['seconds']} s")
     if run["exit"] != 0:

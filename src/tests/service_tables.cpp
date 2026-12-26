@@ -48,6 +48,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle_cmd) \
 	X(vehiclelist) \
 	X(viewport) \
+	X(rust_window) \
 	X(window_openers) \
 	X(widget) \
 	X(window) \
@@ -86,6 +87,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(console) \
 	X(process) \
 	X(grf_loading) \
+	X(screenshot) \
 	X(settings) \
 	X(script_instance) \
 	X(script_scanner)

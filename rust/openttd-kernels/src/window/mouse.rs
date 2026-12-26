@@ -17,6 +17,7 @@ use super::list::{
     bring_window_to_front, delete_closed_windows, window_in_front_of, windows_from_back,
     windows_from_front,
 };
+use super::rust_window::assert_none_borrowed;
 use super::placing::{by_step, ensure_visible_caption, resize_window, rtl};
 use super::{
     LAST_SCROLL_WINDOW, MOUSEOVER_LAST_W, find_window_from_pt, focused_window, load,
@@ -860,7 +861,7 @@ fn let_go_of_vehicle(w: WindowRef) -> bool {
     if w != get_main_window() {
         return false;
     }
-    let vp = w.viewport().expect("the main window has a viewport");
+    let vp = w.viewport_data();
     if vp.follow_vehicle() == VehicleID::Invalid {
         return false;
     }
@@ -1238,6 +1239,7 @@ fn begins_to_hover(busy: bool) -> bool {
 
 /// `HandleMouseEvents`: handle a mouse event from the video driver.
 pub(super) fn handle_mouse_events() {
+    assert_none_borrowed();
     // World generation is multithreaded and messes with companies. But there is no company related
     // window open anyway, so _current_company is not used.
     native_assert!(has_modal_progress() || is_local_company(shared()));

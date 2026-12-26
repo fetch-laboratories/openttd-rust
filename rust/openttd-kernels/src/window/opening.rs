@@ -12,11 +12,13 @@ use super::desc::{WindowDefaultFlag, WindowPosition};
 use super::list::{bring_window_to_front, delete_closed_windows, is_empty, windows_from_back};
 use super::mouse::clear_mouse_state;
 use super::placing::{by_step, relocate_all_windows, resize_window, rtl};
+use super::rust_window::assert_none_borrowed;
 use super::{
     FOCUSED_WINDOW, LAST_SCROLL_WINDOW, MOUSEOVER_LAST_W, edit_box_in_global_focus, focused_window,
     set_focused_window, store,
 };
 use crate::company_type::Owner;
+use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::{gui_scale, gui_zoom, mark_whole_screen_dirty, screen_size};
 use crate::gfxinit;
 use crate::math::clamp;
@@ -29,7 +31,7 @@ use crate::widget_type::{SizingType, WidgetType};
 use crate::window_func::find_window_by_id;
 #[cfg(test)]
 use crate::window_func::testing::{Effect, note};
-use crate::window_gui::{WindowFlag, WindowRef, setup_widget_dimensions};
+use crate::window_gui::{ResizeInfo, WindowFlag, WindowRef, setup_widget_dimensions};
 use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
@@ -134,7 +136,10 @@ impl WindowRef {
         self.assign_smallest_size();
 
         // Further set up window properties; the position and the size are initialized later.
-        self.set_resize_steps(root.resize_x(), root.resize_y());
+        self.set_resize(ResizeInfo {
+            step_width: root.resize_x(),
+            step_height: root.resize_y(),
+        });
 
         // Give focus to the opened window unless a dropdown menu has focus or a text box of the
         // focused window has focus (so we don't interrupt typing) unless the new window has a text
@@ -170,7 +175,10 @@ impl WindowRef {
         self.assign_smallest_size();
         self.set_width(root.smallest_x().cast_signed());
         self.set_height(root.smallest_y().cast_signed());
-        self.set_resize_steps(root.resize_x(), root.resize_y());
+        self.set_resize(ResizeInfo {
+            step_width: root.resize_x(),
+            step_height: root.resize_y(),
+        });
 
         // Resize as close to the original size + requested resize as possible.
         // dx and dy has to go by step.. calculate it.
@@ -199,7 +207,7 @@ impl WindowRef {
     /// the window to its original size. The method uses [`WindowRef::re_init`], thus after the
     /// call, the whole window should be considered changed.
     pub(crate) fn set_shaded(self, make_shaded: bool) {
-        let Some(select) = self.shade_selection() else {
+        let Some(select) = self.shade_select() else {
             return;
         };
 
@@ -211,7 +219,10 @@ impl WindowRef {
             if self.nested_focus().is_some() {
                 self.unfocus_focused_widget();
             }
-            self.set_unshaded_size(self.width(), self.height());
+            self.set_unshaded_size(Dimension {
+                width: self.width().cast_unsigned(),
+                height: self.height().cast_unsigned(),
+            });
             select.set_displayed_plane(desired);
             self.re_init(0, -self.height(), false);
         } else {
@@ -289,6 +300,7 @@ pub(crate) fn reset_window_system() {
 /// Non-vital windows are windows other than the game selection, main toolbar, status bar, toolbar
 /// menu, and tooltip windows. Stickied windows are also considered vital.
 pub(super) fn close_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose)
             && !w.flags().test(WindowFlag::Sticky)
@@ -305,6 +317,7 @@ pub(super) fn close_non_vital_windows() {
 /// the gaming area. You cannot close it then; except with this function. Note that standard
 /// windows (status bar, etc.) are not stickied, so these aren't affected.
 pub(crate) fn close_all_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose) {
             w.close(0);
@@ -317,6 +330,7 @@ pub(crate) fn close_all_non_vital_windows() {
 pub(crate) fn close_construction_windows() {
     #[cfg(test)]
     note(Effect::CloseConstructionWindows);
+    assert_none_borrowed();
     for w in windows_from_back() {
         if w.window_desc()
             .flags()
