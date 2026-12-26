@@ -17,12 +17,8 @@
 
 #include "safeguards.h"
 
-extern std::string _config_file;
 extern std::string _hotkeys_file;
 extern std::string _windows_file;
-extern std::string _private_file;
-extern std::string _secrets_file;
-extern std::string _favs_file;
 extern std::string _log_file;
 
 /* fileio_type.rs and fileio_func.rs number these. */
@@ -192,7 +188,6 @@ extern void DetermineBasePaths(std::string_view exe);
  */
 void DeterminePaths(std::string_view exe, bool only_local_path)
 {
-	const std::string config_file = _config_file;
 	const OpenTTDPathSetup setup{
 #if defined(WITH_PERSONAL_DIR)
 		.personal_dir = RustByteSpan(PERSONAL_DIR),
@@ -209,7 +204,6 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 #else
 		.global_data_dir = {},
 #endif
-		.config_file = RustByteSpan(config_file),
 #if defined(_WIN32)
 		.determine_base_paths = [](OpenTTDByteSpan path) noexcept { DetermineBasePaths(RustByteSpanView(path)); },
 #else
@@ -217,12 +211,8 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 #endif
 		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
 			std::string config_dir{RustByteSpanView(span)};
-			if (_config_file.empty()) _config_file = config_dir + "openttd.cfg";
 			_hotkeys_file = config_dir + "hotkeys.cfg";
 			_windows_file = config_dir + "windows.cfg";
-			_private_file = config_dir + "private.cfg";
-			_secrets_file = config_dir + "secrets.cfg";
-			_favs_file = config_dir + "favs.cfg";
 		},
 	};
 	openttd_rust_determine_paths(RustByteSpan(exe), only_local_path, setup);

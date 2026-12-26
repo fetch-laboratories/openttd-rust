@@ -28,10 +28,12 @@ use crate::direction_func::{
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::endian_buffer::command_args;
+use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
-use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
+use crate::engine_type::{EngineMiscFlag, VisualEffect};
 use crate::error::WarningLevel;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
+use crate::gfx_type::SpriteID;
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
 use crate::map_func::{Map, World};
 use crate::movement::CachedTable;
@@ -39,6 +41,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_config::GRFBug;
 use crate::newgrf_debug::invalidate_newgrf_inspect_window;
 use crate::newgrf_properties::PropertyID;
+use crate::newgrf_vehicle::{get_custom_vehicle_icon, get_custom_vehicle_sprite};
 use crate::news_func::{add_tile_news_item, add_vehicle_advice_news_item, add_vehicle_news_item};
 use crate::news_type::{AdviceType, NewsType};
 use crate::openttd::PauseMode;
@@ -68,6 +71,9 @@ use crate::table::strings::{
     STR_NEWGRF_BROKEN_CAPACITY, STR_NEWS_FIRST_TRAIN_ARRIVAL, STR_NEWS_TRAIN_CRASH,
     STR_NEWS_TRAIN_IS_STUCK,
 };
+use crate::table::train_sprites::{
+    ENGINE_SPRITE_ADD, ENGINE_SPRITE_AND, ENGINE_SPRITE_BASE, WAGON_FULL_ADDER,
+};
 use crate::tile_cmd::{VehicleEnterTileState, VehicleEnterTileStates};
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
@@ -75,8 +81,11 @@ use crate::train_reservation as reservation;
 use crate::train_state::State;
 use crate::transport_type::TransportType;
 use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
+use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_base::{ClosestDepot, VehState};
+use crate::vehicle_func::{CustomVehicleSpriteNum, is_custom_vehicle_sprite_num};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
+use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
@@ -4273,6 +4282,119 @@ pub(crate) fn on_new_calendar_day(id: Handle, leaves: &Leaves, services: &Servic
 pub(crate) fn on_new_economy_day(id: Handle, leaves: &Leaves, services: &Services) {
     Game::new(leaves, services).on_new_economy_day(id);
 }
+/// `IsValidImageIndex<VEH_TRAIN>`.
+pub(crate) fn is_valid_image_index(image_index: u8) -> bool {
+    usize::from(image_index) < ENGINE_SPRITE_BASE.len()
+}
+
+/// `GetDefaultTrainSprite`.
+fn get_default_train_sprite(spritenum: u8, direction: Direction) -> SpriteID {
+    native_assert!(is_valid_image_index(spritenum));
+    let i = usize::from(spritenum);
+    SpriteID::from((direction.to_underlying() + ENGINE_SPRITE_ADD[i]) & ENGINE_SPRITE_AND[i])
+        + ENGINE_SPRITE_BASE[i]
+}
+
+/// `Train::GetImage`: get the sprite to display the train. `direction` is the direction of
+/// view/travel and `image_type` the visualisation context.
+pub(crate) fn get_image(
+    s: &crate::newgrf_vehicle::Services,
+    v: VehicleRef,
+    mut direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let mut spritenum = v.spritenum();
+
+    if Handle::from_vehicle(v)
+        .flags()
+        .test(VehicleRailFlag::Flipped)
+    {
+        direction = reverse_dir(direction);
+    }
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        if u32::from(spritenum)
+            == CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM_REVERSED.to_underlying()
+        {
+            direction = reverse_dir(direction);
+        }
+        get_custom_vehicle_sprite(s, v, direction, image_type, result);
+        if result.is_valid() {
+            return;
+        }
+
+        spritenum = v.get_engine(s.capabilities).original_image_index();
+    }
+
+    native_assert!(is_valid_image_index(spritenum));
+    let mut sprite = get_default_train_sprite(spritenum, direction);
+
+    if v.cargo_stored_count() >= u32::from(v.cargo_cap()) / 2 {
+        sprite += SpriteID::from(WAGON_FULL_ADDER[usize::from(spritenum)]);
+    }
+
+    result.set(sprite);
+}
+
+/// `GetRailIcon`: the sprites of the engine `engine`, or of its rear head, in the visualisation
+/// context `image_type`. `y` is its vertical position, to which the pitch of custom sprites is
+/// added.
+fn get_rail_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    rear_head: bool,
+    y: &mut i32,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    let dir = if rear_head {
+        Direction::DIR_E
+    } else {
+        Direction::DIR_W
+    };
+    let mut spritenum = e.rail_veh_info().image_index();
+
+    if is_custom_vehicle_sprite_num(spritenum) {
+        get_custom_vehicle_icon(s, engine, dir, image_type, result);
+        if result.is_valid() {
+            if let Some(grf) = e.get_grf(s.shared) {
+                *y += crate::zoom_func::scale_sprite_trad(grf.traininfo_vehicle_pitch());
+            }
+            return;
+        }
+
+        spritenum = e.original_image_index();
+    }
+
+    if rear_head {
+        spritenum = spritenum.wrapping_add(1);
+    }
+
+    result.set(get_default_train_sprite(spritenum, Direction::DIR_W));
+}
+
+/// `GetRailIcon`, for the C++ purchase lists.
+///
+/// # Safety
+/// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_rail_icon(
+    s: &crate::newgrf_vehicle::Services,
+    engine: EngineID,
+    rear_head: bool,
+    y: &mut i32,
+    image_type: EngineImageType,
+    result: *mut VehicleSpriteSeq,
+) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_rail_icon(s, engine, rear_head, y, image_type, &mut seq);
+    // SAFETY: The caller's contract.
+    unsafe { seq.store(result) };
+}
+
 /// `Train::GetRunningCost` of the live train `v`.
 pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves, services: &Services) -> i64 {
     Game::new(leaves, services).get_running_cost(Handle::from_vehicle(v))

@@ -580,7 +580,7 @@ fn set_font(fontsize: FontSize, font: &[u8], size: u32) {
     crate::settings_table::reinit_all_windows(true);
 
     if crate::openttd::save_config() {
-        crate::settings_table::save_to_config();
+        crate::settings::config::save_to_config();
     }
 }
 

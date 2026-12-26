@@ -79,9 +79,6 @@ bool _network_dedicated;  ///< are we a dedicated server?
 bool _is_network_server;  ///< Does this client wants to be a network-server?
 ClientID _network_own_client_id;      ///< Our client identifier.
 uint8_t _network_reconnect;             ///< Reconnect timeout
-StringList _network_bind_list;        ///< The addresses to bind on.
-StringList _network_host_list;        ///< The servers we know.
-StringList _network_ban_list;         ///< The banned clients.
 
 /** The amount of clients connected */
 uint8_t _network_clients_connected = 0;
@@ -152,7 +149,6 @@ bool NetworkCanJoinCompany(CompanyID company_id)
 extern "C" {
 uint8_t openttd_rust_authorized_keys_add(NetworkAuthorizedKeys *, OpenTTDByteSpan);
 uint8_t openttd_rust_authorized_keys_remove(NetworkAuthorizedKeys *, OpenTTDByteSpan);
-void openttd_rust_authorized_keys_assign(NetworkAuthorizedKeys *, const OpenTTDByteSpan *, size_t);
 }
 
 /**
@@ -184,18 +180,6 @@ bool NetworkAuthorizedKeys::Remove(std::string_view key)
 {
 	return openttd_rust_authorized_keys_remove(this, RustByteSpan(key)) != 0;
 }
-
-/**
- * Replace the authorized keys with the given ones, duplicates included.
- * @param keys The new keys.
- */
-void NetworkAuthorizedKeys::Assign(std::span<const std::string_view> keys)
-{
-	std::vector<OpenTTDByteSpan> spans;
-	for (std::string_view key : keys) spans.push_back(RustByteSpan(key));
-	openttd_rust_authorized_keys_assign(this, spans.data(), spans.size());
-}
-
 
 uint8_t NetworkSpectatorCount()
 {
@@ -533,7 +517,7 @@ NetworkGame *NetworkAddServer(std::string_view connection_string, bool manually,
 void GetBindAddresses(NetworkAddressList *addresses, uint16_t port)
 {
 	for (const auto &iter : _network_bind_list) {
-		addresses->emplace_back(iter, port);
+		addresses->emplace_back(RustBytesView(iter), port);
 	}
 
 	/* No address, so bind to everything. */
@@ -547,11 +531,11 @@ void GetBindAddresses(NetworkAddressList *addresses, uint16_t port)
  * by the function that generates the config file. */
 void NetworkRebuildHostList()
 {
-	_network_host_list.clear();
-
+	std::vector<OpenTTDByteSpan> hosts;
 	for (const auto &item : _network_game_list) {
-		if (item->manually) _network_host_list.emplace_back(item->connection_string);
+		if (item->manually) hosts.push_back(RustByteSpan(item->connection_string));
 	}
+	openttd_rust_string_list_assign(&_network_host_list, hosts.data(), hosts.size());
 }
 
 /** Non blocking connection create to actually connect to servers */

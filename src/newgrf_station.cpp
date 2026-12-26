@@ -77,18 +77,6 @@ StationScopeResolver::StationScopeResolver(ResolverObject &ro, const StationSpec
 	openttd_rust_station_scope_new(&this->state, statspec, StationRecordOrNull(st), tile.base());
 }
 
-/* virtual */ uint32_t StationScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_station_random_bits(&this->state);
-}
-
-
-/* virtual */ uint32_t StationScopeResolver::GetRandomTriggers() const
-{
-	return openttd_rust_station_random_triggers(&this->state);
-}
-
-
 /**
  * Get the town scope associated with a station, if it exists.
  * On the first call, the town scope is created (if possible).
@@ -146,12 +134,7 @@ StationResolverObject::StationResolverObject(const StationSpec *statspec, BaseSt
  */
 SpriteID GetCustomStationRelocation(const StationSpec *statspec, BaseStation *st, TileIndex tile, uint32_t var10)
 {
-	StationResolverObject object(statspec, st, tile, CBID_NO_CALLBACK, var10);
-	const auto *group = object.Resolve<ResultSpriteGroup>();
-
-	/* A zero-length ResultSpriteGroup is valid because the output value is an offset, not a sprite ID within the ResultSpriteGroup. */
-	if (group == nullptr) return 0;
-	return group->sprite - SPR_RAIL_PLATFORM_Y_FRONT;
+	return openttd_rust_custom_station_relocation(statspec, StationRecordOrNull(st), tile.base(), var10);
 }
 
 void GetCustomStationRelocation(SpriteLayoutProcessor &processor, const StationSpec *statspec, BaseStation *st, TileIndex tile)
@@ -180,15 +163,7 @@ void GetCustomStationRelocation(SpriteLayoutProcessor &processor, const StationS
  */
 SpriteID GetCustomStationFoundationRelocation(const StationSpec *statspec, BaseStation *st, TileIndex tile, uint layout, uint edge_info)
 {
-	/* callback_param1 == 2 means  we are resolving the foundation sprites. */
-	StationResolverObject object(statspec, st, tile, CBID_NO_CALLBACK, 2, layout | (edge_info << 16));
-
-	const auto *group = object.Resolve<ResultSpriteGroup>();
-	/* Note: SpriteGroup::Resolve zeroes all registers, so register 0x100 is initialised to 0. (compatibility) */
-	uint32_t offset = static_cast<uint32_t>(object.GetRegister(0x100));
-	if (group == nullptr || group->num_sprites <= offset) return 0;
-
-	return group->sprite + offset;
+	return openttd_rust_custom_station_foundation_relocation(statspec, StationRecordOrNull(st), tile.base(), layout, edge_info);
 }
 
 

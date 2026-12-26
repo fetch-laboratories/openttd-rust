@@ -7,7 +7,7 @@
 
 //! All actions handling the settings (`settings.cpp`): lookup, validation and change of a
 //! setting, its text in the configuration files and the console, and the walks over the tables.
-//! C++ still opens and saves the files (#1321).
+//! [`config`] reads and writes the files.
 //!
 //! Contract: every entry holds the game-state mutex, runs at startup, or runs in the crash
 //! handler. A descriptor is a static that never changes. `object` is the live record the
@@ -31,11 +31,12 @@ use crate::industrytype::NativeVec;
 use crate::ini_type::{IniItem, IniLoadFile};
 use crate::math::{clamp, clamp_u};
 use crate::network_command::CommandCallback;
+use crate::network_internal::{NETWORK_BAN_LIST, NETWORK_BIND_LIST, NETWORK_HOST_LIST, StringList};
 use crate::openttd::{GameMode, save_config};
 use crate::owned_bytes;
 use crate::saveload::descriptor::var_size;
 use crate::saveload::{VarTypes, read_value, write_integer};
-use crate::services::{ByteSpan, ffi_slice};
+use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::game_mode;
 use crate::settings_internal::{
@@ -53,17 +54,19 @@ use crate::table::settings::{
     COMPANY_SETTINGS, CURRENCY_SETTINGS, DIFFICULTY_SETTINGS, ECONOMY_SETTINGS, GAME_SETTINGS,
     GUI_SETTINGS, LINKGRAPH_SETTINGS, LOCALE_SETTINGS, MISC_SETTINGS, MULTIMEDIA_SETTINGS,
     NETWORK_PRIVATE_SETTINGS, NETWORK_SECRETS_SETTINGS, NETWORK_SETTINGS, NEWS_DISPLAY_SETTINGS,
-    OLD_GAMEOPT_SETTINGS, PATHFINDING_SETTINGS, SCRIPT_SETTINGS, WINDOW_SETTINGS, WORLD_SETTINGS,
+    PATHFINDING_SETTINGS, SCRIPT_SETTINGS, WINDOW_SETTINGS, WORLD_SETTINGS,
 };
 use crate::table::strings::{
-    STR_CONFIG_ERROR, STR_CONFIG_ERROR_ARRAY, STR_CONFIG_ERROR_INVALID_VALUE,
-    STR_CONFIG_ERROR_TRAILING_CHARACTERS, STR_CONFIG_SETTING_OFF, STR_CONFIG_SETTING_ON, STR_NULL,
+    STR_CONFIG_ERROR_ARRAY, STR_CONFIG_ERROR_INVALID_VALUE, STR_CONFIG_ERROR_TRAILING_CHARACTERS,
+    STR_CONFIG_SETTING_OFF, STR_CONFIG_SETTING_ON, STR_NULL,
 };
 use crate::window_func::set_window_classes_dirty;
 use crate::window_type::WindowClass;
 use openttd_core::bitmath_func::{SetBitIterator, set_bit};
 use openttd_core::string_consumer::StringConsumer;
 use std::ffi::c_void;
+
+pub(crate) mod config;
 
 /// `SettingTable`: the rows of one table.
 pub(crate) type SettingTable = &'static [SettingDesc];
@@ -500,7 +503,7 @@ impl SettingDesc {
         }
 
         if save_config() {
-            crate::settings_table::save_to_config();
+            config::save_to_config();
         }
     }
 }
@@ -559,7 +562,7 @@ impl SettingDesc {
         }
 
         if save_config() {
-            crate::settings_table::save_to_config();
+            config::save_to_config();
         }
     }
 }
@@ -819,10 +822,6 @@ fn split_at_dot(name: &[u8]) -> Option<(&[u8], &[u8])> {
 /// The function works as follows: for each item in the `SettingDesc` structure we have a look if
 /// the value has changed since we started the game (the original values are reloaded when saving).
 /// If settings indeed have changed, we get these and save them.
-#[expect(
-    unsafe_code,
-    reason = "changes the group and the item that the file just returned"
-)]
 fn ini_save_settings(
     ini: &mut IniLoadFile,
     settings_table: SettingTable,
@@ -838,9 +837,7 @@ fn ini_save_settings(
 
         /* XXX - wtf is this?? (group override?) */
         let (group, s) = split_at_dot(sd.name()).unwrap_or((grpname, sd.name()));
-        // SAFETY: The file owns the group and the group the item; this function alone reaches
-        // them, and nothing below adds or removes one while the borrow lasts.
-        let item = unsafe { &mut *(*ini.get_or_create_group(group)).get_or_create_item(s) };
+        let item = ini.get_or_create_group(group).get_or_create_item(s);
 
         if item
             .value()
@@ -856,7 +853,6 @@ fn ini_save_settings(
 ///
 /// This is only useful if those entries are moved to another file, and you want to clean up what
 /// is left behind.
-#[expect(unsafe_code, reason = "changes the group that the file just returned")]
 fn remove_entries_from_ini(ini: &mut IniLoadFile, table: SettingTable) {
     for sd in table {
         /* For settings.xx.yy load the settings from [xx] yy = ? */
@@ -864,15 +860,14 @@ fn remove_entries_from_ini(ini: &mut IniLoadFile, table: SettingTable) {
             continue;
         };
 
-        // SAFETY: The file owns the group, and this function alone reaches it.
-        if let Some(group) = unsafe { ini.group_ptr(group).as_mut() } {
+        if let Some(group) = ini.group_mut(group) {
             group.remove_item(s);
         }
     }
 }
 
-/// The three files of the configuration, of which the original's `HandleSettingDescs` picks one
-/// for each table.
+/// The three files of the configuration that hold settings, of which `HandleSettingDescs` picks
+/// one for each table and list.
 #[derive(Clone, Copy)]
 enum File {
     Generic,
@@ -880,39 +875,62 @@ enum File {
     Secrets,
 }
 
-/// `HandleSettingDescs`: common handler for saving/loading variables to the configuration file,
-/// without the lists: `proc` with the file, the table, its group and its object.
-fn handle_setting_descs(mut proc: impl FnMut(File, SettingTable, &[u8], *mut c_void)) {
+/// What `HandleSettingDescs` passes on: to its `proc` a table with its object, and to its
+/// `proc_list` a list.
+enum Part {
+    Table(SettingTable, *mut c_void),
+    List(*mut StringList),
+}
+
+/// `HandleSettingDescs`: common handler for saving/loading variables to the configuration file:
+/// `proc` with the file, the group in it, and the table or the list.
+fn handle_setting_descs(only_startup: bool, mut proc: impl FnMut(File, &[u8], Part)) {
     let newgame = object_of(settings_newgame());
     let none = std::ptr::null_mut();
-    proc(File::Generic, MISC_SETTINGS, b"misc", none);
+    proc(File::Generic, b"misc", Part::Table(MISC_SETTINGS, none));
     #[cfg(all(windows, not(openttd_dedicated)))]
-    proc(File::Generic, win32_settings(), b"win32", none);
+    proc(File::Generic, b"win32", Part::Table(win32_settings(), none));
 
     /* The name "patches" is a fallback, as every setting should sets its own group. */
 
     for table in GENERIC_SETTING_TABLES {
-        proc(File::Generic, table, b"patches", newgame);
+        proc(File::Generic, b"patches", Part::Table(table, newgame));
     }
     for table in PRIVATE_SETTING_TABLES {
-        proc(File::Private, table, b"patches", newgame);
+        proc(File::Private, b"patches", Part::Table(table, newgame));
     }
     for table in SECRET_SETTING_TABLES {
-        proc(File::Secrets, table, b"patches", newgame);
+        proc(File::Secrets, b"patches", Part::Table(table, newgame));
     }
 
-    proc(
-        File::Generic,
-        CURRENCY_SETTINGS,
-        b"currency",
-        custom_currency(),
-    );
-    proc(
-        File::Generic,
-        COMPANY_SETTINGS,
-        b"company",
-        client_company(),
-    );
+    let currency = Part::Table(CURRENCY_SETTINGS, custom_currency());
+    proc(File::Generic, b"currency", currency);
+    let company = Part::Table(COMPANY_SETTINGS, client_company());
+    proc(File::Generic, b"company", company);
+
+    if !only_startup {
+        let network = &settings_client().network;
+        let lists: [(&[u8], *mut StringList); 6] = [
+            (b"server_bind_addresses", NETWORK_BIND_LIST.get()),
+            (b"servers", NETWORK_HOST_LIST.get()),
+            (b"bans", NETWORK_BAN_LIST.get()),
+            (
+                b"server_authorized_keys",
+                network.server_authorized_keys.as_ptr(),
+            ),
+            (
+                b"rcon_authorized_keys",
+                network.rcon_authorized_keys.as_ptr(),
+            ),
+            (
+                b"admin_authorized_keys",
+                network.admin_authorized_keys.as_ptr(),
+            ),
+        ];
+        for (grpname, list) in lists {
+            proc(File::Private, grpname, Part::List(list));
+        }
+    }
 }
 
 /// `_win32_settings`.
@@ -1324,115 +1342,6 @@ pub unsafe extern "C" fn openttd_rust_ini_save_window_settings(
     // SAFETY: This function's contract.
     let grpname = unsafe { grpname.bytes() };
     ini_save_settings(ini, WINDOW_SETTINGS, grpname, desc.cast());
-}
-
-/* What settings.cpp calls for the configuration files, until it moves (#1321). */
-
-/// The table part of `HandleSettingDescs(..., IniLoadSettings, ..., only_startup)`. The three may
-/// be one file.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_load_setting_tables(
-    generic_ini: &IniLoadFile,
-    private_ini: &IniLoadFile,
-    secrets_ini: &IniLoadFile,
-    only_startup: u8,
-) {
-    handle_setting_descs(|file, table, grpname, object| {
-        let ini = match file {
-            File::Generic => generic_ini,
-            File::Private => private_ini,
-            File::Secrets => secrets_ini,
-        };
-        ini_load_settings(ini, table, grpname, object, only_startup != 0);
-    });
-}
-
-/// The table part of `HandleSettingDescs(..., IniSaveSettings, ...)`.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_save_setting_tables(
-    generic_ini: &mut IniLoadFile,
-    private_ini: &mut IniLoadFile,
-    secrets_ini: &mut IniLoadFile,
-) {
-    handle_setting_descs(|file, table, grpname, object| {
-        let ini = match file {
-            File::Generic => &mut *generic_ini,
-            File::Private => &mut *private_ini,
-            File::Secrets => &mut *secrets_ini,
-        };
-        ini_save_settings(ini, table, grpname, object);
-    });
-}
-
-/// Remove all settings from the generic ini that are now in the private ini or the secrets ini.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_remove_private_setting_entries(generic_ini: &mut IniLoadFile) {
-    for table in PRIVATE_SETTING_TABLES
-        .into_iter()
-        .chain(SECRET_SETTING_TABLES)
-    {
-        remove_entries_from_ini(generic_ini, table);
-    }
-}
-
-/// `PrepareOldDiffCustom`, `IniLoadSettings` of `_old_gameopt_settings` and
-/// `HandleOldDiffCustom(false)`.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_load_old_gameopt_settings(generic_ini: &IniLoadFile) {
-    crate::saveload::settings_sl::prepare_old_diff_custom();
-    let newgame = object_of(settings_newgame());
-    ini_load_settings(
-        generic_ini,
-        OLD_GAMEOPT_SETTINGS,
-        b"gameopt",
-        newgame,
-        false,
-    );
-    crate::saveload::settings_sl::handle_old_diff_custom(false);
-}
-
-/// Pass each error of `_settings_error_list` to `schedule`: the summary and the detailed message.
-/// The list is empty afterwards.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_take_setting_errors(schedule: extern "C" fn(ByteSpan, ByteSpan)) {
-    for detailed_msg in take_errors() {
-        let summary_msg = get_encoded_string(STR_CONFIG_ERROR, &[]);
-        schedule(summary_msg.span(), detailed_msg.span());
-    }
-}
-
-/// `BoolSettingDesc::ParseSingleValue(str).value_or(false)`.
-///
-/// # Safety
-/// `str` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_parse_bool_setting(str: ByteSpan) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(parse_bool(unsafe { str.bytes() }).unwrap_or(false))
-}
-
-/// `OneOfManySettingDesc::ParseSingleValue(str, many).value_or(-1)`.
-///
-/// # Safety
-/// `str` and the `count` spans at `many` denote live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_parse_one_of_many_setting(
-    str: ByteSpan,
-    many: *const ByteSpan,
-    count: usize,
-) -> u32 {
-    // SAFETY: This function's contract.
-    let (str, many) = unsafe { (str.bytes(), ffi_slice(many, count)) };
-    // SAFETY: As above.
-    let many: Vec<&[u8]> = many.iter().map(|one| unsafe { one.bytes() }).collect();
-    parse_one_of_many(str, &many).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]

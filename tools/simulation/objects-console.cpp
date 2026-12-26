@@ -106,7 +106,12 @@ static void ObjectPolicyProbe(Object *o, ObjectSpec *spec)
 			bool available = incoming; uint32_t value = r->object_scope.GetVariable(var, 0, available);
 			fmt::print(stderr, "OBJECT query {} {} {} {} {}\n", r == &live ? 0 : r == &empty ? 1 : 2, var, incoming, available, value);
 		}
-		fmt::print(stderr, "OBJECT random {}\n", r->object_scope.GetRandomBits());
+#ifdef WITH_RUST
+		uint32_t bits = openttd_rust_object_random_bits(&r->object_scope.context);
+#else
+		uint32_t bits = r->object_scope.GetRandomBits();
+#endif
+		fmt::print(stderr, "OBJECT random {}\n", bits);
 	}
 	for (TileIndex t : {o->location.tile + 1, INVALID_TILE}) {
 		ObjectResolverObject other(spec, o, t);

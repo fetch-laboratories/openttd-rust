@@ -88,8 +88,6 @@ std::span<const uint> GetBuildingHouseIDCounts()
 }
 
 
-uint32_t HouseScopeResolver::GetRandomBits() const { return openttd_rust_house_random_bits(&GetHouseResolverServices(), &this->context); }
-uint32_t HouseScopeResolver::GetRandomTriggers() const { return openttd_rust_house_random_triggers(&GetHouseResolverServices(), &this->context); }
 uint32_t HouseScopeResolver::GetVariable(uint8_t variable, uint32_t parameter, bool &available) const
 {
 	return openttd_rust_house_variable(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), variable, parameter, &available);

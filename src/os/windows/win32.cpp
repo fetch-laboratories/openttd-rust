@@ -232,8 +232,6 @@ char *getcwd(char *buf, size_t size)
 	return buf;
 }
 
-extern std::string _config_file;
-
 /** Store a search path; an empty one tells that there is no such path. */
 static void SetSearchpath(Searchpath sp, std::string_view path)
 {
@@ -281,7 +279,7 @@ void DetermineBasePaths(std::string_view exe)
 	} else {
 		/* Use the folder of the config file as working directory. */
 		wchar_t config_dir[MAX_PATH];
-		convert_to_fs(_config_file, path);
+		convert_to_fs(RustBytesView(_config_file), path);
 		if (!GetFullPathName(path, static_cast<DWORD>(std::size(config_dir)), config_dir, nullptr)) {
 			Debug(misc, 0, "GetFullPathName failed ({})", GetLastError());
 			SetSearchpath(SP_WORKING_DIR, {});

@@ -164,16 +164,20 @@ def install(scenario: Scenario, run_dir: Path) -> None:
             (run_dir / name).write_text(text.replace("<run>", str(run_dir)))
 
 
+# Where both builds look for the personal files of a run, whose HOME is its folder.
+PERSONAL_FOLDERS = (
+    ".openttd",
+    ".openttd-rust",
+    "xdg-data/openttd",
+    "xdg-data/openttd-rust",
+)
+
+
 def install_sets(run_dir: Path) -> None:
     """Place the pinned set archives in both builds' personal NewGRF folders."""
     paths = community_ai.fetch()
     # OpenTTD scans complete content archives, retaining their packaged notices.
-    for personal in (
-        ".openttd",
-        ".openttd-rust",
-        "xdg-data/openttd",
-        "xdg-data/openttd-rust",
-    ):
+    for personal in PERSONAL_FOLDERS:
         target = run_dir / personal / "newgrf"
         target.mkdir(parents=True, exist_ok=True)
         for package in community_ai.packages():

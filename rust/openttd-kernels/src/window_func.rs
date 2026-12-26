@@ -40,6 +40,8 @@ crate::abi::service_table! {
         pub invalidate_window_classes_data: extern "C" fn(u16, i32, bool),
         /// `InvalidateWindowData(cls, number, data, gui_scope)`.
         pub invalidate_window_data: extern "C" fn(u16, i32, i32, bool),
+        /// `FindWindowById(cls, number) != nullptr`.
+        pub is_window_open: extern "C" fn(u16, i32) -> u8,
         /// `ResetObjectToPlace()`.
         pub reset_object_to_place: extern "C" fn(),
         /// `ScrollMainWindowToTile(tile, instant)`.
@@ -79,6 +81,9 @@ extern "C" fn unbound_invalidate_window_classes_data(_: u16, _: i32, _: bool) {
 extern "C" fn unbound_invalidate_window_data(_: u16, _: i32, _: i32, _: bool) {
     std::process::abort()
 }
+extern "C" fn unbound_is_window_open(_: u16, _: i32) -> u8 {
+    std::process::abort()
+}
 extern "C" fn unbound_reset_object_to_place() {
     std::process::abort()
 }
@@ -109,6 +114,7 @@ static UNBOUND: Services = Services {
     invalidate_newgrf_inspect_window: unbound_invalidate_newgrf_inspect_window,
     invalidate_window_classes_data: unbound_invalidate_window_classes_data,
     invalidate_window_data: unbound_invalidate_window_data,
+    is_window_open: unbound_is_window_open,
     reset_object_to_place: unbound_reset_object_to_place,
     scroll_main_window_to_tile: unbound_scroll_main_window_to_tile,
     set_window_classes_dirty: unbound_set_window_classes_dirty,
@@ -141,6 +147,12 @@ fn bind(services: &'static Services) {
 /// The bound table, or the aborting services before the native table binds.
 pub(crate) fn services() -> &'static Services {
     SERVICES.get().copied().unwrap_or(&UNBOUND)
+}
+
+/// `FindWindowById(cls, number) != nullptr`: whether a window of the given class and number is
+/// open.
+pub(crate) fn is_window_open(cls: WindowClass, number: WindowNumber) -> bool {
+    (services().is_window_open)(cls.to_underlying(), number.base()) != 0
 }
 
 /// `ResetObjectToPlace`: reset the cursor and mouse mode handling back to default (normal
@@ -338,6 +350,20 @@ pub(crate) mod testing {
             widget_index,
         ));
     }
+    thread_local! {
+        static OPEN: Cell<Option<(WindowClass, WindowNumber)>> = const { Cell::new(None) };
+    }
+    /// Say that the one window that is open is `window`.
+    pub(crate) fn set_open(window: Option<(WindowClass, WindowNumber)>) {
+        OPEN.set(window);
+    }
+    extern "C" fn is_window_open(cls: u16, number: i32) -> u8 {
+        let asked = (
+            WindowClass::from_underlying(cls),
+            WindowNumber::from_base(number),
+        );
+        u8::from(OPEN.get() == Some(asked))
+    }
     extern "C" fn reset_object_to_place() {
         push(Effect::ResetObjectToPlace);
     }
@@ -395,6 +421,7 @@ pub(crate) mod testing {
         invalidate_newgrf_inspect_window,
         invalidate_window_classes_data,
         invalidate_window_data,
+        is_window_open,
         reset_object_to_place,
         scroll_main_window_to_tile,
         set_window_classes_dirty,

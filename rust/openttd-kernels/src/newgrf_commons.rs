@@ -1171,17 +1171,8 @@ mod terrain_tests {
     use super::{TileContext, get_terrain_type};
     use crate::landscape_type::LandscapeType;
     use crate::map_func::fixture::TestMap;
-    use crate::services::FoundationSlope;
     use crate::settings_type::settings_game;
-    use crate::slope_type::{Foundation, Slope};
     use crate::tile_type::{TileIndex, TileType};
-
-    /// `ApplyFoundation` of a flat tile with no foundation, the only call `GetBridgeHeight`
-    /// makes for the test's flat bridge heads.
-    extern "C" fn no_foundation(f: Foundation, s: Slope) -> FoundationSlope {
-        assert_eq!((f, s), (Foundation::FOUNDATION_NONE, Slope::SLOPE_FLAT));
-        FoundationSlope { z: 0, slope: s }
-    }
 
     /// The tiles of the test, at (1 + i, 1) of an 8 by 8 map.
     const CLEAR_SNOW: u32 = 9;
@@ -1205,9 +1196,7 @@ mod terrain_tests {
         let game_creation = &settings_game().game_creation;
         game_creation.landscape.set(landscape);
         game_creation.snow_line_height.set(snow_line);
-        let mut map = TestMap::new(3, 3).with_shared(|s| {
-            s.apply_foundation = no_foundation;
-        });
+        let mut map = TestMap::new(3, 3);
         for index in 0..64 {
             map.set_height(TileIndex::from_base(index), height);
         }

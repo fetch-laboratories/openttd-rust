@@ -130,7 +130,7 @@ pub(super) fn con_save_config(argv: &[&[u8]]) -> bool {
         ]);
     }
 
-    crate::settings_table::save_to_config();
+    crate::settings::config::save_to_config();
     iconsole_print(CC_DEFAULT, b"Saved config.");
     true
 }

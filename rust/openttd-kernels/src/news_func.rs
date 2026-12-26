@@ -587,6 +587,7 @@ pub(crate) mod testing {
         crate::settings_type::settings_client().gui.developer.set(1);
         leak(crate::console::Services {
             admin_console,
+            admin_console_updates: crate::test_tables::const_false0,
             gui_print,
             is_valid_console_colour: crate::test_tables::const_true1,
             network_dedicated: leak(false),

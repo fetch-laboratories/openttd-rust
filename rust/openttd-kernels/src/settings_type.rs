@@ -1179,6 +1179,8 @@ impl BorderFlagPresets {
 pub struct UseRelayService(u8);
 crate::enum_type::impl_underlying!(UseRelayService, u8; to_underlying);
 impl UseRelayService {
+    /// Never use the relay service.
+    pub const URS_NEVER: Self = Self(0);
     /// Ask before the relay service is used.
     pub const URS_ASK: Self = Self(1);
     /// Use the relay service.
@@ -1193,6 +1195,8 @@ crate::enum_type::impl_underlying!(RightClickClose, u8; to_underlying);
 impl RightClickClose {
     /// A right click closes no window.
     pub const RCC_NO: Self = Self(0);
+    /// A right click closes every window.
+    pub const RCC_YES: Self = Self(1);
     /// A right click closes every window but the sticky ones.
     pub const RCC_YES_EXCEPT_STICKY: Self = Self(2);
 }

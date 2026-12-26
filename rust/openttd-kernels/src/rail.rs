@@ -18,6 +18,8 @@ use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::newgrf::GRFFile;
 use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_commons::TileContext;
+use crate::newgrf_railtype::{get_custom_rail_sprite, get_custom_signal_sprite};
 use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
@@ -25,7 +27,7 @@ use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
-use crate::signal_type::SignalType;
+use crate::signal_type::{SignalState, SignalType, SignalVariant};
 use crate::strings_type::StringID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
@@ -272,7 +274,7 @@ impl RailTypeInfo {
 
 /// A `RailTypeInfo *`: an element of `_railtypes`, which lives for the process, so that a handle
 /// may be kept across any call. What a member holds is read again at each call.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct RailTypeInfoRef(pub(crate) *mut RailTypeInfo);
 
 /// `GetRailTypeInfo`: returns a pointer to the Railtype information for a given railtype.
@@ -324,6 +326,17 @@ impl RailTypeInfoRef {
         /// `RailTypeInfo::sorting_order`: the sorting order of this railtype for the toolbar
         /// dropdown.
         both sorting_order, set_sorting_order: u8;
+    }
+}
+
+impl RailTypeInfoRef {
+    /// `RailTypeInfo::Index`: get the `RailType` for this `RailTypeInfo`: the `RailType` in static
+    /// `RailTypeInfo` definitions.
+    pub(crate) fn index(self) -> RailType {
+        let index = (self.0.addr() - railtypes(RailType::RAILTYPE_BEGIN).0.addr())
+            / size_of::<RailTypeInfo>();
+        native_assert!(index < usize::from(RailType::RAILTYPE_END.to_underlying()));
+        RailType::from_underlying(u8::try_from(index).expect("an element of the array"))
     }
 }
 
@@ -407,9 +420,14 @@ impl RailTypeInfoRef {
         }
     }
 
-    /// `RailTypeInfo::grffile[rtsg]`.
+    /// `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.
     pub(crate) fn grffile(self, rtsg: RailTypeSpriteGroup) -> *const GRFFile {
         read_field!(self.0, grffile[usize::from(rtsg.to_underlying())])
+    }
+
+    /// `RailTypeInfo::group[rtsg]`: sprite groups for resolving sprites.
+    pub(crate) fn group(self, rtsg: RailTypeSpriteGroup) -> *const SpriteGroup {
+        read_field!(self.0, group[usize::from(rtsg.to_underlying())])
     }
 
     /// Store `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.
@@ -468,9 +486,12 @@ crate::base_bitset_type::impl_enum_bitset!(RailTypeFlags, RailTypeFlag, u8; EMPT
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeSpriteGroup(u8);
-crate::enum_type::impl_underlying!(RailTypeSpriteGroup, u8; to_underlying);
+crate::enum_type::impl_underlying!(RailTypeSpriteGroup, u8);
 
-#[allow(dead_code, reason = "rail.h's whole enum; Rust reads RTSG_END only")]
+#[allow(
+    dead_code,
+    reason = "rail.h's whole enum, whose other groups the C++ drawing names"
+)]
 impl RailTypeSpriteGroup {
     /// Cursor and toolbar icon images
     pub const RTSG_CURSORS: Self = Self(0);
@@ -500,6 +521,99 @@ impl RailTypeSpriteGroup {
     pub const RTSG_GROUND_COMPLETE: Self = Self(12);
     /// End marker
     pub const RTSG_END: Self = Self(13);
+}
+
+/// `SIGNAL_TO_SOUTH` of `SignalOffsets`, the signal offset in the sprite sheet according to the
+/// side it is representing.
+const SIGNAL_TO_SOUTH: SpriteID = 6;
+
+/// `_signal_lookup`: array of default GUI signal sprite numbers.
+const SIGNAL_LOOKUP: [[SpriteID; SIGTYPE_END]; 2] = [
+    [
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_NORM,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_ENTRY,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_EXIT,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_COMBO,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_PBS,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_PBS_OWAY,
+    ],
+    [
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_NORM,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_ENTRY,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_EXIT,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_COMBO,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_PBS,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_PBS_OWAY,
+    ],
+];
+
+/// `ResolveRailTypeGUISprites` (`rail_cmd.cpp`): the sprites and cursors of the rail GUI of the
+/// rail type `rti`, where its `NewGRF` gives any, and its GUI signal sprites.
+#[expect(
+    unsafe_code,
+    reason = "field-sized stores to a live element (the module contract)"
+)]
+pub(crate) fn resolve_rail_type_gui_sprites(rti: RailTypeInfoRef) {
+    let cursors_base = get_custom_rail_sprite(
+        rti,
+        TileIndex::INVALID_TILE,
+        RailTypeSpriteGroup::RTSG_CURSORS,
+        TileContext::TCX_NORMAL,
+        None,
+    );
+    if cursors_base != 0 {
+        // SAFETY: The module contract: a live element, to which no reference is live.
+        unsafe {
+            (*rti.0).gui_sprites.build_ns_rail = cursors_base;
+            (*rti.0).gui_sprites.build_x_rail = cursors_base + 1;
+            (*rti.0).gui_sprites.build_ew_rail = cursors_base + 2;
+            (*rti.0).gui_sprites.build_y_rail = cursors_base + 3;
+            (*rti.0).gui_sprites.auto_rail = cursors_base + 4;
+            (*rti.0).gui_sprites.build_depot = cursors_base + 5;
+            (*rti.0).gui_sprites.build_tunnel = cursors_base + 6;
+            (*rti.0).gui_sprites.convert_rail = cursors_base + 7;
+            (*rti.0).cursor.rail_ns = cursors_base + 8;
+            (*rti.0).cursor.rail_swne = cursors_base + 9;
+            (*rti.0).cursor.rail_ew = cursors_base + 10;
+            (*rti.0).cursor.rail_nwse = cursors_base + 11;
+            (*rti.0).cursor.autorail = cursors_base + 12;
+            (*rti.0).cursor.depot = cursors_base + 13;
+            (*rti.0).cursor.tunnel = cursors_base + 14;
+            (*rti.0).cursor.convert = cursors_base + 15;
+        }
+    }
+
+    for r#type in 0..SignalType::SIGTYPE_END.to_underlying() {
+        for var in [SignalVariant::SIG_ELECTRIC, SignalVariant::SIG_SEMAPHORE] {
+            let custom = |state| {
+                get_custom_signal_sprite(
+                    rti,
+                    TileIndex::INVALID_TILE,
+                    SignalType::from_underlying(r#type),
+                    var,
+                    state,
+                    true,
+                )
+            };
+            let red = custom(SignalState::SIGNAL_STATE_RED);
+            let green = custom(SignalState::SIGNAL_STATE_GREEN);
+            let (t, v) = (usize::from(r#type), usize::from(var.to_underlying()));
+            let default = SIGNAL_LOOKUP[v][t];
+            // SAFETY: As above.
+            unsafe {
+                (*rti.0).gui_sprites.signals[t][v][0] = if red != 0 {
+                    red + SIGNAL_TO_SOUTH
+                } else {
+                    default
+                };
+                (*rti.0).gui_sprites.signals[t][v][1] = if green != 0 {
+                    green + SIGNAL_TO_SOUTH
+                } else {
+                    default + 1
+                };
+            }
+        }
+    }
 }
 
 /// `GetAllCompatibleRailTypes`: returns all compatible rail types for a set of rail types.

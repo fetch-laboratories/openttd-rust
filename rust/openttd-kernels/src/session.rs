@@ -154,8 +154,6 @@ pub struct Services {
     /// The arguments of a `SafeLoad`: those of the native argument object, or of
     /// `_file_to_saveload` for null.
     pub load_arguments: extern "C" fn(*mut Load) -> LoadArguments,
-    /// `LoadFromConfig()`.
-    pub load_config: extern "C" fn(),
     /// `MusicLoop()`.
     pub music: extern "C" fn(),
     /// `_network_available`.
@@ -1035,7 +1033,7 @@ impl<'a> Session<'a> {
                 if new_mode != SwitchMode::SM_MENU {
                     /* check if we should reload the config */
                     if settings_client().network.reload_cfg.get() {
-                        (s.load_config)();
+                        crate::settings::config::load_from_config(false);
                         make_newgame_settings_live();
                         crate::newgrf_config::reset_grf_config(false);
                     }
@@ -1702,7 +1700,6 @@ crate::abi::layouts! {
         has_gui,
         leave_survey,
         load_arguments,
-        load_config,
         music,
         network_available,
         network_background,

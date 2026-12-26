@@ -41,8 +41,6 @@ struct StationScopeResolver : public ScopeResolver {
 	 */
 	StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile);
 
-	uint32_t GetRandomBits() const override;
-	uint32_t GetRandomTriggers() const override;
 
 	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
