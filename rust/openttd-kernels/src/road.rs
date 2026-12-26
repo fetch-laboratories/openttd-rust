@@ -3761,29 +3761,6 @@ impl PostedCommand for CmdTurnRoadVeh {
     }
 }
 
-/// `CmdTurnRoadVeh`, over the positional base integers of the command.
-/// # Safety
-/// The leaves are the process-lifetime table and `out` is the command's live native result.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol over the live tables"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_turn(
-    out: *mut crate::services::CommandCost,
-    flags: u16,
-    veh_id: u32,
-    leaves: *const Leaves,
-) {
-    let entry = entry!(leaves);
-    entry.cmd_turn_road_veh(
-        entry.vs.orders().cost(out),
-        crate::command_type::DoCommandFlags::from_base(flags),
-        CmdTurnRoadVeh {
-            veh_id: VehicleID::from_base(veh_id),
-        },
-    );
-}
 /// `RoadVehicle::GetVehicleTrackdir`.
 /// # Safety
 /// A live record and road owner pair and the static tables for this synchronous call.

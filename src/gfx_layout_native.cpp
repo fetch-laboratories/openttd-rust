@@ -12,23 +12,13 @@
 #include "rust/gfx_layout_table.h"
 #include "rust/service_table_check.hpp"
 
-#ifdef WITH_UNISCRIBE
 #include "os/windows/string_uniscribe.h"
-#endif /* WITH_UNISCRIBE */
-
-#ifdef WITH_COCOA
-#include "os/macosx/string_osx.h"
-#endif
 
 #include <deque>
 
 #include "safeguards.h"
 
-#ifdef WITH_UNISCRIBE
 using NativeLayoutFactory = UniscribeParagraphLayoutFactory;
-#else
-using NativeLayoutFactory = CoreTextParagraphLayoutFactory;
-#endif /* WITH_UNISCRIBE */
 
 static_assert(sizeof(NativeLayoutFactory::CharType) == sizeof(uint16_t) && NativeLayoutFactory::SUPPORTS_RTL);
 static_assert(sizeof(ParagraphLayouter::Position) == sizeof(GlyphPosition));
@@ -73,11 +63,7 @@ static const OpenTTDLayoutServices _rust_layout_services{
 	},
 	.reflow = [](void *paragraph) noexcept { Paragraph(paragraph)->layout->Reflow(); },
 	.reset_script_cache = [](uint8_t size) noexcept {
-#ifdef WITH_UNISCRIBE
 		UniscribeResetScriptCache(static_cast<FontSize>(size));
-#else
-		MacOSResetScriptCache(static_cast<FontSize>(size));
-#endif /* WITH_UNISCRIBE */
 	},
 };
 [[maybe_unused]] static const bool _rust_layout_bound = (openttd_rust_layout_bind(&_rust_layout_services), true);

@@ -2007,10 +2007,6 @@ pub(crate) fn terraform_tile_tunnel_bridge(
     x.terraform_tile_tunnel_bridge(x.c(cost), x.c(res), tile, flags, z_new, tileh_new);
 }
 
-// The exports below are the native facades' shims: each takes the command's parameters as
-// base integers and builds the command's argument struct, with the original's local results
-// on this stack frame. Every entry shares the module's contract.
-
 /// `_build_tunnel_endtile`, for the GUI.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
@@ -2035,50 +2031,6 @@ pub extern "C" fn openttd_rust_bridge_available(
         bridge_len,
         DoCommandFlags::from_base(flags),
     );
-}
-
-/// `CmdBuildBridge`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_bridge(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile_end: u32,
-    tile_start: u32,
-    transport_type: u8,
-    bridge_type: u32,
-    road_rail_type: u8,
-) {
-    let x = Ctx::new(s);
-    let args = CmdBuildBridge {
-        tile_end: TileIndex::from_base(tile_end),
-        tile_start: TileIndex::from_base(tile_start),
-        transport_type: TransportType::from_underlying(transport_type),
-        bridge_type,
-        road_rail_type,
-    };
-    x.build_bridge(x.c(cost), DoCommandFlags::from_base(flags), args);
-}
-
-/// `CmdBuildTunnel`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_tunnel(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    start_tile: u32,
-    transport_type: u8,
-    road_rail_type: u8,
-) {
-    let x = Ctx::new(s);
-    let args = CmdBuildTunnel {
-        start_tile: TileIndex::from_base(start_tile),
-        transport_type: TransportType::from_underlying(transport_type),
-        road_rail_type,
-    };
-    x.build_tunnel(x.c(cost), DoCommandFlags::from_base(flags), args);
 }
 
 crate::abi::layouts! {

@@ -4422,33 +4422,7 @@ pub unsafe extern "C" fn openttd_rust_train_trackdir(
 pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bool) -> u32 {
     Game::new(leaves, services).crash(v, flooded)
 }
-/// `CmdReverseTrainDirection`, over the positional base integers of the command.
-/// # Safety
-/// As [`openttd_rust_train_trackdir`]; `out` is the command's live native result.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_reverse_direction(
-    build: &crate::vehicle_transactions::build::Services,
-    out: *mut crate::services::CommandCost,
-    flags: u16,
-    veh_id: u32,
-    reverse_single_veh: bool,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    cmd_reverse_train_direction(
-        build,
-        out,
-        crate::command_type::DoCommandFlags::from_base(flags),
-        CmdReverseTrainDirection {
-            veh_id: VehicleID::from_base(veh_id),
-            reverse_single_veh,
-        },
-        // SAFETY: As this function's contract.
-        unsafe { &*leaves },
-        // SAFETY: As this function's contract.
-        unsafe { &*services },
-    );
-}
+
 /// `CmdReverseTrainDirection`, for the Rust callers; `out` is the command's live native
 /// result.
 pub(crate) fn cmd_reverse_train_direction(
@@ -4475,29 +4449,6 @@ pub(crate) fn find_closest_depot(
     services: &Services,
 ) -> ClosestDepot {
     Game::new(leaves, services).find_closest_depot(Handle::from_record(v.0.as_ptr()))
-}
-/// `CmdForceTrainProceed`, over the positional base integers of the command.
-/// # Safety
-/// As [`openttd_rust_train_reverse_direction`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_force_proceed(
-    build: &crate::vehicle_transactions::build::Services,
-    out: *mut crate::services::CommandCost,
-    flags: u16,
-    veh_id: u32,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).cmd_force_train_proceed(
-        &CommandContext {
-            common: build.refit.common,
-            out,
-            flags: crate::command_type::DoCommandFlags::from_base(flags),
-        },
-        CmdForceTrainProceed {
-            veh_id: VehicleID::from_base(veh_id),
-        },
-    );
 }
 
 crate::abi::layouts! {

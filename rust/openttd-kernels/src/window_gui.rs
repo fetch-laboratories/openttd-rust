@@ -1,0 +1,578 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! The record of a window, its handler table and the dimensions of widgets (`window_gui.h`).
+//!
+//! C++ makes every window: its `Window` inherits the record, and its constructor and destructor
+//! call [`openttd_rust_window_init`] and [`openttd_rust_window_destroy`]. The safety contract: a
+//! [`WindowRef`] is used while its window is alive, on the thread that holds the game-state mutex.
+//! Each access is one field-sized load or store and forms no reference, so a handler may change
+//! the same record.
+
+use crate::company_type::Owner;
+use crate::game_state::{GameState, ServiceSlot};
+use crate::geometry_type::{Dimension, RectPadding};
+use crate::gfx_func::screen::gui_scale;
+use crate::raw_field::record_accessors;
+use crate::settings_type::settings_client;
+use crate::strings_func::sink_into;
+use crate::strings_type::StringID;
+use crate::widget_type::{WidgetLookup, WidgetRecord, WidgetRef, find_widget};
+use crate::window_type::{INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
+use crate::zoom_func::scale_gui_trad;
+use std::ffi::c_void;
+use std::ptr::NonNull;
+
+/// `WidgetDimensions`: distances used in drawing widgets.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct WidgetDimensions {
+    /// Padding around image button image.
+    pub imgbtn: RectPadding,
+    /// Padding inside inset container.
+    pub inset: RectPadding,
+    /// Padding inside vertical scrollbar buttons.
+    pub vscrollbar: RectPadding,
+    /// Padding inside horizontal scrollbar buttons.
+    pub hscrollbar: RectPadding,
+    /// Bevel thickness, affected by "scaled bevels" game option.
+    pub bevel: RectPadding,
+    /// Always-scaled bevel thickness.
+    pub fullbevel: RectPadding,
+    /// Standard padding inside many panels.
+    pub framerect: RectPadding,
+    /// Padding inside frame with text.
+    pub frametext: RectPadding,
+    /// Padding of `WWT_MATRIX` items.
+    pub matrix: RectPadding,
+    /// Padding around image in shadebox widget.
+    pub shadebox: RectPadding,
+    /// Padding around image in stickybox widget.
+    pub stickybox: RectPadding,
+    /// Padding around image in debugbox widget.
+    pub debugbox: RectPadding,
+    /// Padding around image in defsizebox widget.
+    pub defsizebox: RectPadding,
+    /// Padding around image in resizebox widget.
+    pub resizebox: RectPadding,
+    /// Padding around image in closebox widget.
+    pub closebox: RectPadding,
+    /// Padding for text within caption widget.
+    pub captiontext: RectPadding,
+    /// Padding of drop down list item.
+    pub dropdowntext: RectPadding,
+    /// Padding of complete drop down list.
+    pub dropdownlist: RectPadding,
+    /// Spacing for popup warning/information windows.
+    pub modalpopup: RectPadding,
+    /// Padding for a picker (dock, station, etc) window.
+    pub picker: RectPadding,
+    /// Padding used for 'sparse' widget window, usually containing multiple frames.
+    pub sparse: RectPadding,
+    /// Padding used for a resizeable 'sparse' widget window, usually containing multiple frames.
+    pub sparse_resize: RectPadding,
+
+    /// Vertical spacing of picker-window widgets.
+    pub vsep_picker: i32,
+    /// Normal vertical spacing.
+    pub vsep_normal: i32,
+    /// Normal vertical spacing for 'sparse' widget window.
+    pub vsep_sparse: i32,
+    /// Wide vertical spacing.
+    pub vsep_wide: i32,
+    /// Normal horizontal spacing.
+    pub hsep_normal: i32,
+    /// Wide horizontal spacing.
+    pub hsep_wide: i32,
+    /// Width of indentation for tree layouts.
+    pub hsep_indent: i32,
+}
+
+/// A padding, given as the original's initializers give it.
+const fn padding(left: u8, top: u8, right: u8, bottom: u8) -> RectPadding {
+    RectPadding {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+impl WidgetDimensions {
+    /// `WidgetDimensions::scaled` before anything is scaled.
+    const ZERO: Self = Self {
+        imgbtn: RectPadding::ZERO,
+        inset: RectPadding::ZERO,
+        vscrollbar: RectPadding::ZERO,
+        hscrollbar: RectPadding::ZERO,
+        bevel: RectPadding::ZERO,
+        fullbevel: RectPadding::ZERO,
+        framerect: RectPadding::ZERO,
+        frametext: RectPadding::ZERO,
+        matrix: RectPadding::ZERO,
+        shadebox: RectPadding::ZERO,
+        stickybox: RectPadding::ZERO,
+        debugbox: RectPadding::ZERO,
+        defsizebox: RectPadding::ZERO,
+        resizebox: RectPadding::ZERO,
+        closebox: RectPadding::ZERO,
+        captiontext: RectPadding::ZERO,
+        dropdowntext: RectPadding::ZERO,
+        dropdownlist: RectPadding::ZERO,
+        modalpopup: RectPadding::ZERO,
+        picker: RectPadding::ZERO,
+        sparse: RectPadding::ZERO,
+        sparse_resize: RectPadding::ZERO,
+        vsep_picker: 0,
+        vsep_normal: 0,
+        vsep_sparse: 0,
+        vsep_wide: 0,
+        hsep_normal: 0,
+        hsep_wide: 0,
+        hsep_indent: 0,
+    };
+
+    /// `WidgetDimensions::unscaled`: unscaled widget dimensions. C++ has the same constant for its
+    /// widget parts.
+    pub(crate) const UNSCALED: Self = Self {
+        imgbtn: padding(1, 1, 1, 1),
+        inset: padding(2, 1, 2, 1),
+        vscrollbar: padding(2, 3, 2, 3),
+        hscrollbar: padding(3, 2, 3, 2),
+        bevel: padding(1, 1, 1, 1),
+        fullbevel: padding(1, 1, 1, 1),
+        framerect: padding(2, 1, 2, 1),
+        frametext: padding(6, 6, 6, 6),
+        matrix: padding(2, 3, 2, 1),
+        shadebox: padding(2, 3, 2, 3),
+        stickybox: padding(2, 3, 2, 3),
+        debugbox: padding(2, 3, 2, 3),
+        defsizebox: padding(2, 3, 2, 3),
+        resizebox: padding(2, 2, 2, 2),
+        closebox: padding(2, 2, 1, 2),
+        captiontext: padding(2, 2, 2, 2),
+        dropdowntext: padding(2, 1, 2, 1),
+        dropdownlist: padding(1, 2, 1, 2),
+        modalpopup: padding(20, 10, 20, 10),
+        picker: padding(3, 3, 3, 3),
+        sparse: padding(10, 8, 10, 8),
+        sparse_resize: padding(10, 8, 10, 0),
+        vsep_picker: 1,
+        vsep_normal: 2,
+        vsep_sparse: 4,
+        vsep_wide: 8,
+        hsep_normal: 2,
+        hsep_wide: 6,
+        hsep_indent: 10,
+    };
+
+    /// The aspect ratio of a button with an arrow to the left or right.
+    pub(crate) const ASPECT_LEFT_RIGHT_BUTTON: f32 = 8.0 / 12.0;
+
+    /// Minimum width of a standard shade box widget.
+    pub(crate) const WD_SHADEBOX_WIDTH: u32 = 12;
+    /// Minimum width of a standard sticky box widget.
+    pub(crate) const WD_STICKYBOX_WIDTH: u32 = 12;
+    /// Minimum width of a standard debug box widget.
+    pub(crate) const WD_DEBUGBOX_WIDTH: u32 = 12;
+    /// Minimum width of a standard defsize box widget.
+    pub(crate) const WD_DEFSIZEBOX_WIDTH: u32 = 12;
+    /// Minimum width of a resize box widget.
+    pub(crate) const WD_RESIZEBOX_WIDTH: u32 = 12;
+    /// Minimum width of a close box widget.
+    pub(crate) const WD_CLOSEBOX_WIDTH: u32 = 11;
+    /// Minimum height of a title bar.
+    pub(crate) const WD_CAPTION_HEIGHT: u32 = 14;
+    /// Minimum height of a drop down widget.
+    pub(crate) const WD_DROPDOWN_HEIGHT: u32 = 12;
+}
+
+/// `WidgetDimensions::scaled`: widget dimensions scaled for current zoom level. C++ reads it in
+/// place.
+#[unsafe(export_name = "_widget_dimensions_scaled")]
+#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+static SCALED: GameState<WidgetDimensions> = GameState::new(WidgetDimensions::ZERO);
+
+/// `_toolbar_image_size`: cached dimension of maximal toolbar sprite size.
+static TOOLBAR_IMAGE_SIZE: GameState<Dimension> = GameState::new(Dimension {
+    width: 0,
+    height: 0,
+});
+
+/// A copy of `WidgetDimensions::scaled`.
+#[inline]
+#[expect(unsafe_code, reason = "copies this module's variable")]
+pub(crate) fn widget_dimensions() -> WidgetDimensions {
+    // SAFETY: The module's contract; the copy takes no reference.
+    unsafe { SCALED.get().read() }
+}
+
+/// The size of the largest image of the toolbars, as [`setup_widget_dimensions`] found it.
+#[expect(unsafe_code, reason = "one load of this module's variable")]
+pub(crate) fn toolbar_image_size() -> Dimension {
+    // SAFETY: The module's contract; the copy takes no reference.
+    unsafe { TOOLBAR_IMAGE_SIZE.get().read() }
+}
+
+/// `ScaleGUITrad(RectPadding)`: scale a padding at `ZOOM_BASE` (traditional "normal" interface
+/// size) to GUI zoom level.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScaleGUITrad(RectPadding) casts each side to uint8_t (widget.cpp)"
+)]
+pub(crate) fn scale_gui_trad_padding(r: RectPadding) -> RectPadding {
+    let scale = |value: u8| scale_gui_trad(value.into()) as u8;
+    padding(scale(r.left), scale(r.top), scale(r.right), scale(r.bottom))
+}
+
+/// `SetupWidgetDimensions`: set up pre-scaled versions of Widget Dimensions.
+#[expect(unsafe_code, reason = "stores to this module's variables")]
+pub(crate) fn setup_widget_dimensions() {
+    let unscaled = WidgetDimensions::UNSCALED;
+    let scale = scale_gui_trad_padding;
+    let scaled = WidgetDimensions {
+        imgbtn: scale(unscaled.imgbtn),
+        inset: scale(unscaled.inset),
+        vscrollbar: scale(unscaled.vscrollbar),
+        hscrollbar: scale(unscaled.hscrollbar),
+        bevel: if settings_client().gui.scale_bevels.get() {
+            scale(unscaled.bevel)
+        } else {
+            unscaled.bevel
+        },
+        fullbevel: scale(unscaled.fullbevel),
+        framerect: scale(unscaled.framerect),
+        frametext: scale(unscaled.frametext),
+        matrix: scale(unscaled.matrix),
+        shadebox: scale(unscaled.shadebox),
+        stickybox: scale(unscaled.stickybox),
+        debugbox: scale(unscaled.debugbox),
+        defsizebox: scale(unscaled.defsizebox),
+        resizebox: scale(unscaled.resizebox),
+        closebox: scale(unscaled.closebox),
+        captiontext: scale(unscaled.captiontext),
+        dropdowntext: scale(unscaled.dropdowntext),
+        dropdownlist: scale(unscaled.dropdownlist),
+        modalpopup: scale(unscaled.modalpopup),
+
+        vsep_normal: scale_gui_trad(unscaled.vsep_normal),
+        vsep_wide: scale_gui_trad(unscaled.vsep_wide),
+        hsep_normal: scale_gui_trad(unscaled.hsep_normal),
+        hsep_wide: scale_gui_trad(unscaled.hsep_wide),
+        hsep_indent: scale_gui_trad(unscaled.hsep_indent),
+        // The original scales neither the other paddings nor the other spacings.
+        ..widget_dimensions()
+    };
+    // SAFETY: The module's contract; the store takes no reference.
+    unsafe { SCALED.get().write(scaled) };
+
+    let mut size = Dimension::default();
+    (services().get_toolbar_maximal_image_size)(&raw mut size);
+    // SAFETY: As above.
+    unsafe { TOOLBAR_IMAGE_SIZE.get().write(size) };
+}
+
+/// `WindowFlags`: window flags. Only C++ sets and tests them until the window list is ported.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowFlags(u16);
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "WidgetDimensions" ["widget"] => WidgetDimensions {
+        imgbtn, inset, vscrollbar, hscrollbar, bevel, fullbevel, framerect, frametext, matrix,
+        shadebox, stickybox, debugbox, defsizebox, resizebox, closebox, captiontext, dropdowntext,
+        dropdownlist, modalpopup, picker, sparse, sparse_resize, vsep_picker, vsep_normal,
+        vsep_sparse, vsep_wide, hsep_normal, hsep_wide, hsep_indent
+    };
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `ResizeInfo`: data structure for resizing a window.
+    #[derive(Clone, Copy, Debug)]
+    "ResizeInfo" ["window"] => pub struct ResizeInfo {
+        /// Step-size of width resize changes
+        pub step_width: u32,
+        /// Step-size of height resize changes
+        pub step_height: u32,
+    }
+    /// The members of a `Window` that Rust owns. The record ends without padding: compilers differ
+    /// in whether a derived class may use it.
+    #[derive(Debug)]
+    "OpenTTDWindow" ["window"] => pub struct WindowRecord {
+        /// The callbacks of the window.
+        pub handler: *const WindowHandlerTable => "const OpenTTDWindowHandler *",
+        /// Currently focused nested widget, or null if no nested widget has focus.
+        pub nested_focus: *const WidgetRecord => "const NWidgetCore *",
+        /// Root of the nested tree, which the window owns.
+        pub nested_root: *mut WidgetRecord => "NWidgetBase *",
+        /// Indexed access to the nested widget tree. Do not access directly, use
+        /// [`WindowRef::widget`] instead.
+        pub widget_lookup: WidgetLookup => "WidgetLookup",
+        /// Selection widget (`NWID_SELECTION`) to use for shading the window. If null, window
+        /// cannot shade.
+        pub shade_select: *mut WidgetRecord => "NWidgetStacked *",
+        /// Scale of this window -- used to determine how to resize.
+        pub scale: i32,
+        /// x position of left edge of the window
+        pub left: i32,
+        /// y position of top edge of the window
+        pub top: i32,
+        /// width of the window (number of pixels to the right in x direction)
+        pub width: i32,
+        /// Height of the window (number of pixels down in y direction)
+        pub height: i32,
+        /// Resize information
+        pub resize: ResizeInfo,
+        /// Last known unshaded size (only valid while shaded).
+        pub unshaded_size: Dimension => "Dimension",
+        /// ID of current mouse capture widget (e.g. dragged scrollbar). `INVALID_WIDGET` if no
+        /// widget has mouse capture.
+        pub mouse_capture_widget: WidgetID,
+        /// Window number within the window class
+        pub window_number: WindowNumber => "WindowNumber",
+        /// Window class
+        pub window_class: WindowClass => "WindowClass",
+        /// Window flags
+        pub flags: WindowFlags => "WindowFlags",
+        /// Timer value of the `WindowFlag::Timeout` for flags.
+        pub timeout_timer: u8,
+        /// Timer value of the `WindowFlag::WhiteBorder` for flags.
+        pub white_border_timer: u8,
+        /// The owner of the content shown in this window. Company colour is acquired from this
+        /// variable.
+        pub owner: Owner => "Owner",
+        /// The place of the members that are still C++'s, in place of padding.
+        pub unused: [u8; 5],
+    }
+    /// The size of a widget, as `UpdateWidgetSize` gets and changes it.
+    #[derive(Clone, Copy, Debug)]
+    "OpenTTDWidgetSize" ["window"] => pub struct WidgetSize {
+        /// Size of the widget.
+        pub size: Dimension => "Dimension",
+        /// Recommended amount of space between the widget content and the widget edge.
+        pub padding: Dimension => "Dimension",
+        /// Fill step of the widget.
+        pub fill: Dimension => "Dimension",
+        /// Resize step of the widget.
+        pub resize: Dimension => "Dimension",
+    }
+}
+
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The callbacks of a kind of window. Each entry takes the window first. There is one table
+    /// for all windows of C++, whose entries make the virtual calls.
+    "OpenTTDWindowHandler" ["window_gui"] => pub struct WindowHandlerTable {
+        /// `GetWidgetString(widget, stringid)`, whose bytes go to the sink.
+        pub get_widget_string: extern "C" fn(*const WindowRecord, WidgetID, StringID, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
+        /// `IsNewGRFInspectable()`.
+        pub is_newgrf_inspectable: extern "C" fn(*const WindowRecord) -> u8,
+        /// `UpdateWidgetSize(widget, size, padding, fill, resize)`.
+        pub update_widget_size: extern "C" fn(*mut WindowRecord, WidgetID, *mut WidgetSize),
+    }
+    /// What the window system calls in C++, apart from windows.
+    "OpenTTDWindowSystemServices" ["window_gui"] => pub struct Services {
+        /// `GetToolbarMaximalImageSize()`.
+        pub get_toolbar_maximal_image_size: extern "C" fn(*mut Dimension),
+    }
+}
+
+static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
+
+/// The bound native table.
+#[expect(unsafe_code, reason = "reads the bound native table")]
+fn services() -> &'static Services {
+    // SAFETY: Bound before `main`, for the process.
+    unsafe { SERVICES.table() }
+}
+
+impl WindowRecord {
+    /// A window with the original's initial values of all members.
+    fn new(handler: *const WindowHandlerTable) -> Self {
+        Self {
+            handler,
+            nested_focus: std::ptr::null(),
+            nested_root: std::ptr::null_mut(),
+            widget_lookup: WidgetLookup::new(),
+            shade_select: std::ptr::null_mut(),
+            scale: gui_scale(),
+            left: 0,
+            top: 0,
+            width: 0,
+            height: 0,
+            resize: ResizeInfo {
+                step_width: 0,
+                step_height: 0,
+            },
+            unshaded_size: Dimension {
+                width: 0,
+                height: 0,
+            },
+            mouse_capture_widget: INVALID_WIDGET,
+            window_number: WindowNumber::from_base(0),
+            window_class: WindowClass::WC_NONE,
+            flags: WindowFlags(0),
+            timeout_timer: 0,
+            white_border_timer: 0,
+            owner: Owner::INVALID_OWNER,
+            unused: [0; 5],
+        }
+    }
+}
+
+/// A live window. It is a plain address: a copy of it owns nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WindowRef(NonNull<WindowRecord>);
+
+impl WindowRef {
+    /// The window at an address, which is not null.
+    pub(crate) const fn new(window: *mut WindowRecord) -> Self {
+        Self(NonNull::new(window).expect("a widget is sized, drawn and clicked in a window"))
+    }
+
+    /// The address of the record.
+    pub(crate) const fn as_ptr(self) -> *mut WindowRecord {
+        self.0.as_ptr()
+    }
+
+    record_accessors! {
+        self => self.0.as_ptr();
+        /// x position of left edge of the window
+        get left: i32;
+        /// y position of top edge of the window
+        get top: i32;
+        @private get handler: *const WindowHandlerTable;
+        @private get nested_root: *mut WidgetRecord;
+    }
+
+    /// The callbacks of the window.
+    #[expect(unsafe_code, reason = "borrows a table of the process")]
+    fn callbacks(self) -> &'static WindowHandlerTable {
+        // SAFETY: The constructor of the window stored the address of a static table.
+        unsafe { &*self.handler() }
+    }
+
+    /// `GetWidget`: get the nested widget with a number from the nested widget tree, if it is
+    /// instantiated.
+    #[expect(unsafe_code, reason = "names a member of the live record")]
+    pub(crate) fn widget(self, widnum: WidgetID) -> Option<WidgetRef> {
+        // SAFETY: The module's contract; naming the member forms no reference.
+        find_widget(unsafe { &raw const (*self.as_ptr()).widget_lookup }, widnum)
+    }
+
+    /// `UpdateWidgetSize`: update size and resize step of a widget in the window.
+    pub(crate) fn update_widget_size(self, widget: WidgetID, size: &mut WidgetSize) {
+        (self.callbacks().update_widget_size)(self.as_ptr(), widget, size);
+    }
+
+    /// `GetWidgetString`: get the raw string for a widget, to which `stringid` is assigned.
+    pub(crate) fn get_widget_string(self, widget: WidgetID, stringid: StringID) -> Vec<u8> {
+        let mut text = Vec::new();
+        let (sink, target) = sink_into(&mut text);
+        (self.callbacks().get_widget_string)(self.as_ptr(), widget, stringid, sink, target);
+        text
+    }
+
+    /// `IsNewGRFInspectable`: is the data related to this window `NewGRF` inspectable?
+    pub(crate) fn is_newgrf_inspectable(self) -> bool {
+        (self.callbacks().is_newgrf_inspectable)(self.as_ptr()) != 0
+    }
+
+    /// `Window::GetRowFromWidget`: compute the row of a widget that a user clicked in.
+    ///
+    /// `clickpos` is the vertical position of the mouse click, `widget` the widget number of the
+    /// widget clicked in, `padding` the amount of empty space between the widget edge and the top
+    /// of the first row, and `line_height` the height of a single row. A negative value means
+    /// using the vertical resize step of the widget.
+    /// Returns the row number clicked at. If clicked at a wrong position, `i32::MAX` is returned.
+    ///
+    /// The widget does not know where a list printed at the widget ends, so below a list is not a
+    /// wrong position.
+    pub(crate) fn get_row_from_widget(
+        self,
+        clickpos: i32,
+        widget: WidgetID,
+        padding: i32,
+        mut line_height: i32,
+    ) -> i32 {
+        let wid = self
+            .widget(widget)
+            .expect("the window has the widget that was clicked");
+        if line_height < 0 {
+            line_height = wid.resize_y().cast_signed();
+        }
+        if clickpos < wid.pos_y().wrapping_add(padding) {
+            return i32::MAX;
+        }
+        clickpos.wrapping_sub(wid.pos_y()).wrapping_sub(padding) / line_height
+    }
+}
+
+/// Bind the native table.
+///
+/// # Safety
+/// `services` lives for the process.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub unsafe extern "C" fn openttd_rust_window_system_bind(services: *const Services) {
+    SERVICES.exchange(services);
+}
+
+/// `SetupWidgetDimensions`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_setup_widget_dimensions() {
+    setup_widget_dimensions();
+}
+
+/// Write the record of a new window.
+///
+/// # Safety
+/// `window` is the record of a window under construction, and `handler` lives for the process.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export that writes the caller's record")]
+pub unsafe extern "C" fn openttd_rust_window_init(
+    window: *mut WindowRecord,
+    handler: *const WindowHandlerTable,
+) {
+    // SAFETY: This function's contract: the memory is the caller's and holds no record yet.
+    unsafe { window.write(WindowRecord::new(handler)) };
+}
+
+/// Free the widgets of a window and its lookup.
+///
+/// # Safety
+/// `window` is the record of a window under destruction, which nothing uses afterwards.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export that ends the caller's record")]
+pub unsafe extern "C" fn openttd_rust_window_destroy(window: *mut WindowRecord) {
+    // The original destroys its members from the last to the first: the lookup before the widgets.
+    // SAFETY: This function's contract; the window owns its lookup.
+    unsafe { std::ptr::drop_in_place(&raw mut (*window).widget_lookup) };
+    if let Some(root) = WidgetRef::from_ptr(WindowRef::new(window).nested_root()) {
+        root.delete();
+    }
+}
+
+/// `Window::GetRowFromWidget`.
+///
+/// # Safety
+/// `window` is the record of a live window.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live window")]
+pub unsafe extern "C" fn openttd_rust_window_get_row_from_widget(
+    window: *const WindowRecord,
+    clickpos: i32,
+    widget: WidgetID,
+    padding: i32,
+    line_height: i32,
+) -> i32 {
+    WindowRef::new(window.cast_mut()).get_row_from_widget(clickpos, widget, padding, line_height)
+}

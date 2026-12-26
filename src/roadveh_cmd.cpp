@@ -131,20 +131,6 @@ void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs
 
 
 
-/**
- * Turn a roadvehicle around.
- * @param flags operation to perform
- * @param veh_id vehicle ID to turn
- * @return the cost of this operation or an error
- */
-CommandCost CmdTurnRoadVeh(DoCommandFlags flags, VehicleID veh_id)
-{
-	CommandCost cost;
-	openttd_rust_road_turn(RustCommandCost(&cost), flags.base(), veh_id.base(), &GetRoadLeaves());
-	return cost;
-}
-
-
 void RoadVehicle::UpdateDeltaXY()
 {
 	/* Set common defaults. */

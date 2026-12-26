@@ -281,29 +281,43 @@ mod financial_command_tests {
                 1
             };
             let flags = if self.execute {
-                crate::command_type::DoCommandFlags::from_element(
-                    crate::command_type::DoCommandFlag::Execute,
-                )
-                .base()
+                DoCommandFlags::from_element(DoCommandFlag::Execute)
             } else {
-                0
+                DoCommandFlags::EMPTY
             };
             let mut result = CLEAR;
-            let out = (&raw mut result).cast::<CommandCost>();
+            let out = Cost((&raw mut result).cast::<CommandCost>(), s.cost);
+            let (amount, company) = (self.amount, CompanyID::from_base(id));
+            let cmd = LoanCommand::from_underlying(variant);
             match self.op {
-                21 => openttd_rust_company_give_money(&s, out, flags, self.amount, id),
-                22 => openttd_rust_company_increase_loan(&s, out, flags, variant, self.amount),
-                23 => openttd_rust_company_decrease_loan(&s, out, flags, variant, self.amount),
-                24 => openttd_rust_company_set_max_loan(&s, out, flags, id, self.amount),
-                25 => openttd_rust_company_change_bank_balance(
+                21 => {
+                    let args = CmdGiveMoney {
+                        money: amount,
+                        dest_company: company,
+                    };
+                    cmd_give_money(&s, out, flags, args);
+                }
+                22 => cmd_increase_loan(&s, out, flags, CmdIncreaseLoan { cmd, amount }),
+                23 => cmd_decrease_loan(&s, out, flags, CmdDecreaseLoan { cmd, amount }),
+                24 => cmd_set_company_max_loan(
                     &s,
                     out,
                     flags,
-                    u32::from(variant % 2),
-                    self.amount,
-                    id,
-                    if variant == 14 { 0 } else { variant },
+                    CmdSetCompanyMaxLoan { company, amount },
                 ),
+                25 => {
+                    let args = CmdChangeBankBalance {
+                        tile: TileIndex::from_base(u32::from(variant % 2)),
+                        delta: amount,
+                        company,
+                        expenses_type: ExpensesType::from_underlying(if variant == 14 {
+                            0
+                        } else {
+                            variant
+                        }),
+                    };
+                    cmd_change_bank_balance(&s, out, flags, args);
+                }
                 _ => unreachable!(),
             }
             result

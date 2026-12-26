@@ -52,6 +52,8 @@ pub struct WindowClass(u16);
 crate::enum_type::impl_underlying!(WindowClass, u16; to_underlying, from_underlying);
 
 impl WindowClass {
+    /// No window, redirects to `WC_MAIN_WINDOW`.
+    pub const WC_NONE: Self = Self(0);
     /// Build signal toolbar.
     pub const WC_BUILD_SIGNAL: Self = Self(7);
     /// Build station.
@@ -247,3 +249,18 @@ impl From<VehicleType> for WindowNumber {
 
 /// Native `WidgetID`.
 pub type WidgetID = i32;
+
+/// `INVALID_WIDGET`: an invalid widget index.
+pub(crate) const INVALID_WIDGET: WidgetID = -1;
+
+/// `EventState`: state of handling an event.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventState(u8);
+
+impl EventState {
+    /// The passed event is handled.
+    pub const ES_HANDLED: Self = Self(0);
+    /// The passed event is not handled.
+    pub const ES_NOT_HANDLED: Self = Self(1);
+}

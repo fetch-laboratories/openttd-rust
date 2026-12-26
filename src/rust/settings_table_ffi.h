@@ -14,12 +14,9 @@ struct OpenTTDNetworkLifecycleServices;
 struct OpenTTDScheduleServices;
 struct OpenTTDSessionServices;
 struct OpenTTDVehicleTransactionServices;
-struct OpenTTDCommandCost;
 #include "abi-table-settings_services.h"
 const OpenTTDSettingServices &GetRustSettingServices() noexcept;
 extern "C" {
 void openttd_rust_settings_bind(const OpenTTDSettingServices *);
-void openttd_rust_cmd_change_setting(OpenTTDCommandCost *, uint16_t, OpenTTDByteSpan, int32_t);
-void openttd_rust_cmd_change_company_setting(OpenTTDCommandCost *, uint16_t, OpenTTDByteSpan, int32_t);
 }
 #endif /* RUST_SETTINGS_TABLE_FFI_H */

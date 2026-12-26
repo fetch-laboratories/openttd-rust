@@ -42,6 +42,10 @@
 
 #include "table/strings.h"
 
+#include "rust/service_table_check.hpp"
+#include "rust/string_sink_ffi.h"
+#include "rust/widget_table.h"
+
 #include "safeguards.h"
 
 /** Values for _settings_client.gui.auto_scrolling */
@@ -198,23 +202,6 @@ void Window::ApplyDefaults()
 		/* There is no stickybox; clear the preference in case someone tried to be funny */
 		this->window_desc.pref_sticky = false;
 	}
-}
-
-/**
- * Compute the row of a widget that a user clicked in.
- * @param clickpos    Vertical position of the mouse click.
- * @param widget      Widget number of the widget clicked in.
- * @param padding     Amount of empty space between the widget edge and the top of the first row.
- * @param line_height Height of a single row. A negative value means using the vertical resize step of the widget.
- * @return Row number clicked at. If clicked at a wrong position, #INT_MAX is returned.
- * @note The widget does not know where a list printed at the widget ends, so below a list is not a wrong position.
- */
-int Window::GetRowFromWidget(int clickpos, WidgetID widget, int padding, int line_height) const
-{
-	const NWidgetBase *wid = this->GetWidget<NWidgetBase>(widget);
-	if (line_height < 0) line_height = wid->resize_y;
-	if (clickpos < wid->pos_y + padding) return INT_MAX;
-	return (clickpos - wid->pos_y - padding) / line_height;
 }
 
 /**
@@ -533,7 +520,7 @@ void Window::RaiseButtons(bool autoraise)
 {
 	for (auto &pair : this->widget_lookup) {
 		WidgetType type = pair.second->type;
-		NWidgetCore *wid = dynamic_cast<NWidgetCore *>(pair.second);
+		NWidgetCore *wid = NWidgetCast<NWidgetCore>(pair.second);
 		if (wid != nullptr && ((type & ~WWB_PUSHBUTTON) < WWT_LAST || type == NWID_PUSHBUTTON_DROPDOWN) &&
 				(!autoraise || (type & WWB_PUSHBUTTON) || type == WWT_EDITBOX) && wid->IsLowered()) {
 			wid->SetLowered(false);
@@ -543,7 +530,7 @@ void Window::RaiseButtons(bool autoraise)
 
 	/* Special widgets without widget index */
 	{
-		NWidgetCore *wid = this->nested_root != nullptr ? dynamic_cast<NWidgetCore *>(this->nested_root->GetWidgetOfType(WWT_DEFSIZEBOX)) : nullptr;
+		NWidgetCore *wid = this->nested_root != nullptr ? NWidgetCast<NWidgetCore>(this->nested_root->GetWidgetOfType(WWT_DEFSIZEBOX)) : nullptr;
 		if (wid != nullptr) {
 			wid->SetLowered(false);
 			wid->SetDirty(this);
@@ -1144,6 +1131,8 @@ Window::~Window()
 {
 	/* Make sure the window is closed, deletion is allowed only in Window::DeleteClosedWindows(). */
 	assert(*this->z_position == nullptr);
+
+	openttd_rust_window_destroy(this);
 }
 
 /**
@@ -1800,7 +1789,7 @@ static Point LocalGetWindowPlacement(const WindowDesc &desc, int16_t sm_width, i
  */
 void Window::CreateNestedTree()
 {
-	this->nested_root = MakeWindowNWidgetTree(this->window_desc.nwid_parts, &this->shade_select);
+	this->nested_root = MakeWindowNWidgetTree(this->window_desc.nwid_parts, &this->shade_select).release();
 	this->nested_root->FillWidgetLookup(this->widget_lookup);
 }
 
@@ -1828,12 +1817,39 @@ void Window::InitNested(WindowNumber window_number)
 	this->FinishInitNested(window_number);
 }
 
+/* The entries of the handler table of every C++ window: each makes one virtual call. */
+
+static void GetWindowWidgetString(const OpenTTDWindow *w, int32_t widget, uint32_t stringid, OpenTTDRustStringSink sink, void *target) noexcept
+{
+	const std::string text = static_cast<const Window *>(w)->GetWidgetString(widget, StringID{stringid});
+	sink(target, reinterpret_cast<const uint8_t *>(text.data()), text.size());
+}
+
+static uint8_t IsWindowNewGRFInspectable(const OpenTTDWindow *w) noexcept
+{
+	return static_cast<const Window *>(w)->IsNewGRFInspectable();
+}
+
+static void UpdateWindowWidgetSize(OpenTTDWindow *w, int32_t widget, OpenTTDWidgetSize *size) noexcept
+{
+	static_cast<Window *>(w)->UpdateWidgetSize(widget, size->size, size->padding, size->fill, size->resize);
+}
+
+static const OpenTTDWindowHandler _window_handler{
+	.get_widget_string = GetWindowWidgetString,
+	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
+	.update_widget_size = UpdateWindowWidgetSize,
+};
+#include "abi-visit-OpenTTDWindowHandler.hpp"
+bool CheckAbi_window() { return AbiServicesComplete(_window_handler); }
+
 /**
  * Empty constructor, initialization has been moved to #InitNested() called from the constructor of the derived class.
  * @param desc The description of the window.
  */
-Window::Window(WindowDesc &desc) : window_desc(desc), scale(_gui_scale), mouse_capture_widget(INVALID_WIDGET)
+Window::Window(WindowDesc &desc) : window_desc(desc)
 {
+	openttd_rust_window_init(this, &_window_handler);
 	this->z_position = _z_windows.insert(_z_windows.end(), this);
 }
 
@@ -2629,22 +2645,6 @@ EventState Window::HandleEditBoxKey(WidgetID wid, char32_t key, uint16_t keycode
 	}
 
 	return ES_HANDLED;
-}
-
-/**
- * Handle Toolbar hotkey events - can come from a source like the MacBook Touch Bar.
- * @param hotkey Hotkey code
- */
-void HandleToolbarHotkey(int hotkey)
-{
-	assert(HasModalProgress() || IsLocalCompany());
-
-	Window *w = FindWindowById(WC_MAIN_TOOLBAR, 0);
-	if (w != nullptr) {
-		if (w->window_desc.hotkeys != nullptr) {
-			if (hotkey >= 0 && w->OnHotkey(hotkey) == ES_HANDLED) return;
-		}
-	}
 }
 
 /**

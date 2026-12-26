@@ -658,22 +658,7 @@ pub(crate) unsafe fn get_mask_of_town_actions(
     // SAFETY: The caller's contract.
     unsafe { Commands::new(s) }.get_mask_of_town_actions(cid, t)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_cargo_goal(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    effect: u8,
-    goal: u32,
-) {
-    let cmd = CmdTownCargoGoal {
-        town_id: TownID::from_base(id),
-        tae: crate::cargotype::TownAcceptanceEffect::from_underlying(effect),
-        goal,
-    };
-    unsafe { cmd_town_cargo_goal(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownCargoGoal`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownCargoGoal {
@@ -745,20 +730,7 @@ pub(crate) unsafe fn set_town_text(t: *mut Town, text: ByteSpan) {
     // SAFETY: The caller's contract.
     unsafe { crate::industrytype::NativeVec::assign(&raw mut (*t).text, text.data, text.size) };
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_text_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    text: ByteSpan,
-) {
-    let cmd = CmdTownSetText {
-        town_id: TownID::from_base(id),
-        text,
-    };
-    unsafe { cmd_town_set_text(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownSetText`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownSetText<T = ByteSpan> {
@@ -806,20 +778,7 @@ pub(crate) unsafe fn cmd_town_set_text(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_growth_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    rate: u16,
-) {
-    let cmd = CmdTownGrowthRate {
-        town_id: TownID::from_base(id),
-        growth_rate: rate,
-    };
-    unsafe { cmd_town_growth_rate(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownGrowthRate`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownGrowthRate {
@@ -863,22 +822,7 @@ pub(crate) unsafe fn cmd_town_growth_rate(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_rating_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    company: u8,
-    rating: i16,
-) {
-    let cmd = CmdTownRating {
-        town_id: TownID::from_base(id),
-        company_id: CompanyID::from_base(company),
-        rating,
-    };
-    unsafe { cmd_town_rating(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownRating`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownRating {
@@ -939,23 +883,7 @@ pub(crate) unsafe fn cmd_town_rating(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_expand_command(
-    s: &CommandServices,
-    road: *const crate::road_cmd::CommandContext,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    amount: u32,
-    modes: u8,
-) {
-    let cmd = CmdExpandTown {
-        town_id: TownID::from_base(id),
-        grow_amount: amount,
-        modes: crate::town_type::TownExpandModes::from_base(modes),
-    };
-    unsafe { cmd_expand_town(s, road, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdExpandTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdExpandTown {
@@ -1022,18 +950,7 @@ pub(crate) unsafe fn cmd_expand_town(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_delete_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-) {
-    let cmd = CmdDeleteTown {
-        town_id: TownID::from_base(id),
-    };
-    unsafe { cmd_delete_town(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdDeleteTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDeleteTown {
@@ -1074,20 +991,7 @@ pub(crate) unsafe fn cmd_delete_town(
     }
     c.delete_town(out, flags, t);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_action(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    action: u8,
-) {
-    let cmd = CmdDoTownAction {
-        town_id: TownID::from_base(id),
-        action: TownAction::from_underlying(action),
-    };
-    unsafe { cmd_do_town_action(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdDoTownAction`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDoTownAction {

@@ -25,10 +25,6 @@
 #	include "os/windows/string_uniscribe.h"
 #endif
 
-#if defined(WITH_COCOA)
-#	include "os/macosx/string_osx.h"
-#endif
-
 #include "safeguards.h"
 
 
@@ -345,20 +341,10 @@ public:
 	size_t Prev(IterType what) override { return openttd_rust_string_iterator_prev(this->iterator, what); }
 };
 
-#if defined(WITH_COCOA)
-/* static */ std::unique_ptr<StringIterator> StringIterator::Create()
-{
-	std::unique_ptr<StringIterator> i = OSXStringIterator::Create();
-	if (i != nullptr) return i;
-
-	return std::make_unique<RustStringIterator>();
-}
-#else
 /* static */ std::unique_ptr<StringIterator> StringIterator::Create()
 {
 	return std::make_unique<RustStringIterator>();
 }
-#endif /* defined(WITH_COCOA) */
 
 #endif
 

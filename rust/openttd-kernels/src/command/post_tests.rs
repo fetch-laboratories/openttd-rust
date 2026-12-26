@@ -1,12 +1,15 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The order of effects of one post, over recording tables: `CmdScrollViewport`, whose first
 //! argument is a tile and whose execution is two window calls.
-use super::PostedCommand;
+use super::{
+    CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
+};
 use crate::command_type::{
     CommandFlag, CommandFlags, CommandType, Commands, DoCommandFlag, DoCommandFlags,
 };
 use crate::company_type::Owner;
 use crate::network_command::CommandCallback;
+use crate::script_instance::{Raised, ScriptUnwind};
 use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
 use crate::strings_type::StringID;
 use crate::test_kit::{FAKE_COMMAND_COSTS, leak};
@@ -260,4 +263,80 @@ fn a_run_takes_its_cost_from_the_execution_alone() {
     assert_eq!(AddsCost { amount: 5 }.run(execute, cost), (true, 5));
     let cheat = crate::misc_cmd::CmdMoneyCheat { amount: 7 };
     assert_eq!(cheat.run(DoCommandFlags::EMPTY, cost), (true, -7));
+}
+
+/// A command that returns how often it has run, and raises in the run `raise_in`.
+struct CountsRuns {
+    tile: TileIndex,
+    raise_in: u32,
+}
+crate::endian_buffer::command_args!(CMD_CLEAR_AREA: CountsRuns { tile, raise_in } -> (i64,));
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
+thread_local! {
+    static RUNS: Cell<u32> = const { Cell::new(0) };
+}
+impl PostedCommand for CountsRuns {
+    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+        out.add_cost(5);
+        RUNS.set(RUNS.get() + 1);
+        (i64::from(RUNS.get()),)
+    }
+    fn proc_unwinding(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        _: *mut ScriptUnwind,
+    ) -> Result<Self::Results, Raised> {
+        let results = self.proc(out, flags);
+        if RUNS.get() == self.raise_in {
+            return Err(Raised);
+        }
+        Ok(results)
+    }
+}
+
+/// The native `Do` of a command with the arguments `args` as an execution, outside any other
+/// command: whether it returned, its cost, its extra result and the number of its runs.
+fn native_do(args: CountsRuns) -> (bool, bool, i64, i64, u32) {
+    RUNS.set(0);
+    let mut command = Posting::new(args);
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    let result = crate::test_kit::FakeCost::new();
+    let returned = do_unwinding(&mut command, result.cost(), execute, std::ptr::null_mut());
+    let counter = RecursiveCommandCounter::new();
+    assert!(is_top_level(), "the command left its nesting level");
+    drop(counter);
+    let cost = result.cost();
+    (
+        returned.is_ok(),
+        cost.succeeded(),
+        cost.get_cost(),
+        command.additional_money(),
+        RUNS.get(),
+    )
+}
+
+/// The native `Do` returns the cost and the results of the execution, not of the test run nor
+/// of both; a tile outside the map gives an error, the results of `Tret{}` and no run.
+#[test]
+fn a_native_do_returns_what_its_last_run_gave() {
+    install();
+    let at = |tile| CountsRuns { tile, raise_in: 0 };
+    assert_eq!(native_do(at(TILE)), (true, true, 5, 2, 2));
+    let outside = TileIndex::from_base(64 * 64);
+    assert_eq!(native_do(at(outside)), (true, false, 0, 0, 0));
+}
+
+/// A procedure that raises ends the native `Do` at once: no execution follows a raised test
+/// run, and the nesting level is restored after either.
+#[test]
+fn a_raised_native_do_leaves_its_nesting_level() {
+    install();
+    for raise_in in [1, 2] {
+        let (returned, .., runs) = native_do(CountsRuns {
+            tile: TILE,
+            raise_in,
+        });
+        assert_eq!((returned, runs), (false, raise_in));
+    }
 }

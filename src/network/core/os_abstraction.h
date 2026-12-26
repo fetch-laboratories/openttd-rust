@@ -71,12 +71,6 @@ typedef unsigned long in_addr_t;
 #	include <sys/time.h>
 #	include <netdb.h>
 
-/* Haiku says it supports FD_SETSIZE fds, but it really only supports 512. */
-#   if defined(__HAIKU__)
-#		undef FD_SETSIZE
-#		define FD_SETSIZE 512
-#   endif
-
 #endif /* UNIX */
 
 

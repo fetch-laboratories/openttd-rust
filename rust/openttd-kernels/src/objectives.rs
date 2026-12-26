@@ -74,56 +74,55 @@ crate::abi::layouts! {
     };
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// Arguments of `CmdGoalQuestion`, in command order.
-    #[derive(Clone, Copy)]
-    "OpenTTDCmdGoalQuestion" ["objectives"] => pub struct CmdGoalQuestion<T = ByteSpan> {
-        /// Unique ID to use for this question.
-        pub uniqueid: u16,
-        /// Company or client for which this question is.
-        pub target: u32,
-        /// Question target: false - company, true - client.
-        pub is_client: bool,
-        /// Buttons of the question.
-        pub button_mask: u32,
-        /// Question type.
-        pub r#type: GoalQuestionType,
-        /// Text of the question.
-        pub text: T => "OpenTTDByteSpan",
-    }
-    /// Arguments of `CmdCreateStoryPageElement`, in command order.
-    #[derive(Clone, Copy)]
-    "OpenTTDCmdCreateStoryPageElement" ["objectives"] => pub struct CmdCreateStoryPageElement<T = ByteSpan> {
-        /// Tile location if it is a location page element, otherwise unused.
-        pub tile: TileIndex,
-        /// The page which the element belongs to.
-        pub page_id: StoryPageID,
-        /// Page element type
-        pub r#type: StoryPageElementType,
-        /// Id of referenced object
-        pub reference: u32,
-        /// Text content in case it is a text or location page element
-        pub text: T => "OpenTTDByteSpan",
-    }
-    /// Arguments of `CmdCreateLeagueTableElement`, in command order.
-    #[derive(Clone, Copy)]
-    "OpenTTDCmdCreateLeagueTableElement" ["objectives"] => pub struct CmdCreateLeagueTableElement<T = ByteSpan> {
-        /// Id of the league table this element belongs to
-        pub table: LeagueTableID,
-        /// Value that elements are ordered by
-        pub rating: i64,
-        /// Company to show the colour blob for or `CompanyID::Invalid()`
-        pub company: CompanyID,
-        /// Text of the element
-        pub text: T => "OpenTTDByteSpan",
-        /// String representation of the score associated with the element
-        pub score: T => "OpenTTDByteSpan",
-        /// Type of the referenced object
-        pub link_type: LinkType,
-        /// Id of the referenced object
-        pub link_target: LinkTargetID,
-    }
+/// Arguments of `CmdGoalQuestion`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdGoalQuestion<T = ByteSpan> {
+    /// Unique ID to use for this question.
+    pub(crate) uniqueid: u16,
+    /// Company or client for which this question is.
+    pub(crate) target: u32,
+    /// Question target: false - company, true - client.
+    pub(crate) is_client: bool,
+    /// Buttons of the question.
+    pub(crate) button_mask: u32,
+    /// Question type.
+    pub(crate) r#type: GoalQuestionType,
+    /// Text of the question.
+    pub(crate) text: T,
+}
+
+/// Arguments of `CmdCreateStoryPageElement`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdCreateStoryPageElement<T = ByteSpan> {
+    /// Tile location if it is a location page element, otherwise unused.
+    pub(crate) tile: TileIndex,
+    /// The page which the element belongs to.
+    pub(crate) page_id: StoryPageID,
+    /// Page element type
+    pub(crate) r#type: StoryPageElementType,
+    /// Id of referenced object
+    pub(crate) reference: u32,
+    /// Text content in case it is a text or location page element
+    pub(crate) text: T,
+}
+
+/// Arguments of `CmdCreateLeagueTableElement`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdCreateLeagueTableElement<T = ByteSpan> {
+    /// Id of the league table this element belongs to
+    pub(crate) table: LeagueTableID,
+    /// Value that elements are ordered by
+    pub(crate) rating: i64,
+    /// Company to show the colour blob for or `CompanyID::Invalid()`
+    pub(crate) company: CompanyID,
+    /// Text of the element
+    pub(crate) text: T,
+    /// String representation of the score associated with the element
+    pub(crate) score: T,
+    /// Type of the referenced object
+    pub(crate) link_type: LinkType,
+    /// Id of the referenced object
+    pub(crate) link_target: LinkTargetID,
 }
 
 command_args!(CMD_GOAL_QUESTION: for<'a> CmdGoalQuestion<EncodedStr<'a>> {
@@ -1674,380 +1673,6 @@ pub(crate) fn cmd_remove_league_table_element(
         );
     }
     true
-}
-
-// The exports below are the command facades' shims: each builds its command's argument
-// struct from the facade's base integers, or reads the facade's argument record, and writes
-// the result ID to the facade's slot. The facades pass live tables, records and slots for
-// the synchronous call.
-
-/// `CmdCreateGoal`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and its result slot")]
-pub extern "C" fn openttd_rust_create_goal_abi(
-    s: &Services,
-    flags: u16,
-    company: CompanyID,
-    r#type: GoalType,
-    dest: GoalTypeID,
-    text: ByteSpan,
-    result: *mut GoalID,
-) -> u8 {
-    let cmd = CmdCreateGoal {
-        company,
-        r#type,
-        dest,
-        text,
-    };
-    let (success, id) = cmd_create_goal(s, DoCommandFlags::from_base(flags), cmd);
-    // SAFETY: The facade's result slot.
-    unsafe { result.write(id) };
-    u8::from(success)
-}
-
-/// `CmdRemoveGoal`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_remove_goal_abi(flags: u16, goal: GoalID) -> u8 {
-    u8::from(cmd_remove_goal(
-        DoCommandFlags::from_base(flags),
-        CmdRemoveGoal { goal },
-    ))
-}
-
-/// `CmdSetGoalDestination`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_set_goal_destination_abi(
-    s: &Services,
-    flags: u16,
-    goal: GoalID,
-    r#type: GoalType,
-    dest: GoalTypeID,
-) -> u8 {
-    let cmd = CmdSetGoalDestination { goal, r#type, dest };
-    u8::from(cmd_set_goal_destination(
-        s,
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdSetGoalText`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_set_goal_text_abi(flags: u16, goal: GoalID, text: ByteSpan) -> u8 {
-    let cmd = CmdSetGoalText { goal, text };
-    u8::from(cmd_set_goal_text(DoCommandFlags::from_base(flags), cmd))
-}
-
-/// `CmdSetGoalProgress`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_set_goal_progress_abi(
-    flags: u16,
-    goal: GoalID,
-    text: ByteSpan,
-) -> u8 {
-    let cmd = CmdSetGoalProgress { goal, text };
-    u8::from(cmd_set_goal_progress(DoCommandFlags::from_base(flags), cmd))
-}
-
-/// `CmdSetGoalCompleted`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_set_goal_completed_abi(
-    flags: u16,
-    goal: GoalID,
-    completed: bool,
-) -> u8 {
-    let cmd = CmdSetGoalCompleted { goal, completed };
-    u8::from(cmd_set_goal_completed(
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdGoalQuestion`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and its argument record")]
-pub extern "C" fn openttd_rust_goal_question_abi(
-    s: &Services,
-    flags: u16,
-    args: *const CmdGoalQuestion,
-) -> u8 {
-    // SAFETY: The facade's argument record.
-    let cmd = unsafe { args.read() };
-    u8::from(cmd_goal_question(s, DoCommandFlags::from_base(flags), cmd))
-}
-
-/// `CmdGoalQuestionAnswer`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_goal_question_answer_abi(
-    s: &Services,
-    flags: u16,
-    uniqueid: u16,
-    button: u8,
-) -> u8 {
-    let cmd = CmdGoalQuestionAnswer { uniqueid, button };
-    u8::from(cmd_goal_question_answer(
-        s,
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdCreateStoryPage`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and its result slot")]
-pub extern "C" fn openttd_rust_create_story_page_abi(
-    s: &Services,
-    flags: u16,
-    company: CompanyID,
-    text: ByteSpan,
-    result: *mut StoryPageID,
-) -> u8 {
-    let cmd = CmdCreateStoryPage { company, text };
-    let (success, id) = cmd_create_story_page(s, DoCommandFlags::from_base(flags), cmd);
-    // SAFETY: The facade's result slot.
-    unsafe { result.write(id) };
-    u8::from(success)
-}
-
-/// `CmdCreateStoryPageElement`.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol, its argument record and its result slot"
-)]
-pub extern "C" fn openttd_rust_create_story_page_element_abi(
-    s: &Services,
-    flags: u16,
-    args: *const CmdCreateStoryPageElement,
-    result: *mut StoryPageElementID,
-) -> u8 {
-    // SAFETY: The facade's argument record.
-    let cmd = unsafe { args.read() };
-    let (success, id) = cmd_create_story_page_element(s, DoCommandFlags::from_base(flags), cmd);
-    // SAFETY: The facade's result slot.
-    unsafe { result.write(id) };
-    u8::from(success)
-}
-
-/// `CmdUpdateStoryPageElement`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_update_story_page_element_abi(
-    s: &Services,
-    flags: u16,
-    tile: TileIndex,
-    page_element_id: StoryPageElementID,
-    reference: u32,
-    text: ByteSpan,
-) -> u8 {
-    let cmd = CmdUpdateStoryPageElement {
-        tile,
-        page_element_id,
-        reference,
-        text,
-    };
-    u8::from(cmd_update_story_page_element(
-        s,
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdSetStoryPageTitle`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_set_story_page_title_abi(
-    flags: u16,
-    page_id: StoryPageID,
-    text: ByteSpan,
-) -> u8 {
-    let cmd = CmdSetStoryPageTitle { page_id, text };
-    u8::from(cmd_set_story_page_title(
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdSetStoryPageDate`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_set_story_page_date_abi(
-    flags: u16,
-    page_id: StoryPageID,
-    date: CalendarDate,
-) -> u8 {
-    let cmd = CmdSetStoryPageDate { page_id, date };
-    u8::from(cmd_set_story_page_date(
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdShowStoryPage`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_show_story_page_abi(
-    s: &Services,
-    flags: u16,
-    page_id: StoryPageID,
-) -> u8 {
-    u8::from(cmd_show_story_page(
-        s,
-        DoCommandFlags::from_base(flags),
-        CmdShowStoryPage { page_id },
-    ))
-}
-
-/// `CmdRemoveStoryPage`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_remove_story_page_abi(flags: u16, page_id: StoryPageID) -> u8 {
-    u8::from(cmd_remove_story_page(
-        DoCommandFlags::from_base(flags),
-        CmdRemoveStoryPage { page_id },
-    ))
-}
-
-/// `CmdRemoveStoryPageElement`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_remove_story_page_element_abi(
-    flags: u16,
-    page_element_id: StoryPageElementID,
-) -> u8 {
-    u8::from(cmd_remove_story_page_element(
-        DoCommandFlags::from_base(flags),
-        CmdRemoveStoryPageElement { page_element_id },
-    ))
-}
-
-/// `CmdStoryPageButton`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_story_page_button_abi(
-    s: &Services,
-    flags: u16,
-    tile: TileIndex,
-    page_element_id: StoryPageElementID,
-    reference: VehicleID,
-) -> u8 {
-    let cmd = CmdStoryPageButton {
-        tile,
-        page_element_id,
-        reference,
-    };
-    u8::from(cmd_story_page_button(
-        s,
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdCreateLeagueTable`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and its result slot")]
-pub extern "C" fn openttd_rust_create_league_table_abi(
-    s: &Services,
-    flags: u16,
-    title: ByteSpan,
-    header: ByteSpan,
-    footer: ByteSpan,
-    result: *mut LeagueTableID,
-) -> u8 {
-    let cmd = CmdCreateLeagueTable {
-        title,
-        header,
-        footer,
-    };
-    let (success, id) = cmd_create_league_table(s, DoCommandFlags::from_base(flags), cmd);
-    // SAFETY: The facade's result slot.
-    unsafe { result.write(id) };
-    u8::from(success)
-}
-
-/// `CmdCreateLeagueTableElement`.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol, its argument record and its result slot"
-)]
-pub extern "C" fn openttd_rust_create_league_table_element_abi(
-    s: &Services,
-    flags: u16,
-    args: *const CmdCreateLeagueTableElement,
-    result: *mut LeagueTableElementID,
-) -> u8 {
-    // SAFETY: The facade's argument record.
-    let cmd = unsafe { args.read() };
-    let (success, id) = cmd_create_league_table_element(s, DoCommandFlags::from_base(flags), cmd);
-    // SAFETY: The facade's result slot.
-    unsafe { result.write(id) };
-    u8::from(success)
-}
-
-/// `CmdUpdateLeagueTableElementData`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_update_league_table_element_data_abi(
-    s: &Services,
-    flags: u16,
-    element: LeagueTableElementID,
-    company: CompanyID,
-    text: ByteSpan,
-    link_type: LinkType,
-    link_target: LinkTargetID,
-) -> u8 {
-    let cmd = CmdUpdateLeagueTableElementData {
-        element,
-        company,
-        text,
-        link_type,
-        link_target,
-    };
-    u8::from(cmd_update_league_table_element_data(
-        s,
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdUpdateLeagueTableElementScore`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_update_league_table_element_score_abi(
-    flags: u16,
-    element: LeagueTableElementID,
-    rating: i64,
-    score: ByteSpan,
-) -> u8 {
-    let cmd = CmdUpdateLeagueTableElementScore {
-        element,
-        rating,
-        score,
-    };
-    u8::from(cmd_update_league_table_element_score(
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
-}
-
-/// `CmdRemoveLeagueTableElement`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_remove_league_table_element_abi(
-    flags: u16,
-    element: LeagueTableElementID,
-) -> u8 {
-    u8::from(cmd_remove_league_table_element(
-        DoCommandFlags::from_base(flags),
-        CmdRemoveLeagueTableElement { element },
-    ))
 }
 
 /// The production pools of the objectives in a test.

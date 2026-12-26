@@ -15,6 +15,7 @@
 #include "timer/timer_game_tick.h"
 #include "saveload/saveload.h"
 #include "fios.h"
+#include "command-fixture.hpp"
 #include "storage-fixture.hpp"
 #include "newgrf_config.h"
 #include "misc_cmd.h"
@@ -331,7 +332,7 @@ static bool SessionScenario(std::span<std::string_view> args)
 		f.clear_limit = f.terraform_limit = f.tree_limit = f.build_object_limit = 0;
 	}
 	SessionObserve("before-normal"); StateGameLoop(); SessionSave(folder, "normal");
-	CmdPause(DoCommandFlag::Execute, PauseMode::Normal, true);
+	CommandProc<CMD_PAUSE>::Run(DoCommandFlag::Execute, PauseMode::Normal, true);
 	StateGameLoop(); SessionSave(folder, "paused");
 	_in_modal_progress = true; StateGameLoop(); SessionObserve("modal-paused");
 	_pause_mode = {}; StateGameLoop(); SessionObserve("modal"); _in_modal_progress = false;

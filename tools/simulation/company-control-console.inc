@@ -4,10 +4,12 @@
 #include "vehicle-record-fixture.hpp"
 #include "network/network_type.h"
 #include "town.h"
+#include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
 #include "window_func.h"
 
-static bool _company_control_capture = false, _company_control_transfer = false;
+static bool _company_control_capture = false;
+[[maybe_unused]] static bool _company_control_transfer = false; ///< Read by the original's wrapped command alone.
 static std::vector<std::string_view> _company_control_events;
 /** The vehicle whose seeded colour map shows where `ResetVehicleColourMap` ran, or null. */
 static Vehicle *_company_control_coloured = nullptr;
@@ -74,6 +76,8 @@ extern "C" void __wrap__Z14SetWindowDirty11WindowClass12WindowNumber(WindowClass
 	CompanyControlEvent("dirty", cls, number);
 	__real__Z14SetWindowDirty11WindowClass12WindowNumber(cls, number);
 }
+#ifndef WITH_RUST
+/* The candidate runs the nested command in Rust. */
 extern "C" CommandCost __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(DoCommandFlags, VehicleID, uint16_t, bool, bool);
 extern "C" CommandCost __wrap__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(DoCommandFlags flags, VehicleID id, uint16_t interval, bool custom, bool percent)
 {
@@ -84,6 +88,7 @@ extern "C" CommandCost __wrap__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFla
 	}
 	return __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(flags, id, interval, custom, percent);
 }
+#endif
 /** The key at `i` of the company's allow list. */
 static std::string_view CompanyControlKey(const Company *c, size_t i)
 {
@@ -138,7 +143,7 @@ static void CompanyControlProbe()
 	const std::string key(64, 'a'), upper(64, 'A'), missing(64, 'b'), nonhex(64, 'z');
 	auto command = [&](std::string_view name, bool execute, CompanyAllowListCtrlAction action, const std::string &value, bool success, bool changed) {
 		CompanyControlStart();
-		auto cost = CmdCompanyAllowListCtrl(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, action, value);
+		auto cost = CommandProc<CMD_COMPANY_ALLOW_LIST_CTRL>::Run(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, action, value);
 		CompanyControlStop();
 		const std::vector<std::string_view> expected = changed ? std::vector<std::string_view>{"data", "dirty"} : std::vector<std::string_view>{};
 		if (cost.Succeeded() != success || _company_control_events != expected) FixtureAbort(__LINE__);

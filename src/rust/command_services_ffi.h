@@ -32,16 +32,10 @@ struct OpenTTDCommandServices {
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDCommandServices &GetRustCommandServices() noexcept;
-/* Predicates return 0 or 1 as uint8_t; see command.rs. */
+/* See command.rs. */
 extern "C" {
-uint8_t openttd_rust_command_enter();
-void openttd_rust_command_leave();
-uint8_t openttd_rust_command_tile_rejected(const OpenTTDCommandServices *, uint32_t, bool);
-uint8_t openttd_rust_command_do_test(const OpenTTDCommandServices *, bool, uint16_t);
-uint8_t openttd_rust_command_do_tested(const OpenTTDCommandServices *, OpenTTDCommandCost *, uint16_t, bool);
-void openttd_rust_command_do_executed(const OpenTTDCommandServices *, OpenTTDCommandCost *, uint16_t, bool);
+void openttd_rust_command_do(uint8_t cmd, OpenTTDByteSpan args, uint16_t flags, OpenTTDCommandCost *out, OpenTTDCommandResults *results, ScriptUnwind *unwind);
 uint8_t openttd_rust_command_post(const OpenTTDCommandPosting *posting, ScriptUnwind *unwind);
-void openttd_rust_command_proc(uint8_t cmd, OpenTTDByteSpan args, uint16_t flags, OpenTTDCommandCost *out);
 void openttd_rust_command_unsafe(const OpenTTDCommandPosting *posting, bool estimate_only, OpenTTDCommandCost *out, OpenTTDCommandResults *results, ScriptUnwind *unwind);
 }
 #endif /* RUST_COMMAND_SERVICES_FFI_H */

@@ -34,8 +34,6 @@ int32_t openttd_rust_bridge_length_cost(int32_t);
 Foundation openttd_rust_bridge_foundation(Slope, Axis);
 uint8_t openttd_rust_bridge_flat_ramp(Slope, Axis);
 void openttd_rust_bridge_available(const OpenTTDTunnelBridgeServices *, OpenTTDCommandCost *, BridgeType, uint32_t, uint16_t);
-void openttd_rust_build_bridge(const OpenTTDTunnelBridgeServices *, OpenTTDCommandCost *, uint16_t, uint32_t, uint32_t, TransportType, BridgeType, uint8_t);
-void openttd_rust_build_tunnel(const OpenTTDTunnelBridgeServices *, OpenTTDCommandCost *, uint16_t, uint32_t, TransportType, uint8_t);
 uint32_t openttd_rust_tunnel_endtile();
 int32_t openttd_rust_bridge_height(const OpenTTDSharedServices *, uint32_t);
 }

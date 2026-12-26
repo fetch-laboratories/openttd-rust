@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Windows MSVC Rust builds (and deferred macOS arm64, ADR 0044) against cmake/Rust.cmake.
+"""Check Windows MSVC Rust builds against cmake/Rust.cmake.
 
 Rust consumers need WITH_RUST, the original assertion flags and (Windows) only
 the static release CRT; Windows refuses unsupported configurations; the archive
@@ -22,8 +22,7 @@ from windows_console import console_copy
 
 import migration
 
-# Consumer: compile source suffix and binary. A generators-only build holds none;
-# macOS (deferred under ADR 0044) game builds hold the first two.
+# Consumer: compile source suffix and binary. A generators-only build holds none.
 CONSUMERS = {
     "game": ("/openttd.cpp", "openttd"),
     "tests": ("/tests/test_main.cpp", "openttd_test"),
@@ -252,23 +251,11 @@ def freshness(out: Path, tools: Path, configuration: dict[str, Any]) -> None:
     stamp = tools / "rust-build-configuration.txt"
     original = stamp.read_bytes()
     changed = os.environ | {"CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "2"}
-    minimum = configuration["deployment_target"]
-    darwin = configuration["platform"] == "Darwin"
     for name in ("unchanged", "changed", "restored", "restored-unchanged"):
-        env = changed if name == "changed" and not darwin else None
-        expected = configuration
-        flags = []
-        if darwin:
-            # Cargo tracks profile flags itself; the deployment minimum also
-            # needs CMake's configuration dependency to invalidate the crate.
-            target = "12.0" if name == "changed" and minimum != "12.0" else minimum
-            if name == "changed" and target == minimum:
-                target = "11.0"
-            flags = [f"-DCMAKE_OSX_DEPLOYMENT_TARGET={target}"]
-            expected = configuration | {"deployment_target": target}
+        env = changed if name == "changed" else None
         before = archive.stat().st_mtime_ns
         for step, argv in (
-            ("configure", ["cmake", "-S", migration.ROOT, "-B", tools, *flags]),
+            ("configure", ["cmake", "-S", migration.ROOT, "-B", tools]),
             ("build", ["cmake", "--build", tools, "--target", "tools", "-j", "4"]),
         ):
             if run(argv, out / f"freshness-{name}-{step}.log", env).returncode:
@@ -281,7 +268,7 @@ def freshness(out: Path, tools: Path, configuration: dict[str, Any]) -> None:
             (current == original) == (name == "changed")
             or rebuilt == unchanged
             or successful != hashlib.sha256(current).hexdigest()
-            or migration.rust_configuration(tools) != expected
+            or migration.rust_configuration(tools) != configuration
         ):
             raise RuntimeError(f"Freshness {name}: stamp, rebuild or metadata is wrong")
 

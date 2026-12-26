@@ -529,21 +529,6 @@ pub(crate) fn cmd_pause(
     }
     true
 }
-/// [`cmd_pause`] for `CmdPause`, which passes its flags' base.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_pause_abi(
-    s: &Services,
-    flags: u16,
-    mode: PauseMode,
-    pause: bool,
-) -> u8 {
-    u8::from(cmd_pause(
-        s,
-        crate::command_type::DoCommandFlags::from_base(flags),
-        CmdPause { mode, pause },
-    ))
-}
 
 /// `Command<CMD_SET_COMPANY_COLOUR>::Post(LS_DEFAULT, primary, colour)`.
 fn post_company_colour(primary: bool, colour: Colours) {

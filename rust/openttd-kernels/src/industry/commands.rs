@@ -12,7 +12,7 @@ use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;
@@ -65,23 +65,7 @@ pub(crate) fn cmd_industry_set_flags(flags: DoCommandFlags, args: CmdIndustrySet
     }
     true
 }
-/// # Safety
-/// Live shared table; the industry is resolved once per
-/// command and no reference to its fields survives a callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
-    id: u16,
-    flags: u16,
-    value: u8,
-) -> u8 {
-    u8::from(cmd_industry_set_flags(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetFlags {
-            ind_id: IndustryID::from_base(id),
-            ctlflags: IndustryControlFlags::from_base(value),
-        },
-    ))
-}
+
 /// `CmdIndustrySetProduction`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIndustrySetProduction<T = ByteSpan> {
@@ -179,29 +163,7 @@ pub(crate) fn cmd_industry_set_production(
     }
     true
 }
-/// # Safety
-/// Live synchronous services and production tables. Production multiplier leaves
-/// cannot mutate the requested level.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_production_command_abi(
-    id: u16,
-    flags: u16,
-    level: u8,
-    show_news: bool,
-    custom_news: ByteSpan,
-    production: *const super::Services,
-) -> u8 {
-    u8::from(cmd_industry_set_production(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetProduction {
-            ind_id: IndustryID::from_base(id),
-            prod_level: level,
-            show_news,
-            custom_news,
-        },
-        unsafe { &*production },
-    ))
-}
+
 /// `CmdIndustrySetExclusivity`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIndustrySetExclusivity {
@@ -260,26 +222,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     }
     true
 }
-/// # Safety
-/// Synchronous native company lookup; the mutation has no reentry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_exclusivity_command_abi(
-    id: u16,
-    flags: u16,
-    company: u8,
-    consumer: bool,
-    services: *const Shared,
-) -> u8 {
-    u8::from(cmd_industry_set_exclusivity(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetExclusivity {
-            ind_id: IndustryID::from_base(id),
-            company_id: CompanyID::from_base(company),
-            consumer,
-        },
-        unsafe { &*services },
-    ))
-}
+
 /// `CmdIndustrySetText`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIndustrySetText<T = ByteSpan> {
@@ -323,23 +266,7 @@ pub(crate) fn cmd_industry_set_text(flags: DoCommandFlags, args: CmdIndustrySetT
     }
     true
 }
-/// # Safety
-/// Borrowed full encoded byte span remains live through this synchronous call.
-/// Native UI invalidation runs only after the text mutation ends.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
-    id: u16,
-    flags: u16,
-    text: ByteSpan,
-) -> u8 {
-    u8::from(cmd_industry_set_text(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetText {
-            ind_id: IndustryID::from_base(id),
-            text,
-        },
-    ))
-}
+
 /// Original `ChangeTileOwner_Industry`, after its `Industry::GetByTile` lookup.
 ///
 /// # Safety

@@ -217,9 +217,7 @@ fn context(production: &'static Services) -> &'static TransactionContext {
             size_y: 64,
         },
         production,
-        tiles: ptr::null(),
         command_checks: ptr::null(),
-        costs: ptr::null(),
     })
 }
 /// The layout index, of which the location check reads the low 8 bits.

@@ -8,6 +8,7 @@
 #include "newgrf_industrytiles.h"
 #include "newgrf_station.h"
 #include "newgrf_airporttiles.h"
+#include "command-fixture.hpp"
 #include "airport-spec-fixture.hpp"
 #include "vehicle-record-fixture.hpp"
 #include "newgrf_roadstop.h"
@@ -165,7 +166,7 @@ static void AnimationLifecycleProbe(TileIndex scratch)
 		observe("before"); if (!operation()) std::abort(); observe("after");
 		for (auto t : survivors) if (!IsTileType(t, MP_OBJECT) || GetAnimatedTileState(t) != AnimatedTileState::Animated || std::ranges::count(AnimationQueue(), t) != 1) std::abort();
 	};
-	exercise("house-replace", tiles[0], [&] { return CmdPlaceHouse(DoCommandFlag::Execute, tiles[0], 0, false, true).Succeeded() && IsTileType(tiles[0], MP_HOUSE); });
+	exercise("house-replace", tiles[0], [&] { return CommandProc<CMD_PLACE_HOUSE>::Run(DoCommandFlag::Execute, tiles[0], 0, false, true).Succeeded() && IsTileType(tiles[0], MP_HOUSE); });
 	exercise("house-clear", tiles[0], [&] { return Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tiles[0]).Succeeded() && IsTileType(tiles[0], MP_CLEAR); });
 	exercise("oilrig-convert", tiles[1], [&] { BuildOilRig(tiles[1]); return IsOilRig(tiles[1]); });
 	TileIndex industry = INVALID_TILE; for (auto t : Map::Iterate()) if (IsTileType(t, MP_INDUSTRY) && GetTileZ(t) > 0 && GetTileSlope(t) == SLOPE_FLAT) { industry = t; break; }

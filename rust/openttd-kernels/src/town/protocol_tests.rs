@@ -828,19 +828,20 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     unsafe {
         spatial::openttd_rust_town_rebuild_index(services);
     }
-    // SAFETY: Live fixture tables, owner and cost.
-    unsafe {
-        house::openttd_rust_house_place(
-            leaves,
-            services,
-            (&raw mut cost).cast(),
-            1,
-            2080,
-            1,
-            true,
-            false,
-        );
-    }
+    house::house(leaves, services).cmd_place_house(
+        house::HouseCommandCall {
+            result: (&raw mut cost).cast(),
+            flags: crate::command_type::DoCommandFlags::from_element(
+                crate::command_type::DoCommandFlag::Execute,
+            ),
+        },
+        house::CmdPlaceHouse {
+            tile: TileIndex::from_base(2080),
+            house: 1,
+            is_protected: true,
+            replace: false,
+        },
+    );
     assert_eq!(
         (cost, with(|w| (w.landscape_clears, w.clears, w.animations))),
         (true, (4, 4, 4)),
@@ -981,7 +982,7 @@ extern "C" fn evaluated_and_failed(_: *const u8, _: usize, _: *const u8, _: usiz
 )]
 fn protocol_checks(assertions: bool) {
     // Commands the protocol reaches run nested, without the top-level money steps.
-    crate::command::openttd_rust_command_enter();
+    let nested = crate::command::RecursiveCommandCounter::new();
     // Process-wide registry scalar.
     let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::EMPTY);
     let saved_year = crate::timer_game_common::calendar_year();
@@ -1053,7 +1054,7 @@ fn protocol_checks(assertions: bool) {
     crate::type_registry::exchange_roadtypes_road(saved_mask);
     crate::timer_game_common::set_calendar_year(saved_year);
     crate::timer_game_common::set_calendar_date(saved_date);
-    crate::command::openttd_rust_command_leave();
+    drop(nested);
     OWNER.set(ptr::null_mut());
 }
 
