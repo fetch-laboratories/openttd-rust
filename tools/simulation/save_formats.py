@@ -396,7 +396,7 @@ class Formats:
         self, value: str, threaded: bool, sources: Mapping[str, Path]
     ) -> tuple[dict[str, Path], list[str]]:
         """Each game's save of its source with `savegame_format = value`, and what is
-        wrong with it."""
+        wrong with it. A game that does not load its source leaves no save."""
         tag, level = (FORMATS | WRONG_FORMATS)[value]
         name = f"{value.replace(':', '-')}-{'threaded' if threaded else 'plain'}"
         files, worlds, problems = {}, {}, []
@@ -414,7 +414,8 @@ class Formats:
                 },
             )
             if (outcome := load_outcome(run)) != "loaded":
-                raise RuntimeError(f"{name}: {role}: {outcome}")
+                problems.append(f"{name}: {role}: {outcome}")
+                continue
             files[role] = run["dir"] / "save/loaded.sav"
             file = files[role].read_bytes()
             data = unpack(file)
@@ -424,7 +425,9 @@ class Formats:
                 )
             worlds[role] = run["dir"] / "unpacked.sav"
             worlds[role].write_bytes(data)
-        if differences := core.compare_pair(worlds):
+        if len(worlds) == len(self.games) and (
+            differences := core.compare_pair(worlds)
+        ):
             problems.append(f"{name}: saves differ: {differences}")
         return files, problems
 
@@ -436,6 +439,8 @@ def write_and_load(formats: Formats) -> list[str]:
     for value in FORMATS:
         files, found = formats.written(value, False, bundled)
         problems += found
+        if len(files) < len(core.ROLES):
+            continue
         first, second = core.ROLES
         crossed = {first: files[second], second: files[first]}
         problems += formats.written(value, True, crossed)[1]
