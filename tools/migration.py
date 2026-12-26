@@ -1653,7 +1653,7 @@ def sanitizer_exec(args: argparse.Namespace) -> None:
     """Restart under the requested sanitizer's environment when it is not set.
 
     GCC 13's TSan cannot map its shadow under Linux 6.8's mmap randomization, so
-    TSan-built tools such as settingsgen crash in the build too (#678, #925). A
+    TSan-built programs that the build runs crash in it too (#678, #925). A
     TSan run restarts under `setarch -R`; build tools and games inherit it.
     """
     randomized = (

@@ -15,10 +15,6 @@
 #include "../rust/linkgraph_schedule_table.h"
 #include "../rust/services_ffi.h"
 #include "../rust/services_linkgraph.h"
-#include "../rust/saveload_ffi.h"
-#include "../saveload/saveload.h"
-#include "../settings_internal.h"
-#include "../settings_table.h"
 
 #include "../safeguards.h"
 
@@ -42,12 +38,6 @@ static_assert(StationID::Invalid().base() == UINT16_MAX);
 static_assert(Ticks::DAY_TICKS == 74);
 const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.graphs = &GetRustLiveGraphServices(),
-	.linkgraph_settings = +[](OpenTTDSaveLoadTable *table) noexcept {
-		/* GetLinkGraphJobDesc's settings rows, built on the first call and kept. */
-		static std::vector<SaveLoad> saveloads;
-		if (saveloads.empty()) GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads);
-		*table = {saveloads.data(), saveloads.size()};
-	},
 	.links = &GetRustStationLinks(),
 	.shared = &_rust_shared_services,
 	.stations = &GetRustStationServices(),

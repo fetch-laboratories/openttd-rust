@@ -330,7 +330,17 @@ class Games:
     env: dict[str, str]
 
 
-def start(games: Games, role: str, run: Path, locale: Mapping[str, str]) -> Observation:
+# A start that ends after a tick and saves the configuration.
+OPTIONS = ("-snull", "-mnull", "-vnull:ticks=1")
+
+
+def start(
+    games: Games,
+    role: str,
+    run: Path,
+    locale: Mapping[str, str],
+    options: tuple[str, ...] = OPTIONS,
+) -> Observation:
     """Reach the title screen, with every folder of the user's below `run`."""
     environment = {key: value for key, value in games.env.items() if key not in LOCALE}
     environment |= {
@@ -339,7 +349,6 @@ def start(games: Games, role: str, run: Path, locale: Mapping[str, str]) -> Obse
         "XDG_CONFIG_HOME": str(run / "config"),
         **locale,
     }
-    options = ("-snull", "-mnull", "-vnull:ticks=1")
     completed = subprocess.run(
         [str(games.binaries[role]), "-c", str(run / "openttd.cfg"), *options],
         cwd=games.builds[role],

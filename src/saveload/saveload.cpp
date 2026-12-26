@@ -48,7 +48,6 @@
 #include "../strings_type.h"
 #include "../newgrf_railtype.h"
 #include "../newgrf_roadtype.h"
-#include "../settings_internal.h"
 #include "saveload_internal.h"
 #include "saveload_filter.h"
 #include "../rust/encoded_adapter.hpp"
@@ -82,7 +81,6 @@ FileToSaveLoad _file_to_saveload; ///< File to save or load in the openttd loop.
 
 SaveLoadVersion _sl_version;  ///< the major savegame version identifier
 uint8_t   _sl_minor_version;     ///< the minor savegame version, DO NOT USE!
-std::string _savegame_format; ///< how to compress savegames
 bool _do_autosave;            ///< are we doing an autosave at the moment?
 
 /** What are we currently doing? */
@@ -195,7 +193,9 @@ static const SaveLoad &SlDescriptor(const OpenTTDSaveLoadDescriptor *sld)
 /** The DATE chunk's global that C++ still stores. */
 extern const OpenTTDDateAddresses _sl_date_addresses;
 const OpenTTDDateAddresses _sl_date_addresses = {
-	.load_check_current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
+	.current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
+	.landscape = &_load_check_data.landscape,
+	.starting_year = reinterpret_cast<int32_t *>(&_load_check_data.starting_year),
 };
 
 static const OpenTTDSaveLoadServices _sl_services = {
@@ -233,11 +233,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 		});
 	},
 
-
-	.chunk_fix_pointers = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->FixPointers(); }); },
-	.chunk_load = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->Load(); }); },
-	.chunk_load_check = [](const ChunkHandler *ch, size_t len) noexcept { return SlNativeFrame([&] { ch->LoadCheck(len); }); },
-	.chunk_save = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->Save(); }); },
 
 	.compat_name = SL_COMPAT_NAME,
 	.compat_stride = sizeof(SaveLoadCompat),
@@ -293,44 +288,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	},
 };
 
-/**
- * The records of the native chunk handlers, filled once; the Rust registry holds every chunk's order.
- * @return The records.
- */
-std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
-{
-	/* These define the chunks */
-	extern const ChunkHandlerTable _setting_chunk_handlers;
-
-	/** The native chunks. */
-	static const ChunkHandlerTable _chunk_handler_tables[] = {
-		_setting_chunk_handlers,
-	};
-
-	static std::vector<OpenTTDSaveLoadChunk> _chunk_handlers;
-
-	if (_chunk_handlers.empty()) {
-		for (auto &chunk_handler_table : _chunk_handler_tables) {
-			for (const ChunkHandler &chunk_handler : chunk_handler_table) {
-				_chunk_handlers.push_back({chunk_handler.id, chunk_handler.type, chunk_handler.load_check, &chunk_handler});
-			}
-		}
-	}
-
-	return _chunk_handlers;
-}
-
 static void SlRaise(OpenTTDRustSaveLoadStatus status);
-
-/**
- * Run a Rust chunk traversal over the registered chunk handlers and raise its failure.
- * @param traversal The traversal's entry.
- */
-static void SlChunks(OpenTTDRustSaveLoadStatus (*traversal)(const OpenTTDSaveLoadServices *, const OpenTTDSaveLoadChunk *, size_t))
-{
-	std::span<const OpenTTDSaveLoadChunk> chunks = ChunkHandlers();
-	SlRaise(traversal(&_sl_services, chunks.data(), chunks.size()));
-}
 
 /**
  * Error handler. Sets everything up to show an error message and to clean
@@ -355,7 +313,7 @@ static void SlChunks(OpenTTDRustSaveLoadStatus (*traversal)(const OpenTTDSaveLoa
 	 * the pointers are actually filled with indices, which means that
 	 * when we access them during cleaning the pool dereferences of
 	 * those indices will be made with segmentation faults as result. */
-	if (_codec.action == SLA_LOAD || _codec.action == SLA_PTRS) SlChunks(openttd_rust_saveload_null_pointers);
+	if (_codec.action == SLA_LOAD || _codec.action == SLA_PTRS) SlRaise(openttd_rust_saveload_null_pointers(&_sl_services));
 
 	/* Logging could be active. */
 	_gamelog.StopAnyAction();
@@ -431,17 +389,6 @@ void SlSetArrayIndex(uint index)
 }
 
 /**
- * Iterate through the elements of an array and read the whole thing
- * @return The index of the object, or -1 if we have reached the end of current block
- */
-int SlIterateArray()
-{
-	int32_t index;
-	SlRaise(openttd_rust_saveload_iterate_array(&_sl_services, &index));
-	return index;
-}
-
-/**
  * Return a signed-long version of the value of a setting
  * @param ptr pointer to the variable
  * @param conv type of variable, can be a non-clean
@@ -450,7 +397,7 @@ int SlIterateArray()
  */
 int64_t ReadValue(const void *ptr, VarType conv)
 {
-	return openttd_rust_saveload_read_value(&_sl_services, ptr, conv);
+	return openttd_rust_saveload_read_value(ptr, conv);
 }
 
 /**
@@ -486,41 +433,6 @@ void SlCopy(void *object, size_t length, VarType conv)
 void SlObject(void *object, const SaveLoadTable &slt)
 {
 	SlRaise(openttd_rust_saveload_object(&_sl_services, object, slt.data(), slt.size()));
-}
-
-/**
- * Save or Load a table header.
- * @note a table-header can never contain more than 65535 fields.
- * @param slt The SaveLoad table with objects to save/load.
- * @return When loading, the ordered SaveLoad array to use; otherwise an empty list.
- */
-std::vector<SaveLoad> SlTableHeader(const SaveLoadTable &slt)
-{
-	std::vector<SaveLoad> saveloads;
-	std::string key;
-	SlRaise(openttd_rust_saveload_table_header(&_sl_services, slt.data(), slt.size(), &saveloads, &key));
-	return saveloads;
-}
-
-/**
- * Load a table header in a savegame compatible way. If the savegame was made
- * before table headers were added, it will fall back to the
- * SaveLoadCompatTable for the order of fields while loading.
- *
- * @note You only have to call this function if the chunk existed as a
- * non-table type before converting it to a table. New chunks created as
- * table can call SlTableHeader() directly.
- *
- * @param slt The SaveLoad table with objects to save/load.
- * @param slct The SaveLoadCompat table the original order of the fields.
- * @return When loading, the ordered SaveLoad array to use; otherwise an empty list.
- */
-std::vector<SaveLoad> SlCompatTableHeader(const SaveLoadTable &slt, const SaveLoadCompatTable &slct)
-{
-	std::vector<SaveLoad> saveloads;
-	std::string key;
-	SlRaise(openttd_rust_saveload_compat_table_header(&_sl_services, slt.data(), slt.size(), slct.data(), slct.size(), &saveloads, &key));
-	return saveloads;
 }
 
 /** ScriptInstance::SaveEmpty: store a value as an empty savegame. */
@@ -1073,22 +985,6 @@ extern bool AfterLoadGame();
 extern bool LoadOldSaveGame(std::string_view file);
 
 /**
- * Reset all settings to their default, so any settings missing in the savegame
- * are their default, and not "value of last game". AfterLoad might still fix
- * up values to become non-default, depending on the saveload version.
- */
-static void ResetSettings()
-{
-	for (auto &desc : GetSaveLoadSettingTable()) {
-		const SettingDesc *sd = GetSettingDesc(desc);
-		if (sd->flags.Test(SettingFlag::NotInSave)) continue;
-		if (sd->flags.Test(SettingFlag::NoNetworkSync) && _networking && !_network_server) continue;
-
-		sd->ResetToDefault(&_settings_game);
-	}
-}
-
-/**
  * Clear temporary data that is passed between various saveload phases.
  */
 static void ResetSaveloadData()
@@ -1098,7 +994,7 @@ static void ResetSaveloadData()
 	ClearRailTypeLabelList();
 	ClearRoadTypeLabelList();
 	openttd_rust_reset_old_waypoints();
-	ResetSettings();
+	openttd_rust_reset_settings();
 }
 
 /**
@@ -1163,7 +1059,7 @@ static void SaveFileError()
 static SaveOrLoadResult SaveFileToDisk(bool threaded)
 {
 	try {
-		auto [fmt, compression] = GetSavegameFormat(_savegame_format);
+		auto [fmt, compression] = GetSavegameFormat(RustBytesView(_savegame_format));
 
 		/* We have written our stuff to memory, now write it to file! */
 		uint32_t hdr[2] = { fmt.tag, TO_BE32(SAVEGAME_VERSION << 16) };
@@ -1227,7 +1123,7 @@ static SaveOrLoadResult DoSave(std::shared_ptr<SaveFilter> writer, bool threaded
 	_sl_version = SAVEGAME_VERSION;
 
 	SaveViewportBeforeSaveGame();
-	SlChunks(openttd_rust_saveload_save_chunks);
+	SlRaise(openttd_rust_saveload_save_chunks(&_sl_services));
 
 	SaveFileStart();
 
@@ -1375,11 +1271,11 @@ static SaveOrLoadResult DoLoad(std::shared_ptr<LoadFilter> reader, bool load_che
 	if (load_check) {
 		/* Load chunks into _load_check_data.
 		 * No pools are loaded. References are not possible, and thus do not need resolving. */
-		SlChunks(openttd_rust_saveload_load_check_chunks);
+		SlRaise(openttd_rust_saveload_load_check_chunks(&_sl_services));
 	} else {
 		/* Load chunks and resolve references */
-		SlChunks(openttd_rust_saveload_load_chunks);
-		SlChunks(openttd_rust_saveload_fix_pointers);
+		SlRaise(openttd_rust_saveload_load_chunks(&_sl_services));
+		SlRaise(openttd_rust_saveload_fix_pointers(&_sl_services));
 	}
 
 	ClearSaveLoadState();

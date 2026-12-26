@@ -5,10 +5,13 @@
 #define RUST_MISC_SL_TABLE_H
 
 #include <stdint.h>
+#include "../landscape_type.h"
 
 /** The address lives for the process; the Rust DATE handler reads the record once per entry. */
 struct OpenTTDDateAddresses {
-	int32_t *load_check_current_date; ///< &_load_check_data.current_date.
+	int32_t *current_date; ///< &_load_check_data.current_date.
+	LandscapeType *landscape; ///< &_load_check_data.landscape, for the PATS chunk.
+	int32_t *starting_year; ///< &_load_check_data.starting_year, for the PATS chunk.
 };
 
 #endif /* RUST_MISC_SL_TABLE_H */

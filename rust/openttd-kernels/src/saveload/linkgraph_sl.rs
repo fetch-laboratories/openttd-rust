@@ -13,7 +13,7 @@
 
 use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
-    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, View, slc_null, slc_var, sle_condvar,
+    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condvar,
     sle_condvar_proc, sle_reflist, sle_var, sleg_struct, sleg_structlist, tables,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
@@ -30,8 +30,9 @@ use crate::linkgraph::live::{BaseEdge, BaseNode, LinkGraph};
 use crate::linkgraph_schedule::{self, Services, State};
 use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
 use crate::pool::PoolId;
-use crate::settings_type::settings_game;
+use crate::settings_type::{GameSettings, settings_game};
 use crate::station_type::StationID;
+use crate::table::settings::LINKGRAPH_SETTINGS;
 use crate::witness;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -408,16 +409,19 @@ static JOB_SAVELOADS: std::sync::OnceLock<Vec<SaveLoad>> = std::sync::OnceLock::
 /// It's necessary to keep a copy of the settings for each link graph job so that you can
 /// change the settings while in-game and still not mess with current link graph runs. Of
 /// course the settings have to be saved and loaded, too, to avoid desyncs.
-fn link_graph_job_desc(services: &OpenTTDSaveLoadServices) -> &'static [SaveLoad] {
+fn link_graph_job_desc() -> &'static [SaveLoad] {
     /* Build the SaveLoad array on first call and don't touch it later on */
     JOB_SAVELOADS.get_or_init(|| {
-        /* Each row's extra data is the offset of its member of the LinkGraphSettings. Use it
-         * together with the address of the settings struct inside the job to find the final
-         * memory address. */
-        let settings = schedule(services).linkgraph_settings();
-        let mut saveloads: Vec<SaveLoad> = View::Native(settings)
-            .entries(services)
-            .map(|member| SaveLoad::relocated(services, member, offset_of!(LinkGraphJob, settings)))
+        /* A row's offset is that of its member in the GameSettings. The job holds the
+         * LinkGraphSettings alone. */
+        let mut saveloads: Vec<SaveLoad> = LINKGRAPH_SETTINGS
+            .iter()
+            .filter(|sd| sd.save.is_currently_valid())
+            .map(|sd| {
+                let member = sd.save.offset() - offset_of!(GameSettings, linkgraph);
+                sd.save
+                    .relocated(offset_of!(LinkGraphJob, settings) + member)
+            })
             .collect();
         saveloads.extend(JOB_DESC.iter().map(SaveLoad::copy));
         saveloads
@@ -560,7 +564,7 @@ impl RustChunkHandler for Lgrj {
     chunk!(b"LGRJ", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let desc = link_graph_job_desc(services);
+        let desc = link_graph_job_desc();
         sl_table_header(services, desc)?;
 
         for (index, lgj) in JOB_POOL.iter_slots() {
@@ -572,11 +576,8 @@ impl RustChunkHandler for Lgrj {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let slt = sl_compat_table_header(
-            services,
-            link_graph_job_desc(services),
-            &LINKGRAPH_JOB_SL_COMPAT,
-        )?;
+        let slt =
+            sl_compat_table_header(services, link_graph_job_desc(), &LINKGRAPH_JOB_SL_COMPAT)?;
 
         while let Some(index) = next_row(services)? {
             let lgj = JOB_POOL

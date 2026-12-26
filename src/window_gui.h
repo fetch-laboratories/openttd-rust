@@ -17,6 +17,7 @@
 #include "tile_type.h"
 #include "widget_type.h"
 #include "string_type.h"
+#include "abi-record-window_preferences.h"
 
 /**
  * Flags to describe the look of the frame
@@ -165,7 +166,7 @@ struct HotkeyList;
 /**
  * High level window description
  */
-struct WindowDesc {
+struct WindowDesc : OpenTTDWindowPreferences {
 
 	WindowDesc(WindowPosition default_pos, std::string_view ini_key, int16_t def_width_trad, int16_t def_height_trad,
 			WindowClass window_class, WindowClass parent_class, WindowDefaultFlags flags,
@@ -182,10 +183,6 @@ struct WindowDesc {
 	const WindowDefaultFlags flags; ///< Flags. @see WindowDefaultFlag
 	const std::span<const NWidgetPart> nwid_parts; ///< Span of nested widget parts describing the window.
 	const HotkeyList *hotkeys; ///< Hotkeys for the window.
-
-	bool pref_sticky = false; ///< Preferred stickyness.
-	int16_t pref_width = 0; ///< User-preferred width of the window. Zero if unset.
-	int16_t pref_height = 0; ///< User-preferred height of the window. Zero if unset.
 
 	int16_t GetDefaultWidth() const;
 	int16_t GetDefaultHeight() const;

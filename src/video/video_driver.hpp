@@ -18,18 +18,22 @@
 #include "../settings_type.h"
 #include "../zoom_type.h"
 #include "../network/network_func.h"
+#include "../rust/owned_bytes.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
 
-extern std::string _ini_videodriver;
 extern std::vector<Dimension> _resolutions;
-extern Dimension _cur_resolution;
-extern bool _rightclick_emulate;
-extern bool _video_hw_accel;
-extern bool _video_vsync;
+/* Rust's statics (driver.rs, video_driver.rs), read and written in place. */
+extern "C" {
+extern RustVector<uint8_t> _ini_videodriver; ///< The video driver as stored in the configuration file.
+extern Dimension _cur_resolution; ///< The current resolution.
+extern bool _rightclick_emulate; ///< Whether right clicking is emulated.
+extern bool _video_hw_accel; ///< Whether to consider hardware accelerated video drivers on startup.
+extern bool _video_vsync; ///< Whether we should use vsync (only if active video driver supports HW acceleration).
+}
 
 /** The base of all video drivers. */
 class VideoDriver : public Driver {

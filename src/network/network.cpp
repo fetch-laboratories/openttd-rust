@@ -983,6 +983,7 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 			RustBytesAssign(_settings_client.network.client_secret_key, secret_key);
 			RustBytesAssign(_settings_client.network.client_public_key, public_key);
 		},
+		.change_restart_time = [](uint8_t reset) noexcept { ChangeNetworkRestartTime(reset != 0); },
 		.check_names = []() noexcept { CheckClientAndServerName(); },
 		.close_admin_listeners = []() noexcept { ServerNetworkAdminSocketHandler::CloseListeners(); },
 		.close_client_listeners = []() noexcept { ServerNetworkGameSocketHandler::CloseListeners(); },
@@ -1001,7 +1002,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.kill_connecters = []() noexcept { TCPConnecter::KillAll(); },
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
 		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
-		.reset_restart_time = []() noexcept { ChangeNetworkRestartTime(true); },
 		.set_info_company = [](void *info, uint8_t company) noexcept { static_cast<NetworkClientInfo *>(info)->client_playas = CompanyID(company); },
 		.set_join_info = [](void *resolved, uint8_t company, const void *password) noexcept {
 			_network_join.connection_string = std::move(*static_cast<std::string *>(resolved));

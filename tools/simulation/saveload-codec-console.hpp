@@ -33,13 +33,11 @@ struct ConsoleChunkId {
 }
 [[maybe_unused]] static void SlLoadChunk(uint32_t id)
 {
-	std::span<const OpenTTDSaveLoadChunk> chunks = ChunkHandlers();
-	SlRaise(openttd_rust_saveload_load_chunk(&_sl_services, chunks.data(), chunks.size(), id));
+	SlRaise(openttd_rust_saveload_load_chunk(&_sl_services, id));
 }
 [[maybe_unused]] static void SlSaveChunk(uint32_t id)
 {
-	std::span<const OpenTTDSaveLoadChunk> chunks = ChunkHandlers();
-	SlRaise(openttd_rust_saveload_save_chunk(&_sl_services, chunks.data(), chunks.size(), id));
+	SlRaise(openttd_rust_saveload_save_chunk(&_sl_services, id));
 }
 #endif
 #endif /* SAVELOAD_CODEC_CONSOLE_HPP */
