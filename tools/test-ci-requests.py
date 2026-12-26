@@ -2587,7 +2587,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
 
     def test_enqueue_refuses_residue_no_open_issue_holds(self) -> None:
         # #1441: a line in the PR's own body holds nothing; a body edit passes.
-        body = PULL["body"] + "\n\n## Residue\n\n- The private cursors stay.\n"
+        body = f"{PULL['body']}\n\n## Residue\n\n- The private cursors stay.\n"
         with (
             patch.dict(PULL, body=body),
             self.assertRaisesRegex(ValueError, "no open issue holds"),
