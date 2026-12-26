@@ -183,6 +183,7 @@ pub unsafe extern "C" fn openttd_test_load_heightmap(
     dft: u8,
     filename: ByteSpan,
 ) -> u8 {
+    // SAFETY: This function's contract.
     u8::from(unsafe {
         crate::landscape_generation::load_heightmap(
             a,
