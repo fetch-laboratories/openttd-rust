@@ -817,6 +817,7 @@
   "tools/simulation/cargomonitor-console.inc",
   "tools/simulation/change-info-fixture.hpp",
   "tools/simulation/clock-fixture.hpp",
+  "tools/simulation/clock-relay.hpp",
   "tools/simulation/clocks-console.cpp",
   "tools/simulation/clocks-native.cpp",
   "tools/simulation/command-fixture.hpp",

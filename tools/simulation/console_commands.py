@@ -296,6 +296,7 @@ SCRIPTS: dict[str, bytes] = {
             "pause",
             "unpause",
             "reset_enginepool",
+            "reload_newgrfs",
             "newgame -5",
             "newgame 5",
             "",
