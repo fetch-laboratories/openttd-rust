@@ -632,9 +632,6 @@ void RebuildViewportKdtree()
 	_viewport_sign_kdtree.Build(items.begin(), items.end());
 }
 
-
-}
-
 /** The record of a station or waypoint that is highlighted; null stays null. */
 static const OpenTTDBaseStation *RecordOrNull(const BaseStation *st) { return st == nullptr ? nullptr : &st->Record(); }
 

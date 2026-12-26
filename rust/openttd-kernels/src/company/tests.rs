@@ -1474,9 +1474,7 @@ mod startup_tests {
         use crate::window_func::testing::{Effect as Window, take};
         colour_scope(|| {
             let s = services(false, false);
-            let created =
-                do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid);
-            assert!(created.is_ok());
+            do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid).unwrap();
             let company = CompanyID::from_base(ID);
             set_current_company(company);
             let told = [
