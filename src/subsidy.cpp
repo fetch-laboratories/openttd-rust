@@ -15,7 +15,6 @@
 #include "ai/ai.hpp"
 #include "station_base.h"
 #include "strings_func.h"
-#include "window_func.h"
 #include "subsidy_base.h"
 #include "subsidy_func.h"
 #include "core/random_func.hpp"
@@ -70,6 +69,3 @@ const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 	};
 	return services;
 }
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDSubsidyServices.hpp"
-bool CheckAbi_subsidy() { return AbiServicesComplete(GetRustSubsidyServices()); }
