@@ -27,6 +27,21 @@ use crate::zoom_func::scale_gui_trad;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
+/// `FrameFlag`: flags to describe the look of the frame.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameFlag(u8);
+impl FrameFlag {
+    /// Makes the background transparent if set
+    pub const Transparent: Self = Self(0);
+}
+
+/// `FrameFlags`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameFlags(u8);
+openttd_core::impl_enum_bitset!(FrameFlags, FrameFlag, u8; EMPTY, from_element);
+
 /// `WidgetDimensions`: distances used in drawing widgets.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -575,4 +590,18 @@ pub unsafe extern "C" fn openttd_rust_window_get_row_from_widget(
     line_height: i32,
 ) -> i32 {
     WindowRef::new(window.cast_mut()).get_row_from_widget(clickpos, widget, padding, line_height)
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    //! What a test sets of the dimensions of widgets. Each test has a process of its own.
+
+    use super::{SCALED, WidgetDimensions};
+
+    /// Make `WidgetDimensions::scaled` the unscaled dimensions.
+    #[expect(unsafe_code, reason = "stores to the parent module's variable")]
+    pub(crate) fn install_unscaled_dimensions() {
+        // SAFETY: The parent module's contract; the store takes no reference.
+        unsafe { SCALED.get().write(WidgetDimensions::UNSCALED) };
+    }
 }

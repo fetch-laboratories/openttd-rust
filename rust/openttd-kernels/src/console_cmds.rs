@@ -576,7 +576,7 @@ fn set_font(fontsize: FontSize, font: &[u8], size: u32) {
         return;
     }
 
-    (crate::gfxinit::services().update_all_virt_coords)();
+    crate::afterload::sequence::update_all_virt_coords(crate::services_assert::shared());
     crate::settings_table::reinit_all_windows(true);
 
     if crate::openttd::save_config() {

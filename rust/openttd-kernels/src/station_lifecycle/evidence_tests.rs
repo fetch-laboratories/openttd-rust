@@ -27,7 +27,6 @@ thread_local! {
     static DELETED: Cell<*mut crate::linkgraph::live::LinkGraph> = const { Cell::new(ptr::null_mut()) };
     static VEHICLES: std::cell::RefCell<crate::test_kit::TestVehicles> =
         std::cell::RefCell::new(crate::test_kit::TestVehicles::new());
-    static REMOVED_SIGN: Cell<Option<StationID>> = const { Cell::new(None) };
 }
 
 /// A map of 64 by 64 tiles with one town at `town`, whose stations are `stations`.
@@ -41,7 +40,6 @@ impl Site {
         let stations = Box::leak(Box::new(TestStations::new()));
         let map = TestMap::new(6, 6).with_shared(|s| {
             s.station_pool = stations.slot();
-            s.kdtree_partition = crate::kdtree::test_partition;
             configure(s);
         });
         let towns = crate::town::record::fixture::TestTowns::new();
@@ -80,7 +78,6 @@ impl Site {
                 station: &raw const *world,
                 ..tt::CATCHMENT
             }),
-            ..Services::TEST_TABLE
         })
     }
 }
@@ -339,12 +336,6 @@ extern "C" fn delete_graph(graph: *mut crate::linkgraph::live::LinkGraph) {
     assert!(DELETED.replace(graph).is_null(), "one graph is deleted");
 }
 extern "C" fn no_viewport(_: VehicleRef, _: bool, _: bool) {}
-extern "C" fn sign_valid(_: *mut BaseStation) -> bool {
-    true
-}
-extern "C" fn remove_sign(id: StationID) {
-    REMOVED_SIGN.set(Some(id));
-}
 
 /// `Station::~Station` of a station with a loading vehicle, links and cargo: the vehicle leaves its
 /// loading order and forgets the station. A link graph loses the station's node, and one with no
@@ -375,7 +366,6 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     let (victim_id, survivor_id) = (StationID::from_base(4), StationID::from_base(7));
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.station_pool = stations.slot();
-        s.kdtree_partition = crate::kdtree::test_partition;
         s.vehicle_pool = VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot);
     });
     // The rerouted packet draws its next hop.
@@ -493,12 +483,17 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
             station_commands,
             ..*shared
         }),
-        remove_sign,
-        sign_valid,
     });
 
     let airports =
         crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
+    crate::viewport::testing::bind();
+    for (st, id) in [(victim, victim_id), (survivor, survivor_id)] {
+        let mut sign = base_station_base::sign(st);
+        sign.update_position(i32::from(id.base()), 0, b"", b"");
+        base_station_base::set_sign(st, sign);
+        kdtree::insert(ItemID::Station(id), &sign);
+    }
     // SAFETY: The live station, whose record the pool still holds.
     unsafe { station_destruct(s, victim) };
     crate::newgrf_airport::exchange(airports);
@@ -534,7 +529,10 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
         found.push(st);
     });
     assert_eq!(found, [survivor]);
-    assert_eq!(REMOVED_SIGN.get(), Some(victim_id));
+    assert_eq!(
+        crate::viewport::testing::signs_in_tree(),
+        [ItemID::Station(survivor_id)]
+    );
 
     crate::station_service::fixture::clear_cargo(survivor, shared_cargo);
     crate::station_service::fixture::clear_cargo(victim, shared_cargo);

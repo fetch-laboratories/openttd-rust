@@ -568,7 +568,7 @@ fn internal_post_result(
          * something. Furthermore in the editor there is no
          * concept of cost, so don't show it there either. */
         let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
-        (s.shared.cost_animation)(x, y, z, res.get_cost());
+        crate::texteff::show_cost_or_income_animation(x, y, z, res.get_cost());
     }
 }
 

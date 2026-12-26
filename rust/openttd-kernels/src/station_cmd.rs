@@ -61,6 +61,7 @@ use crate::direction_type::{Axis, DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
 use crate::endian_buffer::command_args;
+use crate::landscape::remap_tile_coords;
 use crate::math::clamp_u;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_airport::AirportSpec;
@@ -80,7 +81,9 @@ use crate::station_type::AirportAnimationTrigger;
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationFacilities;
 use crate::station_type::{StationID, StationType};
+use crate::strings_func::get_string;
 use crate::strings_type::StringID;
+use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
     STR_ERROR_ADJOINS_MORE_THAN_ONE_EXISTING, STR_ERROR_AIRCRAFT_IN_THE_WAY,
     STR_ERROR_BRIDGE_TOO_LOW_FOR_BUOY, STR_ERROR_BRIDGE_TOO_LOW_FOR_DOCK,
@@ -104,6 +107,7 @@ use crate::table::strings::{
     STR_ERROR_TOO_MANY_STATION_SPECS, STR_ERROR_TOO_MANY_STATIONS_LOADING,
     STR_ERROR_TOO_MANY_TRUCK_STOPS, STR_INDUSTRY_NAME_OIL_RIG, STR_NULL,
 };
+use crate::table::strings::{STR_STATION_NAME, STR_VIEWPORT_STATION};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::town::TownCouncilAttitudes;
@@ -113,12 +117,15 @@ use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
 use crate::train::Handle;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water_map::{LockPart, WaterClass};
 use crate::widgets::station_widget::StationViewWidgets;
+use crate::window_func::set_window_dirty;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::zoom_type::ZOOM_BASE;
 pub(crate) mod waypoint;
 use crate::bridge_type::BridgeableTileInfo;
 use crate::map_func::Map;
@@ -293,9 +300,69 @@ crate::abi::service_table! {
         pub town_view_dirty: extern "C" fn(*const crate::town::Town),
         pub train: *const crate::train::Leaves,
         pub vehicle: *const crate::vehicle::VehicleServices,
-        pub virtual_coord: extern "C" fn(*mut BaseStation),
     }
 }
+/// `UpdateVirtCoord` of a station or a waypoint: update the virtual coords needed to draw its
+/// sign.
+pub(crate) fn update_virt_coord(s: &Services, st: *mut BaseStation) {
+    if Station::is_expected(st) {
+        station_update_virt_coord(s, st);
+    } else {
+        waypoint::waypoint_update_virt_coord(s, st);
+    }
+}
+
+/// `Station::UpdateVirtCoord`: update the virtual coords needed to draw the station sign.
+fn station_update_virt_coord(s: &Services, st: *mut BaseStation) {
+    let mut pt = remap_tile_coords(s, base_station_base::xy(st));
+
+    pt.y = pt.y.wrapping_sub(32 * ZOOM_BASE);
+    let facilities = base_station_base::facilities(st);
+    if facilities.test(StationFacility::Airport)
+        && Airport::r#type(st) == AirportTypes::AT_OILRIG.to_underlying()
+    {
+        pt.y = pt.y.wrapping_sub(16 * ZOOM_BASE);
+    }
+
+    let index = base_station_base::index(st);
+    let mut sign = base_station_base::sign(st);
+    kdtree::remove(ItemID::Station(index), &sign);
+
+    let params = [
+        Integer(index.base().into()),
+        Integer(facilities.base().into()),
+    ];
+    sign.update_position(
+        pt.x,
+        pt.y,
+        &get_string(STR_VIEWPORT_STATION, params),
+        &get_string(STR_STATION_NAME, params),
+    );
+    base_station_base::set_sign(st, sign);
+
+    kdtree::insert(ItemID::Station(index), &sign);
+
+    set_window_dirty(WindowClass::WC_STATION_VIEW, WindowNumber::from(index));
+}
+
+/// `UpdateAllStationVirtCoords`: update the virtual coords needed to draw the station sign for
+/// all stations.
+pub(crate) fn update_all_station_virt_coords(s: &Services) {
+    for st in BaseStation::iterate(s) {
+        update_virt_coord(s, st);
+    }
+}
+
+/// `UpdateVirtCoord` of the station or waypoint `st`, for the waypoint window.
+///
+/// # Safety
+/// `st` is a live record.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_station_update_virt_coord(st: *mut BaseStation) {
+    update_virt_coord(crate::services_assert::shared(), st);
+}
+
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
 // no world-state borrow is retained across a command or callback.
@@ -917,7 +984,7 @@ impl Ctx<'_> {
         adding: bool,
         station_type: StationType,
     ) {
-        (self.s.virtual_coord)(st);
+        update_virt_coord(self.shared, st);
         (self.command.infrastructure_dirty)(base_station_base::owner(st).base());
         if adding {
             self.recompute_catchment(st, false);
@@ -1235,7 +1302,7 @@ impl Ctx<'_> {
             } else {
                 base_station_base::set_name(st, text);
             }
-            (self.s.virtual_coord)(st);
+            update_virt_coord(self.shared, st);
             station_list_invalidation(st, 1);
         }
         out.zero();
@@ -1283,7 +1350,7 @@ impl Ctx<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             crate::station::spatial::station_move_sign(self.shared, st, tile);
-            (self.s.virtual_coord)(st);
+            update_virt_coord(self.shared, st);
         }
         out.zero();
         args.station_id
@@ -2509,7 +2576,7 @@ impl Ctx<'_> {
                 (self.s.orders_dirty)();
                 set_station_widget_dirty(st, StationViewWidgets::WID_SV_TRAINS);
                 (self.s.catchment_dirty)();
-                (self.s.virtual_coord)(st);
+                update_virt_coord(self.shared, st);
                 self.delete_station_if_empty(st);
             }
         }
@@ -3720,7 +3787,7 @@ impl Ctx<'_> {
                             | StationFacilities::from_element(StationFacility::TruckStop),
                     );
                     set_station_widget_dirty(wp, StationViewWidgets::WID_SV_ROADVEHS);
-                    (self.s.virtual_coord)(wp);
+                    update_virt_coord(self.shared, wp);
                     self.delete_station_if_empty(wp);
                 }
             }
@@ -5162,7 +5229,7 @@ impl Ctx<'_> {
         base_station_base::set_build_date(st, crate::timer_game_common::calendar_date());
         self.update_station_docking_tiles(st);
         self.before_add_tile(ret, st, tile, StationRectMode::ADD_FORCE);
-        (self.s.virtual_coord)(st);
+        update_virt_coord(self.shared, st);
         /* An industry tile has now been replaced with a station tile, this may change the overlap between station catchments and industry tiles.
          * Recalculate the station catchment for all stations currently in the industry's nearby list.
          * Clear the industry's station nearby list first because Station::RecomputeCatchment cannot remove nearby industries in this case. */

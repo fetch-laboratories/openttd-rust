@@ -83,26 +83,30 @@ crate::abi::shared_records! {
         /// corner of the viewport).
         pub dest_scrollpos_y: i32,
     }
+    /// `ViewportSign`: location information about a sign as seen on the viewport.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "ViewportSign" ["viewport_sign"] => pub struct ViewportSign {
+        /// The center position of the sign
+        pub center: i32,
+        /// The top of the sign
+        pub top: i32,
+        /// The width when not zoomed out (normal font)
+        pub width_normal: u16,
+        /// The width when zoomed out (small font)
+        pub width_small: u16,
+    }
+    /// `TrackedViewportSign`: a [`ViewportSign`] that tracks whether it is valid for entering into
+    /// a `Kdtree`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "TrackedViewportSign" ["viewport_sign"] => pub struct TrackedViewportSign {
+        /// The members of the original's base class.
+        pub base: ViewportSign,
+        /// Are the sign data valid for use with the `_viewport_sign_kdtree`?
+        pub kdtree_valid: bool,
+    }
 }
 
-/// `TrackedViewportSign`: a viewport sign that tracks whether it is valid for entering into a
-/// `Kdtree`, with the members of its base `ViewportSign`: location information about a sign as
-/// seen on the viewport.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrackedViewportSign {
-    /// The center position of the sign
-    pub center: i32,
-    /// The top of the sign
-    pub top: i32,
-    /// The width when not zoomed out (normal font)
-    pub width_normal: u16,
-    /// The width when zoomed out (small font)
-    pub width_small: u16,
-    /// Are the sign data valid for use with the `_viewport_sign_kdtree`?
-    pub kdtree_valid: bool,
-}
-impl TrackedViewportSign {
+impl ViewportSign {
     /// The members' defaults.
     pub(crate) const fn new() -> Self {
         Self {
@@ -110,18 +114,42 @@ impl TrackedViewportSign {
             top: 0,
             width_normal: 0,
             width_small: 0,
+        }
+    }
+}
+impl TrackedViewportSign {
+    /// The members' defaults.
+    pub(crate) const fn new() -> Self {
+        Self {
+            base: ViewportSign::new(),
             kdtree_valid: false,
         }
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "TrackedViewportSign" ["signs_base"] => TrackedViewportSign {
-        center,
-        top,
-        width_normal,
-        width_small,
-        kdtree_valid,
-    };
+/// `ViewportStringFlag`: flags to control how Viewport Strings are rendered.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportStringFlag(u8);
+impl ViewportStringFlag {
+    /// Draw using the small font.
+    pub const Small: Self = Self(0);
+    /// Draw an extra text shadow. Should only be used with `ViewportStringFlag::Small`, as normal
+    /// font already has a shadow.
+    pub const Shadow: Self = Self(1);
+    /// Draw a colour rect around the sign.
+    pub const ColourRect: Self = Self(2);
+    /// Draw a transparent rect around the sign.
+    pub const TransparentRect: Self = Self(3);
+    /// Draw text in colour.
+    pub const TextColour: Self = Self(4);
 }
+
+/// `ViewportStringFlags`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportStringFlags(u8);
+openttd_core::impl_enum_bitset!(
+    ViewportStringFlags, ViewportStringFlag, u8;
+    EMPTY, from_element, set, test
+);

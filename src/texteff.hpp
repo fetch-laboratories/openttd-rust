@@ -10,35 +10,12 @@
 #ifndef TEXTEFF_HPP
 #define TEXTEFF_HPP
 
-#include "economy_type.h"
-#include "gfx_type.h"
-#include "strings_type.h"
-
-/**
- * Text effect modes.
- */
-enum TextEffectMode : uint8_t {
-	TE_INVALID, ///< Text effect is invalid.
-	TE_RISING, ///< Make the text effect slowly go upwards
-	TE_STATIC, ///< Keep the text effect static
-};
+#include "rust/texteff_ffi.h"
 
 using TextEffectID = uint16_t;
 
 static const TextEffectID INVALID_TE_ID = UINT16_MAX;
 
-TextEffectID AddTextEffect(EncodedString &&msg, int x, int y, uint8_t duration, TextEffectMode mode);
-void InitTextEffects();
-void DrawTextEffects(DrawPixelInfo *dpi);
-void UpdateTextEffect(TextEffectID effect_id, EncodedString &&msg);
-void RemoveTextEffect(TextEffectID effect_id);
-void UpdateAllTextEffectVirtCoords();
-
-/* misc_gui.cpp */
-TextEffectID ShowFillingPercent(int x, int y, int z, uint8_t percent, StringID colour);
-void UpdateFillingPercent(TextEffectID te_id, uint8_t percent, StringID colour);
-
-void ShowCostOrIncomeAnimation(int x, int y, int z, Money cost);
-void ShowFeederIncomeAnimation(int x, int y, int z, Money transfer, Money income);
+inline void InitTextEffects() { openttd_rust_init_text_effects(); }
 
 #endif /* TEXTEFF_HPP */

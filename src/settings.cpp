@@ -55,7 +55,6 @@
 #include "rust/network_lifecycle_ffi.h"
 #include "rail_gui.h"
 #include "smallmap_gui.h"
-#include "town.h"
 #include "viewport_func.h"
 #include "widget_type.h"
 #include "order_func.h"
@@ -863,7 +862,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),
 		.transactions = &GetRustVehicleTransactionServices(),
-		.update_all_town_virt_coords = []() noexcept { UpdateAllTownVirtCoords(); },
 	};
 	return services;
 }

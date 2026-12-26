@@ -569,6 +569,15 @@ pub(crate) mod testing {
         pack.strings = NativeVec::from_vec(strings);
     }
 
+    /// Load a pack of empty strings, unless the test has loaded one.
+    #[expect(unsafe_code, reason = "a load of the static of the test's own process")]
+    pub(crate) fn install_empty_strings() {
+        // SAFETY: Each test has its own process, and nothing loads a pack now.
+        if unsafe { (*LANGPACK.get()).strings.is_empty() } {
+            install_strings(&[]);
+        }
+    }
+
     /// A text that prints the `count` numbers it takes, as [`formatted`] gives it.
     pub(crate) fn numbers(id: StringID, count: usize) -> (StringID, Vec<u8>) {
         let mut text = formatted(id.base(), &[]);

@@ -6,7 +6,7 @@
  */
 
 //! Handling of all viewports (`viewport.cpp`): drawing them, creating them and marking what they
-//! show for repaint. Signs, scrolling, clicks and the placement of objects are still C++.
+//! show for repaint. Scrolling, clicks and the placement of objects are still C++.
 //!
 //! ```text
 //! The in-game coordinate system looks like this
@@ -66,6 +66,8 @@
 //! area they draw to ([`VD_DPI`]) are statics of their own that only raw pointers reach.
 
 pub(crate) mod highlight;
+pub(crate) mod kdtree;
+pub(crate) mod signs;
 mod sorter;
 pub(crate) mod sprites;
 #[cfg(test)]
@@ -78,7 +80,7 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::screen::{add_dirty_block, cur_dpi, cur_dpi_address, dirty_block_colour};
 use crate::gfx_func::shapes::draw_box;
-use crate::gfx_type::{DrawPixelInfo, SubSprite};
+use crate::gfx_type::{Colours, DrawPixelInfo, SubSprite};
 use crate::landscape::{inverse_remap_coords, remap_coords};
 use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
@@ -96,6 +98,7 @@ use crate::tile_type::{
 use crate::vehicle_base;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::Viewport;
+use crate::window_gui::FrameFlags;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
@@ -105,17 +108,13 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that a viewport calls and that are still C++.
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
-        /// `ViewportAddKdtreeSigns(dpi)`, then `DrawTextEffects(dpi)`: add the strings of the
-        /// area to those that `draw_strings` draws.
-        pub add_signs: extern "C" fn(*mut DrawPixelInfo),
         /// `ViewportAddVehicles(dpi)`.
         pub add_vehicles: extern "C" fn(*mut DrawPixelInfo),
+        /// `DrawFrameRect(left, top, right, bottom, colour, flags)`.
+        pub draw_frame_rect: extern "C" fn(i32, i32, i32, i32, Colours, FrameFlags),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
-        /// `ViewportDrawStrings(zoom, ...)` of the strings that `add_signs` added, which it then
-        /// forgets.
-        pub draw_strings: extern "C" fn(ZoomLevel),
         /// `_tile_type_procs[tile_type]->draw_tile_proc(ti)`.
         pub draw_tile: extern "C" fn(TileType, *mut TileInfo),
         /// `GetMainWindow()->viewport.get()`.
@@ -609,10 +608,14 @@ fn viewport_do_draw(viewport: *const Viewport, part: Rect) {
     let dpi_backup = CurDpiBackup::with(vd_dpi);
     with_drawer(|vd| vd.begin(area));
 
-    viewport_add_landscape(&World::new(crate::services_assert::shared()), area);
+    let shared = crate::services_assert::shared();
+    viewport_add_landscape(&World::new(shared), area);
     (services().add_vehicles)(vd_dpi);
 
-    (services().add_signs)(vd_dpi);
+    // SAFETY: The module's contract; one copy.
+    let dpi = unsafe { vd_dpi.read() };
+    signs::viewport_add_kdtree_signs(shared, &dpi);
+    crate::texteff::draw_text_effects(&dpi);
 
     with_drawer(|vd| {
         vd.draw_tile_sprites();
@@ -644,7 +647,7 @@ fn viewport_do_draw(viewport: *const Viewport, part: Rect) {
     // translate to world coordinates
     write_field!(dp, left, un_scale_by_zoom(left, zoom));
     write_field!(dp, top, un_scale_by_zoom(top, zoom));
-    (services().draw_strings)(zoom);
+    signs::viewport_draw_strings(zoom);
     drop(overlay_backup);
     drop(dpi_backup);
 }
@@ -1001,32 +1004,6 @@ pub extern "C" fn openttd_rust_mark_all_viewports_dirty(
     .into()
 }
 
-/// `MarkViewportDirty`, for the signs.
-///
-/// # Safety
-/// `vp` is a live viewport.
-#[expect(
-    unsafe_code,
-    reason = "a C ABI export that reads the caller's viewport"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_mark_viewport_dirty(
-    vp: *const Viewport,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-) {
-    let area = Rect {
-        left,
-        top,
-        right,
-        bottom,
-    };
-    // SAFETY: This function's contract; marking a block changes no viewport.
-    mark_viewport_dirty(unsafe { &*vp }, area);
-}
-
 /// `MarkTileDirtyByTile(tile)`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -1038,37 +1015,12 @@ pub extern "C" fn openttd_rust_mark_tile_dirty(tile: u32) {
 mod tests {
     use super::{
         mark_all_viewports_dirty, mark_tile_dirty_by_tile, mark_tile_dirty_with_bridge,
-        openttd_rust_close_viewport, with_open_viewports,
+        openttd_rust_close_viewport, testing::open_viewport,
     };
     use crate::geometry_type::Rect;
     use crate::gfx_func::testing::{take_invalid_rect, watch_screen_of};
     use crate::map_func::fixture::TestMap;
     use crate::tile_type::TileIndex;
-    use crate::vehicle_type::VehicleID;
-    use crate::viewport_type::Viewport;
-    use crate::zoom_type::ZoomLevel;
-
-    /// An open viewport of 100 by 400 pixels, whose view begins 800 above the map's north corner.
-    fn open(left: i32) -> *const Viewport {
-        let vp = crate::test_kit::leak(Viewport {
-            left,
-            top: 20,
-            width: 100,
-            height: 400,
-            virtual_left: 0,
-            virtual_top: -800,
-            virtual_width: 400,
-            virtual_height: 1600,
-            zoom: ZoomLevel::Normal,
-            follow_vehicle: VehicleID::Invalid,
-            scrollpos_x: 0,
-            scrollpos_y: 0,
-            dest_scrollpos_x: 0,
-            dest_scrollpos_y: 0,
-        });
-        with_open_viewports(|open| open.viewports.push(vp));
-        vp
-    }
 
     const fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
         Rect {
@@ -1087,7 +1039,7 @@ mod tests {
         let area = rect(40, 0, 80, 40);
         assert!(!mark_all_viewports_dirty(area));
 
-        let (first, second) = (open(10), open(300));
+        let (first, second) = (open_viewport(10), open_viewport(300));
         assert!(mark_all_viewports_dirty(area));
         assert_eq!(take_invalid_rect(), rect(20, 220, 322, 232));
         // Beside what both show.
@@ -1106,7 +1058,7 @@ mod tests {
     #[test]
     fn a_marked_tile_includes_its_height_and_its_bridge() {
         watch_screen_of(640, 480);
-        open(10);
+        open_viewport(10);
         let tile = TileIndex::from_base(2 * 64 + 1);
         let mut map = TestMap::new(6, 6);
 

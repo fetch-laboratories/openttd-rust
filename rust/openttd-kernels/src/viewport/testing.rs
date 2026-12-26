@@ -5,9 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! What a test sees of the tiles that are marked dirty. Each test has a process of its own.
+//! What a test sees of the tiles that are marked dirty and of the signs, and the viewports it
+//! opens. Each test has a process of its own.
 
+use super::kdtree::{ItemID, find_contained};
+use super::{SERVICES, Services, with_open_viewports};
+use crate::geometry_type::Rect;
+use crate::test_kit::leak;
 use crate::tile_type::TileIndex;
+use crate::vehicle_type::VehicleID;
+use crate::viewport_type::Viewport;
+use crate::zoom_type::ZoomLevel;
 use std::cell::{Cell, RefCell};
 
 /// One `MarkTileDirtyByTile(tile, bridge_level_offset, tile_height_override)`.
@@ -41,6 +49,54 @@ pub(crate) fn take_marks() -> Vec<Mark> {
 /// The tiles of [`take_marks`].
 pub(crate) fn take_marked_tiles() -> Vec<TileIndex> {
     take_marks().into_iter().map(|mark| mark.tile).collect()
+}
+
+/// Bind what moving a sign or a text effect needs: a table without callbacks, the unscaled
+/// widget dimensions for a sign's bevel, and a shared table and empty strings where the test
+/// has none.
+pub(crate) fn bind() {
+    if !crate::services_assert::is_shared_bound() {
+        let not_reached = crate::test_tables::SHARED.not_reached;
+        crate::services_assert::bind_test_table(not_reached, true);
+    }
+    crate::language::testing::install_empty_strings();
+    crate::window_gui::testing::install_unscaled_dimensions();
+    SERVICES.exchange(leak(Services::TEST_TABLE));
+}
+
+/// An open viewport of 100 by 400 pixels, whose view begins 800 above the map's north corner.
+pub(crate) fn open_viewport(left: i32) -> *const Viewport {
+    let vp = leak(Viewport {
+        left,
+        top: 20,
+        width: 100,
+        height: 400,
+        virtual_left: 0,
+        virtual_top: -800,
+        virtual_width: 400,
+        virtual_height: 1600,
+        zoom: ZoomLevel::Normal,
+        follow_vehicle: VehicleID::Invalid,
+        scrollpos_x: 0,
+        scrollpos_y: 0,
+        dest_scrollpos_x: 0,
+        dest_scrollpos_y: 0,
+    });
+    with_open_viewports(|open| open.viewports.push(vp));
+    vp
+}
+
+/// Whose signs the tree holds, in the order it gives them.
+pub(crate) fn signs_in_tree() -> Vec<ItemID> {
+    let everywhere = Rect {
+        left: i32::MIN,
+        top: i32::MIN,
+        right: i32::MAX,
+        bottom: i32::MAX,
+    };
+    let mut signs = Vec::new();
+    find_contained(everywhere, |id| signs.push(id));
+    signs
 }
 
 /// Record a mark, before anything is drawn for it.

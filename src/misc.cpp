@@ -30,7 +30,7 @@
 #include "game/game.hpp"
 #include "linkgraph/linkgraphschedule.h"
 #include "station_kdtree.h"
-#include "viewport_kdtree.h"
+#include "viewport_func.h"
 #include "rust/console_ffi.h"
 #include "rust/crypto_ffi.h"
 #include "saveload/saveload_internal.h"

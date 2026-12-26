@@ -21,7 +21,6 @@
 #include "company_base.h"
 #include "station_base.h"
 #include "waypoint_base.h"
-#include "texteff.hpp"
 #include "strings_func.h"
 #include "window_func.h"
 #include "querystring_gui.h"
@@ -501,82 +500,6 @@ void ShowEstimatedCostOrIncome(Money cost, int x, int y)
 		msg = STR_MESSAGE_ESTIMATED_INCOME;
 	}
 	ShowErrorMessage(GetEncodedString(msg, cost), {}, WL_INFO, x, y);
-}
-
-/**
- * Display animated income or costs on the map. Does nothing if cost is zero.
- * @param x    World X position of the animation location.
- * @param y    World Y position of the animation location.
- * @param z    World Z position of the animation location.
- * @param cost Estimated cost (or income if negative).
- */
-void ShowCostOrIncomeAnimation(int x, int y, int z, Money cost)
-{
-	if (cost == 0) {
-		return;
-	}
-	Point pt = RemapCoords(x, y, z);
-	StringID msg = STR_INCOME_FLOAT_COST;
-
-	if (cost < 0) {
-		cost = -cost;
-		msg = STR_INCOME_FLOAT_INCOME;
-	}
-	AddTextEffect(GetEncodedString(msg, cost), pt.x, pt.y, Ticks::DAY_TICKS, TE_RISING);
-}
-
-/**
- * Display animated feeder income.
- * @param x        World X position of the animation location.
- * @param y        World Y position of the animation location.
- * @param z        World Z position of the animation location.
- * @param transfer Estimated feeder income.
- * @param income   Real income from goods being delivered to their final destination.
- */
-void ShowFeederIncomeAnimation(int x, int y, int z, Money transfer, Money income)
-{
-	Point pt = RemapCoords(x, y, z);
-
-	if (income == 0) {
-		AddTextEffect(GetEncodedString(STR_FEEDER, transfer), pt.x, pt.y, Ticks::DAY_TICKS, TE_RISING);
-	} else {
-		StringID msg = STR_FEEDER_COST;
-		if (income < 0) {
-			income = -income;
-			msg = STR_FEEDER_INCOME;
-		}
-		AddTextEffect(GetEncodedString(msg, transfer, income), pt.x, pt.y, Ticks::DAY_TICKS, TE_RISING);
-	}
-}
-
-/**
- * Display vehicle loading indicators.
- * @param x       World X position of the animation location.
- * @param y       World Y position of the animation location.
- * @param z       World Z position of the animation location.
- * @param percent Estimated feeder income.
- * @param string  String which is drawn on the map.
- * @return        TextEffectID to be used for future updates of the loading indicators.
- */
-TextEffectID ShowFillingPercent(int x, int y, int z, uint8_t percent, StringID string)
-{
-	Point pt = RemapCoords(x, y, z);
-
-	assert(string != STR_NULL);
-
-	return AddTextEffect(GetEncodedString(string, percent), pt.x, pt.y, 0, TE_STATIC);
-}
-
-/**
- * Update vehicle loading indicators.
- * @param te_id   TextEffectID to be updated.
- * @param string  String which is printed.
- */
-void UpdateFillingPercent(TextEffectID te_id, uint8_t percent, StringID string)
-{
-	assert(string != STR_NULL);
-
-	UpdateTextEffect(te_id, GetEncodedString(string, percent));
 }
 
 static constexpr std::initializer_list<NWidgetPart> _nested_tooltips_widgets = {
