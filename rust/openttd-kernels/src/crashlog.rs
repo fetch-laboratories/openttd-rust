@@ -506,9 +506,9 @@ fn survey_game_companies(log: *mut CrashLog) {
 fn print_crash_log(log: *mut CrashLog) {
     // SAFETY: The module's contract: nothing changes the log while this section runs.
     let survey = unsafe { &(*log).survey };
-    let version = survey.at("info").at("openttd").at("version");
 
     print(b"  OpenTTD version:\n");
+    let version = survey.at("info").at("openttd").at("version");
     print_value("    Version: ", version.at("revision").string(), "\n");
     print_value("    Hash: ", version.at("hash").string(), "\n");
     print_value("    NewGRF ver: ", version.at("newgrf").string(), "\n");
