@@ -25,16 +25,16 @@ The tip and the counts are merge 382 (`1e4b1dbe90`). Phase 2 is current: its las
 
 ### Speed
 
-Counted at merge 356, six of six scenarios equal. Nothing is near its band and no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale only through libraries that run in no counted loop, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Counted at merge 382, six of six scenarios equal. Nothing is near its band and no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale only through libraries that run in no counted loop, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 356 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 382 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,589,157,965 | −1.80% | 1.142 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 23,063,240,457 | −6.23% | 1.059 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 22,149,117,478 | −6.00% | 1.056 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 4,016,104,518 | −4.92% | 1.114 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,609,952,799 | −5.07% | 1.087 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 12,207,366,849 | −5.44% | 1.076 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,516,485,540 | −4.55% | 1.110 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 22,754,928,022 | −7.49% | 1.045 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 21,879,211,086 | −7.15% | 1.044 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 4,017,778,747 | −4.88% | 1.114 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,588,729,038 | −5.38% | 1.087 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 12,075,184,257 | −6.46% | 1.070 | 1.2562x | 1.52x |
 
 "Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. #1388 did not lower the play counts: the map view that `get_slope_pixel_z` (`movement.rs`) builds on every call, 2.9% of Opus and Grok at merge 277, is still there (#275).
 
@@ -81,11 +81,10 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1507 PR 3a** (the window list, closing, focus, invalidation, repainting; about 4,200), on the longest chain: 3b (descriptors, opening, placing; 3,600) follows it, then PRs 4 and 5, then the twelve window owners. Written from #1548's head and merged after it.
-2. **#1507 PR 2** (widget drawing, scrollbar clicks, sliders, the parser; about 4,800), beside 3a. Also after #1548.
-3. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
-4. **#1523 PR 1b** (crash handling and the OS layer; about 4,700), since PR 1a merged at m382. #1406 PR 2 is better after it.
-5. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+1. **#1507 PR 2** (widget drawing, scrollbar clicks, sliders, the parser; about 4,800), beside 3a. Also after #1548.
+2. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
+3. **#1523 PR 1b** (crash handling and the OS layer; about 4,700), since PR 1a merged at m382. #1406 PR 2 is better after it.
+4. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
 Planned and reviewed, waiting on an open port:
 - **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it, #1321 PR 3 and #1399 PR 2, and ends phase 4.
@@ -127,18 +126,18 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
+| #1507 PR 3a (window list, closing, focus, invalidation, repainting; about 4,200) | Written from #1548's head; merges after it. 3b follows |
 | #1399 PR 2 (57 of the 76 console commands and all aliases; about 4,650) | Nothing. The other 19 commands wait for #730 PR 5 |
 | #1321 PR 3 (configuration files; about 3,300; it closes the issue) | Nothing |
 | #1447 PR 1 (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800) | Nothing. It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites |
-| The stocktake's profile | Its second half, then the slot goes to a port |
 | #1404 PR 1b (signs, text effects; about 3,000; #1544) | One base update, its scenarios and last checks |
 | #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | #1404 PR 1b to merge first; #1548. #1507 PRs 4 and 5 wait for it |
 
 | Work | State | Next action |
 | --- | --- | --- |
 | Platform cadence | Passed at merge 375 ([51892353177](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51892353177)) | Next at merge 385 ([every 10th](root-workflow.md#cadences)) |
-| Tools batch | #1528 merged (m377) | Root opens the next collecting issue with its first item and picks at the stocktake after merge 394 |
-| Speed set & stocktake | Counts at merge 382; its profile runs in halves in `.local/worktrees/root-stocktake-345`, on the slot #1523 PR 1a left | Next stocktake after merge 394 |
+| Tools batch | [#1553](https://github.com/fetch-laboratories/openttd-rust/issues/1553) collects items | Pick at the stocktake after merge 394 |
+| Speed set & stocktake | Counts and profile at merge 382 (`.local/worktrees/root-stocktake-345`) | Next stocktake after merge 394 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
