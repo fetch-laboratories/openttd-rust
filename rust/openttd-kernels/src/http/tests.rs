@@ -3,6 +3,7 @@
 
 use super::client::{network_http_initialize, network_http_uninitialize};
 use super::{HttpCallback, connect, http_receive};
+use crate::services_assert::isolate_test;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -194,6 +195,7 @@ fn initialize() {
 
 #[test]
 fn transfers_arrive_in_pieces_with_the_content_type_of_their_data() {
+    isolate_test!(isolate_test_record);
     initialize();
     let (port, seen) = server();
     let expected = (true, b"onetwosix".to_vec());
@@ -219,6 +221,7 @@ fn transfers_arrive_in_pieces_with_the_content_type_of_their_data() {
 
 #[test]
 fn redirects_are_followed_up_to_the_clients_limit() {
+    isolate_test!(isolate_test_record);
     initialize();
     let (port, seen) = server();
     let path = |redirects: usize| format!("/redirect/{redirects}");
@@ -237,6 +240,7 @@ fn redirects_are_followed_up_to_the_clients_limit() {
 /// is served all the same.
 #[test]
 fn errors_fail_without_a_body() {
+    isolate_test!(isolate_test_record);
     initialize();
     let (port, _) = server();
     let closed = TcpListener::bind("127.0.0.1:0")
@@ -257,6 +261,7 @@ fn errors_fail_without_a_body() {
 
 #[test]
 fn a_stalled_transfer_ends_when_the_game_cancels_it() {
+    isolate_test!(isolate_test_record);
     initialize();
     let (port, _) = server();
     let recorder = start(port, "/stall", b"");
@@ -268,9 +273,11 @@ fn a_stalled_transfer_ends_when_the_game_cancels_it() {
     network_http_uninitialize();
 }
 
-/// Shutting down waits for no transfer, and tells its callback nothing more.
+/// Shutting down waits for no transfer. Its callback gets no more data; libcurl's may still hear
+/// that it failed, when the worker sees the end before the last queue is handled.
 #[test]
-fn shutdown_ends_a_transfer_without_a_callback() {
+fn shutdown_ends_a_transfer_without_more_data() {
+    isolate_test!(isolate_test_record);
     initialize();
     let (port, _) = server();
     let recorder = start(port, "/stall", b"");
@@ -278,5 +285,7 @@ fn shutdown_ends_a_transfer_without_a_callback() {
     let start = Instant::now();
     network_http_uninitialize();
     assert!(start.elapsed() < Duration::from_secs(10));
-    assert_eq!(*recorder.told.lock().unwrap(), told);
+    let after = recorder.told.lock().unwrap().clone();
+    assert_eq!(after.body, told.body);
+    assert!(after.end.is_none() || (!cfg!(windows) && after.end == Some(false)));
 }

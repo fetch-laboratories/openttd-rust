@@ -680,6 +680,7 @@ REQUIRED = (
     "CONTENT fetched /fetch/short failed 10",
     "CONTENT fetched /fetch/closed failed 0",
     "CONTENT fetched /fetch/secure failed 0",
+    "secure handshake refused",
     "CONTENT fetched /fetch/form done 7",
     "CONTENT fetched /fetch/json done 7",
     "fetch 'a=1'",
@@ -721,11 +722,13 @@ def certificate(folder: Path) -> ssl.SSLContext:
 class SecureServer:
     """A server whose handshake every client that checks certificates breaks off."""
 
-    def __init__(self, context: ssl.SSLContext, log: list[str]) -> None:
-        self.context, self.log = context, log
+    def __init__(self, context: ssl.SSLContext) -> None:
+        self.context = context
+        self.log: list[str] = []
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
 
     def serve(self) -> None:
         while True:
@@ -742,7 +745,13 @@ class SecureServer:
                 self.log.append("secure handshake refused")
 
     def close(self) -> None:
+        """End the server; its log is complete afterwards."""
+        # Closing alone does not wake the thread that waits for a client.
+        self.listener.shutdown(socket.SHUT_RDWR)
+        self.thread.join(timeout=30)
         self.listener.close()
+        if self.thread.is_alive():
+            raise RuntimeError("the secure server does not end")
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
@@ -766,7 +775,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             ("127.0.0.1", 0), mirror_handler(mirror)
         )
         httpd.daemon_threads = True
-        secure = SecureServer(context, mirror)
+        secure = SecureServer(context)
         # Bound but not listening: the port refuses, and nobody else can take it.
         closed = socket.socket()
         closed.bind(("127.0.0.1", 0))
@@ -803,7 +812,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             server.close()
             secure.close()
             closed.close()
-        traces[role] = observe(run, server, mirror)
+        traces[role] = observe(run, server, mirror + secure.log)
         # Successful scenario directories are removed by the shared runner.
         (job.out / f"{NAME}-{role}-trace.json").write_text(
             json.dumps(traces[role], indent=2) + "\n"

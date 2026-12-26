@@ -31,7 +31,8 @@ pub(crate) const HTTP_429_TOO_MANY_REQUESTS: c_int = 429;
 /// `HTTPCallback`: callback for when the HTTP handler has something to tell us.
 ///
 /// The request owns it. Its three functions run on the thread that calls [`http_receive`], or
-/// inside [`connect`] where a request fails at once.
+/// inside [`connect`] where a request fails at once. Another thread may drop it, so it holds
+/// nothing bound to a thread.
 pub(crate) trait HttpCallback {
     /// `OnFailure`: an error has occurred and the connection has been closed.
     fn on_failure(&self);
