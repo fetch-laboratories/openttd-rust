@@ -157,7 +157,8 @@ impl Resolution {
 
         let port_name = CString::new(address.get_port().to_string()).expect("digits hold no NUL");
         // The name ends at its first NUL, as `c_str()` did. An empty one stays an empty name,
-        // which fails: no name at all would be this machine.
+        // which Linux refuses and Windows answers with its own addresses; no name at all would be
+        // the loopback address.
         let hostname: Vec<u8> = address
             .get_hostname()
             .iter()

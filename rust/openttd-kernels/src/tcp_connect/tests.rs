@@ -208,7 +208,6 @@ fn a_resolver_that_ends_before_the_games_store_is_never_seen() {
 }
 
 /// Without a thread the game resolves by itself, and tries the first address in the same check.
-/// An empty name has no address.
 #[test]
 fn a_connecter_without_a_thread_connects_in_the_same_check() {
     setup();
@@ -220,14 +219,19 @@ fn a_connecter_without_a_thread_connects_in_the_same_check() {
     listener.accept().expect("the connection");
     socket(CONNECTED.get()).close();
 
-    let nameless = native(2, ":1");
-    assert!(nameless.check_connection(|_| None) || nameless.check_connection(|_| None));
+    drop(connecter);
+    assert_eq!(events(), ["connect 1", "destroy 1"]);
+}
+
+/// Linux gives an empty name no address, unlike no name at all. Windows gives it its own.
+#[cfg(unix)]
+#[test]
+fn an_empty_name_is_not_this_machine() {
+    setup();
+    let nameless = native(1, ":1");
+    assert!(nameless.check_connection(|_| None));
     assert_eq!(nameless.resolution.status(), Status::FAILURE);
-    drop((connecter, nameless));
-    assert_eq!(
-        events(),
-        ["connect 1", "failure 2", "destroy 1", "destroy 2"]
-    );
+    assert_eq!(events(), ["failure 1"]);
 }
 
 /// A failure callback that creates a connecter and kills the next one: the new one waits for the
