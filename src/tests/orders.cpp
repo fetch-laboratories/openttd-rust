@@ -32,6 +32,7 @@
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
+#include "../command_func.h"
 #include "../order_cmd.h"
 #include "../timetable_cmd.h"
 #include "../rust/command_post_table.h"

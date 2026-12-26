@@ -3,6 +3,7 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/session_ffi.h"
+#include "../command_func.h"
 #include "../misc_cmd.h"
 #include "../rust/command_post_table.h"
 #include "../core/backup_type.hpp"

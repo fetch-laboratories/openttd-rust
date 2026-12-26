@@ -5,7 +5,9 @@
  */
 #ifndef COMMAND_FIXTURE_HPP
 #define COMMAND_FIXTURE_HPP
+#ifndef COMMAND_FUNC_H // A native test, which has no include path to src/, includes it first.
 #include "command_func.h"
+#endif
 #ifdef WITH_RUST
 extern "C" {
 uint8_t openttd_test_command_enter();
