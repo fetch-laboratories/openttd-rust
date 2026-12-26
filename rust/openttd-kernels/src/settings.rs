@@ -885,7 +885,7 @@ fn handle_setting_descs(mut proc: impl FnMut(File, SettingTable, &[u8], *mut c_v
     let newgame = object_of(settings_newgame());
     let none = std::ptr::null_mut();
     proc(File::Generic, MISC_SETTINGS, b"misc", none);
-    #[cfg(windows)]
+    #[cfg(all(windows, not(openttd_dedicated)))]
     proc(File::Generic, win32_settings(), b"win32", none);
 
     /* The name "patches" is a fallback, as every setting should sets its own group. */
@@ -915,7 +915,7 @@ fn handle_setting_descs(mut proc: impl FnMut(File, SettingTable, &[u8], *mut c_v
 }
 
 /// `_win32_settings`.
-#[cfg(windows)]
+#[cfg(all(windows, not(openttd_dedicated)))]
 pub(crate) fn win32_settings() -> SettingTable {
     crate::table::settings::WIN32_SETTINGS
 }

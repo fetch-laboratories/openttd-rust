@@ -113,7 +113,7 @@ fn survey_settings_table(
 fn survey_settings(survey: &mut Value, skip_if_default: bool) {
     let none = std::ptr::null_mut();
     survey_settings_table(survey, MISC_SETTINGS, none, skip_if_default);
-    #[cfg(windows)]
+    #[cfg(all(windows, not(openttd_dedicated)))]
     survey_settings_table(
         survey,
         crate::settings::win32_settings(),

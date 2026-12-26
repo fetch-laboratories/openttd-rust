@@ -250,10 +250,6 @@ def freshness(out: Path, tools: Path, configuration: dict[str, Any]) -> None:
     restoration each change the stamp and rebuild the archive."""
     archive = migration.rust_archive(tools)
     stamp = tools / "rust-build-configuration.txt"
-    # Nothing that the target `tools` builds links the archive.
-    build = ["cmake", "--build", tools, "--target", "openttd_rust_build", "-j", "4"]
-    if run(build, out / "freshness-first-build.log").returncode:
-        raise RuntimeError("Freshness first build failed; see its log")
     original = stamp.read_bytes()
     changed = os.environ | {"CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "2"}
     minimum = configuration["deployment_target"]
@@ -273,7 +269,7 @@ def freshness(out: Path, tools: Path, configuration: dict[str, Any]) -> None:
         before = archive.stat().st_mtime_ns
         for step, argv in (
             ("configure", ["cmake", "-S", migration.ROOT, "-B", tools, *flags]),
-            ("build", build),
+            ("build", ["cmake", "--build", tools, "--target", "tools", "-j", "4"]),
         ):
             if run(argv, out / f"freshness-{name}-{step}.log", env).returncode:
                 raise RuntimeError(f"Freshness {name} {step} failed; see its log")

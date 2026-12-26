@@ -79,7 +79,7 @@ use crate::transparency::{
 };
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleType;
-#[cfg(windows)]
+#[cfg(all(windows, not(openttd_dedicated)))]
 use crate::video_driver::WINDOW_MAXIMIZE;
 use crate::video_driver::{VIDEO_HW_ACCEL, VIDEO_VSYNC};
 use crate::window_func::{

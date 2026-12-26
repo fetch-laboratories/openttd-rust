@@ -77,7 +77,11 @@ fn write_settings(out_dir: &Path) -> io::Result<()> {
     println!("cargo:rerun-if-changed={SETTINGS}");
     println!("cargo:rerun-if-changed=build");
     println!("cargo:rerun-if-env-changed={DEDICATED}");
+    println!("cargo:rustc-check-cfg=cfg(openttd_dedicated)");
     let dedicated = env::var_os(DEDICATED).is_some();
+    if dedicated {
+        println!("cargo:rustc-cfg=openttd_dedicated");
+    }
     let tables = settingsgen::tables(Path::new(SETTINGS), dedicated).map_err(io::Error::other)?;
     write_if_changed(&out_dir.join("settings.rs"), &tables)
 }

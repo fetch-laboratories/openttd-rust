@@ -3,7 +3,7 @@
 Each game first lists all settings and prints each by name: its value, range and default,
 which their callbacks give. The original's answers then make a second script, which gives
 each number its minimum, its maximum, a number beyond each and a word that is none, and each
-text two texts, prints the setting after each, and ends with its default. So each check,
+text three texts, prints the setting after each, and ends with its default. So each check,
 each callback and each write of the configuration runs in both games, which must log the same
 lines and leave the same configuration files.
 
@@ -135,7 +135,7 @@ def changing(log: list[str]) -> list[str]:
             values = [str(v) for v in (low, high, low - 1, high + 1)] + ["many"]
             values.append(str(default))
         elif text is not None:
-            name, values = text[1], ['"  made up  "', '""']
+            name, values = text[1], ['"  made up  "', '"*"', '""']
         else:
             continue
         for value in values:

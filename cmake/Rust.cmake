@@ -299,6 +299,10 @@ add_custom_command(OUTPUT "${RUST_ARCHIVE}"
         "${CMAKE_BINARY_DIR}/rust-build-configuration.txt"
     COMMENT "Building shared Rust algorithms for ${RUST_TARGET}" VERBATIM)
 add_custom_target(openttd_rust_build DEPENDS "${RUST_ARCHIVE}")
+if(OPTION_TOOLS_ONLY)
+    # No program of a generators-only build links the archive; its checks still read it.
+    add_dependencies(tools openttd_rust_build)
+endif()
 add_library(openttd_rust STATIC IMPORTED)
 set_target_properties(openttd_rust PROPERTIES IMPORTED_LOCATION "${RUST_ARCHIVE}")
 add_dependencies(openttd_rust openttd_rust_build)
