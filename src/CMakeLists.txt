@@ -480,7 +480,6 @@ add_files(
     subsidy_type.h
     survey.cpp
     survey.h
-    terraform_cmd.cpp
     terraform_cmd.h
     terraform_gui.cpp
     terraform_gui.h

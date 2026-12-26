@@ -62,21 +62,6 @@
 #include "safeguards.h"
 
 
-/**
- * Build a ship depot.
- * @param flags type of operation
- * @param tile tile where ship depot is built
- * @param axis depot orientation (Axis)
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildShipDepot(DoCommandFlags flags, TileIndex tile, Axis axis)
-{
-	CommandCost cost;
-	openttd_rust_water_build_depot(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), axis);
-	return cost;
-}
-
-
 bool IsPossibleDockingTile(Tile t)
 {
 	return openttd_rust_station_possible_docking(&GetRustStationCommandServices(), TileIndex(t).base());
@@ -92,12 +77,6 @@ void CheckForDockingTile(TileIndex t)
 	openttd_rust_station_check_docking(&GetRustStationCommandServices(), t.base());
 }
 
-CommandCost CmdBuildLock(DoCommandFlags flags, TileIndex tile)
-{
-	CommandCost cost;
-	openttd_rust_water_build_lock(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base());
-	return cost;
-}
 /* Rust water.rs and water_cmd.rs keep these water.h values and the three-part lock table. */
 static_assert(to_underlying(LockPart::End) == 3);
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
@@ -111,12 +90,7 @@ const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 	};
 	return services;
 }
-CommandCost CmdBuildCanal(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, WaterClass wc, bool diagonal)
-{
-	CommandCost cost;
-	openttd_rust_water_build_canal(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), start_tile.base(), wc, diagonal);
-	return cost;
-}
+
 
 /**
  * return true if a tile is a water tile wrt. a certain direction.

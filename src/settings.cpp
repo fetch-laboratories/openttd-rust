@@ -875,20 +875,6 @@ static_assert(MIN_SERVINT_MINUTES == 1 && MAX_SERVINT_MINUTES == 30);
 static_assert(DEF_SERVINT_PERCENT == 50 && MIN_SERVINT_PERCENT == 5 && MAX_SERVINT_PERCENT == 90 && AM_ORIGINAL == 0 && CCF_TRACK.base() == 0);
 static_assert(CalendarTime::DEF_MINUTES_PER_YEAR == 12 && CalendarTime::FROZEN_MINUTES_PER_YEAR == 0 && CalendarTime::MAX_MINUTES_PER_YEAR == 10080);
 
-CommandCost CmdChangeSetting(DoCommandFlags flags, const std::string &name, int32_t value)
-{
-	CommandCost cost;
-	openttd_rust_cmd_change_setting(RustCommandCost(&cost), flags.base(), RustByteSpan(name), value);
-	return cost;
-}
-
-CommandCost CmdChangeCompanySetting(DoCommandFlags flags, const std::string &name, int32_t value)
-{
-	CommandCost cost;
-	openttd_rust_cmd_change_company_setting(RustCommandCost(&cost), flags.base(), RustByteSpan(name), value);
-	return cost;
-}
-
 /** Set a setting with the text of its value. */
 void IConsoleSetSetting(std::string_view name, std::string_view value, bool force_newgame) { openttd_rust_iconsole_set_setting(RustByteSpan(name), RustByteSpan(value), force_newgame); }
 

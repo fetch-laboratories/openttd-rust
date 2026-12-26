@@ -591,36 +591,7 @@ void ClearSnowLine()
 	openttd_rust_snow_line_clear(&GetRustSharedServices());
 }
 
-
-/**
- * Clear a piece of landscape
- * @param flags of operation to conduct
- * @param tile tile to clear
- * @return the cost of this operation or an error
- */
-CommandCost CmdLandscapeClear(DoCommandFlags flags, TileIndex tile)
-{
-	CommandCost result;
-	openttd_rust_landscape_clear(&GetRustLandscapeCommandServices(), RustCommandCost(&result), tile.base(), flags.base());
-	return result;
-}
-
-/**
- * Clear a big piece of landscape
- * @param flags of operation to conduct
- * @param tile end tile of area dragging
- * @param start_tile start tile of area dragging
- * @param diagonal Whether to use the Orthogonal (false) or Diagonal (true) iterator.
- * @return the cost of this operation or an error
- */
-std::tuple<CommandCost, Money> CmdClearArea(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, bool diagonal)
-{
-	CommandCost result, last, ret;
-	Money extra(openttd_rust_landscape_clear_area(&GetRustLandscapeCommandServices(), RustCommandCost(&result), RustCommandCost(&last), RustCommandCost(&ret), tile.base(), start_tile.base(), diagonal, flags.base()));
-	return {std::move(result), extra};
-}
-
-
+static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
 	static const OpenTTDLandscapeTileServices tiles{

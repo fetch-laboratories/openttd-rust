@@ -43,7 +43,7 @@ use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::registry;
-use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services::{ByteSpan, Cost};
 use crate::session::game_mode;
 use crate::settings::{get_company_setting_from_name, get_setting_from_name, parse_one_of_many};
 use crate::settings_internal::IntSettingDesc;
@@ -1091,7 +1091,7 @@ impl PostedCommand for CmdChangeSetting<&[u8]> {
 
 /// `CmdChangeSetting`: network-safe changing of settings (server-only). The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
-/// returns it, and keeps the facade's `CommandCost()` otherwise.
+/// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_setting(
     cost: Cost<'_>,
     flags: DoCommandFlags,
@@ -1152,7 +1152,7 @@ impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
 
 /// `CmdChangeCompanySetting`: change one of the per-company settings. The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
-/// returns it, and keeps the facade's `CommandCost()` otherwise.
+/// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_company_setting(
     cost: Cost<'_>,
     flags: DoCommandFlags,
@@ -1179,50 +1179,6 @@ pub(crate) fn cmd_change_company_setting(
         let company = CompanyRef::get(services().company, current_company());
         sd.change_int_value(company.settings().cast(), value);
     }
-}
-
-/// [`cmd_change_setting`] for `CmdChangeSetting`, which passes its flags' base and the name's
-/// bytes.
-///
-/// # Safety
-/// `cost` is the facade's live native `CommandCost`; `name` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cmd_change_setting(
-    cost: *mut CommandCost,
-    flags: u16,
-    name: ByteSpan,
-    value: i32,
-) {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    cmd_change_setting(
-        Cost(cost, services().transactions.cost),
-        DoCommandFlags::from_base(flags),
-        CmdChangeSetting { name, value },
-    );
-}
-
-/// [`cmd_change_company_setting`] for `CmdChangeCompanySetting`, which passes its flags' base
-/// and the name's bytes.
-///
-/// # Safety
-/// As for `openttd_rust_cmd_change_setting`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cmd_change_company_setting(
-    cost: *mut CommandCost,
-    flags: u16,
-    name: ByteSpan,
-    value: i32,
-) {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    cmd_change_company_setting(
-        Cost(cost, services().transactions.cost),
-        DoCommandFlags::from_base(flags),
-        CmdChangeCompanySetting { name, value },
-    );
 }
 
 crate::abi::layouts! {

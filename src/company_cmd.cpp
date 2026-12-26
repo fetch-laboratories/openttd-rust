@@ -334,94 +334,6 @@ void CompanyAdminRemove(CompanyID company_id, CompanyRemoveReason reason)
 }
 
 /**
- * Control the companies: add, delete, etc.
- * @param flags operation to perform
- * @param cca action to perform
- * @param company_id company to perform the action on
- * @param client_id ClientID
- * @return the cost of this operation or an error
- */
-CommandCost CmdCompanyCtrl(DoCommandFlags flags, CompanyCtrlAction cca, CompanyID company_id, CompanyRemoveReason reason, ClientID client_id)
-{
-	const OpenTTDCmdCompanyCtrl args{.cca = static_cast<uint8_t>(cca), .company_id = company_id.base(), .reason = static_cast<uint8_t>(reason), .client_id = static_cast<uint32_t>(client_id)};
-	CommandCost result;
-	RustTileOwnerContext ownership;
-	RustScriptFrame([&](ScriptUnwind *unwind) { openttd_rust_company_control(&GetRustCompanyServices(), &ownership.view, RustCommandCost(&result), unwind, flags.base(), &args); });
-	return result;
-}
-
-/**
- * Add or remove the given public key to the allow list of this company.
- * @param flags Operation to perform.
- * @param action The action to perform.
- * @param public_key The public key of the client to add or remove.
- * @return The cost of this operation or an error.
- */
-CommandCost CmdCompanyAllowListCtrl(DoCommandFlags flags, CompanyAllowListCtrlAction action, const std::string &public_key)
-{
-	CommandCost result;
-	openttd_rust_company_allow_list(&GetRustCompanyServices(), RustCommandCost(&result), flags.base(), action, {reinterpret_cast<const uint8_t *>(public_key.data()), public_key.size()});
-	return result;
-}
-
-/**
- * Change the company manager's face.
- * @param flags operation to perform
- * @param style The style of the company manager face.
- * @param bits The bits of company manager face.
- * @return the cost of this operation or an error
- */
-CommandCost CmdSetCompanyManagerFace(DoCommandFlags flags, uint style, uint32_t bits)
-{
-	CommandCost result;
-	openttd_rust_company_manager_face(&GetRustCompanyIdentityServices(), RustCommandCost(&result), flags.base(), style, bits);
-	return result;
-}
-
-/**
- * Change the company's company-colour
- * @param flags operation to perform
- * @param scheme scheme to set
- * @param primary set first/second colour
- * @param colour new colour for vehicles, property, etc.
- * @return the cost of this operation or an error
- */
-CommandCost CmdSetCompanyColour(DoCommandFlags flags, LiveryScheme scheme, bool primary, Colours colour)
-{
-	CommandCost result;
-	openttd_rust_company_colour(&GetRustCompanyIdentityServices(), RustCommandCost(&result), flags.base(), scheme, primary, colour);
-	return result;
-}
-
-
-/**
- * Change the name of the company.
- * @param flags operation to perform
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenameCompany(DoCommandFlags flags, const std::string &text)
-{
-	CommandCost result;
-	openttd_rust_company_rename(&GetRustCompanyIdentityServices(), RustCommandCost(&result), flags.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()});
-	return result;
-}
-
-
-/**
- * Change the name of the president.
- * @param flags operation to perform
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenamePresident(DoCommandFlags flags, const std::string &text)
-{
-	CommandCost result;
-	openttd_rust_president_rename(&GetRustCompanyIdentityServices(), RustCommandCost(&result), flags.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()});
-	return result;
-}
-
-/**
  * Get total sum of all owned road bits.
  * @param rtt RoadTramType to get total for.
  * @return Combined total road road bits.
@@ -433,23 +345,6 @@ uint32_t CompanyInfrastructure::GetRoadTramTotal(RoadTramType rtt) const
 		total += this->road[rt];
 	}
 	return total;
-}
-
-/**
- * Transfer funds (money) from one company to another.
- * To prevent abuse in multiplayer games you can only send money to other
- * companies if you have paid off your loan (either explicitly, or implicitly
- * given the fact that you have more money than loan).
- * @param flags operation to perform
- * @param money the amount of money to transfer; max 20.000.000
- * @param dest_company the company to transfer the money to
- * @return the cost of this operation or an error
- */
-CommandCost CmdGiveMoney(DoCommandFlags flags, Money money, CompanyID dest_company)
-{
-	CommandCost result;
-	openttd_rust_company_give_money(&GetRustCompanyServices(), RustCommandCost(&result), flags.base(), money.base(), dest_company.base());
-	return result;
 }
 
 /**

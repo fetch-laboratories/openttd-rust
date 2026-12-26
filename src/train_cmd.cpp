@@ -255,23 +255,6 @@ void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, 
 }
 
 
-/**
- * Move a rail vehicle around inside the depot.
- * @param flags type of operation
- *              Note: DoCommandFlag::AutoReplace is set when autoreplace tries to undo its modifications or moves vehicles to temporary locations inside the depot.
- * @param src_veh source vehicle index
- * @param dest_veh what wagon to put the source wagon AFTER, XXX - VehicleID::Invalid() to make a new line
- * @param move_chain move all vehicles following the source vehicle
- * @return the cost of this operation or an error
- */
-CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleID dest_veh, bool move_chain)
-{
-	CommandCost cost;
-	openttd_rust_train_move(&GetRustVehicleBuildServices(), RustCommandCost(&cost), flags.base(), src_veh.base(), dest_veh.base(), move_chain);
-	return cost;
-}
-
-
 void Train::UpdateDeltaXY()
 {
 	/* Set common defaults. */
@@ -412,20 +395,6 @@ void Train::UpdateDeltaXY()
 
 
 /**
- * Reverse train.
- * @param flags type of operation
- * @param veh_id train to reverse
- * @param reverse_single_veh if true, reverse a unit in a train (needs to be in a depot)
- * @return the cost of this operation or an error
- */
-CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, bool reverse_single_veh)
-{
-	CommandCost cost;
-	openttd_rust_train_reverse_direction(&GetRustVehicleBuildServices(), RustCommandCost(&cost), flags.base(), veh_id.base(), reverse_single_veh, &GetTrainServices(), &GetRustSharedServices());
-	return cost;
-}
-
-/**
  * Determine to what force_proceed should be changed.
  * If we are forced to proceed, cancel that order.
  * If we are marked stuck we would want to force the train to
@@ -435,19 +404,6 @@ CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, boo
  * @param t The train to determine the new value of force_proceed for.
  * @return The next state of force_proceed.
  */
-
-/**
- * Force a train through a red signal
- * @param flags type of operation
- * @param veh_id train to ignore the red signal
- * @return the cost of this operation or an error
- */
-CommandCost CmdForceTrainProceed(DoCommandFlags flags, VehicleID veh_id)
-{
-	CommandCost cost;
-	openttd_rust_train_force_proceed(&GetRustVehicleBuildServices(), RustCommandCost(&cost), flags.base(), veh_id.base(), &GetTrainServices(), &GetRustSharedServices());
-	return cost;
-}
 
 /**
  * Will the train stay in the depot the next tick?

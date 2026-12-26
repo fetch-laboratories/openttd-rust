@@ -933,21 +933,6 @@ uint32_t SerialiseNewsReference(const NewsReference &reference)
 }
 
 /**
- * Create a new custom news item.
- * @param flags type of operation
- * @aram type NewsType of the message.
- * @param reftype1 NewsReferenceType of first reference.
- * @param company Company this news message is for.
- * @param reference_id First reference of the news message.
- * @param text The text of the news message.
- * @return the cost of this operation or an error
- */
-CommandCost CmdCustomNewsItem(DoCommandFlags flags, NewsType type, CompanyID company, NewsReference reference, const EncodedString &text)
-{
-	return RustCommandProc<CMD_CUSTOM_NEWS_ITEM>(flags, {type, company, reference, text});
-}
-
-/**
  * Delete news items by predicate, and invalidate the message history if necessary.
  * @tparam Tmin Stop if the number of news items remaining reaches \a min items.
  * @tparam Tpredicate Condition for a news item to be deleted.

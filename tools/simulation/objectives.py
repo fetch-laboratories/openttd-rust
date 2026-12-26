@@ -37,6 +37,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         wraps=()
         if link_target(build) == "openttd-rust"
         else ("_ZN4Game8NewEventEP11ScriptEvent",),
+        native_test_support=True,
     )
 
 

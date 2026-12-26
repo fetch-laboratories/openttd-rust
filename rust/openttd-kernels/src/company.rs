@@ -1662,20 +1662,17 @@ fn network_frame() -> &'static crate::network_frame::Services {
     ((crate::command_post::services().network)().network)()
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// Arguments of `CmdCompanyCtrl`, in command order.
-    #[derive(Clone, Copy)]
-    "OpenTTDCmdCompanyCtrl" ["company"] => pub struct CmdCompanyCtrl {
-        /// Action to perform.
-        pub cca: CompanyCtrlAction,
-        /// Company to perform the action on.
-        pub company_id: CompanyID,
-        /// The reason a company is removed.
-        pub reason: CompanyRemoveReason,
-        /// `ClientID`.
-        pub client_id: ClientID,
-    }
+/// Arguments of `CmdCompanyCtrl`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdCompanyCtrl {
+    /// Action to perform.
+    pub(crate) cca: CompanyCtrlAction,
+    /// Company to perform the action on.
+    pub(crate) company_id: CompanyID,
+    /// The reason a company is removed.
+    pub(crate) reason: CompanyRemoveReason,
+    /// `ClientID`.
+    pub(crate) client_id: ClientID,
 }
 
 command_args!(CMD_COMPANY_CTRL: CmdCompanyCtrl { cca, company_id, reason, client_id });
@@ -1944,24 +1941,6 @@ pub(crate) fn cmd_company_ctrl(
     Ok(())
 }
 
-/// `CmdCompanyCtrl`, for the native facade, which rethrows what `AI::StartNew` raised into
-/// `unwind`.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_control(
-    s: &Services,
-    ownership: &crate::tile_owner::Context,
-    out: *mut CommandCost,
-    unwind: *mut ScriptUnwind,
-    flags: DoCommandFlags,
-    args: &CmdCompanyCtrl,
-) {
-    let _ = cmd_company_ctrl(s, ownership, Cost(out, s.cost), unwind, flags, *args);
-}
-
 /// `ExecuteAllowListCtrlAction`.
 fn execute_allow_list_ctrl_action(
     action: CompanyAllowListCtrlAction,
@@ -2046,30 +2025,6 @@ pub(crate) fn cmd_company_allow_list_ctrl(
     }
 
     out.zero();
-}
-
-/// `CmdCompanyAllowListCtrl`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_allow_list(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    action: u8,
-    public_key: ByteSpan,
-) {
-    cmd_company_allow_list_ctrl(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdCompanyAllowListCtrl {
-            action: CompanyAllowListCtrlAction::from_underlying(action),
-            public_key,
-        },
-    );
 }
 
 /// `CompanyServiceInterval`: get the service interval for the given company and vehicle type;
@@ -2170,30 +2125,6 @@ pub(crate) fn cmd_give_money(
 
     // Subtract money from local-company
     (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), amount);
-}
-
-/// `CmdGiveMoney`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_give_money(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    money: i64,
-    dest_company: u8,
-) {
-    cmd_give_money(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdGiveMoney {
-            money,
-            dest_company: CompanyID::from_base(dest_company),
-        },
-    );
 }
 
 /// `GetFirstPlayableCompanyID`: get the index of the first available company. It attempts,
@@ -3735,32 +3666,6 @@ pub(crate) fn cmd_buy_company(
     }
 }
 
-/// `CmdBuyCompany`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_buy(
-    s: &Services,
-    ownership: &crate::tile_owner::Context,
-    out: *mut CommandCost,
-    flags: u16,
-    target_company: CompanyID,
-    hostile_takeover: bool,
-) {
-    cmd_buy_company(
-        s,
-        ownership,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdBuyCompany {
-            target_company,
-            hostile_takeover,
-        },
-    );
-}
-
 /// Arguments of `CmdIncreaseLoan`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIncreaseLoan {
@@ -3938,54 +3843,6 @@ pub(crate) fn cmd_decrease_loan(
     out.zero();
 }
 
-/// `CmdIncreaseLoan`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_increase_loan(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    cmd: u8,
-    amount: i64,
-) {
-    cmd_increase_loan(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdIncreaseLoan {
-            cmd: LoanCommand::from_underlying(cmd),
-            amount,
-        },
-    );
-}
-
-/// `CmdDecreaseLoan`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_decrease_loan(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    cmd: u8,
-    amount: i64,
-) {
-    cmd_decrease_loan(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdDecreaseLoan {
-            cmd: LoanCommand::from_underlying(cmd),
-            amount,
-        },
-    );
-}
-
 /// Arguments of `CmdSetCompanyMaxLoan`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdSetCompanyMaxLoan {
@@ -4045,30 +3902,6 @@ pub(crate) fn cmd_set_company_max_loan(
         (s.finance.invalidate_company_windows)(company.base());
     }
     out.zero();
-}
-
-/// `CmdSetCompanyMaxLoan`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_set_max_loan(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    company: u8,
-    amount: i64,
-) {
-    cmd_set_company_max_loan(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetCompanyMaxLoan {
-            company: CompanyID::from_base(company),
-            amount,
-        },
-    );
 }
 
 /// Arguments of `CmdChangeBankBalance`, in command order.
@@ -4143,34 +3976,6 @@ pub(crate) fn cmd_change_bank_balance(
 
     // This command doesn't cost anything for deity.
     (s.cost.expense_money)(out.0, expenses_type.to_underlying(), 0);
-}
-
-/// `CmdChangeBankBalance`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_change_bank_balance(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    delta: i64,
-    company: u8,
-    expenses_type: u8,
-) {
-    cmd_change_bank_balance(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdChangeBankBalance {
-            tile: TileIndex::from_base(tile),
-            delta,
-            company: CompanyID::from_base(company),
-            expenses_type: ExpensesType::from_underlying(expenses_type),
-        },
-    );
 }
 
 crate::abi::layouts! {

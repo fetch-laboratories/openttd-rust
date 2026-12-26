@@ -43,53 +43,6 @@ const OpenTTDSignServices &GetRustSignServices() noexcept
 }
 
 /**
- * Place a sign at the given coordinates. Ownership of sign has
- * no effect whatsoever except for the colour the sign gets for easy recognition,
- * but everybody is able to rename/remove it.
- * @param tile tile to place sign at
- * @param flags type of operation
- * @param text contents of the sign
- * @return the cost of this operation + the ID of the new sign or an error
- */
-std::tuple<CommandCost, SignID> CmdPlaceSign(DoCommandFlags flags, TileIndex tile, const std::string &text)
-{
-	CommandCost cost;
-	SignID id{openttd_rust_sign_place(&GetRustSignServices(), RustCommandCost(&cost), flags.base(), tile.base(), RustByteSpan(text))};
-	return { std::move(cost), id };
-}
-
-/**
- * Rename a sign. If the new name of the sign is empty, we assume
- * the user wanted to delete it. So delete it. Ownership of signs
- * has no meaning/effect whatsoever except for eyecandy
- * @param flags type of operation
- * @param sign_id index of the sign to be renamed/removed
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenameSign(DoCommandFlags flags, SignID sign_id, const std::string &text)
-{
-	CommandCost cost;
-	openttd_rust_sign_rename(&GetRustSignServices(), RustCommandCost(&cost), flags.base(), sign_id.base(), RustByteSpan(text));
-	return cost;
-}
-
-/**
- * Move a sign to the given coordinates. Ownership of signs
- * has no meaning/effect whatsoever except for eyecandy.
- * @param flags type of operation
- * @param sign_id index of the sign to be moved
- * @param tile tile to place the sign at
- * @return the cost of this operation or an error
- */
-CommandCost CmdMoveSign(DoCommandFlags flags, SignID sign_id, TileIndex tile)
-{
-	CommandCost cost;
-	openttd_rust_sign_move(&GetRustSignServices(), RustCommandCost(&cost), flags.base(), sign_id.base(), tile.base());
-	return cost;
-}
-
-/**
  * Callback function that is called after a sign is placed
  * @param result of the operation
  * @param new_sign ID of the placed sign.
