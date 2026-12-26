@@ -624,7 +624,6 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     result
 }
 
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleRefitCapacity" ["probe"] => Capacity {

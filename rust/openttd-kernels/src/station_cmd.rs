@@ -1419,9 +1419,6 @@ impl SignSearch {
     }
 }
 
-
-
-
 /// `CmdBuildRailStation`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailStation {
@@ -2664,7 +2661,6 @@ impl Ctx<'_> {
         }
     }
 }
-
 
 /// `CmdBuildRoadStop`'s arguments.
 #[derive(Clone, Copy)]
@@ -4568,7 +4564,6 @@ pub unsafe extern "C" fn openttd_rust_station_update_airport_noise(s: *const Com
     unsafe { update_airports_noise(s) };
 }
 
-
 /// `_dock_tileoffs_chkaround`.
 const DOCK_TILEOFFS_CHKAROUND: [(i32, i32); 4] = [(-1, 0), (0, 0), (0, 0), (0, -1)];
 /// `_dock_w_chk`.
@@ -5256,7 +5251,6 @@ impl Ctx<'_> {
         false
     }
 }
-
 
 /// `UpdateStationDockingTiles`: `st` is a live station, under the module's contract.
 #[expect(unsafe_code, reason = "builds the command context over the live table")]

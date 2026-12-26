@@ -27,7 +27,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
-use crate::services::{ByteSpan, CommandCost, CommandServices, Cost, Services as Shared};
+use crate::services::{ByteSpan, CommandServices, Cost, Services as Shared};
 use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};

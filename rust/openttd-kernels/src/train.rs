@@ -4328,7 +4328,6 @@ pub(crate) fn find_closest_depot(
     Game::new(leaves, services).find_closest_depot(Handle::from_record(v.0.as_ptr()))
 }
 
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTrainHandle" ["probe"] => Handle {

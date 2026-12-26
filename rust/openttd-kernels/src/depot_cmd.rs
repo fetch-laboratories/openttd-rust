@@ -7,7 +7,7 @@ use crate::depot_type::{DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
 use crate::endian_buffer::command_args;
 use crate::map_func::World;
 use crate::services::{
-    ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost, Services as Shared,
+    ByteSpan, CommandCostServices, CommandServices, Cost, Services as Shared,
 };
 use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;

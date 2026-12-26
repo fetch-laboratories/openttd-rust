@@ -58,7 +58,7 @@ use crate::order_type::{
 };
 use crate::pool::{PoolCore, PoolDescriptor, PoolId, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors, write_field};
-use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services::{ByteSpan, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_client;
 use crate::station_type::StationID;

@@ -505,7 +505,6 @@ unsafe fn cmd_clone_vehicle(
     new_veh_id
 }
 
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleCloneServices" ["probe"] => Services {

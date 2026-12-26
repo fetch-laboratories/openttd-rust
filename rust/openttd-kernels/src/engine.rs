@@ -54,7 +54,7 @@ use crate::road::availability::{add_date_introduced_road_types, get_company_road
 use crate::road::get_road_type_info;
 use crate::road_type::RoadType;
 use crate::script_event_types::ScriptEvent;
-use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost};
+use crate::services::{CalendarYmd, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::strings_func::get_encoded_string;

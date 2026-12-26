@@ -144,7 +144,7 @@ TEST_CASE("Orders ownership - early validation and complete native error storage
 			if (destination) destination_stub.emplace();
 			for (bool timetable : {false, true}) {
 				if (timetable && destination) continue;
-				const CommandCost result = timetable ? CommandProc<CMD_SET_TIMETABLE_START>::Run({}, fixture.Id(), false, 0) : CommandProc<CMD_INSERT_ORDER>::Run({}, fixture.Id(), 0, order);
+				CommandCost result = timetable ? CommandProc<CMD_SET_TIMETABLE_START>::Run({}, fixture.Id(), false, 0) : CommandProc<CMD_INSERT_ORDER>::Run({}, fixture.Id(), 0, order);
 				CHECK(result.Failed());
 				Owner owner = destination ? OWNER_WATER : OWNER_NONE;
 				CHECK(result.GetErrorMessage() == STR_ERROR_OWNED_BY);

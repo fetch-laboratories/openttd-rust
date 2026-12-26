@@ -4,14 +4,13 @@ use super::{CommonServices, SelectionServices, depot_list, generate_list};
 use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
-use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
-use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
+use crate::vehiclelist::VehicleListIdentifier;
 
 #[repr(C)]
 pub struct Services {
@@ -500,7 +499,6 @@ pub(crate) unsafe fn cmd_send_vehicle_to_depot(
         send_one(s, cost, flags, cmd.veh_id, cmd.depot_cmd);
     }
 }
-
 
 crate::abi::layouts! {
     fn abi_layout;

@@ -11,7 +11,7 @@ use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
 use crate::industrytype::NativeVec;
 use crate::openttd::GameMode;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services as Shared};
+use crate::services::{ByteSpan, CommandCostServices, Cost, Services as Shared};
 use crate::signs_base::{SIGN_POOL, Sign, SignRef};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
 use crate::table::strings::STR_ERROR_TOO_MANY_SIGNS;

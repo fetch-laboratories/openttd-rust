@@ -8,7 +8,7 @@
 //! Complete waypoint command policy; shared station operations are called directly.
 //! Native pointers are opaque, synchronous and serialized by the game-state mutex.
 use super::{
-    BaseStation, CommandCost, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost,
+    BaseStation, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost,
     SignSearch, TileArea,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
@@ -388,8 +388,6 @@ pub unsafe extern "C" fn openttd_rust_waypoint_road_axis(
         .get_axis_for_new_road_waypoint(TileIndex::from_base(tile))
         .to_underlying()
 }
-
-
 
 impl Ctx<'_> {
     /// `FindDeletedWaypointCloseTo`: find a deleted waypoint close to a tile, with

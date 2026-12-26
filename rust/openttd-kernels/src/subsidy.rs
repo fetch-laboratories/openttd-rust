@@ -794,7 +794,6 @@ impl Services {
     }
 }
 
-
 crate::abi::layouts! {
     fn abi_layout;
     "Source" ["probe"] => crate::source_type::Source { id, r#type => type, };

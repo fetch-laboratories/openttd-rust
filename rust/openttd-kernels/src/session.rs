@@ -542,7 +542,6 @@ pub(crate) fn cmd_pause(
     true
 }
 
-
 /// `Command<CMD_SET_COMPANY_COLOUR>::Post(LS_DEFAULT, primary, colour)`.
 fn post_company_colour(primary: bool, colour: Colours) {
     crate::company_identity::CmdSetCompanyColour {

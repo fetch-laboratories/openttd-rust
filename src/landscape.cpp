@@ -597,7 +597,7 @@ void ClearSnowLine()
 	openttd_rust_snow_line_clear(&GetRustSharedServices());
 }
 
-
+static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
 	static const OpenTTDLandscapeTileServices tiles{

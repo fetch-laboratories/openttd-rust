@@ -34,7 +34,7 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
-use crate::services::{CommandCost, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{TreePlacer, settings_client, settings_game};
 use crate::sound::snd_play_tile_fx;

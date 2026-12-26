@@ -12,7 +12,7 @@ use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;

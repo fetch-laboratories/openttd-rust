@@ -229,7 +229,6 @@ pub(crate) unsafe fn cmd_change_service_int(
     (s.cost.zero)(cost);
 }
 
-
 #[repr(C)]
 pub struct SelectionServices {
     pub groups: &'static GroupServices,
@@ -780,8 +779,6 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
     }
     (b.cost.zero)(cost);
 }
-
-
 
 crate::abi::layouts! {
     fn abi_layout;
