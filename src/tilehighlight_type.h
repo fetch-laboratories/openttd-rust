@@ -29,7 +29,7 @@ enum HighLightStyle : uint16_t {
 	HT_DRAG_MASK = 0x0F8, ///< Mask for the tile drag-type modes.
 
 	/* lower bits (used with HT_LINE and HT_RAIL):
-	 * (see ASCII art in table/autorail.h for a visual interpretation) */
+	 * (see ASCII art in rust/openttd-kernels/src/table/autorail.rs for a visual interpretation) */
 	HT_DIR_X  = 0,     ///< X direction
 	HT_DIR_Y  = 1,     ///< Y direction
 	HT_DIR_HU = 2,     ///< horizontal upper
@@ -46,9 +46,6 @@ DECLARE_ENUM_AS_BIT_SET(HighLightStyle)
 
 /** Metadata about the current highlighting. */
 struct TileHighlightData : TileHighlightRecord {
-	void Reset();
-
-	bool IsDraggingDiagonal();
 	Window *GetCallbackWnd();
 };
 

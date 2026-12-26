@@ -231,7 +231,10 @@ add_files(
     rust/vehicle_services.h
     rust/vehicle_ffi.h
     rust/viewport_ffi.h
+    rust/viewport_services.cpp
     rust/viewport_table.h
+    rust/window_openers.cpp
+    rust/window_openers_table.h
     rust/clock_ffi.h
     rust/clock_native.hpp
     rust/clock_registration.hpp
@@ -546,7 +549,6 @@ add_files(
     vehiclelist.cpp
     vehiclelist.h
     vehiclelist_cmd.h
-    viewport.cpp
     viewport_cmd.h
     viewport_func.h
     viewport_gui.cpp

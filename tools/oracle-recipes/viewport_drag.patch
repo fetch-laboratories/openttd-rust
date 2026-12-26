@@ -1,0 +1,151 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,148 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Where a drag ends, its style and its measuring tip for every method, and the smooth scroll. */
++#include "stdafx.h"
++#include <cinttypes>
++#include <cmath>
++#include "tilehighlight_type.h"
++#include "landscape_type.h"
++#include "tile_map.h"
++#include "zoom_type.h"
++#include "strings_type.h"
++
++[[noreturn]] void AssertFailedError(std::string_view, const std::source_location) { abort(); }
++[[noreturn]] void NotReachedError(const std::source_location) { abort(); }
++[[noreturn]] void NOT_REACHED(const std::source_location) { abort(); }
++
++#include "map.inc"
++
++uint Map::log_x;
++uint Map::log_y;
++uint Map::size_x;
++uint Map::size_y;
++uint Map::size;
++uint Map::tile_mask;
++uint Map::initial_land_count;
++std::unique_ptr<Tile::TileBase[]> Tile::base_tiles;
++std::unique_ptr<Tile::TileExtended[]> Tile::extended_tiles;
++
++/** A map of 64 by 64 tiles, where neighbours have any of six heights. */
++void Map::Allocate(uint, uint)
++{
++	Map::log_x = Map::log_y = 6;
++	Map::size_x = Map::size_y = 64;
++	Map::size = 64 * 64;
++	Map::tile_mask = Map::size - 1;
++	Tile::base_tiles = std::make_unique<Tile::TileBase[]>(Map::size);
++	for (uint tile = 0; tile < Map::size; tile++) Tile{tile}.height() = (tile * 7 + (tile >> 6) * 5 + tile * tile / 11) % 6;
++}
++
++/* What the bodies read and call of the rest of the game. */
++static const int TILE_HEIGHT_STEP = 50;
++static TileHighlightData _thd;
++static Point _tile_fract_coords;
++bool _ctrl_pressed;
++bool _left_button_down = true;
++struct { struct { bool measure_tooltip = true; } gui; } static _client;
++#define _settings_client _client
++
++/** The tip of a case: 0 for no call, 1 for closing it, else 2 to 5 for the strings below, and their numbers. */
++static std::vector<int64_t> _tip;
++static const int STR_MEASURE_LENGTH = 2;
++static const int STR_MEASURE_AREA = 3;
++static const int STR_MEASURE_LENGTH_HEIGHTDIFF = 4;
++static const int STR_MEASURE_AREA_HEIGHTDIFF = 5;
++template <typename... Args>
++static std::vector<int64_t> GetEncodedString(int id, Args... args) { return {id, static_cast<int64_t>(args)...}; }
++static void ShowMeasurementTooltips(std::vector<int64_t> &&text) { _tip = std::move(text); }
++static void HideMeasurementTooltips() { _tip = {1}; }
++
++#include "autorail.inc"
++;
++#include "drag.inc"
++
++struct Kind {
++	const char *name;
++	int method;
++	int next_drawstyle;
++	uint8_t sizelimit;
++	bool diagonal;
++};
++
++/** One drag from a place in a tile to another, as VpStartPlaceSizing and the window begin it. */
++static std::vector<int64_t> Drag(const Kind &kind, Point from, Point to)
++{
++	const int centre = kind.method <= VPM_FIX_Y ? TILE_SIZE / 2 : 0;
++	_tip = {0};
++	_thd = {};
++	_tile_fract_coords = {from.x & 15, from.y & 15};
++	_thd.selstart = _thd.selend = {(from.x & ~15) + centre, (from.y & ~15) + centre};
++	_thd.next_drawstyle = static_cast<HighLightStyle>(kind.next_drawstyle);
++	_thd.place_mode = static_cast<HighLightStyle>(HT_SPECIAL | (kind.diagonal ? HT_DIAGONAL : 0));
++	_thd.sizelimit = kind.sizelimit;
++	_ctrl_pressed = kind.diagonal;
++	VpSelectTilesWithMethod(to.x, to.y, static_cast<ViewportPlaceMethod>(kind.method));
++	std::vector<int64_t> result{_thd.selend.x, _thd.selend.y, _thd.next_drawstyle};
++	result.insert(result.end(), _tip.begin(), _tip.end());
++	return result;
++}
++
++int main()
++{
++	Map::Allocate(64, 64);
++	const Kind kinds[] = {
++		{"x_or_y", VPM_X_OR_Y, HT_RECT, 0, false},
++		{"fix_x", VPM_FIX_X, HT_RECT, 0, false},
++		{"fix_y", VPM_FIX_Y, HT_RECT, 0, false},
++		{"area", VPM_X_AND_Y, HT_RECT, 0, false},
++		{"area_of_corners", VPM_X_AND_Y, HT_POINT, 0, false},
++		{"diagonal_area", VPM_X_AND_Y, HT_RECT, 0, true},
++		{"diagonal_area_of_corners", VPM_X_AND_Y, HT_POINT, 0, true},
++		{"limited_area", VPM_X_AND_Y_LIMITED, HT_RECT, 4, false},
++		{"x_limited", VPM_X_LIMITED, HT_RECT, 5, false},
++		{"y_unlimited", VPM_Y_LIMITED, HT_RECT, static_cast<uint8_t>(-1), false},
++		{"rail_along_y", VPM_FIX_X | VPM_RAILDIRS, HT_LINE, 0, false},
++		{"rail_along_x", VPM_FIX_Y | VPM_RAILDIRS, HT_LINE, 0, false},
++		{"rail_horizontal", VPM_FIX_HORIZONTAL | VPM_RAILDIRS, HT_LINE, 0, false},
++		{"rail_vertical", VPM_FIX_VERTICAL | VPM_RAILDIRS, HT_LINE, 0, false},
++		{"autorail", VPM_RAILDIRS, HT_RAIL, 0, false},
++		{"signals", VPM_SIGNALDIRS, HT_RECT, 0, false},
++	};
++	const Point starts[] = {{500, 500}, {507, 505}, {21, 27}, {24, 1003}, {1003, 40}, {1007, 1000}};
++	const int steps[] = {7, 16, 29, 170};
++	for (const Kind &kind : kinds) {
++		for (const Point &from : starts) {
++			/* A few ends to read, those at one distance in a row. */
++			for (int i : steps) {
++				printf("%s", kind.name);
++				for (int side = 0; side < 4; side++) {
++					Point to{from.x + (side & 1 ? -i : i), from.y + (side & 2 ? -i / 2 : i / 3)};
++					to = {Clamp(to.x, 16, 62 * 16 + 15), Clamp(to.y, 16, 62 * 16 + 15)};
++					if (side != 0) printf(" ,");
++					for (int64_t value : Drag(kind, from, to)) printf(" %" PRId64, value);
++				}
++				printf("\n");
++			}
++			/* The hash of ends all over the map, FNV-1a over the values. */
++			uint64_t hash = 14695981039346656037u;
++			for (int x = 16; x < 63 * 16; x += 13) {
++				for (int y = 16; y < 63 * 16; y += 13) {
++					for (int64_t value : Drag(kind, from, {x, y})) hash = (hash ^ static_cast<uint64_t>(value)) * 1099511628211u;
++				}
++			}
++			printf("dense %016" PRIx64 "\n", hash);
++		}
++	}
++	for (uint32_t ms : {1, 15, 30, 31, 100, 1000, 100000}) {
++		for (int64_t hi : {1, 2, 3, 5, 40, 1000, 70000, -1, -2, -4, -41, -70000}) {
++			printf("scroll");
++			for (int64_t lo : {0, 1, -7, 900}) {
++				int hi_clamped;
++				int lo_clamped;
++				ClampSmoothScroll(ms, hi, lo, hi_clamped, lo_clamped);
++				printf(" %d %d", hi_clamped, lo_clamped);
++			}
++			printf("\n");
++		}
++	}
++	return 0;
++}

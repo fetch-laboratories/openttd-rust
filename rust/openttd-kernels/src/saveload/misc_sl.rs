@@ -20,27 +20,32 @@ use super::{
     set_array_index, version_before,
 };
 use crate::game_state::GameState;
+use crate::geometry_type::Point;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::random_func::Randomizer;
+use crate::settings_type::settings_client;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::ClockState;
 use crate::timer_game_tick::tick_counter_address;
+use crate::viewport::movement::main_view;
+use crate::viewport_func::do_zoom_in_out_window;
+use crate::viewport_type::ZoomStateChange;
+use crate::window_func::get_main_window;
+use crate::zoom_func::scale_by_zoom;
 use crate::zoom_type::ZoomLevel;
 use std::ffi::c_void;
 use std::mem::offset_of;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `_saved_scrollpos_x`, `_saved_scrollpos_y` and `_saved_scrollpos_zoom`: keep track of
-    /// current game position.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDSavedScrollPosition" ["misc_sl"] => pub struct SavedScrollPosition {
-        /// `_saved_scrollpos_x`.
-        pub x: i32,
-        /// `_saved_scrollpos_y`.
-        pub y: i32,
-        /// `_saved_scrollpos_zoom`.
-        pub zoom: ZoomLevel => "ZoomLevel",
-    }
+/// `_saved_scrollpos_x`, `_saved_scrollpos_y` and `_saved_scrollpos_zoom`: keep track of current
+/// game position.
+#[derive(Clone, Copy, Debug)]
+pub struct SavedScrollPosition {
+    /// `_saved_scrollpos_x`.
+    pub x: i32,
+    /// `_saved_scrollpos_y`.
+    pub y: i32,
+    /// `_saved_scrollpos_zoom`.
+    pub zoom: ZoomLevel,
 }
 
 /// The addresses of the `DATE` and `PATS` chunks' globals that C++ still stores, filled by
@@ -80,11 +85,59 @@ pub(crate) fn saved_scrollpos() -> *mut SavedScrollPosition {
     SAVED_SCROLLPOS.get()
 }
 
-/// [`saved_scrollpos`], which C++ aliases in place.
-#[expect(unsafe_code, reason = "exports the storage under its C name")]
+/// `SaveViewportBeforeSaveGame`: keep the place that the main window shows.
+#[expect(unsafe_code, reason = "stores the module's static")]
+fn save_viewport_before_save_game() {
+    // Ensure saved position is clearly invalid without a view.
+    let nowhere = Point {
+        x: i32::MAX,
+        y: i32::MAX,
+    };
+    let (Point { x, y }, zoom) = main_view().unwrap_or((nowhere, ZoomLevel::End));
+    // SAFETY: The module's contract; one store.
+    unsafe { saved_scrollpos().write(SavedScrollPosition { x, y, zoom }) };
+}
+
+/// `SaveViewportBeforeSaveGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saved_scrollpos() -> *mut SavedScrollPosition {
-    saved_scrollpos()
+pub extern "C" fn openttd_rust_save_viewport_before_save_game() {
+    save_viewport_before_save_game();
+}
+
+/// `ResetViewportAfterLoadGame`: show the saved place in the main window.
+#[expect(unsafe_code, reason = "copies the module's static")]
+pub(crate) fn reset_viewport_after_load_game() {
+    let w = get_main_window();
+    let vp = w.viewport().expect("the main window has a viewport");
+    // SAFETY: The module's contract; one copy.
+    let saved = unsafe { saved_scrollpos().read() };
+
+    vp.set_scrollpos_x(saved.x);
+    vp.set_scrollpos_y(saved.y);
+    vp.set_dest_scrollpos_x(saved.x);
+    vp.set_dest_scrollpos_y(saved.y);
+
+    let zoom = saved.zoom.min(ZoomLevel::Max);
+    vp.set_zoom(zoom);
+    vp.set_virtual_width(scale_by_zoom(vp.width(), zoom));
+    vp.set_virtual_height(scale_by_zoom(vp.height(), zoom));
+
+    // If zoom_max is ZoomLevel::Min then the setting has not been loaded yet, therefore all levels
+    // are allowed.
+    let gui = &settings_client().gui;
+    if gui.zoom_max.get() != ZoomLevel::Min {
+        // Ensure zoom level is allowed
+        while vp.zoom() < gui.zoom_min.get() {
+            do_zoom_in_out_window(ZoomStateChange::ZOOM_OUT, w);
+        }
+        while vp.zoom() > gui.zoom_max.get() {
+            do_zoom_in_out_window(ZoomStateChange::ZOOM_IN, w);
+        }
+    }
+
+    do_zoom_in_out_window(ZoomStateChange::ZOOM_NONE, w); // update button status
+    mark_whole_screen_dirty();
 }
 
 /// `_age_cargo_skip_counter`, for the Rust conversions.

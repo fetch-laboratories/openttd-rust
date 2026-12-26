@@ -592,7 +592,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     exit_game: unreachable0,
     hide_windows: unreachable0,
     modal: unreachable0,
-    place_cursor: unreachable0,
     prepare_progress: unreachable0,
     reset_windows: unreachable0,
     set_exit: unreachable0,

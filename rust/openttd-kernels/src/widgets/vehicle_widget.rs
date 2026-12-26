@@ -18,6 +18,8 @@ crate::enum_type::impl_underlying!(VehicleViewWidgets, WidgetID; to_underlying);
 impl VehicleViewWidgets {
     /// Start or stop this vehicle, and show information about the current state.
     pub const WID_VV_START_STOP: Self = Self(2);
+    /// Center the main view on this vehicle.
+    pub const WID_VV_LOCATION: Self = Self(4);
     /// Open the refit window.
     pub const WID_VV_REFIT: Self = Self(7);
 }
