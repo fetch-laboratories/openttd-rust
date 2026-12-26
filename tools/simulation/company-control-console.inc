@@ -62,10 +62,7 @@ COMPANY_CONTROL_WRAP0(_Z20MarkWholeScreenDirtyv, "screen")
 static WindowDesc _company_control_listener_desc(WDP_MANUAL, {}, 0, 0, WC_NONE, WC_NONE, WindowDefaultFlag::NoClose, {});
 struct CompanyControlListener : Window {
 	CompanyControlListener(WindowClass cls, WindowNumber number) : Window(_company_control_listener_desc)
-	{
-		this->window_class = cls;
-		this->window_number = number;
-	}
+	{ this->window_class = cls; this->window_number = number; }
 	void OnInvalidateData(int data, bool gui_scope) override
 	{
 		CompanyControlEvent(gui_scope ? "gui-data" : "data", this->window_class, this->window_number, data);
