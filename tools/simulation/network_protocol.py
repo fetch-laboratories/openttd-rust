@@ -9,6 +9,7 @@ import struct
 import subprocess
 import threading
 import time
+import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -337,7 +338,7 @@ def start(
                     },
                     "gui": {"threaded_saves": "false"},
                     # The server compresses the map that it sends, on its save thread.
-                    "misc": {"savegame_format": "zlib"},
+                    "misc": {"savegame_format": "zlib" if mode == "server" else "none"},
                     "network": {
                         "server_game_type": "local",
                         "server_port": str(port),
@@ -484,6 +485,14 @@ def check_threaded_saves(peers: list[Peer]) -> None:
         raise RuntimeError("the server saved a map without its thread")
 
 
+def unpack(save: Path) -> None:
+    """Rewrite the server's compressed save as the uncompressed one that is compared."""
+    packed = save.read_bytes()
+    if packed[:4] != b"OTTZ":
+        raise RuntimeError("the server's save is not compressed")
+    save.write_bytes(b"OTTN" + packed[4:8] + zlib.decompress(packed[8:]))
+
+
 def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     server, issuer, joiner = peers
     sent = [
@@ -534,6 +543,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         raise RuntimeError("quit or invalid-admission reason differs")
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
+    unpack(saves[0])
     stats: core.Stats = core.empty_stats()
     for save in saves[1:]:
         if core.compare_saves(saves[0], save, stats=stats):
