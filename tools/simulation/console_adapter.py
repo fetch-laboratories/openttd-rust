@@ -57,7 +57,19 @@ def console_adapter(
     import probe
 
     directory = Path(entry["directory"])
-    if os.environ.get("PROBE_COMPILE_ONLY"):
+    compile_only = bool(os.environ.get("PROBE_COMPILE_ONLY"))
+    # Preflight's adapter build (#1072) needs CI's diagnostics and symbol
+    # resolution, not debug info: dropping it leaves both unchanged.
+    checking = bool(os.environ.get("ADAPTER_BUILD_CHECK"))
+    if (compile_only or checking) and not directory.resolve().is_relative_to(
+        probe.ROOT.resolve()
+    ):
+        # ccache's base_dir writes this worktree's paths relative to the folder
+        # a compile runs in. From the reference build, outside the worktree,
+        # each one named the worktree, so no other worktree's entry ever matched
+        # (#1572). The command's paths are absolute, so the worktree runs it alike.
+        directory = probe.ROOT
+    if compile_only:
         # Preflight's compile check (#923): the adapter source alone, not linked.
         command = probe.compile_only(compile_args)
         if command is None:
@@ -65,9 +77,6 @@ def console_adapter(
         command, compile_env = probe.cached(command, env, directory)
         subprocess.run(command, cwd=directory, env=compile_env, check=True)
         return folder / f"openttd-{kind}"
-    # Preflight's adapter build (#1072) needs CI's diagnostics and symbol
-    # resolution, not debug info: dropping it leaves both unchanged.
-    checking = bool(os.environ.get("ADAPTER_BUILD_CHECK"))
     if checking:
         compile_args.append("-g0")
     compile_args, compile_env = probe.cached(compile_args, env, directory)

@@ -216,6 +216,12 @@ def cached(
             handle.write(text)
         os.replace(handle.name, listing)
     result = migration.compiler_cache_environment(env, "check")
+    # ccache hashes CPATH as it stands, and it names a folder of this worktree,
+    # so no other worktree's entry ever matched (#1572). GCC searches CPATH's
+    # folders as -I folders after the command's own, so the same folders named
+    # last on the command find the same files, and base_dir makes them relative.
+    if folders := result.pop("CPATH", None):
+        argv += [f"-I{folder or '.'}" for folder in folders.split(os.pathsep)]
     result["CCACHE_EXTRAFILES"] = str(listing)
     # GCC reads fallthrough comments, which preprocessing would drop.
     result["CCACHE_COMMENTS"] = "1"
