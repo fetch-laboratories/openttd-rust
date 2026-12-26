@@ -7,16 +7,16 @@
 #include "network/core/http.h"
 #include "network/network_content.h"
 #include "network/network_func.h"
+#include "network/network_gamelist.h"
+#include "network/network_internal.h"
 #include "network/network_survey.h"
 #include "settings_type.h"
 #include "timer/timer_manager.h"
 #include "timer/timer_window.h"
+#include "resolver-order.hpp"
 #include <chrono>
-#include <condition_variable>
 #include <cstdlib>
 #include <fstream>
-#include <mutex>
-#include <netdb.h>
 #include <thread>
 
 static std::string Hex(std::string_view text)
@@ -74,35 +74,9 @@ struct ProbeCallback : ContentCallback {
 	}
 };
 
-/* TCPConnecter::CheckActivity stores Status::Resolving after it has started the resolver
- * thread. A resolver that finishes first has its Status::Connecting overwritten, and the
- * connecter never connects (#693). The game thread stores inside NetworkBackgroundLoop,
- * so a resolver waits here until a call that ended after it started. */
-static std::mutex _pump_mutex;
-static std::condition_variable _pump_ended;
-static uint64_t _pumps; ///< Ended NetworkBackgroundLoop calls, under the mutex.
-static const std::thread::id _game_thread = std::this_thread::get_id();
-
-extern "C" int __real_getaddrinfo(const char *, const char *, const addrinfo *, addrinfo **);
-extern "C" int __wrap_getaddrinfo(const char *node, const char *service, const addrinfo *hints, addrinfo **res)
-{
-	if (std::this_thread::get_id() != _game_thread) {
-		/* Bounded, as a connecter's destructor joins its resolver on the game thread. */
-		std::unique_lock lock(_pump_mutex);
-		bool ordered = _pump_ended.wait_for(lock, std::chrono::seconds(2), [entered = _pumps]() { return _pumps > entered; });
-		fmt::print(stderr, "RESOLVE {}\n", ordered ? "ordered" : "expired");
-	}
-	return __real_getaddrinfo(node, service, hints, res);
-}
-
 static void Pump()
 {
 	NetworkBackgroundLoop();
-	{
-		std::lock_guard lock(_pump_mutex);
-		_pumps++;
-	}
-	_pump_ended.notify_all();
 	TimerManager<TimerWindow>::Elapsed(std::chrono::milliseconds(10));
 	std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
@@ -184,6 +158,17 @@ static void Fetch(std::string_view server, std::string_view path, std::string_vi
 	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(15);
 	while (callback.end.empty() && std::chrono::steady_clock::now() < end) Pump();
 	fmt::print(stderr, "CONTENT fetched {} {} {}\n", path, callback.end.empty() ? "timeout" : callback.end, callback.total);
+}
+
+/** Query the server the scenario gives under this name, as often as asked before the first answer. */
+static void Query(std::string_view server, int count)
+{
+	std::string address = Environment(fmt::format("CONTENT_PROBE_{}", server).c_str());
+	for (int i = 0; i < count; i++) NetworkQueryServer(address);
+	const NetworkGame *item = NetworkGameListAddItem(address);
+	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	while (item->refreshing && std::chrono::steady_clock::now() < end) Pump();
+	fmt::print(stderr, "CONTENT {} {} status={}\n", item->refreshing ? "timeout" : "queried", server, static_cast<int>(item->status));
 }
 
 /** The game's answer to each case of address/cases.txt, in the form of its lines. */
@@ -313,6 +298,11 @@ static bool ContentProbe(std::span<std::string_view> args)
 		_network_content_client.Connect();
 	} else if (op == "fetch" && (args.size() == 4 || args.size() == 5)) {
 		Fetch(args[2], args[3], args.size() == 5 ? args[4] : std::string_view{});
+	} else if (op == "env" && args.size() == 4) {
+		/* The variable takes the value of the scenario's own. */
+		setenv(std::string(args[2]).c_str(), Environment(fmt::format("CONTENT_PROBE_{}", args[3]).c_str()).c_str(), 1);
+	} else if (op == "query" && args.size() == 4) {
+		Query(args[2], ParseInteger<int>(args[3]).value_or(0));
 	} else if (op == "survey") {
 		_settings_client.network.participate_survey = PS_YES;
 		_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true);

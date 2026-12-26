@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import core, network_protocol, newgrf_loading
-from .console_adapter import console_adapter
+from . import core, newgrf_loading
+from .console_adapter import RESOLVER_ORDER, console_adapter
 
 NAME = "content-protocol"
 
@@ -550,6 +550,21 @@ STEPS = [
     "fetch HTTP /fetch/json {1}",
     "survey",
     "addresses",
+    # Connecting: a server that refuses, and a name with two addresses of which one refuses.
+    "mark",
+    "env OTTD_CONTENT_SERVER_CS REFUSED",
+    "connect",
+    "wait fail 1",
+    "env OTTD_CONTENT_SERVER_CS NAMED",
+    "connect",
+    "wait connect 1",
+    "close",
+    "wait disconnect 1",
+    # Queries: no server, a full one, and an invite code asked for twice while the Game
+    # Coordinator refuses.
+    "query REFUSED 1",
+    "query FULL 1",
+    "query CODE 2",
 ]
 
 
@@ -592,9 +607,10 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    """The lines on transfers, lookups and listening, for the run that has the steps."""
+    """The lines on transfers, lookups, listening and connecting, for the run that has the
+    steps."""
     probed = "content_protocol" in scenario and "console" in scenario
-    return ["-d", "net=3"] if probed else []
+    return ["-d", "net=9"] if probed else []
 
 
 def installed_states(trace: list[str]) -> dict[int, str]:
@@ -620,29 +636,32 @@ INSTALLED_STATES = {
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    """The console with `getaddrinfo` wrapped, so that no resolver finishes before
-    the game thread has stored `Status::Resolving` (#693). That race is the
-    original connecter's, so the wrapper goes when #730 ports it."""
-    if reason := network_protocol.connecter_differs():
-        raise RuntimeError(
-            f"{NAME} orders the original connecter's threads, and {reason}: remove "
-            "the getaddrinfo wrapper with the port of the connecter (#730)"
-        )
     return console_adapter(
         build,
         folder,
         env,
         core.ROOT / "tools/simulation/content_protocol-console.cpp",
         "content_protocol",
-        wraps=("getaddrinfo",),
+        wraps=RESOLVER_ORDER,
     )
 
 
-def observe(run: Run, server: ContentServer, mirror: list[str]) -> list[str]:
-    """Ordered callbacks, state, errors and requests; HTTP chunk sizes become totals."""
+def observe(
+    run: Run, server: ContentServer, mirror: list[str], ports: dict[int, str]
+) -> list[str]:
+    """Ordered callbacks, state, errors and requests; HTTP chunk sizes become totals, and
+    this run's ports the names of what listens there."""
+    log = [
+        re.sub(
+            r":(\d+)\b",
+            lambda m: f":<{ports[int(m[1])]}>" if int(m[1]) in ports else m[0],
+            line,
+        )
+        for line in run["log"]
+    ]
     lines = [
         line
-        for line in run["log"]
+        for line in log
         if line.startswith("CONTENT ") or "[tcp/content]" in line or "integer" in line
     ]
     totals: dict[str, int] = {}
@@ -659,20 +678,24 @@ def observe(run: Run, server: ContentServer, mirror: list[str]) -> list[str]:
     trace += [
         line
         for pattern in LINES
-        for line in run["log"]
+        for line in log
         if re.match(r"dbg: \[net:\d\] " + pattern, line)
     ]
-    trace += [line for line in run["log"] if line.startswith("ADDRESS ")]
+    trace += [line for line in log if line.startswith("ADDRESS ")]
     return trace + server.log + mirror
 
 
 # The kinds of debug lines the trace takes.
 LINES = (
-    r"HTTP ",
+    # The sizes of a transfer's parts follow the transport.
+    r"HTTP (?!callback: \d+ bytes)",
     r"(Using certificate|No certificate)",
     r"(getaddrinfo|Could not|Listening|Setting|Failed to get)",
     r"(Detected broadcast|  \d+\) )",
     r"Survey: ",
+    # The connecter's own, from the game's thread and the resolver's.
+    r"(\S+ (resolved in:|did not resolve)|- |Attempting to connect|Connected to|Timeout)",
+    r"(NetworkQueryServer|Query::|Coordinator::)",
 )
 
 
@@ -693,6 +716,15 @@ REQUIRED = (
     "dbg: [net:3] Detected broadcast addresses:",
     "dbg: [net:3] Listening on 127.0.0.1:0 (IPv4)",
     "CONTENT event connect true",
+    "CONTENT event connect false",
+    "dbg: [net:1] Could not connect to 127.0.0.1:<refused> (IPv4): Connection refused",
+    "dbg: [net:6] - [::1]:<server> (IPv6)",
+    "dbg: [net:3] Connected to localhost:<server>",
+    "dbg: [net:5] - using 127.0.0.1:<server> (IPv4)",
+    "CONTENT queried REFUSED status=0",
+    "CONTENT queried FULL status=2",
+    "CONTENT queried CODE status=0",
+    "dbg: [net:9] Coordinator::SendConnectToClient(+content574)",
     "CONTENT event complete 120",
     "get /files/s120.tar.gz",
     "get /files/stall/s123.tar.gz",
@@ -758,6 +790,32 @@ class SecureServer:
             raise RuntimeError("the secure server does not end")
 
 
+class FullServer:
+    """A game server that answers a query with `PACKET_SERVER_FULL`."""
+
+    def __init__(self) -> None:
+        self.log: list[str] = []
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self) -> None:
+        try:
+            conn, _ = self.listener.accept()
+        except OSError:
+            return
+        with conn:
+            conn.settimeout(10)
+            self.log.append(f"query {conn.recv(3).hex()}")
+            conn.sendall(packet(0))
+
+    def close(self) -> None:
+        """End the server; its log is complete afterwards."""
+        self.listener.close()
+        self.thread.join(timeout=30)
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "content_protocol" not in scenario:
         return scenario
@@ -783,6 +841,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         # Bound but not listening: the port refuses, and nobody else can take it.
         closed = socket.socket()
         closed.bind(("127.0.0.1", 0))
+        refused = closed.getsockname()[1]
+        full = FullServer()
         address = f"http://127.0.0.1:{httpd.server_address[1]}"
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
@@ -802,9 +862,15 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                     "OTTD_CONTENT_MIRROR_URI": address + "/mirror",
                     "OTTD_SURVEY_URI": address + "/survey",
                     "CONTENT_PROBE_CASES": str(CASES),
-                    "CONTENT_PROBE_CLOSED": f"http://127.0.0.1:{closed.getsockname()[1]}",
+                    "CONTENT_PROBE_CLOSED": f"http://127.0.0.1:{refused}",
+                    "CONTENT_PROBE_CODE": "+content574",
+                    "CONTENT_PROBE_FULL": f"127.0.0.1:{full.port}",
                     "CONTENT_PROBE_HTTP": address,
                     "CONTENT_PROBE_HTTPS": f"https://127.0.0.1:{secure.port}",
+                    "CONTENT_PROBE_NAMED": f"localhost:{server.port}",
+                    "CONTENT_PROBE_REFUSED": f"127.0.0.1:{refused}",
+                    "OTTD_COORDINATOR_CS": f"127.0.0.1:{refused}",
+                    "OTTD_STUN_CS": f"127.0.0.1:{refused}",
                 },
                 False,
                 # The original HTTP queue requires its native HttpThread worker.
@@ -815,8 +881,10 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             httpd.server_close()
             server.close()
             secure.close()
+            full.close()
             closed.close()
-        traces[role] = observe(run, server, mirror + secure.log)
+        ports = {server.port: "server", refused: "refused", full.port: "full"}
+        traces[role] = observe(run, server, mirror + secure.log + full.log, ports)
         # Successful scenario directories are removed by the shared runner.
         (job.out / f"{NAME}-{role}-trace.json").write_text(
             json.dumps(traces[role], indent=2) + "\n"
