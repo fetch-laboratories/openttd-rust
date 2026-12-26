@@ -157,7 +157,6 @@ fn install_tables(
             owners,
             ..tables::LANDSCAPE_TILES
         }),
-        ..tables::LANDSCAPE
     });
     let stations = leak(crate::station_cmd::CommandServicesTable {
         shared,
