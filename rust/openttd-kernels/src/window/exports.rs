@@ -471,8 +471,8 @@ pub extern "C" fn openttd_rust_window_set_shaded(w: *mut WindowRecord, make_shad
 /// `RelocateAllWindows`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_relocate_all_windows(neww: i32, newh: i32) {
-    relocate_all_windows(neww, newh);
+pub extern "C" fn openttd_rust_relocate_all_windows(new_width: i32, new_height: i32) {
+    relocate_all_windows(new_width, new_height);
 }
 
 /// `Window::InitNested`.

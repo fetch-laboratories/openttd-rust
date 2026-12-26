@@ -18,16 +18,6 @@
 
 #include "../safeguards.h"
 
-/**
- * Get the parts of the widget tree of a description.
- * @param desc The description.
- * @return The parts.
- */
-static std::span<const NWidgetPart> Parts(const WindowDesc &desc)
-{
-	return {desc.nwid_parts, desc.nwid_part_count};
-}
-
 class WindowDescTestsFixture {
 private:
 	MockEnvironment &mock = MockEnvironment::Instance();
@@ -40,7 +30,6 @@ TEST_CASE("WindowDesc - ini_key uniqueness")
 
 	for (const WindowDesc *window_desc : WindowDescs()) {
 		const std::string_view ini_key = RustByteSpanView(window_desc->ini_key);
-
 		if (ini_key.empty()) continue;
 
 		CAPTURE(ini_key);
@@ -55,7 +44,7 @@ TEST_CASE("WindowDesc - ini_key validity")
 	const WindowDesc *window_desc = GENERATE(from_range(WindowDescs()));
 
 	bool has_inikey = window_desc->ini_key.size != 0;
-	bool has_widget = std::ranges::any_of(Parts(*window_desc), [](const NWidgetPart &part) { return part.type == WWT_DEFSIZEBOX || part.type == WWT_STICKYBOX; });
+	bool has_widget = std::ranges::any_of(window_desc->Parts(), [](const NWidgetPart &part) { return part.type == WWT_DEFSIZEBOX || part.type == WWT_STICKYBOX; });
 
 	INFO(fmt::format("{}:{}", window_desc->source_location.file_name(), window_desc->source_location.line()));
 	CAPTURE(has_inikey);
@@ -86,7 +75,7 @@ TEST_CASE("WindowDesc - NWidgetParts properly closed")
 
 	INFO(fmt::format("{}:{}", window_desc->source_location.file_name(), window_desc->source_location.line()));
 
-	CHECK(IsNWidgetTreeClosed(Parts(*window_desc)));
+	CHECK(IsNWidgetTreeClosed(window_desc->Parts()));
 }
 
 TEST_CASE_METHOD(WindowDescTestsFixture, "WindowDesc - NWidgetPart validity")
@@ -98,6 +87,6 @@ TEST_CASE_METHOD(WindowDescTestsFixture, "WindowDesc - NWidgetPart validity")
 	NWidgetStacked *shade_select = nullptr;
 	std::unique_ptr<NWidgetBase> root = nullptr;
 
-	REQUIRE_NOTHROW(root = MakeWindowNWidgetTree(Parts(*window_desc), &shade_select));
+	REQUIRE_NOTHROW(root = MakeWindowNWidgetTree(window_desc->Parts(), &shade_select));
 	CHECK((root != nullptr));
 }
