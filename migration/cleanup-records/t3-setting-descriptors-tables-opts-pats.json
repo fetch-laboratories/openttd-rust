@@ -67,7 +67,8 @@
     "kind": "growth",
     "counter": "generated_records",
     "added": {
-      "abi-record-setting_desc.h": 15,
+      "abi-record-setting_desc.h": 9,
+      "abi-record-setting_value_params.h": 6,
       "abi-record-window_preferences.h": 6,
       "abi-table-settings_services.h": 11
     },
