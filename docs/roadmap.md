@@ -64,7 +64,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Every port has merged, the last at merge 368 (#1527). Left: the memory check (#1533) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 77 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506, #1520 and #1501 PRs 1 and 2 have merged (PR 3 waits for the last C++ caller); #1507 PR 1b runs; phase 4's ready items keep precedence |
+| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 77 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506, #1520 and #1501 PRs 1 and 2 have merged (PR 3 waits for the last C++ caller); #1507 PR 1b merged at m384; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
@@ -81,10 +81,11 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1321 PR 3** (configuration files; about 3,300; it closes the issue), in phase 4: it takes the slot of the stocktake's profile.
-2. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
-3. **#1523 PR 1b** (crash handling and the OS layer; about 4,700), since PR 1a merged at m382. #1406 PR 2 is better after it.
-4. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
+1. **#1507 PR 3a** (the window list, closing, focus, invalidation, repainting; about 4,200), on the longest chain: 3b (descriptors, opening, placing; 3,600) follows it, then PRs 4 and 5, then the twelve window owners. Written from #1548's head and merged after it.
+2. **#1507 PR 2** (widget drawing, scrollbar clicks, sliders, the parser; about 4,800), beside 3a. Also after #1548.
+3. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
+4. **#1523 PR 1b** (crash handling and the OS layer; about 4,700), since PR 1a merged at m382. #1406 PR 2 is better after it.
+5. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
 Planned and reviewed, waiting on an open port:
 - **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it, #1321 PR 3 and #1399 PR 2, and ends phase 4.
@@ -126,12 +127,12 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
-| #1507 PR 1b (window records, widget tree, layout; about 5,000; #1545) | Its first native build, then one platform run before its reviews. Eleven window owners build on it |
 | #1399 PR 2 (57 of the 76 console commands and all aliases; about 4,650) | Nothing. The other 19 commands wait for #730 PR 5 |
+| #1321 PR 3 (configuration files; about 3,300; it closes the issue) | Nothing |
 | #1447 PR 1 (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800) | Nothing. It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites |
 | The stocktake's profile | Its second half, then the slot goes to a port |
 | #1404 PR 1b (signs, text effects; about 3,000; #1544) | One base update, its scenarios and last checks |
-| #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | #1404 PR 1b and #1507 PR 1b to merge first. #1507 PRs 4 and 5 wait for it |
+| #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | #1404 PR 1b to merge first; #1548. #1507 PRs 4 and 5 wait for it |
 
 | Work | State | Next action |
 | --- | --- | --- |

@@ -83,10 +83,10 @@ typedef int ServerListPosition;
 static const ServerListPosition SLP_INVALID = -1;
 
 /** Full blown container to make it behave exactly as we want :) */
-class NWidgetServerListHeader : public NWidgetContainer {
+class NWidgetServerListHeader : public NWidgetCustom<NWidgetContainer> {
 	static const uint MINIMUM_NAME_WIDTH_BEFORE_NEW_HEADER = 150; ///< Minimum width before adding a new header
 public:
-	NWidgetServerListHeader() : NWidgetContainer(NWID_HORIZONTAL)
+	NWidgetServerListHeader() : NWidgetCustom(NWID_HORIZONTAL)
 	{
 		auto leaf = std::make_unique<NWidgetLeaf>(WWT_PUSHTXTBTN, COLOUR_WHITE, WID_NG_NAME, WidgetData{.string = STR_NETWORK_SERVER_LIST_GAME_NAME}, STR_NETWORK_SERVER_LIST_GAME_NAME_TOOLTIP);
 		leaf->SetResize(1, 0);
@@ -157,7 +157,7 @@ public:
 
 		/* Now assign the widgets to their rightful place */
 		uint position = 0; // Place to put next child relative to origin of the container.
-		auto assign_position = [&](const std::unique_ptr<NWidgetBase> &child_wid) {
+		auto assign_position = [&](NWidgetBase *child_wid) {
 			if (child_wid->current_x != 0) {
 				child_wid->AssignSizePosition(sizing, x + position, y, child_wid->current_x, this->current_y, rtl);
 				position += child_wid->current_x;

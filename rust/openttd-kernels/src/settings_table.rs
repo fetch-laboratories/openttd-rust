@@ -940,11 +940,6 @@ pub(crate) fn save_to_config() {
     (services().save_to_config)();
 }
 
-/// `SetupWidgetDimensions`.
-pub(crate) fn setup_widget_dimensions() {
-    (crate::gfxinit::services().setup_widget_dimensions)();
-}
-
 /// `UpdateAllTownVirtCoords`.
 pub(crate) fn update_all_town_virt_coords() {
     (services().update_all_town_virt_coords)();

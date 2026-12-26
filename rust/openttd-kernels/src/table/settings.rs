@@ -55,12 +55,11 @@ use crate::settings_table::{
     road_veh_acceleration_model_changed, road_veh_slope_steepness_changed,
     service_interval_settings_value_text, setting_help_wallclock, setting_title_wallclock,
     settings_disable_elrail, settings_value_absolute, settings_value_velocity_unit,
-    setup_widget_dimensions, sprite_zoom_min_changed, station_catchment_changed,
-    station_spread_changed, town_founding_changed, train_acceleration_model_changed,
-    train_slope_steepness_changed, update_all_service_interval, update_all_town_virt_coords,
-    update_client_config_values, update_consists, update_freeform_edges, update_linkgraph_colours,
-    update_newgrf_config_palette, update_service_interval, v_position_main_toolbar,
-    v_position_statusbar, zoom_min_max_changed,
+    sprite_zoom_min_changed, station_catchment_changed, station_spread_changed,
+    town_founding_changed, train_acceleration_model_changed, train_slope_steepness_changed,
+    update_all_service_interval, update_all_town_virt_coords, update_client_config_values,
+    update_consists, update_freeform_edges, update_linkgraph_colours, update_newgrf_config_palette,
+    update_service_interval, v_position_main_toolbar, v_position_statusbar, zoom_min_max_changed,
 };
 use crate::settings_type::{
     BorderFlagPresets, ClientSettings, CompanySettings, GameSettings, IndustryDensity,
@@ -86,6 +85,7 @@ use crate::window_func::{
     close_window_by_class, close_window_by_id, invalidate_window_classes_data,
     invalidate_window_data, set_window_classes_dirty, set_window_dirty,
 };
+use crate::window_gui::setup_widget_dimensions;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::{self, ZoomLevel};
 use crate::{company_type, livery, map_type, network_config, network_type, order_func};
