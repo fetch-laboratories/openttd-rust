@@ -135,9 +135,9 @@
     "kind": "growth",
     "counter": "tests_cpp",
     "added": {
-      "src/tests/test_window_desc.cpp": 8
+      "src/tests/test_window_desc.cpp": 9
     },
-    "reason": "The original's tests of window descriptions now read those of both languages through one entry type, and one new case requires all 163 together.",
+    "reason": "The original's tests of window descriptions now read those of both languages through one entry type, and one new case requires all of them together (163, or 159 in a build without bootstrap_gui.cpp's four).",
     "existing_alternatives": "Rust tests alone: they cannot see the C++ descriptions, which register themselves when the program starts.",
     "retirement_condition": "With the last C++ window description.",
     "retiring_owner": "#1508 to #1519 (the C++ windows)"
