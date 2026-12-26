@@ -1,8 +1,8 @@
 --- /dev/null
 +++ b/capture.in
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,64 @@
 +/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-+/** @file capture.cpp The order std::ranges::sort gives engine IDs whose keys compare equal. */
++/** @file capture.cpp The order std::ranges::sort, and std::nth_element before std::partition, give IDs whose keys compare equal. */
 +#include <algorithm>
 +#include <cstdint>
 +#include <cstdio>
@@ -17,6 +17,14 @@
 +	size_t half = n / 2;
 +	size_t value = i >= half ? 2 * (i - half + 1) : i % 2 == 0 ? i + 1 : half + i;
 +	return value / 2;
++}
++static void Print(const char *prefix, const char *name, const std::vector<uint16_t> &ordering)
++{
++	for (size_t i = 0; i < ordering.size(); i++) {
++		if (i % 16 == 0) printf("\n%s%s", prefix, name);
++		printf(" %u", ordering[i]);
++	}
++	printf("\n");
 +}
 +int main()
 +{
@@ -35,11 +43,24 @@
 +			std::iota(ordering.begin(), ordering.end(), 0);
 +			std::ranges::sort(ordering, [&](uint16_t a, uint16_t b) { return keys[a] < keys[b]; });
 +			printf("%s %zu", name, n);
-+			for (size_t i = 0; i < n; i++) {
-+				if (i % 16 == 0) printf("\n%s", name);
-+				printf(" %u", ordering[i]);
-+			}
-+			printf("\n");
++			Print("", name, ordering);
++		}
++	}
++	/* SelectSplitCoord and BuildSubtree of the k-d tree. */
++	for (const auto &[name, key] : kinds) {
++		for (size_t n : {1, 2, 3, 4, 16, 17, 256, 1000}) {
++			std::vector<size_t> keys;
++			for (size_t i = 0; i < n; i++) keys.push_back(key(i, n));
++			std::vector<uint16_t> ordering(n);
++			std::iota(ordering.begin(), ordering.end(), 0);
++			auto mid = ordering.begin() + n / 2;
++			std::nth_element(ordering.begin(), mid, ordering.end(), [&](uint16_t a, uint16_t b) { return keys[a] < keys[b]; });
++			size_t split_key = keys[*mid];
++			printf("nth-%s %zu %u", name, n, *mid);
++			Print("nth-", name, ordering);
++			auto split = std::partition(ordering.begin(), ordering.end(), [&](uint16_t v) { return keys[v] < split_key; });
++			printf("nth-%s %zu", name, split - ordering.begin());
++			Print("nth-", name, ordering);
 +		}
 +	}
 +	return 0;
