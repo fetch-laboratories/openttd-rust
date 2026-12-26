@@ -561,6 +561,20 @@ pub struct NWidgetPart {
     pub u: NWidgetPartUnion,
 }
 
+impl std::fmt::Debug for NWidgetPartUnion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NWidgetPartUnion").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for NWidgetPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NWidgetPart")
+            .field("type", &self.r#type)
+            .finish_non_exhaustive()
+    }
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "NWidgetPart" ["widget"] => NWidgetPart { r#type => type, u } width u: NWidgetPartUnion;
