@@ -228,6 +228,19 @@ class CompileCheckCacheTests(unittest.TestCase):
         (self.root / "src/rust/owned_table.h").unlink()
         self.assertEqual(self.compile(), (0, "hit"))
 
+    def test_a_namesake_no_search_reaches_is_preprocessed_not_compiled(
+        self,
+    ) -> None:
+        # As a port deletes src/window.cpp, which the reference also has: every
+        # probe compiled again on each such merge (#1572).
+        self.write("src/other/value.h", "#error unread\n")
+        self.assertEqual(self.compile(), (0, "miss"))
+        (self.root / "src/other/value.h").unlink()
+        self.assertEqual(self.compile(), (0, "hit"))
+        self.assertIn("preprocessed_cache_hit", self.log.read_text().splitlines())
+        self.assertEqual(self.compile(), (0, "hit"))
+        self.assertIn("direct_cache_hit", self.log.read_text().splitlines())
+
     def test_a_new_header_shadowing_the_systems_is_compiled(self) -> None:
         self.write("tools/fixture.cpp", "#include <stdlib.h>\nint used = abs(1);\n")
         self.assertEqual(self.compile(), (0, "miss"))

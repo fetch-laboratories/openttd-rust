@@ -14,7 +14,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -183,12 +182,13 @@ def cached(
     ccache, the command and environment come back as they are.
 
     ccache's direct mode checks the headers a compile read before, so it would
-    miss a new header that shadows one of them. CCACHE_EXTRAFILES adds a file
-    naming every header and source the compile could include whose name another
-    one shares (`shadowing`): adding or removing one compiles again, while a
-    file with a name of its own leaves every other compile's entry in place. A
-    caller passes one `listings` for many compiles only when nothing writes to
-    their folders in between.
+    miss a new header that shadows one of them. The direct key also covers
+    every header and source the compile could include whose name another one
+    shares (`shadowing`): adding or removing one preprocesses the compile again,
+    which finds a shadowing header and else hits the entry, while a file with a
+    name of its own leaves every direct key in place. A caller passes one
+    `listings` for many compiles only when nothing writes to their folders in
+    between.
     """
     argv, result = list(map(str, command)), dict(env)
     asked = env.get("PROBE_COMPILE_ONLY") or env.get("ADAPTER_BUILD_CHECK")
@@ -207,14 +207,6 @@ def cached(
         paths.update(listings[folder].paths)
         asked.update(listings[folder].asked)
     text = "\n".join(shadowing(paths, asked, outside)).encode()
-    folder = migration.LOCAL / "preflight/compile-check/listings"
-    folder.mkdir(parents=True, exist_ok=True)
-    listing = folder / f"{hashlib.sha256(text).hexdigest()}.txt"
-    if not listing.is_file():
-        # Compiles running at once can share a listing, so it appears whole.
-        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as handle:
-            handle.write(text)
-        os.replace(handle.name, listing)
     result = migration.compiler_cache_environment(env, "check")
     # ccache hashes CPATH as it stands, and it names a folder of this worktree,
     # so no other worktree's entry ever matched (#1572). GCC searches CPATH's
@@ -222,7 +214,13 @@ def cached(
     # last on the command find the same files, and base_dir makes them relative.
     if folders := result.pop("CPATH", None):
         argv += [f"-I{folder or '.'}" for folder in folders.split(os.pathsep)]
-    result["CCACHE_EXTRAFILES"] = str(listing)
+    # The listing changes whenever a port adds or deletes a game source that
+    # the reference also has, as 44 of 74 merges of 2026-12-24 to 26 did. In
+    # CCACHE_EXTRAFILES, part of every key, it compiled each probe again on
+    # each such change (#1572). ccache hashes OBJC_INCLUDE_PATH into the direct
+    # key alone, and GCC and Clang read it for Objective-C alone: a changed
+    # listing preprocesses, and a hit then costs that preprocessing.
+    result["OBJC_INCLUDE_PATH"] = f"/probe-listing/{hashlib.sha256(text).hexdigest()}"
     # GCC reads fallthrough comments, which preprocessing would drop.
     result["CCACHE_COMMENTS"] = "1"
     if "CCACHE_STATSLOG" in env:
