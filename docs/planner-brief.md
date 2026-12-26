@@ -16,6 +16,7 @@ Write the plan into the issue's body under `## Implementation plan`, below root'
 - **Files.** The file set, and where it overlaps the open PRs' actual edits, which `python3 tools/retrospective.py readiness <open PRs>` lists.
 - **Size.** Counts under [sizing](planning.md#sizing). If the work exceeds one PR, say where it splits and plan the first PR only.
 - **Evidence.** The fixtures and comparisons the implementer runs, and what each new test must show. Mark the scenarios to run locally, at most ten and named in full ([local simulations](workflow.md#checks)); CI's `native` run observes the others.
+  - Name no speed count, Callgrind run or build of the base: the stocktake counts speed ([speed](speed.md#policy)). On a hot path, decide what it must not allocate or call.
   - Name a new test only for a body or decision the work moves into Rust that no scenario or kept test observes, and name the fixture that produces it: one that exists, or that fits in the files the work finishes. Where no such fixture exists, put the gap on the sub-issue of #156 that fits it in place of the test and say so. Count the tests in Size.
 - **Open questions.** What only root can settle, or `none`.
 
