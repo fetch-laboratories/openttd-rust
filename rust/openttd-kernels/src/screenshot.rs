@@ -423,7 +423,6 @@ fn make_small_screenshot(crashlog: bool) -> bool {
 /// - `height`: the height of the screenshot, or 0 for current viewport height (likewise).
 fn setup_screenshot_viewport(t: ScreenshotType, width: u32, height: u32) -> Viewport {
     let mut vp = Viewport {
-        // Pixel coordinates
         left: 0,
         top: 0,
         width: 0,
@@ -450,6 +449,7 @@ fn setup_screenshot_viewport(t: ScreenshotType, width: u32, height: u32) -> View
             vp.virtual_width = main.virtual_width;
             vp.virtual_height = main.virtual_height;
 
+            // Compute pixel coordinates
             let screen = screen();
             vp.width = screen.width;
             vp.height = screen.height;
@@ -484,6 +484,7 @@ fn setup_screenshot_viewport(t: ScreenshotType, width: u32, height: u32) -> View
             vp.virtual_width = at(north, south_y, 0).x - vp.virtual_left + 1;
             vp.virtual_height = at(south_x, south_y, reclaim_height_bottom).y - vp.virtual_top + 1;
 
+            // Compute pixel coordinates
             vp.width = un_scale_by_zoom(vp.virtual_width, vp.zoom);
             vp.height = un_scale_by_zoom(vp.virtual_height, vp.zoom);
         }
@@ -507,6 +508,7 @@ fn setup_screenshot_viewport(t: ScreenshotType, width: u32, height: u32) -> View
                 vp.virtual_height = (height << zoom).cast_signed();
             }
 
+            // Compute pixel coordinates
             vp.width = un_scale_by_zoom(vp.virtual_width, vp.zoom);
             vp.height = un_scale_by_zoom(vp.virtual_height, vp.zoom);
         }

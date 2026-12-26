@@ -20,9 +20,11 @@ use crate::services::ByteSpan;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::{
-    STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE, STR_ERROR_HEIGHTMAP_TOO_LARGE, STR_ERROR_PNGMAP,
-    STR_ERROR_PNGMAP_FILE_NOT_FOUND, STR_ERROR_PNGMAP_MISC,
+    STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE, STR_ERROR_HEIGHTMAP_TOO_LARGE,
+    STR_ERROR_PNGMAP_FILE_NOT_FOUND,
 };
+#[cfg(feature = "zlib")]
+use crate::table::strings::{STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_MISC};
 
 /// Order of these enums has to be the same as in `lang/english.txt`.
 /// Otherwise you will get inconsistent behaviour. Retains every underlying byte.
@@ -94,9 +96,8 @@ fn show_error(summary: StringID, detail: StringID) {
     );
 }
 
-/// The greyscale of a palette's colours. `None` where the palette is
-/// one of 16 colours that are not all grey: we assume that the order of the palette determines
-/// the height then.
+/// The greyscale of a palette's colours. `None` where the palette is one of 16 colours that are
+/// not all grey, which has [`heights_of_16`].
 fn grey_of(palette: &[[u8; 3]]) -> Option<[u8; 256]> {
     let mut gray_palette = [0; 256];
     let mut all_gray = true;
@@ -107,8 +108,8 @@ fn grey_of(palette: &[[u8; 3]]) -> Option<[u8; 256]> {
     (palette.len() != 16 || all_gray).then_some(gray_palette)
 }
 
-/// The heights of a palette of 16 colours that are not all grey: the first entry is the sea
-/// (level 0), the second one level 1, etc.
+/// For a non-gray palette of size 16 we assume that the order of the palette determines the
+/// height; the first entry is the sea (level 0), the second one level 1, etc.
 fn heights_of_16() -> [u8; 256] {
     let mut heights = [0; 256];
     for (level, height) in (0..16).zip(&mut heights) {
@@ -191,6 +192,7 @@ fn read_heightmap_png(filename: &[u8], want_map: bool) -> Option<Image> {
 
 /// `ReadHeightmapBMPImageData`: the BMP Heightmap loader.
 fn read_heightmap_bmp_image_data(info: &BmpInfo, palette: &[[u8; 3]], bitmap: &[u8]) -> Vec<u8> {
+    // Read the raw image data and convert in 8-bit greyscale
     if info.bpp == 24 {
         return convert_colours(bitmap);
     }
