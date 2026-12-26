@@ -168,8 +168,9 @@ def clash_lines(clashes: list[Clash]) -> list[str]:
             f"{', '.join(clash.files)}"
             for clash in clashes
         ),
-        "  It lands first unless root orders otherwise: take the base once it has "
-        "queued or landed (docs/workflow.md, Integration, step 1)",
+        "  The PR further along lands first unless root orders otherwise; the other "
+        "takes the base once it has queued or landed (docs/workflow.md, Integration, "
+        "step 1)",
     ]
 
 
