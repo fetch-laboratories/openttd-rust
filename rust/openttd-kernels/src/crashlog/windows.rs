@@ -636,8 +636,9 @@ fn init_dialog(wnd: HWND) {
     let log = unsafe { &*CURRENT.load(Ordering::SeqCst) };
     let crashlog = dump(&log.survey);
     /* Reserve extra space for LF to CRLF conversion. */
-    let newlines = crashlog.iter().filter(|&&c| c == b'\n').count();
-    let crashlog_length = crashlog.len() + 1 + newlines;
+    // One more line than line ends, which is the room for the terminator.
+    let lines = crashlog.split(|&c| c == b'\n').count();
+    let crashlog_length = crashlog.len() + lines;
 
     /* We need to put the crash-log in a separate buffer because the default
      * buffer in MB_TO_WIDE is not large enough (512 chars).

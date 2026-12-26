@@ -72,7 +72,7 @@ fn access_violation() {
             0,
             0,
             std::ptr::null(),
-        )
+        );
     };
 }
 extern "C" fn access_violation_slot(_: *mut c_void) {
