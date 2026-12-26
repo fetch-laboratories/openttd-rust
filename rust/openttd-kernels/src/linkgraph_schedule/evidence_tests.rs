@@ -279,9 +279,6 @@ extern "C" fn init_thread(name: ByteSpan) {
 extern "C" fn networking() -> bool {
     with(|f| f.networking)
 }
-extern "C" fn yes() -> bool {
-    true
-}
 extern "C" fn world() -> *const crate::genworld::WorldServices {
     with(|f| f.world)
 }

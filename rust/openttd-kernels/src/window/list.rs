@@ -117,13 +117,15 @@ fn insert_behind(w: WindowRef, next: Option<WindowRef>) {
     );
     w.set_z_previous(previous);
     w.set_z_next(address(next));
-    match WindowRef::from_ptr(previous) {
-        Some(previous) => previous.set_z_next(w.as_ptr()),
-        None => write_field!(WINDOW_LIST.get(), back, w.as_ptr()),
+    if let Some(previous) = WindowRef::from_ptr(previous) {
+        previous.set_z_next(w.as_ptr());
+    } else {
+        write_field!(WINDOW_LIST.get(), back, w.as_ptr());
     }
-    match next {
-        Some(next) => next.set_z_previous(w.as_ptr()),
-        None => write_field!(WINDOW_LIST.get(), front, w.as_ptr()),
+    if let Some(next) = next {
+        next.set_z_previous(w.as_ptr());
+    } else {
+        write_field!(WINDOW_LIST.get(), front, w.as_ptr());
     }
 }
 
@@ -136,13 +138,15 @@ pub(crate) fn push_front(w: WindowRef) {
 #[expect(unsafe_code, reason = "field-sized stores to this module's static")]
 pub(crate) fn remove(w: WindowRef) {
     let (previous, next) = (w.z_previous(), w.z_next());
-    match WindowRef::from_ptr(previous) {
-        Some(previous) => previous.set_z_next(next),
-        None => write_field!(WINDOW_LIST.get(), back, next),
+    if let Some(previous) = WindowRef::from_ptr(previous) {
+        previous.set_z_next(next);
+    } else {
+        write_field!(WINDOW_LIST.get(), back, next);
     }
-    match WindowRef::from_ptr(next) {
-        Some(next) => next.set_z_previous(previous),
-        None => write_field!(WINDOW_LIST.get(), front, previous),
+    if let Some(next) = WindowRef::from_ptr(next) {
+        next.set_z_previous(previous);
+    } else {
+        write_field!(WINDOW_LIST.get(), front, previous);
     }
 }
 

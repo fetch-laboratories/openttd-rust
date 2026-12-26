@@ -1467,6 +1467,46 @@ mod startup_tests {
         });
     }
 
+    /// A key that enters the allow list is told to the client list, then marks the company's window.
+    /// One that is there tells nobody.
+    #[test]
+    fn a_new_key_of_the_allow_list_is_told_to_the_windows() {
+        use crate::window_func::testing::{Effect as Window, take};
+        colour_scope(|| {
+            let s = services(false, false);
+            let created =
+                do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid);
+            assert!(created.is_ok());
+            let company = CompanyID::from_base(ID);
+            set_current_company(company);
+            let told = [
+                Window::InvalidateWindowData(
+                    WindowClass::WC_CLIENT_LIST,
+                    WindowNumber::from_base(0),
+                    0,
+                    false,
+                ),
+                Window::SetWindowDirty(WindowClass::WC_COMPANY, company.into()),
+            ];
+            for expected in [&told[..], &[]] {
+                take();
+                cmd_company_allow_list_ctrl(
+                    s,
+                    crate::services::Cost(std::ptr::null_mut(), &COSTS),
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
+                    CmdCompanyAllowListCtrl {
+                        action: CompanyAllowListCtrlAction::CALCA_ADD,
+                        public_key: ByteSpan::of(&[b'a'; 64]),
+                    },
+                );
+                assert_eq!(take(), expected);
+            }
+            finish();
+        });
+    }
+
     /// A network client's new company switches the local company before the face and
     /// settings sync, and only when the client asked for it.
     #[test]

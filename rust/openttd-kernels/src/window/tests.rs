@@ -249,7 +249,7 @@ fn scheduled_news_is_told_once() {
     ACTION.set(|w, call| match (number(w), call) {
         // The second resize of the first window comes from the first one.
         (1, Call::Resize) => {
-            let resizes = CALLS.with_borrow(|calls| calls.len());
+            let resizes = CALLS.with_borrow(Vec::len);
             w.set_scheduled_resize(resizes == 1);
         }
         (1, Call::Data(5, true)) => w.invalidate_data(7, false),
