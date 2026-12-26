@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Ceilings are measured on the merged tip at each stocktake. A PR counts no speed; the stocktake does it for all of them. PRs never edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
+- Ceilings are measured on the merged tip at each stocktake. A PR counts no speed unless its reviewed plan names a hot-path check; the stocktake measures tip ceilings for all PRs. PRs never edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
 - Decisions use the mean of a scenario's last three speed-pass ratios on current [hardware](rust-migration.md#hardware), carried forward by projection (fewer until three exist).
 
 | Scenario | Ceiling | Band starts |

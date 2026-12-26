@@ -43,7 +43,6 @@
 ## Cost decisions
 
 - Estimate and decide every owner's cost by net fork C++ removed, counting C++ under `tools/` and `src/tests`, not original lines retired.
-- Decide an ownership port's cost at its first concrete boundary or evidence checkpoint from its fork-C++ change and tooling: make a bounded repair or explain the necessary cost specifically. Run the whole-fork metric there and at the integrating head only.
-- The roadmap shows each owner's issue estimate beside its measured change; a revised bound cites its evidence and sits next to the estimate. Do not add separate approval gates or replan solely to force a line ratio; fix source and boundary defects.
+- Decide an ownership port's cost at its first concrete boundary or evidence checkpoint from its fork-C++ change and tooling: make a bounded repair or explain the necessary cost specifically. Run the whole-fork metric there and at the integrating head only. Do not add separate approval gates or replan solely to force a line ratio; fix source and boundary defects.
 - Infrastructure (CI, caches and evidence plumbing) states its expected tooling size in its issue and prefers platform defaults such as LRU eviction and concurrency groups to custom controllers.
 - Root decides infrastructure cost at the first draft as for an ownership port; a change that raises paid CI cost needs the user's approval ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)). An overrun alone parks nothing. Infrastructure review fixes only defects that can change a game comparison or speed decision; hypothetical defects go in PR limits.

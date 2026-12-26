@@ -19,21 +19,12 @@ Pre-code plan reviews use the `Plan review` row with [plan review brief](plan-re
 
 Two limits hold at once:
 
-- **Implementers, for usage:** at most four are active at once ([ADR 0049](adr/0049-implementer-limit.md)). One counts while its turn runs, not while it waits on a job, a review, CI or the merge queue. A [partner](#several-implementers-on-one-work-order) counts; reviewers, planners, research and fathom agents do not.
-- **Open ports, for the machine:** six slots (seven until 2026-12-26, when builds waited 40 to 60 minutes for a build slot with the processor at 97%). A port holds one from dispatch until it merges or stops, waits included. A running profile or deep check holds one; tools and fathom PRs hold none. Root may change the number to suit the machine: up when build slots stand empty, down while ports wait more than about 20 minutes for one. When the user lifts the implementer limit, this limit stays.
+- **Implementers, for usage:** at most four are active at once ([ADR 0049](adr/0049-implementer-limit.md)). One counts while its turn runs, not while it waits on a job, a review, CI or the merge queue. Reviewers, planners, research and fathom agents do not count.
+- **Open ports, for the machine:** six slots. A port holds one from dispatch until it merges or stops, waits included. A running profile or deep check holds one; tools and fathom PRs hold none. Root may change the number to suit the machine: up when build slots stand empty, down while ports wait more than about 20 minutes for one. When the user lifts the implementer limit, this limit stays.
 
 This machine runs only this project, so use all of it.
 
 Two build slots share all full builds and preflights and serve them in order, so dispatches need no spacing. An implementer starts its first native build without asking, once its Rust tests pass.
-
-### Several implementers on one work order
-
-For a large port that other PRs wait on. Partners shorten only the writing.
-
-- **When.** The reviewed plan has [parallel parts](planner-brief.md#the-plan) of about 600 changed lines or more each. At most one lead and two partners.
-- **Lead.** An ordinary implementer that owns the branch, the PR and one part. It first commits what the parts share (records, types, table headers), pushes it and tells root its SHA. It alone runs the native build, CTest, simulations, preflight, CI and reviews, on the joined tree.
-- **Partner.** Root starts one per remaining part once the shared commit is pushed. Root then sends the lead each partner's thread ID, so that questions and heads do not pass through root. It works in its own worktree on `<lead's branch>-part-<n>`, edits only its part's files, and checks with `cargo check`, Clippy, the unit tests of its modules and single C++ objects; it starts no full build, preflight, simulation, CI run or reviewer. It pushes, names its head and what it did not check to the lead's thread, and is finished.
-- **Joining.** The lead merges each part's branch as it arrives. A change a part needs outside its files goes to the lead as a message, not as an edit. Fixes after the join are the lead's alone.
 
 ## Spawning
 
@@ -41,8 +32,6 @@ For a large port that other PRs wait on. Partners shorten only the writing.
   > Plan the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/planner-brief.md`. You are <name>, on <model> at <effort> effort. Root's thread is <thread ID>.
 - Implementer (adding only facts not in the plan or docs, e.g. base changes since planning):
   > Implement the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/implementer-brief.md`. You are <name>, on <model> at <effort> effort. Complete the whole task. Root's thread is <thread ID>.
-- Partner (`isolation: "worktree"`):
-  > Implement part <n> of <entry name> (<issue URL>) as a partner under `docs/team.md#several-implementers-on-one-work-order` and `docs/implementer-brief.md`. Start your branch from <SHA>. You are <name>, on <model> at <effort> effort. The lead's thread is <thread ID>; root's thread is <thread ID>.
 - [Fathom](skills/fathom/SKILL.md) (separate thread via `t3_thread_launch`, without waiting): role-table model/effort as `modelSelection`, `workspaceStrategy: {type: "root"}`, case-naming title, stable `clientRequestId`, prompt `/fathom <case issue URL>`.
 - Name each fresh agent for its task; its name is its attribution. The spawn message supplies the child's model and effort (hosts do not report them); reviewers always run on their role-table row (`Plan review` or `Independent review`), never the parent's model.
 - Do not message agents started by an earlier root (their turn ends wake that thread); resume unfinished work with a fresh agent taking over via `ci.py comment PR --agent PATH --take-over COMMENT_ID`.
