@@ -69,7 +69,7 @@ pub(crate) fn get_track_types(
 }
 
 /// `RoadTypeScopeResolver`: resolver for the roadtype scope.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RoadTypeScopeResolver {
     /// Tracktile. For track on a bridge this is the southern bridgehead.
     tile: TileIndex,

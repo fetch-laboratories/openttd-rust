@@ -190,7 +190,7 @@ pub(crate) const ROTSG_END: usize = RoadTypeSpriteGroup::ROTSG_END.to_underlying
 /// inside one accessor call. An element never moves: the string mappings of Action 0 hold the
 /// addresses of its `strings` until `FinaliseStringMapping`. `NewGRF` loading alone changes the
 /// types, outside the game loop and command execution.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct RoadTypeInfoRef(pub(crate) *mut RoadTypeInfo);
 
 /// `GetRoadTypeInfo`: returns a pointer to the Roadtype information for a given roadtype.

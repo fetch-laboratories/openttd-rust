@@ -30,7 +30,7 @@ use crate::type_registry::get_reverse_rail_type_translation;
 use std::ptr::{self, NonNull};
 
 /// `RailTypeScopeResolver`: resolver for the railtype scope.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RailTypeScopeResolver {
     /// Tracktile. For track on a bridge this is the southern bridgehead.
     tile: TileIndex,

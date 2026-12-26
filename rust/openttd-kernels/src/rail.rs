@@ -274,7 +274,7 @@ impl RailTypeInfo {
 
 /// A `RailTypeInfo *`: an element of `_railtypes`, which lives for the process, so that a handle
 /// may be kept across any call. What a member holds is read again at each call.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct RailTypeInfoRef(pub(crate) *mut RailTypeInfo);
 
 /// `GetRailTypeInfo`: returns a pointer to the Railtype information for a given railtype.

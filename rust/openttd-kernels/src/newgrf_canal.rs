@@ -144,7 +144,7 @@ pub(crate) fn finalise_canals(shared: &Shared) {
 }
 
 /// `CanalScopeResolver`: scope resolver of a canal tile.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CanalScopeResolver {
     /// Tile containing the canal.
     pub(crate) tile: TileIndex,
