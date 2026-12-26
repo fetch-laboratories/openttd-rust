@@ -136,14 +136,13 @@ def drag(
     end: tuple[int, int],
     wait: int = 10,
     button: int = LEFT,
-    motion_count: int = DRAGGING,
 ) -> Step:
     """Hold a button from one position to another. The harness's default scroll mode
     lets the mouse move while the right button scrolls a view."""
     (x, y), (to_x, to_y) = start, end
     path = [
-        (x + (to_x - x) * i // motion_count, y + (to_y - y) * i // motion_count)
-        for i in range(1, motion_count + 1)
+        (x + (to_x - x) * i // DRAGGING, y + (to_y - y) * i // DRAGGING)
+        for i in range(1, DRAGGING + 1)
     ]
     act = (
         f"button down {button} {x} {y}",
@@ -159,6 +158,13 @@ def drag(
         act,
         wait,
     )
+
+
+def jump(label: str, start: tuple[int, int], end: tuple[int, int]) -> Step:
+    """A drag in one motion, so that nothing sees the places between."""
+    step = drag(label, start, end)
+    act = (*step.act[:2], *motions([end]), step.act[-1])
+    return replace(step, what=f"{step.what} in one motion", act=act)
 
 
 def hold(label: str, x: int, y: int, rounds: int, wait: int = 10) -> Step:
@@ -1183,12 +1189,7 @@ industry_list = CTRL+SHIFT+J
             drag("subsidies: move them down", (250, 30), (350, 310)),
             key("open the town directory", "f5"),
             # It was above the subsidies until now, so only its lower edge snaps.
-            drag(
-                "town directory: jump beside them",
-                (60, 30),
-                (164, 116),
-                motion_count=1,
-            ),
+            jump("town directory: jump beside them", (60, 30), (164, 116)),
             drag("town directory: snap to their left edge", (164, 116), (166, 118)),
             drag("town directory: move it away", (160, 114), (400, 40)),
             drag("town directory: make it larger", (564, 222), (600, 263)),

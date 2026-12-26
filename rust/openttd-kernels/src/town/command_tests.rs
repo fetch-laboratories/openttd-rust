@@ -30,7 +30,7 @@ use crate::table::strings::{STR_ERROR_BRIBE_FAILED, STR_ERROR_STATUE_NO_SUITABLE
 use crate::test_kit::{
     FAKE_COMMAND_COSTS, FakeCost, RecordedCost, TestCompanies, TestStations, leak,
 };
-use crate::test_tables::{self as tables, noop0};
+use crate::test_tables as tables;
 use crate::window_func::testing::{self as windows, Effect};
 use std::cell::Cell;
 use std::ptr;
