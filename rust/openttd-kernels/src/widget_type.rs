@@ -877,21 +877,16 @@ pub(crate) fn find_widget(
 
 /// `Scrollbar`: the scrollbar part of a scrollbar widget. It holds the address of the whole widget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ScrollbarRef(WidgetRef);
+pub(crate) struct ScrollbarRef(pub(crate) WidgetRef);
 
 impl ScrollbarRef {
-    /// The scrollbar of a widget, which is one.
-    pub(crate) const fn new(widget: WidgetRef) -> Self {
-        Self(widget)
-    }
-
     record_accessors! {
         self => self.0.as_ptr(), scrollbar;
-        /// Number of elements in the list.
+        /// `GetCount`: number of elements in the list.
         both count, store_count: i32;
-        /// Number of visible elements of the scroll bar.
+        /// `GetCapacity`: number of visible elements of the scroll bar.
         both cap, store_cap: i32;
-        /// Index of first visible item of the list.
+        /// `GetPosition`: index of first visible item of the list.
         both pos, store_pos: i32;
         /// Distance to scroll, when pressing the buttons or using the wheel.
         both stepsize, store_stepsize: i32;

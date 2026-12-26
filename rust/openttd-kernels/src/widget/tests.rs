@@ -104,7 +104,7 @@ fn keys_move_through_a_list_and_stop_at_its_ends() {
     );
     let widget = WidgetRef::from_ptr(&raw mut record).unwrap();
     let press = |count: usize, page: usize, from: i32, key: Key| {
-        let sb = ScrollbarRef::new(widget);
+        let sb = ScrollbarRef(widget);
         sb.set_count(count);
         sb.set_capacity(page);
         let mut position = from;

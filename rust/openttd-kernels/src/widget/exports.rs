@@ -31,7 +31,7 @@ fn live(nwid: *mut WidgetRecord) -> WidgetRef {
 
 /// The scrollbar that C++ names by its widget.
 fn scrollbar_of(sb: *mut WidgetRecord) -> ScrollbarRef {
-    ScrollbarRef::new(live(sb))
+    ScrollbarRef(live(sb))
 }
 
 /// The address of a widget, or null.

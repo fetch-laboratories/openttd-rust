@@ -118,21 +118,6 @@ fn clamp_to_size_type(value: usize) -> i32 {
 
 /// `Scrollbar`.
 impl ScrollbarRef {
-    /// `GetCount`: gets the number of elements in the list.
-    pub(crate) fn get_count(self) -> i32 {
-        self.count()
-    }
-
-    /// `GetCapacity`: gets the number of visible elements of the scrollbar.
-    pub(crate) fn get_capacity(self) -> i32 {
-        self.cap()
-    }
-
-    /// `GetPosition`: gets the position of the first visible element in the list.
-    pub(crate) fn get_position(self) -> i32 {
-        self.pos()
-    }
-
     /// `SetStepSize`: set the distance to scroll when using the buttons or the wheel.
     pub(crate) fn set_step_size(self, stepsize: usize) {
         native_assert!(stepsize > 0);
@@ -211,12 +196,12 @@ impl ScrollbarRef {
     /// otherwise it will be shown either at the bottom or top of the window depending on where in
     /// the list it was.
     pub(crate) fn scroll_towards(self, position: i32) {
-        if position < self.get_position() {
+        if position < self.pos() {
             // scroll up to the item
             self.set_position(position);
-        } else if position >= self.get_position().wrapping_add(self.get_capacity()) {
+        } else if position >= self.pos().wrapping_add(self.cap()) {
             // scroll down so that the item is at the bottom
-            self.set_position(position.wrapping_sub(self.get_capacity()).wrapping_add(1));
+            self.set_position(position.wrapping_sub(self.cap()).wrapping_add(1));
         }
     }
 
@@ -234,9 +219,9 @@ impl ScrollbarRef {
     ) -> i32 {
         let mut pos = w.get_row_from_widget(clickpos, widget, padding, line_height);
         if pos != i32::MAX {
-            pos = pos.wrapping_add(self.get_position());
+            pos = pos.wrapping_add(self.pos());
         }
-        if pos < 0 || pos >= self.get_count() {
+        if pos < 0 || pos >= self.count() {
             NPOS
         } else {
             pos
@@ -267,19 +252,19 @@ impl ScrollbarRef {
             // scroll down by one
             WindowKeyCodes::WKC_DOWN => list_position.wrapping_add(1),
             // scroll up a page
-            WindowKeyCodes::WKC_PAGEUP => list_position.wrapping_sub(self.get_capacity()),
+            WindowKeyCodes::WKC_PAGEUP => list_position.wrapping_sub(self.cap()),
             // scroll down a page
-            WindowKeyCodes::WKC_PAGEDOWN => list_position.wrapping_add(self.get_capacity()),
+            WindowKeyCodes::WKC_PAGEDOWN => list_position.wrapping_add(self.cap()),
             // jump to beginning
             WindowKeyCodes::WKC_HOME => 0,
             // jump to end
-            WindowKeyCodes::WKC_END => self.get_count().wrapping_sub(1),
+            WindowKeyCodes::WKC_END => self.count().wrapping_sub(1),
             _ => return EventState::ES_NOT_HANDLED,
         };
 
         // If there are no elements, there is nothing to scroll/update.
-        if self.get_count() != 0 {
-            *list_position = clamp(new_pos, 0, self.get_count().wrapping_sub(1));
+        if self.count() != 0 {
+            *list_position = clamp(new_pos, 0, self.count().wrapping_sub(1));
         }
         EventState::ES_HANDLED
     }
@@ -287,8 +272,8 @@ impl ScrollbarRef {
     /// `ScrollRect`: apply 'scroll' to a rect to be drawn in. `resize_step` is the resize step of
     /// the widget/scrollbar (1 if the scrollbar is pixel-based.) Returns the scrolled rect.
     pub(crate) fn scroll_rect(self, mut r: Rect, resize_step: i32) -> Rect {
-        let count = self.get_count().wrapping_mul(resize_step);
-        let position = self.get_position().wrapping_mul(resize_step);
+        let count = self.count().wrapping_mul(resize_step);
+        let position = self.pos().wrapping_mul(resize_step);
 
         if self.is_vertical() {
             r.top = r.top.wrapping_sub(position);

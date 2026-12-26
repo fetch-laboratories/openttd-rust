@@ -18,8 +18,7 @@ use crate::math::{ceil_div, lcm};
 use crate::services_assert::native_assert;
 use crate::widget_type::stacked_zero_size_planes::{SZSP_BEGIN, SZSP_HORIZONTAL, SZSP_VERTICAL};
 use crate::widget_type::{
-    NWidContainerFlag, NWidgetClass, ScrollOffsets, ScrollbarRef, SizingType, WidgetLookup,
-    WidgetRef,
+    NWidContainerFlag, NWidgetClass, ScrollOffsets, SizingType, WidgetLookup, WidgetRef,
 };
 use crate::window_gui::{WidgetSize, WindowRef};
 use crate::zoom_func::scale_gui_trad;
@@ -649,7 +648,7 @@ impl WidgetRef {
             // Need to scroll down -> Scroll to the bottom.
             // However, last entry has no 'pip_inter' underneath, and we must stay below the count
             // of the scrollbar.
-            if sb.get_position() < vpos {
+            if sb.pos() < vpos {
                 vpos = vpos
                     .wrapping_add(self.widget_h())
                     .wrapping_sub(self.pip_inter().into())
@@ -860,11 +859,9 @@ impl WidgetRef {
             },
             base_offs_y: 0,
         };
-        if let Some(position) = self.matrix_scrollbar().map(ScrollbarRef::get_position) {
-            if self
-                .matrix_scrollbar()
-                .is_some_and(ScrollbarRef::is_vertical)
-            {
+        if let Some(sb) = self.matrix_scrollbar() {
+            let position = sb.pos();
+            if sb.is_vertical() {
                 offsets.start_y = position / widget_h;
                 offsets.base_offs_y = offsets
                     .start_y

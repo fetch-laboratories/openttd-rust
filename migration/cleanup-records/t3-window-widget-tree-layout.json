@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/widget.rs | impl WidgetRef > fn apply_aspect_ratio | allow clippy::cast_precision_loss",
+    "before": 0,
+    "after": 1,
+    "operation": "widget::WidgetRef::apply_aspect_ratio",
+    "source_contract": "`NWidgetBase::ApplyAspectRatio` (src/widget.cpp) multiplies and divides a uint by a float, which converts it to the nearest float.",
+    "existing_alternatives": "Rust has no conversion of a u32 to f32 but `as`; the standard library offers `From` only up to 16 bits.",
+    "reason": "The rounding of the conversion is the original's and reaches the smallest size of a widget.",
+    "retirement_condition": "When the aspect ratio of a widget changes from the original's float.",
+    "retiring_owner": "none: the original's arithmetic"
+  }
+]

@@ -77,7 +77,6 @@ use crate::gfx_func::text::{get_string_bounding_box, get_string_height};
 use crate::gfx_type::{Colours, FontSize, SpriteID, StringAlignment, TextColour};
 use crate::language::current_text_dir;
 use crate::math::is_inside_bs;
-use crate::raw_field::{read_field, write_field};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_client;
 use crate::sprites::{
@@ -198,28 +197,38 @@ fn compute_max_size(base: u32, max_space: u32, step: u32) -> u32 {
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static LEAF_DIMENSIONS: GameState<LeafDimensions> = GameState::new(LeafDimensions::UNKNOWN);
 
-/// `NWidgetLeaf::InvalidateDimensionCache`: reset the cached dimensions.
-#[expect(unsafe_code, reason = "a store to this module's variable")]
-fn invalidate_leaf_dimension_cache() {
-    // SAFETY: The contract of `widget_type.rs`; the store takes no reference.
-    unsafe { LEAF_DIMENSIONS.get().write(LeafDimensions::UNKNOWN) };
+/// The cached sizes.
+#[expect(unsafe_code, reason = "copies this module's variable")]
+fn leaf_dimensions() -> LeafDimensions {
+    // SAFETY: The contract of `widget_type.rs`; the copy takes no reference.
+    unsafe { LEAF_DIMENSIONS.get().read() }
 }
 
-/// The cached size of a box, which is `measure`d and padded first if its width is still zero.
+/// Replace the cached sizes.
+#[expect(unsafe_code, reason = "a store to this module's variable")]
+fn store_leaf_dimensions(dimensions: LeafDimensions) {
+    // SAFETY: The contract of `widget_type.rs`; the store takes no reference.
+    unsafe { LEAF_DIMENSIONS.get().write(dimensions) };
+}
+
+/// `NWidgetLeaf::InvalidateDimensionCache`: reset the cached dimensions.
+fn invalidate_leaf_dimension_cache() {
+    store_leaf_dimensions(LeafDimensions::UNKNOWN);
+}
+
+/// The cached size of a box, which is measured and padded first if its width is still zero.
 macro_rules! cached_dimension {
-    ($box:ident, $measure:expr, $padding:expr) => {{
-        if read_field!(LEAF_DIMENSIONS.get(), $box.width) == 0 {
-            write_field!(LEAF_DIMENSIONS.get(), $box, padded($measure, $padding));
+    ($box:ident, $measure:expr, $padding:expr $(,)?) => {{
+        let mut dimensions = leaf_dimensions();
+        if dimensions.$box.width == 0 {
+            dimensions.$box = padded($measure, $padding);
+            store_leaf_dimensions(dimensions);
         }
-        read_field!(LEAF_DIMENSIONS.get(), $box)
+        dimensions.$box
     }};
 }
 
 /// The size of a box of a window, with the padding around its image, and that padding.
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads and stores of this module's cached sizes"
-)]
 fn box_dimension(tp: WidgetType) -> (Dimension, Dimension) {
     let scaled = widget_dimensions();
     let padding = padding_size(match tp {
@@ -260,10 +269,6 @@ fn box_dimension(tp: WidgetType) -> (Dimension, Dimension) {
 }
 
 /// The size of the drop-down part of a button, with its padding.
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads and stores of this module's cached sizes"
-)]
 fn dropdown_dimension() -> Dimension {
     cached_dimension!(
         dropdown,
@@ -1215,9 +1220,8 @@ impl WidgetRef {
     /// to the button or to the drop-down. Returns whether the point refers to the button.
     ///
     /// Note: the magic constants are also used at `DrawButtonDropdown`.
-    #[expect(unsafe_code, reason = "a load of one of this module's cached sizes")]
     fn button_hit(self, pt: Point) -> bool {
-        let dropdown_width = read_field!(LEAF_DIMENSIONS.get(), dropdown.width);
+        let dropdown_width = leaf_dimensions().dropdown.width;
         if current_text_dir() == TextDirection::TD_LTR {
             let button_width = self
                 .pos_x()
