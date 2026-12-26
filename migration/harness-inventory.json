@@ -202,6 +202,7 @@
   "generate-tgp-settings-3-256x128-31337",
   "gui-config-errors",
   "gui-drawing",
+  "gui-extra-viewport",
   "gui-highlight",
   "gui-newgrf-lookups",
   "gui-options",
