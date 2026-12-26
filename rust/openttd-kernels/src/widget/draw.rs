@@ -166,11 +166,12 @@ fn draw_inset(r: Rect, colour: Colours, str: &[u8], style: TextStyle) {
     reason = "DrawMatrix divides an int by an unsigned number of columns or rows (widget.cpp)"
 )]
 fn matrix_step(extent: i32, num: u32, resize: u32) -> (i32, i32) {
-    if num == 0 {
-        let step = resize.cast_signed();
-        (step, extent / step)
-    } else {
-        ((extent as u32 / num).cast_signed(), num.cast_signed())
+    match (extent as u32).checked_div(num) {
+        Some(step) => (step.cast_signed(), num.cast_signed()),
+        None => {
+            let step = resize.cast_signed();
+            (step, extent / step)
+        }
     }
 }
 

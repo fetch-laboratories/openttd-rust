@@ -279,9 +279,15 @@ pub(crate) fn draw_sprite_ignore_padding(
     align: StringAlignment,
 ) {
     let (d, offset) = get_sprite_size_without_offset(img);
-    let p = get_aligned_position(r, d, align);
-    let (x, y) = (p.x.wrapping_sub(offset.x), p.y.wrapping_sub(offset.y));
-    draw_sprite(img, pal, x, y, None, gui_zoom());
+    let Point { x, y } = get_aligned_position(r, d, align);
+    draw_sprite(
+        img,
+        pal,
+        x.wrapping_sub(offset.x),
+        y.wrapping_sub(offset.y),
+        None,
+        gui_zoom(),
+    );
 }
 
 /// A sprite, and how and where to draw it.
