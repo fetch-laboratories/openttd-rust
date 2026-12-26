@@ -1086,6 +1086,11 @@ ORIGINAL_STATICS = (
         "src/console_cmds.cpp: _scheduled_monthly_script",
     ),
     OriginalStatic(
+        f"{RUST}/hotkeys.rs",
+        "HOTKEYS_FILE",
+        "src/hotkeys.cpp: _hotkeys_file",
+    ),
+    OriginalStatic(
         f"{RUST}/window/desc.rs",
         "WINDOWS_FILE",
         "src/window.cpp: _windows_file",

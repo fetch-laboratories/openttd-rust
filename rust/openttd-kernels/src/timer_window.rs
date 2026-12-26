@@ -499,7 +499,7 @@ mod tests {
     }
     /// A window that is not open, whose number is a letter.
     fn window(name: char) -> WindowRef {
-        let record = WindowRecord::new(&NO_HANDLER, std::ptr::null_mut());
+        let record = WindowRecord::new(&raw const NO_HANDLER, std::ptr::null_mut());
         let w = WindowRef::new(Box::leak(Box::new(record)));
         w.set_window_number(WindowNumber::from_base(u32::from(name).cast_signed()));
         w
