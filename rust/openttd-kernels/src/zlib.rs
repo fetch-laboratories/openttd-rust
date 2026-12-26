@@ -281,20 +281,6 @@ impl Drop for Inflate {
 
 /// `crc32`: the checksum `crc` of some bytes, continued over `data`. That of no bytes is 0.
 #[expect(unsafe_code, reason = "a call of the library on live bytes")]
-#[cfg_attr(
-    not(any(windows, target_pointer_width = "32")),
-    expect(
-        clippy::cast_possible_truncation,
-        reason = "a checksum of 32 bits in the library's unsigned long"
-    )
-)]
-#[cfg_attr(
-    any(windows, target_pointer_width = "32"),
-    expect(
-        trivial_numeric_casts,
-        reason = "the library's unsigned long has 32 bits here"
-    )
-)]
 pub(crate) fn crc32(mut crc: u32, data: &[u8]) -> u32 {
     unsafe extern "C" {
         #[link_name = "crc32"]
@@ -302,7 +288,10 @@ pub(crate) fn crc32(mut crc: u32, data: &[u8]) -> u32 {
     }
     for part in data.chunks(c_uint::MAX as usize) {
         // SAFETY: `part` is readable for its length, which a `uInt` holds.
-        crc = unsafe { zlib_crc32(c_ulong::from(crc), part.as_ptr(), bounded(part.len())) } as u32;
+        let sum = unsafe { zlib_crc32(c_ulong::from(crc), part.as_ptr(), bounded(part.len())) };
+        // The low 32 bits of a `uLong`, which has no more on Windows.
+        let [a, b, c, d, ..] = sum.to_le_bytes();
+        crc = u32::from_le_bytes([a, b, c, d]);
     }
     crc
 }
