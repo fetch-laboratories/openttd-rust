@@ -83,12 +83,10 @@ Running beside the ports, without a slot: **#1533** (memory check: the tool chan
 Planned and reviewed, waiting only for a slot:
 1. **#730 PR 2** (network: client list, chat, RCON, timers; 4,300 to 5,000), beside PR 1. PR 5 takes the 19 console commands and four hooks left of #1399, which is closed.
 
-Being planned: **#1406 PR 2** (save filters, save thread, load and save control; about 4,500; PR 1 merged at m390), which takes the next free slot.
-
 Planned and reviewed, waiting on an open port:
-- **#1507 PR 4b** (mouse and wheel; 3,350), on 4a's shared commit: next free slot after #1406 PR 2. **PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
+- **#1507 PR 4b** (mouse and wheel; 3,350), on 4a's shared commit: next free slot. **PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
 - **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, on the scenes of PR 2a (merged at m391). PR 3b (rail; 2,300 to 2,900) after both.
-- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), after #1554 and #1405 (#1559), better after #1556; its scenario can start now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a, #1406 PR 2 and #1556: it ends phase 4.
+- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), after #1554 and #1405 (#1559); its scenario can start now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a and #1406 PR 2: it ends phase 4.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
@@ -127,10 +125,10 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
-| #1507 PR 3a (window list, closing, focus, invalidation, repainting; #1554) | Its last base update, after merge 392 (#1555). 3b is written by the same agent and follows |
-| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; 3,250) and PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; 3,250), side by side | Written on PR 3b's local commit; merge after 3b, which follows #1554 by the same agent |
+| #1507 PR 3a (window list, closing, focus, invalidation, repainting; #1554) | The checks of its last base update, which root has approved. 3b (`818c55eafe`, a checkpoint) is written by the same agent and follows |
+| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; 3,250) and PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; 3,250), side by side | 4a rebases onto 3b's `818c55eafe`, then 5a onto 4a's shared commit; they merge after 3b, which follows #1554 by the same agent |
 | #730 PR 1 (network: connecting, server names; 2,700 to 3,600), which ends #693's retries | Nothing |
-| #1523 PR 1b (crash handling and the OS layer; #1556) | Its base update after merge 389, then its re-check. #1406 PR 2 is better after it |
+| #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; one PR) | Part A (filters, libraries) needs nothing; the rest is written on #1559, and is better after #1554. It changes two workflow files: root reads them and requests its bootstrap Full |
 | #1405 (screenshots, image import; 4,700 to 5,300; it closes the issue) | Nothing. It changes two workflow files: root reads them and requests its bootstrap Full |
 
 | Work | State | Next action |
