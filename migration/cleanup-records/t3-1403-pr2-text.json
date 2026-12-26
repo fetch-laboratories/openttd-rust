@@ -45,7 +45,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/drawing-primitives-console.cpp": 157,
+      "tools/simulation/drawing-primitives-console.cpp": 158,
       "tools/simulation/strings-console.cpp": 2
     },
     "reason": "The text part of the console adapter of drawing-primitives, compiled into both games: the pixels and result of each drawing call in a left-to-right and a right-to-left language, and what each measuring function returns. The adapter of strings-languages reads the ellipsis from the loaded pack, as GetEllipsis has no C++ caller left.",

@@ -727,6 +727,7 @@ static void SingleLines(const std::string &prefix, const Part &part)
 		step(name("short"), Expect::Drawn, l + 3, r - 3, t + 8, SHORT_TEXT, TC_WHITE, across.align);
 		step(name("short-odd"), Expect::Drawn, l + 3, r - 4, t + 8, SHORT_TEXT, TC_WHITE, across.align);
 		step(name("hebrew"), Expect::Drawn, l + 3, r - 3, t + 8, HEBREW_TEXT, TC_WHITE, across.align);
+		step(name("icon"), Expect::Drawn, l + 3, r - 3, t + 8, "a" + Chars(SCC_TRAIN) + "b", TC_WHITE, across.align);
 		step(name("truncated"), Expect::Drawn, l + 5, l + 60, t + 8, LONG_TEXT, TC_WHITE, across.align);
 		step(name("truncated-odd"), Expect::Drawn, l + 5, l + 59, t + 8, LONG_TEXT, TC_WHITE, across.align);
 		step(name("truncated-hebrew"), Expect::Drawn, l + 5, l + 28, t + 8, HEBREW_TEXT, TC_WHITE, across.align);

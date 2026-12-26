@@ -338,14 +338,14 @@ pub(crate) fn get_string_height(str: &[u8], maxw: i32, fontsize: FontSize) -> i3
 }
 
 /// `GetStringLineCount`: calculates number of lines of string. The string is changed to a
-/// multiline string if needed. `maxw` is the maximum string width.
+/// multiline string if needed. `max_w` is the maximum string width.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     reason = "the original's conversion of the number of lines to `uint` and `int`"
 )]
-pub(crate) fn get_string_line_count(str: &[u8], maxw: i32) -> i32 {
-    Layouter::new(str, maxw, FontSize::FS_NORMAL).lines().len() as i32
+pub(crate) fn get_string_line_count(str: &[u8], max_w: i32) -> i32 {
+    Layouter::new(str, max_w, FontSize::FS_NORMAL).lines().len() as i32
 }
 
 /// `DrawStringMultiLine`: draw string, possibly over multiple lines.
@@ -359,16 +359,16 @@ pub(crate) fn draw_string_multi_line(r: Rect, str: &[u8], style: TextStyle) -> i
         right,
         bottom,
     } = r;
-    let maxw = right.wrapping_sub(left).wrapping_add(1);
-    let maxh = bottom.wrapping_sub(top).wrapping_add(1);
+    let max_w = right.wrapping_sub(left).wrapping_add(1);
+    let max_h = bottom.wrapping_sub(top).wrapping_add(1);
 
     // It makes no sense to even try if it can't be drawn anyway, or
     // do we really want to support fonts of 0 or less pixels high?
-    if maxh <= 0 {
+    if max_h <= 0 {
         return top;
     }
 
-    let layout = Layouter::new(str, maxw, style.fontsize);
+    let layout = Layouter::new(str, max_w, style.fontsize);
     let total_height = layout.get_bounds().1.cast_signed();
     let mut y = match style.align.vertical() {
         StringAlignment::SA_TOP => top,
@@ -556,7 +556,7 @@ pub unsafe extern "C" fn openttd_rust_get_string_list_bounding_box(
         size.write(get_string_list_bounding_box(
             ffi_slice(list, count),
             fontsize,
-        ))
+        ));
     };
 }
 
