@@ -17,13 +17,44 @@
 #include "table/strings.h"
 #include "zoom_func.h"
 
-/** Defined in window.cpp; each description adds itself. */
-extern std::vector<WindowDesc *> *_window_descs;
+#ifndef WITH_RUST
+using OpenTTDWindowDesc = WindowDesc; // The candidate's name for the members, which a description of either language has.
+#endif
+
+/** The path of a source file below src/. */
+[[maybe_unused]] static std::string_view BelowSrc(std::string_view path) { return path.substr(path.rfind("src/") + 4); }
+
+/** A description with its source file, and a number that rises with its place there. */
+struct Listed {
+	OpenTTDWindowDesc *desc;
+	std::string_view file;
+	uint32_t place;
+};
 
 #ifdef WITH_RUST
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang.header; }
+static std::string_view Key(const OpenTTDWindowDesc &desc) { return RustByteSpanView(desc.ini_key); }
+
+/** The descriptions of both languages. */
+static std::vector<Listed> List()
+{
+	std::vector<Listed> list;
+	for (const OpenTTDWindowDescEntry &entry : WindowDescs()) list.emplace_back(entry.desc, RustByteSpanView(entry.file), entry.place);
+	return list;
+}
 #else
+/** Defined in window.cpp; each description adds itself. */
+extern std::vector<WindowDesc *> *_window_descs;
+
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang; }
+static std::string_view Key(const OpenTTDWindowDesc &desc) { return desc.ini_key; }
+
+static std::vector<Listed> List()
+{
+	std::vector<Listed> list;
+	for (WindowDesc *desc : *_window_descs) list.emplace_back(desc, BelowSrc(desc->source_location.file_name()), desc->source_location.line());
+	return list;
+}
 #endif
 
 /** The one layout whose widgets are printed instead of the digests of all; empty for the digests. */
@@ -122,7 +153,7 @@ struct LayoutWindow : Window {
 	/** The one widget that fills in steps of several pixels. Two of them side by side may never fit, which the containers refuse. */
 	WidgetID stepped = INVALID_WIDGET;
 
-	LayoutWindow(WindowDesc &desc) : Window(desc)
+	LayoutWindow(OpenTTDWindowDesc &desc) : Window(desc)
 	{
 		this->window_class = desc.cls;
 		this->window_number = INT32_MAX; // No window of the game has it.
@@ -233,9 +264,10 @@ static void PrintMatrices(Window *w)
 		NWidgetMatrix *matrix = w->GetWidget<NWidgetMatrix>(id);
 		matrix->SetPIP(2, 1, 5); // Right to left swaps the first and the last, which are equal in the original.
 		for (WidgetType type : {WWT_EMPTY, NWID_VSCROLLBAR, NWID_HSCROLLBAR}) {
-			std::unique_ptr<NWidgetScrollbar> sb;
-			if (type != WWT_EMPTY) sb = std::make_unique<NWidgetScrollbar>(type, COLOUR_GREY, 0);
-			matrix->SetScrollbar(sb.get());
+			std::unique_ptr<NWidgetBase> bar;
+			if (type != WWT_EMPTY) bar = MakeNWidgets(std::array{NWidget(type, COLOUR_GREY, 0)}, nullptr);
+			NWidgetScrollbar *sb = bar == nullptr ? nullptr : static_cast<NWidgetScrollbar *>(bar->GetWidgetOfType(type));
+			matrix->SetScrollbar(sb);
 			for (int count : {0, 1, 7, 40}) {
 				for (bool is_larger : {false, true}) {
 					matrix->SetClicked(-1);
@@ -243,13 +275,13 @@ static void PrintMatrices(Window *w)
 					LayOutSmallest(w);
 					if (is_larger) LayOutLarger(w, MIDDLE.width, MIDDLE.height);
 					const std::string name = fmt::format("matrix/{}/{}/{}/{}", id, static_cast<int>(type), count, is_larger ? "larger" : "smallest");
-					Print(w, name, matrix, sb.get());
+					Print(w, name, matrix, sb);
 					if (sb == nullptr || count == 0) continue;
 					/* A part of an element is scrolled out of view. */
 					sb->SetPosition(ScaleGUITrad(13));
-					Print(w, name + "/scrolled", matrix, sb.get());
+					Print(w, name + "/scrolled", matrix, sb);
 					matrix->SetClicked(count - 1);
-					Print(w, name + "/clicked", matrix, sb.get());
+					Print(w, name + "/clicked", matrix, sb);
 				}
 			}
 			matrix->SetClicked(-1);
@@ -303,7 +335,7 @@ static void ReplaceVersion(Window *w)
 }
 
 /** Every layout of a description that needs no window of its own class. */
-static void PrintDescription(WindowDesc &desc)
+static void PrintDescription(OpenTTDWindowDesc &desc)
 {
 	LayoutWindow *w = new LayoutWindow(desc);
 	LayOutSmallest(w);
@@ -347,14 +379,14 @@ static void PrintOpened(Window *w, const std::string &name)
 }
 
 /** The two windows with widgets that insist on their own class of window. */
-static bool PrintOwnWindow(const WindowDesc &desc)
+static bool PrintOwnWindow(const OpenTTDWindowDesc &desc)
 {
-	if (desc.ini_key == "smallmap") {
+	if (Key(desc) == "smallmap") {
 		ShowSmallMap();
 		PrintOpened(FindWindowById(WC_SMALLMAP, 0), "");
 		return true;
 	}
-	if (desc.ini_key == "settings_newgrf") {
+	if (Key(desc) == "settings_newgrf") {
 		for (bool is_editable : {true, false}) {
 			ShowNewGRFSettings(is_editable, true, false, _grfconfig_newgame);
 			PrintOpened(FindWindowById(WC_GAME_OPTIONS, WN_GAME_OPTIONS_NEWGRF_STATE), is_editable ? "" : "read-only/");
@@ -366,22 +398,18 @@ static bool PrintOwnWindow(const WindowDesc &desc)
 
 /** A description, by its source file and its place among those of the file. */
 struct Described {
-	WindowDesc *desc;
+	OpenTTDWindowDesc *desc;
 	std::string name;
 };
 
 static std::vector<Described> Descriptions()
 {
-	/* Writing the configuration sorts the list by another key. */
-	std::vector<WindowDesc *> descs = *_window_descs;
-	auto file = [](const WindowDesc *desc) {
-		std::string_view path = desc->source_location.file_name();
-		return path.substr(path.rfind("src/") + 4);
-	};
-	std::ranges::sort(descs, {}, [&](const WindowDesc *desc) { return std::pair(file(desc), desc->source_location.line()); });
+	/* Writing the configuration sorts the original's list by another key. */
+	std::vector<Listed> list = List();
+	std::ranges::stable_sort(list, {}, [](const Listed &listed) { return std::pair(listed.file, listed.place); });
 	std::vector<Described> described;
 	std::map<std::string_view, uint> counts;
-	for (WindowDesc *desc : descs) described.emplace_back(desc, fmt::format("{}#{}", file(desc), counts[file(desc)]++));
+	for (const Listed &listed : list) described.emplace_back(listed.desc, fmt::format("{}#{}", listed.file, counts[listed.file]++));
 	return described;
 }
 
