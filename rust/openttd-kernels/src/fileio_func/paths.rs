@@ -9,7 +9,6 @@ use super::{
 };
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::{Searchpath, Subdirectory};
-use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
 use crate::settings::config::{CONFIG_FILE, FAVS_FILE, PRIVATE_FILE, SECRETS_FILE, file_name};
@@ -422,11 +421,21 @@ mod unix {
     }
 }
 
-/// `file = config_dir + name`, for a configuration file.
-#[expect(unsafe_code, reason = "a store to a configuration file's static")]
-fn set_file(file: &GameState<NativeVec<u8>>, config_dir: &[u8], name: &[u8]) {
-    // SAFETY: The module's contract: nothing else uses the static during startup.
-    unsafe { *file.get() = NativeVec::from_vec([config_dir, name].concat()) };
+/// Name the configuration files in `config_dir`, which ends in a separator unless it is empty;
+/// `_config_file` only where it has no name yet.
+#[expect(unsafe_code, reason = "stores to the configuration files' statics")]
+fn set_config_files(config_dir: &[u8], without_config_file: bool) {
+    for (file, name) in [
+        (&CONFIG_FILE, &b"openttd.cfg"[..]),
+        (&PRIVATE_FILE, b"private.cfg"),
+        (&SECRETS_FILE, b"secrets.cfg"),
+        (&FAVS_FILE, b"favs.cfg"),
+    ] {
+        if without_config_file || !std::ptr::eq(file, &raw const CONFIG_FILE) {
+            // SAFETY: The module's contract: nothing else uses the static during startup.
+            unsafe { *file.get() = NativeVec::from_vec([config_dir, name].concat()) };
+        }
+    }
 }
 
 /// `DeterminePaths`: acquire the base paths (personal dir and game data dir), fill all other
@@ -481,12 +490,7 @@ fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
 
     debug!(misc, 1, "{} found as config directory", Bytes(&config_dir));
 
-    if setup.config_file.is_empty() {
-        set_file(&CONFIG_FILE, &config_dir, b"openttd.cfg");
-    }
-    set_file(&PRIVATE_FILE, &config_dir, b"private.cfg");
-    set_file(&SECRETS_FILE, &config_dir, b"secrets.cfg");
-    set_file(&FAVS_FILE, &config_dir, b"favs.cfg");
+    set_config_files(&config_dir, setup.config_file.is_empty());
     (setup.set_config_dir)(ByteSpan::of(&config_dir));
     crate::highscore::set_highscore_file([&*config_dir, b"hs.dat"].concat());
 
