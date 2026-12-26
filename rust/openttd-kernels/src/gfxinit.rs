@@ -24,6 +24,8 @@ use crate::fileio_type::Subdirectory;
 use crate::fontcache::spritefontcache::initialize_unicode_glyph_map;
 use crate::fontcache::{clear_font_caches, get_font_aa_state};
 use crate::game_state::{GameState, ServiceSlot};
+use crate::gfx_func::cursor::update_cursor_size;
+use crate::gfx_func::screen::support8bpp;
 use crate::gfx_type::{FontSizes, PaletteType, SpriteID, Support8bpp};
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
@@ -45,6 +47,7 @@ use crate::sprites::{MAX_SPRITES, SPR_NEWGRFS_BASE, SPR_OPENTTD_BASE};
 use crate::table::landscape_sprite::{
     LANDSCAPE_SPRITEINDEXES_ARCTIC, LANDSCAPE_SPRITEINDEXES_TOYLAND, LANDSCAPE_SPRITEINDEXES_TROPIC,
 };
+use crate::transparency::is_displayed;
 use crate::zoom_type::ZoomLevel;
 
 crate::abi::service_table! {
@@ -53,18 +56,18 @@ crate::abi::service_table! {
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
         /// `VideoDriver::GetInstance()->AfterBlitterChange()`.
         pub after_blitter_change: extern "C" fn() -> u8,
+        /// `WidgetDimensions::scaled.bevel.top`: the height of the line below underlined text.
+        pub bevel_top: *const u8,
         /// `_blitter_autodetected`: was the blitter autodetected or specified by the user?
         pub blitter_autodetected: *const bool,
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
         pub clear_system_sprites: extern "C" fn(),
-        /// `_font_zoom`: sprite font zoom level (not clamped).
-        pub font_zoom: *const ZoomLevel,
+        /// `DrawOverlappedWindowForAll(left, top, right, bottom)`.
+        pub draw_overlapped_window_for_all: extern "C" fn(i32, i32, i32, i32),
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
-        /// `_gui_scale`: GUI scale, 100 is 100%.
-        pub gui_scale: *const i32,
-        /// `_gui_zoom`: GUI zoom level.
-        pub gui_zoom: *const ZoomLevel,
+        /// `VideoDriver::GetInstance() != nullptr`.
+        pub has_video_driver: extern "C" fn() -> u8,
         /// `NetworkAfterNewGRFScan`.
         pub network_after_newgrf_scan: extern "C" fn(),
         /// `VideoDriver::GetInstance()->QueueOnMainThread` of
@@ -72,13 +75,22 @@ crate::abi::service_table! {
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),
         /// `ReInitAllWindows(zoom_changed)`.
         pub reinit_all_windows: extern "C" fn(u8),
+        /// Adjust all window sizes to match the new zoom level: the loop over the windows of
+        /// `AdjustGUIZoom(automatic)`, with the old values of `_gui_scale` and `_gui_zoom`.
+        pub rescale_windows: extern "C" fn(u8, i32, ZoomLevel),
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
+        /// `SetupWidgetDimensions`.
+        pub setup_widget_dimensions: extern "C" fn(),
         /// `ShowInfoI(message)`.
         pub show_info: extern "C" fn(ByteSpan),
-        /// `UpdateCursorSize`.
-        pub update_cursor_size: extern "C" fn(),
+        /// `if (_networking) NetworkUndrawChatMessage()`.
+        pub undraw_chat_message: extern "C" fn(),
+        /// `UpdateAllVirtCoords`.
+        pub update_all_virt_coords: extern "C" fn(),
+        /// `VideoDriver::GetInstance()->UseSystemCursor()`.
+        pub use_system_cursor: extern "C" fn() -> u8,
     }
 }
 
@@ -473,13 +485,9 @@ const REPLACEMENT_BLITTERS: [ReplacementBlitter; 9] = [
 ];
 
 /// The depth required by some `NewGRF` of the current configuration, or by the fonts.
-#[expect(
-    unsafe_code,
-    reason = "the current configs and the native 8bpp support"
-)]
+#[expect(unsafe_code, reason = "the current configs")]
 fn get_depth_wanted_by_grf() -> u8 {
-    let support8bpp = crate::gfx_func::support8bpp();
-    let mut depth_wanted_by_grf = if support8bpp == Support8bpp::S8BPP_NONE {
+    let mut depth_wanted_by_grf = if support8bpp() == Support8bpp::S8BPP_NONE {
         32
     } else {
         8
@@ -532,10 +540,7 @@ fn switch_new_grf_blitter() -> bool {
     };
     let depth_wanted_by_grf = get_depth_wanted_by_grf();
 
-    let animation_wanted = crate::bitmath_func::has_bit(
-        crate::transparency::display_opt(),
-        DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
-    );
+    let animation_wanted = is_displayed(DisplayOptions::DO_FULL_ANIMATION);
     let cur_blitter = current_blitter().name();
     let blitters = crate::blitter::services();
 
@@ -607,7 +612,7 @@ pub(crate) fn gfx_load_sprites() {
     load_sprite_tables();
     gfx_init_palettes();
 
-    (s.update_cursor_size)();
+    update_cursor_size();
 }
 
 /// Bind the native table.

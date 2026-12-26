@@ -1,7 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared graphics types and constants from `gfx_type.h`.
+use crate::geometry_type::Point;
+use crate::industrytype::NativeVec;
 use crate::services_assert::native_assert;
 use crate::zoom_type::ZoomLevel;
+use std::cell::{Cell, UnsafeCell};
 
 /// The number of a sprite, without mapping bits and colourtables.
 pub type SpriteID = u32;
@@ -33,6 +36,9 @@ pub struct Support8bpp(pub(crate) u8);
 impl Support8bpp {
     /// No support for 8bpp by OS or hardware, force 32bpp blitters.
     pub const S8BPP_NONE: Self = Self(0);
+    /// Full 8bpp support by OS and hardware.
+    #[cfg(test)]
+    pub const S8BPP_HARDWARE: Self = Self(2);
 }
 
 /// `FontSize`: available font sizes.
@@ -134,7 +140,7 @@ impl Colours {
     pub const INVALID_COLOUR: Self = Self(0xFF);
 }
 
-/// Colour of the strings, see `_string_colourmap` in `table/string_colours.h` or
+/// Colour of the strings, see `_string_colourmap` in `table/string_colours.rs` or
 /// `docs/ottd-colourtext-palette.png`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -163,6 +169,10 @@ impl TextColour {
     /// `TC_INVALID`.
     pub const TC_INVALID: Self = Self(0xFF);
 
+    /// Colour value is already a real palette colour index, not an index of a `StringColour`.
+    pub const TC_IS_PALETTE_COLOUR: Self = Self(0x100);
+    /// Do not add shading to this text colour.
+    pub const TC_NO_SHADE: Self = Self(0x200);
     /// Ignore colour changes from strings.
     pub const TC_FORCED: Self = Self(0x400);
 
@@ -170,6 +180,16 @@ impl TextColour {
     pub const TC_COLOUR_MASK: Self = Self(0xFF);
     /// Mask to test if `TextColour` (with flags) is within limits.
     pub const TC_FLAGS_MASK: Self = Self(0x700);
+
+    /// `HasFlag(self, flag)`: whether a flag is set.
+    pub(crate) const fn has_flag(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+
+    /// The colour without its three flags.
+    pub(crate) const fn without_flags(self) -> Self {
+        Self(self.0 & !(Self::TC_NO_SHADE.0 | Self::TC_IS_PALETTE_COLOUR.0 | Self::TC_FORCED.0))
+    }
 }
 
 /// Declare `Colour` with its channels in the order they have in memory.
@@ -243,26 +263,6 @@ pub struct Palette {
     pub count_dirty: i32,
 }
 
-/// `DrawPixelInfo`: data about how and where to blit pixels.
-#[repr(C)]
-#[derive(Clone, Debug)]
-pub struct DrawPixelInfo {
-    /// The buffer's first pixel.
-    pub dst_ptr: *mut std::ffi::c_void,
-    /// The left of the area.
-    pub left: i32,
-    /// The top of the area.
-    pub top: i32,
-    /// The width of the area.
-    pub width: i32,
-    /// The height of the area.
-    pub height: i32,
-    /// Pixels from row to row.
-    pub pitch: i32,
-    /// The zoom level.
-    pub zoom: ZoomLevel,
-}
-
 /// `SpriteType`: types of sprites that might be loaded.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,9 +291,174 @@ pub struct PalSpriteID {
     pub pal: PaletteID,
 }
 
+/// `CursorSprite`: a sprite of the cursor.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorSprite {
+    /// Image.
+    pub image: PalSpriteID,
+    /// Relative position.
+    pub pos: Point,
+}
+
+/// `StringAlignment`: how to align the to-be drawn text.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StringAlignment(u8);
+impl StringAlignment {
+    /// Left align the text.
+    pub const SA_LEFT: Self = Self(0);
+    /// Horizontally center the text.
+    pub const SA_HOR_CENTER: Self = Self(1 << 0);
+    /// Right align the text (must be a single bit).
+    pub const SA_RIGHT: Self = Self(2);
+    /// Mask for horizontal alignment.
+    pub const SA_HOR_MASK: Self = Self(3);
+
+    /// Top align the text.
+    pub const SA_TOP: Self = Self(0);
+    /// Vertically center the text.
+    pub const SA_VERT_CENTER: Self = Self(1 << 2);
+    /// Bottom align the text.
+    pub const SA_BOTTOM: Self = Self(2 << 2);
+    /// Mask for vertical alignment.
+    pub const SA_VERT_MASK: Self = Self(3 << 2);
+
+    /// Force the alignment, i.e. don't swap for RTL languages.
+    pub const SA_FORCE: Self = Self(1 << 4);
+
+    /// `self & flag`: whether a flag is set.
+    pub(crate) const fn has_flag(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+
+    /// `self & SA_HOR_MASK`.
+    pub(crate) const fn horizontal(self) -> Self {
+        Self(self.0 & Self::SA_HOR_MASK.0)
+    }
+
+    /// `self & SA_VERT_MASK`.
+    pub(crate) const fn vertical(self) -> Self {
+        Self(self.0 & Self::SA_VERT_MASK.0)
+    }
+
+    /// `self ^ flag`.
+    pub(crate) const fn toggled(self, flag: Self) -> Self {
+        Self(self.0 ^ flag.0)
+    }
+}
+
+/// `FillRectMode`: define the operation `GfxFillRect` performs.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FillRectMode(u8);
+impl FillRectMode {
+    /// Draw only every second pixel, used for greying-out
+    pub const FILLRECT_CHECKER: Self = Self(1);
+    /// Apply a recolour sprite to the screen content
+    pub const FILLRECT_RECOLOUR: Self = Self(2);
+}
+
+/// What fills an area: a [`FillRectMode`] and the member of
+/// `std::variant<PixelColour, PaletteID>` that goes with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fill {
+    /// `FILLRECT_OPAQUE`: fill the area with a single colour.
+    Opaque(PixelColour),
+    /// `FILLRECT_CHECKER`: draw only every second pixel, used for greying-out.
+    Checker(PixelColour),
+    /// `FILLRECT_RECOLOUR`: apply a recolour sprite to the screen content.
+    Recolour(PaletteID),
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `DrawPixelInfo`: data about how and where to blit pixels.
+    #[derive(Clone, Copy, Debug)]
+    "DrawPixelInfo" ["gfx"] => pub struct DrawPixelInfo {
+        /// The buffer's first pixel.
+        pub dst_ptr: *mut std::ffi::c_void,
+        /// The left of the area.
+        pub left: i32,
+        /// The top of the area.
+        pub top: i32,
+        /// The width of the area.
+        pub width: i32,
+        /// The height of the area.
+        pub height: i32,
+        /// Pixels from row to row.
+        pub pitch: i32,
+        /// The zoom level.
+        pub zoom: ZoomLevel => "ZoomLevel",
+    }
+    /// `SubSprite`: used to only draw a part of the sprite.
+    ///
+    /// Draw the subsprite in the rect (`sprite_x_offset + left`, `sprite_y_offset + top`) to
+    /// (`sprite_x_offset + right`, `sprite_y_offset + bottom`).
+    /// Both corners are included in the drawing area.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "SubSprite" ["gfx"] => pub struct SubSprite {
+        /// The left edge.
+        pub left: i32,
+        /// The top edge.
+        pub top: i32,
+        /// The right edge.
+        pub right: i32,
+        /// The bottom edge.
+        pub bottom: i32,
+    }
+    /// `AnimCursor`: a single sprite of a list of animated cursors.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "AnimCursor" ["gfx"] => pub struct AnimCursor {
+        /// The sprite.
+        pub sprite: CursorID,
+        /// Amount of ticks this sprite will be shown
+        pub display_time: u8,
+    }
+    /// `CursorVars`: collection of variables for cursor-display.
+    ///
+    /// C++ writes the members of the
+    /// mouse's position, wheel and mode in place and reads the others.
+    #[derive(Debug)]
+    "CursorVarsRecord" ["gfx"] => pub struct CursorVarsRecord {
+        /// Logical mouse position
+        pub pos: Cell<Point> => "Point",
+        /// Relative mouse movement in this tick
+        pub delta: Cell<Point> => "Point",
+        /// Mouse wheel movement
+        pub wheel: Cell<i32>,
+        /// Mouse is moving, but cursor is not (used for scrolling)
+        pub fix_at: Cell<bool>,
+        /// 2D wheel scrolling for moving around the map
+        pub wheel_moved: Cell<bool>,
+        /// The vertical scrolling.
+        pub v_wheel: Cell<f32> => "float",
+        /// The horizontal scrolling.
+        pub h_wheel: Cell<f32> => "float",
+        /// Sprites comprising cursor. Only `gfx_func::cursor` changes them.
+        pub sprites: UnsafeCell<NativeVec<CursorSprite>> => "RustVector<CursorSprite>",
+        /// Union of sprite properties: the offset.
+        pub total_offs: Cell<Point> => "Point",
+        /// Union of sprite properties: the size.
+        pub total_size: Cell<Point> => "Point",
+        /// Position of the bounding-box for drawing
+        pub draw_pos: Cell<Point> => "Point",
+        /// Size of the bounding-box for drawing
+        pub draw_size: Cell<Point> => "Point",
+        /// Cursor is visible
+        pub visible: Cell<bool>,
+        /// The rect occupied by the mouse is dirty (redraw)
+        pub dirty: Cell<bool>,
+        /// Mouse inside this window, determines drawing logic
+        pub in_window: Cell<bool>,
+        /// Vehicle chain is dragged
+        pub vehchain: Cell<bool>,
+    }
+}
+
 crate::abi::layouts! {
     fn abi_layout;
-    "DrawPixelInfo" ["blitter"] => DrawPixelInfo { dst_ptr, left, top, width, height, pitch, zoom, };
+    "CursorSprite" ["gfx"] => CursorSprite { image, pos };
     "PalSpriteID" ["sprite"] => PalSpriteID { sprite, pal };
     "Palette" ["blitter"] => Palette { palette, first_dirty, count_dirty, };
 }

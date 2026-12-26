@@ -501,8 +501,8 @@ extern "C" fn command_post() -> &'static crate::command_post::Services {
 /// company tables, and a road engine and a train engine.
 fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
     COMPANY.set(leak(tt::COMPANY));
+    crate::command_post::bind(command_post());
     let shared = shared_table(&Services {
-        command_post,
         company_identity: crate::test_kit::company_identity,
         ..tt::SHARED
     });

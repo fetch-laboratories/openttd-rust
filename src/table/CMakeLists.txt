@@ -14,7 +14,6 @@ add_files(
     signal_data.h
     sprites.h
     station_land.h
-    string_colours.h
     town_land.h
     track_data.h
     track_land.h

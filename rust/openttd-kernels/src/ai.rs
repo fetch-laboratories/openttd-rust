@@ -117,7 +117,8 @@ pub(crate) fn get_info(company: CompanyID) -> *mut Info {
 /// `Company::Get(company)`'s assertion: `index < first_unused`.
 fn assert_company_get(company: CompanyID) {
     native_assert!(
-        usize::from(company.base()) < crate::company_base::get_pool_size(services().companies())
+        usize::from(company.base())
+            < crate::company_base::get_pool_size(crate::command_post::company())
     );
 }
 
@@ -137,7 +138,7 @@ pub(crate) fn can_start_new(s: &crate::company::Services) -> bool {
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_can_start_new() -> u8 {
-    u8::from(can_start_new(services().companies()))
+    u8::from(can_start_new(crate::command_post::company()))
 }
 
 /// `AI::StartNew`: start a new AI company at the slot of `company`.
@@ -147,7 +148,7 @@ pub extern "C" fn openttd_rust_ai_can_start_new() -> u8 {
 )]
 pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwound {
     let l = services();
-    let s = l.companies();
+    let s = crate::command_post::company();
     native_assert!(crate::company_base::is_valid_id(s.shared, company));
 
     /* Clients shouldn't start AIs */
@@ -213,7 +214,7 @@ pub extern "C" fn openttd_rust_ai_start_new(unwind: *mut ScriptUnwind, company: 
 )]
 pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
-    let s = l.companies();
+    let s = crate::command_post::company();
     let settings = settings_game();
     /* If we are in networking, only servers run this function, and that only if it is allowed */
     if (s.finance.networking)() && (!(s.network_server)() || !settings.ai.ai_in_multiplayer.get()) {
@@ -275,7 +276,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 #[expect(unsafe_code, reason = "the framerate call's contract")]
 pub(crate) fn stop(company: CompanyID) {
     let l = services();
-    let s = l.companies();
+    let s = crate::command_post::company();
     if is_client(s) {
         return;
     }
@@ -317,7 +318,7 @@ pub(crate) fn pause(company: CompanyID) {
     /* The reason why dedicated servers are forbidden to execute this
      * command is not because it is unsafe, but because there is no way
      * for the server owner to unpause the script again. */
-    if (l.world().dedicated)() {
+    if (crate::command_post::world().dedicated)() {
         return;
     }
 
@@ -371,7 +372,7 @@ pub extern "C" fn openttd_rust_ai_is_paused(company: CompanyID) -> u8 {
 
 /// `AI::KillAll`: kill any and all AIs we manage.
 pub(crate) fn kill_all() {
-    let s = services().companies();
+    let s = crate::command_post::company();
     /* It might happen there are no companies .. than we have nothing to loop */
     if crate::company_base::get_pool_size(s) == 0 {
         return;
@@ -457,7 +458,7 @@ pub extern "C" fn openttd_rust_ai_uninitialize(unwind: *mut ScriptUnwind, keep_c
 /// `AI::ResetConfig`: reset all `AIConfig`s, and make them reload their `AIInfo`.
 #[expect(unsafe_code, reason = "the running configuration")]
 pub(crate) fn reset_config(unwind: *mut ScriptUnwind) -> Unwound {
-    let s = services().companies();
+    let s = crate::command_post::company();
     /* Check for both newgame as current game if we can reload the AIInfo inside
      *  the AIConfig. If not, remove the AI from the list (which will assign
      *  a random new AI on reload). */
@@ -525,7 +526,7 @@ pub extern "C" fn openttd_rust_ai_rescan(unwind: *mut ScriptUnwind) {
 /// `AI::NewEvent(company, event)`: queue a new event for an AI. The caller holds a
 /// reference to `event`, as the original's `ScriptObjectRef counter` does.
 pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_host::ScriptEvent) {
-    let s = services().companies();
+    let s = crate::command_post::company();
     /* Clients should ignore events */
     if is_client(s) {
         return;
@@ -556,7 +557,7 @@ pub extern "C" fn openttd_rust_ai_new_event(
 /// `AI::BroadcastNewEvent(event, skip_company)` of the native `event`: broadcast a new event
 /// to all active AIs.
 fn broadcast_native_event(event: *mut crate::script_host::ScriptEvent, skip_company: CompanyID) {
-    let s = services().companies();
+    let s = crate::command_post::company();
     /* Clients should ignore events */
     if is_client(s) {
         return;
@@ -600,7 +601,7 @@ pub(crate) fn broadcast_new_text_event(event: &ScriptTextEvent<'_>, skip_company
 /// codec's native status is returned.
 pub(crate) fn save(sl: &OpenTTDSaveLoadServices, company: CompanyID) -> Status {
     let l = services();
-    let s = l.companies();
+    let s = crate::command_post::company();
     if !(s.finance.networking)() || (s.network_server)() {
         native_assert!(crate::company_base::is_valid_id(s, company));
 

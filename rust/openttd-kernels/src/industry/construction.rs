@@ -499,7 +499,6 @@ pub(crate) unsafe fn do_create_new_industry(
                 WaterClass::Invalid
             };
             crate::landscape_cmd::landscape_clear(
-                prod.shared(),
                 cur_tile,
                 DoCommandFlags::from_element(DoCommandFlag::Execute)
                     .with(DoCommandFlags::from_element(

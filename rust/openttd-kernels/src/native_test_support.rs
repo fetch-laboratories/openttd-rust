@@ -43,6 +43,12 @@ pub extern "C" fn openttd_test_command_cost_error(
     crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
 }
 
+/// Whether the whole screen was marked for repaint since the last call.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_take_whole_screen_dirty() -> u8 {
+    crate::gfx_func::screen::take_whole_screen_dirty().into()
+}
+
 /// `MockGfxLoadSprites`: every sprite of the base set and its extra sprites, as an empty image.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_load_mock_sprites() {
@@ -338,10 +344,14 @@ pub extern "C" fn openttd_test_network_wait_queue() -> *const crate::network_com
     crate::network_command::wait_queue()
 }
 
-/// `_local_wait_queue.clear()` through the queue's own clear.
+/// `NetworkDistributeCommands()`, then `NetworkExecuteLocalCommandQueue()`, for the commands
+/// console, which runs the command it queued.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_network_wait_queue_clear() {
-    crate::network_command::clear_wait_queue();
+pub extern "C" fn openttd_test_network_run_queued_commands() {
+    let tables = crate::command_post::services();
+    let network = (tables.network)();
+    crate::network_command::distribute_commands(network);
+    crate::network_command::execute_local_command_queue((tables.session)(), network);
 }
 
 /// A deep copy of an engine's bindings, which no pool owns.

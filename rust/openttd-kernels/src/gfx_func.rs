@@ -5,43 +5,38 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The width of characters (`gfx.cpp`, `gfx_func.h`), which text layout and the windows measure
-//! with.
+//! Functions related to the gfx engine (`gfx.cpp`, `gfx_func.h`): the screen, the cursor, drawing
+//! shapes, sprites and text, measuring text, and the width of characters.
 //!
-//! Contract: as the font caches', [`crate::fontcache`].
+//! Contract: everything here runs under the game-state mutex or at startup, on whichever thread
+//! holds it. C++ reads and writes the variables of `gfx_func.h` in place under the same mutex. On
+//! the main thread, which draws, the video drivers write the size of `_screen`, the keys, the
+//! buttons and the mouse's members of `_cursor`; there the windows, viewports and screenshots
+//! write `_cur_dpi` and `_cursor`, and a screenshot replaces `_screen` for a while.
+//!
+//! Three uses are outside the mutex, as in the original. The game thread reads `_game_speed`
+//! between two loops. The main thread stores `_screen.dst_ptr` when it locks and unlocks the video
+//! buffer, and reads `_screen` while it animates the palette ([`crate::blitter`]) and paints. So
+//! what the game thread can reach loads only the size of `_screen`, field by field; only the main
+//! thread copies the record or loads its `dst_ptr`.
+//!
+//! No reference to a variable lasts over a call that leaves its module: a window may mark blocks,
+//! set the cursor or point `_cur_dpi` elsewhere while it paints.
+//!
+//! The width table is under the contract of the font caches, [`crate::fontcache`].
+
+pub(crate) mod cursor;
+pub(crate) mod screen;
+pub(crate) mod shapes;
+pub(crate) mod sprites;
+#[cfg(test)]
+pub(crate) mod testing;
+pub(crate) mod text;
 
 use crate::fontcache::clear_font_caches;
 use crate::fontcache::truetypefontcache::{get_glyph_width, map_char_to_glyph};
 use crate::game_state::GameState;
-use crate::gfx_type::{FontSize, FontSizes, Support8bpp};
-
-/// `_fullscreen`, which C++ reads and writes in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_fullscreen")]
-pub(crate) static FULLSCREEN: GameState<bool> = GameState::new(false);
-/// `_support8bpp`, which C++ reads in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_support8bpp")]
-pub(crate) static SUPPORT8BPP: GameState<Support8bpp> = GameState::new(Support8bpp::S8BPP_NONE);
-/// `_gui_scale_cfg`: GUI scale in config, which C++ reads and writes in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_gui_scale_cfg")]
-pub(crate) static GUI_SCALE_CFG: GameState<i32> = GameState::new(0);
-
-/// `_support8bpp`; one field-sized load.
-#[expect(unsafe_code, reason = "a load of the serialized global")]
-pub(crate) fn support8bpp() -> Support8bpp {
-    // SAFETY: Game state is serialized, and only the settings store to it.
-    unsafe { SUPPORT8BPP.get().read() }
-}
-
-/// `_support8bpp = value`.
-#[cfg(test)]
-#[expect(unsafe_code, reason = "a store of the serialized global")]
-pub(crate) fn set_support8bpp(value: Support8bpp) {
-    // SAFETY: As `support8bpp`.
-    unsafe { SUPPORT8BPP.get().write(value) };
-}
+use crate::gfx_type::{FontSize, FontSizes};
 
 /// The first character of the width table.
 const FIRST: u32 = 32;

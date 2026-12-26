@@ -66,8 +66,8 @@ fn fixture(codec: &TestCodec) -> (OpenTTDSaveLoadServices, &'static Services) {
         COMPANIES
             .with_borrow(|companies| companies.identity(&crate::test_tables::COMPANY_IDENTITY)),
     );
+    crate::command_post::bind(command_post());
     let shared = leak(Services {
-        command_post,
         company_identity: crate::test_kit::company_identity,
         ..crate::test_tables::SHARED
     });

@@ -9,6 +9,7 @@
 //! queued pointer names a live record, except between the `LGRS` chunk's load and its pointer
 //! fixing, which read and write the queues in place ([`instance`]) and leave reference numbers
 //! in them meanwhile.
+use crate::command::PostedCommand;
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::linkgraph::{
@@ -271,12 +272,19 @@ fn recalc_interval_days() -> i32 {
 /// instead of 1, as in multiplayer calls to `DoCommandP` are executed after a delay of 1
 /// `TimerGameEconomy::date_fract` tick. If we previously paused, unpause if the job is now
 /// ready to be joined with.
-pub(crate) fn state_game_loop_link_graph_pause_control(s: &Services) {
+pub(crate) fn state_game_loop_link_graph_pause_control() {
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::LinkGraph) {
         /* We are paused waiting on a job, check the job every tick. */
         if !is_join_with_unfinished_job_due() {
-            crate::command_post::pause(s.shared, PauseMode::LinkGraph, false);
+            crate::session::CmdPause {
+                mode: PauseMode::LinkGraph,
+                pause: false,
+            }
+            .post(
+                crate::strings_type::StringID::from_base(0),
+                crate::network_command::CommandCallback::NONE,
+            );
         }
     } else if pause_mode.none()
         && u32::from(economy_date_fract()) == SPAWN_JOIN_TICK - 2
@@ -285,7 +293,14 @@ pub(crate) fn state_game_loop_link_graph_pause_control(s: &Services) {
     {
         /* Perform check two TimerGameEconomy::date_fract ticks before we would join, to make
          * sure it also works in multiplayer. */
-        crate::command_post::pause(s.shared, PauseMode::LinkGraph, true);
+        crate::session::CmdPause {
+            mode: PauseMode::LinkGraph,
+            pause: true,
+        }
+        .post(
+            crate::strings_type::StringID::from_base(0),
+            crate::network_command::CommandCallback::NONE,
+        );
         witness::hit(witness::SCHEDULE_PAUSE);
     }
 }

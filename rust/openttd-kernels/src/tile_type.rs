@@ -12,6 +12,13 @@ pub const TILE_SIZE: u32 = 16;
 /// `TILE_HEIGHT`, shared by raw-to-pixel map consumers.
 pub const TILE_HEIGHT: u32 = 8;
 
+/// `TILE_PIXELS`: pixel distance between tile columns/rows in `ZOOM_BASE`; the pin's `uint`, held
+/// as the `int` the sums with it are stored to.
+pub(crate) const TILE_PIXELS: i32 = 32;
+/// `MAX_BUILDING_PIXELS`: maximum height of a building in pixels in `ZOOM_BASE`. (Also applies to
+/// "bridge buildings" on the bridge floor.) Held as `TILE_PIXELS`.
+pub(crate) const MAX_BUILDING_PIXELS: i32 = 200;
+
 /// `MAX_TILE_HEIGHT`.
 pub const MAX_TILE_HEIGHT: u32 = 255;
 

@@ -1493,7 +1493,7 @@ impl RustChunkHandler for PlyrChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let row = CompanyRow::new();
         let slt = sl_compat_table_header(services, &row.description(), &COMPANY_SL_COMPAT)?;
-        let s = crate::command_post::company(shared_services(services));
+        let s = crate::command_post::company();
 
         while let Some(index) = next_row(services)? {
             let c = new_company_at(s, index).map_err(corrupt)?;

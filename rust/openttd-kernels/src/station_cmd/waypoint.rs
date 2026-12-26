@@ -12,6 +12,7 @@ use super::{
     SignSearch, TileArea,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
@@ -42,6 +43,7 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::make_default_name;
 use crate::track_type::TrackBits;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::waypoint_base::WaypointRef;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -68,6 +70,24 @@ pub(crate) struct CmdRenameWaypoint<T = ByteSpan> {
 
 command_args!(CMD_RENAME_WAYPOINT: for<'a> CmdRenameWaypoint<&'a [u8]> { waypoint_id, text });
 
+impl PostedCommand for CmdRenameWaypoint<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        let call = WaypointCall {
+            cost: out,
+            ret: out,
+            flags,
+        };
+        c.cmd_rename_waypoint(
+            call,
+            CmdRenameWaypoint {
+                waypoint_id: self.waypoint_id,
+                text: ByteSpan::of(self.text),
+            },
+        );
+    }
+}
+
 /// `CmdMoveWaypointName`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdMoveWaypointName {
@@ -78,6 +98,21 @@ pub(crate) struct CmdMoveWaypointName {
 }
 
 command_args!(CMD_MOVE_WAYPOINT_NAME: CmdMoveWaypointName { waypoint_id, tile } -> (StationID,));
+
+impl PostedCommand for CmdMoveWaypointName {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        (c.cmd_move_waypoint_name(
+            WaypointCall {
+                cost: out,
+                ret: out,
+                flags,
+            },
+            *self,
+        ),)
+    }
+}
+
 /// `CmdBuildRailWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailWaypoint {
@@ -102,6 +137,23 @@ pub(crate) struct CmdBuildRailWaypoint {
 command_args!(CMD_BUILD_RAIL_WAYPOINT: CmdBuildRailWaypoint {
     start_tile, axis, width, height, spec_class, spec_index, station_to_join, adjacent,
 });
+
+impl PostedCommand for CmdBuildRailWaypoint {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            c.cmd_build_rail_waypoint(
+                WaypointCall {
+                    cost: out,
+                    ret,
+                    flags,
+                },
+                *self,
+            );
+        });
+    }
+}
+
 /// `CmdBuildRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRoadWaypoint {
@@ -126,6 +178,23 @@ pub(crate) struct CmdBuildRoadWaypoint {
 command_args!(CMD_BUILD_ROAD_WAYPOINT: CmdBuildRoadWaypoint {
     start_tile, axis, width, height, spec_class, spec_index, station_to_join, adjacent,
 });
+
+impl PostedCommand for CmdBuildRoadWaypoint {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            c.cmd_build_road_waypoint(
+                WaypointCall {
+                    cost: out,
+                    ret,
+                    flags,
+                },
+                *self,
+            );
+        });
+    }
+}
+
 /// `CmdBuildBuoy`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildBuoy {
@@ -134,6 +203,23 @@ pub(crate) struct CmdBuildBuoy {
 }
 
 command_args!(CMD_BUILD_BUOY: CmdBuildBuoy { tile });
+
+impl PostedCommand for CmdBuildBuoy {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            c.cmd_build_buoy(
+                WaypointCall {
+                    cost: out,
+                    ret,
+                    flags,
+                },
+                *self,
+            );
+        });
+    }
+}
+
 /// A waypoint command's execution flags and its native result storage.
 #[derive(Clone, Copy)]
 struct WaypointCall<'a> {
@@ -669,7 +755,7 @@ impl Ctx<'_> {
             world.set_custom_station_spec_index(tile, specindex.value);
             self.set_rail_station_tile_flags(tile, spec);
             world.set_rail_station_reservation(tile, reserved);
-            (self.shared.mark_dirty)(tile.base());
+            mark_tile_dirty_by_tile(self.shared, tile);
             crate::station_association::deallocate(self.shared, wp, old_specindex);
             if spec.is_null() {
                 (self.s.close_station_inspect)(tile.base());
@@ -910,7 +996,7 @@ impl Ctx<'_> {
                     1,
                 );
             };
-            (self.shared.mark_dirty)(cur_tile.base());
+            mark_tile_dirty_by_tile(self.shared, cur_tile);
         }
         (self.command.infrastructure_dirty)(owner.base());
     }
@@ -982,7 +1068,7 @@ impl Ctx<'_> {
             world.get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
-        (self.shared.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared, tile);
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(self.shared.water_services)() };
         crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);

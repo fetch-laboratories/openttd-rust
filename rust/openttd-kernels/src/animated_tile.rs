@@ -18,6 +18,7 @@ use crate::map_func::{Map, World};
 use crate::services_assert::native_assert;
 use crate::tile_cmd::may_animate_tile;
 use crate::tile_type::{TileIndex, TileType};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::{industry::Services as Industries, services::Services as Shared, town::Leaves};
 use std::mem::MaybeUninit;
 
@@ -157,7 +158,7 @@ pub extern "C" fn openttd_rust_animation_add(tile: u32, mark_dirty: bool) {
 pub(crate) fn add_animated_tile(tile: TileIndex, mark_dirty: bool) {
     let s = services().shared();
     if mark_dirty {
-        (s.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(s, tile);
     }
 
     let map = World::new(s);

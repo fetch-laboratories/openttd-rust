@@ -502,8 +502,8 @@ mod bodies {
     extern "C" fn pbs_services(_: *const Services) -> *const crate::pbs::PbsServices {
         PBS.with(Cell::get)
     }
-    extern "C" fn mark_dirty(tile: u32) {
-        MARKED.with(|m| m.borrow_mut().push((TileIndex::from_base(tile), take())));
+    fn mark_dirty(tile: TileIndex) {
+        MARKED.with(|m| m.borrow_mut().push((tile, take())));
     }
 
     /// `TrainCrashed`: a train that is not crashed yet is crashed, then the owner's AI event
@@ -519,6 +519,7 @@ mod bodies {
             .show_track_reservation
             .set(true);
         let _cargo = tables::passengers_and_mail();
+        crate::viewport::testing::observe_marks(mark_dirty);
         crate::window_func::testing::take();
         for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
             let mut f = Fixture::new(
@@ -526,7 +527,6 @@ mod bodies {
                 0,
                 &Services {
                     pbs_services,
-                    mark_dirty,
                     ..SHARED
                 },
                 &VEHICLE,
@@ -1437,7 +1437,6 @@ mod lengths {
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             finance: finance(),
             shared: shared(),
-            shift_pressed: tt::const_false0,
             ..tt::COMMANDS
         })
     }
@@ -1527,7 +1526,6 @@ mod lengths {
             .set(CommandPauseLevel::NoActions);
         crate::company_func::set_current_company(OWNER);
         SHARED.set(leak(Services {
-            command_post,
             map: crate::map_func::fixture::statics(),
             movement: &raw const *movement,
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
@@ -1535,6 +1533,8 @@ mod lengths {
         }));
         movement.shared = shared();
         let vs = tables::vehicles(&tables::Parts::new(shared(), |_, _| {}));
+        // The orders fixture has bound its own table.
+        crate::command_post::bind(command_post());
 
         train(0, &[(300, TRACK), (292, TRACK), (284, TRACK)]);
         train(10, &[(300, TRACK), (293, TRACK), (284, TRACK)]); // Two broken pairs.

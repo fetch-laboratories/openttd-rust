@@ -162,7 +162,7 @@ pub const MAX_HISTORY_QUARTERS: usize = 24;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CompanyRemoveReason(u8);
-crate::enum_type::impl_underlying!(CompanyRemoveReason, u8; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(CompanyRemoveReason, u8; to_underlying, from_underlying);
 impl CompanyRemoveReason {
     /// The company is manually removed.
     pub const CRR_MANUAL: Self = Self(0);

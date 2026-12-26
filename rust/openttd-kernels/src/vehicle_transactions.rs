@@ -18,17 +18,20 @@ pub(crate) mod refit;
 use crate::aircraft::AirVehicleFlags;
 use crate::airport::AirportMovementStates;
 use crate::bitmath_func::has_bit;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::company_service_interval;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
 use crate::fleet::GroupServices;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_func::get_service_interval_clamped;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
+use crate::services::Cost;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
@@ -108,6 +111,21 @@ pub(crate) struct CmdRenameVehicle<T = ByteSpan> {
 
 command_args!(CMD_RENAME_VEHICLE: for<'a> CmdRenameVehicle<&'a [u8]> { veh_id, text });
 
+impl PostedCommand for CmdRenameVehicle<&[u8]> {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let cmd = CmdRenameVehicle {
+            veh_id: self.veh_id,
+            text: ByteSpan::of(self.text),
+        };
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_rename_vehicle(crate::command_post::vehicles().base, out.0, flags, cmd) };
+    }
+}
+
 /// `CmdRenameVehicle`: give a custom name to your vehicle.
 ///
 /// # Safety
@@ -135,7 +153,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     if flags.test(DoCommandFlag::Execute) {
         v.set_name(if reset { ByteSpan::EMPTY } else { text });
         invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 1, false);
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
     }
     (s.cost.zero)(cost);
 }
@@ -177,6 +195,20 @@ pub(crate) struct CmdChangeServiceInt {
 command_args!(CMD_CHANGE_SERVICE_INT: CmdChangeServiceInt {
     veh_id, serv_int, is_custom, is_percent,
 });
+
+impl PostedCommand for CmdChangeServiceInt {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe {
+            cmd_change_service_int(crate::command_post::vehicles().base, out.0, flags, *self);
+        };
+    }
+}
+
 /// `CmdChangeServiceInt`: change the service interval of a vehicle.
 ///
 /// # Safety
@@ -552,6 +584,17 @@ command_args!(CMD_SELL_VEHICLE: CmdSellVehicle {
     v_id, sell_chain, backup_order, client_id,
 }, location);
 
+impl PostedCommand for CmdSellVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_sell_vehicle(crate::command_post::vehicles(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdSellVehicle`: sell a vehicle.
 ///
 /// # Safety
@@ -634,6 +677,17 @@ pub(crate) struct CmdStartStopVehicle {
 command_args!(CMD_START_STOP_VEHICLE: CmdStartStopVehicle {
     veh_id, evaluate_startstop_cb,
 }, location);
+
+impl PostedCommand for CmdStartStopVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_start_stop_vehicle(crate::command_post::vehicles(), out.0, flags, *self) };
+    }
+}
 
 /// `CmdStartStopVehicle`: start/stop a vehicle.
 ///

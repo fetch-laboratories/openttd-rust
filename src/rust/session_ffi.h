@@ -41,7 +41,6 @@ struct OpenTTDSessionServices {
 	const OpenTTDVehicleVisits *visits;
 	const OpenTTDWorldServices *(*world)() noexcept OPENTTD_SERVICE_DEFAULT(world);
 
-	bool *cursor_fix_at;
 	const AbstractFileType *file_to_saveload_abstract;
 	bool *is_network_server;
 

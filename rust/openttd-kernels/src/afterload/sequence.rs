@@ -36,6 +36,7 @@ use crate::fileio_type::AbstractFileType;
 use crate::gamelog;
 use crate::genworld::WorldServices;
 use crate::gfx_func::load_string_width_table;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::FontSizes;
 use crate::industry::INDUSTRY_POOL;
 use crate::linkgraph_type::DistributionType;
@@ -123,8 +124,6 @@ crate::abi::service_table! {
         pub session: *const session::Services,
         /// `ShowScriptDebugWindowIfScriptError()`.
         pub show_script_debug_window_if_script_error: extern "C" fn(),
-        /// `UpdateAllVirtCoords()`.
-        pub update_all_virt_coords: extern "C" fn(),
         /// The base vehicle table, which names the scheduler's and the orders'.
         pub vehicles: *const VehicleServices,
     }
@@ -357,7 +356,7 @@ fn initialize_windows_and_caches(a: &Services) {
 
     /* Update coordinates of the signs. */
     clear_all_cached_names(s);
-    (a.update_all_virt_coords)();
+    (crate::gfxinit::services().update_all_virt_coords)();
     (a.reset_viewport)();
 
     if session.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
@@ -1780,7 +1779,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
      */
     if (session.scripts_enabled)() {
         // `#ifndef DEBUG_DUMP_COMMANDS`; the callee tests `_networking` and `SLV_192`.
-        super::clear_order_backups(orders);
+        super::clear_order_backups();
     }
 
     if version_before(SaveLoadVersion::SLV_198) {
@@ -2021,7 +2020,7 @@ pub(crate) fn reload_newgrf_data(a: &Services) -> Result<(), &'static CStr> {
     invalidate_window_classes_data(WindowClass::WC_BUILD_TOOLBAR, 0, false);
     (a.invalidate_all_picker_windows)();
     /* redraw the whole screen */
-    (s.screen_dirty)();
+    mark_whole_screen_dirty();
     crate::train::check_trains_lengths(vs);
     Ok(())
 }

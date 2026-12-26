@@ -20,6 +20,7 @@
 )]
 use crate::autoslope::autoslope_check_for_entrance_edge;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit, set_bit8, toggle_bit8};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
@@ -86,6 +87,7 @@ use crate::transport_type::TransportType;
 use crate::vehicle_base::{TILE_AXIAL_DISTANCE, TILE_CORNER_DISTANCE, VehState};
 use crate::vehicle_func::{has_vehicle_on_tile, vehicles_on_tile};
 use crate::vehicle_type::VehicleType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
@@ -188,6 +190,15 @@ command_args!(CMD_BUILD_SINGLE_RAIL: CmdBuildSingleRail {
     tile, railtype, track, auto_remove_signals,
 });
 
+impl PostedCommand for CmdBuildSingleRail {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[ret, other]| {
+            x.cmd_build_single_rail(out, ret, other, flags, *self);
+        });
+    }
+}
+
 /// `CmdRemoveSingleRail`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveSingleRail {
@@ -198,6 +209,15 @@ pub(crate) struct CmdRemoveSingleRail {
 }
 
 command_args!(CMD_REMOVE_SINGLE_RAIL: CmdRemoveSingleRail { tile, track });
+
+impl PostedCommand for CmdRemoveSingleRail {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            x.cmd_remove_single_rail(out, ret, flags, *self);
+        });
+    }
+}
 
 /// `CmdRailTrackHelper`'s parameters.
 #[derive(Clone, Copy)]
@@ -232,6 +252,15 @@ pub(crate) struct CmdBuildTrainDepot {
 
 command_args!(CMD_BUILD_TRAIN_DEPOT: CmdBuildTrainDepot { tile, railtype, dir });
 
+impl PostedCommand for CmdBuildTrainDepot {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            x.cmd_build_train_depot(out, ret, flags, *self);
+        });
+    }
+}
+
 /// `CmdBuildSingleSignal`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildSingleSignal {
@@ -265,6 +294,15 @@ command_args!(CMD_BUILD_SINGLE_SIGNAL: CmdBuildSingleSignal {
     tile, track, sigtype, sigvar, convert_signal, skip_existing_signals, ctrl_pressed, cycle_start,
     cycle_stop, num_dir_cycle, signals_copy,
 });
+
+impl PostedCommand for CmdBuildSingleSignal {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            x.cmd_build_single_signal(out, ret, flags, *self);
+        });
+    }
+}
 
 /// `CmdSignalTrackHelper`'s parameters.
 #[derive(Clone, Copy)]
@@ -322,6 +360,15 @@ command_args!(CMD_BUILD_SIGNAL_TRACK: CmdBuildSignalTrack {
     tile, end_tile, track, sigtype, sigvar, mode, autofill, minimise_gaps, signal_density,
 });
 
+impl PostedCommand for CmdBuildSignalTrack {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[last_error, ret]| {
+            x.cmd_build_signal_track(out, last_error, ret, flags, *self);
+        });
+    }
+}
+
 /// `CmdRemoveSignalTrack`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveSignalTrack {
@@ -337,6 +384,15 @@ pub(crate) struct CmdRemoveSignalTrack {
 
 command_args!(CMD_REMOVE_SIGNAL_TRACK: CmdRemoveSignalTrack { tile, end_tile, track, autofill });
 
+impl PostedCommand for CmdRemoveSignalTrack {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[last_error, ret]| {
+            x.cmd_remove_signal_track(out, last_error, ret, flags, *self);
+        });
+    }
+}
+
 /// `CmdRemoveSingleSignal`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveSingleSignal {
@@ -347,6 +403,13 @@ pub(crate) struct CmdRemoveSingleSignal {
 }
 
 command_args!(CMD_REMOVE_SINGLE_SIGNAL: CmdRemoveSingleSignal { tile, track });
+
+impl PostedCommand for CmdRemoveSingleSignal {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        x.cmd_remove_single_signal(out, flags, *self);
+    }
+}
 
 /// `CmdConvertRail`'s parameters.
 #[derive(Clone, Copy)]
@@ -363,6 +426,15 @@ pub(crate) struct CmdConvertRail {
 
 command_args!(CMD_CONVERT_RAIL: CmdConvertRail { tile, area_start, totype, diagonal });
 
+impl PostedCommand for CmdConvertRail {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[error, ret]| {
+            x.cmd_convert_rail(out, error, ret, flags, *self);
+        });
+    }
+}
+
 /// `CmdRemoveRailroadTrack`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveRailroadTrack {
@@ -375,6 +447,24 @@ pub(crate) struct CmdRemoveRailroadTrack {
 }
 
 command_args!(CMD_REMOVE_RAILROAD_TRACK: CmdRemoveRailroadTrack { end_tile, start_tile, track });
+
+impl PostedCommand for CmdRemoveRailroadTrack {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = RailTrackHelper {
+            tile: self.start_tile,
+            end_tile: self.end_tile,
+            railtype: RailType::INVALID_RAILTYPE,
+            track: self.track,
+            remove: true,
+            auto_remove_signals: false,
+            fail_on_obstacle: false,
+        };
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[last_error, ret]| {
+            x.cmd_rail_track_helper(out, last_error, ret, flags, args);
+        });
+    }
+}
 
 /// `CmdBuildRailroadTrack`'s parameters.
 #[derive(Clone, Copy)]
@@ -396,6 +486,24 @@ pub(crate) struct CmdBuildRailroadTrack {
 command_args!(CMD_BUILD_RAILROAD_TRACK: CmdBuildRailroadTrack {
     end_tile, start_tile, railtype, track, auto_remove_signals, fail_on_obstacle,
 });
+
+impl PostedCommand for CmdBuildRailroadTrack {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = RailTrackHelper {
+            tile: self.start_tile,
+            end_tile: self.end_tile,
+            railtype: self.railtype,
+            track: self.track,
+            remove: false,
+            auto_remove_signals: self.auto_remove_signals,
+            fail_on_obstacle: self.fail_on_obstacle,
+        };
+        let x = Ctx::of_tables();
+        with_costs(out.1, |[last_error, ret]| {
+            x.cmd_rail_track_helper(out, last_error, ret, flags, args);
+        });
+    }
+}
 
 /// `TestAutoslopeOnRailTile`'s parameters.
 #[derive(Clone, Copy)]
@@ -443,6 +551,12 @@ impl<'a> Ctx<'a> {
             pbs: Pbs::acquire(shared),
         }
     }
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        w::hit(w::RAIL_CMD_ENTRIES);
+        // SAFETY: The tables live for the process.
+        unsafe { Self::new(crate::command_post::tile_owners().rail) }
+    }
     /// A native `CommandCost` local to the call of `body`.
     fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
         // SAFETY: the result lives only for the synchronous body.
@@ -476,7 +590,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared, tile);
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
     fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {

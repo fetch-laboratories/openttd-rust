@@ -263,7 +263,7 @@ fn error_text(error: c_int) -> Vec<u8> {
 /// `module` is null or a loaded module that stays loaded.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "a system call over a local buffer")]
-fn format_message(
+pub(crate) fn format_message(
     flags: u32,
     module: windows_sys::Win32::Foundation::HMODULE,
     code: u32,

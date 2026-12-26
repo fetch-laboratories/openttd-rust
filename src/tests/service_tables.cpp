@@ -48,6 +48,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle) \
 	X(vehicle_cmd) \
 	X(vehiclelist) \
+	X(viewport) \
 	X(engine) \
 	X(engine_capabilities) \
 	X(aircraft_cmd) \
@@ -66,6 +67,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(network_dispatch) \
 	X(network_frame) \
 	X(network_lifecycle) \
+	X(network_survey) \
 	X(network_tcp) \
 	X(packet) \
 	X(landscape) \

@@ -267,8 +267,8 @@ def manager_faces(lines: Sequence[str]) -> list[str]:
     return list(lines)
 
 
-def std_sort(lines: Sequence[str]) -> list[str]:
-    """Each kind of keys' cases: a case's length, then its sorted IDs in rows of 16."""
+def orders(lines: Sequence[str]) -> list[str]:
+    """Each kind's cases: a case's length, then its elements' sorted IDs in rows."""
     return [row for name, rows in streams(lines).items() for row in section(name, rows)]
 
 
@@ -575,7 +575,38 @@ RECIPE: dict[str, Recipe] = {
     "std_sort": Recipe(
         oracle="std_sort/order-oracle.txt",
         fixture=None,
-        convert=std_sort,
+        convert=orders,
+    ),
+    "viewport_sorter": Recipe(
+        oracle="viewport/sorter-oracle.txt",
+        fixture=None,
+        convert=orders,
+        extract=(
+            (
+                "record.inc",
+                "src/viewport_sprite_sorter.h",
+                "/** Parent sprite that should be drawn */",
+                "/** Type for method for checking",
+            ),
+            (
+                "plain.inc",
+                "src/viewport.cpp",
+                "static void ViewportSortParentSprites(",
+                "",
+            ),
+            (
+                "sse41.inc",
+                "src/viewport_sprite_sorter_sse4.cpp",
+                "#ifdef POINTER_IS_64BIT",
+                "/**\n * Check whether the current CPU",
+            ),
+        ),
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
     ),
     "sea_set": Recipe(
         oracle="landscape_generation/sea-set-oracle.txt",

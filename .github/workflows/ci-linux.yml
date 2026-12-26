@@ -26,6 +26,11 @@ on:
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
+  # A stalled transfer fails after a minute instead of hanging to the job's limit, and
+  # actions/checkout, our fetch loops and rustup then retry it (#1528).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  RUSTUP_DOWNLOAD_TIMEOUT: 60
 
 jobs:
   linux:
@@ -77,8 +82,13 @@ jobs:
     - name: Setup vcpkg
       timeout-minutes: 5
       run: |
-        git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 clone --depth 1 https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
-        "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+        for wait in 5 20 0; do
+          rm -rf "$RUNNER_TEMP/vcpkg"
+          if git clone --depth 1 https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg" &&
+             (cd "$RUNNER_TEMP/vcpkg" && ./bootstrap-vcpkg.sh -disableMetrics); then break; fi
+          if [ "$wait" = 0 ]; then exit 1; fi
+          sleep "$wait"
+        done
 
     - name: Install dependencies
       timeout-minutes: 20

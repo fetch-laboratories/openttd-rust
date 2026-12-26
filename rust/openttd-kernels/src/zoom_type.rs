@@ -2,9 +2,6 @@
 //! Types related to zooming in and out, from `zoom_type.h`.
 use openttd_core::base_bitset_type;
 
-/// `MAX_INTERFACE_SCALE`: the largest GUI scale, in percent.
-pub const MAX_INTERFACE_SCALE: i32 = 500;
-
 /// `ZoomLevel`: all zoom levels we know. The underlying type is signed so subtract-and-Clamp
 /// works without need for casting.
 #[repr(transparent)]
@@ -130,3 +127,8 @@ impl std::ops::Sub<i32> for ZoomLevel {
 pub(crate) const ZOOM_BASE_SHIFT: i32 = ZoomLevel::Normal.0 as i32;
 /// `ZOOM_BASE`; the pin's `uint`, held as the `int` the products with it are stored to.
 pub(crate) const ZOOM_BASE: i32 = 1 << ZOOM_BASE_SHIFT;
+
+/// `MIN_INTERFACE_SCALE`.
+pub(crate) const MIN_INTERFACE_SCALE: i32 = 100;
+/// `MAX_INTERFACE_SCALE`.
+pub(crate) const MAX_INTERFACE_SCALE: i32 = 500;

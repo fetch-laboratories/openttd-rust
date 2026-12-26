@@ -6,6 +6,7 @@
 //! the synchronous call; each field access is one field-sized load or store at its
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -16,6 +17,7 @@ use crate::company_type::{
 };
 use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::group::GroupRef;
 use crate::group_type::GroupID;
@@ -268,7 +270,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
     c.set_name_1(str);
     c.set_name_2(strp);
 
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
     crate::ai::broadcast_new_text_event(
         &ScriptTextEvent::company_renamed(c.index(), &name),
         CompanyID::Invalid,
@@ -385,6 +387,12 @@ pub(crate) struct CmdSetCompanyManagerFace {
 
 command_args!(CMD_SET_COMPANY_MANAGER_FACE: CmdSetCompanyManagerFace { style, bits });
 
+impl PostedCommand for CmdSetCompanyManagerFace {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_manager_face(crate::command_post::identity(), out, flags, *self);
+    }
+}
+
 /// Change the company manager's face.
 pub(crate) fn cmd_set_company_manager_face(
     s: &Services,
@@ -409,7 +417,7 @@ pub(crate) fn cmd_set_company_manager_face(
             cmf.bits = tmp_face.bits;
         });
 
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
     }
     out.zero();
 }
@@ -426,6 +434,12 @@ pub(crate) struct CmdSetCompanyColour {
 }
 
 command_args!(CMD_SET_COMPANY_COLOUR: CmdSetCompanyColour { scheme, primary, colour });
+
+impl PostedCommand for CmdSetCompanyColour {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_colour(crate::command_post::identity(), out, flags, *self);
+    }
+}
 
 /// Change the company's company-colour.
 #[allow(unsafe_code)] // The field-sized livery accesses and the vehicle cache stores.
@@ -534,7 +548,7 @@ pub(crate) fn cmd_set_company_colour(
         crate::vehicle_base::reset_vehicle_colour_map(
             &s.groups.vehicles.orders().scheduler().pool(),
         );
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
 
         // All graph related to companies use the company colour.
         for cls in [
@@ -587,6 +601,12 @@ pub(crate) struct CmdRenameCompany<'a> {
 
 command_args!(CMD_RENAME_COMPANY: for<'a> CmdRenameCompany<'a> { text });
 
+impl PostedCommand for CmdRenameCompany<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_company(crate::command_post::identity(), out, flags, *self);
+    }
+}
+
 /// Change the name of the company.
 pub(crate) fn cmd_rename_company(
     s: &Services,
@@ -612,7 +632,7 @@ pub(crate) fn cmd_rename_company(
         let c = CompanyRef::get(s, current_company());
         // An empty text clears the name (`c->name.clear()`), resetting it to the default.
         c.set_name(span(text));
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
         (s.admin_update)(c.company());
 
         let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(c.index().base()))]);
@@ -643,6 +663,12 @@ pub(crate) struct CmdRenamePresident<'a> {
 }
 
 command_args!(CMD_RENAME_PRESIDENT: for<'a> CmdRenamePresident<'a> { text });
+
+impl PostedCommand for CmdRenamePresident<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_president(crate::command_post::identity(), out, flags, *self);
+    }
+}
 
 /// Change the name of the president.
 #[allow(unsafe_code)] // The nested command's result storage.
@@ -698,7 +724,7 @@ pub(crate) fn cmd_rename_president(
         }
 
         crate::window_func::invalidate_window_classes_data(WindowClass::WC_COMPANY, 1, false);
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
         (s.admin_update)(c.company());
 
         let new_name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);

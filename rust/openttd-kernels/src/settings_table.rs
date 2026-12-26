@@ -19,6 +19,7 @@
 mod tests;
 
 use crate::base_station_base;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -26,6 +27,7 @@ use crate::company_type::CompanyID;
 use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::ServiceSlot;
+use crate::gfx_func::screen::{adjust_gui_zoom, mark_whole_screen_dirty};
 use crate::industrytype::NativeVec;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
@@ -91,8 +93,6 @@ crate::abi::service_table! {
     /// What the setting callbacks and commands reach: the owners' tables, and the original
     /// bodies that are still C++.
     "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
-        /// `AdjustGUIZoom(automatic)`.
-        pub adjust_gui_zoom: extern "C" fn(u8) -> u8,
         /// `BuildLandLegend()`.
         pub build_land_legend: extern "C" fn(),
         /// The clocks' table.
@@ -131,8 +131,6 @@ crate::abi::service_table! {
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
         /// The session's table.
         pub session: extern "C" fn() -> &'static crate::session::Services,
-        /// `SetupWidgetDimensions()`.
-        pub setup_widget_dimensions: extern "C" fn(),
         /// The shared table.
         pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
         /// The vehicle transaction table.
@@ -587,11 +585,10 @@ pub(crate) fn town_founding_changed(_: i32) {
 
 /// `ZoomMinMaxChanged`.
 pub(crate) fn zoom_min_max_changed(_: i32) {
-    let s = services();
-    (s.constrain_all_viewports_zoom)();
+    (services().constrain_all_viewports_zoom)();
     gfx_clear_sprite_cache();
     invalidate_window_classes_data(WindowClass::WC_SPRITE_ALIGNER, 0, false);
-    if (s.adjust_gui_zoom)(0) != 0 {
+    if adjust_gui_zoom(false) {
         reinit_all_windows(true);
     }
 }
@@ -783,7 +780,7 @@ pub(crate) fn update_freeform_edges(new_value: i32) {
             set_tile_type(&w, map.tile_xy(0, i), TileType::MP_WATER, freeform_edges);
         }
     }
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
 }
 
 /// `CheckDynamicEngines`: changing the setting "allow multiple `NewGRF` sets" is not allowed if
@@ -844,7 +841,7 @@ pub(crate) fn station_catchment_changed(_: i32) {
     crate::station::recompute_catchment_for_all(&unsafe {
         crate::station::Ctx::new((s.shared.station_catchment)())
     });
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
 }
 
 /// `MaxVehiclesChanged`.
@@ -932,11 +929,6 @@ pub(crate) fn update_newgrf_config_palette(_: i32) {
     crate::newgrf_config::update_newgrf_config_palette();
 }
 
-/// `MarkWholeScreenDirty`.
-pub(crate) fn mark_whole_screen_dirty() {
-    (services().shared.screen_dirty)();
-}
-
 /// `ReInitAllWindows`.
 pub(crate) fn reinit_all_windows(zoom_changed: bool) {
     (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
@@ -944,7 +936,7 @@ pub(crate) fn reinit_all_windows(zoom_changed: bool) {
 
 /// `SetupWidgetDimensions`.
 pub(crate) fn setup_widget_dimensions() {
-    (services().setup_widget_dimensions)();
+    (crate::gfxinit::services().setup_widget_dimensions)();
 }
 
 /// `UpdateAllTownVirtCoords`.
@@ -1091,6 +1083,12 @@ pub(crate) struct CmdChangeSetting<T> {
 
 command_args!(CMD_CHANGE_SETTING: for<'a> CmdChangeSetting<&'a [u8]> { name, value });
 
+impl PostedCommand for CmdChangeSetting<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_setting(out, flags, *self);
+    }
+}
+
 /// `CmdChangeSetting`: network-safe changing of settings (server-only). The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
 /// returns it, and keeps the facade's `CommandCost()` otherwise.
@@ -1145,6 +1143,12 @@ pub(crate) struct CmdChangeCompanySetting<T> {
 command_args!(CMD_CHANGE_COMPANY_SETTING: for<'a> CmdChangeCompanySetting<&'a [u8]> {
     name, value,
 });
+
+impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_company_setting(out, flags, *self);
+    }
+}
 
 /// `CmdChangeCompanySetting`: change one of the per-company settings. The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original

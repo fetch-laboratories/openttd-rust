@@ -842,7 +842,6 @@ static uint8_t ValidateSettingName(bool (*validate)(std::string &), void *bytes)
 const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
-		.adjust_gui_zoom = [](uint8_t automatic) noexcept -> uint8_t { return AdjustGUIZoom(automatic != 0); },
 		.build_land_legend = []() noexcept { BuildLandLegend(); },
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
@@ -862,7 +861,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.save_to_config = []() noexcept { SaveToConfig(); },
 		.schedule = &LinkGraphSchedule::services,
 		.session = []() noexcept { return &GetRustSessionServices(); },
-		.setup_widget_dimensions = []() noexcept { SetupWidgetDimensions(); },
 		.shared = &GetRustSharedServices(),
 		.transactions = &GetRustVehicleTransactionServices(),
 		.update_all_town_virt_coords = []() noexcept { UpdateAllTownVirtCoords(); },

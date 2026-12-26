@@ -8,7 +8,6 @@
 /** @file factory.cpp The registry of all blitters, which is in Rust. */
 
 #include "../stdafx.h"
-#include "../gfx_func.h"
 #include "../settings_type.h"
 #include "../video/video_driver.hpp"
 #include "factory.hpp"
@@ -22,8 +21,6 @@ static const OpenTTDBlitterServices _rust_blitter_services{
 	.get_anim_buffer = []() noexcept { return VideoDriver::GetInstance()->GetAnimBuffer(); },
 	.has_anim_buffer = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasAnimBuffer(); },
 	.make_dirty = [](int32_t left, int32_t top, int32_t width, int32_t height) noexcept { VideoDriver::GetInstance()->MakeDirty(left, top, width, height); },
-	.screen = &_screen,
-	.screen_disable_anim = &_screen_disable_anim,
 #ifdef WITH_COCOA
 	.with_cocoa = true,
 #else

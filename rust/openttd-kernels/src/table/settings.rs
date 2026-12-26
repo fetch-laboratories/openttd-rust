@@ -27,7 +27,7 @@ use crate::economy_type::{self, EconomyType, MAX_LOAN_LIMIT};
 use crate::fontcache::{FCSETTINGS, FontCacheSettings};
 use crate::game_state::GameState;
 use crate::genworld::{self, TgenSmoothness};
-use crate::gfx_func::{FULLSCREEN, GUI_SCALE_CFG, SUPPORT8BPP};
+use crate::gfx_func::screen::{FULLSCREEN, GUI_SCALE_CFG, SUPPORT8BPP, mark_whole_screen_dirty};
 use crate::gfx_type::Colours;
 use crate::industrytype::NativeVec;
 use crate::linkgraph_type::DistributionType;
@@ -48,10 +48,10 @@ use crate::settings_table::{
     check_freeform_edges, check_max_height_level, check_road_side, convert_landscape,
     difficulty_noise_change, get_default_service_interval, get_minutes_per_year_range,
     get_service_interval_range, invalidate_company_livery_window, invalidate_newgrf_change_windows,
-    mark_whole_screen_dirty, max_no_ais_change, max_vehicles_changed,
-    network_server_update_game_info, network_update_client_name, network_update_server_game_type,
-    network_validate_client_name, network_validate_server_name, redraw_smallmap,
-    reinit_all_windows, replace_asterisk_with_empty_password, reset_signal_variant,
+    max_no_ais_change, max_vehicles_changed, network_server_update_game_info,
+    network_update_client_name, network_update_server_game_type, network_validate_client_name,
+    network_validate_server_name, redraw_smallmap, reinit_all_windows,
+    replace_asterisk_with_empty_password, reset_signal_variant,
     road_veh_acceleration_model_changed, road_veh_slope_steepness_changed,
     service_interval_settings_value_text, setting_help_wallclock, setting_title_wallclock,
     settings_disable_elrail, settings_value_absolute, settings_value_velocity_unit,

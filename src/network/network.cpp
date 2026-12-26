@@ -19,6 +19,7 @@
 #include "network_query.h"
 #include "network_server.h"
 #include "network_content.h"
+#include "core/http.h"
 #include "network_udp.h"
 #include "network_gamelist.h"
 #include "network_base.h"
@@ -927,14 +928,15 @@ void NetworkStartUp()
 	NetworkUDPInitialize();
 	Debug(net, 3, "Network online, multiplayer available");
 	openttd_rust_network_find_broadcast_ips();
-	NetworkHTTPInitialize();
+	std::string_view revision = GetNetworkRevisionString();
+	openttd_rust_http_initialize({reinterpret_cast<const uint8_t *>(revision.data()), revision.size()});
 }
 
 /** This shuts the network down */
 void NetworkShutDown()
 {
 	NetworkDisconnect();
-	NetworkHTTPUninitialize();
+	openttd_rust_http_uninitialize();
 	NetworkUDPClose();
 
 	Debug(net, 3, "Shutting down network");

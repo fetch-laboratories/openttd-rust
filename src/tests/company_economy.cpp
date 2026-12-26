@@ -24,8 +24,9 @@
 #include <thread>
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
-#include "../rust/command_post_ffi.h"
+#include "../rust/command_post_table.h"
 #include "../rust/fleet_table.h"
+#include "../rust/network_command_table.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/network_tcp_ffi.h"
 #include "abi-table-network_tcp.h"
@@ -110,6 +111,10 @@ static uint32_t FixtureIndex(const Company *c) noexcept
 	NOT_REACHED();
 }
 static void FixtureAdminUpdate(OpenTTDCompany *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(reinterpret_cast<const Company *>(c)))); }
+/** Binds the game's own command tables again when a test ends. */
+struct FixtureCommandPost {
+	~FixtureCommandPost() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
+};
 static void FixtureReset(bool networking, bool server)
 {
 	fixture_networking = networking; fixture_server = server; fixture_trace.clear();
@@ -122,13 +127,12 @@ static void FixtureReset(bool networking, bool server)
 	fixture_shared = GetRustSharedServices(); fixture_shared.local_company = FixtureLocal;
 	fixture_services.shared = &fixture_shared;
 	fixture_post = GetRustCommandPostServices();
-	fixture_shared.command_post = []() noexcept -> const OpenTTDCommandPostServices & { return fixture_post; };
+	openttd_rust_command_post_bind(&fixture_post);
 	fixture_command = GetRustCommandServices();
 	fixture_command.finance = &fixture_finance;
 	fixture_command.shared = &fixture_shared;
 	fixture_command.company = []() noexcept -> const OpenTTDCompanyServices * { return &fixture_services; };
-	fixture_command.shift_pressed = []() noexcept { return false; };
-	fixture_post.command = []() noexcept -> const OpenTTDCommandServices & { return fixture_command; };
+	fixture_post.command = []() noexcept -> const OpenTTDCommandServices * { return &fixture_command; };
 	/* Observe the production send decision using a mock transport sink. */
 	fixture_network_company = fixture_services;
 	fixture_network_company.network_server = []() noexcept { return false; };
@@ -147,8 +151,8 @@ static void FixtureReset(bool networking, bool server)
 		fixture_trace.push_back(fmt::format("post {}", packet->data[11]));
 	};
 	fixture_network_frame.tcp = &fixture_network_tcp;
-	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices & { return fixture_network_frame; };
-	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices & { return fixture_network_command; };
+	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices * { return &fixture_network_frame; };
+	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices * { return &fixture_network_command; };
 	fixture_identity = GetRustCompanyIdentityServices();
 	fixture_identity.admin_update = FixtureAdminUpdate;
 	fixture_services.identity = &fixture_identity;
@@ -179,6 +183,7 @@ TEST_CASE("Commands - local cash error encoding")
  * Retires with the native command-post and network glue. */
 TEST_CASE("Company economy - server bankrupt deletion posts")
 {
+	FixtureCommandPost restore;
 	FixtureReset(true, true);
 	AutoRestoreBackup<CompanyID> current(_current_company, OWNER_DEITY);
 	auto *economy = new (openttd_rust_economy_state()) Economy{}; economy->max_loan = 300000; economy->fluct = 100;

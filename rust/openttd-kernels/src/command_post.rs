@@ -1,250 +1,192 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The commands Rust posts: `Command<cmd>::Post` of `CMD_PAUSE`, `CMD_SET_COMPANY_COLOUR`,
-//! `CMD_COMPANY_CTRL` and `CMD_CLEAR_ORDER_BACKUP`, each an argument struct posted through
-//! [`crate::command::internal_post`], the `SendNet` of `CMD_SET_COMPANY_MANAGER_FACE` and
-//! `CMD_CHANGE_COMPANY_SETTING`, and the table of the posts. [`crate::settings`] posts the two
-//! setting commands.
+//! The tables of the commands' procedures, bound once for the process: a caller of
+//! [`crate::command::PostedCommand`] has none to pass.
 //!
-//! The tables live for the process; each procedure is synchronous, and no borrow of company or
-//! world state crosses a native call or a procedure that can delete a company.
-use crate::command::PostedCommand;
-use crate::command_func::cmd_error;
-use crate::command_type::DoCommandFlags;
-use crate::company::CmdCompanyCtrl;
-use crate::company_identity::{CmdSetCompanyColour, CmdSetCompanyManagerFace};
-use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyManagerFace, CompanyRemoveReason};
-use crate::endian_buffer::{PackCommand, packed};
-use crate::gfx_type::Colours;
-use crate::network_type::ClientID;
-use crate::openttd::PauseMode;
-use crate::orders::CmdClearOrderBackup;
-use crate::services::{ByteSpan, CommandServices, Cost};
-use crate::session::CmdPause;
-use crate::settings_table::{CmdChangeCompanySetting, CmdChangeSetting};
-use crate::table::strings::STR_NULL;
-use crate::tile_type::TileIndex;
+//! The native table binds before `main`. It has a getter for each table that no other table
+//! names; the functions below give every table a procedure reads. Tables live for the process.
+use crate::company::Services as Company;
+use crate::game_state::ServiceSlot;
+use crate::services::CommandServices;
 
-/// The tables the posts read.
-#[repr(C)]
-pub struct Services {
-    /// The command table.
-    pub(crate) command: extern "C" fn() -> &'static CommandServices,
-    /// The network command table, for `NetworkSendCommand`.
-    pub(crate) network: extern "C" fn() -> &'static crate::network_command::Services,
-    /// The session table, for `CmdPause`.
-    pub(crate) session: extern "C" fn() -> &'static crate::session::Services,
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDCommandPostServices" ["probe"] => Services {
-        command,
-        network,
-        session,
-    };
-}
-
-/// `Command<CMD_PAUSE>::Post(mode, pause)`.
-pub(crate) fn pause(shared: &crate::services::Services, mode: PauseMode, pause: bool) -> bool {
-    let p = (shared.command_post)();
-    crate::command::internal_post(p, (p.session)(), CmdPause { mode, pause })
-}
-
-impl PostedCommand for CmdPause {
-    type Context = crate::session::Services;
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        if crate::session::cmd_pause(context, flags, *self) {
-            out.zero();
-        } else {
-            cmd_error(out);
-        }
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The getters of the tables. A getter constructs its table at its first call, so the
+    /// binding constructs none.
+    "OpenTTDCommandPostServices" ["command_post"] => pub struct Services {
+        /// The command table.
+        pub(crate) command: extern "C" fn() -> &'static CommandServices,
+        /// The depot table.
+        pub(crate) depots: extern "C" fn() -> &'static crate::depot_cmd::Services,
+        /// The network command table, for `NetworkSendCommand`.
+        pub(crate) network: extern "C" fn() -> &'static crate::network_command::Services,
+        /// The session table.
+        pub(crate) session: extern "C" fn() -> &'static crate::session::Services,
+        /// The sign table.
+        pub(crate) signs: extern "C" fn() -> &'static crate::signs_cmd::Services,
+        /// The vehicle clone table, which names the other vehicle tables.
+        pub(crate) vehicle_clone: extern "C" fn() -> &'static crate::vehicle_transactions::clone::Services,
     }
 }
 
-/// The company table the posts reach.
-#[expect(unsafe_code, reason = "the process-lifetime company table")]
-pub(crate) fn company(shared: &crate::services::Services) -> &'static crate::company::Services {
-    let command = ((shared.command_post)().command)();
-    // SAFETY: The getter returns the process-lifetime company table.
-    unsafe { &*(command.company)() }
-}
+/// The bound table; the native table binds before `main`, and a test may rebind it.
+static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
-/// `Command<CMD_SET_COMPANY_COLOUR>::Post(LS_DEFAULT, primary, colour)`.
-pub(crate) fn colour(shared: &crate::services::Services, primary: bool, colour: Colours) -> bool {
-    let p = (shared.command_post)();
-    crate::command::internal_post(
-        p,
-        company(shared).identity,
-        CmdSetCompanyColour {
-            scheme: crate::livery::LiveryScheme::LS_DEFAULT,
-            primary,
-            colour,
-        },
-    )
-}
-
-/// `Command<cmd>::SendNet(STR_NULL, company, args)`: send the command without testing it locally.
-fn send_net<C: PackCommand>(shared: &crate::services::Services, company: CompanyID, args: &C) {
-    crate::network_command::send_command(
-        ((shared.command_post)().network)(),
-        C::CMD,
-        STR_NULL,
-        std::ptr::null(),
-        company,
-        ByteSpan::of(&packed(args)),
-    );
-}
-
-/// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, company, cmf.style, cmf.bits)`.
-pub(crate) fn send_company_manager_face(
-    shared: &crate::services::Services,
-    company: CompanyID,
-    cmf: &CompanyManagerFace,
-) {
-    let args = CmdSetCompanyManagerFace {
-        style: cmf.style,
-        bits: cmf.bits,
-    };
-    send_net(shared, company, &args);
-}
-
-/// `Command<CMD_CHANGE_COMPANY_SETTING>::SendNet(STR_NULL, company, name, value)`.
-pub(crate) fn send_company_setting(
-    shared: &crate::services::Services,
-    company: CompanyID,
-    name: &[u8],
-    value: i32,
-) {
-    send_net(shared, company, &CmdChangeCompanySetting { name, value });
-}
-
-impl PostedCommand for CmdChangeSetting<&[u8]> {
-    type Context = crate::settings_table::Services;
-    fn proc(&self, _: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        crate::settings_table::cmd_change_setting(out, flags, *self);
-    }
-}
-
-impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
-    type Context = crate::settings_table::Services;
-    fn proc(&self, _: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        crate::settings_table::cmd_change_company_setting(out, flags, *self);
-    }
-}
-
-impl PostedCommand for CmdSetCompanyColour {
-    type Context = crate::company_identity::Services;
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        crate::company_identity::cmd_set_company_colour(context, out, flags, *self);
-    }
-}
-
-/// `Command<CMD_CLEAR_ORDER_BACKUP>::Post(tile, user_id)`.
-pub(crate) fn clear_order_backup(
-    orders: &'static crate::orders::Leaves,
-    tile: TileIndex,
-    user_id: ClientID,
-) -> bool {
-    let p = (orders.shared().command_post)();
-    crate::command::internal_post(p, orders, CmdClearOrderBackup { tile, user_id })
-}
-
-/// `Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false,
-/// tile, {tile, user_id})`.
-pub(crate) fn clear_order_backup_unsafe(
-    orders: &crate::orders::Leaves,
-    tile: TileIndex,
-    user_id: ClientID,
-) {
-    let p = (orders.shared().command_post)();
-    crate::command::execute_unsafe(p, orders, tile, CmdClearOrderBackup { tile, user_id });
-}
-
-impl PostedCommand for CmdClearOrderBackup {
-    type Context = crate::orders::Leaves;
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        crate::orders::cmd_clear_order_backup(context, out, flags, *self);
-    }
-}
-
-/// The procedure of `CMD_COMPANY_CTRL`: `CmdCompanyCtrl` over the ownership scratch
-/// `RustTileOwnerContext` builds, its three results constructed in order and destroyed in
-/// reverse.
-#[allow(
+/// Bind the native table during static initialization.
+///
+/// # Safety
+/// `services` lives for the process.
+#[expect(
     unsafe_code,
-    reason = "the call-local native results and process-lifetime tables"
+    reason = "the binding export and its process-lifetime pointer contract"
 )]
-fn control_cost(s: &CommandServices, out: Cost<'_>, flags: DoCommandFlags, args: CmdCompanyCtrl) {
-    // SAFETY: Each result stays native and live for the synchronous procedure; the getters
-    // return process-lifetime tables.
-    unsafe {
-        crate::command::with_cost(s.cost, |cost| {
-            crate::command::with_cost(s.cost, |ret| {
-                crate::command::with_cost(s.cost, |error| {
-                    let road = crate::road_cmd::CommandContext {
-                        services: (s.shared.road_commands)(),
-                        cost: cost.0,
-                        ret: ret.0,
-                    };
-                    let context = crate::tile_owner::Context {
-                        services: (*(*(s.landscape_commands)()).tile_procs).owners,
-                        cost: cost.0,
-                        ret: ret.0,
-                        error: error.0,
-                        road: &raw const road,
-                    };
-                    // Human creation and deletion never reach `AI::StartNew`, so no exception
-                    // slot is needed.
-                    let _ = crate::company::cmd_company_ctrl(
-                        &*(s.company)(),
-                        &context,
-                        out,
-                        std::ptr::null_mut(),
-                        flags,
-                        args,
-                    );
-                });
-            });
-        });
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_command_post_bind(services: *const Services) {
+    // SAFETY: This function's contract.
+    bind(unsafe { &*services });
+}
+
+/// Bind `services` for the process, in place of any earlier binding.
+pub(crate) fn bind(services: &'static Services) {
+    SERVICES.exchange(services);
+}
+
+/// Bind `services` until the returned guard drops.
+#[cfg(test)]
+pub(crate) fn bind_for_test(
+    services: &'static Services,
+) -> crate::game_state::ServiceGuard<Services> {
+    SERVICES.guard(services)
+}
+
+/// Bind `services` for the process where no test has bound a table: for a fixture that other
+/// fixtures build on.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "reads the process-wide slot")]
+pub(crate) fn bind_if_unbound(services: &'static Services) {
+    // SAFETY: A pointer-sized load of the slot.
+    if unsafe { *SERVICES.get() }.is_null() {
+        bind(services);
     }
 }
 
-impl PostedCommand for CmdCompanyCtrl {
-    type Context = CommandServices;
-    /// `CmdCompanyCtrl` executed for a `Post`; human creation and deletion never request the
-    /// AI startup action, so the call needs no exception slot.
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        control_cost(context, out, flags, *self);
+/// The bound table; a call before the native table binds aborts.
+#[expect(unsafe_code, reason = "reads the process-wide slot")]
+pub(crate) fn services() -> &'static Services {
+    // SAFETY: The slot holds null or a table that lives for the process; bindings run before
+    // `main` or under the game-state mutex.
+    let table = unsafe { *SERVICES.get() };
+    if table.is_null() {
+        std::process::abort();
     }
+    // SAFETY: As above.
+    unsafe { &*table }
 }
 
-/// `Command<CMD_COMPANY_CTRL>::Post(cca, company_id, reason, client_id)`.
-fn control(shared: &crate::services::Services, args: CmdCompanyCtrl) -> bool {
-    let p = (shared.command_post)();
-    crate::command::internal_post(p, (p.command)(), args)
+/// The table another table names.
+#[expect(unsafe_code, reason = "tables name one another by pointer")]
+fn named<T>(table: *const T) -> &'static T {
+    // SAFETY: The callers below pass what a bound table names: a table that lives for the
+    // process.
+    unsafe { &*table }
 }
 
-/// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW, INVALID_COMPANY, CRR_NONE, client)`.
-pub(crate) fn new_company(shared: &crate::services::Services, client: ClientID) -> bool {
-    control(
-        shared,
-        CmdCompanyCtrl {
-            cca: CompanyCtrlAction::CCA_NEW,
-            company_id: CompanyID::Invalid,
-            reason: CompanyRemoveReason::CRR_NONE,
-            client_id: client,
-        },
-    )
+/// The command table.
+pub(crate) fn command() -> &'static CommandServices {
+    (services().command)()
 }
 
-/// `Command<CMD_COMPANY_CTRL>::Post(CCA_DELETE, company, CRR_BANKRUPT, INVALID_CLIENT_ID)`.
-pub(crate) fn delete_company(shared: &crate::services::Services, company: CompanyID) -> bool {
-    control(
-        shared,
-        CmdCompanyCtrl {
-            cca: CompanyCtrlAction::CCA_DELETE,
-            company_id: company,
-            reason: CompanyRemoveReason::CRR_BANKRUPT,
-            client_id: ClientID::INVALID_CLIENT_ID,
-        },
-    )
+/// The shared table.
+pub(crate) fn shared() -> &'static crate::services::Services {
+    command().shared
+}
+
+/// The company table.
+pub(crate) fn company() -> &'static Company {
+    named((command().company)())
+}
+
+/// The company identity table.
+pub(crate) fn identity() -> &'static crate::company_identity::Services {
+    company().identity
+}
+
+/// The engine table.
+pub(crate) fn engines() -> &'static crate::engine::Services {
+    named((company().engines)())
+}
+
+/// The table of the goals, story pages and leagues.
+pub(crate) fn objectives() -> &'static crate::objectives::Services {
+    (company().objectives)()
+}
+
+/// The landscape command table.
+pub(crate) fn landscape() -> &'static crate::landscape_cmd::LandscapeServices {
+    named((command().landscape_commands)())
+}
+
+/// The tables of the landscape's tile procedures.
+pub(crate) fn tile_procs() -> &'static crate::landscape_cmd::TileServices {
+    named(landscape().tile_procs)
+}
+
+/// The tables of the tile owners: rail, stations, water, objects, industries, tunnels and
+/// bridges.
+pub(crate) fn tile_owners() -> &'static crate::tile_owner::Services {
+    named(tile_procs().owners)
+}
+
+/// The road command table.
+pub(crate) fn roads() -> &'static crate::road_cmd::RoadCommandServices {
+    named((shared().road_commands)())
+}
+
+/// The town command table.
+pub(crate) fn town_commands() -> &'static crate::town::commands::CommandServices {
+    named((town_founding().commands)())
+}
+
+/// The town founding table.
+pub(crate) fn town_founding() -> &'static crate::town::founding::FoundingServices {
+    named(world().town)
+}
+
+/// The subsidy table.
+pub(crate) fn subsidies() -> &'static crate::subsidy::Services {
+    named(town_commands().subsidies)
+}
+
+/// The vehicle construction table.
+pub(crate) fn vehicle_build() -> &'static crate::vehicle_transactions::build::Services {
+    (services().vehicle_clone)().build
+}
+
+/// The table the vehicle commands share, with the orders and the autoreplace rules.
+pub(crate) fn vehicles() -> &'static crate::vehicle_transactions::CommonServices {
+    vehicle_build().refit.common
+}
+
+/// The group table.
+pub(crate) fn groups() -> &'static crate::fleet::GroupServices {
+    vehicles().base.groups
+}
+
+/// `_network_own_client_id`.
+pub(crate) fn own_client_id() -> crate::network_type::ClientID {
+    crate::network_client::own_client_id(named((services().session)().network).client)
+}
+
+/// The world generation table.
+pub(crate) fn world() -> &'static crate::genworld::WorldServices {
+    named(((services().session)().world)())
+}
+
+/// `_networking`: are we in networking mode?
+pub(crate) fn networking() -> bool {
+    (company().finance.networking)()
+}
+
+/// `_network_server`: does this client host the network game?
+pub(crate) fn network_server() -> bool {
+    (company().network_server)()
 }

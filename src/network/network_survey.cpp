@@ -10,12 +10,15 @@
 #include "../stdafx.h"
 #include "network_survey.h"
 #include "../settings_type.h"
+#include "core/config.h"
 #include "network.h"
 #include "network_func.h"
 #include "../debug.h"
 #include "../survey.h"
 #include "../3rdparty/fmt/chrono.h"
 #include "../3rdparty/fmt/std.h"
+
+#include "abi-table-http.h"
 
 #include "../safeguards.h"
 
@@ -123,7 +126,7 @@ void NetworkSurveyHandler::OnFailure()
 	this->transmitted_cv.notify_all();
 }
 
-void NetworkSurveyHandler::OnReceiveData(std::unique_ptr<char[]> data, size_t)
+void NetworkSurveyHandler::OnReceiveData(const char *data, size_t)
 {
 	if (data == nullptr) {
 		Debug(net, 1, "Survey: survey results sent");
@@ -131,3 +134,16 @@ void NetworkSurveyHandler::OnReceiveData(std::unique_ptr<char[]> data, size_t)
 		this->transmitted_cv.notify_all();
 	}
 }
+
+const OpenTTDHttpCallbackServices &GetRustHttpCallbackServices() noexcept
+{
+	static const OpenTTDHttpCallbackServices services{
+		.is_cancelled = [](const HTTPCallback *callback) noexcept -> uint8_t { return callback->IsCancelled(); },
+		.on_failure = [](HTTPCallback *callback) noexcept { callback->OnFailure(); },
+		.on_receive_data = [](HTTPCallback *callback, const uint8_t *data, size_t length) noexcept { callback->OnReceiveData(reinterpret_cast<const char *>(data), length); },
+	};
+	return services;
+}
+#include "../rust/service_table_check.hpp"
+#include "abi-visit-OpenTTDHttpCallbackServices.hpp"
+bool CheckAbi_network_survey() { return AbiServicesComplete(GetRustHttpCallbackServices()); }

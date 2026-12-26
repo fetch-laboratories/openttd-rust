@@ -8,6 +8,7 @@
 /** @file services_commands.cpp Native CommandCost and ordinary command lifecycle services for Rust. */
 #include "../stdafx.h"
 #include "command_cost_ffi.h"
+#include "command_post_table.h"
 #include "command_cost_native_services.h"
 #include "command_services.h"
 #include "command_services_ffi.h"
@@ -74,7 +75,6 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 
 /* Command lifecycle leaves: input and presentation only. None reenters a command;
  * allocation or error-formatting failure terminates under noexcept. */
-static bool CommandShiftPressed() noexcept { return _shift_pressed; }
 static void CommandErrorMessage(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
 {
 	ShowErrorMessage(RustEncodedString(summary_msg), x, y, *const_cast<CommandCost *>(NativeCost(res)));
@@ -99,10 +99,10 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.infrastructure_dirty = RustInfrastructureDirty,
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.shared = &GetRustSharedServices(),
-		.shift_pressed = CommandShiftPressed,
 	};
 	return services;
 }
+const OpenTTDCommandServices *RustCommandServices() noexcept { return &GetRustCommandServices(); }
 
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDCommandServices.hpp"

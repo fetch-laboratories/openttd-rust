@@ -17,6 +17,8 @@
 use crate::backup_type::CompanyBackup;
 use crate::base_media_base::Set;
 use crate::base_media_sounds::SoundsSet;
+use crate::command::PostedCommand;
+use crate::command_type::DoCommandFlags;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::endian_buffer::command_args;
@@ -27,12 +29,16 @@ use crate::framerate_type::{
 };
 use crate::game_state::GameState;
 use crate::genworld::{GWDoneProc, GenWorldMode};
+use crate::gfx_func::cursor::cursor;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::network_action::{Actions, Resume};
+use crate::network_command::CommandCallback;
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
 use crate::raw_field::{read_field, write_field};
 use crate::saveload::SaveOrLoadResult;
 use crate::services::ByteSpan;
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::{
     ParticipateSurvey, old_vds, publish_newgame_settings, settings_client, settings_game,
@@ -41,6 +47,7 @@ use crate::settings_type::{
 use crate::strings::check_for_missing_glyphs;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_WARNING_FALLBACK_SOUNDSET,
 };
@@ -123,8 +130,6 @@ pub struct Services {
     /// The world generation's table.
     pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
 
-    /// `&_cursor.fix_at`.
-    pub cursor_fix_at: *mut bool,
     /// `&_file_to_saveload.ftype.abstract`.
     pub file_to_saveload_abstract: *const AbstractFileType,
     /// `&_is_network_server`.
@@ -268,28 +273,22 @@ impl Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
     }
-    /// `_cursor.fix_at = value`; one field-sized store.
-    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
-    fn set_cursor_fix_at(&self, value: bool) {
-        // SAFETY: The module's contract: the process-lifetime global, serialized.
-        unsafe { self.cursor_fix_at.write(value) }
-    }
     /// `_file_to_saveload.ftype.abstract`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     pub(crate) fn file_to_saveload_abstract(&self) -> AbstractFileType {
-        // SAFETY: As `set_cursor_fix_at`.
+        // SAFETY: The module's contract: the process-lifetime global, serialized.
         unsafe { self.file_to_saveload_abstract.read() }
     }
     /// `_is_network_server`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn is_network_server(&self) -> bool {
-        // SAFETY: As `set_cursor_fix_at`.
+        // SAFETY: As `file_to_saveload_abstract`.
         unsafe { self.is_network_server.read() }
     }
     /// `_is_network_server = value`; one field-sized store.
     #[expect(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_is_network_server(&self, value: bool) {
-        // SAFETY: As `set_cursor_fix_at`.
+        // SAFETY: As `file_to_saveload_abstract`.
         unsafe { self.is_network_server.write(value) }
     }
 }
@@ -458,6 +457,16 @@ pub(crate) struct CmdPause {
 
 command_args!(CMD_PAUSE: CmdPause { mode, pause });
 
+impl PostedCommand for CmdPause {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        out.succeed_if(cmd_pause(
+            (crate::command_post::services().session)(),
+            flags,
+            *self,
+        ));
+    }
+}
+
 /// `CmdPause`: pause/unpause the game (server-only). Set or unset a bit in the pause mode. If
 /// pause mode is zero the game is unpaused. A bitset is used instead of a boolean
 /// value/counter to have more control over the game when saving/loading, etc. Returns true
@@ -534,6 +543,16 @@ pub extern "C" fn openttd_rust_session_pause_abi(
         crate::command_type::DoCommandFlags::from_base(flags),
         CmdPause { mode, pause },
     ))
+}
+
+/// `Command<CMD_SET_COMPANY_COLOUR>::Post(LS_DEFAULT, primary, colour)`.
+fn post_company_colour(primary: bool, colour: Colours) {
+    crate::company_identity::CmdSetCompanyColour {
+        scheme: crate::livery::LiveryScheme::LS_DEFAULT,
+        primary,
+        colour,
+    }
+    .post(StringID::from_base(0), CommandCallback::NONE);
 }
 
 /// `MakeNewgameSettingsLive`.
@@ -713,7 +732,7 @@ impl<'a> Session<'a> {
 
         (s.fix_title_zoom)();
         set_pause_mode(PauseModes::default());
-        s.set_cursor_fix_at(false);
+        cursor().fix_at.set(false);
 
         check_for_missing_glyphs(None);
 
@@ -769,7 +788,14 @@ impl<'a> Session<'a> {
         if !(s.has_gui)() {
             self.on_start_game(true)?;
             if settings.gui.pause_on_newgame.get() {
-                crate::command_post::pause(s.shared(), PauseMode::Normal, true);
+                crate::session::CmdPause {
+                    mode: PauseMode::Normal,
+                    pause: true,
+                }
+                .post(
+                    crate::strings_type::StringID::from_base(0),
+                    crate::network_command::CommandCallback::NONE,
+                );
             }
             return Ok(());
         }
@@ -790,7 +816,7 @@ impl<'a> Session<'a> {
          * COLOUR_END corresponds to Random colour */
 
         if settings.gui.starting_colour.get() != Colours::COLOUR_END {
-            crate::command_post::colour(s.shared(), true, settings.gui.starting_colour.get());
+            post_company_colour(true, settings.gui.starting_colour.get());
         }
 
         if settings.gui.starting_colour_secondary.get() != Colours::COLOUR_END
@@ -799,11 +825,7 @@ impl<'a> Session<'a> {
                 crate::livery::LiveryScheme::LS_DEFAULT.to_underlying(),
             )
         {
-            crate::command_post::colour(
-                s.shared(),
-                false,
-                settings.gui.starting_colour_secondary.get(),
-            );
+            post_company_colour(false, settings.gui.starting_colour_secondary.get());
         }
 
         self.on_start_game(false)?;
@@ -812,11 +834,18 @@ impl<'a> Session<'a> {
         (s.road_gui)();
 
         if settings.gui.pause_on_newgame.get() {
-            crate::command_post::pause(s.shared(), PauseMode::Normal, true);
+            crate::session::CmdPause {
+                mode: PauseMode::Normal,
+                pause: true,
+            }
+            .post(
+                crate::strings_type::StringID::from_base(0),
+                crate::network_command::CommandCallback::NONE,
+            );
         }
 
         self.check_engines_and_industries();
-        (s.shared().screen_dirty)();
+        mark_whole_screen_dirty();
         Ok(())
     }
     /// `CheckEngines()` then `CheckIndustries()` of `MakeNewGameDone`.
@@ -1131,7 +1160,14 @@ impl<'a> Session<'a> {
                     }
                     self.on_start_game((self.world().dedicated)())?;
                     /* Decrease pause counter (was increased from opening load dialog) */
-                    crate::command_post::pause(s.shared(), PauseMode::SaveLoad, false);
+                    crate::session::CmdPause {
+                        mode: PauseMode::SaveLoad,
+                        pause: false,
+                    }
+                    .post(
+                        crate::strings_type::StringID::from_base(0),
+                        crate::network_command::CommandCallback::NONE,
+                    );
                 }
 
                 self.update_social_integration(GameMode::GM_NORMAL);
@@ -1160,7 +1196,7 @@ impl<'a> Session<'a> {
                     true,
                 )?;
                 (s.generate_id)();
-                (s.shared().screen_dirty)();
+                mark_whole_screen_dirty();
 
                 self.update_social_integration(GameMode::GM_EDITOR);
             }
@@ -1179,7 +1215,14 @@ impl<'a> Session<'a> {
                         .starting_year
                         .set(crate::timer_game_common::calendar_year());
                     /* Cancel the saveload pausing */
-                    crate::command_post::pause(s.shared(), PauseMode::SaveLoad, false);
+                    crate::session::CmdPause {
+                        mode: PauseMode::SaveLoad,
+                        pause: false,
+                    }
+                    .post(
+                        crate::strings_type::StringID::from_base(0),
+                        crate::network_command::CommandCallback::NONE,
+                    );
                 } else {
                     self.show_save_load_error(WarningLevel::WL_CRITICAL);
                 }
@@ -1255,7 +1298,7 @@ impl<'a> Session<'a> {
                     true,
                 )?;
                 /* XXX: set date */
-                (s.shared().screen_dirty)();
+                mark_whole_screen_dirty();
             }
 
             _ => crate::services_assert::not_reached(),
@@ -1316,7 +1359,7 @@ impl<'a> Session<'a> {
     ) -> Outcome {
         let s = self.s;
         if !(s.company().finance.networking)() || (s.company().network_server)() {
-            crate::linkgraph_schedule::state_game_loop_link_graph_pause_control(s.schedule());
+            crate::linkgraph_schedule::state_game_loop_link_graph_pause_control();
         }
 
         /* Don't execute the state loop during pause or when modal windows are open. */
@@ -1555,10 +1598,7 @@ impl<'a> Session<'a> {
     pub(crate) fn game_loop_end(&self) {
         let s = self.s;
         if pause_mode().none()
-            && crate::bitmath_func::has_bit(
-                crate::transparency::display_opt(),
-                DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
-            )
+            && crate::transparency::is_displayed(DisplayOptions::DO_FULL_ANIMATION)
         {
             crate::palette::do_palette_animations();
         }
@@ -1655,7 +1695,6 @@ crate::abi::layouts! {
         visits,
         world,
 
-        cursor_fix_at,
         file_to_saveload_abstract,
         is_network_server,
 

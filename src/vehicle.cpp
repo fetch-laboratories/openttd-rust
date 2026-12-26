@@ -591,7 +591,6 @@ void Vehicle::UpdateBoundingBoxCoordinates(bool update_cache) const
 	new_coord.right  += pt.x + 2 * ZOOM_BASE;
 	new_coord.bottom += pt.y + 2 * ZOOM_BASE;
 
-	extern bool _draw_bounding_boxes;
 	if (_draw_bounding_boxes) {
 		int x = this->Record().x_pos + this->bounds.origin.x;
 		int y = this->Record().y_pos + this->bounds.origin.y;

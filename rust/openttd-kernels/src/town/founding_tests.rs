@@ -21,25 +21,21 @@ use crate::random_func::Randomizer;
 use crate::random_func::testing::GAME;
 use crate::road::RoadTypeFlags;
 use crate::road_type::RoadTypes;
-use crate::services::{ByteSpan, CommandCost};
+use crate::services::ByteSpan;
 use crate::settings_type::settings_newgame;
 use crate::table::strings::{STR_ERROR_NO_SPACE_FOR_TOWN, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB};
-use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, RecordedCost, TestStations, leak};
+use crate::test_kit::{FakeCost, RecordedCost, TestStations, leak};
 use crate::townname_type::{TownNameParams, TownNames};
 use std::cell::{Cell, RefCell};
 use std::ptr;
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static DEFICIT: Cell<Option<i64>> = const { Cell::new(None) };
     static TOTALS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     /// The progress calls that go on before one cancels the generation.
     static PROGRESS: Cell<u32> = const { Cell::new(0) };
     static ROADS: RefCell<Vec<(TileIndex, RoadBits, RoadType)>> =
         const { RefCell::new(Vec::new()) };
-}
-extern "C" fn money_deficit(_: *mut std::ffi::c_void, cost: *const CommandCost) {
-    DEFICIT.set(Some((FAKE_COMMAND_COSTS.money)(cost)));
 }
 fn go_on() -> bool {
     let left = PROGRESS.get();
@@ -62,7 +58,6 @@ fn founding(fixture: &Fixture) -> &'static FoundingServices {
     crate::company::testing::set_price(crate::economy_type::Price::PR_BUILD_TOWN, 100);
     leak(FoundingServices {
         increase_progress,
-        money_deficit,
         set_progress,
         ..*fixture.founding
     })
@@ -80,17 +75,16 @@ fn road() -> &'static crate::road_cmd::CommandContext {
     unsafe_code,
     reason = "runs the command over the fixture's live tables"
 )]
-fn found(s: &FoundingServices, place: (TileIndex, TownSize, TownLayout, bool)) -> RecordedCost {
+fn found(
+    s: &FoundingServices,
+    place: (TileIndex, TownSize, TownLayout, bool),
+) -> (RecordedCost, i64) {
     let (tile, size, layout, random_location) = place;
     let out = FakeCost::new();
     // SAFETY: The fixture's live tables, the call's own result and the literal name.
-    unsafe {
+    let (extra_money, _) = unsafe {
         cmd_found_town(
-            FoundTownContext {
-                s,
-                road: road(),
-                frame: ptr::null_mut(),
-            },
+            FoundTownContext { s, road: road() },
             out.as_ptr(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
             CmdFoundTown {
@@ -102,9 +96,9 @@ fn found(s: &FoundingServices, place: (TileIndex, TownSize, TownLayout, bool)) -
                 townnameparts: 0,
                 text: ByteSpan::of(b"New town"),
             },
-        );
-    }
-    out.state()
+        )
+    };
+    (out.state(), extra_money)
 }
 
 /// `CmdFoundTown` refuses a size and a layout past the last and a tile at the map's edge;
@@ -126,29 +120,34 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
         (small, TownLayout::NUM_TLS),
         (small, TownLayout::from_underlying(255)),
     ] {
-        assert_eq!(found(s, (free, size, layout, false)), cmd_error());
+        assert_eq!(found(s, (free, size, layout, false)), (cmd_error(), 0));
     }
     // 11 tiles from the edge is too close.
     let edge = TileIndex::from_base(CENTRE.base() - 21 * 64 - 13);
     for tile in [TileIndex::from_base(0), edge] {
         assert_eq!(
             found(s, (tile, small, original, false)),
-            RecordedCost {
-                error: STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB,
-                ..cmd_error()
-            }
+            (
+                RecordedCost {
+                    error: STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB,
+                    ..cmd_error()
+                },
+                0
+            )
         );
     }
-    assert_eq!(DEFICIT.get(), None);
     fixture.set_money(COMPANY, 1499);
     assert_eq!(
         found(s, (free, small, original, false)),
-        RecordedCost {
-            expense: crate::economy_type::ExpensesType::EXPENSES_OTHER,
-            ..RecordedCost::default()
-        }
+        (
+            RecordedCost {
+                expense: crate::economy_type::ExpensesType::EXPENSES_OTHER,
+                ..RecordedCost::default()
+            },
+            1500
+        )
     );
-    assert_eq!((DEFICIT.take(), TOWN_POOL.num_items()), (Some(1500), 1));
+    assert_eq!(TOWN_POOL.num_items(), 1);
     assert_eq!(GAME.taken(), 0);
 
     fixture.set_money(COMPANY, i64::MAX);
@@ -158,10 +157,13 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
     GAME.set(free.base(), free.base());
     assert_eq!(
         found(s, (CENTRE, small, original, true)),
-        RecordedCost {
-            error: STR_ERROR_NO_SPACE_FOR_TOWN,
-            ..cmd_error()
-        }
+        (
+            RecordedCost {
+                error: STR_ERROR_NO_SPACE_FOR_TOWN,
+                ..cmd_error()
+            },
+            0
+        )
     );
     assert_eq!((TOWN_POOL.num_items(), GAME.taken()), (1, 20));
     assert_eq!(current_company().base(), COMPANY.base());
@@ -268,8 +270,8 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
                     FoundTownContext {
                         s,
                         road: ptr::null(),
-                        frame: ptr::null_mut(),
                     },
+                    ptr::null_mut(),
                     TownLayout::TL_ORIGINAL,
                     Some(number),
                     &mut result,

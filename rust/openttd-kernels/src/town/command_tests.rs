@@ -136,12 +136,10 @@ impl Fixture {
             s.company_identity = company_identity;
             s.local_company = local_company;
             s.station_pool = stations.slot();
-            s.mark_dirty = noop1;
             s.water_services = water_services;
             s.station_commands = station_commands;
             s.utf8_length = utf8_length;
             s.road_commands = super::commands::fixture::road_commands;
-            s.screen_dirty = noop0;
         });
         let shared: &'static Services = leak(*map.shared());
         let finance = leak(crate::company::FinanceServices {
@@ -168,7 +166,6 @@ impl Fixture {
                 owners: leak(owners),
                 ..tables::LANDSCAPE_TILES
             }),
-            ..tables::LANDSCAPE
         }));
         let growth = leak(Leaves {
             update_virt: noop1,

@@ -109,15 +109,6 @@ std::string_view GetListSeparator()
 	return RustBytesView(_langpack.list_separator);
 }
 
-/**
- * Get the ellipsis string for the current language.
- * @returns string containing ellipsis to use.
- */
-std::string_view GetEllipsis()
-{
-	return RustBytesView(_langpack.ellipsis);
-}
-
 std::string_view GetStringPtr(StringID string)
 {
 	return RustByteSpanView(openttd_rust_get_string_ptr(string));

@@ -83,6 +83,7 @@
 #include "rust/town_founding_ffi.h"
 #include "abi-table-town_founding.h"
 #include "rust/town_ffi.h"
+#include "tilehighlight_type.h"
 #include "town.h"
 #include "rust/train_ffi.h"
 #include "rust/train_reservation_ffi.h"
@@ -170,8 +171,8 @@ static void Calls()
 		CHECK(town != nullptr && town->index.base() == TownID::End().base() - 1);
 		town->xy = TileIndex{2080};
 		openttd_rust_town_rebuild_index(&shared);
-		uint32_t error = 0; auto *cost = reinterpret_cast<OpenTTDCommandCost *>(&error); OpenTTDTownFoundingFrame frame; const uint8_t text = 'x';
-		openttd_rust_town_found(&founding, nullptr, &frame, cost, 2080, TSZ_SMALL, false, TL_ORIGINAL, false, 0, {&text, 1}, 0);
+		uint32_t error = 0; auto *cost = reinterpret_cast<OpenTTDCommandCost *>(&error); int64_t extra_money = 0; const uint8_t text = 'x';
+		openttd_rust_town_found(&founding, nullptr, &extra_money, cost, 2080, TSZ_SMALL, false, TL_ORIGINAL, false, 0, {&text, 1}, 0);
 		CHECK(error == STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN); openttd_rust_town_rename(&founding, cost, UINT16_MAX, {nullptr, 0}, 0);
 		CHECK(error == UINT16_MAX);
 		openttd_rust_pool_clean(openttd_rust_town_pool());

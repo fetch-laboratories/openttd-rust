@@ -6,7 +6,6 @@ use crate::driver::CUR_RESOLUTION;
 use crate::geometry_type::Dimension;
 use crate::saveload::descriptor::sleg_var;
 use crate::settings_internal::{IntSettingDesc, Limits, SettingCategory, SettingFlags};
-use crate::table::strings::STR_NULL;
 use std::sync::Mutex;
 
 /// The changed variable.

@@ -62,6 +62,7 @@ use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_transactions::refit;
 use crate::vehicle_type::VehicleRandomTrigger;
 use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
     invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
@@ -1134,7 +1135,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             /* Clear path reservation */
             crate::map_func::World::new(s.shared).set_depot_reservation(t.vehicle().tile(), false);
             if settings_client().gui.show_track_reservation.get() {
-                (s.shared.mark_dirty)(t.vehicle().tile().base());
+                mark_tile_dirty_by_tile(s.shared, t.vehicle().tile());
             }
 
             crate::signal::Signals::new(s.shared).update_signals_on_segment(

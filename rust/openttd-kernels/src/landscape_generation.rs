@@ -18,6 +18,7 @@ use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GenWorldMode, GenWorldProgress, LandscapeGenerator,
 };
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::SpriteType;
 use crate::heightmap::{HeightmapRotation, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
 use crate::landscape::TILE_UPDATE_FREQUENCY;
@@ -151,10 +152,6 @@ impl<'a> World<'a> {
                 settings_game().construction.freeform_edges.get()
             });
         }
-    }
-    /// `MarkWholeScreenDirty`.
-    fn mark_whole_screen_dirty(&self) {
-        (self.s.screen_dirty)();
     }
     /// `Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up)`, with its own result.
     #[allow(
@@ -1479,13 +1476,13 @@ impl World<'_> {
         /* Do not call IncreaseGeneratingWorldProgress() before FixSlopes(),
          * it allows screen redraw. Drawing of broken slopes crashes the game */
         self.fix_slopes();
-        self.mark_whole_screen_dirty();
+        mark_whole_screen_dirty();
         if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
             return false;
         }
 
         self.convert_ground_tiles_into_water_tiles();
-        self.mark_whole_screen_dirty();
+        mark_whole_screen_dirty();
         if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
             return false;
         }
@@ -1731,7 +1728,7 @@ impl World<'_> {
             .freeform_edges
             .set(!crate::landscape::is_map_surrounded_by_water(&self.view()));
 
-        self.mark_whole_screen_dirty();
+        mark_whole_screen_dirty();
 
         true
     }
@@ -1753,7 +1750,7 @@ impl World<'_> {
         }
 
         self.fix_slopes();
-        self.mark_whole_screen_dirty();
+        mark_whole_screen_dirty();
     }
 }
 

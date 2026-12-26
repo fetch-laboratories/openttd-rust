@@ -66,7 +66,6 @@
 #include "subsidy_func.h"
 #include "gfx_layout.h"
 #include "viewport_func.h"
-#include "viewport_sprite_sorter.h"
 #include "framerate_type.h"
 #include "industry.h"
 #include "network/network_gui.h"
@@ -98,6 +97,8 @@ extern void OSOpenBrowser(const std::string &url);
 extern void ShowOSErrorBox(std::string_view buf, bool system);
 extern std::string _config_file;
 
+std::atomic<bool> _exit_game;
+GameSessionStats _game_session_stats; ///< Statistics about the current session.
 #include "rust/session_native.hpp"
 
 /**
@@ -704,8 +705,6 @@ int openttd_main(std::span<std::string_view> arguments)
 
 	if (videodriver.empty() && !_ini_videodriver.empty()) videodriver = RustBytesView(_ini_videodriver);
 	DriverFactoryBase::SelectDriver(videodriver, Driver::DT_VIDEO);
-
-	InitializeSpriteSorter();
 
 	/* Initialize the zoom level of the screen to normal */
 	_screen.zoom = ZoomLevel::Min;

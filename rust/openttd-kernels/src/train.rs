@@ -19,6 +19,8 @@
 )]
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bridge::get_bridge_spec;
+use crate::command::PostedCommand;
+use crate::command_type::DoCommandFlags;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
@@ -47,6 +49,7 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::{CrashReason, ScriptEvent};
+use crate::services::Cost;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
@@ -75,6 +78,7 @@ use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
@@ -687,7 +691,7 @@ impl<'a> Game<'a> {
     }
     /// `MarkTileDirtyByTile(tile)`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.services.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.services, tile);
     }
     /// `UpdateSignalsOnSegment(tile, side, owner)`.
     fn update_signals_on_segment(
@@ -1869,6 +1873,20 @@ command_args!(CMD_REVERSE_TRAIN_DIRECTION: CmdReverseTrainDirection {
     veh_id, reverse_single_veh,
 }, location);
 
+impl PostedCommand for CmdReverseTrainDirection {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let build = crate::command_post::vehicle_build();
+        cmd_reverse_train_direction(
+            build,
+            out.0,
+            flags,
+            *self,
+            build.refit.train,
+            crate::command_post::shared(),
+        );
+    }
+}
+
 /// `CmdForceTrainProceed`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdForceTrainProceed {
@@ -1877,6 +1895,18 @@ pub(crate) struct CmdForceTrainProceed {
 }
 
 command_args!(CMD_FORCE_TRAIN_PROCEED: CmdForceTrainProceed { veh_id }, location);
+
+impl PostedCommand for CmdForceTrainProceed {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let refit = crate::command_post::vehicle_build().refit;
+        let call = CommandContext {
+            common: refit.common,
+            out: out.0,
+            flags,
+        };
+        Game::new(refit.train, crate::command_post::shared()).cmd_force_train_proceed(&call, *self);
+    }
+}
 
 /// The call context of a train command: the vehicle build services' rail and common
 /// tables (`Train::GetIfValid`, the record lookup, `CheckOwnership` and the cost results),
@@ -4216,9 +4246,16 @@ pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
                         CompanyID::Invalid,
                     );
 
-                    if !vs.orders().networking() && first {
+                    if !crate::command_post::networking() && first {
                         first = false;
-                        crate::command_post::pause(shared, PauseMode::Error, true);
+                        crate::session::CmdPause {
+                            mode: PauseMode::Error,
+                            pause: true,
+                        }
+                        .post(
+                            crate::strings_type::StringID::from_base(0),
+                            crate::network_command::CommandCallback::NONE,
+                        );
                     }
                     /* Break so we warn only once for each train. */
                     break;

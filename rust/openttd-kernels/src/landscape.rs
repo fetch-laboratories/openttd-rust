@@ -16,17 +16,36 @@ use crate::slope_func::{
 };
 use crate::slope_type::{Corner, Foundation, Slope};
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE};
-use crate::zoom_type::ZOOM_BASE;
+use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
 
 /// `RemapCoords`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
 /// viewports and smallmap. `x`, `y` and `z` are world or tile coordinates, which run in SW, SE
 /// and N direction in the 2D view.
-pub(crate) fn remap_coords(x: i32, y: i32, z: i32) -> Point {
+pub(crate) const fn remap_coords(x: i32, y: i32, z: i32) -> Point {
     Point {
-        x: (y - x) * 2 * ZOOM_BASE,
-        y: (y + x - z) * ZOOM_BASE,
+        x: y.wrapping_sub(x).wrapping_mul(2 * ZOOM_BASE),
+        y: y.wrapping_add(x).wrapping_sub(z).wrapping_mul(ZOOM_BASE),
     }
 }
+
+/// `InverseRemapCoords`: map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
+/// Function assumes `z == 0`. For other values of `z`, add `z` to `y` before the call. Smaller
+/// values may get rounded.
+pub(crate) const fn inverse_remap_coords(x: i32, y: i32) -> Point {
+    let y = y.wrapping_mul(2);
+    Point {
+        x: y.wrapping_sub(x) >> (2 + ZOOM_BASE_SHIFT),
+        y: y.wrapping_add(x) >> (2 + ZOOM_BASE_SHIFT),
+    }
+}
+
+/// `_slope_to_sprite_offset`: landscape slope => sprite. C++ reads it by its symbol.
+#[expect(unsafe_code, reason = "exports the table under its C++ name")]
+#[unsafe(export_name = "_slope_to_sprite_offset")]
+pub(crate) static SLOPE_TO_SPRITE_OFFSET: [u8; 32] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0, //
+    0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 17, 0, 15, 18, 0,
+];
 
 /// `GetSlopeZInCorner`: determine the Z height of a corner relative to `TileZ`.
 ///

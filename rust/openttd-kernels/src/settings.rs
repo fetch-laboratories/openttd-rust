@@ -18,7 +18,7 @@
 //! The crash handler reaches [`SettingDesc::format_value`], [`SettingDesc::is_default_value`]
 //! and the lists of tables, which take no lock.
 
-use crate::command_post::send_company_setting;
+use crate::command::PostedCommand;
 use crate::company_type::CompanyID;
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO};
@@ -30,6 +30,7 @@ use crate::gamelog_internal::GamelogActionType;
 use crate::industrytype::NativeVec;
 use crate::ini_type::{IniItem, IniLoadFile};
 use crate::math::{clamp, clamp_u};
+use crate::network_command::CommandCallback;
 use crate::openttd::{GameMode, save_config};
 use crate::owned_bytes;
 use crate::saveload::descriptor::var_size;
@@ -56,7 +57,7 @@ use crate::table::settings::{
 };
 use crate::table::strings::{
     STR_CONFIG_ERROR, STR_CONFIG_ERROR_ARRAY, STR_CONFIG_ERROR_INVALID_VALUE,
-    STR_CONFIG_ERROR_TRAILING_CHARACTERS, STR_CONFIG_SETTING_OFF, STR_CONFIG_SETTING_ON,
+    STR_CONFIG_ERROR_TRAILING_CHARACTERS, STR_CONFIG_SETTING_OFF, STR_CONFIG_SETTING_ON, STR_NULL,
 };
 use crate::window_func::set_window_classes_dirty;
 use crate::window_type::WindowClass;
@@ -970,7 +971,7 @@ fn set_int_setting_value(sd: &SettingDesc, value: i32, force_newgame: bool) -> b
                 name: sd.name(),
                 value,
             };
-            return crate::command::internal_post((s.shared.command_post)(), s, args);
+            return args.post(STR_NULL, CommandCallback::NONE);
         }
 
         sd.change_int_value(client_company(), value);
@@ -1000,7 +1001,7 @@ fn set_int_setting_value(sd: &SettingDesc, value: i32, force_newgame: bool) -> b
             name: sd.name(),
             value,
         };
-        return crate::command::internal_post((s.shared.command_post)(), s, args);
+        return args.post(STR_NULL, CommandCallback::NONE);
     }
     false
 }
@@ -1054,7 +1055,11 @@ pub(crate) fn sync_company_settings(settings: *const CompanySettings) {
          */
         if old_value != new_value {
             let local_company = CompanyID::from_base((shared.local_company)());
-            send_company_setting(shared, local_company, sd.name(), new_value);
+            let args = CmdChangeCompanySetting {
+                name: sd.name(),
+                value: new_value,
+            };
+            args.send_net(STR_NULL, local_company);
         }
     }
 }

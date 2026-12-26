@@ -62,6 +62,7 @@ mod clear_map;
 mod command;
 mod command_func;
 mod command_post;
+mod command_table;
 pub mod command_type;
 mod company;
 mod company_base;
@@ -131,6 +132,7 @@ mod gamelog_internal;
 mod genland;
 mod genworld;
 
+mod geometry_func;
 mod geometry_type;
 mod gfx_func;
 mod gfx_layout;
@@ -157,6 +159,13 @@ mod host;
 pub mod house;
 mod house_definition;
 pub mod house_type;
+mod http;
+#[cfg(all(unix, feature = "curl"))]
+mod http_curl;
+#[cfg(any(windows, feature = "curl", test))]
+mod http_shared;
+#[cfg(windows)]
+mod http_winhttp;
 #[cfg(feature = "icu-i18n")]
 mod icu;
 mod industry;
@@ -462,6 +471,7 @@ mod tile_map;
 mod tile_owner;
 pub mod tile_type;
 mod tilearea;
+mod tilehighlight_type;
 mod timer_game_calendar;
 mod timer_game_common;
 mod timer_game_economy;
@@ -504,6 +514,7 @@ mod vehicle_type;
 pub mod vehiclelist;
 pub mod vehiclelist_func;
 mod video_driver;
+mod viewport;
 mod viewport_cmd;
 mod viewport_func;
 mod viewport_type;

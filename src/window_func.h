@@ -13,6 +13,7 @@
 #include "window_type.h"
 #include "company_type.h"
 #include "core/geometry_type.hpp"
+#include "zoom_type.h"
 
 Window *FindWindowById(WindowClass cls, WindowNumber number);
 Window *FindWindowByClass(WindowClass cls);
@@ -51,6 +52,7 @@ void ShowVitalWindows();
  * @param zoom_changed Set if windows are being re-initialized due to a zoom level changed.
  */
 void ReInitAllWindows(bool zoom_changed);
+void RescaleWindows(bool automatic, int old_scale, ZoomLevel old_gui_zoom);
 
 void SetWindowWidgetDirty(WindowClass cls, WindowNumber number, WidgetID widget_index);
 void SetWindowDirty(WindowClass cls, WindowNumber number);

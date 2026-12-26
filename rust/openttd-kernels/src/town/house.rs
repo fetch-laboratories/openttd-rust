@@ -38,6 +38,7 @@ use super::{
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
@@ -62,6 +63,7 @@ use crate::newgrf_spritegroup::ResolverObjectMethods;
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
+use crate::services::Cost;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::PlaceHouses;
@@ -79,6 +81,7 @@ use crate::timer_game_tick::tick_counter;
 use crate::town_type::{
     RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes,
 };
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::witness;
 use std::cell::{OnceCell, RefCell};
 
@@ -145,6 +148,22 @@ pub(crate) struct CmdPlaceHouse {
 }
 
 command_args!(CMD_PLACE_HOUSE: CmdPlaceHouse { tile, house, is_protected, replace });
+
+impl PostedCommand for CmdPlaceHouse {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let house = house(
+            crate::command_post::town_founding().growth,
+            crate::command_post::shared(),
+        );
+        house.cmd_place_house(
+            HouseCommandCall {
+                result: out.0,
+                flags,
+            },
+            *self,
+        );
+    }
+}
 
 /// Execution flags and result storage for the house command.
 #[derive(Clone, Copy)]
@@ -248,7 +267,7 @@ impl<'a> House<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.s, tile);
     }
     fn get_house_north_part(&self, house: &mut HouseID) -> TileIndexDiff {
         get_house_north_part(house, self.map())
@@ -323,15 +342,15 @@ impl<'a> House<'a> {
         unsafe {
             crate::station::for_each_station(list, |near| {
                 let st = near.station;
-                let mut covers_area = crate::station::tile_is_in_catchment(st, tile, &c);
+                let mut covers_area = crate::station::tile_is_in_catchment(st, tile, c.map);
                 if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, below, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, below, c.map);
                 }
                 if flags.any(BuildingFlags::BUILDING_2_TILES_X) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, right, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, right, c.map);
                 }
                 if flags.any(BuildingFlags::BUILDING_HAS_4_TILES) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, diagonal, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, diagonal, c.map);
                 }
                 if covers_area && !crate::station::catchment_covers_town(st, super::index(town), &c)
                 {

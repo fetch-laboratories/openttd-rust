@@ -10,6 +10,7 @@ use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::map_func::Map;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
@@ -38,6 +39,7 @@ use crate::town_type::{
     RATING_BRIBE_DOWN_TO, RATING_BRIBE_MAXIMUM, RATING_BRIBE_UP_STEP, RATING_MAXIMUM,
     RATING_MINIMUM,
 };
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_classes_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
@@ -396,7 +398,7 @@ impl<'a> Commands<'a> {
                 statues.set(company);
                 (*t).statues = statues;
             }
-            (self.shared.mark_dirty)(best_position.base());
+            mark_tile_dirty_by_tile(self.shared, best_position);
             w::hit(w::TOWN_COMMAND_STATUE);
         }
         true
@@ -680,6 +682,18 @@ pub(crate) struct CmdTownCargoGoal {
     pub goal: u32,
 }
 command_args!(CMD_TOWN_CARGO_GOAL: CmdTownCargoGoal { town_id, tae, goal });
+
+impl PostedCommand for CmdTownCargoGoal {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_cargo_goal(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdTownCargoGoal`: change the cargo goal of a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -752,6 +766,22 @@ pub(crate) struct CmdTownSetText<T = ByteSpan> {
     pub text: T,
 }
 command_args!(CMD_TOWN_SET_TEXT: for<'a> CmdTownSetText<EncodedStr<'a>> { town_id, text });
+
+impl PostedCommand for CmdTownSetText<EncodedStr<'_>> {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let cmd = CmdTownSetText {
+            town_id: self.town_id,
+            text: ByteSpan::of(self.text.0),
+        };
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_set_text(crate::command_post::town_commands(), out.0, flags, cmd) };
+    }
+}
+
 /// `CmdTownSetText`: set a custom text in the town window.
 /// # Safety
 /// Live command tables, native result storage and text bytes for the call.
@@ -797,6 +827,18 @@ pub(crate) struct CmdTownGrowthRate {
     pub growth_rate: u16,
 }
 command_args!(CMD_TOWN_GROWTH_RATE: CmdTownGrowthRate { town_id, growth_rate });
+
+impl PostedCommand for CmdTownGrowthRate {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_growth_rate(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdTownGrowthRate`: change the growth rate of the town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -845,6 +887,18 @@ pub(crate) struct CmdTownRating {
     pub rating: i16,
 }
 command_args!(CMD_TOWN_RATING: CmdTownRating { town_id, company_id, rating });
+
+impl PostedCommand for CmdTownRating {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_rating(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdTownRating`: change the rating of a company in a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -910,23 +964,28 @@ pub(crate) struct CmdExpandTown {
     pub modes: crate::town_type::TownExpandModes,
 }
 command_args!(CMD_EXPAND_TOWN: CmdExpandTown { town_id, grow_amount, modes });
-/// The tables of one posted `CmdExpandTown`, live for the call.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ExpandTownContext {
-    /// The town command table.
-    pub(crate) s: *const CommandServices,
-    /// The road context the town's roads are built with.
-    pub(crate) road: *const crate::road_cmd::CommandContext,
-}
-/// `Command<CMD_EXPAND_TOWN>::Post`.
+
 impl PostedCommand for CmdExpandTown {
-    type Context = ExpandTownContext;
-    #[expect(unsafe_code, reason = "runs the command over its live tables")]
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        // SAFETY: The context's contract, and `out` is the post's live result.
-        unsafe { cmd_expand_town(&*context.s, context.road, out.0, flags, *self) };
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        crate::road_cmd::with_context(out.1, |road| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_expand_town(
+                    crate::command_post::town_commands(),
+                    road,
+                    out.0,
+                    flags,
+                    *self,
+                );
+            };
+        });
     }
 }
+
 /// `CmdExpandTown`: expand a town (scenario editor only).
 /// # Safety
 /// Live command tables, road context and native result storage for the call.
@@ -982,6 +1041,18 @@ pub(crate) struct CmdDeleteTown {
 }
 
 command_args!(CMD_DELETE_TOWN: CmdDeleteTown { town_id });
+
+impl PostedCommand for CmdDeleteTown {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_delete_town(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdDeleteTown`: delete a town (scenario editor or worldgen only).
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -1024,6 +1095,18 @@ pub(crate) struct CmdDoTownAction {
     pub action: TownAction,
 }
 command_args!(CMD_DO_TOWN_ACTION: CmdDoTownAction { town_id, action }, location);
+
+impl PostedCommand for CmdDoTownAction {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_do_town_action(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// Do a town action (`CmdDoTownAction`). This performs an action such as advertising,
 /// building a statue, funding buildings, but also bribing the town-council.
 /// # Safety
@@ -1247,7 +1330,7 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
     crate::cargo_storage::CargoPacket::invalidate_all_from_source(
         crate::source_type::Source::town(super::index(t)),
     );
-    (unsafe { &*(*s.founding).shared }.screen_dirty)();
+    mark_whole_screen_dirty();
     w::hit(w::TOWN_COMMAND_DESTRUCT);
 }
 /// `Town::PostDestructor`: invalidate the caches that refer to the removed town.
@@ -1302,7 +1385,6 @@ pub(super) mod fixture {
     ) -> &'static CommandServices {
         let shared = leak(Services {
             road_commands,
-            screen_dirty: tables::noop0,
             ..*shared
         });
         let growth = leak(tables::TOWN_LEAVES);

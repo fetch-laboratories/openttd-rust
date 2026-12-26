@@ -25,7 +25,7 @@ from .commands import (
     do,
     news,
 )
-from .console_adapter import console_adapter
+from .console_adapter import console_adapter, link_target
 from .core import ROOT, branch_witnesses
 
 ADAPTER = ROOT / "tools/simulation/fleet-console.cpp"
@@ -652,7 +652,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_Z27InvalidateWindowClassesData11WindowClassib",
             "_Z14SetWindowDirty11WindowClass12WindowNumber",
             "_Z24CloseConstructionWindowsv",
-            "_Z20MarkWholeScreenDirtyv",
+            # The candidate marks the screen in Rust, where the fixture asks for the mark.
+            *(
+                ()
+                if link_target(build) == "openttd-rust"
+                else ("_Z20MarkWholeScreenDirtyv",)
+            ),
             "_Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb",
         ),
     )

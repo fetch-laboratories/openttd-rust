@@ -389,6 +389,10 @@ pub const SPR_CURSOR_TRAMWAY_NESW: CursorID = SPR_TRAMWAY_BASE + 2;
 pub const SPR_CURSOR_TRAMWAY_NWSE: CursorID = SPR_TRAMWAY_BASE + 3;
 /// `SPR_CURSOR_AUTOTRAM`.
 pub const SPR_CURSOR_AUTOTRAM: CursorID = SPR_OPENTTD_BASE + 85;
+/// `SPR_CURSOR_MOUSE`.
+pub const SPR_CURSOR_MOUSE: CursorID = 0;
+/// `SPR_CURSOR_ZZZ`.
+pub const SPR_CURSOR_ZZZ: CursorID = 1;
 /// `SPR_CURSOR_ROAD_DEPOT`.
 pub const SPR_CURSOR_ROAD_DEPOT: CursorID = 1297;
 /// `SPR_CURSOR_ROAD_TUNNEL`.
@@ -398,8 +402,25 @@ pub const SPR_CURSOR_ROAD_TUNNEL: CursorID = 2433;
 pub const SPR_ROAD_DEPOT: SpriteID = 1408;
 /// `SPR_FLAT_GRASS_TILE`.
 pub const SPR_FLAT_GRASS_TILE: SpriteID = 3981;
+/// `SPR_SELECT_TILE`.
+pub const SPR_SELECT_TILE: SpriteID = 752;
+/// corner marker for lower/raise land (`SPR_DOT`).
+pub const SPR_DOT: SpriteID = 774;
+/// `SPR_HALFTILE_SELECTION_FLAT`.
+pub const SPR_HALFTILE_SELECTION_FLAT: SpriteID = SPR_OPENTTD_BASE;
+/// `SPR_HALFTILE_SELECTION_DOWN`.
+pub const SPR_HALFTILE_SELECTION_DOWN: SpriteID = SPR_OPENTTD_BASE + 4;
+/// `SPR_HALFTILE_SELECTION_UP`.
+pub const SPR_HALFTILE_SELECTION_UP: SpriteID = SPR_OPENTTD_BASE + 8;
 /// `PAL_NONE`.
 pub const PAL_NONE: PaletteID = 0;
+/// pulsating red tile drawn if you try to build a wrong tunnel or raise/lower land where it is not
+/// possible (`PALETTE_TILE_RED_PULSATING`).
+pub const PALETTE_TILE_RED_PULSATING: PaletteID = 771;
+/// makes a square red. is used when removing rails or other stuff (`PALETTE_SEL_TILE_RED`).
+pub const PALETTE_SEL_TILE_RED: PaletteID = 772;
+/// This draws a blueish square (catchment areas for example) (`PALETTE_SEL_TILE_BLUE`).
+pub const PALETTE_SEL_TILE_BLUE: PaletteID = 773;
 /// Sets bridge or structure to brown (e.g. cantilever bridge) (`PALETTE_TO_STRUCT_BROWN`).
 pub const PALETTE_TO_STRUCT_BROWN: PaletteID = 796;
 /// Sets bridge or structure to red (e.g. concrete and cantilever bridge) (`PALETTE_TO_STRUCT_RED`).
@@ -412,10 +433,21 @@ pub const PALETTE_TO_STRUCT_YELLOW: PaletteID = 801;
 pub const PALETTE_TO_TRANSPARENT: PaletteID = 802;
 /// Recolour sprite for newspaper-greying (`PALETTE_NEWSPAPER`).
 pub const PALETTE_NEWSPAPER: PaletteID = 803;
+/// Recolour sprite greying of crashed vehicles (`PALETTE_CRASH`).
+pub const PALETTE_CRASH: PaletteID = 804;
+/// Exchange any colour by black, needed for painting fictive tiles outside map
+/// (`PALETTE_ALL_BLACK`).
+pub const PALETTE_ALL_BLACK: PaletteID = SPR_PALETTE_BASE;
+/// Set if palette is actually a magic text recolour (`PALETTE_TEXT_RECOLOUR`).
+pub const PALETTE_TEXT_RECOLOUR: u8 = 31;
+/// Number of bits of the sprite containing the recolour palette (`PALETTE_WIDTH`).
+pub const PALETTE_WIDTH: u8 = 24;
 /// Number of bits for the sprite number (`SPRITE_WIDTH`).
 pub const SPRITE_WIDTH: u8 = 24;
 /// Maximum number of sprites that can be loaded at a given time (`MAX_SPRITES`).
 pub const MAX_SPRITES: SpriteID = 1 << SPRITE_WIDTH;
+/// The mask to for the main sprite (`SPRITE_MASK`).
+pub const SPRITE_MASK: SpriteID = MAX_SPRITES - 1;
 
 /* These bits are applied to sprite ID */
 /// Toggles transparency in the sprite.

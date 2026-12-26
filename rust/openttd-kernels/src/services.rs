@@ -126,8 +126,6 @@ pub struct CommandServices {
     pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
     /// `GetRustSharedServices()`: the shared table.
     pub shared: &'static Services,
-    /// `_shift_pressed`.
-    pub shift_pressed: extern "C" fn() -> bool,
 }
 
 impl CommandServices {
@@ -209,8 +207,6 @@ pub(crate) use crate::services_assert::shared;
 #[derive(Clone, Copy)]
 pub struct Services {
     // Tables of other owners.
-    /// `GetRustCommandPostServices`: the command post table.
-    pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
     /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
     /// native static-init cycles.
     pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
@@ -270,15 +266,9 @@ pub struct Services {
     pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `Utf8StringLength`.
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
-    // Presentation: sound, dirty marks and cost animation.
+    // Presentation: cost animation.
     /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
     pub cost_animation: extern "C" fn(i32, i32, i32, i64),
-    /// `MarkTileDirtyByTile` with the default bridge offset.
-    pub mark_dirty: extern "C" fn(u32),
-    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
-    pub mark_dirty_height: extern "C" fn(u32, i32),
-    /// `MarkWholeScreenDirty`.
-    pub screen_dirty: extern "C" fn(),
     // Fatal and diagnostic paths.
     /// Native `std::bad_variant_access` of `std::get`; it does not return.
     pub bad_variant_access: extern "C" fn(),
@@ -360,7 +350,6 @@ crate::abi::layouts! {
         infrastructure_dirty,
         landscape_commands,
         shared,
-        shift_pressed,
     };
     "OpenTTDCommandCostServices" ["probe"] => crate::services::CommandCostServices {
         add,
@@ -384,7 +373,6 @@ crate::abi::layouts! {
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
         // Tables of other owners.
-        command_post,
         company_identity,
         map,
         movement,
@@ -414,11 +402,8 @@ crate::abi::layouts! {
         network_client_info,
         string_data,
         utf8_length,
-        // Presentation: sound, dirty marks and cost animation.
+        // Presentation: cost animation.
         cost_animation,
-        mark_dirty,
-        mark_dirty_height,
-        screen_dirty,
         // Fatal and diagnostic paths.
         bad_variant_access,
         fatal_error,
@@ -437,8 +422,6 @@ crate::abi::layouts! {
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture() -> Services {
-    extern "C" fn tile(_: u32) {}
-    extern "C" fn tile_offset(_: u32, _: i32) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
         slope: crate::slope_type::Slope,
@@ -450,7 +433,6 @@ pub fn fixture() -> Services {
     }
     Services {
         // Tables of other owners.
-        command_post: crate::test_tables::unreachable0,
         company_identity: crate::test_kit::no_companies,
         map: crate::map_func::fixture::statics(),
         movement: std::ptr::null(),
@@ -484,11 +466,8 @@ pub fn fixture() -> Services {
         network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,
-        // Presentation: sound, dirty marks and cost animation.
+        // Presentation: cost animation.
         cost_animation: crate::test_tables::unreachable4,
-        mark_dirty: tile,
-        mark_dirty_height: tile_offset,
-        screen_dirty: crate::test_tables::unreachable0,
         // Fatal and diagnostic paths.
         bad_variant_access: crate::test_tables::unreachable0,
         fatal_error: crate::test_tables::unreachable2,
@@ -506,6 +485,14 @@ impl Cost<'_> {
     /// `CommandCost()`: a successful result of no cost.
     pub(crate) fn zero(self) {
         (self.1.zero)(self.0);
+    }
+    /// `success ? CommandCost() : CMD_ERROR`.
+    pub(crate) fn succeed_if(self, success: bool) {
+        if success {
+            self.zero();
+        } else {
+            crate::command_func::cmd_error(self);
+        }
     }
     /// `CommandCost(msg)`: an error with a message.
     pub(crate) fn error(self, msg: StringID) {

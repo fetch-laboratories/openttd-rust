@@ -11,8 +11,6 @@ use crate::spritecache::testing::{is_loaded, set_sprite};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static AUTODETECTED: AtomicBool = AtomicBool::new(true);
-/// `S8BPP_HARDWARE` of the original's `gfx_type.h`.
-const S8BPP_HARDWARE: Support8bpp = Support8bpp(2);
 /// How many of the next calls of `AfterBlitterChange` fail.
 static REFUSALS: AtomicU32 = AtomicU32::new(0);
 
@@ -49,7 +47,9 @@ fn install_tables() {
             ..table()
         },
         &crate::test_tables::SHARED,
-        |grf| grf.user_error = user_error,
+        |grf| {
+            grf.user_error = user_error;
+        },
     );
 }
 
@@ -68,7 +68,7 @@ struct Case {
 fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
     bind_blitters(case.opengl, case.sse);
     select(current);
-    crate::gfx_func::set_support8bpp(case.support8bpp);
+    crate::gfx_func::screen::set_support8bpp(case.support8bpp);
     crate::transparency::set_display_opt(
         u8::from(case.animation) << DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
     );
@@ -81,7 +81,7 @@ fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
 
 const BASE8: Case = Case {
     base: BlitterType::BLT_8BPP,
-    support8bpp: S8BPP_HARDWARE,
+    support8bpp: Support8bpp::S8BPP_HARDWARE,
     animation: false,
     opengl: false,
     sse: false,

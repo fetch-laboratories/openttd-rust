@@ -62,6 +62,7 @@ use crate::table::strings::{
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyYear;
 use crate::timer_game_tick::{set_tick_counter, tick_counter};
+use crate::transparency::{display_opt, set_display_opt};
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
 use std::ptr::{self, NonNull};
@@ -3021,7 +3022,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let economy_date_fract = timer::economy_date_fract();
 
     let tick_counter = tick_counter();
-    let display_opt = crate::transparency::display_opt();
+    let display_opt = display_opt();
 
     if (s.finance.networking)() {
         timer::set_calendar_year(settings_game().game_creation.starting_year.get());
@@ -3043,7 +3044,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         timer::set_economy_date_fract(0);
 
         set_tick_counter(0);
-        crate::transparency::set_display_opt(0);
+        set_display_opt(0);
     }
 
     initialize_patch_flags();
@@ -3229,7 +3230,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     timer::set_economy_date_fract(economy_date_fract);
 
     set_tick_counter(tick_counter);
-    crate::transparency::set_display_opt(display_opt);
+    set_display_opt(display_opt);
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.

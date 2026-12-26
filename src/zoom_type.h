@@ -51,11 +51,14 @@ using ZoomLevels = EnumBitSet<ZoomLevel, uint8_t>;
 static const uint ZOOM_BASE_SHIFT = to_underlying(ZoomLevel::Normal);
 static uint const ZOOM_BASE = 1U << ZOOM_BASE_SHIFT;
 
-extern int _gui_scale;
-extern "C" int _gui_scale_cfg; ///< GUI scale in config: Rust's static (gfx_func.rs).
+/* Rust defines these (`gfx_func/screen.rs`). */
+extern "C" {
+extern int _gui_scale;      ///< GUI scale, 100 is 100%.
+extern int _gui_scale_cfg;  ///< GUI scale in config.
 
-extern ZoomLevel _gui_zoom;
-extern ZoomLevel _font_zoom;
+extern ZoomLevel _gui_zoom;  ///< GUI Zoom level.
+extern ZoomLevel _font_zoom; ///< Sprite font Zoom level (not clamped).
+}
 
 static const int MIN_INTERFACE_SCALE = 100;
 static const int MAX_INTERFACE_SCALE = 500;
