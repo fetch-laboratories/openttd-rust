@@ -20,6 +20,7 @@
 #include "gfx_layout.h"
 #include "debug.h"
 #include "openttd.h"
+#include "window_func.h"
 
 #include "widgets/misc_widget.h"
 
@@ -626,8 +627,6 @@ void TextfileWindow::OnDropdownSelect(WidgetID widget, int index, int)
 
 	this->ScrollToLine(index);
 }
-
-extern bool CanContinueRealtimeTick();
 
 TextfileWindow::ReflowState TextfileWindow::ContinueReflow()
 {

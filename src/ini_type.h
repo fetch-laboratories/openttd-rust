@@ -77,22 +77,16 @@ struct IniGroup : OpenTTDIniGroup {
 /* Rust reaches an item and a group by the address of the base. */
 static_assert(sizeof(IniItem) == sizeof(OpenTTDIniItem) && sizeof(IniGroup) == sizeof(OpenTTDIniGroup));
 
-/** Ini file that supports both loading and saving: the record of Rust, with its functions. */
+/** Ini file that supports both loading and saving. Rust makes and owns it. */
 struct IniFile : OpenTTDIniLoadFile {
-	/** Create a new ini file without groups. */
-	IniFile() { openttd_rust_ini_load_file_construct(this); }
+	IniFile() = delete;
 	IniFile(const IniFile &) = delete;
 	void operator=(const IniFile &) = delete;
-	~IniFile() { openttd_rust_ini_load_file_destroy(this); }
 
 	/** Get the group with the given name, or \c nullptr if not found. */
 	const IniGroup *GetGroup(std::string_view name) const { return static_cast<const IniGroup *>(openttd_rust_ini_load_file_get_group(*this, RustByteSpan(name))); }
 	/** Get the group with the given name, and if it doesn't exist create a new group. */
 	IniGroup &GetOrCreateGroup(std::string_view name) { return static_cast<IniGroup &>(*openttd_rust_ini_load_file_get_or_create_group(*this, RustByteSpan(name))); }
-	/** Load the data from the disk into this file, which nothing has been loaded into yet. */
-	void LoadFromDisk(std::string_view filename, Subdirectory subdir) { openttd_rust_ini_load_file_load_from_disk(*this, RustByteSpan(filename), subdir); }
-	/** Save the data to the disk. Returns whether saving succeeded. */
-	bool SaveToDisk(std::string_view filename) { return openttd_rust_ini_file_save_to_disk(*this, RustByteSpan(filename)) != 0; }
 };
 
 /* Rust passes a file of its own by the address of the base. */

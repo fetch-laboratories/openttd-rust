@@ -6,9 +6,9 @@
  */
 
 //! What the window system does with windows (`window.cpp`): closing, focus, highlights, news for
-//! windows and repainting. Their list is in [`list`], what other modules call in `window_func.rs`.
-//! Descriptions, opening and placing are in [`desc`], [`opening`] and [`placing`]. Input is still
-//! C++.
+//! windows and repainting. Their list is in [`list`], the keyboard in `input`, what happens in each
+//! frame in [`update`], and what other modules call in `window_func.rs`. Descriptions, opening and
+//! placing are in [`desc`], [`opening`] and [`placing`]. The mouse is still C++.
 //!
 //! Every call of a handler can close, open, raise or resize any window, also its own. So no
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
@@ -16,23 +16,26 @@
 
 pub(crate) mod desc;
 mod exports;
+mod input;
 pub(crate) mod list;
 pub(crate) mod opening;
 pub(crate) mod placing;
+pub(crate) mod update;
 
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;
 use crate::game_state::GameState;
-use crate::geometry_type::Rect;
+use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::screen::{screen, set_cur_dpi};
 use crate::gfx_type::{DrawPixelInfo, TextColour};
 use crate::math::is_inside_bs;
 use crate::progress::has_modal_progress;
 use crate::services_assert::native_assert;
 use crate::viewport::placing::{is_callback_window, reset_object_to_place};
-use crate::widget_type::{WidgetRef, WidgetType};
+use crate::widget_type::{NWidgetDisplayFlag, WidgetRef, WidgetType};
+use crate::window_func::find_window_by_id;
 use crate::window_gui::{NativeWindow, WindowFlag, WindowRef, services};
-use crate::window_type::{WidgetID, WindowClass, WindowNumber};
+use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
 use list::{window_in_front_of, windows_from_back, windows_from_front};
 
@@ -173,6 +176,82 @@ impl WindowRef {
         if is_edit_box(self.nested_focus()) {
             (services().edit_box_lost_focus)();
         }
+    }
+
+    /// `Window::OnHotkey`: a hotkey has been pressed. `hotkey` is by default a widget index of a
+    /// button or editbox. Returns `ES_HANDLED` if the key press has been handled, and the hotkey is
+    /// not unavailable for some reason.
+    pub(crate) fn base_on_hotkey(self, hotkey: i32) -> EventState {
+        if hotkey < 0 {
+            return EventState::ES_NOT_HANDLED;
+        }
+
+        let Some(nw) = self.widget(hotkey) else {
+            return EventState::ES_NOT_HANDLED;
+        };
+        // `GetWidget<NWidgetCore>` checks its cast.
+        native_assert!(nw.widget_class().is_core());
+        if nw.is_disabled() {
+            return EventState::ES_NOT_HANDLED;
+        }
+
+        if is_edit_box(Some(nw)) {
+            if self.is_shaded() {
+                return EventState::ES_NOT_HANDLED;
+            }
+
+            // Focus editbox
+            self.set_focused_widget(hotkey);
+            set_focused_window(Some(self));
+        } else {
+            // Click button
+            self.on_click(Point { x: 0, y: 0 }, hotkey, 1);
+        }
+        EventState::ES_HANDLED
+    }
+
+    /// `Window::OnDropdownClose`: a dropdown window associated to this window has been closed. `pt`
+    /// is the point inside the window the mouse resides on after closure, `widget` the button that
+    /// the dropdown is associated with, `index` the element that is selected, and `instant_close`
+    /// whether the dropdown was configured to close on mouse up.
+    pub(crate) fn base_on_dropdown_close(
+        self,
+        pt: Point,
+        widget: WidgetID,
+        index: i32,
+        click_result: i32,
+        instant_close: bool,
+    ) {
+        if widget < 0 {
+            return;
+        }
+
+        // Many dropdown selections depend on the position of the main toolbar, so if it doesn't
+        // exist (e.g. the end screen has appeared), just skip the instant close behaviour.
+        if instant_close
+            && find_window_by_id(WindowClass::WC_MAIN_TOOLBAR, WindowNumber::from_base(0)).is_some()
+        {
+            // Send event for selected option if we're still on the parent button of the dropdown
+            // (behaviour of the dropdowns in the main toolbar).
+            let under_mouse = self
+                .root()
+                .and_then(|root| root.get_widget_from_pos(pt.x, pt.y));
+            if under_mouse.is_some_and(|under_mouse| under_mouse.index() == widget) {
+                self.on_dropdown_select(widget, index, click_result);
+            }
+        }
+
+        // Raise the dropdown button
+        let nwi2 = self
+            .widget(widget)
+            .expect("the button of a dropdown is in its window");
+        native_assert!(nwi2.widget_class().is_core());
+        if nwi2.r#type().masked() == WidgetType::NWID_BUTTON_DROPDOWN {
+            nwi2.reset_disp_flag(NWidgetDisplayFlag::DropdownActive);
+        } else {
+            nwi2.set_lowered(false);
+        }
+        nwi2.set_dirty(self);
     }
 
     /// `DisableAllWidgetHighlight`: disable the highlighted status of all widgets.

@@ -25,11 +25,8 @@
 #include "hotkeys.h"
 #include "game/game.hpp"
 #include "video/video_driver.hpp"
-#include "framerate_type.h"
 #include "network/network_func.h"
 #include "sound_func.h"
-#include "timer/timer.h"
-#include "timer/timer_window.h"
 
 #include "table/strings.h"
 
@@ -38,14 +35,6 @@
 #include "rust/widget_table.h"
 
 #include "safeguards.h"
-
-/** Values for _settings_client.gui.auto_scrolling */
-enum ViewportAutoscrolling : uint8_t {
-	VA_DISABLED,                  //!< Do not autoscroll when mouse is at edge of viewport.
-	VA_MAIN_VIEWPORT_FULLSCREEN,  //!< Scroll main viewport at edge when using fullscreen.
-	VA_MAIN_VIEWPORT,             //!< Scroll main viewport at edge.
-	VA_EVERY_VIEWPORT,            //!< Scroll all viewports at their edges.
-};
 
 static Point _drag_delta; ///< delta between mouse cursor and upper left corner of dragged window
 
@@ -61,132 +50,10 @@ WindowDesc::WindowDesc(WindowPosition def_pos, std::string_view ini_key, int16_t
 	openttd_rust_window_desc_register(this);
 }
 
-/**
- * A dropdown window associated to this window has been closed.
- * @param pt the point inside the window the mouse resides on after closure.
- * @param widget the widget (button) that the dropdown is associated with.
- * @param index the element in the dropdown that is selected.
- * @param instant_close whether the dropdown was configured to close on mouse up.
- */
-void Window::OnDropdownClose(Point pt, WidgetID widget, int index, int click_result, bool instant_close)
-{
-	if (widget < 0) return;
-
-	/* Many dropdown selections depend on the position of the main toolbar,
-	 * so if it doesn't exist (e.g. the end screen has appeared), just skip the instant close behaviour. */
-	if (instant_close && FindWindowById(WC_MAIN_TOOLBAR, 0) != nullptr) {
-		/* Send event for selected option if we're still
-		 * on the parent button of the dropdown (behaviour of the dropdowns in the main toolbar). */
-		if (GetWidgetFromPos(this, pt.x, pt.y) == widget) {
-			this->OnDropdownSelect(widget, index, click_result);
-		}
-	}
-
-	/* Raise the dropdown button */
-	NWidgetCore *nwi2 = this->GetWidget<NWidgetCore>(widget);
-	if ((nwi2->type & WWT_MASK) == NWID_BUTTON_DROPDOWN) {
-		nwi2->disp_flags.Reset(NWidgetDisplayFlag::DropdownActive);
-	} else {
-		this->RaiseWidget(widget);
-	}
-	this->SetWidgetDirty(widget);
-}
-
-/**
- * Get the current input text buffer.
- * @return The currently focused input text buffer or nullptr if no input focused.
- */
-/* virtual */ const Textbuf *Window::GetFocusedTextbuf() const
-{
-	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) {
-		return &this->GetQueryString(this->nested_focus->GetIndex())->text;
-	}
-
-	return nullptr;
-}
-
-/**
- * Get the current caret position if an edit box has the focus.
- * @return Top-left location of the caret, relative to the window.
- */
-/* virtual */ Point Window::GetCaretPosition() const
-{
-	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX && !this->querystrings.empty()) {
-		return this->GetQueryString(this->nested_focus->GetIndex())->GetCaretPosition(this, this->nested_focus->GetIndex());
-	}
-
-	Point pt = {0, 0};
-	return pt;
-}
-
-/**
- * Get the bounding rectangle for a text range if an edit box has the focus.
- * @param from Start of the string range.
- * @param to End of the string range.
- * @return Rectangle encompassing the string range, relative to the window.
- */
-/* virtual */ Rect Window::GetTextBoundingRect(size_t from, size_t to) const
-{
-	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) {
-		return this->GetQueryString(this->nested_focus->GetIndex())->GetBoundingRect(this, this->nested_focus->GetIndex(), from, to);
-	}
-
-	Rect r = {0, 0, 0, 0};
-	return r;
-}
-
-/**
- * Get the character that is rendered at a position by the focused edit box.
- * @param pt The position to test.
- * @return Index of the character position or -1 if no character is at the position.
- */
-/* virtual */ ptrdiff_t Window::GetTextCharacterAtPosition(const Point &pt) const
-{
-	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) {
-		return this->GetQueryString(this->nested_focus->GetIndex())->GetCharAtPosition(this, this->nested_focus->GetIndex(), pt);
-	}
-
-	return -1;
-}
-
-/**
- * Check if a console is focused.
- * @return returns true if the focused window is a console, else false
- */
-bool FocusedWindowIsConsole()
-{
-	return _focused_window && _focused_window->window_class == WC_CONSOLE;
-}
-
 std::string Window::GetWidgetString([[maybe_unused]] WidgetID widget, StringID stringid) const
 {
 	if (stringid == STR_NULL) return {};
 	return GetString(stringid);
-}
-
-/**
- * A hotkey has been pressed.
- * @param hotkey  Hotkey index, by default a widget index of a button or editbox.
- * @return #ES_HANDLED if the key press has been handled, and the hotkey is not unavailable for some reason.
- */
-EventState Window::OnHotkey(int hotkey)
-{
-	if (hotkey < 0) return ES_NOT_HANDLED;
-
-	NWidgetCore *nw = this->GetWidget<NWidgetCore>(hotkey);
-	if (nw == nullptr || nw->IsDisabled()) return ES_NOT_HANDLED;
-
-	if (nw->type == WWT_EDITBOX) {
-		if (this->IsShaded()) return ES_NOT_HANDLED;
-
-		/* Focus editbox */
-		this->SetFocusedWidget(hotkey);
-		SetFocusedWindow(this);
-	} else {
-		/* Click button */
-		this->OnClick(Point(), hotkey, 1);
-	}
-	return ES_HANDLED;
 }
 
 /**
@@ -490,9 +357,44 @@ static uint8_t IsWindowNewGRFInspectable(const OpenTTDWindow *w) noexcept
 	return static_cast<const Window *>(w)->IsNewGRFInspectable();
 }
 
+static void ShowWindowNewGRFInspectWindow(const OpenTTDWindow *w) noexcept
+{
+	static_cast<const Window *>(w)->ShowNewGRFInspectWindow();
+}
+
 static void UpdateWindowWidgetSize(OpenTTDWindow *w, int32_t widget, OpenTTDWidgetSize *size) noexcept
 {
 	static_cast<Window *>(w)->UpdateWidgetSize(widget, size->size, size->padding, size->fill, size->resize);
+}
+
+static void WindowOnClick(OpenTTDWindow *w, Point pt, int32_t widget, int32_t click_count) noexcept
+{
+	static_cast<Window *>(w)->OnClick(pt, widget, click_count);
+}
+
+static uint8_t WindowOnCTRLStateChange(OpenTTDWindow *w) noexcept
+{
+	return static_cast<Window *>(w)->OnCTRLStateChange();
+}
+
+static void WindowOnDragDrop(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnDragDrop(pt, widget);
+}
+
+static void WindowOnDropdownClose(OpenTTDWindow *w, Point pt, int32_t widget, int32_t index, int32_t click_result, uint8_t instant_close) noexcept
+{
+	static_cast<Window *>(w)->OnDropdownClose(pt, widget, index, click_result, instant_close != 0);
+}
+
+static void WindowOnDropdownSelect(OpenTTDWindow *w, int32_t widget, int32_t index, int32_t click_result) noexcept
+{
+	static_cast<Window *>(w)->OnDropdownSelect(widget, index, click_result);
+}
+
+static void WindowOnEditboxChanged(OpenTTDWindow *w, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnEditboxChanged(widget);
 }
 
 static void WindowOnFocus(OpenTTDWindow *w) noexcept
@@ -510,6 +412,11 @@ static void WindowOnGameTick(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnGameTick();
 }
 
+static uint8_t WindowOnHotkey(OpenTTDWindow *w, int32_t hotkey) noexcept
+{
+	return static_cast<Window *>(w)->OnHotkey(hotkey);
+}
+
 static void WindowOnInit(OpenTTDWindow *w) noexcept
 {
 	static_cast<Window *>(w)->OnInit();
@@ -525,6 +432,31 @@ static void WindowOnInitialPosition(OpenTTDWindow *w, int16_t sm_width, int16_t 
 static void WindowOnInvalidateData(OpenTTDWindow *w, int32_t data, uint8_t gui_scope) noexcept
 {
 	static_cast<Window *>(w)->OnInvalidateData(data, gui_scope != 0);
+}
+
+static uint8_t WindowOnKeyPress(OpenTTDWindow *w, uint32_t key, uint16_t keycode) noexcept
+{
+	return static_cast<Window *>(w)->OnKeyPress(static_cast<char32_t>(key), keycode);
+}
+
+static void WindowOnMouseDrag(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnMouseDrag(pt, widget);
+}
+
+static void WindowOnMouseLoop(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnMouseLoop();
+}
+
+static void WindowOnMouseOver(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnMouseOver(pt, widget);
+}
+
+static void WindowOnMouseWheel(OpenTTDWindow *w, int32_t wheel, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnMouseWheel(wheel, widget);
 }
 
 static void WindowOnPaint(OpenTTDWindow *w) noexcept
@@ -552,14 +484,63 @@ static void WindowOnPlaceObjectAbort(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnPlaceObjectAbort();
 }
 
+static void WindowOnPlacePresize(OpenTTDWindow *w, Point pt, uint32_t tile) noexcept
+{
+	static_cast<Window *>(w)->OnPlacePresize(pt, TileIndex{tile});
+}
+
+static void WindowOnQueryTextFinished(OpenTTDWindow *w, const OpenTTDByteSpan *str) noexcept
+{
+	std::optional<std::string> text;
+	if (str != nullptr) text.emplace(RustByteSpanView(*str));
+	static_cast<Window *>(w)->OnQueryTextFinished(std::move(text));
+}
+
+static void WindowOnRealtimeTick(OpenTTDWindow *w, uint32_t delta_ms) noexcept
+{
+	static_cast<Window *>(w)->OnRealtimeTick(delta_ms);
+}
+
 static void WindowOnResize(OpenTTDWindow *w) noexcept
 {
 	static_cast<Window *>(w)->OnResize();
 }
 
+static uint8_t WindowOnRightClick(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	return static_cast<Window *>(w)->OnRightClick(pt, widget) ? 1 : 0;
+}
+
+static void WindowOnScroll(OpenTTDWindow *w, Point delta) noexcept
+{
+	static_cast<Window *>(w)->OnScroll(delta);
+}
+
 static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
 {
 	static_cast<Window *>(w)->OnScrollbarScroll(widget);
+}
+
+static void WindowOnTimeout(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnTimeout();
+}
+
+static uint8_t WindowOnTooltip(OpenTTDWindow *w, Point pt, int32_t widget, uint8_t close_cond) noexcept
+{
+	return static_cast<Window *>(w)->OnTooltip(pt, widget, static_cast<TooltipCloseCondition>(close_cond)) ? 1 : 0;
+}
+
+static uint8_t WindowOnVehicleSelect(OpenTTDWindow *w, uint32_t vehicle) noexcept
+{
+	return static_cast<Window *>(w)->OnVehicleSelect(Vehicle::Get(VehicleID{vehicle})) ? 1 : 0;
+}
+
+static uint8_t WindowOnVehiclesSelect(OpenTTDWindow *w, const uint32_t *vehicles, size_t count) noexcept
+{
+	VehicleList list;
+	for (size_t i = 0; i < count; i++) list.push_back(Vehicle::Get(VehicleID{vehicles[i]}));
+	return static_cast<Window *>(w)->OnVehicleSelect(list.begin(), list.end()) ? 1 : 0;
 }
 
 /* static */ const OpenTTDWindowHandler Window::handler_table{
@@ -569,19 +550,41 @@ static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
 	.find_window_placement_and_resize = [](OpenTTDWindow *w, int32_t def_width, int32_t def_height, uint8_t allow_resize) noexcept { static_cast<Window *>(w)->FindWindowPlacementAndResize(def_width, def_height, allow_resize != 0); },
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
+	.on_click = WindowOnClick,
+	.on_ctrl_state_change = WindowOnCTRLStateChange,
+	.on_drag_drop = WindowOnDragDrop,
+	.on_dropdown_close = WindowOnDropdownClose,
+	.on_dropdown_select = WindowOnDropdownSelect,
+	.on_editbox_changed = WindowOnEditboxChanged,
 	.on_focus = WindowOnFocus,
 	.on_focus_lost = WindowOnFocusLost,
 	.on_game_tick = WindowOnGameTick,
+	.on_hotkey = WindowOnHotkey,
 	.on_init = WindowOnInit,
 	.on_initial_position = WindowOnInitialPosition,
 	.on_invalidate_data = WindowOnInvalidateData,
+	.on_key_press = WindowOnKeyPress,
+	.on_mouse_drag = WindowOnMouseDrag,
+	.on_mouse_loop = WindowOnMouseLoop,
+	.on_mouse_over = WindowOnMouseOver,
+	.on_mouse_wheel = WindowOnMouseWheel,
 	.on_paint = WindowOnPaint,
 	.on_place_drag = WindowOnPlaceDrag,
 	.on_place_mouse_up = WindowOnPlaceMouseUp,
 	.on_place_object = WindowOnPlaceObject,
 	.on_place_object_abort = WindowOnPlaceObjectAbort,
+	.on_place_presize = WindowOnPlacePresize,
+	.on_query_text_finished = WindowOnQueryTextFinished,
+	.on_realtime_tick = WindowOnRealtimeTick,
 	.on_resize = WindowOnResize,
+	.on_right_click = WindowOnRightClick,
+	.on_scroll = WindowOnScroll,
 	.on_scrollbar_scroll = WindowOnScrollbarScroll,
+	.on_timeout = WindowOnTimeout,
+	.on_tooltip = WindowOnTooltip,
+	.on_vehicle_select = WindowOnVehicleSelect,
+	.on_vehicles_select = WindowOnVehiclesSelect,
+	.show_newgrf_inspect_window = ShowWindowNewGRFInspectWindow,
 	.update_widget_size = UpdateWindowWidgetSize,
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"
@@ -637,44 +640,6 @@ void InitializeWindowViewport(Window *w, int x, int y,
 Window::Window(OpenTTDWindowDesc &desc)
 {
 	openttd_rust_window_init(this, &Window::handler_table, &desc);
-}
-
-static void DecreaseWindowCounters()
-{
-	if (_scroller_click_timeout != 0) _scroller_click_timeout--;
-
-	for (Window *w : Window::Iterate()) {
-		if (_scroller_click_timeout == 0) {
-			/* Unclick scrollbar buttons if they are pressed. */
-			for (auto &pair : w->widget_lookup) {
-				NWidgetBase *nwid = pair.second;
-				if (nwid->type == NWID_HSCROLLBAR || nwid->type == NWID_VSCROLLBAR) {
-					NWidgetScrollbar *sb = static_cast<NWidgetScrollbar*>(nwid);
-					if (sb->disp_flags.Any({NWidgetDisplayFlag::ScrollbarUp, NWidgetDisplayFlag::ScrollbarDown})) {
-						sb->disp_flags.Reset({NWidgetDisplayFlag::ScrollbarUp, NWidgetDisplayFlag::ScrollbarDown});
-						w->mouse_capture_widget = INVALID_WIDGET;
-						sb->SetDirty(w);
-					}
-				}
-			}
-		}
-
-		/* Handle editboxes */
-		for (auto &pair : w->querystrings) {
-			pair.second->HandleEditBox(w, pair.first);
-		}
-
-		w->OnMouseLoop();
-	}
-
-	for (Window *w : Window::Iterate()) {
-		if (w->flags.Test(WindowFlag::Timeout) && --w->timeout_timer == 0) {
-			w->flags.Reset(WindowFlag::Timeout);
-
-			w->OnTimeout();
-			w->RaiseButtons(true);
-		}
-	}
 }
 
 static void HandlePlacePresize()
@@ -1157,221 +1122,6 @@ static bool MaybeBringWindowToFront(Window *w)
 	return true;
 }
 
-/**
- * Process keypress for editbox widget.
- * @param wid Editbox widget.
- * @param key     the Unicode value of the key.
- * @param keycode the untranslated key code including shift state.
- * @return #ES_HANDLED if the key press has been handled and no other
- *         window should receive the event.
- */
-EventState Window::HandleEditBoxKey(WidgetID wid, char32_t key, uint16_t keycode)
-{
-	QueryString *query = this->GetQueryString(wid);
-	if (query == nullptr) return ES_NOT_HANDLED;
-
-	int action = QueryString::ACTION_NOTHING;
-
-	switch (query->text.HandleKeyPress(key, keycode)) {
-		case HKPR_EDITING:
-			this->SetWidgetDirty(wid);
-			this->OnEditboxChanged(wid);
-			break;
-
-		case HKPR_CURSOR:
-			this->SetWidgetDirty(wid);
-			/* For the OSK also invalidate the parent window */
-			if (this->window_class == WC_OSK) this->InvalidateData();
-			break;
-
-		case HKPR_CONFIRM:
-			if (this->window_class == WC_OSK) {
-				this->OnClick(Point(), WID_OSK_OK, 1);
-			} else if (query->ok_button >= 0) {
-				this->OnClick(Point(), query->ok_button, 1);
-			} else {
-				action = query->ok_button;
-			}
-			break;
-
-		case HKPR_CANCEL:
-			if (this->window_class == WC_OSK) {
-				this->OnClick(Point(), WID_OSK_CANCEL, 1);
-			} else if (query->cancel_button >= 0) {
-				this->OnClick(Point(), query->cancel_button, 1);
-			} else {
-				action = query->cancel_button;
-			}
-			break;
-
-		case HKPR_NOT_HANDLED:
-			return ES_NOT_HANDLED;
-
-		default: break;
-	}
-
-	switch (action) {
-		case QueryString::ACTION_DESELECT:
-			this->UnfocusFocusedWidget();
-			break;
-
-		case QueryString::ACTION_CLEAR:
-			if (query->text.GetText().empty()) {
-				/* If already empty, unfocus instead */
-				this->UnfocusFocusedWidget();
-			} else {
-				query->text.DeleteAll();
-				this->SetWidgetDirty(wid);
-				this->OnEditboxChanged(wid);
-			}
-			break;
-
-		default:
-			break;
-	}
-
-	return ES_HANDLED;
-}
-
-/**
- * Handle keyboard input.
- * @param keycode Virtual keycode of the key.
- * @param key Unicode character of the key.
- */
-void HandleKeypress(uint keycode, char32_t key)
-{
-	/* World generation is multithreaded and messes with companies.
-	 * But there is no company related window open anyway, so _current_company is not used. */
-	assert(HasModalProgress() || IsLocalCompany());
-
-	/*
-	 * The Unicode standard defines an area called the private use area. Code points in this
-	 * area are reserved for private use and thus not portable between systems. For instance,
-	 * Apple defines code points for the arrow keys in this area, but these are only printable
-	 * on a system running OS X. We don't want these keys to show up in text fields and such,
-	 * and thus we have to clear the unicode character when we encounter such a key.
-	 */
-	if (key >= 0xE000 && key <= 0xF8FF) key = 0;
-
-	/*
-	 * If both key and keycode is zero, we don't bother to process the event.
-	 */
-	if (key == 0 && keycode == 0) return;
-
-	/* Check if the focused window has a focused editbox */
-	if (EditBoxInGlobalFocus()) {
-		/* All input will in this case go to the focused editbox */
-		if (_focused_window->window_class == WC_CONSOLE) {
-			if (_focused_window->OnKeyPress(key, keycode) == ES_HANDLED) return;
-		} else {
-			if (_focused_window->HandleEditBoxKey(_focused_window->nested_focus->GetIndex(), key, keycode) == ES_HANDLED) return;
-		}
-	}
-
-	/* Call the event, start with the uppermost window, but ignore the toolbar. */
-	for (Window *w : Window::IterateFromFront()) {
-		if (w->window_class == WC_MAIN_TOOLBAR) continue;
-		if (w->window_desc->hotkeys != nullptr) {
-			int hotkey = w->window_desc->hotkeys->CheckMatch(keycode);
-			if (hotkey >= 0 && w->OnHotkey(hotkey) == ES_HANDLED) return;
-		}
-		if (w->OnKeyPress(key, keycode) == ES_HANDLED) return;
-	}
-
-	Window *w = FindWindowById(WC_MAIN_TOOLBAR, 0);
-	/* When there is no toolbar w is null, check for that */
-	if (w != nullptr) {
-		if (w->window_desc->hotkeys != nullptr) {
-			int hotkey = w->window_desc->hotkeys->CheckMatch(keycode);
-			if (hotkey >= 0 && w->OnHotkey(hotkey) == ES_HANDLED) return;
-		}
-		if (w->OnKeyPress(key, keycode) == ES_HANDLED) return;
-	}
-
-	HandleGlobalHotkeys(key, keycode);
-}
-
-/**
- * State of CONTROL key has changed
- */
-void HandleCtrlChanged()
-{
-	/* Call the event, start with the uppermost window. */
-	for (Window *w : Window::IterateFromFront()) {
-		if (w->OnCTRLStateChange() == ES_HANDLED) return;
-	}
-}
-
-/**
- * Insert a text string at the cursor position into the edit box widget.
- * @param wid Edit box widget.
- * @param str Text string to insert.
- */
-/* virtual */ void Window::InsertTextString(WidgetID wid, std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end)
-{
-	QueryString *query = this->GetQueryString(wid);
-	if (query == nullptr) return;
-
-	if (query->text.InsertString(str, marked, caret, insert_location, replacement_end) || marked) {
-		this->SetWidgetDirty(wid);
-		this->OnEditboxChanged(wid);
-	}
-}
-
-/**
- * Handle text input.
- * @param str Text string to input.
- * @param marked Is the input a marked composition string from an IME?
- * @param caret Move the caret to this point in the insertion string.
- */
-void HandleTextInput(std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end)
-{
-	if (!EditBoxInGlobalFocus()) return;
-
-	_focused_window->InsertTextString(_focused_window->window_class == WC_CONSOLE ? 0 : _focused_window->nested_focus->GetIndex(), str, marked, caret, insert_location, replacement_end);
-}
-
-/**
- * If needed and switched on, perform auto scrolling (automatically
- * moving window contents when mouse is near edge of the window).
- */
-static void HandleAutoscroll()
-{
-	if (_game_mode == GM_MENU || HasModalProgress()) return;
-	if (_settings_client.gui.auto_scrolling == VA_DISABLED) return;
-	if (_settings_client.gui.auto_scrolling == VA_MAIN_VIEWPORT_FULLSCREEN && !_fullscreen) return;
-
-	int x = _cursor.pos.x;
-	int y = _cursor.pos.y;
-	Window *w = FindWindowFromPt(x, y);
-	if (w == nullptr || w->flags.Test(WindowFlag::DisableVpScroll)) return;
-	if (_settings_client.gui.auto_scrolling != VA_EVERY_VIEWPORT && w->window_class != WC_MAIN_WINDOW) return;
-
-	Viewport *vp = IsPtInWindowViewport(w, x, y);
-	if (vp == nullptr) return;
-
-	x -= vp->left;
-	y -= vp->top;
-
-	/* here allows scrolling in both x and y axis */
-	/* If we succeed at scrolling in any direction, stop following a vehicle. */
-	static const int SCROLLSPEED = 3;
-	if (x - 15 < 0) {
-		w->viewport->CancelFollow(*w);
-		w->viewport->dest_scrollpos_x += ScaleByZoom((x - 15) * SCROLLSPEED, vp->zoom);
-	} else if (15 - (vp->width - x) > 0) {
-		w->viewport->CancelFollow(*w);
-		w->viewport->dest_scrollpos_x += ScaleByZoom((15 - (vp->width - x)) * SCROLLSPEED, vp->zoom);
-	}
-	if (y - 15 < 0) {
-		w->viewport->CancelFollow(*w);
-		w->viewport->dest_scrollpos_y += ScaleByZoom((y - 15) * SCROLLSPEED, vp->zoom);
-	} else if (15 - (vp->height - y) > 0) {
-		w->viewport->CancelFollow(*w);
-		w->viewport->dest_scrollpos_y += ScaleByZoom((15 - (vp->height - y)) * SCROLLSPEED, vp->zoom);
-	}
-}
-
 enum MouseClick : uint8_t {
 	MC_NONE = 0,
 	MC_LEFT,
@@ -1384,62 +1134,6 @@ static constexpr int MAX_OFFSET_DOUBLE_CLICK = 5; ///< How much the mouse is all
 static constexpr int MAX_OFFSET_HOVER = 5; ///< Maximum mouse movement before stopping a hover event.
 
 const std::chrono::milliseconds TIME_BETWEEN_DOUBLE_CLICK(500); ///< Time between 2 left clicks before it becoming a double click.
-
-static void ScrollMainViewport(int x, int y)
-{
-	if (_game_mode != GM_MENU && _game_mode != GM_BOOTSTRAP) {
-		Window *w = GetMainWindow();
-		w->viewport->dest_scrollpos_x += ScaleByZoom(x, w->viewport->zoom);
-		w->viewport->dest_scrollpos_y += ScaleByZoom(y, w->viewport->zoom);
-	}
-}
-
-/**
- * Describes all the different arrow key combinations the game allows
- * when it is in scrolling mode.
- * The real arrow keys are bitwise numbered as
- * 1 = left
- * 2 = up
- * 4 = right
- * 8 = down
- */
-static const int8_t scrollamt[16][2] = {
-	{ 0,  0}, ///<  no key specified
-	{-2,  0}, ///<  1 : left
-	{ 0, -2}, ///<  2 : up
-	{-2, -1}, ///<  3 : left  + up
-	{ 2,  0}, ///<  4 : right
-	{ 0,  0}, ///<  5 : left  + right = nothing
-	{ 2, -1}, ///<  6 : right + up
-	{ 0, -2}, ///<  7 : right + left  + up = up
-	{ 0,  2}, ///<  8 : down
-	{-2,  1}, ///<  9 : down  + left
-	{ 0,  0}, ///< 10 : down  + up    = nothing
-	{-2,  0}, ///< 11 : left  + up    +  down = left
-	{ 2,  1}, ///< 12 : down  + right
-	{ 0,  2}, ///< 13 : left  + right +  down = down
-	{ 2,  0}, ///< 14 : right + up    +  down = right
-	{ 0,  0}, ///< 15 : left  + up    +  right + down  = nothing
-};
-
-static void HandleKeyScrolling()
-{
-	/*
-	 * Check that any of the dirkeys is pressed and that the focused window
-	 * doesn't have an edit-box as focused widget.
-	 */
-	if (_dirkeys && !EditBoxInGlobalFocus()) {
-		int factor = _shift_pressed ? 50 : 10;
-
-		if (_game_mode != GM_MENU && _game_mode != GM_BOOTSTRAP) {
-			/* Key scrolling stops following a vehicle. */
-			Window *main_window = GetMainWindow();
-			main_window->viewport->CancelFollow(*main_window);
-		}
-
-		ScrollMainViewport(scrollamt[_dirkeys][0] * factor, scrollamt[_dirkeys][1] * factor);
-	}
-}
 
 static void MouseLoop(MouseClick click, int mousewheel)
 {
@@ -1658,111 +1352,6 @@ void InputLoop()
 
 	/* HandleMouseEvents was already called for this tick */
 	HandleMouseEvents();
-}
-
-static std::chrono::time_point<std::chrono::steady_clock> _realtime_tick_start;
-
-bool CanContinueRealtimeTick()
-{
-	auto now = std::chrono::steady_clock::now();
-	return std::chrono::duration_cast<std::chrono::milliseconds>(now - _realtime_tick_start).count() < (MILLISECONDS_PER_TICK * 3 / 4);
-}
-
-/**
- * Dispatch OnRealtimeTick event over all windows
- */
-void CallWindowRealtimeTickEvent(uint delta_ms)
-{
-	_realtime_tick_start = std::chrono::steady_clock::now();
-	for (Window *w : Window::Iterate()) {
-		w->OnRealtimeTick(delta_ms);
-	}
-}
-
-/** Update various of window-related information on a regular interval. */
-static const IntervalTimer<TimerWindow> window_interval(std::chrono::milliseconds(30), [](auto) {
-	extern int _caret_timer;
-	_caret_timer += 3;
-	CursorTick();
-
-	HandleKeyScrolling();
-	HandleAutoscroll();
-	DecreaseWindowCounters();
-});
-
-/** Blink the window highlight colour constantly. */
-static const IntervalTimer<TimerWindow> highlight_interval(TIMER_BLINK_INTERVAL, [](auto) {
-	_window_highlight_colour = !_window_highlight_colour;
-});
-
-/** Slowly move text effects upwards. */
-static const IntervalTimer<TimerWindow> move_all_text_effects_interval(std::chrono::milliseconds(30), [](uint count) { openttd_rust_move_all_text_effects(count); });
-
-/** Blink all windows marked with a white border. */
-static const IntervalTimer<TimerWindow> white_border_interval(std::chrono::milliseconds(30), [](auto) {
-	if (_network_dedicated) return;
-
-	for (Window *w : Window::Iterate()) {
-		if (w->flags.Test(WindowFlag::WhiteBorder) && --w->white_border_timer == 0) {
-			w->flags.Reset(WindowFlag::WhiteBorder);
-			w->SetDirty();
-		}
-	}
-});
-
-/** Rust runs the timers of the windows (timer_window.rs) and relays an exception of a callback. */
-template <>
-bool TimerManager<TimerWindow>::Elapsed(TimerWindow::TElapsed delta)
-{
-	std::exception_ptr exception;
-	if (openttd_rust_window_elapsed(delta.count(), &exception) == 0) std::rethrow_exception(exception);
-	return true;
-}
-
-/**
- * Update the continuously changing contents of the windows, such as the viewports
- */
-void UpdateWindows()
-{
-	static auto last_time = std::chrono::steady_clock::now();
-	auto now = std::chrono::steady_clock::now();
-	auto delta_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_time);
-
-	if (delta_ms.count() == 0) return;
-
-	last_time = now;
-
-	PerformanceMeasurer framerate(PFE_DRAWING);
-	PerformanceAccumulator::Reset(PFE_DRAWWORLD);
-
-	ProcessPendingPerformanceMeasurements();
-
-	TimerManager<TimerWindow>::Elapsed(delta_ms);
-	CallWindowRealtimeTickEvent(delta_ms.count());
-
-	/* Process invalidations before anything else. */
-	openttd_rust_process_scheduled_window_events();
-
-	/* Skip the actual drawing on dedicated servers without screen.
-	 * But still empty the invalidation queues above. */
-	if (_network_dedicated) return;
-
-	DrawDirtyBlocks();
-
-	for (Window *w : Window::Iterate()) {
-		/* Update viewport only if window is not shaded. */
-		if (w->viewport != nullptr && !w->IsShaded()) UpdateViewportPosition(w, delta_ms.count());
-	}
-	NetworkDrawChatMessage();
-	/* Redraw mouse cursor in case it was hidden */
-	DrawMouseCursor();
-
-	if (_newgrf_debug_sprite_picker.mode == SPM_REDRAW) {
-		/* We are done with the last draw-frame, so we know what sprites we
-		 * clicked on. Reset the picker mode and invalidate the window. */
-		_newgrf_debug_sprite_picker.mode = SPM_NONE;
-		InvalidateWindowData(WC_SPRITE_ALIGNER, 0, 1);
-	}
 }
 
 /**

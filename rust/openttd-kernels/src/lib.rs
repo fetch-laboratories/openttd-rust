@@ -158,6 +158,7 @@ mod highscore;
 mod history;
 mod history_type;
 mod host;
+mod hotkeys;
 pub mod house;
 mod house_definition;
 pub mod house_type;

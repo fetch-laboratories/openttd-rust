@@ -27,7 +27,6 @@
 class TimerWindow {
 public:
 	using TPeriod = std::chrono::milliseconds;
-	using TElapsed = std::chrono::milliseconds;
 	struct TStorage {
 		std::chrono::milliseconds elapsed;
 	};
@@ -39,7 +38,7 @@ public:
 /* A duration of milliseconds crosses to Rust as its int64_t count. */
 static_assert(std::is_same_v<std::chrono::milliseconds::rep, int64_t> && sizeof(std::chrono::milliseconds) == sizeof(int64_t) && alignof(std::chrono::milliseconds) == alignof(int64_t));
 extern "C" {
-uint8_t openttd_rust_window_elapsed(int64_t delta, void *exception) noexcept;
+void openttd_rust_window_elapsed(int64_t delta) noexcept;
 void openttd_rust_window_register(const void *timer, const std::chrono::milliseconds *period, std::chrono::milliseconds *elapsed, const RustTimerBinding *binding) noexcept;
 void openttd_rust_window_unregister(const void *timer, const std::chrono::milliseconds *period) noexcept;
 }

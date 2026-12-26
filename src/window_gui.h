@@ -175,6 +175,7 @@ inline Point AlignInitialConstructionToolbar(int window_width)
 }
 
 struct HotkeyList;
+struct OpenTTDHotkeyList;
 
 struct WindowDesc;
 #include "abi-record-window_desc.h"
@@ -774,7 +775,12 @@ public:
 	 */
 	virtual EventState OnKeyPress([[maybe_unused]] char32_t key, [[maybe_unused]] uint16_t keycode) { return ES_NOT_HANDLED; }
 
-	virtual EventState OnHotkey(int hotkey);
+	/**
+	 * A hotkey has been pressed.
+	 * @param hotkey  Hotkey index, by default a widget index of a button or editbox.
+	 * @return #ES_HANDLED if the key press has been handled, and the hotkey is not unavailable for some reason.
+	 */
+	virtual EventState OnHotkey(int hotkey) { return openttd_rust_window_base_on_hotkey(this, hotkey); }
 
 	/**
 	 * The state of the control key has changed
@@ -893,7 +899,14 @@ public:
 	 */
 	virtual void OnDropdownSelect([[maybe_unused]] WidgetID widget, [[maybe_unused]] int index, [[maybe_unused]] int click_result) {}
 
-	virtual void OnDropdownClose(Point pt, WidgetID widget, int index, int click_result, bool instant_close);
+	/**
+	 * A dropdown window associated to this window has been closed.
+	 * @param pt the point inside the window the mouse resides on after closure.
+	 * @param widget the widget (button) that the dropdown is associated with.
+	 * @param index the element in the dropdown that is selected.
+	 * @param instant_close whether the dropdown was configured to close on mouse up.
+	 */
+	virtual void OnDropdownClose(Point pt, WidgetID widget, int index, int click_result, bool instant_close) { openttd_rust_window_base_on_dropdown_close(this, pt, widget, index, click_result, instant_close); }
 
 	/**
 	 * The text in an editbox has been edited.

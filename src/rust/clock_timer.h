@@ -23,9 +23,13 @@ struct RustTimerBinding {
 	uint8_t (*invoke)(const void *timer, uint32_t count, void *exception) noexcept;
 	bool *fired;
 };
-/** Run a timer's callback, whose exception Rust relays to the caller of Elapsed. */
+/** Run a timer's callback, whose exception Rust relays to the caller of Elapsed. The timers of windows have no slot for one: it ends the game. */
 template <typename F> inline uint8_t RustTimerCallback(void *exception, F &&callback) noexcept
 {
+	if (exception == nullptr) {
+		callback();
+		return 1;
+	}
 	try {
 		callback();
 		return 1;

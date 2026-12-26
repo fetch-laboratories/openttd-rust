@@ -10,6 +10,7 @@
 //!
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
+use super::input::{focused_window_is_console, handle_ctrl_changed, handle_keypress};
 use super::list::{bring_window_to_front, delete_closed_windows};
 use super::opening::{
     bring_window_to_front_by_id, close_all_non_vital_windows, close_non_vital_windows,
@@ -21,9 +22,8 @@ use super::placing::{
     position_network_chat_window, position_news_message, position_statusbar, relocate_all_windows,
     resize_window,
 };
-use super::{
-    edit_box_in_global_focus, find_window_from_pt, process_scheduled_events, set_focused_window,
-};
+use super::update::{can_continue_realtime_tick, update_windows};
+use super::{edit_box_in_global_focus, find_window_from_pt, set_focused_window};
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
@@ -33,7 +33,7 @@ use crate::window_func::{
     invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
 };
 use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
-use crate::window_type::{WidgetID, WindowClass, WindowNumber};
+use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
 
 /// `BringWindowToFront`.
 #[expect(unsafe_code, reason = "a C ABI export")]
@@ -140,13 +140,6 @@ pub extern "C" fn openttd_rust_invalidate_window_data(
     invalidate_window_data(cls, WindowNumber::from_base(number), data, gui_scope);
 }
 
-/// The loop of `UpdateWindows` that processes the scheduled events.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_process_scheduled_window_events() {
-    process_scheduled_events();
-}
-
 /// `SetFocusedWindow`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -216,6 +209,30 @@ pub extern "C" fn openttd_rust_window_base_on_focus(w: *mut WindowRecord) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_window_base_on_focus_lost(w: *mut WindowRecord) {
     WindowRef::new(w).base_on_focus_lost();
+}
+
+/// `Window::OnDropdownClose`, as above.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_window_base_on_dropdown_close(
+    w: *mut WindowRecord,
+    pt: Point,
+    widget: WidgetID,
+    index: i32,
+    click_result: i32,
+    instant_close: bool,
+) {
+    WindowRef::new(w).base_on_dropdown_close(pt, widget, index, click_result, instant_close);
+}
+
+/// `Window::OnHotkey`, as above.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_window_base_on_hotkey(
+    w: *mut WindowRecord,
+    hotkey: i32,
+) -> EventState {
+    WindowRef::new(w).base_on_hotkey(hotkey)
 }
 
 /// `Window::DisableAllWidgetHighlight`.
@@ -508,4 +525,39 @@ pub extern "C" fn openttd_rust_position_network_chat_window(w: *mut WindowRecord
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_position_news_message(w: *mut WindowRecord) {
     position_news_message(WindowRef::from_ptr(w));
+}
+
+/// `CanContinueRealtimeTick`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_can_continue_realtime_tick() -> u8 {
+    can_continue_realtime_tick().into()
+}
+
+/// `FocusedWindowIsConsole`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_focused_window_is_console() -> u8 {
+    focused_window_is_console().into()
+}
+
+/// `HandleCtrlChanged`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_handle_ctrl_changed() {
+    handle_ctrl_changed();
+}
+
+/// `HandleKeypress`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_handle_keypress(keycode: u32, key: u32) {
+    handle_keypress(keycode, key);
+}
+
+/// `UpdateWindows`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_update_windows() {
+    update_windows();
 }
