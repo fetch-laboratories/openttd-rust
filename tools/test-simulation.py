@@ -268,13 +268,15 @@ class SimulationDeterminismTests(unittest.TestCase):
 
     def test_the_memory_check_names_default_scenarios_once(self) -> None:
         """A renamed scenario would stop the whole run at its selection (#1533)."""
-        path = simulate.ROOT / "tools/simulation/memory-check.txt"
-        lines = path.read_text().splitlines()
-        names = [line for line in lines if not line.startswith("#")]
-        self.assertGreater(len(names), 100)
-        self.assertEqual(len(names), len(set(names)))
         default = {scenario["name"] for scenario in simulate.scenario_list(False)}
-        self.assertEqual(set(names) - default, set())
+        for file, least in (("memory-check.txt", 100), ("memcheck.txt", 10)):
+            with self.subTest(file):
+                path = simulate.ROOT / "tools/simulation" / file
+                lines = path.read_text().splitlines()
+                names = [line for line in lines if not line.startswith("#")]
+                self.assertGreaterEqual(len(names), least)
+                self.assertEqual(len(names), len(set(names)))
+                self.assertEqual(set(names) - default, set())
 
     def test_exact_and_substring_selectors_preserve_selection(self) -> None:
         output = io.StringIO()
