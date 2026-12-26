@@ -47,16 +47,19 @@ jobs:
         fetch-depth: 2
         persist-credentials: false
 
+    # The full history, as vcpkg.json's builtin-baseline names a commit of it.
+    # OpenTTD/actions/setup-vcpkg, used before, tries once, and a failed attempt's error
+    # annotation fails the run even when another follows (#1528).
     - name: Setup vcpkg
-      id: vcpkg
-      continue-on-error: true
-      uses: OpenTTD/actions/setup-vcpkg@v6
-
-    # The action clones vcpkg once; git removes the folder of a clone that failed.
-    - name: Setup vcpkg again after a failure
-      id: vcpkg-again
-      if: steps.vcpkg.outcome == 'failure'
-      uses: OpenTTD/actions/setup-vcpkg@v6
+      shell: bash
+      run: |
+        for wait in 5 20 0; do
+          rm -rf "$RUNNER_TEMP/vcpkg"
+          if git clone https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg" &&
+             (cd "$RUNNER_TEMP/vcpkg" && ./bootstrap-vcpkg.bat -disableMetrics); then break; fi
+          if [ "$wait" = 0 ]; then exit 1; fi
+          sleep "$wait"
+        done
 
     - name: Install OpenGFX
       uses: ./.github/actions/install-opengfx
@@ -192,7 +195,7 @@ jobs:
         cmake -S . -B build \
           -GNinja \
           -DVCPKG_TARGET_TRIPLET=${{ inputs.arch }}-windows-static \
-          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake || steps.vcpkg-again.outputs.vcpkg-cmake }}" \
+          -DCMAKE_TOOLCHAIN_FILE="${{ runner.temp }}/vcpkg/scripts/buildsystems/vcpkg.cmake" \
           "${rust_parameters[@]}"
         echo "::endgroup::"
 
@@ -327,7 +330,7 @@ jobs:
           -DOPTION_USE_ASSERTS=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
           -DVCPKG_TARGET_TRIPLET=${{ inputs.arch }}-windows-static \
           -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/build/vcpkg_installed" \
-          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake || steps.vcpkg-again.outputs.vcpkg-cmake }}"
+          -DCMAKE_TOOLCHAIN_FILE="${{ runner.temp }}/vcpkg/scripts/buildsystems/vcpkg.cmake"
         cmake --build .local/build-tools-windows --target tools --parallel 4 -- -d keeprsp
 
     - name: Validate refusals and actual archive freshness
@@ -390,6 +393,6 @@ jobs:
       with:
         name: windows-vcpkg-${{ inputs.arch }}-logs
         path: |
-          ${{ steps.vcpkg.outputs.vcpkg-location || steps.vcpkg-again.outputs.vcpkg-location }}/buildtrees/**/*.log
+          ${{ runner.temp }}/vcpkg/buildtrees/**/*.log
           build/vcpkg-manifest-install.log
           build/CMakeFiles/CMakeConfigureLog.yaml

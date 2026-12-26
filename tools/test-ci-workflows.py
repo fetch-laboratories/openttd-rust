@@ -1560,6 +1560,51 @@ class StalledNetworkTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("too slow", done.stderr)
 
+    def test_a_failed_vcpkg_setup_starts_again_from_nothing(self) -> None:
+        for name, suffix in (("windows", "bat"), ("linux", "sh")):
+            steps = {s.get("name"): s for s in job(f"ci-{name}.yml", name)["steps"]}
+            step = steps["Setup vcpkg"]
+            # A failed step leaves an annotation that fails the run.
+            self.assertNotIn("continue-on-error", step)
+            for results, code in (
+                (["clone", "bootstrap", "good"], 0),
+                (["bootstrap"] * 3, 1),
+            ):
+                with (
+                    self.subTest(name=name, results=results),
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    root = Path(directory)
+                    answers = root / "answers"
+                    answers.write_text("".join(f"{result}\n" for result in results))
+                    # As git does, refuse a folder that is there, and leave none
+                    # when a clone fails.
+                    clone = f"""#!/bin/bash
+read -r result < "$ANSWERS"
+sed -i 1d "$ANSWERS"
+folder=${{!#}}
+if [ -e "$folder" ] || [ "$result" = clone ]; then exit 128; fi
+mkdir "$folder"
+printf '#!/bin/bash\\n[ %s = good ]\\n' "$result" > "$folder/bootstrap-vcpkg.{suffix}"
+chmod +x "$folder/bootstrap-vcpkg.{suffix}"
+"""
+                    for command, text in (("git", clone), ("sleep", "#!/bin/bash\n")):
+                        (root / command).write_text(text)
+                        (root / command).chmod(0o755)
+                    done = subprocess.run(
+                        ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]],
+                        env={
+                            "PATH": f"{root}:{os.environ['PATH']}",
+                            "ANSWERS": str(answers),
+                            "RUNNER_TEMP": directory,
+                        },
+                        capture_output=True,
+                        check=False,
+                        timeout=60,
+                    )
+                    self.assertEqual(done.returncode, code, done.stderr)
+                    self.assertEqual(answers.read_text(), "")
+
     def test_only_an_audit_that_ran_out_of_time_is_retried(self) -> None:
         steps = {s.get("name"): s for s in job("ci-quick.yml", "rust")["steps"]}
         script = cast(str, steps["Audit Rust dependencies"]["run"])
