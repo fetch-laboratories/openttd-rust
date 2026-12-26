@@ -78,7 +78,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Running beside the ports, without a slot: **#1533** (memory check: root's final run on merge 394 is going, in `.local/worktrees/root-memory-check`; its agent adds a small Valgrind part for reads of memory never written, the one kind that nothing else sees; phase 2 closes after both) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
+Running beside the ports, without a slot: **#1533** (memory check: root's final run on merge 394 is going, in `.local/worktrees/root-memory-check`, with no fault of ours so far; its Valgrind part merged at m399 and runs on that tip; phase 2 closes after both) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
 - **#1507 PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
@@ -123,15 +123,14 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
-| #1507 PR 3b (placing, descriptors; #1565) | Its merge of m398, preflight and `native`; reviews are accepted. It goes first |
-| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; #1562), then PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; #1567) | 3b, in this order; reviews of both are accepted. 5a adds `WindowState` and builds a dedicated game without FreeType before it queues |
+| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; #1562), then PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; #1567) | Their last checks, then the queue, in this order. Final heads 31f39240cf and dfe21fbc9d, each with the one before; root has approved the merges |
 | #1507 PR 4b (mouse, wheel, input loop; 3,350; ends `window.cpp`), with the ten slots left of 3a | Written on 4a's `ad0b2b15cb`; merges after 5a |
 | #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; #1563) | Nothing: #1559 is on `rust-migration`. It changes two workflow files: root reads them and requests its bootstrap Full. #730 PRs 2 and 3 merge after it |
 
 | Work | State | Next action |
 | --- | --- | --- |
 | Platform cadence | Passed at merge 395 ([51974431474](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51974431474)) | Next at merge 405 ([every 10th](root-workflow.md#cadences)) |
-| Tools batch | #1553 merged at m397 (#1564): preflight fails on new C++ warnings that MSVC also gives, and `ci.py state` names finished PRs that conflict | Open the next issue when an item with a measured cost appears; pick at the stocktake after merge 406 |
+| Tools batch | #1553 merged at m397 (#1564): preflight fails on new C++ warnings that MSVC also gives, and `ci.py state` names finished PRs that conflict | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) collects the next items; pick at the stocktake after merge 406 |
 | Speed set & stocktake | Counts at merge 394; profile at merge 382, the next runs on merge 394 after the memory check (`.local/worktrees/root-stocktake-345`) | Next stocktake after merge 406 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
