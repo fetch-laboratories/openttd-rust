@@ -830,6 +830,7 @@ const COMMANDS: [Command; 64] = [
     (b"list_game_libs", Rust(ai::con_list_game_libs), None),
     (b"rescan_game", RustCaller(ai::con_rescan_game), None),
     (b"companies", Rust(game::con_companies), None),
+    /* networking functions */
     (
         b"pause",
         Rust(game::con_pause_game),
@@ -840,8 +841,10 @@ const COMMANDS: [Command; 64] = [
         Rust(game::con_unpause_game),
         Some(con_hook_server_or_no_network),
     ),
+    /* debugging stuff */
     (b"fps", Rust(con_framerate), None),
     (b"fps_wnd", Rust(con_framerate_window), None),
+    /* NewGRF development stuff */
     (
         b"reload_newgrfs",
         RustCaller(game::con_newgrf_reload),
@@ -862,6 +865,7 @@ const ALIASES: [(&[u8], &[u8]); 32] = [
     (b"list_patches", b"list_settings %+"),
     (b"developer", b"setting developer %+"),
     (b"players", b"companies"),
+    /*** Networking commands ***/
     (b"say_player", b"say_company %+"),
     (b"info", b"server_info"),
     (b"spectate", b"join 255"),

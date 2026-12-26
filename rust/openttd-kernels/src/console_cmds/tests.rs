@@ -19,6 +19,7 @@ use crate::timer_game_common::{self as clock, ConsoleException};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static MARKS: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
 }
@@ -112,6 +113,7 @@ fn a_throw_in_the_scheduled_script_reaches_the_calendar() {
 /// the command, which then has thrown.
 #[test]
 fn a_corrupt_reload_raises_its_message_into_the_slot() {
+    #[cfg(test)]
     thread_local! {
         static RAISED: Cell<Option<(Vec<u8>, usize)>> = const { Cell::new(None) };
     }
