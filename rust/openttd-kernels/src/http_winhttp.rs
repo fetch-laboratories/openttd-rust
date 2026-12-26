@@ -448,8 +448,10 @@ unsafe extern "system" fn static_winhttp_callback(
 /// - `callback`: the callback to send data back on.
 /// - `data`: the data we want to send. When non-empty, this will be a POST request, otherwise a
 ///   GET request.
-pub(crate) fn connect(uri: Vec<u8>, callback: Box<dyn HttpCallback>, data: Vec<u8>) {
-    let request = Arc::new(NetworkHttpRequest::new(uri, callback, data));
+///
+/// A callback that fails at once may free what the URI came from, so `uri` is the caller's own copy.
+pub(crate) fn connect(uri: &[u8], callback: Box<dyn HttpCallback>, data: Vec<u8>) {
+    let request = Arc::new(NetworkHttpRequest::new(uri.to_vec(), callback, data));
     request.connect();
 
     lock(&NEW_HTTP_REQUESTS).push(request);

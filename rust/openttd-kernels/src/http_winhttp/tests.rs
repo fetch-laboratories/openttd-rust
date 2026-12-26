@@ -29,7 +29,7 @@ fn a_request_lives_until_the_system_has_closed_its_handle() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a listener");
     let port = listener.local_addr().expect("its address").port();
     let uri = format!("http://127.0.0.1:{port}/").into_bytes();
-    connect(uri, Box::new(Cancels), Vec::new());
+    connect(&uri, Box::new(Cancels), Vec::new());
     let request = Arc::clone(&lock(&NEW_HTTP_REQUESTS)[0]);
     // This one, the list's and the system's.
     assert_eq!(Arc::strong_count(&request), 3);

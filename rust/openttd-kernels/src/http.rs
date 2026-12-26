@@ -48,13 +48,10 @@ mod client {
     use super::HttpCallback;
 
     /// `NetworkHTTPSocketHandler::Connect`.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the signature of the clients that keep the request"
-    )]
-    pub(crate) fn connect(_uri: Vec<u8>, callback: Box<dyn HttpCallback>, _data: Vec<u8>) {
+    pub(crate) fn connect(_uri: &[u8], callback: Box<dyn HttpCallback>, data: Vec<u8>) {
         /* No valid HTTP backend was compiled in, so we fail all HTTP requests. */
         callback.on_failure();
+        drop((callback, data));
     }
 
     /// `NetworkHTTPSocketHandler::HTTPReceive`.
@@ -120,7 +117,7 @@ pub unsafe extern "C" fn openttd_rust_http_connect(
 ) {
     // SAFETY: The caller's contract.
     let (uri, data) = unsafe { (uri.bytes().to_vec(), data.bytes().to_vec()) };
-    connect(uri, Box::new(NativeCallback { services, callback }), data);
+    connect(&uri, Box::new(NativeCallback { services, callback }), data);
 }
 
 /// `NetworkHTTPSocketHandler::HTTPReceive` for C++.

@@ -690,7 +690,7 @@ fn download_selected_content_http(s: &Services, content: &[ContentID]) {
 
     // SAFETY: The URI is a constant or an environment variable, and is copied at once.
     let uri = unsafe { (s.mirror_uri)().bytes() }.to_vec();
-    http::connect(uri, HttpHandler::of(s), content_request.into_bytes());
+    http::connect(&uri, HttpHandler::of(s), content_request.into_bytes());
 }
 
 fn download_selected_content_fallback(s: &Services, content: &[ContentID]) {
@@ -1097,7 +1097,9 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
             return None;
         }
 
-        http::connect(url.to_vec(), HttpHandler::of(s), Vec::new());
+        // A copy: a request that fails at once frees the response that the URL is part of.
+        let url = url.to_vec();
+        http::connect(&url, HttpHandler::of(s), Vec::new());
         return Some(());
     }
 }

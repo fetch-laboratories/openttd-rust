@@ -169,7 +169,7 @@ impl Recorder {
 fn start(port: u16, path: &str, data: &[u8]) -> Recorder {
     let recorder = Recorder::default();
     connect(
-        format!("http://127.0.0.1:{port}{path}").into_bytes(),
+        format!("http://127.0.0.1:{port}{path}").as_bytes(),
         Box::new(recorder.clone()),
         data.to_vec(),
     );

@@ -66,8 +66,17 @@ mod curl {
     pub(super) const CURLOPT_XFERINFODATA: CURLoption = 10_057;
     pub(super) const CURLOPT_XFERINFOFUNCTION: CURLoption = 20_219;
 
-    #[expect(unsafe_code, reason = "the C functions of libcurl")]
-    unsafe extern "C" {
+    /// The library's functions.
+    macro_rules! curl_functions {
+        ($($functions:tt)*) => {
+            #[expect(unsafe_code, reason = "the libcurl library's C functions")]
+            unsafe extern "C" {
+                $($functions)*
+            }
+        };
+    }
+
+    curl_functions! {
         pub(super) fn curl_easy_cleanup(curl: *mut Handle);
         pub(super) fn curl_easy_getinfo(curl: *mut Handle, info: c_int, ...) -> CURLcode;
         pub(super) fn curl_easy_init() -> *mut Handle;
@@ -159,11 +168,9 @@ fn exiting() -> bool {
 /// - `callback`: the callback to send data back on.
 /// - `data`: the data we want to send. When non-empty, this will be a POST request, otherwise a
 ///   GET request.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a callback that fails at once may free what the URI came from"
-)]
-pub(crate) fn connect(uri: Vec<u8>, callback: Box<dyn HttpCallback>, data: Vec<u8>) {
+///
+/// A callback that fails at once may free what the URI came from, so `uri` is the caller's own copy.
+pub(crate) fn connect(uri: &[u8], callback: Box<dyn HttpCallback>, data: Vec<u8>) {
     let certificates = lock(&SETUP)
         .as_ref()
         .is_some_and(|setup| setup.ca_file.is_some() || setup.ca_path.is_some());
@@ -174,7 +181,7 @@ pub(crate) fn connect(uri: Vec<u8>, callback: Box<dyn HttpCallback>, data: Vec<u
 
     let mut requests = lock(&HTTP_REQUESTS);
     requests.push_back(NetworkHttpRequest {
-        uri: c_string(&uri),
+        uri: c_string(uri),
         callback: HTTP_CALLBACKS.add(callback),
         data,
     });
