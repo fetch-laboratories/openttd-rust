@@ -739,7 +739,7 @@ impl WindowRef {
     #[expect(unsafe_code, reason = "changes a member under a borrow of its own")]
     pub(crate) fn clear_querystrings(self) {
         // SAFETY: The module's contract; the borrow ends with the call, which enters no other code.
-        unsafe { &mut (*self.as_ptr()).querystrings.entries }.edit(Vec::clear);
+        unsafe { &mut (*self.as_ptr()).querystrings.entries }.clear();
     }
 
     /// `w->scheduled_invalidation_data.push_back(data)`.
@@ -753,7 +753,7 @@ impl WindowRef {
     #[expect(unsafe_code, reason = "changes a member under a borrow of its own")]
     pub(crate) fn clear_scheduled_invalidations(self) {
         // SAFETY: As for `clear_querystrings`.
-        unsafe { &mut (*self.as_ptr()).scheduled_invalidation_data }.edit(Vec::clear);
+        unsafe { &mut (*self.as_ptr()).scheduled_invalidation_data }.clear();
     }
 
     /// `w->scheduled_invalidation_data.size()`.

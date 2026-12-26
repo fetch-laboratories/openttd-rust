@@ -47,7 +47,7 @@
     "reason": "The functions and methods of window.cpp that C++ windows and the parts of window.cpp still to be ported call, each under one inline face with the original's name; the four variables and the list that C++ reads in place; and the place of an edit box's query string. The viewport's openttd_rust_close_viewport goes.",
     "existing_alternatives": "Slots from Rust into C++ bodies, which this change deletes. A function without a C++ caller got no export.",
     "retirement_condition": "Each export with its last C++ caller.",
-    "retiring_owner": "#1507 (window.cpp), #1400 (_in_modal_progress), #1508 (query strings) and the owner of each C++ window that still calls it: #1509 to #1520"
+    "retiring_owner": "#1507 (window.cpp); #1400 (_in_modal_progress); #1508 (query strings); #1502 (company_cmd.cpp); #1522 (win32_v.cpp); #1508 to #1519 (the C++ windows); phase 6 (script_window.cpp)"
   },
   {
     "kind": "growth",
@@ -61,6 +61,6 @@
     "reason": "The generated declarations of the window record's eight new members, of an entry of the query strings, of the ends of the window list, and of ten entries of the window tables: eight callbacks of windows and the two calls of the video driver about an edit box's focus.",
     "existing_alternatives": "Members of the C++ class behind services, and a virtual call from C++ for every window that a Rust walk reaches.",
     "retirement_condition": "The records and the handler table with the last C++ window; the two calls with the video drivers.",
-    "retiring_owner": "#1507 (the records and the handler table); #1508 (the query strings); #1522 (the two calls)"
+    "retiring_owner": "#1508 to #1519 (the records and the handler table, with the C++ windows); #1508 (the query strings); #1522 (the two calls)"
   }
 ]

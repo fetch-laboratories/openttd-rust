@@ -132,6 +132,8 @@ impl WindowRef {
     /// doesn't change which window has focus. Returns whether focus has changed.
     pub(crate) fn set_focused_widget(self, widget_index: WidgetID) -> bool {
         let widget = self.widget(widget_index);
+        // `GetWidget<NWidgetCore>` checks its cast.
+        native_assert!(widget.is_none_or(|widget| widget.widget_class().is_core()));
         native_assert!(widget.is_some()); // Setting focus to a non-existing widget is a bad idea.
 
         if let Some(focused) = self.nested_focus() {
