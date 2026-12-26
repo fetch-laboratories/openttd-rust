@@ -72,6 +72,7 @@ use crate::timer_game_economy::{EconomyDate, EconomyYear, using_wallclock_units}
 use crate::town_type::TownFounding;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{AccelerationModel, VehicleType};
+pub(crate) use crate::window::opening::re_init_all_windows as reinit_all_windows;
 use crate::window::placing;
 use crate::window_func::{
     close_window_by_class, close_window_by_id, invalidate_window_classes_data,
@@ -924,11 +925,6 @@ pub(crate) fn settings_disable_elrail(new_value: i32) {
 /// `UpdateNewGRFConfigPalette`.
 pub(crate) fn update_newgrf_config_palette(_: i32) {
     crate::newgrf_config::update_newgrf_config_palette();
-}
-
-/// `ReInitAllWindows`.
-pub(crate) fn reinit_all_windows(zoom_changed: bool) {
-    crate::window::opening::re_init_all_windows(zoom_changed);
 }
 
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.

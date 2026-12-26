@@ -41,7 +41,7 @@
     "reason": "The functions of window.cpp that open, place, move and size windows, close groups of them and set up the window system, each called by C++ windows or by the parts of window.cpp still to be ported under one inline face with the original's name; the constructor, destructor, default sizes and file of a window description; and three variables that C++ stores in place.",
     "existing_alternatives": "Slots from Rust into C++ bodies, of which this change deletes eleven. A function without a C++ caller got no export: ResetWindowSystem, CloseConstructionWindows, RescaleWindows.",
     "retirement_condition": "Each export with its last C++ caller; those of the descriptions with the last C++ description.",
-    "retiring_owner": "#1507 (window.cpp); #1508 to #1519 (the C++ windows and their descriptions, and _toolbar_width with #1509); #1400 (openttd.cpp and main_gui.cpp); #1522 (win32_v.cpp); phase 6 (script_window.cpp)"
+    "retiring_owner": "#1507 (window.cpp); #1508 to #1519 (the C++ windows and their descriptions, and _toolbar_width with #1509); #1400 (openttd.cpp, misc.cpp and main_gui.cpp); #736 (test_window_desc.cpp); #1522 (win32_v.cpp); phase 6 (script_window.cpp)"
   },
   {
     "kind": "growth",

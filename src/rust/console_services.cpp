@@ -83,7 +83,6 @@ static const OpenTTDConsoleServices _rust_console_services{
 		return false;
 	},
 	.clear_buffer = []() noexcept { IConsoleClearBuffer(); },
-	.close = []() noexcept { IConsoleClose(); },
 	.gui_free = []() noexcept { IConsoleGUIFree(); },
 	.gui_init = []() noexcept { IConsoleGUIInit(); },
 	.gui_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept { IConsoleGUIPrint(static_cast<TextColour>(colour_code), std::string{ConsoleView(string)}); },
