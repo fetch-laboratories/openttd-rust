@@ -8,7 +8,6 @@ struct OpenTTDObjectServices;
 struct OpenTTDHouseResolverServices;
 struct OpenTTDStationDefinitionServices;
 struct OpenTTDEngineLoadingServices;
-struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
 struct OpenTTDCompanyFinanceServices;
@@ -20,7 +19,6 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDHouseResolverServices *houses;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDStationDefinitionServices *stations;
-	const OpenTTDTypeRegistryServices *types;
 
 	void (*game_loop_pause)() noexcept OPENTTD_SERVICE_DEFAULT(game_loop_pause);
 	void (*update_newgrf_scan_status)(uint32_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(update_newgrf_scan_status);

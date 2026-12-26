@@ -1,7 +1,5 @@
 add_files(
     airporttile_ids.h
-    animcursors.h
-    autorail.h
     bridge_land.h
     clear_land.h
     control_codes.h
@@ -17,7 +15,6 @@ add_files(
     town_land.h
     track_data.h
     track_land.h
-    train_sprites.h
     tree_land.h
     water_land.h
 )

@@ -42,6 +42,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         legacy_saves,
         load_errors,
         network_protocol,
+        newgrf_drawing,
         newgrf_loading,
         newgrf_sets,
         objectives,
@@ -125,6 +126,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         orders,
         vehicles,
         drawing,
+        newgrf_drawing,
         gui,
     )
 

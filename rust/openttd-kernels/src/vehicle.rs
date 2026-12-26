@@ -79,8 +79,6 @@ crate::abi::service_table! {
         pub destroy: extern "C" fn(VehicleRef),
         /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
         pub engine_pool: *const *const crate::pool::PoolDescriptor,
-        /// Virtual `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
-        pub get_image: extern "C" fn(VehicleRef),
         /// `AfterLoadVehiclesPhase2`'s last statements: `v->sprite_cache.old_coord.left` becomes
         /// `INVALID_COORD`, then `v->UpdateViewport(false)`.
         pub load_viewport: extern "C" fn(VehicleRef),

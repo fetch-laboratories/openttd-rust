@@ -1,6 +1,5 @@
 add_files(
     afterload.cpp
-    misc_sl.cpp
     oldloader.cpp
     saveload.cpp
     saveload.h

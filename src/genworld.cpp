@@ -113,7 +113,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.exit_game = RustExitGame,
 		.hide_windows = []() noexcept { HideVitalWindows(); },
 		.modal = RustHasModalProgress,
-		.place_cursor = []() noexcept { SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0); },
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
 		.reset_windows = RustResetWindowSystem,
 		.set_exit = RustSetExitGame,

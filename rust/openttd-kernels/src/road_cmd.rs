@@ -34,6 +34,7 @@ use crate::economy_type::{
 };
 use crate::endian_buffer::command_args;
 use crate::house::HouseZone;
+use crate::landscape::apply_foundation_to_slope;
 use crate::landscape_cmd::clear_command;
 use crate::map_func::{Map, World};
 use crate::movement::get_road_foundation;
@@ -2500,18 +2501,14 @@ impl<'a> Ctx<'a> {
                             let (mut tileh_old, mut z_old) = self.world.tile_slope_z(tile);
 
                             /* Get the slope on top of the foundation */
-                            let old = (self.shared.apply_foundation)(
+                            z_old = z_old.wrapping_add(apply_foundation_to_slope(
                                 get_road_foundation(tileh_old, bits),
-                                tileh_old,
-                            );
-                            z_old = z_old.wrapping_add(old.z);
-                            tileh_old = old.slope;
-                            let new = (self.shared.apply_foundation)(
+                                &mut tileh_old,
+                            ));
+                            z_new = z_new.wrapping_add(apply_foundation_to_slope(
                                 get_road_foundation(tileh_new, bits),
-                                tileh_new,
-                            );
-                            z_new = z_new.wrapping_add(new.z);
-                            tileh_new = new.slope;
+                                &mut tileh_new,
+                            ));
 
                             /* The surface slope must not be changed */
                             if z_old == z_new && tileh_old == tileh_new {

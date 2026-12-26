@@ -52,7 +52,6 @@ public:
 
 	void UpdateDeltaXY() override;
 	bool IsPrimaryVehicle() const override { return true; }
-	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
 	bool IsInDepot() const override { return this->GetState() == TRACK_BIT_DEPOT; }
 	void SetDestTile(TileIndex tile) override;

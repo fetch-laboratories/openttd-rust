@@ -7,7 +7,9 @@
 
 //! Functions related to the vehicle's GUIs (`vehicle_gui.h`).
 
+use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
+use crate::window_openers::openers;
 use crate::window_type::WindowClass;
 
 /// Special values for vehicle-related windows for the data parameter of
@@ -34,6 +36,23 @@ pub(crate) fn set_start_stop_dirty(v: crate::vehicle::VehicleRef) {
         crate::window_type::WindowNumber::from(v.index()),
         crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
     );
+}
+
+/// `ShowVehicleViewWindow`: shows the vehicle view window of the given vehicle.
+pub(crate) fn show_vehicle_view_window(v: VehicleRef) {
+    (openers().show_vehicle_view_window)(v);
+}
+
+/// `StartStopVehicle`: executes `CMD_START_STOP_VEHICLE` for given vehicle. `texteffect` is
+/// whether a texteffect should be shown.
+pub(crate) fn start_stop_vehicle(v: VehicleRef, texteffect: bool) {
+    (openers().start_stop_vehicle)(v, texteffect);
+}
+
+/// `VehicleClicked`: dispatch a "vehicle selected" event if any window waits for it. Returns
+/// whether any window accepted the vehicle.
+pub(crate) fn vehicle_clicked(v: VehicleRef) -> bool {
+    (openers().vehicle_clicked)(v) != 0
 }
 
 /// `GetWindowClassForVehicleType`: get the window class for the vehicle list of the given

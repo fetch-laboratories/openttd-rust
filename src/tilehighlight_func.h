@@ -12,23 +12,30 @@
 
 #include "gfx_type.h"
 #include "tilehighlight_type.h"
+#include "window_func.h"
+#include "rust/viewport_ffi.h"
 
 void PlaceProc_DemolishArea(TileIndex tile);
 bool GUIPlaceProcDragXY(ViewportDragDropSelectionProcess proc, TileIndex start_tile, TileIndex end_tile);
 
 bool HandlePlacePushButton(Window *w, WidgetID widget, CursorID cursor, HighLightStyle mode);
-void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Window *w);
-void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowClass window_class, WindowNumber window_num);
-void ResetObjectToPlace();
+inline void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowClass window_class, WindowNumber window_num) { openttd_rust_set_object_to_place(icon, pal, mode, window_class, window_num); }
+inline void ResetObjectToPlace() { openttd_rust_reset_object_to_place(); }
 
-void VpSelectTilesWithMethod(int x, int y, ViewportPlaceMethod method);
-void VpStartDragging(ViewportDragDropSelectionProcess process);
-void VpStartPlaceSizing(TileIndex tile, ViewportPlaceMethod method, ViewportDragDropSelectionProcess process);
-void VpSetPresizeRange(TileIndex from, TileIndex to);
-void VpSetPlaceSizingLimit(int limit);
+inline void VpSelectTilesWithMethod(int x, int y, ViewportPlaceMethod method) { openttd_rust_vp_select_tiles_with_method(x, y, method); }
+inline void VpStartDragging(ViewportDragDropSelectionProcess process) { openttd_rust_vp_start_dragging(process); }
+inline void VpStartPlaceSizing(TileIndex tile, ViewportPlaceMethod method, ViewportDragDropSelectionProcess process) { openttd_rust_vp_start_place_sizing(tile.base(), method, process); }
+inline void VpSetPresizeRange(TileIndex from, TileIndex to) { openttd_rust_vp_set_presize_range(from.base(), to.base()); }
+inline void VpSetPlaceSizingLimit(int limit) { openttd_rust_vp_set_place_sizing_limit(limit); }
 
-void UpdateTileSelection();
+inline void UpdateTileSelection() { openttd_rust_update_tile_selection(); }
 
 extern "C" TileHighlightData _thd;
+
+/**
+ * Get the window that started the current highlighting.
+ * @return The window that requested the current tile highlighting, or \c nullptr if not available.
+ */
+inline Window *TileHighlightData::GetCallbackWnd() { return FindWindowById(this->window_class, this->window_number); }
 
 #endif /* TILEHIGHLIGHT_FUNC_H */

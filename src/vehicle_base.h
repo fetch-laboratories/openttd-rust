@@ -207,9 +207,10 @@ public:
 	/**
 	 * Gets the sprite to show for the given direction
 	 * @param direction the direction the vehicle is facing
+	 * @param image_type Visualisation context.
 	 * @param[out] result Vehicle sprite sequence.
 	 */
-	virtual void GetImage([[maybe_unused]] Direction direction, [[maybe_unused]] EngineImageType image_type, [[maybe_unused]] VehicleSpriteSeq *result) const { result->Clear(); }
+	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const;
 
 	const GRFFile *GetGRF() const;
 	uint32_t GetGRFID() const;
@@ -707,7 +708,7 @@ struct SpecializedVehicle : public Vehicle {
 		if (this->GetDirection() != this->GetSpriteCacheLastDirection() || this->sprite_cache.is_viewport_candidate) {
 			VehicleSpriteSeq seq;
 
-			((T*)this)->T::GetImage(this->GetDirection(), EIT_ON_MAP, &seq);
+			this->GetImage(this->GetDirection(), EIT_ON_MAP, &seq);
 			if (this->Record().sprite_seq != seq) {
 				sprite_has_changed = true;
 				this->Record().sprite_seq = seq;

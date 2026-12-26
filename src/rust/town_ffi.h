@@ -31,7 +31,6 @@ struct OpenTTDTownCommandServices;
 extern "C" {
 void openttd_rust_town_rebuild_index(const OpenTTDSharedServices *);
 Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
-uint8_t openttd_rust_town_radius_group(const Town *, const OpenTTDSharedServices *, uint32_t);
 const CargoSpec *openttd_rust_town_first_cargo(uint8_t);
 uint16_t openttd_rust_town_climate_mask(uint8_t);
 uint32_t openttd_rust_town_world_population();

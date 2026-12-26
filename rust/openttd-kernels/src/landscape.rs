@@ -9,16 +9,25 @@
 //! and `landscape.h`.
 
 use crate::geometry_type::Point;
-use crate::movement::get_slope_pixel_z;
+use crate::map_func::{Map, World};
+use crate::math::{ceil_div, clamp};
+use crate::movement;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{
-    get_halftile_slope_corner, get_slope_max_pixel_z, is_halftile_slope, remove_halftile_slope,
-    slope_with_one_corner_raised, steep_slope,
+    get_halftile_foundation_corner, get_halftile_slope_corner, get_highest_slope_corner,
+    get_rail_foundation_corner, get_slope_max_pixel_z, halftile_slope, is_foundation,
+    is_halftile_slope, is_leveled_foundation, is_non_continuous_foundation,
+    is_special_rail_foundation, is_steep_slope, opposite_corner, remove_halftile_slope,
+    slope_with_one_corner_raised, slope_with_three_corners_raised, steep_slope,
 };
 use crate::slope_type::{Corner, Foundation, Slope};
-use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
+use crate::tile_type::{TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
+
+/// `TILE_SIZE`, as the `int` the coordinates are.
+const SIZE: i32 = TILE_SIZE.cast_signed();
 
 /// `RemapCoords`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
 /// viewports and smallmap. `x`, `y` and `z` are world or tile coordinates, which run in SW, SE
@@ -30,18 +39,13 @@ pub(crate) const fn remap_coords(x: i32, y: i32, z: i32) -> Point {
     }
 }
 
-/// `RemapCoords2`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
-/// viewports and smallmap. Same as [`remap_coords`], except the Z coordinate is read from the map.
-pub(crate) fn remap_coords2(s: &Shared, x: i32, y: i32) -> Point {
-    remap_coords(x, y, get_slope_pixel_z(s, x, y, false))
-}
-
 /// `RemapCoords2(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE)`: the 2D coordinate of a tile's
 /// northern corner.
 pub(crate) fn remap_tile_coords(s: &Shared, tile: TileIndex) -> Point {
-    let map = s.map();
+    let world = World::new(s);
+    let map = world.dimensions;
     remap_coords2(
-        s,
+        &world,
         map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed(),
         map.tile_y(tile).wrapping_mul(TILE_SIZE).cast_signed(),
     )
@@ -56,6 +60,113 @@ pub(crate) const fn inverse_remap_coords(x: i32, y: i32) -> Point {
         x: y.wrapping_sub(x) >> (2 + ZOOM_BASE_SHIFT),
         y: y.wrapping_add(x) >> (2 + ZOOM_BASE_SHIFT),
     }
+}
+
+/// `RemapCoords2`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
+/// viewports and smallmap. Same as [`remap_coords`], except the Z coordinate is read from the
+/// map.
+pub(crate) fn remap_coords2(world: &World<'_>, x: i32, y: i32) -> Point {
+    let z = movement::table(world.shared).get_slope_pixel_z_in(world, x, y, false);
+    remap_coords(x, y, z)
+}
+
+/// `InverseRemapCoords2`: map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
+/// Function takes into account height of tiles and foundations.
+///
+/// `x` and `y` are the viewport 2D coordinate. With `clamp_to_map` the coordinate outside of the
+/// map is clamped to the closest, non-void tile within the map. Returns the 3D world coordinate
+/// of the point visible at the given screen coordinate (3D perspective), and whether coordinates
+/// were clamped.
+///
+/// Inverse of [`remap_coords2`]. Smaller values may get rounded.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "the original converts the unsigned bounds to the `int`s of `Clamp`"
+)]
+#[inline(never)] // Callgrind names it.
+pub(crate) fn inverse_remap_coords2(
+    world: &World<'_>,
+    x: i32,
+    y: i32,
+    clamp_to_map: bool,
+) -> (Point, bool) {
+    // Not clamping yet.
+    let mut clamped = false;
+
+    // Initial x/y world coordinate is like if the landscape was completely flat on height 0.
+    let mut pt = inverse_remap_coords(x, y);
+
+    let construction = &settings_game().construction;
+    let min_coord = if construction.freeform_edges.get() {
+        SIZE
+    } else {
+        0
+    };
+    let max_x = (world.dimensions.max_x() * TILE_SIZE - 1) as i32;
+    let max_y = (Map::max_y(world.size_y()) * TILE_SIZE - 1) as i32;
+
+    if clamp_to_map {
+        // Bring the coordinates near to a valid range. At the top we allow a number of extra
+        // tiles. This is mostly due to the tiles on the north side of the map possibly being drawn
+        // higher due to the extra height levels.
+        let map_height_limit = u32::from(construction.map_height_limit.get());
+        let extra_tiles = ceil_div(map_height_limit * TILE_HEIGHT, TILE_PIXELS.cast_unsigned());
+        let least = -(extra_tiles as i32) * SIZE;
+        let old_pt = pt;
+        pt.x = clamp(pt.x, least, max_x);
+        pt.y = clamp(pt.y, least, max_y);
+        clamped = pt != old_pt;
+    }
+
+    // Now find the Z-world coordinate by fix point iteration.
+    // This is a bit tricky because the tile height is non-continuous at foundations.
+    // The clicked point should be approached from the back, otherwise there are regions that are
+    // not clickable. (FOUNDATION_HALFTILE_LOWER on SLOPE_STEEP_S hides north halftile completely)
+    // So give it a z-malus of 4 in the first iterations.
+    let table = movement::table(world.shared);
+    let height_at = |offset: i32| {
+        let (x, y) = (pt.x.wrapping_add(offset), pt.y.wrapping_add(offset));
+        if clamp_to_map {
+            let (x, y) = (clamp(x, min_coord, max_x), clamp(y, min_coord, max_y));
+            table.get_slope_pixel_z_in(world, x, y, false)
+        } else {
+            table.get_slope_pixel_z_outside_map_in(world, x, y)
+        }
+    };
+    let mut z = 0_i32;
+    for _ in 0..5 {
+        z = height_at(z.max(4) - 4) / 2;
+    }
+    for m in (1..=3).rev() {
+        z = height_at(z.max(m) - m) / 2;
+    }
+    for _ in 0..5 {
+        z = height_at(z) / 2;
+    }
+
+    pt.x = pt.x.wrapping_add(z);
+    pt.y = pt.y.wrapping_add(z);
+    if clamp_to_map {
+        let old_pt = pt;
+        pt.x = clamp(pt.x, min_coord, max_x);
+        pt.y = clamp(pt.y, min_coord, max_y);
+        clamped = clamped || pt != old_pt;
+    }
+
+    (pt, clamped)
+}
+
+/// `InverseRemapCoords2`, without clamping.
+///
+/// # Safety
+/// `pt` is writable.
+#[expect(unsafe_code, reason = "a C ABI export that stores its result")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_inverse_remap_coords2(x: i32, y: i32, pt: *mut Point) {
+    let world = World::new(crate::services_assert::shared());
+    let (point, _) = inverse_remap_coords2(&world, x, y, false);
+    // SAFETY: This function's contract.
+    unsafe { pt.write(point) };
 }
 
 /// `_slope_to_sprite_offset`: landscape slope => sprite. C++ reads it by its symbol.
@@ -302,20 +413,73 @@ pub(crate) fn is_map_surrounded_by_water(w: &crate::map_func::World<'_>) -> bool
     })
 }
 
+/// `ApplyFoundationToSlope`: applies the foundation `f` to the slope `s`, which it modifies.
+///
+/// Foundation and slope must be valid combined. Returns the increment to the tile Z coordinate.
+pub(crate) fn apply_foundation_to_slope(f: Foundation, s: &mut Slope) -> i32 {
+    if !is_foundation(f) {
+        return 0;
+    }
+
+    if is_leveled_foundation(f) {
+        let dz = 1 + i32::from(is_steep_slope(*s));
+        *s = Slope::SLOPE_FLAT;
+        return dz;
+    }
+
+    if f != Foundation::FOUNDATION_STEEP_BOTH && is_non_continuous_foundation(f) {
+        *s = halftile_slope(*s, get_halftile_foundation_corner(f));
+        return 0;
+    }
+
+    if is_special_rail_foundation(f) {
+        *s = slope_with_three_corners_raised(opposite_corner(get_rail_foundation_corner(f)));
+        return 0;
+    }
+
+    let dz = i32::from(is_steep_slope(*s));
+    let highest_corner = get_highest_slope_corner(*s, || crate::services_assert::not_reached());
+
+    *s = match f {
+        Foundation::FOUNDATION_INCLINED_X => {
+            if highest_corner == Corner::CORNER_W || highest_corner == Corner::CORNER_S {
+                Slope::SLOPE_SW
+            } else {
+                Slope::SLOPE_NE
+            }
+        }
+        Foundation::FOUNDATION_INCLINED_Y => {
+            if highest_corner == Corner::CORNER_S || highest_corner == Corner::CORNER_E {
+                Slope::SLOPE_SE
+            } else {
+                Slope::SLOPE_NW
+            }
+        }
+        Foundation::FOUNDATION_STEEP_LOWER => slope_with_one_corner_raised(highest_corner),
+        Foundation::FOUNDATION_STEEP_BOTH => {
+            halftile_slope(slope_with_one_corner_raised(highest_corner), highest_corner)
+        }
+        _ => crate::services_assert::not_reached(),
+    };
+    dz
+}
+
+/// `ApplyFoundationToSlope`, for the C++ drawing.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_apply_foundation_to_slope(f: Foundation, s: &mut Slope) -> i32 {
+    apply_foundation_to_slope(f, s)
+}
+
 /// `ApplyPixelFoundationToSlope` (`landscape.h`): applies a foundation to a slope.
 ///
 /// Foundation and slope must be valid combined. `slope` is the slope to modify. Returns
-/// the increment to the tile Z coordinate. `ApplyFoundationToSlope` is the native
-/// `apply_foundation` leaf; the multiplication by `TILE_HEIGHT` is unsigned.
+/// the increment to the tile Z coordinate; the multiplication by `TILE_HEIGHT` is unsigned.
 #[inline]
-pub(crate) fn apply_pixel_foundation_to_slope(
-    services: &crate::services::Services,
-    foundation: Foundation,
-    slope: &mut Slope,
-) -> u32 {
-    let applied = (services.apply_foundation)(foundation, *slope);
-    *slope = applied.slope;
-    applied.z.cast_unsigned().wrapping_mul(TILE_HEIGHT)
+pub(crate) fn apply_pixel_foundation_to_slope(foundation: Foundation, slope: &mut Slope) -> u32 {
+    apply_foundation_to_slope(foundation, slope)
+        .cast_unsigned()
+        .wrapping_mul(TILE_HEIGHT)
 }
 
 /// `TILE_UPDATE_FREQUENCY_LOG`: the logarithm of how many ticks it takes between tile
@@ -593,5 +757,56 @@ mod partial_pixel_z_tests {
             16640
         );
         oracle::check_rows(&o, "height-edge", rows(&EDGE, &EDGE, 1));
+    }
+}
+
+#[cfg(test)]
+mod foundation_tests {
+    use super::*;
+
+    /// A slope, the height and the new slope, for each slope of a foundation.
+    type Rows = &'static [(u8, i32, u8)];
+
+    /// The slopes of a tile: flat, those with raised corners and the four steep ones.
+    fn slopes() -> impl Iterator<Item = u8> {
+        (0..16).chain([23, 27, 29, 30])
+    }
+    /// The slope and the height that `ApplyFoundationToSlope` gives.
+    fn applied(f: u8, slope: u8) -> (i32, u8) {
+        let mut s = Slope::from_underlying(slope);
+        let z = apply_foundation_to_slope(Foundation::from_underlying(f), &mut s);
+        (z, s.to_underlying())
+    }
+
+    /// `ApplyFoundationToSlope` of every foundation over its valid slopes, as the original's body
+    /// computed them: the slope, the height and the new slope for the foundations that take one
+    /// raised corner, and a rule for the others, which take every slope.
+    #[test]
+    fn every_foundation_changes_its_slopes_as_the_original_does() {
+        #[rustfmt::skip]
+        const ONE_CORNER: [(u8, Rows); 4] = [
+            (2, &[(1, 0, 3), (2, 0, 3), (4, 0, 12), (8, 0, 12), (23, 1, 3), (27, 1, 3), (29, 1, 12), (30, 1, 12)]),
+            (3, &[(1, 0, 9), (2, 0, 6), (4, 0, 6), (8, 0, 9), (23, 1, 6), (27, 1, 9), (29, 1, 9), (30, 1, 6)]),
+            (4, &[(1, 0, 1), (2, 0, 2), (4, 0, 4), (8, 0, 8), (23, 1, 2), (27, 1, 1), (29, 1, 8), (30, 1, 4)]),
+            (5, &[(1, 0, 33), (2, 0, 98), (4, 0, 164), (8, 0, 232), (23, 1, 98), (27, 1, 33), (29, 1, 232), (30, 1, 164)]),
+        ];
+        for (f, rows) in ONE_CORNER {
+            for &(slope, z, new) in rows {
+                assert_eq!(applied(f, slope), (z, new), "{f} {slope}");
+            }
+        }
+        for slope in slopes() {
+            let steep = i32::from(slope >= 16);
+            assert_eq!(applied(0, slope), (0, slope), "none {slope}");
+            assert_eq!(applied(1, slope), (1 + steep, 0), "leveled {slope}");
+            // The west, south, east and north corners' half tile bits.
+            for (f, halftile) in (6..).zip([32, 96, 160, 224]) {
+                assert_eq!(applied(f, slope), (0, slope | halftile), "{f} {slope}");
+            }
+            // The three other corners of the west, south, east and north ones' opposites.
+            for (f, new) in (10..).zip([11, 7, 14, 13]) {
+                assert_eq!(applied(f, slope), (0, new), "{f} {slope}");
+            }
+        }
     }
 }

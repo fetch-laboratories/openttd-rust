@@ -102,66 +102,7 @@ const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
  */
 bool IsWateredTile(TileIndex tile, Direction from)
 {
-	switch (GetTileType(tile)) {
-		case MP_WATER:
-			switch (GetWaterTileType(tile)) {
-				default: NOT_REACHED();
-				case WaterTileType::Depot: case WaterTileType::Clear: return true;
-				case WaterTileType::Lock: return DiagDirToAxis(GetLockDirection(tile)) == DiagDirToAxis(DirToDiagDir(from));
-
-				case WaterTileType::Coast:
-					switch (GetTileSlope(tile)) {
-						case SLOPE_W: return (from == DIR_SE) || (from == DIR_E) || (from == DIR_NE);
-						case SLOPE_S: return (from == DIR_NE) || (from == DIR_N) || (from == DIR_NW);
-						case SLOPE_E: return (from == DIR_NW) || (from == DIR_W) || (from == DIR_SW);
-						case SLOPE_N: return (from == DIR_SW) || (from == DIR_S) || (from == DIR_SE);
-						default: return false;
-					}
-			}
-
-		case MP_RAILWAY:
-			if (GetRailGroundType(tile) == RailGroundType::HalfTileWater) {
-				assert(IsPlainRail(tile));
-				switch (GetTileSlope(tile)) {
-					case SLOPE_W: return (from == DIR_SE) || (from == DIR_E) || (from == DIR_NE);
-					case SLOPE_S: return (from == DIR_NE) || (from == DIR_N) || (from == DIR_NW);
-					case SLOPE_E: return (from == DIR_NW) || (from == DIR_W) || (from == DIR_SW);
-					case SLOPE_N: return (from == DIR_SW) || (from == DIR_S) || (from == DIR_SE);
-					default: return false;
-				}
-			}
-			return false;
-
-		case MP_STATION:
-			if (IsOilRig(tile)) {
-				/* Do not draw waterborders inside of industries.
-				 * Note: There is no easy way to detect the industry of an oilrig tile. */
-				TileIndex src_tile = tile + TileOffsByDir(from);
-				if ((IsTileType(src_tile, MP_STATION) && IsOilRig(src_tile)) ||
-				    (IsTileType(src_tile, MP_INDUSTRY))) return true;
-
-				return IsTileOnWater(tile);
-			}
-			return (IsDock(tile) && IsTileFlat(tile)) || IsBuoy(tile);
-
-		case MP_INDUSTRY: {
-			/* Do not draw waterborders inside of industries.
-			 * Note: There is no easy way to detect the industry of an oilrig tile. */
-			TileIndex src_tile = tile + TileOffsByDir(from);
-			if ((IsTileType(src_tile, MP_STATION) && IsOilRig(src_tile)) ||
-			    (IsTileType(src_tile, MP_INDUSTRY) && GetIndustryIndex(src_tile) == GetIndustryIndex(tile))) return true;
-
-			return IsTileOnWater(tile);
-		}
-
-		case MP_OBJECT: return IsTileOnWater(tile);
-
-		case MP_TUNNELBRIDGE: return GetTunnelBridgeTransportType(tile) == TRANSPORT_WATER && ReverseDiagDir(GetTunnelBridgeDirection(tile)) == DirToDiagDir(from);
-
-		case MP_VOID: return true; // consider map border as water, esp. for rivers
-
-		default:          return false;
-	}
+	return openttd_rust_is_watered_tile(tile.base(), from) != 0;
 }
 
 /**

@@ -104,8 +104,6 @@ crate::abi::service_table! {
         pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
         /// The company table.
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
-        /// `ConstrainAllViewportsZoom()`.
-        pub constrain_all_viewports_zoom: extern "C" fn(),
         /// The engine-loading table.
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
         /// The network lifecycle's table.
@@ -592,7 +590,7 @@ pub(crate) fn town_founding_changed(_: i32) {
 
 /// `ZoomMinMaxChanged`.
 pub(crate) fn zoom_min_max_changed(_: i32) {
-    (services().constrain_all_viewports_zoom)();
+    crate::viewport::movement::constrain_all_viewports_zoom();
     gfx_clear_sprite_cache();
     invalidate_window_classes_data(WindowClass::WC_SPRITE_ALIGNER, 0, false);
     if adjust_gui_zoom(false) {

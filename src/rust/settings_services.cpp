@@ -51,7 +51,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.build_land_legend = []() noexcept { BuildLandLegend(); },
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
-		.constrain_all_viewports_zoom = []() noexcept { ConstrainAllViewportsZoom(); },
 		.engines = &GetRustEngineLoadingServices(),
 		.network = &GetRustNetworkLifecycleServices(),
 		.network_server_send_config_update = []() noexcept { NetworkServerSendConfigUpdate(); },

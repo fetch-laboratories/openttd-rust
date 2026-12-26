@@ -27,6 +27,7 @@ use crate::direction_func::{
     reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection};
+use crate::landscape::apply_foundation_to_slope;
 use crate::map_func::World;
 use crate::math::is_inside_bs;
 use crate::rail_map::{RailGroundType, RailTileType};
@@ -341,8 +342,7 @@ impl Context<'_> {
                 get_road_foundation(tileh, bits)
             };
             z = z.wrapping_add(
-                crate::landscape::apply_pixel_foundation_to_slope(self.shared(), f, &mut tileh)
-                    .cast_signed(),
+                crate::landscape::apply_pixel_foundation_to_slope(f, &mut tileh).cast_signed(),
             );
         } else if kind == TileType::MP_TUNNELBRIDGE {
             if self.world.is_tunnel(tile) {
@@ -355,8 +355,7 @@ impl Context<'_> {
                 let dir = self.world.get_tunnel_bridge_direction(tile);
                 let f = crate::bridge::get_bridge_foundation(tileh, diag_dir_to_axis(dir));
                 z = z.wrapping_add(
-                    crate::landscape::apply_pixel_foundation_to_slope(self.shared(), f, &mut tileh)
-                        .cast_signed(),
+                    crate::landscape::apply_pixel_foundation_to_slope(f, &mut tileh).cast_signed(),
                 );
 
                 /* On the bridge ramp? */
@@ -407,40 +406,41 @@ impl MovementServices {
     ) -> i32 {
         Context { s: self, world }.get_slope_pixel_z(x, y, ground_vehicle)
     }
-    /// `GetSlopePixelZOutsideMap`: return the world Z coordinate at a point,
-    /// which may lie outside the map.
-    pub(crate) fn get_slope_pixel_z_outside_map(&self, x: i32, y: i32) -> i32 {
+    /// `GetSlopePixelZOutsideMap`: return the world Z coordinate at a point, which may lie outside
+    /// the map, for a caller that already holds the map view.
+    pub(crate) fn get_slope_pixel_z_outside_map_in(
+        &self,
+        world: &World<'_>,
+        x: i32,
+        y: i32,
+    ) -> i32 {
         w::hit(w::MOVE_OUTSIDE_Z);
-        let inside = {
-            let world = World::new(self.shared());
-            is_inside_bs(
-                x as usize,
-                0,
-                (world.dimensions.size_x() * TILE_SIZE) as usize,
-            ) && is_inside_bs(y as usize, 0, (world.size_y() * TILE_SIZE) as usize)
-        };
+        let inside = is_inside_bs(
+            x as usize,
+            0,
+            (world.dimensions.size_x() * TILE_SIZE) as usize,
+        ) && is_inside_bs(y as usize, 0, (world.size_y() * TILE_SIZE) as usize);
+        let c = Context { s: self, world };
         if inside {
-            self.get_slope_pixel_z(x, y, false)
+            c.get_slope_pixel_z(x, y, false)
         } else {
-            self.with_context(|c| {
-                c.get_slope_pixel_z_proc::<false>(
-                    TileIndex::INVALID_TILE,
-                    x as u32,
-                    y as u32,
-                    TileType::MP_VOID,
-                )
-            })
+            c.get_slope_pixel_z_proc::<false>(
+                TileIndex::INVALID_TILE,
+                x as u32,
+                y as u32,
+                TileType::MP_VOID,
+            )
         }
     }
     /// `GetFoundationSlope`: the slope on top of the foundation and the z of the
     /// foundation slope.
     pub(crate) fn get_foundation_slope(&self, tile: TileIndex) -> (Slope, i32) {
-        let (tileh, z, f) = self.with_context(|c| {
+        let (mut tileh, z, f) = self.with_context(|c| {
             let (tileh, z) = c.world.tile_slope_z(tile);
             (tileh, z, c.get_foundation(tile, tileh))
         });
-        let applied = (self.shared().apply_foundation)(f, tileh);
-        (applied.slope, z.wrapping_add(applied.z))
+        let dz = apply_foundation_to_slope(f, &mut tileh);
+        (tileh, z.wrapping_add(dz))
     }
     /// `GetTileTrackStatus`.
     #[allow(clippy::inline_always)]
@@ -480,16 +480,6 @@ pub unsafe extern "C" fn openttd_rust_movement_pixel_z(
     ground_vehicle: bool,
 ) -> i32 {
     unsafe { &*s }.get_slope_pixel_z(x, y, ground_vehicle)
-}
-/// # Safety
-/// Same as the in-map entry; outside coordinates never access an invalid tile.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_outside_z(
-    s: *const MovementServices,
-    x: i32,
-    y: i32,
-) -> i32 {
-    unsafe { &*s }.get_slope_pixel_z_outside_map(x, y)
 }
 /// # Safety
 /// Immutable table, live tile; callbacks may reenter without a world borrow.

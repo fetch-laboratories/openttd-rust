@@ -111,7 +111,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.delete_group_highlight = [](OpenTTDVehicle *v) noexcept { DeleteGroupHighlightOfVehicle(VehicleOf(v)); },
 	.destroy = RustVehicleDestroy,
 	.engine_pool = &_engine_pool.descriptor,
-	.get_image = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->GetImage(VehicleOf(v)->GetDirection(), EIT_ON_MAP, &v->sprite_seq); },
 	.load_viewport = [](OpenTTDVehicle *v) noexcept { Vehicle *u = VehicleOf(v); u->sprite_cache.old_coord.left = INVALID_COORD; u->UpdateViewport(false); },
 	.maintenance = &_rust_vehicle_maintenance_services,
 	.mark_all_viewports_dirty = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->MarkAllViewportsDirty(); },

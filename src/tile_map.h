@@ -33,18 +33,6 @@
 }
 
 /**
- * Returns the height of a tile, also for tiles outside the map (virtual "black" tiles).
- *
- * @param x X coordinate of the tile, may be outside the map.
- * @param y Y coordinate of the tile, may be outside the map.
- * @return The height in the same unit as TileHeight.
- */
-inline uint TileHeightOutsideMap(int x, int y)
-{
-	return TileHeight(TileXY(Clamp(x, 0, Map::MaxX()), Clamp(y, 0, Map::MaxY())));
-}
-
-/**
  * Sets the height of a tile.
  *
  * This function sets the height of the northern corner of a tile.
