@@ -61,8 +61,9 @@ def sections(body: str) -> dict[str, str]:
     body = _HTML_COMMENT.sub("", body.replace("\r\n", "\n"))
     heads = list(_HEADING.finditer(body))
     found: dict[str, str] = {}
-    for head, nxt in zip(heads, [*heads[1:], None]):
-        text = body[head.end() : nxt.start() if nxt else len(body)]
+    for index, head in enumerate(heads):
+        end = heads[index + 1].start() if index + 1 < len(heads) else len(body)
+        text = body[head.end() : end]
         if footer := _FOOTER.search(text):
             text = text[: footer.start()]
         found[head.group(1).strip().lower()] = _SIGNATURE.sub("", text).strip()

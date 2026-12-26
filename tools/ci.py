@@ -26,9 +26,9 @@ import ci_review_gate
 import cleanup_contract
 import joined_check
 import preflight_stamp
+import residue_holders
 import review_report
 import review_report_comment
-import residue_holders
 import review_start
 import stacked_base
 import status_comment
@@ -735,6 +735,16 @@ def unheld_residue(repository: str, body: str) -> list[str]:
     return residue_holders.problems(
         body, closes, residue_holders.part_of(body), comment_issue, ref
     )
+
+
+def residue_gate(
+    repository: str, pr: int, body: str, override: str | None
+) -> list[str]:
+    """Refuse residue no open issue holds; under --override, return it as skipped."""
+    unheld = unheld_residue(repository, body)
+    if unheld and override is None:
+        raise ValueError(residue_holders.message(pr, unheld))
+    return ["work no open issue holds: " + "; ".join(unheld)] if unheld else []
 
 
 def still_at(repository: str, pr: int, head: str) -> dict:
@@ -3158,10 +3168,7 @@ def enqueue(args: argparse.Namespace) -> str:
         pull,
         options=GateOptions(no_recheck=no_recheck, override=override),
     )
-    if unheld := unheld_residue(repository, pull.get("body") or ""):
-        if override is None:
-            raise ValueError(residue_holders.message(args.pr, unheld))
-        skipped.append("work no open issue holds: " + "; ".join(unheld))
+    skipped += residue_gate(repository, args.pr, pull.get("body") or "", override)
     for line in found_by_lines(read.comparison, reports):
         print(line, flush=True)
     requeue_gate(repository, args.pr, pull["created_at"], head, args.retry)

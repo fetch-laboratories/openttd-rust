@@ -7,13 +7,10 @@ The bodies are shortened from merged PRs: the losses Steering 48 found (#1499,
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
+from collections.abc import Collection
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import residue_holders as rh  # noqa: E402
+import residue_holders as rh
 
 URL = "https://github.com/example/fork/issues"
 # Issue or PR number -> (pull, open); comment id -> the number it is on.
@@ -30,7 +27,12 @@ REFS = {
 COMMENTS = {11: 736, 12: 1401, 13: 656, 14: 1043}
 
 
-def check(residue: str, limits: str = "None.", closes=(), part=()) -> list[str]:
+def check(
+    residue: str,
+    limits: str = "None.",
+    closes: Collection[int] = (),
+    part: Collection[int] = (),
+) -> list[str]:
     body = f"Agent: /x\n\n## Residue\n\n{residue}\n\n## Checks\n\nok\n\n## Known limits\n\n{limits}\n"
     return rh.problems(body, set(closes), set(part), COMMENTS.get, REFS.get)
 
@@ -40,7 +42,11 @@ class HeldTests(unittest.TestCase):
         self.assertEqual(check(f"- The mock stays: {URL}/736#issuecomment-11"), [])
 
     def test_none_and_a_later_pr_of_the_own_open_issue_hand_nothing_on(self) -> None:
-        for residue in ("None.", "None beyond PR B.", "- The compiler: PR 2 of #1397, which keeps it open."):
+        for residue in (
+            "None.",
+            "None beyond PR B.",
+            "- The compiler: PR 2 of #1397, which keeps it open.",
+        ):
             with self.subTest(residue=residue):
                 self.assertEqual(check(residue, part={1397}), [])
 
@@ -49,10 +55,19 @@ class HeldTests(unittest.TestCase):
         self.assertEqual(check("None.", limits), [])
 
     def test_a_standing_decision_holds_an_unsupported_platform(self) -> None:
-        self.assertEqual(check("- The macOS files do not compile until macOS returns (ADR 0044)."), [])
+        self.assertEqual(
+            check("- The macOS files do not compile until macOS returns (ADR 0044)."),
+            [],
+        )
+
+    def test_a_body_without_sections_has_no_items(self) -> None:
+        self.assertEqual(rh.items(""), [])
+        self.assertEqual(rh.items("Part of #1397. Residue: none"), [])
 
     def test_a_bot_footer_after_the_last_section_is_not_an_item(self) -> None:
-        self.assertEqual(check("None.", "None.\n\n---\n<sup>Blacksmith</sup> #1041"), [])
+        self.assertEqual(
+            check("None.", "None.\n\n---\n<sup>Blacksmith</sup> #1041"), []
+        )
 
     def test_a_lead_in_names_the_holder_of_each_entry(self) -> None:
         residue = f"Kept on [#736]({URL}/736#issuecomment-11):\n- `fleet-console.cpp`\n- `pbs-console.cpp`"
@@ -62,13 +77,22 @@ class HeldTests(unittest.TestCase):
 class RefusedTests(unittest.TestCase):
     def test_a_comment_on_the_issue_the_pr_closes_holds_nothing(self) -> None:
         # #1499: `select_blitter` linked its own issue, which the merge closed.
-        found = check(f"- `select_blitter` stays: {URL}/1401#issuecomment-12 (phase 5).", closes={1401})
+        found = check(
+            f"- `select_blitter` stays: {URL}/1401#issuecomment-12 (phase 5).",
+            closes={1401},
+        )
         self.assertEqual(len(found), 1)
         self.assertIn("which this PR closes", found[0])
 
-    def test_a_gap_named_for_an_issue_under_known_limits_needs_its_comment(self) -> None:
+    def test_a_gap_named_for_an_issue_under_known_limits_needs_its_comment(
+        self,
+    ) -> None:
         # #1532: "For #1041" in the PR body, nothing on #1041.
-        found = check("None beyond PR B.", "For #1041: broadcast addresses on Windows.", part={1520})
+        found = check(
+            "None beyond PR B.",
+            "For #1041: broadcast addresses on Windows.",
+            part={1520},
+        )
         self.assertEqual([f.split(":")[0] for f in found], ["Known limits"])
 
     def test_a_stay_with_no_holder_is_refused(self) -> None:
