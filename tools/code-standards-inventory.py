@@ -1063,7 +1063,7 @@ ORIGINAL_STATICS = (
     OriginalStatic(
         f"{RUST}/crashlog.rs",
         "MESSAGE",
-        "src/crashlog.cpp: CrashLog::message",
+        "src/crashlog.h: message",
     ),
     OriginalStatic(
         f"{RUST}/social_integration.rs",
