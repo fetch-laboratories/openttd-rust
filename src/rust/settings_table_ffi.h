@@ -14,7 +14,6 @@ struct OpenTTDNetworkLifecycleServices;
 struct OpenTTDScheduleServices;
 struct OpenTTDSessionServices;
 struct OpenTTDVehicleTransactionServices;
-struct OpenTTDCommandCost;
 #include "abi-table-settings_services.h"
 const OpenTTDSettingServices &GetRustSettingServices() noexcept;
 extern "C" {
