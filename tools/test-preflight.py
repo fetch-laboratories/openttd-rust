@@ -2317,6 +2317,7 @@ class CompileCheckTests(unittest.TestCase):
             patch.object(check, "OUT", Path(directory) / "out"),
             patch.object(check.migration, "REFERENCE_BUILD", Path(directory)),
             patch.object(check, "changed", return_value=["src/engine.cpp"]),
+            patch.object(check, "warning_pass", return_value=True),
             patch.object(check, "generated_abi_changed", return_value=[]),
             patch.object(check.shutil, "which", return_value=None),
             patch.object(check, "jobs", return_value=listed),
@@ -2778,6 +2779,7 @@ class CompileCheckTests(unittest.TestCase):
                 patch.object(check.migration, "REFERENCE_BUILD", root / "none"),
                 patch.object(check.migration, "environment", return_value=environ),
                 patch.object(check, "changed", return_value=["src/engine.cpp"]),
+                patch.object(check, "warning_pass", return_value=True),
                 patch.object(check, "generated_abi_changed", return_value=["abi.h"]),
                 patch.object(check.shutil, "which", return_value=None),
                 patch.object(check, "run", side_effect=run),
@@ -3172,6 +3174,88 @@ class CompileCheckTests(unittest.TestCase):
                     self.assertIn("src/random.cpp", failures[0])
                     self.assertIn("Missing", failures[0])
                     self.assertIn("2/3 sources compiled", out.getvalue())
+
+    def test_a_warning_msvc_shares_fails_only_in_a_changed_file(self) -> None:
+        """#1553: #1549 left a header's parameter unused, which only MSVC's job in
+        the merge queue reported in a way that counts."""
+        if not shutil.which("ninja"):
+            self.skipTest("no ninja on this host")
+        check = tool("compile-check")
+        unused = "inline int F{}(int param) {{ return 0; }}\n"
+        files = {
+            "src/debug.h": unused.format(1),
+            "src/other.h": unused.format(2),
+            "src/clean.h": "inline int F3(int) { return 0; }\nstatic void G() {}\n",
+            "src/windows.h": unused.format(4),
+            "src/debug.cpp": '#include "debug.h"\n#include "other.h"\n',
+            "src/local.cpp": '#include "clean.h"\nvoid L() { int unread = 1; }\n',
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            build = root / "build-rust"
+            build.mkdir()
+            (root / "out").mkdir()
+            (root / "src").mkdir()
+            for name, text in files.items():
+                (root / name).write_text(text)
+            (build / "CMakeCache.txt").write_text(
+                f"CMAKE_MAKE_PROGRAM:FILEPATH={shutil.which('ninja')}\n"
+            )
+            (build / "build.ninja").write_text(
+                "rule cxx\n  command = c++ -Wall -Wextra -MD -MT $out -MF $out.d "
+                "-o $out -c $in\n  deps = gcc\n  depfile = $out.d\n"
+                f"build debug.o: cxx {root}/src/debug.cpp\n"
+                f"build local.o: cxx {root}/src/local.cpp\n"
+            )
+            subprocess.run(["ninja", "-C", str(build)], check=True, capture_output=True)
+            before = sorted(build.iterdir())
+            for changed, failures, summary in (
+                (["src/debug.h"], ["src/debug.h:1: unused parameter"], "1 compiles"),
+                (["src/debug.cpp"], [], "1 compiles"),
+                (["src/local.cpp"], ["src/local.cpp:2: unused variable"], "1 comp"),
+                # -Wunused-function has no counterpart at the build's MSVC level.
+                (["src/clean.h"], [], "1 compiles"),
+                (["src/windows.h"], [], "1 of which this host's build does not"),
+                (["src/deleted.h", "src/tests/a.cpp", "tools/a.py"], [], ""),
+            ):
+                with (
+                    self.subTest(changed=changed),
+                    patch.object(check, "BUILD", build),
+                    patch.object(check, "ROOT", root),
+                    patch.object(check, "OUT", root / "out"),
+                    patch.object(check.migration, "COMMON_LOCAL", root),
+                    patch("sys.stdout", new_callable=io.StringIO) as out,
+                ):
+                    self.assertIs(check.warning_pass(changed), not failures)
+                    text = out.getvalue()
+                    found = [line for line in text.splitlines() if "FAIL" in line]
+                    self.assertEqual(len(found), len(failures), text)
+                    for line, wanted in zip(found, failures, strict=True):
+                        self.assertIn(wanted, line)
+                    self.assertIn(summary, text)
+                    self.assertTrue(text or not summary)
+            # The build's own objects and dependencies stay as they were.
+            left = [path for path in sorted(build.iterdir()) if "lock" not in path.name]
+            self.assertEqual(left, before)
+
+    def test_a_shared_warning_fails_the_check(self) -> None:
+        check = tool("compile-check")
+        for passed, code in ((True, 0), (False, 1)):
+            with (
+                self.subTest(passed=passed),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(check, "BUILD", Path(directory)),
+                patch.object(check, "OUT", Path(directory) / "out"),
+                patch.object(check, "changed", return_value=["src/a.cpp"]),
+                patch.object(check, "generated_abi_changed", return_value=[]),
+                patch.object(check.shutil, "which", return_value=None),
+                patch.object(check, "jobs", return_value=[]),
+                patch.object(check, "warning_pass", return_value=passed),
+                patch("builtins.print"),
+            ):
+                for name in ("CMakeCache.txt", "compile_commands.json"):
+                    (Path(directory) / name).write_text("")
+                self.assertEqual(check.check("base"), code)
 
     def test_the_dedicated_options_are_those_of_cis_dedicated_job(self) -> None:
         check = tool("compile-check")
