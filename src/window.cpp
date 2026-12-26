@@ -10,32 +10,23 @@
 #include "stdafx.h"
 #include "company_func.h"
 #include "gfx_func.h"
-#include "console_func.h"
-#include "console_gui.h"
 #include "viewport_func.h"
 #include "progress.h"
 #include "blitter/factory.hpp"
 #include "zoom_func.h"
 #include "vehicle_base.h"
-#include "depot_func.h"
 #include "window_func.h"
 #include "tilehighlight_func.h"
 #include "network/network.h"
 #include "querystring_gui.h"
 #include "strings_func.h"
 #include "settings_type.h"
-#include "settings_internal.h"
-#include "ini_type.h"
 #include "newgrf_debug.h"
 #include "hotkeys.h"
-#include "toolbar_gui.h"
-#include "statusbar_gui.h"
-#include "error.h"
 #include "game/game.hpp"
 #include "video/video_driver.hpp"
 #include "framerate_type.h"
 #include "network/network_func.h"
-#include "news_func.h"
 #include "sound_func.h"
 #include "timer/timer.h"
 #include "timer/timer_window.h"
@@ -58,112 +49,16 @@ enum ViewportAutoscrolling : uint8_t {
 
 static Point _drag_delta; ///< delta between mouse cursor and upper left corner of dragged window
 
-bool _scrolling_viewport;  ///< A viewport is being scrolled with the mouse.
-bool _mouse_hovering;      ///< The mouse is hovering over the same point.
-
-/**
- * List of all WindowDescs.
- * This is a pointer to ensure initialisation order with the various static WindowDesc instances.
- */
-std::vector<WindowDesc*> *_window_descs = nullptr;
-
-/** Config file to store WindowDesc */
-std::string _windows_file;
 
 /** Window description constructor. */
 WindowDesc::WindowDesc(WindowPosition def_pos, std::string_view ini_key, int16_t def_width_trad, int16_t def_height_trad,
 			WindowClass window_class, WindowClass parent_class, WindowDefaultFlags flags,
 			const std::span<const NWidgetPart> nwid_parts, HotkeyList *hotkeys,
 			const std::source_location location) :
-	source_location(location),
-	default_pos(def_pos),
-	cls(window_class),
-	parent_cls(parent_class),
-	ini_key(ini_key),
-	flags(flags),
-	nwid_parts(nwid_parts),
-	hotkeys(hotkeys),
-	default_width_trad(def_width_trad),
-	default_height_trad(def_height_trad)
+	OpenTTDWindowDesc{{}, def_pos, flags, window_class, parent_class, def_width_trad, def_height_trad, RustByteSpan(ini_key), nwid_parts.data(), nwid_parts.size(), hotkeys},
+	source_location(location)
 {
-	if (_window_descs == nullptr) _window_descs = new std::vector<WindowDesc*>();
-	_window_descs->push_back(this);
-}
-
-WindowDesc::~WindowDesc()
-{
-	_window_descs->erase(std::ranges::find(*_window_descs, this));
-}
-
-/**
- * Determine default width of window.
- * This is either a stored user preferred size, or the built-in default.
- * @return Width in pixels.
- */
-int16_t WindowDesc::GetDefaultWidth() const
-{
-	return this->pref_width != 0 ? this->pref_width : ScaleGUITrad(this->default_width_trad);
-}
-
-/**
- * Determine default height of window.
- * This is either a stored user preferred size, or the built-in default.
- * @return Height in pixels.
- */
-int16_t WindowDesc::GetDefaultHeight() const
-{
-	return this->pref_height != 0 ? this->pref_height : ScaleGUITrad(this->default_height_trad);
-}
-
-/**
- * Load all WindowDesc settings from _windows_file.
- */
-void WindowDesc::LoadFromConfig()
-{
-	IniFile ini;
-	ini.LoadFromDisk(_windows_file, NO_DIRECTORY);
-	for (WindowDesc *wd : *_window_descs) {
-		if (wd->ini_key.empty()) continue;
-		openttd_rust_ini_load_window_settings(ini, RustByteSpan(wd->ini_key), wd);
-	}
-}
-
-/**
- * Sort WindowDesc by ini_key.
- */
-static bool DescSorter(WindowDesc * const &a, WindowDesc * const &b)
-{
-	return a->ini_key < b->ini_key;
-}
-
-/**
- * Save all WindowDesc settings to _windows_file.
- */
-void WindowDesc::SaveToConfig()
-{
-	/* Sort the stuff to get a nice ini file on first write */
-	std::sort(_window_descs->begin(), _window_descs->end(), DescSorter);
-
-	IniFile ini;
-	ini.LoadFromDisk(_windows_file, NO_DIRECTORY);
-	for (WindowDesc *wd : *_window_descs) {
-		if (wd->ini_key.empty()) continue;
-		openttd_rust_ini_save_window_settings(ini, RustByteSpan(wd->ini_key), wd);
-	}
-	ini.SaveToDisk(_windows_file);
-}
-
-/**
- * Read default values from WindowDesc configuration an apply them to the window.
- */
-void Window::ApplyDefaults()
-{
-	if (this->nested_root != nullptr && this->nested_root->GetWidgetOfType(WWT_STICKYBOX) != nullptr) {
-		if (this->window_desc.pref_sticky) this->flags.Set(WindowFlag::Sticky);
-	} else {
-		/* There is no stickybox; clear the preference in case someone tried to be funny */
-		this->window_desc.pref_sticky = false;
-	}
+	openttd_rust_window_desc_register(this);
 }
 
 /**
@@ -195,16 +90,6 @@ void Window::OnDropdownClose(Point pt, WidgetID widget, int index, int click_res
 		this->RaiseWidget(widget);
 	}
 	this->SetWidgetDirty(widget);
-}
-
-/**
- * Update size of all QueryStrings of this window.
- */
-void Window::UpdateQueryStringSize()
-{
-	for (auto &qs : this->querystrings) {
-		qs.second->text.UpdateSize();
-	}
 }
 
 /**
@@ -343,7 +228,7 @@ static void DispatchLeftClickEvent(Window *w, int x, int y, int click_count)
 	/* If clicked on a window that previously did not have focus */
 	if (_focused_window != w) {
 		/* Don't switch focus to an unfocusable window, or if the 'X' (close button) was clicked. */
-		if (!w->window_desc.flags.Test(WindowDefaultFlag::NoFocus) && widget_type != WWT_CLOSEBOX) {
+		if (!w->window_desc->flags.Test(WindowDefaultFlag::NoFocus) && widget_type != WWT_CLOSEBOX) {
 			focused_widget_changed = true;
 			SetFocusedWindow(w);
 		} else if (_focused_window != nullptr && _focused_window->window_class == WC_DROPDOWN_MENU) {
@@ -413,15 +298,15 @@ static void DispatchLeftClickEvent(Window *w, int x, int y, int click_count)
 		case WWT_DEFSIZEBOX: {
 			if (_ctrl_pressed) {
 				if (click_count > 1) {
-					w->window_desc.pref_width = 0;
-					w->window_desc.pref_height = 0;
+					w->window_desc->preferences.pref_width = 0;
+					w->window_desc->preferences.pref_height = 0;
 				} else {
-					w->window_desc.pref_width = w->width;
-					w->window_desc.pref_height = w->height;
+					w->window_desc->preferences.pref_width = w->width;
+					w->window_desc->preferences.pref_height = w->height;
 				}
 			} else {
-				int16_t def_width = std::max<int16_t>(std::min<int16_t>(w->window_desc.GetDefaultWidth(), _screen.width), w->nested_root->smallest_x);
-				int16_t def_height = std::max<int16_t>(std::min<int16_t>(w->window_desc.GetDefaultHeight(), _screen.height - 50), w->nested_root->smallest_y);
+				int16_t def_width = std::max<int16_t>(std::min<int16_t>(openttd_rust_window_desc_get_default_width(w->window_desc), _screen.width), w->nested_root->smallest_x);
+				int16_t def_height = std::max<int16_t>(std::min<int16_t>(openttd_rust_window_desc_get_default_height(w->window_desc), _screen.height - 50), w->nested_root->smallest_y);
 
 				int dx = (w->resize.step_width  == 0) ? 0 : def_width  - w->width;
 				int dy = (w->resize.step_height == 0) ? 0 : def_height - w->height;
@@ -450,7 +335,7 @@ static void DispatchLeftClickEvent(Window *w, int x, int y, int click_count)
 		case WWT_STICKYBOX:
 			w->flags.Flip(WindowFlag::Sticky);
 			nw->SetDirty(w);
-			if (_ctrl_pressed) w->window_desc.pref_sticky = w->flags.Test(WindowFlag::Sticky);
+			if (_ctrl_pressed) w->window_desc->preferences.pref_sticky = w->flags.Test(WindowFlag::Sticky);
 			return;
 
 		default:
@@ -488,9 +373,9 @@ static void DispatchRightClickEvent(Window *w, int x, int y)
 	}
 
 	/* Right-click close is enabled and there is a closebox. */
-	if (_settings_client.gui.right_click_wnd_close == RCC_YES && !w->window_desc.flags.Test(WindowDefaultFlag::NoClose)) {
+	if (_settings_client.gui.right_click_wnd_close == RCC_YES && !w->window_desc->flags.Test(WindowDefaultFlag::NoClose)) {
 		w->Close();
-	} else if (_settings_client.gui.right_click_wnd_close == RCC_YES_EXCEPT_STICKY && !w->flags.Test(WindowFlag::Sticky) && !w->window_desc.flags.Test(WindowDefaultFlag::NoClose)) {
+	} else if (_settings_client.gui.right_click_wnd_close == RCC_YES_EXCEPT_STICKY && !w->flags.Test(WindowFlag::Sticky) && !w->window_desc->flags.Test(WindowDefaultFlag::NoClose)) {
 		/* Right-click close is enabled, but excluding sticky windows. */
 		w->Close();
 	} else if (_settings_client.gui.hover_delay_ms == 0 && !w->OnTooltip(pt, wid->GetIndex(), TCC_RIGHT_CLICK) && wid->GetToolTip() != STR_NULL) {
@@ -565,77 +450,6 @@ static void DispatchMouseWheelEvent(Window *w, NWidgetCore *nwid, int wheel)
 }
 
 /**
- * Re-initialize a window, and optionally change its size.
- * @param rx Horizontal resize of the window.
- * @param ry Vertical resize of the window.
- * @param reposition If set, reposition the window to default location.
- * @note For just resizing the window, use #ResizeWindow instead.
- */
-void Window::ReInit(int rx, int ry, bool reposition)
-{
-	this->SetDirty(); // Mark whole current window as dirty.
-
-	/* Save current size. */
-	int window_width  = this->width * _gui_scale / this->scale;
-	int window_height = this->height * _gui_scale / this->scale;
-	this->scale = _gui_scale;
-
-	this->OnInit();
-	/* Re-initialize window smallest size. */
-	this->nested_root->SetupSmallestSize(this);
-	this->nested_root->AssignSizePosition(ST_SMALLEST, 0, 0, this->nested_root->smallest_x, this->nested_root->smallest_y, _current_text_dir == TD_RTL);
-	this->width  = this->nested_root->smallest_x;
-	this->height = this->nested_root->smallest_y;
-	this->resize.step_width  = this->nested_root->resize_x;
-	this->resize.step_height = this->nested_root->resize_y;
-
-	/* Resize as close to the original size + requested resize as possible. */
-	window_width  = std::max(window_width  + rx, this->width);
-	window_height = std::max(window_height + ry, this->height);
-	int dx = (this->resize.step_width  == 0) ? 0 : window_width  - this->width;
-	int dy = (this->resize.step_height == 0) ? 0 : window_height - this->height;
-	/* dx and dy has to go by step.. calculate it.
-	 * The cast to int is necessary else dx/dy are implicitly cast to unsigned int, which won't work. */
-	if (this->resize.step_width  > 1) dx -= dx % (int)this->resize.step_width;
-	if (this->resize.step_height > 1) dy -= dy % (int)this->resize.step_height;
-
-	if (reposition) {
-		Point pt = this->OnInitialPosition(this->nested_root->smallest_x, this->nested_root->smallest_y, window_number);
-		this->InitializePositionSize(pt.x, pt.y, this->nested_root->smallest_x, this->nested_root->smallest_y);
-		this->FindWindowPlacementAndResize(this->window_desc.GetDefaultWidth(), this->window_desc.GetDefaultHeight(), false);
-	}
-
-	ResizeWindow(this, dx, dy, true, false);
-	/* ResizeWindow() does this->SetDirty() already, no need to do it again here. */
-}
-
-/**
- * Set the shaded state of the window to \a make_shaded.
- * @param make_shaded If \c true, shade the window (roll up until just the title bar is visible), else unshade/unroll the window to its original size.
- * @note The method uses #Window::ReInit(), thus after the call, the whole window should be considered changed.
- */
-void Window::SetShaded(bool make_shaded)
-{
-	if (this->shade_select == nullptr) return;
-
-	int desired = make_shaded ? SZSP_HORIZONTAL : 0;
-	if (this->shade_select->shown_plane != desired) {
-		if (make_shaded) {
-			if (this->nested_focus != nullptr) this->UnfocusFocusedWidget();
-			this->unshaded_size.width  = this->width;
-			this->unshaded_size.height = this->height;
-			this->shade_select->SetDisplayedPlane(desired);
-			this->ReInit(0, -this->height);
-		} else {
-			this->shade_select->SetDisplayedPlane(desired);
-			int dx = ((int)this->unshaded_size.width  > this->width)  ? (int)this->unshaded_size.width  - this->width  : 0;
-			int dy = ((int)this->unshaded_size.height > this->height) ? (int)this->unshaded_size.height - this->height : 0;
-			this->ReInit(dx, dy);
-		}
-	}
-}
-
-/**
  * Remove window and all its child windows from the window stack.
  */
 Window::~Window()
@@ -653,459 +467,6 @@ Window::~Window()
  */
 static inline void BringWindowToFront(Window *w, bool dirty = true) { openttd_rust_bring_window_to_front(w, dirty); }
 
-/**
- * Find a window and make it the relative top-window on the screen.
- * The window gets unshaded if it was shaded, and a white border is drawn at its edges for a brief period of time to visualize its "activation".
- * @param cls WindowClass of the window to activate
- * @param number WindowNumber of the window to activate
- * @return a pointer to the window thus activated
- */
-Window *BringWindowToFrontById(WindowClass cls, WindowNumber number)
-{
-	Window *w = FindWindowById(cls, number);
-
-	if (w != nullptr) {
-		if (w->IsShaded()) w->SetShaded(false); // Restore original window size if it was shaded.
-
-		w->SetWhiteBorder();
-		BringWindowToFront(w);
-		w->SetDirty();
-	}
-
-	return w;
-}
-
-static inline bool IsVitalWindow(const Window *w)
-{
-	switch (w->window_class) {
-		case WC_MAIN_TOOLBAR:
-		case WC_STATUS_BAR:
-		case WC_NEWS_WINDOW:
-		case WC_SEND_NETWORK_MSG:
-			return true;
-
-		default:
-			return false;
-	}
-}
-
-/**
- * Initializes the data (except the position and initial size) of a new Window.
- * @param window_number Number being assigned to the new window
- * @return Window pointer of the newly created window
- * @pre If nested widgets are used (\a widget is \c nullptr), #nested_root and #nested_array_size must be initialized.
- *      In addition, #widget_lookup is either \c nullptr, or already initialized.
- */
-void Window::InitializeData(WindowNumber window_number)
-{
-	/* Set up window properties; some of them are needed to set up smallest size below */
-	this->window_class = this->window_desc.cls;
-	this->SetWhiteBorder();
-	if (this->window_desc.default_pos == WDP_CENTER) this->flags.Set(WindowFlag::Centred);
-	this->owner = INVALID_OWNER;
-	this->nested_focus = nullptr;
-	this->window_number = window_number;
-
-	this->OnInit();
-	/* Initialize smallest size. */
-	this->nested_root->SetupSmallestSize(this);
-	/* Initialize to smallest size. */
-	this->nested_root->AssignSizePosition(ST_SMALLEST, 0, 0, this->nested_root->smallest_x, this->nested_root->smallest_y, _current_text_dir == TD_RTL);
-
-	/* Further set up window properties,
-	 * this->left, this->top, this->width, this->height, this->resize.width, and this->resize.height are initialized later. */
-	this->resize.step_width  = this->nested_root->resize_x;
-	this->resize.step_height = this->nested_root->resize_y;
-
-	/* Give focus to the opened window unless a dropdown menu has focus or a text box of the focused window has focus
-	 * (so we don't interrupt typing) unless the new window has a text box. */
-	bool dropdown_active = _focused_window != nullptr && _focused_window->window_class == WC_DROPDOWN_MENU;
-	bool editbox_active = EditBoxInGlobalFocus() && this->nested_root->GetWidgetOfType(WWT_EDITBOX) == nullptr;
-	if (!dropdown_active && !editbox_active) SetFocusedWindow(this);
-
-	/* Insert the window into the correct location in the z-ordering. */
-	BringWindowToFront(this, false);
-}
-
-/**
- * Set the position and smallest size of the window.
- * @param x          Offset in pixels from the left of the screen of the new window.
- * @param y          Offset in pixels from the top of the screen of the new window.
- * @param sm_width   Smallest width in pixels of the window.
- * @param sm_height  Smallest height in pixels of the window.
- */
-void Window::InitializePositionSize(int x, int y, int sm_width, int sm_height)
-{
-	this->left = x;
-	this->top = y;
-	this->width = sm_width;
-	this->height = sm_height;
-}
-
-/**
- * Resize window towards the default size.
- * Prior to construction, a position for the new window (for its default size)
- * has been found with LocalGetWindowPlacement(). Initially, the window is
- * constructed with minimal size. Resizing the window to its default size is
- * done here.
- * @param def_width default width in pixels of the window
- * @param def_height default height in pixels of the window
- * @param allow_resize Set if resizing is permitted.
- * @see Window::Window(), Window::InitializeData(), Window::InitializePositionSize()
- */
-void Window::FindWindowPlacementAndResize(int def_width, int def_height, bool allow_resize)
-{
-	if (allow_resize) {
-		def_width  = std::max(def_width,  this->width); // Don't allow default size to be smaller than smallest size
-		def_height = std::max(def_height, this->height);
-		/* Try to make windows smaller when our window is too small.
-		 * w->(width|height) is normally the same as min_(width|height),
-		 * but this way the GUIs can be made a little more dynamic;
-		 * one can use the same spec for multiple windows and those
-		 * can then determine the real minimum size of the window. */
-		if (this->width != def_width || this->height != def_height) {
-			/* Think about the overlapping toolbars when determining the minimum window size */
-			int free_height = _screen.height;
-			const Window *wt = FindWindowById(WC_STATUS_BAR, 0);
-			if (wt != nullptr) free_height -= wt->height;
-			wt = FindWindowById(WC_MAIN_TOOLBAR, 0);
-			if (wt != nullptr) free_height -= wt->height;
-
-			int enlarge_x = std::max(std::min(def_width  - this->width,  _screen.width - this->width),  0);
-			int enlarge_y = std::max(std::min(def_height - this->height, free_height   - this->height), 0);
-
-			/* X and Y has to go by step.. calculate it.
-			 * The cast to int is necessary else x/y are implicitly cast to
-			 * unsigned int, which won't work. */
-			if (this->resize.step_width  > 1) enlarge_x -= enlarge_x % (int)this->resize.step_width;
-			if (this->resize.step_height > 1) enlarge_y -= enlarge_y % (int)this->resize.step_height;
-
-			ResizeWindow(this, enlarge_x, enlarge_y, true, false);
-			/* ResizeWindow() calls this->OnResize(). */
-		} else {
-			/* Always call OnResize; that way the scrollbars and matrices get initialized. */
-			this->OnResize();
-		}
-	}
-
-	int nx = this->left;
-	int ny = this->top;
-
-	if (nx + this->width > _screen.width) nx -= (nx + this->width - _screen.width);
-
-	const Window *wt = FindWindowById(WC_MAIN_TOOLBAR, 0);
-	ny = std::max(ny, (wt == nullptr || this == wt || this->top == 0) ? 0 : wt->height);
-	nx = std::max(nx, 0);
-
-	if (this->viewport != nullptr) {
-		this->viewport->left += nx - this->left;
-		this->viewport->top  += ny - this->top;
-	}
-	this->left = nx;
-	this->top = ny;
-
-	this->SetDirty();
-}
-
-/**
- * Decide whether a given rectangle is a good place to open a completely visible new window.
- * The new window should be within screen borders, and not overlap with another already
- * existing window (except for the main window in the background).
- * @param left    Left edge of the rectangle
- * @param top     Top edge of the rectangle
- * @param width   Width of the rectangle
- * @param height  Height of the rectangle
- * @param toolbar_y Height of main toolbar
- * @param pos     If rectangle is good, use this parameter to return the top-left corner of the new window
- * @return Boolean indication that the rectangle is a good place for the new window
- */
-static bool IsGoodAutoPlace1(int left, int top, int width, int height, int toolbar_y, Point &pos)
-{
-	int right  = width + left;
-	int bottom = height + top;
-
-	if (left < 0 || top < toolbar_y || right > _screen.width || bottom > _screen.height) return false;
-
-	/* Make sure it is not obscured by any window. */
-	for (const Window *w : Window::Iterate()) {
-		if (w->window_class == WC_MAIN_WINDOW) continue;
-
-		if (right > w->left &&
-				w->left + w->width > left &&
-				bottom > w->top &&
-				w->top + w->height > top) {
-			return false;
-		}
-	}
-
-	pos.x = left;
-	pos.y = top;
-	return true;
-}
-
-/**
- * Decide whether a given rectangle is a good place to open a mostly visible new window.
- * The new window should be mostly within screen borders, and not overlap with another already
- * existing window (except for the main window in the background).
- * @param left    Left edge of the rectangle
- * @param top     Top edge of the rectangle
- * @param width   Width of the rectangle
- * @param height  Height of the rectangle
- * @param toolbar_y Height of main toolbar
- * @param pos     If rectangle is good, use this parameter to return the top-left corner of the new window
- * @return Boolean indication that the rectangle is a good place for the new window
- */
-static bool IsGoodAutoPlace2(int left, int top, int width, int height, int toolbar_y, Point &pos)
-{
-	bool rtl = _current_text_dir == TD_RTL;
-
-	/* Left part of the rectangle may be at most 1/4 off-screen,
-	 * right part of the rectangle may be at most 1/2 off-screen
-	 */
-	if (rtl) {
-		if (left < -(width >> 1) || left > _screen.width - (width >> 2)) return false;
-	} else {
-		if (left < -(width >> 2) || left > _screen.width - (width >> 1)) return false;
-	}
-
-	/* Bottom part of the rectangle may be at most 1/4 off-screen */
-	if (top < toolbar_y || top > _screen.height - (height >> 2)) return false;
-
-	/* Make sure it is not obscured by any window. */
-	for (const Window *w : Window::Iterate()) {
-		if (w->window_class == WC_MAIN_WINDOW) continue;
-
-		if (left + width > w->left &&
-				w->left + w->width > left &&
-				top + height > w->top &&
-				w->top + w->height > top) {
-			return false;
-		}
-	}
-
-	pos.x = left;
-	pos.y = top;
-	return true;
-}
-
-/**
- * Find a good place for opening a new window of a given width and height.
- * @param width  Width of the new window
- * @param height Height of the new window
- * @return Top-left coordinate of the new window
- */
-static Point GetAutoPlacePosition(int width, int height)
-{
-	Point pt;
-
-	bool rtl = _current_text_dir == TD_RTL;
-
-	/* First attempt, try top-left of the screen */
-	const Window *main_toolbar = FindWindowByClass(WC_MAIN_TOOLBAR);
-	const int toolbar_y =  main_toolbar != nullptr ? main_toolbar->height : 0;
-	if (IsGoodAutoPlace1(rtl ? _screen.width - width : 0, toolbar_y, width, height, toolbar_y, pt)) return pt;
-
-	/* Second attempt, try around all existing windows.
-	 * The new window must be entirely on-screen, and not overlap with an existing window.
-	 * Eight starting points are tried, two at each corner.
-	 */
-	for (const Window *w : Window::Iterate()) {
-		if (w->window_class == WC_MAIN_WINDOW) continue;
-
-		if (IsGoodAutoPlace1(w->left + w->width,         w->top,                      width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace1(w->left            - width, w->top,                      width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace1(w->left,                    w->top + w->height,          width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace1(w->left,                    w->top             - height, width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace1(w->left + w->width,         w->top + w->height - height, width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace1(w->left            - width, w->top + w->height - height, width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace1(w->left + w->width - width, w->top + w->height,          width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace1(w->left + w->width - width, w->top             - height, width, height, toolbar_y, pt)) return pt;
-	}
-
-	/* Third attempt, try around all existing windows.
-	 * The new window may be partly off-screen, and must not overlap with an existing window.
-	 * Only four starting points are tried.
-	 */
-	for (const Window *w : Window::Iterate()) {
-		if (w->window_class == WC_MAIN_WINDOW) continue;
-
-		if (IsGoodAutoPlace2(w->left + w->width, w->top,             width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace2(w->left    - width, w->top,             width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace2(w->left,            w->top + w->height, width, height, toolbar_y, pt)) return pt;
-		if (IsGoodAutoPlace2(w->left,            w->top - height,    width, height, toolbar_y, pt)) return pt;
-	}
-
-	/* Fourth and final attempt, put window at diagonal starting from (0, toolbar_y), try multiples
-	 * of the closebox
-	 */
-	int left = rtl ? _screen.width - width : 0, top = toolbar_y;
-	int offset_x = rtl ? -(int)NWidgetLeaf::closebox_dimension.width : (int)NWidgetLeaf::closebox_dimension.width;
-	int offset_y = std::max<int>(NWidgetLeaf::closebox_dimension.height, GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.captiontext.Vertical());
-
-restart:
-	for (const Window *w : Window::Iterate()) {
-		if (w->left == left && w->top == top) {
-			left += offset_x;
-			top += offset_y;
-			goto restart;
-		}
-	}
-
-	pt.x = left;
-	pt.y = top;
-	return pt;
-}
-
-/**
- * Computer the position of the top-left corner of a window to be opened right
- * under the toolbar.
- * @param window_width the width of the window to get the position for.
- * @return Coordinate of the top-left corner of the new window.
- */
-Point GetToolbarAlignedWindowPosition(int window_width)
-{
-	const Window *w = FindWindowById(WC_MAIN_TOOLBAR, 0);
-	assert(w != nullptr);
-	Point pt = { _current_text_dir == TD_RTL ? w->left : (w->left + w->width) - window_width, w->top + w->height };
-	return pt;
-}
-
-/**
- * Compute the position of the construction toolbars.
- *
- * If the terraform toolbar is open place them to the right/left of it,
- * otherwise use default toolbar aligned position.
- * @param window_width the width of the toolbar to get the position for.
- * @return Coordinate of the top-left corner of the new toolbar.
- */
-Point AlignInitialConstructionToolbar(int window_width)
-{
-	Point pt = GetToolbarAlignedWindowPosition(window_width);
-	const Window *w = FindWindowByClass(WC_SCEN_LAND_GEN);
-	if (w != nullptr && w->top == pt.y && !_settings_client.gui.link_terraform_toolbar) {
-		pt.x = w->left + (_current_text_dir == TD_RTL ? w->width : - window_width);
-	}
-	return pt;
-}
-
-/**
- * Compute the position of the top-left corner of a new window that is opened.
- *
- * By default position a child window at an offset of 10/10 of its parent.
- * With the exception of WC_BUILD_TOOLBAR (build railway/roads/ship docks/airports)
- * and WC_SCEN_LAND_GEN (landscaping). Whose child window has an offset of 0/toolbar-height of
- * its parent. So it's exactly under the parent toolbar and no buttons will be covered.
- * However if it falls too extremely outside window positions, reposition
- * it to an automatic place.
- *
- * @param *desc         The pointer to the WindowDesc to be created.
- * @param sm_width      Smallest width of the window.
- * @param sm_height     Smallest height of the window.
- * @param window_number The window number of the new window.
- *
- * @return Coordinate of the top-left corner of the new window.
- */
-static Point LocalGetWindowPlacement(const WindowDesc &desc, int16_t sm_width, int16_t sm_height, int window_number)
-{
-	Point pt;
-	const Window *w;
-
-	int16_t default_width  = std::max(desc.GetDefaultWidth(),  sm_width);
-	int16_t default_height = std::max(desc.GetDefaultHeight(), sm_height);
-
-	if (desc.parent_cls != WC_NONE && (w = FindWindowById(desc.parent_cls, window_number)) != nullptr) {
-		bool rtl = _current_text_dir == TD_RTL;
-		if (desc.parent_cls == WC_BUILD_TOOLBAR || desc.parent_cls == WC_SCEN_LAND_GEN) {
-			pt.x = w->left + (rtl ? w->width - default_width : 0);
-			pt.y = w->top + w->height;
-			return pt;
-		} else {
-			/* Position child window with offset of closebox, but make sure that either closebox or resizebox is visible
-			 *  - Y position: closebox of parent + closebox of child + statusbar
-			 *  - X position: closebox on left/right, resizebox on right/left (depending on ltr/rtl)
-			 */
-			int indent_y = std::max<int>(NWidgetLeaf::closebox_dimension.height, GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.captiontext.Vertical());
-			if (w->top + 3 * indent_y < _screen.height) {
-				pt.y = w->top + indent_y;
-				int indent_close = NWidgetLeaf::closebox_dimension.width;
-				int indent_resize = NWidgetLeaf::resizebox_dimension.width;
-				if (_current_text_dir == TD_RTL) {
-					pt.x = std::max(w->left + w->width - default_width - indent_close, 0);
-					if (pt.x + default_width >= indent_close && pt.x + indent_resize <= _screen.width) return pt;
-				} else {
-					pt.x = std::min(w->left + indent_close, _screen.width - default_width);
-					if (pt.x + default_width >= indent_resize && pt.x + indent_close <= _screen.width) return pt;
-				}
-			}
-		}
-	}
-
-	switch (desc.default_pos) {
-		case WDP_ALIGN_TOOLBAR: // Align to the toolbar
-			return GetToolbarAlignedWindowPosition(default_width);
-
-		case WDP_AUTO: // Find a good automatic position for the window
-			return GetAutoPlacePosition(default_width, default_height);
-
-		case WDP_CENTER: // Centre the window horizontally
-			pt.x = (_screen.width - default_width) / 2;
-			pt.y = (_screen.height - default_height) / 2;
-			break;
-
-		case WDP_MANUAL:
-			pt.x = 0;
-			pt.y = 0;
-			break;
-
-		default:
-			NOT_REACHED();
-	}
-
-	return pt;
-}
-
-/* virtual */ Point Window::OnInitialPosition([[maybe_unused]]int16_t sm_width, [[maybe_unused]]int16_t sm_height, [[maybe_unused]]int window_number)
-{
-	return LocalGetWindowPlacement(this->window_desc, sm_width, sm_height, window_number);
-}
-
-/**
- * Perform the first part of the initialization of a nested widget tree.
- * Construct a nested widget tree in #nested_root, and optionally fill the #widget_lookup array to provide quick access to the uninitialized widgets.
- * This is mainly useful for setting very basic properties.
- * @param fill_nested Fill the #widget_lookup (enabling is expensive!).
- * @note Filling the nested array requires an additional traversal through the nested widget tree, and is best performed by #FinishInitNested rather than here.
- */
-void Window::CreateNestedTree()
-{
-	this->nested_root = MakeWindowNWidgetTree(this->window_desc.nwid_parts, &this->shade_select).release();
-	this->nested_root->FillWidgetLookup(this->widget_lookup);
-}
-
-/**
- * Perform the second part of the initialization of a nested widget tree.
- * @param window_number Number of the new window.
- */
-void Window::FinishInitNested(WindowNumber window_number)
-{
-	this->nested_root->AdjustPaddingForZoom();
-	this->InitializeData(window_number);
-	this->ApplyDefaults();
-	Point pt = this->OnInitialPosition(this->nested_root->smallest_x, this->nested_root->smallest_y, window_number);
-	this->InitializePositionSize(pt.x, pt.y, this->nested_root->smallest_x, this->nested_root->smallest_y);
-	this->FindWindowPlacementAndResize(this->window_desc.GetDefaultWidth(), this->window_desc.GetDefaultHeight(), true);
-}
-
-/**
- * Perform complete initialization of the #Window with nested widgets, to allow use.
- * @param window_number Number of the new window.
- */
-void Window::InitNested(WindowNumber window_number)
-{
-	this->CreateNestedTree();
-	this->FinishInitNested(window_number);
-}
-
 /* The entries of the handler table of every C++ window: each makes one virtual call. */
 
 static void CloseWindow(OpenTTDWindow *w, int32_t data) noexcept
@@ -1116,6 +477,11 @@ static void CloseWindow(OpenTTDWindow *w, int32_t data) noexcept
 static void DrawWindowWidget(const OpenTTDWindow *w, const Rect *r, int32_t widget) noexcept
 {
 	static_cast<const Window *>(w)->DrawWidget(*r, widget);
+}
+
+static void FindWindowPlacement(OpenTTDWindow *w, int32_t def_width, int32_t def_height, uint8_t allow_resize) noexcept
+{
+	static_cast<Window *>(w)->FindWindowPlacementAndResize(def_width, def_height, allow_resize != 0);
 }
 
 static void GetWindowWidgetString(const OpenTTDWindow *w, int32_t widget, uint32_t stringid, OpenTTDRustStringSink sink, void *target) noexcept
@@ -1147,6 +513,16 @@ static void WindowOnFocusLost(OpenTTDWindow *w, uint8_t closing) noexcept
 static void WindowOnGameTick(OpenTTDWindow *w) noexcept
 {
 	static_cast<Window *>(w)->OnGameTick();
+}
+
+static void WindowOnInit(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnInit();
+}
+
+static void WindowOnInitialPosition(OpenTTDWindow *w, int16_t sm_width, int16_t sm_height, int32_t window_number, Point *pt) noexcept
+{
+	*pt = static_cast<Window *>(w)->OnInitialPosition(sm_width, sm_height, window_number);
 }
 
 static void WindowOnInvalidateData(OpenTTDWindow *w, int32_t data, uint8_t gui_scope) noexcept
@@ -1193,11 +569,14 @@ static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
 	.close = CloseWindow,
 	.destroy = [](OpenTTDWindow *w) noexcept { delete static_cast<Window *>(w); },
 	.draw_widget = DrawWindowWidget,
+	.find_window_placement_and_resize = FindWindowPlacement,
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
 	.on_focus = WindowOnFocus,
 	.on_focus_lost = WindowOnFocusLost,
 	.on_game_tick = WindowOnGameTick,
+	.on_init = WindowOnInit,
+	.on_initial_position = WindowOnInitialPosition,
 	.on_invalidate_data = WindowOnInvalidateData,
 	.on_paint = WindowOnPaint,
 	.on_place_drag = WindowOnPlaceDrag,
@@ -1255,55 +634,9 @@ void InitializeWindowViewport(Window *w, int x, int y,
  * Empty constructor, initialization has been moved to #InitNested() called from the constructor of the derived class.
  * @param desc The description of the window.
  */
-Window::Window(WindowDesc &desc) : window_desc(desc)
+Window::Window(OpenTTDWindowDesc &desc)
 {
-	openttd_rust_window_init(this, &Window::handler_table);
-}
-
-/**
- * (re)initialize the windowing system
- */
-void InitWindowSystem()
-{
-	IConsoleClose();
-
-	_focused_window = nullptr;
-	_mouseover_last_w = nullptr;
-	_last_scroll_window = nullptr;
-	_scrolling_viewport = false;
-	_mouse_hovering = false;
-
-	SetupWidgetDimensions();
-	NWidgetLeaf::InvalidateDimensionCache(); // Reset cached sizes of several widgets.
-	NWidgetScrollbar::InvalidateDimensionCache();
-
-	InitDepotWindowBlockSizes();
-
-	ShowFirstError();
-}
-
-/**
- * Close down the windowing system
- */
-void UnInitWindowSystem()
-{
-	UnshowCriticalError();
-
-	for (Window *w : Window::Iterate()) w->Close();
-
-	Window::DeleteClosedWindows();
-
-	assert(_window_list.back == nullptr);
-}
-
-/**
- * Reset the windowing system, by means of shutting it down followed by re-initialization
- */
-void ResetWindowSystem()
-{
-	UnInitWindowSystem();
-	InitWindowSystem();
-	openttd_rust_tile_highlight_reset();
+	openttd_rust_window_init(this, &Window::handler_table, &desc);
 }
 
 static void DecreaseWindowCounters()
@@ -1410,156 +743,6 @@ static void HandleMouseOver()
 	}
 }
 
-/** Direction for moving the window. */
-enum PreventHideDirection : uint8_t {
-	PHD_UP,   ///< Above v is a safe position.
-	PHD_DOWN, ///< Below v is a safe position.
-};
-
-/**
- * Do not allow hiding of the rectangle with base coordinates \a nx and \a ny behind window \a v.
- * If needed, move the window base coordinates to keep it visible.
- * @param nx   Base horizontal coordinate of the rectangle.
- * @param ny   Base vertical coordinate of the rectangle.
- * @param rect Rectangle that must stay visible (horizontally, vertically, or both)
- * @param v    Window lying in front of the rectangle.
- * @param px   Previous horizontal base coordinate.
- * @param dir  If no room horizontally, move the rectangle to the indicated position.
- */
-static void PreventHiding(int *nx, int *ny, const Rect &rect, const Window *v, int px, PreventHideDirection dir)
-{
-	if (v == nullptr) return;
-
-	const int min_visible = rect.Height();
-
-	int v_bottom = v->top + v->height - 1;
-	int v_right = v->left + v->width - 1;
-	int safe_y = (dir == PHD_UP) ? (v->top - min_visible - rect.top) : (v_bottom + min_visible - rect.bottom); // Compute safe vertical position.
-
-	if (*ny + rect.top <= v->top - min_visible) return; // Above v is enough space
-	if (*ny + rect.bottom >= v_bottom + min_visible) return; // Below v is enough space
-
-	/* Vertically, the rectangle is hidden behind v. */
-	if (*nx + rect.left + min_visible < v->left) { // At left of v.
-		if (v->left < min_visible) *ny = safe_y; // But enough room, force it to a safe position.
-		return;
-	}
-	if (*nx + rect.right - min_visible > v_right) { // At right of v.
-		if (v_right > _screen.width - min_visible) *ny = safe_y; // Not enough room, force it to a safe position.
-		return;
-	}
-
-	/* Horizontally also hidden, force movement to a safe area. */
-	if (px + rect.left < v->left && v->left >= min_visible) { // Coming from the left, and enough room there.
-		*nx = v->left - min_visible - rect.left;
-	} else if (px + rect.right > v_right && v_right <= _screen.width - min_visible) { // Coming from the right, and enough room there.
-		*nx = v_right + min_visible - rect.right;
-	} else {
-		*ny = safe_y;
-	}
-}
-
-/**
- * Make sure at least a part of the caption bar is still visible by moving
- * the window if necessary.
- * @param w The window to check.
- * @param nx The proposed new x-location of the window.
- * @param ny The proposed new y-location of the window.
- */
-static void EnsureVisibleCaption(Window *w, int nx, int ny)
-{
-	/* Search for the title bar rectangle. */
-	const NWidgetBase *caption = w->nested_root->GetWidgetOfType(WWT_CAPTION);
-	if (caption != nullptr) {
-		const Rect caption_rect = caption->GetCurrentRect();
-
-		const int min_visible = caption_rect.Height();
-
-		/* Make sure the window doesn't leave the screen */
-		nx = Clamp(nx, min_visible - caption_rect.right, _screen.width - min_visible - caption_rect.left);
-		ny = Clamp(ny, 0, _screen.height - min_visible);
-
-		/* Make sure the title bar isn't hidden behind the main tool bar or the status bar. */
-		PreventHiding(&nx, &ny, caption_rect, FindWindowById(WC_MAIN_TOOLBAR, 0), w->left, PHD_DOWN);
-		PreventHiding(&nx, &ny, caption_rect, FindWindowById(WC_STATUS_BAR,   0), w->left, PHD_UP);
-	}
-
-	if (w->viewport != nullptr) {
-		w->viewport->left += nx - w->left;
-		w->viewport->top  += ny - w->top;
-	}
-
-	w->left = nx;
-	w->top  = ny;
-}
-
-/**
- * Resize the window.
- * Update all the widgets of a window based on their resize flags
- * Both the areas of the old window and the new sized window are set dirty
- * ensuring proper redrawing.
- * @param w       Window to resize
- * @param delta_x Delta x-size of changed window (positive if larger, etc.)
- * @param delta_y Delta y-size of changed window
- * @param clamp_to_screen Whether to make sure the whole window stays visible
- */
-void ResizeWindow(Window *w, int delta_x, int delta_y, bool clamp_to_screen, bool schedule_resize)
-{
-	if (delta_x != 0 || delta_y != 0) {
-		if (clamp_to_screen) {
-			/* Determine the new right/bottom position. If that is outside of the bounds of
-			 * the resolution clamp it in such a manner that it stays within the bounds. */
-			int new_right  = w->left + w->width  + delta_x;
-			int new_bottom = w->top  + w->height + delta_y;
-			if (new_right  >= (int)_screen.width)  delta_x -= Ceil(new_right  - _screen.width,  std::max(1U, w->nested_root->resize_x));
-			if (new_bottom >= (int)_screen.height) delta_y -= Ceil(new_bottom - _screen.height, std::max(1U, w->nested_root->resize_y));
-		}
-
-		w->SetDirty();
-
-		uint new_xinc = std::max(0, (w->nested_root->resize_x == 0) ? 0 : (int)(w->nested_root->current_x - w->nested_root->smallest_x) + delta_x);
-		uint new_yinc = std::max(0, (w->nested_root->resize_y == 0) ? 0 : (int)(w->nested_root->current_y - w->nested_root->smallest_y) + delta_y);
-		assert(w->nested_root->resize_x == 0 || new_xinc % w->nested_root->resize_x == 0);
-		assert(w->nested_root->resize_y == 0 || new_yinc % w->nested_root->resize_y == 0);
-
-		w->nested_root->AssignSizePosition(ST_RESIZE, 0, 0, w->nested_root->smallest_x + new_xinc, w->nested_root->smallest_y + new_yinc, _current_text_dir == TD_RTL);
-		w->width  = w->nested_root->current_x;
-		w->height = w->nested_root->current_y;
-	}
-
-	EnsureVisibleCaption(w, w->left, w->top);
-
-	/* Schedule OnResize to make sure everything is initialised correctly if it needs to be. */
-	if (schedule_resize) {
-		w->ScheduleResize();
-	} else {
-		w->OnResize();
-	}
-	w->SetDirty();
-}
-
-/**
- * Return the top of the main view available for general use.
- * @return Uppermost vertical coordinate available.
- * @note Above the upper y coordinate is often the main toolbar.
- */
-int GetMainViewTop()
-{
-	Window *w = FindWindowById(WC_MAIN_TOOLBAR, 0);
-	return (w == nullptr) ? 0 : w->top + w->height;
-}
-
-/**
- * Return the bottom of the main view available for general use.
- * @return The vertical coordinate of the first unusable row, so 'top + height <= bottom' gives the correct result.
- * @note At and below the bottom y coordinate is often the status bar.
- */
-int GetMainViewBottom()
-{
-	Window *w = FindWindowById(WC_STATUS_BAR, 0);
-	return (w == nullptr) ? _screen.height : w->top;
-}
-
 static bool _dragging_window; ///< A window is being dragged or resized.
 
 /**
@@ -1664,7 +847,7 @@ static EventState HandleWindowDragging()
 				}
 			}
 
-			EnsureVisibleCaption(w, nx, ny);
+			openttd_rust_ensure_visible_caption(w, nx, ny);
 
 			w->SetDirty();
 			return ES_HANDLED;
@@ -1932,7 +1115,7 @@ static bool MaybeBringWindowToFront(Window *w)
 	for (; !it.IsEnd(); ++it) {
 		Window *u = *it;
 		/* A modal child will prevent the activation of the parent window */
-		if (u->parent == w && u->window_desc.flags.Test(WindowDefaultFlag::Modal)) {
+		if (u->parent == w && u->window_desc->flags.Test(WindowDefaultFlag::Modal)) {
 			u->SetWhiteBorder();
 			u->SetDirty();
 			return false;
@@ -2074,8 +1257,8 @@ void HandleKeypress(uint keycode, char32_t key)
 	/* Call the event, start with the uppermost window, but ignore the toolbar. */
 	for (Window *w : Window::IterateFromFront()) {
 		if (w->window_class == WC_MAIN_TOOLBAR) continue;
-		if (w->window_desc.hotkeys != nullptr) {
-			int hotkey = w->window_desc.hotkeys->CheckMatch(keycode);
+		if (w->window_desc->hotkeys != nullptr) {
+			int hotkey = w->window_desc->hotkeys->CheckMatch(keycode);
 			if (hotkey >= 0 && w->OnHotkey(hotkey) == ES_HANDLED) return;
 		}
 		if (w->OnKeyPress(key, keycode) == ES_HANDLED) return;
@@ -2084,8 +1267,8 @@ void HandleKeypress(uint keycode, char32_t key)
 	Window *w = FindWindowById(WC_MAIN_TOOLBAR, 0);
 	/* When there is no toolbar w is null, check for that */
 	if (w != nullptr) {
-		if (w->window_desc.hotkeys != nullptr) {
-			int hotkey = w->window_desc.hotkeys->CheckMatch(keycode);
+		if (w->window_desc->hotkeys != nullptr) {
+			int hotkey = w->window_desc->hotkeys->CheckMatch(keycode);
 			if (hotkey >= 0 && w->OnHotkey(hotkey) == ES_HANDLED) return;
 		}
 		if (w->OnKeyPress(key, keycode) == ES_HANDLED) return;
@@ -2565,257 +1748,6 @@ void UpdateWindows()
 		 * clicked on. Reset the picker mode and invalidate the window. */
 		_newgrf_debug_sprite_picker.mode = SPM_NONE;
 		InvalidateWindowData(WC_SPRITE_ALIGNER, 0, 1);
-	}
-}
-
-/**
- * Try to close a non-vital window.
- * Non-vital windows are windows other than the game selection, main toolbar,
- * status bar, toolbar menu, and tooltip windows. Stickied windows are also
- * considered vital.
- */
-void CloseNonVitalWindows()
-{
-	/* Note: the container remains stable, even when deleting windows. */
-	for (Window *w : Window::Iterate()) {
-		if (!w->window_desc.flags.Test(WindowDefaultFlag::NoClose) &&
-				!w->flags.Test(WindowFlag::Sticky)) { // do not delete windows which are 'pinned'
-
-			w->Close();
-		}
-	}
-}
-
-/**
- * It is possible that a stickied window gets to a position where the
- * 'close' button is outside the gaming area. You cannot close it then; except
- * with this function. It closes all windows calling the standard function,
- * then, does a little hacked loop of closing all stickied windows. Note
- * that standard windows (status bar, etc.) are not stickied, so these aren't affected
- */
-void CloseAllNonVitalWindows()
-{
-	/* Note: the container remains stable, even when closing windows. */
-	for (Window *w : Window::Iterate()) {
-		if (!w->window_desc.flags.Test(WindowDefaultFlag::NoClose)) {
-			w->Close();
-		}
-	}
-}
-
-/**
- * Close all windows that are used for construction of vehicle etc.
- * Once done with that invalidate the others to ensure they get refreshed too.
- */
-void CloseConstructionWindows()
-{
-	/* Note: the container remains stable, even when deleting windows. */
-	for (Window *w : Window::Iterate()) {
-		if (w->window_desc.flags.Test(WindowDefaultFlag::Construction)) {
-			w->Close();
-		}
-	}
-
-	for (const Window *w : Window::Iterate()) w->SetDirty();
-}
-
-void ReInitWindow(Window *w, bool zoom_changed)
-{
-	if (w == nullptr) return;
-	if (zoom_changed) {
-		w->nested_root->AdjustPaddingForZoom();
-		w->UpdateQueryStringSize();
-	}
-	w->ReInit();
-}
-
-/**
- * Adjust all window sizes to match the new zoom level, so that they don't appear
- * to move around when the application is moved to a screen with different DPI.
- * @param automatic Set if the change is occurring due to OS DPI scaling being changed.
- * @param old_scale The #_gui_scale before the change.
- * @param old_gui_zoom The #_gui_zoom before the change.
- */
-void RescaleWindows(bool automatic, int old_scale, ZoomLevel old_gui_zoom)
-{
-	auto zoom_shift = old_gui_zoom - _gui_zoom;
-	for (Window *w : Window::Iterate()) {
-		if (automatic) {
-			w->left   = (w->left   * _gui_scale) / old_scale;
-			w->top    = (w->top    * _gui_scale) / old_scale;
-		}
-		if (w->viewport != nullptr) {
-			w->viewport->zoom = Clamp(w->viewport->zoom - zoom_shift, _settings_client.gui.zoom_min, _settings_client.gui.zoom_max);
-		}
-	}
-}
-
-/** Re-initialize all windows. */
-void ReInitAllWindows(bool zoom_changed)
-{
-	SetupWidgetDimensions();
-	NWidgetLeaf::InvalidateDimensionCache(); // Reset cached sizes of several widgets.
-	NWidgetScrollbar::InvalidateDimensionCache();
-
-	InitDepotWindowBlockSizes();
-
-	/* When _gui_zoom has changed, we need to resize toolbar and statusbar first,
-	 * so EnsureVisibleCaption uses the updated size information. */
-	ReInitWindow(FindWindowById(WC_MAIN_TOOLBAR, 0), zoom_changed);
-	ReInitWindow(FindWindowById(WC_STATUS_BAR, 0), zoom_changed);
-	for (Window *w : Window::Iterate()) {
-		if (w->window_class == WC_MAIN_TOOLBAR || w->window_class == WC_STATUS_BAR) continue;
-		ReInitWindow(w, zoom_changed);
-	}
-
-	if (_networking) NetworkUndrawChatMessage();
-	NetworkReInitChatBoxSize();
-
-	/* Make sure essential parts of all windows are visible */
-	RelocateAllWindows(_screen.width, _screen.height);
-	MarkWholeScreenDirty();
-}
-
-/**
- * (Re)position a window at the screen.
- * @param w       Window structure of the window, may also be \c nullptr.
- * @param clss    The class of the window to position.
- * @param setting The actual setting used for the window's position.
- * @return X coordinate of left edge of the repositioned window.
- */
-static int PositionWindow(Window *w, WindowClass clss, int setting)
-{
-	if (w == nullptr || w->window_class != clss) {
-		w = FindWindowById(clss, 0);
-	}
-	if (w == nullptr) return 0;
-
-	int old_left = w->left;
-	switch (setting) {
-		case 1:  w->left = (_screen.width - w->width) / 2; break;
-		case 2:  w->left = _screen.width - w->width; break;
-		default: w->left = 0; break;
-	}
-	if (w->viewport != nullptr) w->viewport->left += w->left - old_left;
-	AddDirtyBlock(0, w->top, _screen.width, w->top + w->height); // invalidate the whole row
-	return w->left;
-}
-
-/**
- * (Re)position main toolbar window at the screen.
- * @param w Window structure of the main toolbar window, may also be \c nullptr.
- * @return X coordinate of left edge of the repositioned toolbar window.
- */
-int PositionMainToolbar(Window *w)
-{
-	Debug(misc, 5, "Repositioning Main Toolbar...");
-	return PositionWindow(w, WC_MAIN_TOOLBAR, _settings_client.gui.toolbar_pos);
-}
-
-/**
- * (Re)position statusbar window at the screen.
- * @param w Window structure of the statusbar window, may also be \c nullptr.
- * @return X coordinate of left edge of the repositioned statusbar.
- */
-int PositionStatusbar(Window *w)
-{
-	Debug(misc, 5, "Repositioning statusbar...");
-	return PositionWindow(w, WC_STATUS_BAR, _settings_client.gui.statusbar_pos);
-}
-
-/**
- * (Re)position news message window at the screen.
- * @param w Window structure of the news message window, may also be \c nullptr.
- * @return X coordinate of left edge of the repositioned news message.
- */
-int PositionNewsMessage(Window *w)
-{
-	Debug(misc, 5, "Repositioning news message...");
-	return PositionWindow(w, WC_NEWS_WINDOW, _settings_client.gui.statusbar_pos);
-}
-
-/**
- * (Re)position network chat window at the screen.
- * @param w Window structure of the network chat window, may also be \c nullptr.
- * @return X coordinate of left edge of the repositioned network chat window.
- */
-int PositionNetworkChatWindow(Window *w)
-{
-	Debug(misc, 5, "Repositioning network chat window...");
-	return PositionWindow(w, WC_SEND_NETWORK_MSG, _settings_client.gui.statusbar_pos);
-}
-
-/**
- * Relocate all windows to fit the new size of the game application screen
- * @param neww New width of the game application screen
- * @param newh New height of the game application screen.
- */
-void RelocateAllWindows(int neww, int newh)
-{
-	CloseWindowByClass(WC_DROPDOWN_MENU);
-
-	/* Reposition toolbar then status bar before other all windows. */
-	if (Window *wt = FindWindowById(WC_MAIN_TOOLBAR, 0); wt != nullptr) {
-		ResizeWindow(wt, std::min<uint>(neww, _toolbar_width) - wt->width, 0, false);
-		wt->left = PositionMainToolbar(wt);
-	}
-
-	if (Window *ws = FindWindowById(WC_STATUS_BAR, 0); ws != nullptr) {
-		ResizeWindow(ws, std::min<uint>(neww, _toolbar_width) - ws->width, 0, false);
-		ws->top = newh - ws->height;
-		ws->left = PositionStatusbar(ws);
-	}
-
-	for (Window *w : Window::Iterate()) {
-		int left, top;
-		/* XXX - this probably needs something more sane. For example specifying
-		 * in a 'backup'-desc that the window should always be centered. */
-		switch (w->window_class) {
-			case WC_MAIN_WINDOW:
-			case WC_BOOTSTRAP:
-			case WC_HIGHSCORE:
-			case WC_ENDSCREEN:
-				ResizeWindow(w, neww, newh);
-				continue;
-
-			case WC_MAIN_TOOLBAR:
-			case WC_STATUS_BAR:
-				continue;
-
-			case WC_NEWS_WINDOW:
-				top = newh - w->height;
-				left = PositionNewsMessage(w);
-				break;
-
-			case WC_SEND_NETWORK_MSG:
-				ResizeWindow(w, std::min<uint>(neww, _toolbar_width) - w->width, 0, false);
-
-				top = newh - w->height - FindWindowById(WC_STATUS_BAR, 0)->height;
-				left = PositionNetworkChatWindow(w);
-				break;
-
-			case WC_CONSOLE:
-				IConsoleResize(w);
-				continue;
-
-			default: {
-				if (w->flags.Test(WindowFlag::Centred)) {
-					top = (newh - w->height) >> 1;
-					left = (neww - w->width) >> 1;
-					break;
-				}
-
-				left = w->left;
-				if (left + (w->width >> 1) >= neww) left = neww - w->width;
-				if (left < 0) left = 0;
-
-				top = w->top;
-				if (top + (w->height >> 1) >= newh) top = newh - w->height;
-				break;
-			}
-		}
-
-		EnsureVisibleCaption(w, left, top);
 	}
 }
 

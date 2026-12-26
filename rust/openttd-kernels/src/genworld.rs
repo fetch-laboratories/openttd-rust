@@ -32,6 +32,8 @@ use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport::placing::{reset_object_to_place, set_object_to_place};
+use crate::window::opening::{close_all_non_vital_windows, reset_window_system};
+use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::Cell;
 
@@ -259,8 +261,6 @@ pub struct WorldServices {
     /// `GenerateTowns`' table.
     pub town: *const crate::town::founding::FoundingServices,
 
-    /// `CloseAllNonVitalWindows`.
-    pub close_windows: extern "C" fn(),
     /// `_network_dedicated`.
     pub dedicated: extern "C" fn() -> bool,
     /// `_exit_game`.
@@ -268,24 +268,18 @@ pub struct WorldServices {
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
-    /// `ResetWindowSystem`.
-    pub reset_windows: extern "C" fn(),
     /// `_exit_game = true`.
     pub set_exit: extern "C" fn(),
     /// `SetModalProgress(modal)`.
     pub set_modal: extern "C" fn(bool),
     /// `SetupColoursAndInitialWindow`.
     pub setup_windows: extern "C" fn(),
-    /// `ShowFirstError`.
-    pub show_error: extern "C" fn(),
     /// `ShowNewGRFError`.
     pub show_grf_error: extern "C" fn(),
     /// `ShowGenerateWorldProgress`.
     pub show_progress: extern "C" fn(),
     /// `ShowVitalWindows`.
     pub show_windows: extern "C" fn(),
-    /// `UnshowCriticalError`.
-    pub unshow_error: extern "C" fn(),
 
     /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
     pub callback: extern "C" fn(*mut Frame, extern "C" fn()) -> bool,
@@ -414,7 +408,7 @@ fn cleanup_generation(s: &WorldServices) {
         crate::window_type::WindowClass::WC_MODAL_PROGRESS,
         0,
     );
-    (s.show_error)();
+    (openers().show_first_error)();
     mark_whole_screen_dirty();
 }
 
@@ -868,14 +862,14 @@ pub(crate) fn generate_world(
         load_string_width_table(FontSizes::REQUIRED);
 
         /* Re-init the windowing system */
-        (s.reset_windows)();
+        reset_window_system();
 
         /* Create toolbars */
         (s.setup_windows)();
         place_cursor();
 
-        (s.unshow_error)();
-        (s.close_windows)();
+        (openers().unshow_critical_error)();
+        close_all_non_vital_windows();
         crate::window_func::hide_vital_windows();
 
         (s.show_progress)();
@@ -1020,19 +1014,15 @@ crate::abi::layouts! {
         objects,
         town,
 
-        close_windows,
         dedicated,
         exit_game,
         prepare_progress,
-        reset_windows,
         set_exit,
         set_modal,
         setup_windows,
-        show_error,
         show_grf_error,
         show_progress,
         show_windows,
-        unshow_error,
 
         callback,
         exception_kind,
@@ -1140,7 +1130,6 @@ mod tests {
                 ..crate::test_tables::COMPANY_IDENTITY
             }));
             let company: &'static _ = Box::leak(Box::new(crate::company::Services {
-                close_construction_windows: nothing,
                 finance,
                 identity,
                 shared,

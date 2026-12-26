@@ -77,6 +77,7 @@ use crate::track_type::TrackBits;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_func::{VEHICLE_PROFIT_MIN_AGE, is_company_buildable_vehicle_type};
 use crate::vehicle_type::VehicleType;
+use crate::window::opening::close_construction_windows;
 use crate::window_func::{
     change_window_owner, close_company_windows, close_window_by_id, invalidate_window_classes_data,
     invalidate_window_data, set_window_classes_dirty, set_window_dirty,
@@ -240,8 +241,6 @@ crate::abi::service_table! {
         /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
         /// `company`: the new company's bound record.
         pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
-        /// `CloseConstructionWindows()`.
-        pub close_construction_windows: extern "C" fn(),
         /// `CompanyAdminRemove(company_id, reason)`.
         pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
         /// The command result table.
@@ -811,7 +810,7 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     if switching_company {
         invalidate_window_classes_data(WindowClass::WC_COMPANY, 0, false);
         // Delete any construction windows...
-        (s.close_construction_windows)();
+        close_construction_windows();
     }
 
     // ... and redraw the whole screen.

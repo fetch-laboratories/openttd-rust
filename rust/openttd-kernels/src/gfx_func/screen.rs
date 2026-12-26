@@ -22,6 +22,7 @@ use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
 use crate::window::draw_overlapped_window_for_all;
+use crate::window::opening::{re_init_all_windows, rescale_windows};
 use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::{MAX_INTERFACE_SCALE, MIN_INTERFACE_SCALE, ZoomLevel};
@@ -401,7 +402,7 @@ pub(crate) fn screen_size_changed() {
     cursor().visible.set(false);
 
     if (gfxinit::services().has_video_driver)() != 0 && adjust_gui_zoom(true) {
-        (gfxinit::services().reinit_all_windows)(1);
+        re_init_all_windows(true);
     }
 }
 
@@ -636,7 +637,7 @@ pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
 
     // Adjust all window sizes to match the new zoom level, so that they don't appear
     // to move around when the application is moved to a screen with different DPI.
-    (s.rescale_windows)(u8::from(automatic), old_scale, old_gui_zoom);
+    rescale_windows(automatic, old_scale, old_gui_zoom);
 
     true
 }

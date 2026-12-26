@@ -45,6 +45,12 @@ static WINDOW_LIST: GameState<WindowList> = GameState::new(WindowList {
 /// `Window::closed_windows`: list of closed windows to delete.
 static CLOSED_WINDOWS: GameState<Vec<WindowRef>> = GameState::new(Vec::new());
 
+/// Whether there is no window, not even a closed one.
+#[expect(unsafe_code, reason = "a field-sized load of the module's static")]
+pub(super) fn is_empty() -> bool {
+    read_field!(WINDOW_LIST.get(), back).is_null()
+}
+
 impl WindowRef {
     record_accessors! {
         self => self.as_ptr();

@@ -13,16 +13,30 @@
 
 #include "mock_environment.h"
 
+#include "../rust/string_services.h"
 #include "../window_gui.h"
 
 #include "../safeguards.h"
 
 /**
- * List of WindowDescs. Defined in window.cpp but not exposed as this unit-test is the only other place that needs it.
- * WindowDesc is a self-registering class so all WindowDescs will be included in the list.
+ * List of WindowDescs. WindowDesc is a self-registering class so all WindowDescs will be included in the list.
+ * @return The descriptions.
  */
-extern std::vector<WindowDesc*> *_window_descs;
+static std::span<const WindowDesc * const> WindowDescs()
+{
+	const RustVector<WindowDesc *> &descs = *openttd_rust_window_descs();
+	return {descs.begin(), descs.end()};
+}
 
+/**
+ * Get the parts of the widget tree of a description.
+ * @param desc The description.
+ * @return The parts.
+ */
+static std::span<const NWidgetPart> Parts(const WindowDesc &desc)
+{
+	return {desc.nwid_parts, desc.nwid_part_count};
+}
 
 class WindowDescTestsFixture {
 private:
@@ -34,23 +48,24 @@ TEST_CASE("WindowDesc - ini_key uniqueness")
 {
 	std::set<std::string_view> seen;
 
-	for (const WindowDesc *window_desc : *_window_descs) {
+	for (const WindowDesc *window_desc : WindowDescs()) {
+		const std::string_view ini_key = RustByteSpanView(window_desc->ini_key);
 
-		if (window_desc->ini_key.empty()) continue;
+		if (ini_key.empty()) continue;
 
-		CAPTURE(window_desc->ini_key);
-		CHECK((seen.find(window_desc->ini_key) == std::end(seen)));
+		CAPTURE(ini_key);
+		CHECK((seen.find(ini_key) == std::end(seen)));
 
-		seen.insert(window_desc->ini_key);
+		seen.insert(ini_key);
 	}
 }
 
 TEST_CASE("WindowDesc - ini_key validity")
 {
-	const WindowDesc *window_desc = GENERATE(from_range(std::begin(*_window_descs), std::end(*_window_descs)));
+	const WindowDesc *window_desc = GENERATE(from_range(WindowDescs()));
 
-	bool has_inikey = !window_desc->ini_key.empty();
-	bool has_widget = std::any_of(std::begin(window_desc->nwid_parts), std::end(window_desc->nwid_parts), [](const NWidgetPart &part) { return part.type == WWT_DEFSIZEBOX || part.type == WWT_STICKYBOX; });
+	bool has_inikey = window_desc->ini_key.size != 0;
+	bool has_widget = std::ranges::any_of(Parts(*window_desc), [](const NWidgetPart &part) { return part.type == WWT_DEFSIZEBOX || part.type == WWT_STICKYBOX; });
 
 	INFO(fmt::format("{}:{}", window_desc->source_location.file_name(), window_desc->source_location.line()));
 	CAPTURE(has_inikey);
@@ -77,22 +92,22 @@ static bool IsNWidgetTreeClosed(std::span<const NWidgetPart> nwid_parts)
 
 TEST_CASE("WindowDesc - NWidgetParts properly closed")
 {
-	const WindowDesc *window_desc = GENERATE(from_range(std::begin(*_window_descs), std::end(*_window_descs)));
+	const WindowDesc *window_desc = GENERATE(from_range(WindowDescs()));
 
 	INFO(fmt::format("{}:{}", window_desc->source_location.file_name(), window_desc->source_location.line()));
 
-	CHECK(IsNWidgetTreeClosed(window_desc->nwid_parts));
+	CHECK(IsNWidgetTreeClosed(Parts(*window_desc)));
 }
 
 TEST_CASE_METHOD(WindowDescTestsFixture, "WindowDesc - NWidgetPart validity")
 {
-	const WindowDesc *window_desc = GENERATE(from_range(std::begin(*_window_descs), std::end(*_window_descs)));
+	const WindowDesc *window_desc = GENERATE(from_range(WindowDescs()));
 
 	INFO(fmt::format("{}:{}", window_desc->source_location.file_name(), window_desc->source_location.line()));
 
 	NWidgetStacked *shade_select = nullptr;
 	std::unique_ptr<NWidgetBase> root = nullptr;
 
-	REQUIRE_NOTHROW(root = MakeWindowNWidgetTree(window_desc->nwid_parts, &shade_select));
+	REQUIRE_NOTHROW(root = MakeWindowNWidgetTree(Parts(*window_desc), &shade_select));
 	CHECK((root != nullptr));
 }

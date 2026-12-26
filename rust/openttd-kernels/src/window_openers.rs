@@ -30,6 +30,16 @@ crate::abi::service_table! {
         pub gui_show_tooltips: extern "C" fn(*mut WindowRecord, ByteSpan, u8),
         /// `HandleClickOnSign(Sign::Get(si))`.
         pub handle_click_on_sign: extern "C" fn(SignID),
+        /// `IConsoleClose()`.
+        pub iconsole_close: extern "C" fn(),
+        /// `IConsoleResize(w)`.
+        pub iconsole_resize: extern "C" fn(*mut WindowRecord),
+        /// `InitDepotWindowBlockSizes()`.
+        pub init_depot_window_block_sizes: extern "C" fn(),
+        /// `NetworkReInitChatBoxSize()`.
+        pub network_reinit_chat_box_size: extern "C" fn(),
+        /// `ShowFirstError()`.
+        pub show_first_error: extern "C" fn(),
         /// `ShowStationViewWindow(station)`.
         pub show_station_view_window: extern "C" fn(StationID),
         /// `ShowTownViewWindow(town)`.
@@ -42,6 +52,8 @@ crate::abi::service_table! {
         pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartStopVehicle(v, texteffect)`.
         pub start_stop_vehicle: extern "C" fn(VehicleRef, bool),
+        /// `UnshowCriticalError()`.
+        pub unshow_critical_error: extern "C" fn(),
         /// `VehicleClicked(v)`.
         pub vehicle_clicked: extern "C" fn(VehicleRef) -> u8,
     }

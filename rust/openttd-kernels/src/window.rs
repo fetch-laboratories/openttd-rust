@@ -13,8 +13,11 @@
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
 //! The safety contract is that of `window_gui.rs`.
 
+pub(crate) mod desc;
 mod exports;
 pub(crate) mod list;
+pub(crate) mod opening;
+pub(crate) mod placing;
 
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;

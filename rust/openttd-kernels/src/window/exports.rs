@@ -11,10 +11,19 @@
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
 use super::list::{bring_window_to_front, delete_closed_windows};
+use super::opening::{
+    bring_window_to_front_by_id, close_all_non_vital_windows, close_non_vital_windows,
+    init_window_system, re_init_all_windows, reset_window_system, uninit_window_system,
+};
+use super::placing::{
+    align_initial_construction_toolbar, ensure_visible_caption, get_main_view_bottom,
+    get_main_view_top, get_toolbar_aligned_window_position, relocate_all_windows, resize_window,
+};
 use super::{
     edit_box_in_global_focus, find_window_from_pt, process_scheduled_events, set_focused_window,
 };
 use crate::company_type::CompanyID;
+use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
 use crate::window_func::{
     close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
@@ -285,4 +294,195 @@ pub extern "C" fn openttd_rust_window_set_widget_highlight(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_window_unfocus_focused_widget(w: *mut WindowRecord) {
     WindowRef::new(w).unfocus_focused_widget();
+}
+
+/// `AlignInitialConstructionToolbar`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_align_initial_construction_toolbar(
+    window_width: i32,
+    pt: &mut Point,
+) {
+    *pt = align_initial_construction_toolbar(window_width);
+}
+
+/// `BringWindowToFrontById`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_bring_window_to_front_by_id(
+    cls: WindowClass,
+    number: i32,
+) -> NativeWindow {
+    NativeWindow::from_window(bring_window_to_front_by_id(
+        cls,
+        WindowNumber::from_base(number),
+    ))
+}
+
+/// `CloseNonVitalWindows`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_close_non_vital_windows() {
+    close_non_vital_windows();
+}
+
+/// `CloseAllNonVitalWindows`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_close_all_non_vital_windows() {
+    close_all_non_vital_windows();
+}
+
+/// `EnsureVisibleCaption`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_ensure_visible_caption(w: *mut WindowRecord, nx: i32, ny: i32) {
+    ensure_visible_caption(WindowRef::new(w), nx, ny);
+}
+
+/// `GetMainViewBottom`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_get_main_view_bottom() -> i32 {
+    get_main_view_bottom()
+}
+
+/// `GetMainViewTop`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_get_main_view_top() -> i32 {
+    get_main_view_top()
+}
+
+/// `GetToolbarAlignedWindowPosition`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_get_toolbar_aligned_window_position(
+    window_width: i32,
+    pt: &mut Point,
+) {
+    *pt = get_toolbar_aligned_window_position(window_width);
+}
+
+/// `InitWindowSystem`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_init_window_system() {
+    init_window_system();
+}
+
+/// `UnInitWindowSystem`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_uninit_window_system() {
+    uninit_window_system();
+}
+
+/// `ReInitAllWindows`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_re_init_all_windows(zoom_changed: bool) {
+    re_init_all_windows(zoom_changed);
+}
+
+/// `ResetWindowSystem`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_reset_window_system() {
+    reset_window_system();
+}
+
+/// `ResizeWindow`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_resize_window(
+    w: *mut WindowRecord,
+    delta_x: i32,
+    delta_y: i32,
+    clamp_to_screen: bool,
+    schedule_resize: bool,
+) {
+    resize_window(
+        WindowRef::new(w),
+        delta_x,
+        delta_y,
+        clamp_to_screen,
+        schedule_resize,
+    );
+}
+
+/// The body of `Window::FindWindowPlacementAndResize`, which its classes override.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_window_base_find_window_placement_and_resize(
+    w: *mut WindowRecord,
+    def_width: i32,
+    def_height: i32,
+    allow_resize: bool,
+) {
+    WindowRef::new(w).base_find_window_placement_and_resize(def_width, def_height, allow_resize);
+}
+
+/// The body of `Window::OnInitialPosition`, which its classes override.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_window_base_on_initial_position(
+    w: *mut WindowRecord,
+    sm_width: i16,
+    sm_height: i16,
+    window_number: i32,
+    pt: &mut Point,
+) {
+    *pt = WindowRef::new(w).base_on_initial_position(
+        sm_width,
+        sm_height,
+        WindowNumber::from_base(window_number),
+    );
+}
+
+/// `Window::CreateNestedTree`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_window_create_nested_tree(w: *mut WindowRecord) {
+    WindowRef::new(w).create_nested_tree();
+}
+
+/// `Window::FinishInitNested`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_window_finish_init_nested(w: *mut WindowRecord, window_number: i32) {
+    WindowRef::new(w).finish_init_nested(WindowNumber::from_base(window_number));
+}
+
+/// `Window::ReInit`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_window_re_init(
+    w: *mut WindowRecord,
+    rx: i32,
+    ry: i32,
+    reposition: bool,
+) {
+    WindowRef::new(w).re_init(rx, ry, reposition);
+}
+
+/// `Window::SetShaded`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_window_set_shaded(w: *mut WindowRecord, make_shaded: bool) {
+    WindowRef::new(w).set_shaded(make_shaded);
+}
+
+/// `RelocateAllWindows`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_relocate_all_windows(neww: i32, newh: i32) {
+    relocate_all_windows(neww, newh);
+}
+
+/// `Window::InitNested`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_window_init_nested(w: *mut WindowRecord, window_number: i32) {
+    WindowRef::new(w).init_nested(WindowNumber::from_base(window_number));
 }

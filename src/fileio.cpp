@@ -18,7 +18,6 @@
 #include "safeguards.h"
 
 extern std::string _hotkeys_file;
-extern std::string _windows_file;
 extern std::string _log_file;
 
 /* fileio_type.rs and fileio_func.rs number these. */
@@ -212,7 +211,6 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
 			std::string config_dir{RustByteSpanView(span)};
 			_hotkeys_file = config_dir + "hotkeys.cfg";
-			_windows_file = config_dir + "windows.cfg";
 		},
 	};
 	openttd_rust_determine_paths(RustByteSpan(exe), only_local_path, setup);

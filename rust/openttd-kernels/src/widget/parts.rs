@@ -361,7 +361,7 @@ fn make_container(widget_class: NWidgetClass) -> WidgetRef {
 ///
 /// Returns the root of the nested widget tree, a vertical container containing the entire GUI, and
 /// the inserted shade selection widget, if it was inserted.
-pub(super) fn make_window_nwidget_tree(parts: &[NWidgetPart]) -> (WidgetRef, Option<WidgetRef>) {
+pub(crate) fn make_window_nwidget_tree(parts: &[NWidgetPart]) -> (WidgetRef, Option<WidgetRef>) {
     // Read the first widget recursively from the array.
     let (nwid, rest) = if parts.is_empty() {
         (None, parts)

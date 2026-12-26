@@ -1086,6 +1086,16 @@ ORIGINAL_STATICS = (
         "src/console_cmds.cpp: _scheduled_monthly_script",
     ),
     OriginalStatic(
+        f"{RUST}/window/desc.rs",
+        "WINDOWS_FILE",
+        "src/window.cpp: _windows_file",
+    ),
+    OriginalStatic(
+        f"{RUST}/window/desc.rs",
+        "WINDOW_DESCS",
+        "src/window.cpp: _window_descs",
+    ),
+    OriginalStatic(
         f"{RUST}/window/list.rs",
         "CLOSED_WINDOWS",
         "src/window_gui.h: closed_windows",

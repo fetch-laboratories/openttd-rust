@@ -20,18 +20,12 @@ inline Window *FindWindowById(WindowClass cls, WindowNumber number) { return ope
 inline Window *FindWindowByClass(WindowClass cls) { return openttd_rust_find_window_by_class(cls); }
 inline Window *GetMainWindow() { return openttd_rust_get_main_window(); }
 
-void ResizeWindow(Window *w, int x, int y, bool clamp_to_screen = true, bool schedule_resize = true);
-int PositionMainToolbar(Window *w);
-int PositionStatusbar(Window *w);
-int PositionNewsMessage(Window *w);
-int PositionNetworkChatWindow(Window *w);
+inline int GetMainViewTop() { return openttd_rust_get_main_view_top(); }
+inline int GetMainViewBottom() { return openttd_rust_get_main_view_bottom(); }
 
-int GetMainViewTop();
-int GetMainViewBottom();
-
-void InitWindowSystem();
-void UnInitWindowSystem();
-void ResetWindowSystem();
+inline void InitWindowSystem() { openttd_rust_init_window_system(); }
+inline void UnInitWindowSystem() { openttd_rust_uninit_window_system(); }
+inline void ResetWindowSystem() { openttd_rust_reset_window_system(); }
 void SetupColoursAndInitialWindow();
 void InputLoop();
 
@@ -40,10 +34,9 @@ void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThrou
 inline void InvalidateWindowClassesData(WindowClass cls, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_classes_data(cls, data, gui_scope); }
 void InvalidateWindowClassesData(WindowClass cls, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowClassesData(cls, data.base(), gui_scope); }
 
-void CloseNonVitalWindows();
-void CloseAllNonVitalWindows();
+inline void CloseNonVitalWindows() { openttd_rust_close_non_vital_windows(); }
+inline void CloseAllNonVitalWindows() { openttd_rust_close_all_non_vital_windows(); }
 void DeleteAllMessages();
-void CloseConstructionWindows();
 inline void HideVitalWindows() { openttd_rust_hide_vital_windows(); }
 void ShowVitalWindows();
 
@@ -51,8 +44,7 @@ void ShowVitalWindows();
  * Re-initialize all windows.
  * @param zoom_changed Set if windows are being re-initialized due to a zoom level changed.
  */
-void ReInitAllWindows(bool zoom_changed);
-void RescaleWindows(bool automatic, int old_scale, ZoomLevel old_gui_zoom);
+inline void ReInitAllWindows(bool zoom_changed) { openttd_rust_re_init_all_windows(zoom_changed); }
 
 inline void SetWindowWidgetDirty(WindowClass cls, WindowNumber number, WidgetID widget_index) { openttd_rust_set_window_widget_dirty(cls, number, widget_index); }
 inline void SetWindowDirty(WindowClass cls, WindowNumber number) { openttd_rust_set_window_dirty(cls, number); }

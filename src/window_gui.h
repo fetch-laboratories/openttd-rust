@@ -21,6 +21,7 @@
 #include "string_type.h"
 #include "abi-record-gfx_text.h"
 #include "abi-record-window_preferences.h"
+#include "rust/byte_span_ffi.h"
 #include "rust/window_func_ffi.h"
 
 /**
@@ -149,45 +150,65 @@ enum class WindowDefaultFlag : uint8_t {
 };
 using WindowDefaultFlags = EnumBitSet<WindowDefaultFlag, uint8_t>;
 
-Point GetToolbarAlignedWindowPosition(int window_width);
-Point AlignInitialConstructionToolbar(int window_width);
+/**
+ * Compute the position of the top-left corner of a window to be opened right under the toolbar.
+ * @param window_width the width of the window to get the position for.
+ * @return Coordinate of the top-left corner of the new window.
+ */
+inline Point GetToolbarAlignedWindowPosition(int window_width)
+{
+	Point pt;
+	openttd_rust_get_toolbar_aligned_window_position(window_width, pt);
+	return pt;
+}
+
+/**
+ * Compute the position of the construction toolbars.
+ * @param window_width the width of the toolbar to get the position for.
+ * @return Coordinate of the top-left corner of the new toolbar.
+ */
+inline Point AlignInitialConstructionToolbar(int window_width)
+{
+	Point pt;
+	openttd_rust_align_initial_construction_toolbar(window_width, pt);
+	return pt;
+}
 
 struct HotkeyList;
 
+struct WindowDesc;
+#include "abi-record-window_desc.h"
+extern "C" {
+int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_height(const OpenTTDWindowDesc *desc);
+int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_width(const OpenTTDWindowDesc *desc);
+void OPENTTD_RUST_CALL openttd_rust_window_desc_load_from_config();
+void OPENTTD_RUST_CALL openttd_rust_window_desc_register(WindowDesc *desc);
+void OPENTTD_RUST_CALL openttd_rust_window_desc_save_to_config();
+void OPENTTD_RUST_CALL openttd_rust_window_desc_unregister(WindowDesc *desc);
+const RustVector<WindowDesc *> *OPENTTD_RUST_CALL openttd_rust_window_descs(); ///< List of all WindowDescs.
+}
+
 /**
- * High level window description
+ * High level window description. Rust defines its members and has the list of all.
  */
-struct WindowDesc : OpenTTDWindowPreferences {
+struct WindowDesc : OpenTTDWindowDesc {
 
 	WindowDesc(WindowPosition default_pos, std::string_view ini_key, int16_t def_width_trad, int16_t def_height_trad,
 			WindowClass window_class, WindowClass parent_class, WindowDefaultFlags flags,
 			const std::span<const NWidgetPart> nwid_parts, HotkeyList *hotkeys = nullptr,
 			const std::source_location location = std::source_location::current());
 
-	~WindowDesc();
+	~WindowDesc() { openttd_rust_window_desc_unregister(this); }
 
 	const std::source_location source_location; ///< Source location of this definition
-	const WindowPosition default_pos; ///< Preferred position of the window. @see WindowPosition()
-	const WindowClass cls; ///< Class of the window, @see WindowClass.
-	const WindowClass parent_cls; ///< Class of the parent window. @see WindowClass
-	const std::string_view ini_key; ///< Key to store window defaults in openttd.cfg. An empty string if nothing shall be stored.
-	const WindowDefaultFlags flags; ///< Flags. @see WindowDefaultFlag
-	const std::span<const NWidgetPart> nwid_parts; ///< Span of nested widget parts describing the window.
-	const HotkeyList *hotkeys; ///< Hotkeys for the window.
 
-	int16_t GetDefaultWidth() const;
-	int16_t GetDefaultHeight() const;
-
-	static void LoadFromConfig();
-	static void SaveToConfig();
+	static void LoadFromConfig() { openttd_rust_window_desc_load_from_config(); }
+	static void SaveToConfig() { openttd_rust_window_desc_save_to_config(); }
 
 private:
-	const int16_t default_width_trad; ///< Preferred initial width of the window (pixels at 1x zoom).
-	const int16_t default_height_trad; ///< Preferred initial height of the window (pixels at 1x zoom).
-
 	/**
 	 * Delete copy constructor to prevent compilers from
-	 * copying the structure, which fails due to _window_descs.
+	 * copying the structure, which fails due to the list of descriptions.
 	 */
 	WindowDesc(const WindowDesc &) = delete;
 	WindowDesc& operator=(const WindowDesc &) = delete;
@@ -280,15 +301,34 @@ private:
 	friend bool CheckAbi_window();
 
 protected:
-	void InitializeData(WindowNumber window_number);
-	void InitializePositionSize(int x, int y, int min_width, int min_height);
-	virtual void FindWindowPlacementAndResize(int def_width, int def_height, bool allow_resize);
+	/**
+	 * Set the position and smallest size of the window.
+	 * @param x          Offset in pixels from the left of the screen of the new window.
+	 * @param y          Offset in pixels from the top of the screen of the new window.
+	 * @param sm_width   Smallest width in pixels of the window.
+	 * @param sm_height  Smallest height in pixels of the window.
+	 */
+	void InitializePositionSize(int x, int y, int sm_width, int sm_height)
+	{
+		this->left = x;
+		this->top = y;
+		this->width = sm_width;
+		this->height = sm_height;
+	}
+
+	/**
+	 * Resize window towards the default size.
+	 * @param def_width default width in pixels of the window
+	 * @param def_height default height in pixels of the window
+	 * @param allow_resize Set if resizing is permitted.
+	 */
+	virtual void FindWindowPlacementAndResize(int def_width, int def_height, bool allow_resize) { openttd_rust_window_base_find_window_placement_and_resize(this, def_width, def_height, allow_resize); }
 
 	/* Protected to prevent deletion anywhere outside Window::DeleteClosedWindows(). */
 	virtual ~Window();
 
 public:
-	Window(WindowDesc &desc);
+	Window(OpenTTDWindowDesc &desc);
 
 	/**
 	 * Helper allocation function to disallow something.
@@ -297,8 +337,6 @@ public:
 	 * @param size the amount of space not to allocate
 	 */
 	inline void *operator new[](size_t size) = delete;
-
-	WindowDesc &window_desc; ///< Window description
 
 	template <class NWID>
 	inline const NWID *GetWidget(WidgetID widnum) const;
@@ -330,16 +368,25 @@ public:
 		return query != this->querystrings.end() ? query->second : nullptr;
 	}
 
-	void UpdateQueryStringSize();
-
 	virtual const struct Textbuf *GetFocusedTextbuf() const;
 	virtual Point GetCaretPosition() const;
 	virtual Rect GetTextBoundingRect(size_t from, size_t to) const;
 	virtual ptrdiff_t GetTextCharacterAtPosition(const Point &pt) const;
 
-	void InitNested(WindowNumber number = 0);
-	void CreateNestedTree();
-	void FinishInitNested(WindowNumber window_number = 0);
+	/**
+	 * Perform complete initialization of the #Window with nested widgets, to allow use.
+	 * @param number Number of the new window.
+	 */
+	void InitNested(WindowNumber number = 0) { openttd_rust_window_init_nested(this, number); }
+
+	/** Perform the first part of the initialization of a nested widget tree: construct it, and fill the #widget_lookup. */
+	void CreateNestedTree() { openttd_rust_window_create_nested_tree(this); }
+
+	/**
+	 * Perform the second part of the initialization of a nested widget tree.
+	 * @param window_number Number of the new window.
+	 */
+	void FinishInitNested(WindowNumber window_number = 0) { openttd_rust_window_finish_init_nested(this, window_number); }
 
 	/**
 	 * Set the timeout flag of the window and initiate the timer.
@@ -599,7 +646,14 @@ public:
 
 	/** Mark entire window as dirty (in need of re-paint) */
 	void SetDirty() const { openttd_rust_window_set_dirty(this); }
-	void ReInit(int rx = 0, int ry = 0, bool reposition = false);
+	/**
+	 * Re-initialize a window, and optionally change its size.
+	 * @param rx Horizontal resize of the window.
+	 * @param ry Vertical resize of the window.
+	 * @param reposition If set, reposition the window to default location.
+	 * @note For just resizing the window, use #ResizeWindow instead.
+	 */
+	void ReInit(int rx = 0, int ry = 0, bool reposition = false) { openttd_rust_window_re_init(this, rx, ry, reposition); }
 
 	/** Is window shaded currently? */
 	inline bool IsShaded() const
@@ -607,7 +661,11 @@ public:
 		return this->shade_select != nullptr && this->shade_select->shown_plane == SZSP_HORIZONTAL;
 	}
 
-	void SetShaded(bool make_shaded);
+	/**
+	 * Set the shaded state of the window to \a make_shaded.
+	 * @param make_shaded If \c true, shade the window (roll up until just the title bar is visible), else unshade/unroll the window to its original size.
+	 */
+	void SetShaded(bool make_shaded) { openttd_rust_window_set_shaded(this, make_shaded); }
 
 	/** Mark this window as resized and in need of OnResize() event. */
 	void ScheduleResize() { this->scheduled_resize = true; }
@@ -627,7 +685,6 @@ public:
 	 */
 	virtual void OnInit() { }
 
-	virtual void ApplyDefaults();
 
 	/**
 	 * Compute the initial position of the window.
@@ -636,7 +693,12 @@ public:
 	 * @param window_number The window number of the new window.
 	 * @return Initial position of the top-left corner of the window.
 	 */
-	virtual Point OnInitialPosition(int16_t sm_width, int16_t sm_height, int window_number);
+	virtual Point OnInitialPosition(int16_t sm_width, int16_t sm_height, int window_number)
+	{
+		Point pt;
+		openttd_rust_window_base_on_initial_position(this, sm_width, sm_height, window_number, pt);
+		return pt;
+	}
 
 	/**
 	 * The window must be repainted.
@@ -1112,7 +1174,7 @@ public:
 	void Close([[maybe_unused]] int data = 0) override;
 };
 
-Window *BringWindowToFrontById(WindowClass cls, WindowNumber number);
+inline Window *BringWindowToFrontById(WindowClass cls, WindowNumber number) { return openttd_rust_bring_window_to_front_by_id(cls, number); }
 inline Window *FindWindowFromPt(int x, int y) { return openttd_rust_find_window_from_pt(x, y); }
 
 /**
@@ -1132,7 +1194,22 @@ Twindow *AllocateWindowDescFront(WindowDesc &desc, WindowNumber window_number, T
 	return new Twindow(desc, window_number, std::forward<Targs>(extra_arguments)...);
 }
 
-void RelocateAllWindows(int neww, int newh);
+/**
+ * Relocate all windows to fit the new size of the game application screen
+ * @param neww New width of the game application screen
+ * @param newh New height of the game application screen.
+ */
+inline void RelocateAllWindows(int neww, int newh) { openttd_rust_relocate_all_windows(neww, newh); }
+
+/**
+ * Resize the window.
+ * @param w               Window to resize
+ * @param delta_x         Delta x-size of changed window (positive if larger, etc.)
+ * @param delta_y         Delta y-size of changed window
+ * @param clamp_to_screen Whether to make sure the whole window stays visible
+ * @param schedule_resize Whether to call OnResize later, or at once.
+ */
+inline void ResizeWindow(Window *w, int delta_x, int delta_y, bool clamp_to_screen = true, bool schedule_resize = true) { openttd_rust_resize_window(w, delta_x, delta_y, clamp_to_screen, schedule_resize); }
 
 void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition close_tooltip);
 
@@ -1161,8 +1238,8 @@ extern bool _draw_widget_outlines; ///< Whether to outline all widgets.
 extern bool _window_highlight_colour; ///< If false, highlight is white, otherwise the by the widget defined colour.
 }
 
-extern bool _scrolling_viewport;
-extern bool _mouse_hovering;
+extern "C" bool _scrolling_viewport; ///< A viewport is being scrolled with the mouse.
+extern "C" bool _mouse_hovering;     ///< The mouse is hovering over the same point.
 
 /** Mouse modes. */
 enum SpecialMouseMode : uint8_t {

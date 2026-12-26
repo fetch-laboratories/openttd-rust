@@ -72,6 +72,7 @@ use crate::timer_game_economy::{EconomyDate, EconomyYear, using_wallclock_units}
 use crate::town_type::TownFounding;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{AccelerationModel, VehicleType};
+use crate::window::placing;
 use crate::window_func::{
     close_window_by_class, close_window_by_id, invalidate_window_classes_data,
     invalidate_window_data, set_window_classes_dirty,
@@ -122,14 +123,6 @@ crate::abi::service_table! {
         pub picker_load_config: extern "C" fn(*const IniLoadFile),
         /// `PickerSaveConfig(ini)`, for every picker.
         pub picker_save_config: extern "C" fn(*mut IniLoadFile),
-        /// `PositionMainToolbar(nullptr)`.
-        pub position_main_toolbar: extern "C" fn(),
-        /// `PositionNetworkChatWindow(nullptr)`.
-        pub position_network_chat_window: extern "C" fn(),
-        /// `PositionNewsMessage(nullptr)`.
-        pub position_news_message: extern "C" fn(),
-        /// `PositionStatusbar(nullptr)`.
-        pub position_statusbar: extern "C" fn(),
         /// `ResetSignalVariant()`.
         pub reset_signal_variant: extern "C" fn(),
         /// The link graph schedule's table.
@@ -303,17 +296,16 @@ pub(crate) fn service_interval_settings_value_text(
 /// `v_PositionMainToolbar`: reposition the main toolbar as the setting changed.
 pub(crate) fn v_position_main_toolbar(_: i32) {
     if game_mode() != GameMode::GM_MENU {
-        (services().position_main_toolbar)();
+        placing::position_main_toolbar(None);
     }
 }
 
 /// `v_PositionStatusbar`: reposition the statusbar as the setting changed.
 pub(crate) fn v_position_statusbar(_: i32) {
     if game_mode() != GameMode::GM_MENU {
-        let s = services();
-        (s.position_statusbar)();
-        (s.position_news_message)();
-        (s.position_network_chat_window)();
+        placing::position_statusbar(None);
+        placing::position_news_message(None);
+        placing::position_network_chat_window(None);
     }
 }
 
@@ -936,7 +928,7 @@ pub(crate) fn update_newgrf_config_palette(_: i32) {
 
 /// `ReInitAllWindows`.
 pub(crate) fn reinit_all_windows(zoom_changed: bool) {
-    (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
+    crate::window::opening::re_init_all_windows(zoom_changed);
 }
 
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.

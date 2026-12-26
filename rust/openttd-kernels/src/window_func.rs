@@ -288,11 +288,14 @@ pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
 pub(crate) mod testing {
     use super::{Services, openttd_rust_window_bind};
     use crate::company_type::{CompanyID, Owner};
-    use crate::geometry_type::Rect;
+    use crate::geometry_type::{Dimension, Rect};
     use crate::newgrf::GrfSpecFeature;
+    use crate::services::ByteSpan;
+    use crate::settings_internal::WindowPreferences;
     use crate::test_tables::noop0;
     use crate::vehicle_type::VehicleID;
     use crate::viewport_type::Viewport;
+    use crate::window::desc::{WindowDefaultFlags, WindowDesc, WindowPosition};
     use crate::window::list;
     use crate::window_gui::{
         Services as SystemServices, WindowHandlerTable, WindowRecord, WindowRef,
@@ -308,6 +311,7 @@ pub(crate) mod testing {
         ChangeVehicleViewports(VehicleID, VehicleID),
         ChangeWindowOwner(Owner, Owner),
         CloseCompanyWindows(CompanyID),
+        CloseConstructionWindows,
         CloseWindowByClass(WindowClass, i32),
         CloseWindowById(WindowClass, WindowNumber, bool, i32),
         DeleteNewGRFInspectWindow(GrfSpecFeature, u32),
@@ -315,6 +319,7 @@ pub(crate) mod testing {
         InvalidateNewGRFInspectWindow(GrfSpecFeature, u32),
         InvalidateWindowClassesData(WindowClass, i32, bool),
         InvalidateWindowData(WindowClass, WindowNumber, i32, bool),
+        ReInitAllWindows(bool),
         SetWindowClassesDirty(WindowClass),
         SetWindowDirty(WindowClass, WindowNumber),
         SetWindowWidgetDirty(WindowClass, WindowNumber, WidgetID),
@@ -325,7 +330,7 @@ pub(crate) mod testing {
         static OBSERVER: Cell<Option<fn(&Effect)>> = const { Cell::new(None) };
     }
     /// Record a call where the module begins with it.
-    pub(super) fn note(effect: Effect) {
+    pub(crate) fn note(effect: Effect) {
         if let Some(observe) = OBSERVER.get() {
             observe(&effect);
         }
@@ -362,6 +367,26 @@ pub(crate) mod testing {
         /// What is called where a walk over the viewports begins.
         static WALK_OBSERVER: Cell<Option<fn()>> = const { Cell::new(None) };
     }
+    /// A description of windows of a class, with nothing that a player can keep.
+    pub(crate) const fn description(cls: WindowClass) -> WindowDesc {
+        WindowDesc {
+            preferences: WindowPreferences {
+                pref_sticky: false,
+                pref_width: 0,
+                pref_height: 0,
+            },
+            default_pos: WindowPosition::WDP_AUTO,
+            flags: WindowDefaultFlags::NONE,
+            cls,
+            parent_cls: WindowClass::WC_NONE,
+            default_width_trad: 0,
+            default_height_trad: 0,
+            ini_key: ByteSpan::EMPTY,
+            nwid_parts: std::ptr::null(),
+            nwid_part_count: 0,
+            hotkeys: std::ptr::null(),
+        }
+    }
     /// Open a window in front of the others, at a place on the screen. Without a call of this
     /// there are no windows. It is never freed, but by a `destroy` that frees it itself.
     #[expect(unsafe_code, reason = "names the members of a leaked window")]
@@ -380,7 +405,7 @@ pub(crate) mod testing {
             height: place.bottom - place.top,
             window_number: number,
             window_class: cls,
-            ..WindowRecord::new(handler)
+            ..WindowRecord::new(handler, Box::leak(Box::new(description(cls))))
         };
         let window = Box::into_raw(Box::new(TestWindow {
             vtable: 0,
@@ -459,10 +484,12 @@ pub(crate) mod testing {
         invalidate_newgrf_inspect_window,
     };
 
+    extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
     /// The window system's calls to C++ do nothing.
     static SYSTEM: SystemServices = SystemServices {
         edit_box_gained_focus: noop0,
         edit_box_lost_focus: noop0,
+        get_toolbar_maximal_image_size,
         ..SystemServices::TEST_TABLE
     };
 
@@ -474,6 +501,7 @@ pub(crate) mod testing {
             openttd_rust_window_bind(&raw const WINDOWS);
             openttd_rust_window_system_bind(&raw const SYSTEM);
         }
+        crate::viewport::testing::bind_window_openers();
     }
 
     /// [`bind`]; return and clear this thread's recorded calls.
