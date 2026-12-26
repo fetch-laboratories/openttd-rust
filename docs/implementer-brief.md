@@ -29,7 +29,7 @@ Otherwise, when [ready](#finishing-a-pass-or-port), start `ci.py request PR --pr
 
 Use the `delegate_task` call printed by `python3 tools/ci.py reviewer PR KIND` verbatim so it uses the [role table](team.md#roles-and-models)'s review model and fixed message under [review](workflow.md#review). `KIND` is `behaviour`, `porting`, `recheck --commits <SHAs>`, or `base`/`simulation`/`records --commits <SHAs>` (for `base`, the merges and the commits that adopt what they brought).
 
-`ci.py reviewer` enforces the three-round and stage review limits ([ADR 0059](adr/0059-at-most-three-review-rounds.md)). `--override REASON` (logged; for root or an agent root authorizes) passes any limit. Use `--again [NAME]` after a failed dispatch and `--release NAME` after an exit with no report.
+`ci.py reviewer` enforces the three-round and stage review limits ([ADR 0059](adr/0059-at-most-three-review-rounds.md)). `--override REASON` (logged; for root or an agent root authorizes) passes a stage limit, never the three rounds. Use `--again [NAME]` after a failed dispatch and `--release NAME` after an exit with no report.
 
 
 Each reviewer's final message (URL and disposition) wakes you. If a tool call is cancelled as that message arrives, read the message, rerun the call and continue unless told to stop ([spawning](team.md#spawning)).
