@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame, ReloadNewGRFData and AfterLoadCompanyStats, for their C++ callers. */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame and ReloadNewGRFData, for their C++ callers. */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
@@ -18,8 +18,6 @@ enum : uint8_t {
 };
 const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept;
 extern "C" {
-/* AfterLoadCompanyStats, for the cache check. */
-void openttd_rust_after_load_company_stats(const OpenTTDSharedServices *);
 /* AfterLoadGame, past the installation of the signal handlers. */
 OpenTTDAfterLoadResult openttd_rust_after_load_game(const OpenTTDAfterLoadServices *, const OpenTTDTileOwnerContext *, OpenTTDRoadCommandSlot *, ScriptUnwind *);
 /* ReloadNewGRFData: the message of the SlErrorCorrupt it reached, or null. */

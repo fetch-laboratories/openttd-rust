@@ -10,9 +10,9 @@
 #ifdef WITH_SSE
 
 #include "stdafx.h"
-#include "cpu.h"
 #include "smmintrin.h"
 #include "viewport_sprite_sorter.h"
+#include "rust/cpu_ffi.h"
 #include <forward_list>
 #include <stack>
 
@@ -171,7 +171,7 @@ void ViewportSortParentSpritesSSE41(ParentSpriteToSortVector *psdv)
  */
 bool ViewportSortParentSpritesSSE41Checker()
 {
-	return HasCPUIDFlag(1, 2, 19);
+	return openttd_rust_cpu_has_sse4_1() != 0;
 }
 
 #endif /* WITH_SSE */

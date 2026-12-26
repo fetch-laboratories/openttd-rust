@@ -3507,18 +3507,6 @@ pub(crate) fn road_veh_leave_depot(leaves: &Leaves, v: VehicleRef, first: bool) 
 pub(crate) unsafe fn crash(leaves: &Leaves, v: VehicleRef, s: *mut State, flooded: bool) -> u32 {
     entry!(leaves).crash(Part::new(v, s), flooded)
 }
-/// `RoadVehUpdateCache`.
-/// # Safety
-/// A live record and road owner pair and the static tables for this synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_update_cache(
-    v: VehicleRef,
-    state: *mut State,
-    same_length: bool,
-    leaves: *const Leaves,
-) {
-    entry!(leaves).road_veh_update_cache(Part::new(v, state), same_length);
-}
 /// `RoadVehicle::FindClosestDepot` on a live road vehicle record, for the Rust dispatch of
 /// the virtual.
 pub(crate) fn find_closest_depot(v: VehicleRef, leaves: &Leaves) -> ClosestDepot {

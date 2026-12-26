@@ -23,7 +23,6 @@ struct OpenTTDSubsidyCargo { uint32_t *data; };
 struct OpenTTDSubsidyServices;
 extern "C" {
 struct RustPoolCore *openttd_rust_subsidy_pool();
-void openttd_rust_subsidy_rebuild();
 uint8_t openttd_rust_subsidy_command_abi(const OpenTTDSubsidyServices *, uint16_t, CargoType, Source, Source);
 extern "C++" inline bool openttd_rust_subsidy_command(const OpenTTDSubsidyServices *a0, uint16_t a1, CargoType a2, Source a3, Source a4) { return openttd_rust_subsidy_command_abi(a0, a1, a2, a3, a4) != 0; }
 }

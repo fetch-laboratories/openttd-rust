@@ -412,34 +412,7 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
     crate::company_identity::Services::TEST_TABLE;
 
 /// `crate::company::Services` with every callback unreachable.
-pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
-    cost: &COMMAND_COSTS,
-    finance: &FINANCE,
-    identity: &COMPANY_IDENTITY,
-    shared: &SHARED,
-    engines: unreachable0,
-    objectives: unreachable0,
-    settings: unreachable0,
-    station_lifecycle: unreachable0,
-    allocate_company: unreachable2,
-    change_window_owner: unreachable2,
-    close_company_windows: unreachable1,
-    close_construction_windows: unreachable0,
-    company_admin_remove: unreachable2,
-    company_manager_face: unreachable0,
-    delete_company: unreachable1,
-    draw_string_company_colour: unreachable1,
-    network_admin_company_new: unreachable1,
-    network_clients_to_spectators: unreachable1,
-    network_server: unreachable0,
-    new_competitor_timeout_has_fired: unreachable0,
-    new_competitor_timeout_reset: unreachable1,
-    set_default_company_settings: unreachable2,
-    show_buy_company_dialog: unreachable2,
-    show_company_finances: unreachable1,
-    snd_play_fx: unreachable1,
-    sync_company_settings: unreachable1,
-};
+pub(crate) const COMPANY: crate::company::Services = crate::company::Services::TEST_TABLE;
 
 /// `crate::packet::Services` with every callback unreachable.
 pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
@@ -589,7 +562,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
 
     ask_survey: unreachable0,
     autosave_frequency: unreachable1,
-    check_caches: unreachable0,
     fix_title_zoom: unreachable0,
     generate_id: unreachable0,
     get_save_load_error_message: unreachable2,
@@ -627,14 +599,12 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     network_actions: unreachable1,
     newgrfs_scanned: unreachable2,
     post_ai: unreachable1,
-    real_time: unreachable1,
     road_begin: unreachable1,
     road_end: unreachable1,
     save: unreachable1,
     script_unwind: unreachable1,
     state_frame_begin: unreachable1,
     state_frame_end: unreachable2,
-    tick_timer: unreachable1,
     vehicle_end: unreachable1,
     vehicle_tick_begin: unreachable1,
     world_frame_begin: unreachable1,
@@ -668,7 +638,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     show_grf_error: unreachable0,
     show_progress: unreachable0,
     show_windows: unreachable0,
-    startup_companies: unreachable0,
     unshow_error: unreachable0,
     callback: unreachable2,
     exception_kind: unreachable1,

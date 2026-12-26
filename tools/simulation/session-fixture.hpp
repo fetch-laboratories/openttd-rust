@@ -21,6 +21,7 @@
 #include "../../src/rust/station_service_table.h"
 #include "../../src/rust/town_table.h"
 #include "../../src/company_func.h"
+#include "../../src/debug.h"
 #include "../../src/newgrf_storage.h"
 #include "../../src/settings_type.h"
 #include "../../src/timer/timer_game_tick.h"
@@ -71,6 +72,7 @@ struct SessionFixture {
 	OpenTTDAnimationServices animation{};
 	std::optional<RustAnimationScope> animation_scope;
 	std::optional<RustAnimationSave> animation_queue;
+	std::optional<int> saved_desync_level;
 	/* An empty vehicle and company pool, and a resolver table that no vehicle reaches. The tick entry
 	 * holds the resolver for the process, so it and the tables it links are static. */
 	static inline RustPoolDescriptor empty_pool{};
@@ -142,7 +144,6 @@ struct SessionFixture {
 		tables.group = &group;
 		companies.shared = &shared;
 		companies.finance = &finance;
-		companies.new_competitor_timeout_has_fired = []() noexcept { return false; };
 		/* No company: the company pool is the empty pool too. */
 		finance.pool = &empty_pool_address;
 		company_identity.pool = &empty_pool_address;
@@ -152,10 +153,8 @@ struct SessionFixture {
 		world.industry = &industries;
 		clock.shared = &shared;
 		services.clock = &clock;
-		services.check_caches = []() noexcept { active->BeginAnimation(); };
 		services.console_exception = [](OpenTTDSessionFrame *) noexcept -> OpenTTDConsoleException * { active->EndAnimation(); return nullptr; };
 		services.failed = [] (OpenTTDSessionFrame *) noexcept { return false; };
-		services.tick_timer = [] (OpenTTDSessionFrame *) noexcept { return true; };
 		services.scripts_enabled = []() noexcept { return false; };
 		services.company = &companies;
 		services.shared = &shared;
@@ -184,12 +183,14 @@ struct SessionFixture {
 		storage.end_loop = [](OpenTTDGenerationLoopStorage *) noexcept {};
 	}
 	OpenTTDLandscapeGenerationServices storage{};
-	/* Around the production animated tiles: the calls before and after them, check_caches
-	 * and console_exception, enter the loop and install an empty animation queue for the
-	 * fixture when animation is skipped, then restore the queue before the clocks. */
+	/* Around the production animated tiles: Run enters the loop and installs an empty animation
+	 * queue for the fixture when animation is skipped, and console_exception, called after them,
+	 * restores the queue before the clocks. The desync level is 0 in between: the cache checks
+	 * would rebuild the live game's caches over the fixture's empty tables. */
 	void BeginAnimation() noexcept
 	{
 		this->in_loop = true;
+		if (!this->saved_desync_level.has_value()) this->saved_desync_level = std::exchange(_debug_desync_level, 0);
 		if (this->skip_animation) {
 			this->animation_queue.emplace(true);
 			openttd_rust_animation_initialize();
@@ -198,6 +199,7 @@ struct SessionFixture {
 	}
 	void EndAnimation() noexcept
 	{
+		if (this->saved_desync_level.has_value()) _debug_desync_level = *std::exchange(this->saved_desync_level, std::nullopt);
 		this->animation_scope.reset();
 		this->animation_queue.reset();
 		this->skip_animation = false;
@@ -233,7 +235,16 @@ struct SessionFixture {
 		const auto saved_pause = _pause_mode;
 		_game_mode = mode;
 		_pause_mode = paused;
+		/* The tick clock of a live game adds one before the tile loop, which then sees the counter
+		 * the case set. */
+		const auto tick = TimerGameTick::counter;
+		if (mode != GM_EDITOR) {
+			BeginAnimation();
+			TimerGameTick::counter--;
+		}
 		const bool result = openttd_rust_session_state_loop(&services, nullptr);
+		EndAnimation();
+		TimerGameTick::counter = tick;
 		// An injected phase failure intentionally leaves the production storage
 		// mode entered; the narrow fixture must not leak it into its next case.
 		openttd_rust_storage_switch_mode(PSM_LEAVE_GAMELOOP, true);

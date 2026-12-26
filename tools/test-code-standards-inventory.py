@@ -404,7 +404,7 @@ mod tests {
                 source or "",
                 r"(?m)^\t*(?:static (?:inline )?)?"
                 # `NetworkAddressList` is the original's name for a `std::vector`.
-                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+>|NetworkAddressList) {name};",
+                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+>|NetworkAddressList|std::string) {name};",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:

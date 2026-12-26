@@ -301,10 +301,6 @@ crate::abi::service_table! {
         pub network_dedicated: *const bool,
         /// `ConHookNewGRFDeveloperTool(echo)`, the hook of `newgrf_profile`.
         pub newgrf_developer_tool_hook: extern "C" fn(bool) -> ConsoleHookResult,
-        /// `_profiling_finish_timeout.Abort()`.
-        pub profiling_timeout_abort: extern "C" fn(),
-        /// `_profiling_finish_timeout.Reset({TimerGameTick::Priority::NONE, ticks})`.
-        pub profiling_timeout_reset: extern "C" fn(u32),
         /// `proc(argv)` of a C++ command: 0 for false, 1 for true, and 2 when it threw, with the
         /// exception in the slot, a [`ConsoleException`].
         pub run_command:

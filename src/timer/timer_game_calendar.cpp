@@ -44,13 +44,3 @@ void TimerGameCalendar::SetDate(Date date, DateFract fract)
 {
 	openttd_rust_calendar_set_date(date.base(), fract);
 }
-template <>
-void IntervalTimer<TimerGameCalendar>::Elapsed([[maybe_unused]] TimerGameCalendar::TElapsed trigger)
-{
-	this->callback(1);
-}
-template <>
-void TimeoutTimer<TimerGameCalendar>::Elapsed([[maybe_unused]] TimerGameCalendar::TElapsed trigger)
-{
-	this->callback();
-}
