@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import quote, urlsplit
@@ -28,6 +28,7 @@ import joined_check
 import preflight_stamp
 import review_report
 import review_report_comment
+import residue_holders
 import review_start
 import stacked_base
 import status_comment
@@ -704,6 +705,36 @@ def require_attribution(pr: int, body: str | None) -> None:
             f"PR #{pr}'s body has no attribution line; add one in the form "
             "`Agent: <path> | Model: <exact model> | Reasoning effort: <effort>`"
         )
+
+
+# GitHub closes an issue a body names after one of these words (any form).
+CLOSING_WORD = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)", re.I)
+
+
+def unheld_residue(repository: str, body: str) -> list[str]:
+    """The items of the body's Residue and Known limits that no comment on an
+    open issue holds (#1441, docs/planning.md#issue-placement-and-deferral)."""
+
+    @cache
+    def comment_issue(comment: int) -> int | None:
+        try:
+            found = api(repository, f"issues/comments/{comment}")
+        except subprocess.CalledProcessError:
+            return None
+        return int(found["issue_url"].rsplit("/", 1)[1])
+
+    @cache
+    def ref(number: int) -> residue_holders.Ref | None:
+        try:
+            found = api(repository, f"issues/{number}")
+        except subprocess.CalledProcessError:
+            return None
+        return residue_holders.Ref("pull_request" in found, found["state"] == "open")
+
+    closes = {int(n) for n in CLOSING_WORD.findall(body)}
+    return residue_holders.problems(
+        body, closes, residue_holders.part_of(body), comment_issue, ref
+    )
 
 
 def still_at(repository: str, pr: int, head: str) -> dict:
@@ -3127,6 +3158,10 @@ def enqueue(args: argparse.Namespace) -> str:
         pull,
         options=GateOptions(no_recheck=no_recheck, override=override),
     )
+    if unheld := unheld_residue(repository, pull.get("body") or ""):
+        if override is None:
+            raise ValueError(residue_holders.message(args.pr, unheld))
+        skipped.append("work no open issue holds: " + "; ".join(unheld))
     for line in found_by_lines(read.comparison, reports):
         print(line, flush=True)
     requeue_gate(repository, args.pr, pull["created_at"], head, args.retry)
