@@ -8,6 +8,8 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::{game_state::GameState, kdtree::Kdtree, services::Services, town_type::TownID};
 use std::ptr;
 static TREE: GameState<Kdtree<TownID>> = GameState::new(Kdtree::new());
+/// `_town_local_authority_kdtree`: the towns whose local authority's zone is shown.
+static LOCAL_AUTHORITY_TREE: GameState<Kdtree<TownID>> = GameState::new(Kdtree::new());
 
 /// Kd-tree coordinate of a town: `TileX` or `TileY` of its `xy`.
 fn coordinate(map: crate::map_func::Map, id: TownID, dim: usize) -> u16 {
@@ -31,38 +33,68 @@ pub(crate) fn rebuild_town_kdtree(s: &Services) {
         });
     }
 }
-/// `_town_kdtree.Insert`.
-pub(crate) fn insert(s: &Services, id: TownID) {
+/// `Insert` into one of the trees.
+fn insert_into(tree: &GameState<Kdtree<TownID>>, s: &Services, id: TownID) {
     let map = s.map();
     // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
     // live towns.
     unsafe {
-        (*TREE.get()).insert(id, &|id, dim| coordinate(map, id, dim), &|keys| {
+        (*tree.get()).insert(id, &|id, dim| coordinate(map, id, dim), &|keys| {
             crate::kdtree::native_split(s, keys)
         });
     }
 }
-/// `_town_kdtree.Remove`.
-pub(crate) fn remove(s: &Services, id: TownID) {
+/// `Remove` from one of the trees.
+fn remove_from(tree: &GameState<Kdtree<TownID>>, s: &Services, id: TownID) {
     let map = s.map();
     // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
     // live towns.
     unsafe {
-        (*TREE.get()).remove(id, &|id, dim| coordinate(map, id, dim), &|keys| {
+        (*tree.get()).remove(id, &|id, dim| coordinate(map, id, dim), &|keys| {
             crate::kdtree::native_split(s, keys)
         });
     }
 }
-/// `_town_kdtree.FindNearest(TileX(tile), TileY(tile))`.
-fn find_nearest(map: crate::map_func::Map, tile: TileIndex) -> TownID {
+/// `FindNearest(TileX(tile), TileY(tile))` of one of the trees.
+fn find_nearest_in(
+    tree: &GameState<Kdtree<TownID>>,
+    map: crate::map_func::Map,
+    tile: TileIndex,
+) -> TownID {
     // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
     // live towns.
     unsafe {
-        (*TREE.get()).nearest(
+        (*tree.get()).nearest(
             [map.tile_x(tile) as u16, map.tile_y(tile) as u16],
             &|id, dim| coordinate(map, id, dim),
         )
     }
+}
+/// `_town_kdtree.Insert`.
+pub(crate) fn insert(s: &Services, id: TownID) {
+    insert_into(&TREE, s, id);
+}
+/// `_town_kdtree.Remove`.
+pub(crate) fn remove(s: &Services, id: TownID) {
+    remove_from(&TREE, s, id);
+}
+/// `_town_kdtree.FindNearest(TileX(tile), TileY(tile))`.
+fn find_nearest(map: crate::map_func::Map, tile: TileIndex) -> TownID {
+    find_nearest_in(&TREE, map, tile)
+}
+/// `_town_local_authority_kdtree.Count() != 0`: whether the zone of any town is shown.
+#[expect(unsafe_code, reason = "reads the module's static")]
+pub(crate) fn shows_local_authority() -> bool {
+    // SAFETY: The module's contract; the borrow ends here.
+    unsafe { (*LOCAL_AUTHORITY_TREE.get()).count() != 0 }
+}
+/// The tile of `_town_local_authority_kdtree.FindNearest(TileX(tile), TileY(tile))`, the town
+/// closest to `tile` whose zone is shown. There is one.
+#[expect(unsafe_code, reason = "a load from a live town")]
+pub(crate) fn nearest_shown_town(map: crate::map_func::Map, tile: TileIndex) -> TileIndex {
+    let tid = find_nearest_in(&LOCAL_AUTHORITY_TREE, map, tile);
+    // SAFETY: The tree holds only live town IDs; one field-sized load.
+    unsafe { super::position(TOWN_POOL.get(tid)) }
 }
 /// Determines if a town is close to a tile (`IsCloseToTown`).
 /// `dist` is the maximum distance to be accepted.
@@ -174,4 +206,24 @@ pub unsafe extern "C" fn openttd_rust_town_closest(
     threshold: u32,
 ) -> *const Town {
     closest_town_from_tile(unsafe { &*s }, TileIndex::from_base(tile), threshold)
+}
+
+/// `_town_local_authority_kdtree.Insert(index)` or `Remove(index)`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_town_show_local_authority(index: u16, shown: bool) {
+    let shared = crate::services_assert::shared();
+    let index = TownID::from_base(index);
+    if shown {
+        insert_into(&LOCAL_AUTHORITY_TREE, shared, index);
+    } else {
+        remove_from(&LOCAL_AUTHORITY_TREE, shared, index);
+    }
+}
+/// `_town_local_authority_kdtree.Clear()`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_town_hide_local_authorities() {
+    // SAFETY: The module's contract; the borrow ends here.
+    unsafe { (*LOCAL_AUTHORITY_TREE.get()).clear() };
 }

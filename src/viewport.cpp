@@ -82,20 +82,18 @@
 #include "window_gui.h"
 #include "linkgraph/linkgraph_gui.h"
 #include "viewport_kdtree.h"
-#include "town_kdtree.h"
-#include "viewport_sprite_sorter.h"
 #include "bridge_map.h"
 #include "company_base.h"
 #include "command_func.h"
 #include "network/network_func.h"
 #include "framerate_type.h"
 #include "viewport_cmd.h"
-
-#include <forward_list>
-#include <stack>
+#include "rust/viewport_table.h"
+#include "rust/service_table_check.hpp"
 
 #include "widgets/vehicle_widget.h"
 
+#include "table/autorail.h"
 #include "table/strings.h"
 
 #include "safeguards.h"
@@ -107,11 +105,6 @@ ViewportSignKdtree _viewport_sign_kdtree{};
 static int _viewport_sign_maxwidth = 0;
 
 
-static const int MAX_TILE_EXTENT_LEFT   = ZOOM_BASE * TILE_PIXELS;                     ///< Maximum left   extent of tile relative to north corner.
-static const int MAX_TILE_EXTENT_RIGHT  = ZOOM_BASE * TILE_PIXELS;                     ///< Maximum right  extent of tile relative to north corner.
-static const int MAX_TILE_EXTENT_TOP    = ZOOM_BASE * MAX_BUILDING_PIXELS;             ///< Maximum top    extent of tile relative to north corner (not considering bridges).
-static const int MAX_TILE_EXTENT_BOTTOM = ZOOM_BASE * (TILE_PIXELS + 2 * TILE_HEIGHT); ///< Maximum bottom extent of tile relative to north corner (worst case: #SLOPE_STEEP_N).
-
 struct StringSpriteToDraw {
 	std::string string;
 	uint16_t width;
@@ -121,79 +114,8 @@ struct StringSpriteToDraw {
 	int32_t y;
 };
 
-struct TileSpriteToDraw {
-	SpriteID image;
-	PaletteID pal;
-	const SubSprite *sub;           ///< only draw a rectangular part of the sprite
-	int32_t x;                        ///< screen X coordinate of sprite
-	int32_t y;                        ///< screen Y coordinate of sprite
-};
-
-struct ChildScreenSpriteToDraw {
-	SpriteID image;
-	PaletteID pal;
-	const SubSprite *sub;           ///< only draw a rectangular part of the sprite
-	int32_t x;
-	int32_t y;
-	bool relative;
-	int next;                       ///< next child to draw (-1 at the end)
-};
-
-/** Enumeration of multi-part foundations */
-enum FoundationPart : uint8_t {
-	FOUNDATION_PART_NONE     = 0xFF,  ///< Neither foundation nor groundsprite drawn yet.
-	FOUNDATION_PART_NORMAL   = 0,     ///< First part (normal foundation or no foundation)
-	FOUNDATION_PART_HALFTILE = 1,     ///< Second part (halftile foundation)
-	FOUNDATION_PART_END
-};
-
-/**
- * Mode of "sprite combining"
- * @see StartSpriteCombine
- */
-enum SpriteCombineMode : uint8_t {
-	SPRITE_COMBINE_NONE,     ///< Every #AddSortableSpriteToDraw start its own bounding box
-	SPRITE_COMBINE_PENDING,  ///< %Sprite combining will start with the next unclipped sprite.
-	SPRITE_COMBINE_ACTIVE,   ///< %Sprite combining is active. #AddSortableSpriteToDraw outputs child sprites.
-};
-
-typedef std::vector<TileSpriteToDraw> TileSpriteToDrawVector;
-typedef std::vector<StringSpriteToDraw> StringSpriteToDrawVector;
-typedef std::vector<ParentSpriteToDraw> ParentSpriteToDrawVector;
-typedef std::vector<ChildScreenSpriteToDraw> ChildScreenSpriteToDrawVector;
-
-constexpr int LAST_CHILD_NONE = -1; ///< There is no last_child to fill.
-constexpr int LAST_CHILD_PARENT = -2; ///< Fill last_child of the most recent parent sprite.
-
-/** Data structure storing rendering information */
-struct ViewportDrawer {
-	DrawPixelInfo dpi;
-
-	StringSpriteToDrawVector string_sprites_to_draw;
-	TileSpriteToDrawVector tile_sprites_to_draw;
-	ParentSpriteToDrawVector parent_sprites_to_draw;
-	ParentSpriteToSortVector parent_sprites_to_sort; ///< Parent sprite pointer array used for sorting
-	ChildScreenSpriteToDrawVector child_screen_sprites_to_draw;
-
-	int last_child;
-
-	SpriteCombineMode combine_sprites;               ///< Current mode of "sprite combining". @see StartSpriteCombine
-
-	int foundation[FOUNDATION_PART_END];             ///< Foundation sprites (index into parent_sprites_to_draw).
-	FoundationPart foundation_part;                  ///< Currently active foundation for ground sprite drawing.
-	int last_foundation_child[FOUNDATION_PART_END];  ///< Tail of ChildSprite list of the foundations. (index into child_screen_sprites_to_draw)
-	Point foundation_offset[FOUNDATION_PART_END];    ///< Pixel offset for ground sprites on the foundations.
-};
-
-static bool MarkViewportDirty(const Viewport &vp, int left, int top, int right, int bottom);
-
-static ViewportDrawer _vd;
-
-TileHighlightData _thd;
-static TileInfo _cur_ti;
-bool _draw_bounding_boxes = false;
-bool _draw_dirty_blocks = false;
-static VpSpriteSorter _vp_sprite_sorter = nullptr;
+/** The strings of the view that is drawn. */
+static std::vector<StringSpriteToDraw> _string_sprites_to_draw;
 
 static Point MapXYZToViewport(const Viewport &vp, int x, int y, int z)
 {
@@ -225,47 +147,9 @@ void InitializeWindowViewport(Window *w, int x, int y,
 	vp->width = width;
 	vp->height = height;
 
-	vp->zoom = Clamp(zoom, _settings_client.gui.zoom_min, _settings_client.gui.zoom_max);
-
-	vp->virtual_width = ScaleByZoom(width, zoom);
-	vp->virtual_height = ScaleByZoom(height, zoom);
-
-	Point pt;
-
-	if (std::holds_alternative<VehicleID>(focus)) {
-		const Vehicle *veh;
-
-		vp->follow_vehicle = std::get<VehicleID>(focus);
-		veh = Vehicle::Get(vp->follow_vehicle);
-		pt = MapXYZToViewport(*vp, veh->Record().x_pos, veh->Record().y_pos, veh->Record().z_pos);
-	} else {
-		TileIndex tile = std::get<TileIndex>(focus);
-		if (tile == INVALID_TILE) {
-			/* No tile? Use center of main viewport. */
-			const Window *mw = GetMainWindow();
-
-			/* center on same place as main window (zoom is maximum, no adjustment needed) */
-			pt.x = mw->viewport->scrollpos_x + mw->viewport->virtual_width / 2;
-			pt.x -= vp->virtual_width / 2;
-			pt.y = mw->viewport->scrollpos_y + mw->viewport->virtual_height / 2;
-			pt.y -= vp->virtual_height / 2;
-		} else {
-			x = TileX(tile) * TILE_SIZE;
-			y = TileY(tile) * TILE_SIZE;
-			pt = MapXYZToViewport(*vp, x, y, GetSlopePixelZ(x, y));
-		}
-		vp->follow_vehicle = VehicleID::Invalid();
-	}
-
-	vp->scrollpos_x = pt.x;
-	vp->scrollpos_y = pt.y;
-	vp->dest_scrollpos_x = pt.x;
-	vp->dest_scrollpos_y = pt.y;
-
-	vp->overlay = nullptr;
-
-	vp->virtual_left = 0;
-	vp->virtual_top = 0;
+	const bool follows_vehicle = std::holds_alternative<VehicleID>(focus);
+	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
+	openttd_rust_initialize_viewport(vp.get(), follows_vehicle, target, to_underlying(zoom));
 
 	w->viewport = std::move(vp);
 }
@@ -491,372 +375,6 @@ void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, W
 }
 
 /**
- * Schedules a tile sprite for drawing.
- *
- * @param image the image to draw.
- * @param pal the provided palette.
- * @param x position x (world coordinates) of the sprite.
- * @param y position y (world coordinates) of the sprite.
- * @param z position z (world coordinates) of the sprite.
- * @param sub Only draw a part of the sprite.
- * @param extra_offs_x Pixel X offset for the sprite position.
- * @param extra_offs_y Pixel Y offset for the sprite position.
- */
-static void AddTileSpriteToDraw(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0)
-{
-	assert((image & SPRITE_MASK) < MAX_SPRITES);
-
-	TileSpriteToDraw &ts = _vd.tile_sprites_to_draw.emplace_back();
-	ts.image = image;
-	ts.pal = pal;
-	ts.sub = sub;
-	Point pt = RemapCoords(x, y, z);
-	ts.x = pt.x + extra_offs_x;
-	ts.y = pt.y + extra_offs_y;
-}
-
-/**
- * Adds a child sprite to the active foundation.
- *
- * The pixel offset of the sprite relative to the ParentSprite is the sum of the offset passed to OffsetGroundSprite() and extra_offs_?.
- *
- * @param image the image to draw.
- * @param pal the provided palette.
- * @param sub Only draw a part of the sprite.
- * @param foundation_part Foundation part.
- * @param extra_offs_x Pixel X offset for the sprite position.
- * @param extra_offs_y Pixel Y offset for the sprite position.
- */
-static void AddChildSpriteToFoundation(SpriteID image, PaletteID pal, const SubSprite *sub, FoundationPart foundation_part, int extra_offs_x, int extra_offs_y)
-{
-	assert(IsInsideMM(foundation_part, 0, FOUNDATION_PART_END));
-	assert(_vd.foundation[foundation_part] != -1);
-	Point offs = _vd.foundation_offset[foundation_part];
-
-	/* Change the active ChildSprite list to the one of the foundation */
-	AutoRestoreBackup backup(_vd.last_child, _vd.last_foundation_child[foundation_part]);
-	AddChildSpriteScreen(image, pal, offs.x + extra_offs_x, offs.y + extra_offs_y, false, sub, false, false);
-}
-
-/**
- * Draws a ground sprite at a specific world-coordinate relative to the current tile.
- * If the current tile is drawn on top of a foundation the sprite is added as child sprite to the "foundation"-ParentSprite.
- *
- * @param image the image to draw.
- * @param pal the provided palette.
- * @param x position x (world coordinates) of the sprite relative to current tile.
- * @param y position y (world coordinates) of the sprite relative to current tile.
- * @param z position z (world coordinates) of the sprite relative to current tile.
- * @param sub Only draw a part of the sprite.
- * @param extra_offs_x Pixel X offset for the sprite position.
- * @param extra_offs_y Pixel Y offset for the sprite position.
- */
-void DrawGroundSpriteAt(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub, int extra_offs_x, int extra_offs_y)
-{
-	/* Switch to first foundation part, if no foundation was drawn */
-	if (_vd.foundation_part == FOUNDATION_PART_NONE) _vd.foundation_part = FOUNDATION_PART_NORMAL;
-
-	if (_vd.foundation[_vd.foundation_part] != -1) {
-		Point pt = RemapCoords(x, y, z);
-		AddChildSpriteToFoundation(image, pal, sub, _vd.foundation_part, pt.x + extra_offs_x * ZOOM_BASE, pt.y + extra_offs_y * ZOOM_BASE);
-	} else {
-		AddTileSpriteToDraw(image, pal, _cur_ti.x + x, _cur_ti.y + y, _cur_ti.z + z, sub, extra_offs_x * ZOOM_BASE, extra_offs_y * ZOOM_BASE);
-	}
-}
-
-/**
- * Draws a ground sprite for the current tile.
- * If the current tile is drawn on top of a foundation the sprite is added as child sprite to the "foundation"-ParentSprite.
- *
- * @param image the image to draw.
- * @param pal the provided palette.
- * @param sub Only draw a part of the sprite.
- * @param extra_offs_x Pixel X offset for the sprite position.
- * @param extra_offs_y Pixel Y offset for the sprite position.
- */
-void DrawGroundSprite(SpriteID image, PaletteID pal, const SubSprite *sub, int extra_offs_x, int extra_offs_y)
-{
-	DrawGroundSpriteAt(image, pal, 0, 0, 0, sub, extra_offs_x, extra_offs_y);
-}
-
-/**
- * Called when a foundation has been drawn for the current tile.
- * Successive ground sprites for the current tile will be drawn as child sprites of the "foundation"-ParentSprite, not as TileSprites.
- *
- * @param x sprite x-offset (screen coordinates) of ground sprites relative to the "foundation"-ParentSprite.
- * @param y sprite y-offset (screen coordinates) of ground sprites relative to the "foundation"-ParentSprite.
- */
-void OffsetGroundSprite(int x, int y)
-{
-	/* Switch to next foundation part */
-	switch (_vd.foundation_part) {
-		case FOUNDATION_PART_NONE:
-			_vd.foundation_part = FOUNDATION_PART_NORMAL;
-			break;
-		case FOUNDATION_PART_NORMAL:
-			_vd.foundation_part = FOUNDATION_PART_HALFTILE;
-			break;
-		default: NOT_REACHED();
-	}
-
-	/* _vd.last_child is LAST_CHILD_NONE if foundation sprite was clipped by the viewport bounds */
-	if (_vd.last_child != LAST_CHILD_NONE) _vd.foundation[_vd.foundation_part] = static_cast<uint>(_vd.parent_sprites_to_draw.size()) - 1;
-
-	_vd.foundation_offset[_vd.foundation_part].x = x * ZOOM_BASE;
-	_vd.foundation_offset[_vd.foundation_part].y = y * ZOOM_BASE;
-	_vd.last_foundation_child[_vd.foundation_part] = _vd.last_child;
-}
-
-/**
- * Adds a child sprite to a parent sprite.
- * In contrast to "AddChildSpriteScreen()" the sprite position is in world coordinates
- *
- * @param image the image to draw.
- * @param pal the provided palette.
- * @param x position x of the sprite.
- * @param y position y of the sprite.
- * @param z position z of the sprite.
- * @param sub Only draw a part of the sprite.
- */
-static void AddCombinedSprite(SpriteID image, PaletteID pal, int x, int y, int z, const SubSprite *sub)
-{
-	Point pt = RemapCoords(x, y, z);
-	const Sprite *spr = GetSprite(image & SPRITE_MASK, SpriteType::Normal);
-
-	if (pt.x + spr->x_offs >= _vd.dpi.left + _vd.dpi.width ||
-			pt.x + spr->x_offs + spr->width <= _vd.dpi.left ||
-			pt.y + spr->y_offs >= _vd.dpi.top + _vd.dpi.height ||
-			pt.y + spr->y_offs + spr->height <= _vd.dpi.top)
-		return;
-
-	const ParentSpriteToDraw &pstd = _vd.parent_sprites_to_draw.back();
-	AddChildSpriteScreen(image, pal, pt.x - pstd.left, pt.y - pstd.top, false, sub, false);
-}
-
-/**
- * Draw a (transparent) sprite at given coordinates with a given bounding box.
- * The bounding box extends from (x + bb_offset_x, y + bb_offset_y, z + bb_offset_z) to (x + w - 1, y + h - 1, z + dz - 1), both corners included.
- * Bounding boxes with bb_offset_x == w or bb_offset_y == h or bb_offset_z == dz are allowed and produce thin slices.
- *
- * @note Bounding boxes are normally specified with bb_offset_x = bb_offset_y = bb_offset_z = 0. The extent of the bounding box in negative direction is
- *       defined by the sprite offset in the grf file.
- *       However if modifying the sprite offsets is not suitable (e.g. when using existing graphics), the bounding box can be tuned by bb_offset.
- *
- * @pre w >= bb_offset_x, h >= bb_offset_y, dz >= bb_offset_z. Else w, h or dz are ignored.
- *
- * @param image the image to combine and draw,
- * @param pal the provided palette,
- * @param x position X (world) of the sprite,
- * @param y position Y (world) of the sprite,
- * @param w bounding box extent towards positive X (world),
- * @param h bounding box extent towards positive Y (world),
- * @param dz bounding box extent towards positive Z (world),
- * @param z position Z (world) of the sprite,
- * @param transparent if true, switch the palette between the provided palette and the transparent palette,
- * @param bb_offset_x bounding box extent towards negative X (world),
- * @param bb_offset_y bounding box extent towards negative Y (world),
- * @param bb_offset_z bounding box extent towards negative Z (world)
- * @param sub Only draw a part of the sprite.
- */
-void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, bool transparent, const SubSprite *sub)
-{
-	int32_t left, right, top, bottom;
-
-	assert((image & SPRITE_MASK) < MAX_SPRITES);
-
-	/* Move to bounding box. */
-	x += bounds.origin.x;
-	y += bounds.origin.y;
-	z += bounds.origin.z;
-
-	/* make the sprites transparent with the right palette */
-	if (transparent) {
-		SetBit(image, PALETTE_MODIFIER_TRANSPARENT);
-		pal = PALETTE_TO_TRANSPARENT;
-	}
-
-	if (_vd.combine_sprites == SPRITE_COMBINE_ACTIVE) {
-		AddCombinedSprite(image, pal, x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z, sub);
-		return;
-	}
-
-	_vd.last_child = LAST_CHILD_NONE;
-
-	Point pt = RemapCoords(x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z);
-	int tmp_left, tmp_top, tmp_x = pt.x, tmp_y = pt.y;
-
-	/* Compute screen extents of sprite */
-	if (image == SPR_EMPTY_BOUNDING_BOX) {
-		left = tmp_left = RemapCoords(x + bounds.extent.x, y, z).x;
-		right           = RemapCoords(x, y + bounds.extent.y, z).x + 1;
-		top  = tmp_top  = RemapCoords(x, y, z + bounds.extent.z).y;
-		bottom          = RemapCoords(x + bounds.extent.x, y + bounds.extent.y, z).y + 1;
-	} else {
-		const Sprite *spr = GetSprite(image & SPRITE_MASK, SpriteType::Normal);
-		left = tmp_left = (pt.x += spr->x_offs);
-		right           = (pt.x +  spr->width );
-		top  = tmp_top  = (pt.y += spr->y_offs);
-		bottom          = (pt.y +  spr->height);
-	}
-
-	if (_draw_bounding_boxes && (image != SPR_EMPTY_BOUNDING_BOX)) {
-		/* Compute maximal extents of sprite and its bounding box */
-		left   = std::min(left  , RemapCoords(x + bounds.extent.x, y, z).x);
-		right  = std::max(right , RemapCoords(x, y + bounds.extent.y, z).x + 1);
-		top    = std::min(top   , RemapCoords(x, y, z + bounds.extent.z).y);
-		bottom = std::max(bottom, RemapCoords(x + bounds.extent.x, y + bounds.extent.y, z).y + 1);
-	}
-
-	/* Do not add the sprite to the viewport, if it is outside */
-	if (left   >= _vd.dpi.left + _vd.dpi.width ||
-	    right  <= _vd.dpi.left                 ||
-	    top    >= _vd.dpi.top + _vd.dpi.height ||
-	    bottom <= _vd.dpi.top) {
-		return;
-	}
-
-	ParentSpriteToDraw &ps = _vd.parent_sprites_to_draw.emplace_back();
-	ps.x = tmp_x;
-	ps.y = tmp_y;
-
-	ps.left = tmp_left;
-	ps.top  = tmp_top;
-
-	ps.image = image;
-	ps.pal = pal;
-	ps.sub = sub;
-	ps.xmin = x;
-	ps.xmax = x + bounds.extent.x - 1;
-
-	ps.ymin = y;
-	ps.ymax = y + bounds.extent.y - 1;
-
-	ps.zmin = z;
-	ps.zmax = z + bounds.extent.z - 1;
-
-	ps.first_child = LAST_CHILD_NONE;
-
-	_vd.last_child = LAST_CHILD_PARENT;
-
-	if (_vd.combine_sprites == SPRITE_COMBINE_PENDING) _vd.combine_sprites = SPRITE_COMBINE_ACTIVE;
-}
-
-/**
- * Starts a block of sprites, which are "combined" into a single bounding box.
- *
- * Subsequent calls to #AddSortableSpriteToDraw will be drawn into the same bounding box.
- * That is: The first sprite that is not clipped by the viewport defines the bounding box, and
- * the following sprites will be child sprites to that one.
- *
- * That implies:
- *  - The drawing order is definite. No other sprites will be sorted between those of the block.
- *  - You have to provide a valid bounding box for all sprites,
- *    as you won't know which one is the first non-clipped one.
- *    Preferable you use the same bounding box for all.
- *  - You cannot use #AddChildSpriteScreen inside the block, as its result will be indefinite.
- *
- * The block is terminated by #EndSpriteCombine.
- *
- * You cannot nest "combined" blocks.
- */
-void StartSpriteCombine()
-{
-	assert(_vd.combine_sprites == SPRITE_COMBINE_NONE);
-	_vd.combine_sprites = SPRITE_COMBINE_PENDING;
-}
-
-/**
- * Terminates a block of sprites started by #StartSpriteCombine.
- * Take a look there for details.
- */
-void EndSpriteCombine()
-{
-	assert(_vd.combine_sprites != SPRITE_COMBINE_NONE);
-	_vd.combine_sprites = SPRITE_COMBINE_NONE;
-}
-
-/**
- * Check if the parameter "check" is inside the interval between
- * begin and end, including both begin and end.
- * @note Whether \c begin or \c end is the biggest does not matter.
- *       This method will account for that.
- * @param begin The begin of the interval.
- * @param end   The end of the interval.
- * @param check The value to check.
- */
-static bool IsInRangeInclusive(int begin, int end, int check)
-{
-	if (begin > end) std::swap(begin, end);
-	return begin <= check && check <= end;
-}
-
-/**
- * Checks whether a point is inside the selected a diagonal rectangle given by _thd.size and _thd.pos
- * @param x The x coordinate of the point to be checked.
- * @param y The y coordinate of the point to be checked.
- * @return True if the point is inside the rectangle, else false.
- */
-bool IsInsideRotatedRectangle(int x, int y)
-{
-	int dist_a = (_thd.size.x + _thd.size.y);      // Rotated coordinate system for selected rectangle.
-	int dist_b = (_thd.size.x - _thd.size.y);      // We don't have to divide by 2. It's all relative!
-	int a = ((x - _thd.pos.x) + (y - _thd.pos.y)); // Rotated coordinate system for the point under scrutiny.
-	int b = ((x - _thd.pos.x) - (y - _thd.pos.y));
-
-	/* Check if a and b are between 0 and dist_a or dist_b respectively. */
-	return IsInRangeInclusive(dist_a, 0, a) && IsInRangeInclusive(dist_b, 0, b);
-}
-
-/**
- * Add a child sprite to a parent sprite.
- *
- * @param image the image to draw.
- * @param pal the provided palette.
- * @param x sprite x-offset (screen coordinates) relative to parent sprite.
- * @param y sprite y-offset (screen coordinates) relative to parent sprite.
- * @param transparent if true, switch the palette between the provided palette and the transparent palette,
- * @param sub Only draw a part of the sprite.
- * @param scale if true, scale offsets to base zoom level.
- * @param relative if true, draw sprite relative to parent sprite offsets.
- */
-void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool transparent, const SubSprite *sub, bool scale, bool relative)
-{
-	assert((image & SPRITE_MASK) < MAX_SPRITES);
-
-	/* If the ParentSprite was clipped by the viewport bounds, do not draw the ChildSprites either */
-	if (_vd.last_child == LAST_CHILD_NONE) return;
-
-	/* make the sprites transparent with the right palette */
-	if (transparent) {
-		SetBit(image, PALETTE_MODIFIER_TRANSPARENT);
-		pal = PALETTE_TO_TRANSPARENT;
-	}
-
-	int32_t child_id = static_cast<int32_t>(_vd.child_screen_sprites_to_draw.size());
-	if (_vd.last_child != LAST_CHILD_PARENT) {
-		_vd.child_screen_sprites_to_draw[_vd.last_child].next = child_id;
-	} else {
-		_vd.parent_sprites_to_draw.back().first_child = child_id;
-	}
-
-	ChildScreenSpriteToDraw &cs = _vd.child_screen_sprites_to_draw.emplace_back();
-	cs.image = image;
-	cs.pal = pal;
-	cs.sub = sub;
-	cs.x = scale ? x * ZOOM_BASE : x;
-	cs.y = scale ? y * ZOOM_BASE : y;
-	cs.relative = relative;
-	cs.next = LAST_CHILD_NONE;
-
-	/* Append the sprite to the active ChildSprite list.
-	 * If the active ParentSprite is a foundation, update last_foundation_child as well.
-	 * Note: ChildSprites of foundations are NOT sequential in the vector, as selection sprites are added at last. */
-	if (_vd.last_foundation_child[0] == _vd.last_child) _vd.last_foundation_child[0] = child_id;
-	if (_vd.last_foundation_child[1] == _vd.last_child) _vd.last_foundation_child[1] = child_id;
-	_vd.last_child = child_id;
-}
-
-/**
  * Add a string to draw to a viewport.
  * @param x Left position of string.
  * @param y Top position of string.
@@ -868,7 +386,7 @@ void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool tran
 static std::string &AddStringToDraw(int x, int y, Colours colour, ViewportStringFlags flags, uint16_t width)
 {
 	assert(width != 0);
-	StringSpriteToDraw &ss = _vd.string_sprites_to_draw.emplace_back();
+	StringSpriteToDraw &ss = _string_sprites_to_draw.emplace_back();
 	ss.colour = colour;
 	ss.flags = flags;
 	ss.x = x;
@@ -878,444 +396,6 @@ static std::string &AddStringToDraw(int x, int y, Colours colour, ViewportString
 	return ss.string;
 }
 
-
-/**
- * Draws sprites between ground sprite and everything above.
- *
- * The sprite is either drawn as TileSprite or as ChildSprite of the active foundation.
- *
- * @param image the image to draw.
- * @param pal the provided palette.
- * @param ti TileInfo Tile that is being drawn
- * @param z_offset Z offset relative to the groundsprite. Only used for the sprite position, not for sprite sorting.
- * @param foundation_part Foundation part the sprite belongs to.
- * @param extra_offs_x Pixel X offset for the sprite position.
- * @param extra_offs_y Pixel Y offset for the sprite position.
- */
-static void DrawSelectionSprite(SpriteID image, PaletteID pal, const TileInfo *ti, int z_offset, FoundationPart foundation_part, int extra_offs_x = 0, int extra_offs_y = 0)
-{
-	if (_vd.foundation[foundation_part] == -1) {
-		/* draw on real ground */
-		AddTileSpriteToDraw(image, pal, ti->x, ti->y, ti->z + z_offset, nullptr, extra_offs_x, extra_offs_y);
-	} else {
-		/* draw on top of foundation */
-		AddChildSpriteToFoundation(image, pal, nullptr, foundation_part, extra_offs_x, extra_offs_y - z_offset * ZOOM_BASE);
-	}
-}
-
-/**
- * Draws a selection rectangle on a tile.
- *
- * @param ti TileInfo Tile that is being drawn
- * @param pal Palette to apply.
- */
-static void DrawTileSelectionRect(const TileInfo *ti, PaletteID pal)
-{
-	if (!IsValidTile(ti->tile)) return;
-
-	SpriteID sel;
-	if (IsHalftileSlope(ti->tileh)) {
-		Corner halftile_corner = GetHalftileSlopeCorner(ti->tileh);
-		SpriteID sel2 = SPR_HALFTILE_SELECTION_FLAT + halftile_corner;
-		DrawSelectionSprite(sel2, pal, ti, 7 + TILE_HEIGHT, FOUNDATION_PART_HALFTILE);
-
-		Corner opposite_corner = OppositeCorner(halftile_corner);
-		if (IsSteepSlope(ti->tileh)) {
-			sel = SPR_HALFTILE_SELECTION_DOWN;
-		} else {
-			sel = ((ti->tileh & SlopeWithOneCornerRaised(opposite_corner)) != 0 ? SPR_HALFTILE_SELECTION_UP : SPR_HALFTILE_SELECTION_FLAT);
-		}
-		sel += opposite_corner;
-	} else {
-		sel = SPR_SELECT_TILE + SlopeToSpriteOffset(ti->tileh);
-	}
-	DrawSelectionSprite(sel, pal, ti, 7, FOUNDATION_PART_NORMAL);
-}
-
-static bool IsPartOfAutoLine(int px, int py)
-{
-	px -= _thd.selstart.x;
-	py -= _thd.selstart.y;
-
-	if ((_thd.drawstyle & HT_DRAG_MASK) != HT_LINE) return false;
-
-	switch (_thd.drawstyle & HT_DIR_MASK) {
-		case HT_DIR_X:  return py == 0; // x direction
-		case HT_DIR_Y:  return px == 0; // y direction
-		case HT_DIR_HU: return px == -py || px == -py - 16; // horizontal upper
-		case HT_DIR_HL: return px == -py || px == -py + 16; // horizontal lower
-		case HT_DIR_VL: return px == py || px == py + 16; // vertical left
-		case HT_DIR_VR: return px == py || px == py - 16; // vertical right
-		default:
-			NOT_REACHED();
-	}
-}
-
-/* [direction][side] */
-static const HighLightStyle _autorail_type[6][2] = {
-	{ HT_DIR_X,  HT_DIR_X },
-	{ HT_DIR_Y,  HT_DIR_Y },
-	{ HT_DIR_HU, HT_DIR_HL },
-	{ HT_DIR_HL, HT_DIR_HU },
-	{ HT_DIR_VL, HT_DIR_VR },
-	{ HT_DIR_VR, HT_DIR_VL }
-};
-
-#include "table/autorail.h"
-
-/**
- * Draws autorail highlights.
- *
- * @param *ti TileInfo Tile that is being drawn
- * @param autorail_type Offset into _AutorailTilehSprite[][]
- */
-static void DrawAutorailSelection(const TileInfo *ti, uint autorail_type)
-{
-	SpriteID image;
-	PaletteID pal;
-	int offset;
-
-	FoundationPart foundation_part = FOUNDATION_PART_NORMAL;
-	Slope autorail_tileh = RemoveHalftileSlope(ti->tileh);
-	if (IsHalftileSlope(ti->tileh)) {
-		static const uint _lower_rail[4] = { 5U, 2U, 4U, 3U };
-		Corner halftile_corner = GetHalftileSlopeCorner(ti->tileh);
-		if (autorail_type != _lower_rail[halftile_corner]) {
-			foundation_part = FOUNDATION_PART_HALFTILE;
-			/* Here we draw the highlights of the "three-corners-raised"-slope. That looks ok to me. */
-			autorail_tileh = SlopeWithThreeCornersRaised(OppositeCorner(halftile_corner));
-		}
-	}
-
-	offset = _AutorailTilehSprite[autorail_tileh][autorail_type];
-	if (offset >= 0) {
-		image = SPR_AUTORAIL_BASE + offset;
-		pal = PAL_NONE;
-	} else {
-		image = SPR_AUTORAIL_BASE - offset;
-		pal = PALETTE_SEL_TILE_RED;
-	}
-
-	DrawSelectionSprite(image, _thd.make_square_red ? PALETTE_SEL_TILE_RED : pal, ti, 7, foundation_part);
-}
-
-enum TileHighlightType : uint8_t {
-	THT_NONE,
-	THT_WHITE,
-	THT_BLUE,
-	THT_RED,
-};
-
-const Station *_viewport_highlight_station; ///< Currently selected station for coverage area highlight
-const Station *_viewport_highlight_station_rect; ///< Currently selected station for rectangle highlight
-const Waypoint *_viewport_highlight_waypoint; ///< Currently selected waypoint for coverage area highlight
-const Waypoint *_viewport_highlight_waypoint_rect; ///< Currently selected waypoint for rectangle highlight
-const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
-
-/**
- * Get tile highlight type of coverage area for a given tile.
- * @param t Tile that is being drawn
- * @return Tile highlight type to draw
- */
-static TileHighlightType GetTileHighlightType(TileIndex t)
-{
-	if (_viewport_highlight_station != nullptr) {
-		if (IsTileType(t, MP_STATION) && GetStationIndex(t) == _viewport_highlight_station->index) return THT_WHITE;
-		if (_viewport_highlight_station->TileIsInCatchment(t)) return THT_BLUE;
-	}
-
-	if (_viewport_highlight_station_rect != nullptr) {
-		if (IsTileType(t, MP_STATION) && GetStationIndex(t) == _viewport_highlight_station_rect->index) return THT_WHITE;
-		const StationRect *r = &_viewport_highlight_station_rect->Record().rect;
-		if (r->PtInExtendedRect(TileX(t), TileY(t))) return THT_BLUE;
-	}
-
-	if (_viewport_highlight_waypoint != nullptr) {
-		if (IsTileType(t, MP_STATION) && GetStationIndex(t) == _viewport_highlight_waypoint->index) return THT_BLUE;
-	}
-
-	if (_viewport_highlight_waypoint_rect != nullptr) {
-		if (IsTileType(t, MP_STATION) && GetStationIndex(t) == _viewport_highlight_waypoint_rect->index) return THT_WHITE;
-		const StationRect *r = &_viewport_highlight_waypoint_rect->Record().rect;
-		if (r->PtInExtendedRect(TileX(t), TileY(t))) return THT_BLUE;
-	}
-
-	if (_viewport_highlight_town != nullptr) {
-		if (IsTileType(t, MP_HOUSE)) {
-			if (GetTownIndex(t) == _viewport_highlight_town->index) {
-				TileHighlightType type = THT_RED;
-				for (const Station *st : RustStationList<Station>(&_viewport_highlight_town->stations_near)) {
-					if (st->Record().owner != _current_company) continue;
-					if (st->TileIsInCatchment(t)) return THT_BLUE;
-				}
-				return type;
-			}
-		} else if (IsTileType(t, MP_STATION)) {
-			for (const Station *st : RustStationList<Station>(&_viewport_highlight_town->stations_near)) {
-				if (st->Record().owner != _current_company) continue;
-				if (GetStationIndex(t) == st->index) return THT_WHITE;
-			}
-		}
-	}
-
-	return THT_NONE;
-}
-
-/**
- * Draw tile highlight for coverage area highlight.
- * @param *ti TileInfo Tile that is being drawn
- * @param tht Highlight type to draw.
- */
-static void DrawTileHighlightType(const TileInfo *ti, TileHighlightType tht)
-{
-	switch (tht) {
-		default:
-		case THT_NONE: break;
-		case THT_WHITE: DrawTileSelectionRect(ti, PAL_NONE); break;
-		case THT_BLUE:  DrawTileSelectionRect(ti, PALETTE_SEL_TILE_BLUE); break;
-		case THT_RED:   DrawTileSelectionRect(ti, PALETTE_SEL_TILE_RED); break;
-	}
-}
-
-/**
- * Highlights tiles inside local authority of selected towns.
- * @param *ti TileInfo Tile that is being drawn
- */
-static void HighlightTownLocalAuthorityTiles(const TileInfo *ti)
-{
-	/* Going through cases in order of computational time. */
-
-	if (_town_local_authority_kdtree.Count() == 0) return;
-
-	/* Tile belongs to town regardless of distance from town. */
-	if (GetTileType(ti->tile) == MP_HOUSE) {
-		if (!GetTownByTile(ti->tile)->show_zone) return;
-
-		DrawTileSelectionRect(ti, PALETTE_CRASH);
-		return;
-	}
-
-	/* If the closest town in the highlighted list is far, we can stop searching. */
-	TownID tid = _town_local_authority_kdtree.FindNearest(TileX(ti->tile), TileY(ti->tile));
-	Town *closest_highlighted_town = _town_pool.Get(tid.base());
-
-	if (DistanceManhattan(ti->tile, closest_highlighted_town->xy) >= _settings_game.economy.dist_local_authority) return;
-
-	/* Tile is inside of the local autrhority distance of a highlighted town,
-	   but it is possible that a non-highlighted town is even closer. */
-	Town *closest_town = ClosestTownFromTile(ti->tile, _settings_game.economy.dist_local_authority);
-
-	if (closest_town->show_zone) {
-		DrawTileSelectionRect(ti, PALETTE_CRASH);
-	}
-
-}
-
-/**
- * Checks if the specified tile is selected and if so draws selection using correct selectionstyle.
- * @param *ti TileInfo Tile that is being drawn
- */
-static void DrawTileSelection(const TileInfo *ti)
-{
-	/* Highlight tiles inside local authority of selected towns. */
-	HighlightTownLocalAuthorityTiles(ti);
-
-	/* Draw a red error square? */
-	bool is_redsq = _thd.redsq == ti->tile;
-	if (is_redsq) DrawTileSelectionRect(ti, PALETTE_TILE_RED_PULSATING);
-
-	TileHighlightType tht = GetTileHighlightType(ti->tile);
-	DrawTileHighlightType(ti, tht);
-
-	/* No tile selection active? */
-	if ((_thd.drawstyle & HT_DRAG_MASK) == HT_NONE) return;
-
-	if (_thd.diagonal) { // We're drawing a 45 degrees rotated (diagonal) rectangle
-		if (IsInsideRotatedRectangle((int)ti->x, (int)ti->y)) goto draw_inner;
-		return;
-	}
-
-	/* Inside the inner area? */
-	if (IsInsideBS(ti->x, _thd.pos.x, _thd.size.x) &&
-			IsInsideBS(ti->y, _thd.pos.y, _thd.size.y)) {
-draw_inner:
-		if (_thd.drawstyle & HT_RECT) {
-			if (!is_redsq) DrawTileSelectionRect(ti, _thd.make_square_red ? PALETTE_SEL_TILE_RED : PAL_NONE);
-		} else if (_thd.drawstyle & HT_POINT) {
-			/* Figure out the Z coordinate for the single dot. */
-			int z = 0;
-			FoundationPart foundation_part = FOUNDATION_PART_NORMAL;
-			if (ti->tileh & SLOPE_N) {
-				z += TILE_HEIGHT;
-				if (RemoveHalftileSlope(ti->tileh) == SLOPE_STEEP_N) z += TILE_HEIGHT;
-			}
-			if (IsHalftileSlope(ti->tileh)) {
-				Corner halftile_corner = GetHalftileSlopeCorner(ti->tileh);
-				if ((halftile_corner == CORNER_W) || (halftile_corner == CORNER_E)) z += TILE_HEIGHT;
-				if (halftile_corner != CORNER_S) {
-					foundation_part = FOUNDATION_PART_HALFTILE;
-					if (IsSteepSlope(ti->tileh)) z -= TILE_HEIGHT;
-				}
-			}
-			DrawSelectionSprite(SPR_DOT, PAL_NONE, ti, z, foundation_part);
-		} else if (_thd.drawstyle & HT_RAIL) {
-			/* autorail highlight piece under cursor */
-			HighLightStyle type = _thd.drawstyle & HT_DIR_MASK;
-			assert(type < HT_DIR_END);
-			DrawAutorailSelection(ti, _autorail_type[type][0]);
-		} else if (IsPartOfAutoLine(ti->x, ti->y)) {
-			/* autorail highlighting long line */
-			HighLightStyle dir = _thd.drawstyle & HT_DIR_MASK;
-			uint side;
-
-			if (dir == HT_DIR_X || dir == HT_DIR_Y) {
-				side = 0;
-			} else {
-				TileIndex start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
-				side = Delta(Delta(TileX(start), TileX(ti->tile)), Delta(TileY(start), TileY(ti->tile)));
-			}
-
-			DrawAutorailSelection(ti, _autorail_type[dir][side]);
-		}
-		return;
-	}
-
-	/* Check if it's inside the outer area? */
-	if (!is_redsq && (tht == THT_NONE || tht == THT_RED) && _thd.outersize.x > 0 &&
-			IsInsideBS(ti->x, _thd.pos.x + _thd.offs.x, _thd.size.x + _thd.outersize.x) &&
-			IsInsideBS(ti->y, _thd.pos.y + _thd.offs.y, _thd.size.y + _thd.outersize.y)) {
-		/* Draw a blue rect. */
-		DrawTileSelectionRect(ti, PALETTE_SEL_TILE_BLUE);
-		return;
-	}
-}
-
-/**
- * Returns the y coordinate in the viewport coordinate system where the given
- * tile is painted.
- * @param tile Any tile.
- * @return The viewport y coordinate where the tile is painted.
- */
-static int GetViewportY(Point tile)
-{
-	/* Each increment in X or Y direction moves down by half a tile, i.e. TILE_PIXELS / 2. */
-	return (tile.y * (int)(TILE_PIXELS / 2) + tile.x * (int)(TILE_PIXELS / 2) - TilePixelHeightOutsideMap(tile.x, tile.y)) << ZOOM_BASE_SHIFT;
-}
-
-/**
- * Add the landscape to the viewport, i.e. all ground tiles and buildings.
- */
-static void ViewportAddLandscape()
-{
-	assert(_vd.dpi.top <= _vd.dpi.top + _vd.dpi.height);
-	assert(_vd.dpi.left <= _vd.dpi.left + _vd.dpi.width);
-
-	Point upper_left = InverseRemapCoords(_vd.dpi.left, _vd.dpi.top);
-	Point upper_right = InverseRemapCoords(_vd.dpi.left + _vd.dpi.width, _vd.dpi.top);
-
-	/* Transformations between tile coordinates and viewport rows/columns: See vp_column_row
-	 *   column = y - x
-	 *   row    = x + y
-	 *   x      = (row - column) / 2
-	 *   y      = (row + column) / 2
-	 * Note: (row, columns) pairs are only valid, if they are both even or both odd.
-	 */
-
-	/* Columns overlap with neighbouring columns by a half tile.
-	 *  - Left column is column of upper_left (rounded down) and one column to the left.
-	 *  - Right column is column of upper_right (rounded up) and one column to the right.
-	 * Note: Integer-division does not round down for negative numbers, so ensure rounding with another increment/decrement.
-	 */
-	int left_column = (upper_left.y - upper_left.x) / (int)TILE_SIZE - 2;
-	int right_column = (upper_right.y - upper_right.x) / (int)TILE_SIZE + 2;
-
-	int potential_bridge_height = ZOOM_BASE * TILE_HEIGHT * _settings_game.construction.max_bridge_height;
-
-	/* Rows overlap with neighbouring rows by a half tile.
-	 * The first row that could possibly be visible is the row above upper_left (if it is at height 0).
-	 * Due to integer-division not rounding down for negative numbers, we need another decrement.
-	 */
-	int row = (upper_left.x + upper_left.y) / (int)TILE_SIZE - 2;
-	bool last_row = false;
-	for (; !last_row; row++) {
-		last_row = true;
-		for (int column = left_column; column <= right_column; column++) {
-			/* Valid row/column? */
-			if ((row + column) % 2 != 0) continue;
-
-			Point tilecoord;
-			tilecoord.x = (row - column) / 2;
-			tilecoord.y = (row + column) / 2;
-			assert(column == tilecoord.y - tilecoord.x);
-			assert(row == tilecoord.y + tilecoord.x);
-
-			TileType tile_type;
-			_cur_ti.x = tilecoord.x * TILE_SIZE;
-			_cur_ti.y = tilecoord.y * TILE_SIZE;
-
-			if (IsInsideBS(tilecoord.x, 0, Map::SizeX()) && IsInsideBS(tilecoord.y, 0, Map::SizeY())) {
-				/* This includes the south border at Map::MaxX / Map::MaxY. When terraforming we still draw tile selections there. */
-				_cur_ti.tile = TileXY(tilecoord.x, tilecoord.y);
-				tile_type = GetTileType(_cur_ti.tile);
-			} else {
-				_cur_ti.tile = INVALID_TILE;
-				tile_type = MP_VOID;
-			}
-
-			if (tile_type != MP_VOID) {
-				/* We are inside the map => paint landscape. */
-				std::tie(_cur_ti.tileh, _cur_ti.z) = GetTilePixelSlope(_cur_ti.tile);
-			} else {
-				/* We are outside the map => paint black. */
-				std::tie(_cur_ti.tileh, _cur_ti.z) = GetTilePixelSlopeOutsideMap(tilecoord.x, tilecoord.y);
-			}
-
-			int viewport_y = GetViewportY(tilecoord);
-
-			if (viewport_y + MAX_TILE_EXTENT_BOTTOM < _vd.dpi.top) {
-				/* The tile in this column is not visible yet.
-				 * Tiles in other columns may be visible, but we need more rows in any case. */
-				last_row = false;
-				continue;
-			}
-
-			int min_visible_height = viewport_y - (_vd.dpi.top + _vd.dpi.height);
-			bool tile_visible = min_visible_height <= 0;
-
-			if (tile_type != MP_VOID) {
-				/* Is tile with buildings visible? */
-				if (min_visible_height < MAX_TILE_EXTENT_TOP) tile_visible = true;
-
-				if (IsBridgeAbove(_cur_ti.tile)) {
-					/* Is the bridge visible? */
-					TileIndex bridge_tile = GetNorthernBridgeEnd(_cur_ti.tile);
-					int bridge_height = ZOOM_BASE * (GetBridgePixelHeight(bridge_tile) - TilePixelHeight(_cur_ti.tile));
-					if (min_visible_height < bridge_height + MAX_TILE_EXTENT_TOP) tile_visible = true;
-				}
-
-				/* Would a higher bridge on a more southern tile be visible?
-				 * If yes, we need to loop over more rows to possibly find one. */
-				if (min_visible_height < potential_bridge_height + MAX_TILE_EXTENT_TOP) last_row = false;
-			} else {
-				/* Outside of map. If we are on the north border of the map, there may still be a bridge visible,
-				 * so we need to loop over more rows to possibly find one. */
-				if ((tilecoord.x <= 0 || tilecoord.y <= 0) && min_visible_height < potential_bridge_height + MAX_TILE_EXTENT_TOP) last_row = false;
-			}
-
-			if (tile_visible) {
-				last_row = false;
-				_vd.foundation_part = FOUNDATION_PART_NONE;
-				_vd.foundation[0] = -1;
-				_vd.foundation[1] = -1;
-				_vd.last_foundation_child[0] = LAST_CHILD_NONE;
-				_vd.last_foundation_child[1] = LAST_CHILD_NONE;
-
-				_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti);
-				if (_cur_ti.tile != INVALID_TILE) DrawTileSelection(&_cur_ti);
-			}
-		}
-	}
-}
 
 /**
  * Add a string to draw in the current viewport.
@@ -1572,207 +652,14 @@ void ViewportSign::MarkDirty(ZoomLevel maxzoom) const
 		if (vp.zoom <= maxzoom) {
 			assert(vp.width != 0);
 			Rect &zl = zoomlevels[to_underlying(vp.zoom)];
-			MarkViewportDirty(vp, zl.left, zl.top, zl.right, zl.bottom);
+			openttd_rust_mark_viewport_dirty(&vp, zl.left, zl.top, zl.right, zl.bottom);
 		}
 	}
 }
 
-static void ViewportDrawTileSprites(const TileSpriteToDrawVector *tstdv)
+static void ViewportDrawStrings(ZoomLevel zoom)
 {
-	for (const TileSpriteToDraw &ts : *tstdv) {
-		DrawSpriteViewport(ts.image, ts.pal, ts.x, ts.y, ts.sub);
-	}
-}
-
-/** This fallback sprite checker always exists. */
-static bool ViewportSortParentSpritesChecker()
-{
-	return true;
-}
-
-/** Sort parent sprites pointer array replicating the way original sorter did it. */
-static void ViewportSortParentSprites(ParentSpriteToSortVector *psdv)
-{
-	if (psdv->size() < 2) return;
-
-	/* We rely on sprites being, for the most part, already ordered.
-	 * So we don't need to move many of them and can keep track of their
-	 * order efficiently by using stack. We always move sprites to the front
-	 * of the current position, i.e. to the top of the stack.
-	 * Also use special constants to indicate sorting state without
-	 * adding extra fields to ParentSpriteToDraw structure.
-	 */
-	const uint32_t ORDER_COMPARED = UINT32_MAX; // Sprite was compared but we still need to compare the ones preceding it
-	const uint32_t ORDER_RETURNED = UINT32_MAX - 1; // Mark sorted sprite in case there are other occurrences of it in the stack
-	std::stack<ParentSpriteToDraw *> sprite_order;
-	uint32_t next_order = 0;
-
-	std::forward_list<std::pair<int64_t, ParentSpriteToDraw *>> sprite_list;  // We store sprites in a list sorted by xmin+ymin
-
-	/* Initialize sprite list and order. */
-	for (auto p = psdv->rbegin(); p != psdv->rend(); p++) {
-		sprite_list.emplace_front((*p)->xmin + (*p)->ymin, *p);
-		sprite_order.push(*p);
-		(*p)->order = next_order++;
-	}
-
-	sprite_list.sort();
-
-	std::vector<ParentSpriteToDraw *> preceding;  // Temporarily stores sprites that precede current and their position in the list
-	auto preceding_prev = sprite_list.begin(); // Store iterator in case we need to delete a single preceding sprite
-	auto out = psdv->begin();  // Iterator to output sorted sprites
-
-	while (!sprite_order.empty()) {
-
-		auto s = sprite_order.top();
-		sprite_order.pop();
-
-		/* Sprite is already sorted, ignore it. */
-		if (s->order == ORDER_RETURNED) continue;
-
-		/* Sprite was already compared, just need to output it. */
-		if (s->order == ORDER_COMPARED) {
-			*(out++) = s;
-			s->order = ORDER_RETURNED;
-			continue;
-		}
-
-		preceding.clear();
-
-		/* We only need sprites with xmin <= s->xmax && ymin <= s->ymax && zmin <= s->zmax
-		 * So by iterating sprites with xmin + ymin <= s->xmax + s->ymax
-		 * we get all we need and some more that we filter out later.
-		 * We don't include zmin into the sum as there are usually more neighbours on x and y than z
-		 * so including it will actually increase the amount of false positives.
-		 * Also min coordinates can be > max so using max(xmin, xmax) + max(ymin, ymax)
-		 * to ensure that we iterate the current sprite as we need to remove it from the list.
-		 */
-		auto ssum = std::max(s->xmax, s->xmin) + std::max(s->ymax, s->ymin);
-		auto prev = sprite_list.before_begin();
-		auto x = sprite_list.begin();
-		while (x != sprite_list.end() && x->first <= ssum) {
-			auto p = x->second;
-			if (p == s) {
-				/* We found the current sprite, remove it and move on. */
-				x = sprite_list.erase_after(prev);
-				continue;
-			}
-
-			auto p_prev = prev;
-			prev = x++;
-
-			if (s->xmax < p->xmin || s->ymax < p->ymin || s->zmax < p->zmin) continue;
-			if (s->xmin <= p->xmax && // overlap in X?
-					s->ymin <= p->ymax && // overlap in Y?
-					s->zmin <= p->zmax) { // overlap in Z?
-				if (s->xmin + s->xmax + s->ymin + s->ymax + s->zmin + s->zmax <=
-						p->xmin + p->xmax + p->ymin + p->ymax + p->zmin + p->zmax) {
-					continue;
-				}
-			}
-			preceding.push_back(p);
-			preceding_prev = p_prev;
-		}
-
-		if (preceding.empty()) {
-			/* No preceding sprites, add current one to the output */
-			*(out++) = s;
-			s->order = ORDER_RETURNED;
-			continue;
-		}
-
-		/* Optimization for the case when we only have 1 sprite to move. */
-		if (preceding.size() == 1) {
-			auto p = preceding[0];
-			/* We can only output the preceding sprite if there can't be any other sprites preceding it. */
-			if (p->xmax <= s->xmax && p->ymax <= s->ymax && p->zmax <= s->zmax) {
-				p->order = ORDER_RETURNED;
-				s->order = ORDER_RETURNED;
-				sprite_list.erase_after(preceding_prev);
-				*(out++) = p;
-				*(out++) = s;
-				continue;
-			}
-		}
-
-		/* Sort all preceding sprites by order and assign new orders in reverse (as original sorter did). */
-		std::sort(preceding.begin(), preceding.end(), [](const ParentSpriteToDraw *a, const ParentSpriteToDraw *b) {
-			return a->order > b->order;
-		});
-
-		s->order = ORDER_COMPARED;
-		sprite_order.push(s);  // Still need to output so push it back for now
-
-		for (auto p: preceding) {
-			p->order = next_order++;
-			sprite_order.push(p);
-		}
-	}
-}
-
-
-static void ViewportDrawParentSprites(const ParentSpriteToSortVector *psd, const ChildScreenSpriteToDrawVector *csstdv)
-{
-	for (const ParentSpriteToDraw *ps : *psd) {
-		if (ps->image != SPR_EMPTY_BOUNDING_BOX) DrawSpriteViewport(ps->image, ps->pal, ps->x, ps->y, ps->sub);
-
-		int child_idx = ps->first_child;
-		while (child_idx >= 0) {
-			const ChildScreenSpriteToDraw *cs = &(*csstdv)[child_idx];
-			child_idx = cs->next;
-			if (cs->relative) {
-				DrawSpriteViewport(cs->image, cs->pal, ps->left + cs->x, ps->top + cs->y, cs->sub);
-			} else {
-				DrawSpriteViewport(cs->image, cs->pal, ps->x + cs->x, ps->y + cs->y, cs->sub);
-			}
-		}
-	}
-}
-
-/**
- * Draws the bounding boxes of all ParentSprites
- * @param psd Array of ParentSprites
- */
-static void ViewportDrawBoundingBoxes(const ParentSpriteToSortVector *psd)
-{
-	for (const ParentSpriteToDraw *ps : *psd) {
-		Point pt1 = RemapCoords(ps->xmax + 1, ps->ymax + 1, ps->zmax + 1); // top front corner
-		Point pt2 = RemapCoords(ps->xmin    , ps->ymax + 1, ps->zmax + 1); // top left corner
-		Point pt3 = RemapCoords(ps->xmax + 1, ps->ymin    , ps->zmax + 1); // top right corner
-		Point pt4 = RemapCoords(ps->xmax + 1, ps->ymax + 1, ps->zmin    ); // bottom front corner
-
-		DrawBox(        pt1.x,         pt1.y,
-		        pt2.x - pt1.x, pt2.y - pt1.y,
-		        pt3.x - pt1.x, pt3.y - pt1.y,
-		        pt4.x - pt1.x, pt4.y - pt1.y);
-	}
-}
-
-/**
- * Draw/colour the blocks that have been redrawn.
- */
-static void ViewportDrawDirtyBlocks()
-{
-	Blitter *blitter = BlitterFactory::GetCurrentBlitter();
-	const DrawPixelInfo *dpi = _cur_dpi;
-	void *dst;
-	int right =  UnScaleByZoom(dpi->width,  dpi->zoom);
-	int bottom = UnScaleByZoom(dpi->height, dpi->zoom);
-
-	PixelColour colour = _string_colourmap[_dirty_block_colour & 0xF];
-
-	dst = dpi->dst_ptr;
-
-	uint8_t bo = UnScaleByZoom(dpi->left + dpi->top, dpi->zoom) & 1;
-	do {
-		for (int i = (bo ^= 1); i < right; i += 2) blitter->SetPixel(dst, i, 0, colour);
-		dst = blitter->MoveTo(dst, 0, 1);
-	} while (--bottom > 0);
-}
-
-static void ViewportDrawStrings(ZoomLevel zoom, const StringSpriteToDrawVector *sstdv)
-{
-	for (const StringSpriteToDraw &ss : *sstdv) {
+	for (const StringSpriteToDraw &ss : _string_sprites_to_draw) {
 		bool small = ss.flags.Test(ViewportStringFlag::Small);
 		int w = ss.width;
 		int x = UnScaleByZoom(ss.x, zoom);
@@ -1806,111 +693,33 @@ static void ViewportDrawStrings(ZoomLevel zoom, const StringSpriteToDrawVector *
 	}
 }
 
-void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom)
-{
-	_vd.dpi.zoom = vp.zoom;
-	int mask = ScaleByZoom(-1, vp.zoom);
-
-	_vd.combine_sprites = SPRITE_COMBINE_NONE;
-
-	_vd.dpi.width = (right - left) & mask;
-	_vd.dpi.height = (bottom - top) & mask;
-	_vd.dpi.left = left & mask;
-	_vd.dpi.top = top & mask;
-	_vd.dpi.pitch = _cur_dpi->pitch;
-	_vd.last_child = LAST_CHILD_NONE;
-
-	int x = UnScaleByZoom(_vd.dpi.left - (vp.virtual_left & mask), vp.zoom) + vp.left;
-	int y = UnScaleByZoom(_vd.dpi.top - (vp.virtual_top & mask), vp.zoom) + vp.top;
-
-	_vd.dpi.dst_ptr = BlitterFactory::GetCurrentBlitter()->MoveTo(_cur_dpi->dst_ptr, x - _cur_dpi->left, y - _cur_dpi->top);
-	AutoRestoreBackup dpi_backup(_cur_dpi, &_vd.dpi);
-
-	ViewportAddLandscape();
-	ViewportAddVehicles(&_vd.dpi);
-
-	ViewportAddKdtreeSigns(&_vd.dpi);
-
-	DrawTextEffects(&_vd.dpi);
-
-	if (!_vd.tile_sprites_to_draw.empty()) ViewportDrawTileSprites(&_vd.tile_sprites_to_draw);
-
-	for (auto &psd : _vd.parent_sprites_to_draw) {
-		_vd.parent_sprites_to_sort.push_back(&psd);
-	}
-
-	_vp_sprite_sorter(&_vd.parent_sprites_to_sort);
-	ViewportDrawParentSprites(&_vd.parent_sprites_to_sort, &_vd.child_screen_sprites_to_draw);
-
-	if (_draw_bounding_boxes) ViewportDrawBoundingBoxes(&_vd.parent_sprites_to_sort);
-	if (_draw_dirty_blocks) ViewportDrawDirtyBlocks();
-
-	DrawPixelInfo dp = _vd.dpi;
-	ZoomLevel zoom = _vd.dpi.zoom;
-	dp.zoom = ZoomLevel::Min;
-	dp.width = UnScaleByZoom(dp.width, zoom);
-	dp.height = UnScaleByZoom(dp.height, zoom);
-	AutoRestoreBackup cur_dpi(_cur_dpi, &dp);
-
-	if (vp.overlay != nullptr && vp.overlay->GetCargoMask() != 0 && vp.overlay->GetCompanyMask().Any()) {
-		/* translate to window coordinates */
-		dp.left = x;
-		dp.top = y;
-		vp.overlay->Draw(&dp);
-	}
-
-	if (!_vd.string_sprites_to_draw.empty()) {
-		/* translate to world coordinates */
-		dp.left = UnScaleByZoom(_vd.dpi.left, zoom);
-		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
-		ViewportDrawStrings(zoom, &_vd.string_sprites_to_draw);
-	}
-
-	_vd.string_sprites_to_draw.clear();
-	_vd.tile_sprites_to_draw.clear();
-	_vd.parent_sprites_to_draw.clear();
-	_vd.parent_sprites_to_sort.clear();
-	_vd.child_screen_sprites_to_draw.clear();
-}
-
-static inline void ViewportDraw(const Viewport &vp, int left, int top, int right, int bottom)
-{
-	if (right <= vp.left || bottom <= vp.top) return;
-
-	if (left >= vp.left + vp.width) return;
-
-	if (left < vp.left) left = vp.left;
-	if (right > vp.left + vp.width) right = vp.left + vp.width;
-
-	if (top >= vp.top + vp.height) return;
-
-	if (top < vp.top) top = vp.top;
-	if (bottom > vp.top + vp.height) bottom = vp.top + vp.height;
-
-	ViewportDoDraw(vp,
-		ScaleByZoom(left - vp.left, vp.zoom) + vp.virtual_left,
-		ScaleByZoom(top - vp.top, vp.zoom) + vp.virtual_top,
-		ScaleByZoom(right - vp.left, vp.zoom) + vp.virtual_left,
-		ScaleByZoom(bottom - vp.top, vp.zoom) + vp.virtual_top
-	);
-}
+static const OpenTTDViewportServices _rust_viewport_services{
+	.add_signs = [](DrawPixelInfo *dpi) noexcept {
+		ViewportAddKdtreeSigns(dpi);
+		DrawTextEffects(dpi);
+	},
+	.add_vehicles = [](DrawPixelInfo *dpi) noexcept { ViewportAddVehicles(dpi); },
+	.draw_overlay = [](const ViewportRecord *record, DrawPixelInfo *dpi) noexcept {
+		const Viewport &vp = static_cast<const Viewport &>(*record);
+		if (vp.overlay != nullptr && vp.overlay->GetCargoMask() != 0 && vp.overlay->GetCompanyMask().Any()) vp.overlay->Draw(dpi);
+	},
+	.draw_strings = [](int8_t zoom) noexcept {
+		ViewportDrawStrings(static_cast<ZoomLevel>(zoom));
+		_string_sprites_to_draw.clear();
+	},
+	.draw_tile = [](uint8_t tile_type, TileInfo *ti) noexcept { _tile_type_procs[tile_type]->draw_tile_proc(ti); },
+	.main_viewport = []() noexcept -> const ViewportRecord * { return GetMainWindow()->viewport.get(); },
+};
+[[maybe_unused]] static const bool _rust_viewport_bound = (openttd_rust_viewport_bind(&_rust_viewport_services), true);
+#include "abi-visit-OpenTTDViewportServices.hpp"
+bool CheckAbi_viewport() { return AbiServicesComplete(_rust_viewport_services); }
 
 /**
  * Draw the viewport of this window.
  */
 void Window::DrawViewport() const
 {
-	PerformanceAccumulator framerate(PFE_DRAWWORLD);
-
-	DrawPixelInfo *dpi = _cur_dpi;
-
-	dpi->left += this->left;
-	dpi->top += this->top;
-
-	ViewportDraw(*this->viewport, dpi->left, dpi->top, dpi->left + dpi->width, dpi->top + dpi->height);
-
-	dpi->left -= this->left;
-	dpi->top -= this->top;
+	openttd_rust_draw_window_viewport(this->viewport.get(), this->left, this->top);
 }
 
 /**
@@ -2040,69 +849,6 @@ void UpdateViewportPosition(Window *w, uint32_t delta_ms)
 	}
 }
 
-/**
- * Marks a viewport as dirty for repaint if it displays (a part of) the area the needs to be repainted.
- * @param vp     The viewport to mark as dirty
- * @param left   Left edge of area to repaint
- * @param top    Top edge of area to repaint
- * @param right  Right edge of area to repaint
- * @param bottom Bottom edge of area to repaint
- * @return true if the viewport contains a dirty block
- * @ingroup dirty
- */
-static bool MarkViewportDirty(const Viewport &vp, int left, int top, int right, int bottom)
-{
-	/* Rounding wrt. zoom-out level */
-	right += (1 << to_underlying(vp.zoom)) - 1;
-	bottom += (1 << to_underlying(vp.zoom)) - 1;
-
-	right -= vp.virtual_left;
-	if (right <= 0) return false;
-
-	bottom -= vp.virtual_top;
-	if (bottom <= 0) return false;
-
-	left = std::max(0, left - vp.virtual_left);
-
-	if (left >= vp.virtual_width) return false;
-
-	top = std::max(0, top - vp.virtual_top);
-
-	if (top >= vp.virtual_height) return false;
-
-	AddDirtyBlock(
-		UnScaleByZoomLower(left, vp.zoom) + vp.left,
-		UnScaleByZoomLower(top, vp.zoom) + vp.top,
-		UnScaleByZoom(right, vp.zoom) + vp.left + 1,
-		UnScaleByZoom(bottom, vp.zoom) + vp.top + 1
-	);
-
-	return true;
-}
-
-/**
- * Mark all viewports that display an area as dirty (in need of repaint).
- * @param left   Left   edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @param top    Top    edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @param right  Right  edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @param bottom Bottom edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @return true if at least one viewport has a dirty block
- * @ingroup dirty
- */
-bool MarkAllViewportsDirty(int left, int top, int right, int bottom)
-{
-	bool dirty = false;
-
-	for (const Window *w : Window::Iterate()) {
-		if (w->viewport != nullptr) {
-			assert(w->viewport->width != 0);
-			if (MarkViewportDirty(*w->viewport, left, top, right, bottom)) dirty = true;
-		}
-	}
-
-	return dirty;
-}
-
 void ConstrainAllViewportsZoom()
 {
 	for (Window *w : Window::Iterate()) {
@@ -2114,23 +860,6 @@ void ConstrainAllViewportsZoom()
 			while (w->viewport->zoom > zoom) DoZoomInOutWindow(ZOOM_IN, w);
 		}
 	}
-}
-
-/**
- * Mark a tile given by its index dirty for repaint.
- * @param tile The tile to mark dirty.
- * @param bridge_level_offset Height of bridge on tile to also mark dirty. (Height level relative to north corner.)
- * @param tile_height_override Height of the tile (#TileHeight).
- * @ingroup dirty
- */
-void MarkTileDirtyByTile(TileIndex tile, int bridge_level_offset, int tile_height_override)
-{
-	Point pt = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, tile_height_override * TILE_HEIGHT);
-	MarkAllViewportsDirty(
-			pt.x - MAX_TILE_EXTENT_LEFT,
-			pt.y - MAX_TILE_EXTENT_TOP - ZOOM_BASE * TILE_HEIGHT * bridge_level_offset,
-			pt.x + MAX_TILE_EXTENT_RIGHT,
-			pt.y + MAX_TILE_EXTENT_BOTTOM);
 }
 
 /**
@@ -3585,31 +2314,8 @@ Point GetViewportStationMiddle(const Viewport &vp, const Station *st)
 	return p;
 }
 
-/** Helper class for getting the best sprite sorter. */
-struct ViewportSSCSS {
-	VpSorterChecker fct_checker; ///< The check function.
-	VpSpriteSorter fct_sorter;   ///< The sorting function.
-};
-
-/** List of sorters ordered from best to worst. */
-static const ViewportSSCSS _vp_sprite_sorters[] = {
-#ifdef WITH_SSE
-	{ &ViewportSortParentSpritesSSE41Checker, &ViewportSortParentSpritesSSE41 },
-#endif
-	{ &ViewportSortParentSpritesChecker, &ViewportSortParentSprites }
-};
-
-/** Choose the "best" sprite sorter and set _vp_sprite_sorter. */
-void InitializeSpriteSorter()
-{
-	for (const auto &sprite_sorter : _vp_sprite_sorters) {
-		if (sprite_sorter.fct_checker()) {
-			_vp_sprite_sorter = sprite_sorter.fct_sorter;
-			break;
-		}
-	}
-	assert(_vp_sprite_sorter != nullptr);
-}
+/** The record of a station or waypoint that is highlighted; null stays null. */
+static const OpenTTDBaseStation *RecordOrNull(const BaseStation *st) { return st == nullptr ? nullptr : &st->Record(); }
 
 void MarkCatchmentTilesDirty()
 {
@@ -3619,7 +2325,7 @@ void MarkCatchmentTilesDirty()
 	}
 
 	if (_viewport_highlight_station != nullptr) {
-		const BitmapTileArea catchment_tiles = GetStationCatchmentTiles(_viewport_highlight_station);
+		const BitmapTileArea catchment_tiles = GetStationCatchmentTiles(Station::From(_viewport_highlight_station->shell));
 		if (static_cast<const TileArea &>(catchment_tiles).tile == INVALID_TILE) {
 			MarkWholeScreenDirty();
 			_viewport_highlight_station = nullptr;
@@ -3632,21 +2338,21 @@ void MarkCatchmentTilesDirty()
 	}
 
 	if (_viewport_highlight_station_rect != nullptr) {
-		if (!_viewport_highlight_station_rect->IsInUse()) {
+		if (!_viewport_highlight_station_rect->shell->IsInUse()) {
 			_viewport_highlight_station_rect = nullptr;
 		}
 		MarkWholeScreenDirty();
 	}
 
 	if (_viewport_highlight_waypoint != nullptr) {
-		if (!_viewport_highlight_waypoint->IsInUse()) {
+		if (!_viewport_highlight_waypoint->shell->IsInUse()) {
 			_viewport_highlight_waypoint = nullptr;
 		}
 		MarkWholeScreenDirty();
 	}
 
 	if (_viewport_highlight_waypoint_rect != nullptr) {
-		if (!_viewport_highlight_waypoint_rect->IsInUse()) {
+		if (!_viewport_highlight_waypoint_rect->shell->IsInUse()) {
 			_viewport_highlight_waypoint_rect = nullptr;
 		}
 		MarkWholeScreenDirty();
@@ -3682,12 +2388,12 @@ void SetViewportCatchmentStation(const Station *st, bool sel)
 {
 	SetWindowDirtyForViewportCatchment();
 	/* Mark tiles dirty for redrawing and update selected station if a different station is already highlighted. */
-	if (sel && _viewport_highlight_station != st) {
+	if (sel && _viewport_highlight_station != RecordOrNull(st)) {
 		ClearViewportCatchment();
-		_viewport_highlight_station = st;
+		_viewport_highlight_station = RecordOrNull(st);
 		MarkCatchmentTilesDirty();
 	/* Mark tiles dirty for redrawing and clear station selection if deselecting highlight. */
-	} else if (!sel && _viewport_highlight_station == st) {
+	} else if (!sel && _viewport_highlight_station == RecordOrNull(st)) {
 		MarkCatchmentTilesDirty();
 		_viewport_highlight_station = nullptr;
 	}
@@ -3705,12 +2411,12 @@ void SetViewportStationRect(const Station *st, bool sel)
 {
 	SetWindowDirtyForViewportCatchment();
 	/* Mark tiles dirty for redrawing and update selected station if a different station is already highlighted. */
-	if (sel && _viewport_highlight_station_rect != st) {
+	if (sel && _viewport_highlight_station_rect != RecordOrNull(st)) {
 		ClearViewportCatchment();
-		_viewport_highlight_station_rect = st;
+		_viewport_highlight_station_rect = RecordOrNull(st);
 		MarkCatchmentTilesDirty();
 	/* Mark tiles dirty for redrawing and clear station selection if deselecting highlight. */
-	} else if (!sel && _viewport_highlight_station_rect == st) {
+	} else if (!sel && _viewport_highlight_station_rect == RecordOrNull(st)) {
 		MarkCatchmentTilesDirty();
 		_viewport_highlight_station_rect = nullptr;
 	}
@@ -3728,12 +2434,12 @@ void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel)
 {
 	SetWindowDirtyForViewportCatchment();
 	/* Mark tiles dirty for redrawing and update selected waypoint if a different waypoint is already highlighted. */
-	if (sel && _viewport_highlight_waypoint != wp) {
+	if (sel && _viewport_highlight_waypoint != RecordOrNull(wp)) {
 		ClearViewportCatchment();
-		_viewport_highlight_waypoint = wp;
+		_viewport_highlight_waypoint = RecordOrNull(wp);
 		MarkCatchmentTilesDirty();
 	/* Mark tiles dirty for redrawing and clear waypoint selection if deselecting highlight. */
-	} else if (!sel && _viewport_highlight_waypoint == wp) {
+	} else if (!sel && _viewport_highlight_waypoint == RecordOrNull(wp)) {
 		MarkCatchmentTilesDirty();
 		_viewport_highlight_waypoint = nullptr;
 	}
@@ -3751,12 +2457,12 @@ void SetViewportWaypointRect(const Waypoint *wp, bool sel)
 {
 	SetWindowDirtyForViewportCatchment();
 	/* Mark tiles dirty for redrawing and update selected waypoint if a different waypoint is already highlighted. */
-	if (sel && _viewport_highlight_waypoint_rect != wp) {
+	if (sel && _viewport_highlight_waypoint_rect != RecordOrNull(wp)) {
 		ClearViewportCatchment();
-		_viewport_highlight_waypoint_rect = wp;
+		_viewport_highlight_waypoint_rect = RecordOrNull(wp);
 		MarkCatchmentTilesDirty();
 	/* Mark tiles dirty for redrawing and clear waypoint selection if deselecting highlight. */
-	} else if (!sel && _viewport_highlight_waypoint_rect == wp) {
+	} else if (!sel && _viewport_highlight_waypoint_rect == RecordOrNull(wp)) {
 		MarkCatchmentTilesDirty();
 		_viewport_highlight_waypoint_rect = nullptr;
 	}

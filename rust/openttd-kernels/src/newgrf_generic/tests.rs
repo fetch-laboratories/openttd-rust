@@ -290,7 +290,6 @@ fn ambient_map() -> TestMap {
     let map = TestMap::new(6, 6)
         .with_shared(|s| {
             s.sprite_groups = sprite_groups;
-            s.mark_dirty = crate::test_tables::noop1;
         })
         .with_movement();
     map.with_world(|w| {

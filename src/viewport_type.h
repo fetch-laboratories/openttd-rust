@@ -12,6 +12,8 @@
 
 #include "core/enum_type.hpp"
 #include "zoom_type.h"
+#include "vehicle_type.h"
+#include "abi-record-viewport.h"
 
 class LinkGraphOverlay;
 
@@ -28,18 +30,7 @@ using ViewportStringFlags = EnumBitSet<ViewportStringFlag, uint8_t>;
 /**
  * Data structure for viewport, display of a part of the world
  */
-struct Viewport {
-	int left;    ///< Screen coordinate left edge of the viewport
-	int top;     ///< Screen coordinate top edge of the viewport
-	int width;   ///< Screen width of the viewport
-	int height;  ///< Screen height of the viewport
-
-	int virtual_left;    ///< Virtual left coordinate
-	int virtual_top;     ///< Virtual top coordinate
-	int virtual_width;   ///< width << zoom
-	int virtual_height;  ///< height << zoom
-
-	ZoomLevel zoom; ///< The zoom level of the viewport.
+struct Viewport : ViewportRecord {
 	std::shared_ptr<LinkGraphOverlay> overlay;
 };
 

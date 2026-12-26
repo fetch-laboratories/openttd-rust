@@ -230,8 +230,7 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i6
 /// which gives the tile to nobody. It records the clear and releases the disasters targeting
 /// industry 7, as an industry deletion nested in the executed clear would.
 #[expect(unsafe_code, reason = "reads the shared table")]
-extern "C" fn mark_dirty(tile: u32) {
-    let tile = TileIndex::from_base(tile);
+fn mark_dirty(tile: TileIndex) {
     // SAFETY: The test's shared table outlives the command.
     let shared = unsafe { &*SHARED_TABLE.get() };
     let world = crate::map_func::World::new(shared);
@@ -269,7 +268,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     IDENTITY.set(identity);
     shared.company_identity = company_identity;
     shared.water_services = water_services;
-    shared.mark_dirty = mark_dirty;
+    crate::viewport::testing::observe_marks(mark_dirty);
     shared.vehicle_pool = VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot);
     let mut movement_world = crate::test_tables::SHARED;
     movement_world.map = fixture::statics();
@@ -300,7 +299,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
             owners: leak(crate::tile_owner::Services::TEST_TABLE),
             ..crate::test_tables::LANDSCAPE_TILES
         }),
-        ..crate::test_tables::LANDSCAPE
     }));
     crate::command_post::bind(command_post());
     let vehicles = vehicles();

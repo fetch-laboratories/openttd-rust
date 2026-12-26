@@ -1,0 +1,84 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | viewport::Services.add_signs": 1,
+      "rust/expanded.rs | viewport::Services.add_vehicles": 1,
+      "rust/expanded.rs | viewport::Services.draw_overlay": 1,
+      "rust/expanded.rs | viewport::Services.draw_strings": 1,
+      "rust/expanded.rs | viewport::Services.draw_tile": 1,
+      "rust/expanded.rs | viewport::Services.main_viewport": 1
+    },
+    "reason": "Six C++ bodies that drawing or creating a viewport calls: the draw procedure of a tile's type, the vehicles, the signs with the text effects, the strings they added, the link graph overlay, and the main window's viewport. Five slots go with this change: mark_dirty, mark_dirty_height of two tables, and the loader's display_opt and set_display_opt.",
+    "existing_alternatives": "Rust reading TileTypeProcs, Window and LinkGraphOverlay itself, which would pin C++ layouts that later work orders take apart.",
+    "retirement_condition": "Each slot when Rust owns the body it calls.",
+    "retiring_owner": "#1447 (draw_tile, add_vehicles); #1404 PR 1b (add_signs, draw_strings); #1516 (draw_overlay); #1507 PR 3 (main_viewport)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | _display_opt": 1,
+      "rust/expanded.rs | _draw_bounding_boxes": 1,
+      "rust/expanded.rs | _draw_dirty_blocks": 1,
+      "rust/expanded.rs | _facility_display_opt": 1,
+      "rust/expanded.rs | _invisibility_opt": 1,
+      "rust/expanded.rs | _slope_to_sprite_offset": 1,
+      "rust/expanded.rs | _thd": 1,
+      "rust/expanded.rs | _transparency_lock": 1,
+      "rust/expanded.rs | _transparency_opt": 1,
+      "rust/expanded.rs | _viewport_highlight_station": 1,
+      "rust/expanded.rs | _viewport_highlight_station_rect": 1,
+      "rust/expanded.rs | _viewport_highlight_town": 1,
+      "rust/expanded.rs | _viewport_highlight_waypoint": 1,
+      "rust/expanded.rs | _viewport_highlight_waypoint_rect": 1,
+      "rust/expanded.rs | openttd_rust_add_child_sprite": 1,
+      "rust/expanded.rs | openttd_rust_add_sortable_sprite": 1,
+      "rust/expanded.rs | openttd_rust_close_viewport": 1,
+      "rust/expanded.rs | openttd_rust_draw_common_tile_seq": 1,
+      "rust/expanded.rs | openttd_rust_draw_common_tile_seq_in_gui": 1,
+      "rust/expanded.rs | openttd_rust_draw_ground_sprite_at": 1,
+      "rust/expanded.rs | openttd_rust_draw_window_viewport": 1,
+      "rust/expanded.rs | openttd_rust_end_sprite_combine": 1,
+      "rust/expanded.rs | openttd_rust_initialize_viewport": 1,
+      "rust/expanded.rs | openttd_rust_mark_all_viewports_dirty": 1,
+      "rust/expanded.rs | openttd_rust_mark_tile_dirty": 1,
+      "rust/expanded.rs | openttd_rust_mark_viewport_dirty": 1,
+      "rust/expanded.rs | openttd_rust_offset_ground_sprite": 1,
+      "rust/expanded.rs | openttd_rust_start_sprite_combine": 1,
+      "rust/expanded.rs | openttd_rust_town_hide_local_authorities": 1,
+      "rust/expanded.rs | openttd_rust_town_show_local_authority": 1,
+      "rust/expanded.rs | openttd_rust_viewport_bind": 1,
+      "rust/expanded.rs | openttd_rust_viewport_do_draw": 1
+    },
+    "reason": "The variables of transparency.h, tilehighlight_func.h and the viewport, which the windows, the settings and viewport.cpp read and write in place under their C++ names; the slope's sprite offsets, which C++ tile procedures read; and the faces through which C++ adds sprites, draws, opens and closes a viewport and marks it dirty. openttd_rust_mark_viewport_dirty serves only the signs. Two exports go: the SSE4.1 test and StationRect::PtInExtendedRect.",
+    "existing_alternatives": "An accessor call for each of the C++ lines that use _thd and the display options, and a slot for each search of the local authority tree, which drawing makes for every tile.",
+    "retirement_condition": "Each export with its last C++ caller.",
+    "retiring_owner": "#1447 (adding sprites, the slope's sprites, MarkAllViewportsDirty); #1404 PR 1b (openttd_rust_mark_viewport_dirty); #1404 PR 2 (_thd, the highlighted records); #1405 (openttd_rust_viewport_do_draw); #1507 PR 3 (opening, drawing and closing a window's viewport); #1514 (the local authority tree); #1509 (_draw_bounding_boxes, _draw_dirty_blocks); #1513 (openttd_rust_draw_common_tile_seq_in_gui); openttd_rust_viewport_bind with the table's last slot; #1448 (the display options, MarkTileDirtyByTile)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-tilehighlight.h": 25,
+      "abi-record-viewport.h": 17,
+      "abi-table-viewport.h": 11
+    },
+    "reason": "Viewport, ViewportData and TileHighlightData were C++ structs in viewport_type.h, window_gui.h and tilehighlight_type.h; their members now come from the Rust records. The table is the one recorded under callback_slots.",
+    "existing_alternatives": "A second, handwritten C++ declaration of each record.",
+    "retirement_condition": "The records with their last C++ user, the table with its last slot.",
+    "retiring_owner": "#1507 PR 3 (the viewport); #1404 PR 2 and #1448 (the tile highlight); #1447, #1516 and #1507 PR 3 (the table)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/station-resolver-console.hpp": 6
+    },
+    "reason": "The station probe wraps the export that draws a ground sprite in the candidate, as it does for the export that draws a sprite, because DrawGroundSprite is inline there.",
+    "existing_alternatives": "Keeping DrawGroundSprite out of line in src/ for its one fixture.",
+    "retirement_condition": "With the station console adapter.",
+    "retiring_owner": "#736"
+  }
+]

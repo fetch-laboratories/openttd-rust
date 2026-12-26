@@ -17,6 +17,7 @@
 #include "landscape.h"
 #include "company_base.h"
 #include "town.h"
+#include "viewport_func.h"
 #include "rust/airport_resolver_ffi.h"
 #include "rust/services_station.h"
 

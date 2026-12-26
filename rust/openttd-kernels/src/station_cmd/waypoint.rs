@@ -43,6 +43,7 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::make_default_name;
 use crate::track_type::TrackBits;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::waypoint_base::WaypointRef;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -701,7 +702,7 @@ impl Ctx<'_> {
             world.set_custom_station_spec_index(tile, specindex.value);
             self.set_rail_station_tile_flags(tile, spec);
             world.set_rail_station_reservation(tile, reserved);
-            (self.shared.mark_dirty)(tile.base());
+            mark_tile_dirty_by_tile(self.shared, tile);
             crate::station_association::deallocate(self.shared, wp, old_specindex);
             if spec.is_null() {
                 (self.s.close_station_inspect)(tile.base());
@@ -942,7 +943,7 @@ impl Ctx<'_> {
                     1,
                 );
             };
-            (self.shared.mark_dirty)(cur_tile.base());
+            mark_tile_dirty_by_tile(self.shared, cur_tile);
         }
         (self.command.infrastructure_dirty)(owner.base());
     }
@@ -1014,7 +1015,7 @@ impl Ctx<'_> {
             world.get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
-        (self.shared.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared, tile);
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(self.shared.water_services)() };
         crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);

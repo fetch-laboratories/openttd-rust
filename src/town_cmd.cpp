@@ -60,7 +60,6 @@
 #include "rust/services_object.h"
 #include "rust/presentation_services.h"
 #include "rust/services_rail.h"
-#include "town_kdtree.h"
 #include "townname_func.h"
 #include "core/random_func.hpp"
 #include "core/backup_type.hpp"

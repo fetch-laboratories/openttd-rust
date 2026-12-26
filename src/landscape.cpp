@@ -106,12 +106,6 @@ const TileTypeProcs * const _tile_type_procs[16] = {
 	&_tile_type_object_procs,       ///< Callback functions for MP_OBJECT tiles
 };
 
-/** landscape slope => sprite */
-extern const uint8_t _slope_to_sprite_offset[32] = {
-	0, 1, 2, 3, 4, 5, 6,  7, 8, 9, 10, 11, 12, 13, 14, 0,
-	0, 0, 0, 0, 0, 0, 0, 16, 0, 0,  0, 17,  0, 15, 18, 0,
-};
-
 /**
  * Description of the snow line throughout the year.
  *
@@ -609,7 +603,6 @@ const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcep
 	static const OpenTTDLandscapeCommandServices services{
 		.commands = &GetRustCommandServices(),
 		.costs = &GetRustCommandCostServices(),
-		.mark_dirty_height = RustMarkTileDirtyAtHeight,
 		.shared = &GetRustSharedServices(),
 		.tile_procs = &tiles,
 	};

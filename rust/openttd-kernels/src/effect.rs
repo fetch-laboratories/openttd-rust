@@ -955,8 +955,8 @@ mod tests {
         OBSERVED.with(|o| f(&mut o.borrow_mut()))
     }
 
-    extern "C" fn mark_dirty(tile: u32) {
-        observe(|o| o.dirty.push(tile));
+    fn mark_dirty(tile: TileIndex) {
+        observe(|o| o.dirty.push(tile.base()));
     }
     extern "C" fn viewport(_: VehicleRef) {
         observe(|o| o.viewports += 1);
@@ -987,7 +987,7 @@ mod tests {
     fn tables_over_the_map() -> Tables<'static> {
         let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
-        shared.mark_dirty = mark_dirty;
+        crate::viewport::testing::observe_marks(mark_dirty);
         // `GetSlopePixelZ` reaches the map through the movement table's shared one.
         shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: Box::leak(Box::new(shared)),
@@ -1373,10 +1373,7 @@ mod tests {
         map.set_tile_type(tile, TileType::MP_INDUSTRY);
         let t = tables_over_the_map();
         let animation = Box::leak(Box::new(crate::animated_tile::Services {
-            shared: Box::leak(Box::new(Services {
-                mark_dirty: crate::test_tables::noop1,
-                ..*t.shared
-            })),
+            shared: t.shared,
             ..crate::test_tables::ANIMATION
         }));
         let previous = crate::animated_tile::exchange(animation);

@@ -1,7 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 #pragma once
 #include "sprite.h"
-/* DrawTileSeqStruct derives SpriteBounds and DrawTileSpriteSpan derives DrawTileSprites, which has
+#include "tile_cmd.h"
+/* TileInfo derives Coord3D, DrawTileSeqStruct derives SpriteBounds and DrawTileSpriteSpan derives DrawTileSprites, which has
  * a virtual table, so offsetof is conditionally supported; every offset is checked under each ABI. */
 static void SpriteLayouts()
 {

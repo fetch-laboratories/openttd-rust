@@ -156,9 +156,9 @@ fn make_old_house() {
 /// between, are recorded from the map: `ClearMakeHouseTile`'s `MakeHouseTile` and
 /// `DoClearSquare`'s `MakeClear`. The synthetic map has no docking tiles and no water
 /// neighbours.
-extern "C" fn mark_dirty(tile: u32) {
+fn mark_dirty(index: TileIndex) {
     with(|w| w.dirty += 1);
-    let index = TileIndex::from_base(tile);
+    let tile = index.base();
     let (kind, house) = with_map(|map| {
         let kind = map.kind(index);
         let house = (kind == TileType::MP_HOUSE).then(|| {
@@ -167,6 +167,9 @@ extern "C" fn mark_dirty(tile: u32) {
         });
         (kind, house)
     });
+    if kind == TileType::MP_CLEAR {
+        CLEARED_SQUARE.set(true);
+    }
     with(|w| {
         if let Some(house) = house {
             w.writes.push((tile, house));
@@ -299,11 +302,6 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
     let ok = !NEXT_IS_HANDLER_RESULT.take() || with(|w| !w.clear_fails);
     // SAFETY: A live fixture cost.
     unsafe { *flag(cost) = ok };
-}
-/// `DoClearSquare`'s redraw, in an executed `ClearTile_Clear` only.
-extern "C" fn landscape_mark_dirty(tile: u32) {
-    CLEARED_SQUARE.set(true);
-    mark_dirty(tile);
 }
 /// The landscape command's one `cost.AddCost(clear_tile_proc(...))` per clear: count each
 /// clear (a placement's tests apart, which clear no square) and apply its result.
@@ -446,7 +444,7 @@ fn fixture_services() -> *mut Services {
     let mut movement = MOVEMENT;
     movement.shared = leak(movement_world);
     services.movement = leak(movement);
-    services.mark_dirty = mark_dirty;
+    crate::viewport::testing::observe_marks(mark_dirty);
     services.water_services = water_services;
     services.station_catchment = station_catchment;
     services.map = crate::map_func::fixture::statics();
@@ -481,8 +479,7 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut tiles = LANDSCAPE_TILES;
     tiles.owners = leak(owners);
     // SAFETY: Read once, before any later override; the copy keeps the setup's services.
-    let mut landscape_world = unsafe { services.read() };
-    landscape_world.mark_dirty = landscape_mark_dirty;
+    let landscape_world = unsafe { services.read() };
     let landscape_world = leak(landscape_world);
     // `Do` reads the map through the command table's shared table, as the landscape owner
     // reads it through its own: both are the one native shared table.

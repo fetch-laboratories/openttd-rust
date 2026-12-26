@@ -118,9 +118,8 @@ public:
 
 	void OnPaint() override
 	{
-		extern const Waypoint *_viewport_highlight_waypoint;
 		this->SetWidgetDisabledState(WID_W_CATCHMENT, !this->wp->IsInUse());
-		this->SetWidgetLoweredState(WID_W_CATCHMENT, _viewport_highlight_waypoint == this->wp);
+		this->SetWidgetLoweredState(WID_W_CATCHMENT, _viewport_highlight_waypoint == &this->wp->Record());
 
 		this->DrawWidgets();
 	}

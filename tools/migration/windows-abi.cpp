@@ -82,6 +82,7 @@
 #include "rust/town_founding_ffi.h"
 #include "abi-table-town_founding.h"
 #include "rust/town_ffi.h"
+#include "tilehighlight_type.h"
 #include "town.h"
 #include "rust/train_ffi.h"
 #include "rust/train_reservation_ffi.h"

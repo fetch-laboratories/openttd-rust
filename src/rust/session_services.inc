@@ -33,7 +33,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.visits = &GetRustVehicleVisits(),
 		.world = []() noexcept { return &GetRustWorldServices(); },
 
-		.display_opt = &_display_opt,
 		.file_to_saveload_abstract = &_file_to_saveload.ftype.abstract,
 		.is_network_server = &_is_network_server,
 
