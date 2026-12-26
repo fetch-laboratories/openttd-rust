@@ -89,7 +89,8 @@ jobs:
         # covers Clang, SDL2 and Dedicated. Native runs all three: Clang so its annotation check
         # sees Clang-only C++ test warnings before the queue (#904: #885's
         # -Wmissing-field-initializers), and Dedicated, on a free runner and shorter than Quick,
-        # because each Dedicated-only error reached the queue first (#1573: #1358, #1359, #1567).
+        # because each Dedicated-only error first failed in the queue (#1358, #1359) or a paid
+        # platform run (#1567) (#1573).
         flavour: ${{ fromJSON((inputs.profile == 'platform' || inputs.profile == 'full' || inputs.profile == 'native' || (inputs.checkout-ref == '' && github.event_name == 'push')) && '["clang","sdl2","dedicated"]' || '["sdl2"]') }}
 
     name: Linux (${{ matrix.flavour == 'clang' && 'Clang' || matrix.flavour == 'dedicated' && 'GCC - Dedicated' || 'GCC - SDL2' }})
