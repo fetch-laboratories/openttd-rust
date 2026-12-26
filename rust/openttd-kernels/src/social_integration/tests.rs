@@ -7,7 +7,7 @@ use crate::debug::tests::take;
 use crate::fileio_func::fixture::TestSearchPaths;
 use crate::map_func::fixture::TestMap;
 use crate::rev::RevisionVariables;
-use crate::services::Services as Shared;
+use crate::services::{ByteSpan, Services as Shared};
 use crate::test_kit::{TestDir, leak};
 use std::ffi::c_uint;
 use std::sync::Mutex;
@@ -121,72 +121,54 @@ const FUNCTIONS: [(GetInfo, Init); 7] = [
     (get_info_of::<6>, init_of::<6>),
 ];
 
-/// `RustBytesAssign(error, text)`.
-#[expect(unsafe_code, reason = "assigns the caller's live bytes")]
-fn assign(error: *mut c_void, text: &str) {
-    // SAFETY: The table's contract.
-    unsafe { *error.cast::<NativeVec<u8>>() = NativeVec::from_vec(text.into()) };
-}
-
 /// The name of a file without its folder and the common end.
-#[expect(unsafe_code, reason = "reads the call's bytes")]
-fn stem(filename: ByteSpan) -> String {
-    // SAFETY: The caller's bytes are live for the call.
-    let filename = String::from_utf8(unsafe { filename.bytes() }.to_vec()).expect("UTF-8");
+fn stem(filename: &[u8]) -> String {
+    let filename = String::from_utf8(filename.to_vec()).expect("UTF-8");
     let name = filename.rsplit(std::path::MAIN_SEPARATOR).next();
     let name = name.and_then(|name| name.strip_suffix(EXTENSION));
     name.expect("a plugin's file").to_owned()
 }
 
 /// A handle that is 100 above the plugin's number, or `no-info` and `no-init` as 1 and 2.
-extern "C" fn open_library(filename: ByteSpan, error: *mut c_void) -> *mut c_void {
-    let name = stem(filename);
-    let handle = match name.as_str() {
+fn open(filename: &[u8]) -> Loaded {
+    let handle = match stem(filename).as_str() {
         "no-info" => 1,
         "no-init" => 2,
-        "unloadable" => {
-            assign(error, "cannot open");
-            return std::ptr::null_mut();
-        }
+        "unloadable" => return Err(b"cannot open".to_vec()),
         number => 100 + number.parse::<usize>().expect("a plugin's number"),
     };
-    std::ptr::without_provenance_mut(handle)
+    Ok(NonNull::new(std::ptr::without_provenance_mut(handle)).expect("a handle above zero"))
 }
 
-#[expect(unsafe_code, reason = "reads the call's bytes")]
-extern "C" fn get_function(
-    library: *mut c_void,
-    symbol_name: ByteSpan,
-    error: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: The caller's bytes are live for the call.
-    let init = match unsafe { symbol_name.bytes() } {
+fn get_function(library: NonNull<c_void>, symbol_name: &[u8]) -> Loaded {
+    let init = match symbol_name {
         b"SocialIntegration_v1_GetInfo" => false,
         b"SocialIntegration_v1_Init" => true,
         name => panic!("{}", name.escape_ascii()),
     };
-    let (getinfo_func, init_func) = match library.addr() {
-        1 => {
-            assign(error, "no symbol");
-            return std::ptr::null_mut();
-        }
-        2 if init => {
-            assign(error, "no other symbol");
-            return std::ptr::null_mut();
-        }
+    let (getinfo_func, init_func) = match library.addr().get() {
+        1 => return Err(b"no symbol".to_vec()),
+        2 if init => return Err(b"no other symbol".to_vec()),
         2 => FUNCTIONS[0],
         handle => FUNCTIONS[handle - 100],
     };
-    if init {
+    let function = if init {
         init_func as *mut c_void
     } else {
         getinfo_func as *mut c_void
-    }
+    };
+    Ok(NonNull::new(function).expect("a function"))
 }
 
-extern "C" fn close_library(library: *mut c_void) {
+fn close(library: NonNull<c_void>) {
     log(format!("close {}", library.addr()));
 }
+
+static LOADER: Loader = Loader {
+    close,
+    get_function,
+    open,
+};
 
 extern "C" fn revision() -> *const RevisionVariables {
     leak(RevisionVariables {
@@ -207,16 +189,11 @@ fn load(names: &[&str]) {
         directory.write(&format!("social_integration/{name}{EXTENSION}"), b"");
     }
     let _paths = TestSearchPaths::new(&directories.iter().collect::<Vec<_>>());
-    let services = leak(Services {
-        close_library,
-        get_function,
-        open_library,
-        shared: leak(Shared {
-            revision,
-            ..crate::test_tables::SHARED
-        }),
+    let shared = leak(Shared {
+        revision,
+        ..crate::test_tables::SHARED
     });
-    initialize(services, true);
+    initialize(shared, &LOADER, true);
 }
 
 #[expect(unsafe_code, reason = "reads the live plugins")]

@@ -18,9 +18,7 @@ import json
 import math
 import os
 import shutil
-import subprocess
 import sys
-import threading
 from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -32,7 +30,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, newgrf_drawing
+from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
@@ -1386,51 +1384,16 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-_BUILDING = threading.Lock()
-
-
-def library(folder: Path, env: dict[str, str]) -> Path:
-    """Compile the library once in a run. Not with Cargo, which would resolve the whole
-    workspace's crates, from the network on a machine that has none of them."""
-    finished = folder / "gui-input/libopenttd_gui_input.so"
-    with _BUILDING:
-        if finished.is_file():
-            return finished
-        finished.parent.mkdir(parents=True, exist_ok=True)
-        partial = finished.with_suffix(".partial")
-        command = [
-            *("rustc", "--edition", "2024", "--crate-name", "openttd_gui_input"),
-            *("--crate-type", "cdylib", "-O", "-C", "panic=abort"),
-            *(str(LIBRARY_SOURCE), "-o", str(partial)),
-        ]
-        built = subprocess.run(
-            command, cwd=ROOT, env=env, capture_output=True, text=True
-        )
-        if built.returncode:
-            raise RuntimeError(f"the gui input library does not build:\n{built.stderr}")
-        partial.rename(finished)
-    return finished
-
-
-def address_sanitizer(env: dict[str, str]) -> str:
-    """The full path of ASan's library, which must load before any other; the dynamic
-    linker does not find it by its bare name."""
-    found = subprocess.run(
-        ["gcc", "-print-file-name=libasan.so"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    if not Path(found).is_absolute():
-        raise RuntimeError("gcc has no libasan.so")
-    return found
-
-
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
-    libraries = [str(library(job.out, job.env))]
+    libraries = [
+        str(
+            preload.library(
+                LIBRARY_SOURCE, "openttd_gui_input", job.out / "gui-input", job.env
+            )
+        )
+    ]
     if sanitized():
-        libraries.insert(0, address_sanitizer(job.env))
+        libraries.insert(0, preload.address_sanitizer(job.env))
     save = comparable_save(scenario, job)
     if SCRIPTS[scenario["gui"]].newgrf_lookups:
         save = newgrf_drawing.lookup_save(save, save.parent)

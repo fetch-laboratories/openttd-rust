@@ -1061,6 +1061,11 @@ ORIGINAL_STATICS = (
         "src/network/network.cpp: _broadcast_list",
     ),
     OriginalStatic(
+        f"{RUST}/crashlog.rs",
+        "MESSAGE",
+        "src/crashlog.h: message",
+    ),
+    OriginalStatic(
         f"{RUST}/social_integration.rs",
         "PLUGINS",
         "src/social_integration.cpp: _plugins",
@@ -1094,11 +1099,6 @@ ORIGINAL_STATICS = (
         f"{RUST}/window/desc.rs",
         "WINDOWS_FILE",
         "src/window.cpp: _windows_file",
-    ),
-    OriginalStatic(
-        f"{RUST}/window/desc.rs",
-        "WINDOW_DESCS",
-        "src/window.cpp: _window_descs",
     ),
     OriginalStatic(
         f"{RUST}/window/list.rs",

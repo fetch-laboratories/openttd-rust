@@ -98,6 +98,13 @@ static VALID_SEARCHPATHS: GameState<NativeVec<Searchpath>> = GameState::new(Nati
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static PERSONAL_DIR: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
+/// `_personal_dir`.
+#[expect(unsafe_code, reason = "borrows a static that only the startup changes")]
+pub(crate) fn personal_dir() -> &'static [u8] {
+    // SAFETY: The module's contract.
+    unsafe { &*PERSONAL_DIR.get() }
+}
+
 /// `_do_scan_working_directory`: whether the working directory should be scanned.
 static DO_SCAN_WORKING_DIRECTORY: GameState<bool> = GameState::new(true);
 

@@ -54,7 +54,6 @@
 #include "../road_internal.h"
 #include "../spriteloader/sprite_file_type.hpp"
 #include "../pbs.h"
-#include "../thread.h"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"
 #include "services_linkgraph.h"
@@ -140,10 +139,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* NewGRF files and callbacks. */
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
-	.init_thread = [](OpenTTDByteSpan name) noexcept {
-		SetCurrentThreadName(std::string{RustByteSpanView(name)});
-		CrashLog::InitThread();
-	},
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.string_data = [](const void *ptr, size_t *length) noexcept {
 		const std::string &str = *static_cast<const std::string *>(ptr);

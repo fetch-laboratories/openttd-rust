@@ -203,6 +203,9 @@ struct WindowDesc : OpenTTDWindowDesc {
 
 	const std::source_location source_location; ///< Source location of this definition
 
+	/** Get the nested widget parts describing the window. */
+	std::span<const NWidgetPart> Parts() const { return {this->nwid_parts, this->nwid_part_count}; }
+
 	static void LoadFromConfig() { openttd_rust_window_desc_load_from_config(); }
 	static void SaveToConfig() { openttd_rust_window_desc_save_to_config(); }
 
@@ -214,6 +217,16 @@ private:
 	WindowDesc(const WindowDesc &) = delete;
 	WindowDesc& operator=(const WindowDesc &) = delete;
 };
+
+/**
+ * List of WindowDescs. WindowDesc is a self-registering class so all WindowDescs will be included in the list.
+ * @return The descriptions.
+ */
+inline std::span<const WindowDesc * const> WindowDescs()
+{
+	const RustVector<WindowDesc *> &descs = *openttd_rust_window_descs();
+	return {descs.begin(), descs.end()};
+}
 
 /** State of a sort direction button. */
 enum SortButtonState : uint8_t {

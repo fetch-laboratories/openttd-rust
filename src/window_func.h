@@ -25,7 +25,6 @@ inline int GetMainViewBottom() { return openttd_rust_get_main_view_bottom(); }
 
 inline void InitWindowSystem() { openttd_rust_init_window_system(); }
 inline void UnInitWindowSystem() { openttd_rust_uninit_window_system(); }
-inline void ResetWindowSystem() { openttd_rust_reset_window_system(); }
 void SetupColoursAndInitialWindow();
 void InputLoop();
 
