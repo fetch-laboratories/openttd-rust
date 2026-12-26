@@ -173,15 +173,14 @@ fn draw_layout_line(
     let mut min_x = left; // The minimum x position to draw normal glyphs on.
     let mut max_x = right; // The maximum x position to draw normal glyphs on.
 
-    // Whether we need to do truncation, and then the layout for truncation ellipsis with its
-    // width.
+    // Whether we need to do truncation.
     let truncation = (truncation && max_w < w).then(|| {
         // Assumption may be made that all fonts of a run are of the same size.
         // In any case, we'll use these dots for the abbreviation, so even if
         // another size would be chosen it won't have truncated too little for
         // the truncation dots.
-        let layout = Layouter::new(get_ellipsis(), i32::MAX, first_run.font.size);
-        let width = layout.get_bounds().0.cast_signed();
+        let layout = Layouter::new(get_ellipsis(), i32::MAX, first_run.font.size); // Layout for truncation ellipsis.
+        let width = layout.get_bounds().0.cast_signed(); // Width of the ellipsis string.
         (layout, width)
     });
     if let Some((_, truncation_width)) = truncation {

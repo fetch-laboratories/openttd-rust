@@ -56,7 +56,18 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 # The parts of the command, by the first part of the names of their steps.
 SECTIONS = (
     *("rect", "polygon", "line", "outline", "box", "sprite", "sub-sprite"),
-    *("text-sprite", "char", "text", "lines", "measure", "size", "rgba", "picker", "dpi", "scroll"),
+    *(
+        "text-sprite",
+        "char",
+        "text",
+        "lines",
+        "measure",
+        "size",
+        "rgba",
+        "picker",
+        "dpi",
+        "scroll",
+    ),
     *("cursor", "dirty", "redraw", "scale", "speed", "complete"),
 )
 
