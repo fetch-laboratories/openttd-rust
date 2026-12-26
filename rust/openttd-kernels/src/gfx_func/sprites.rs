@@ -16,7 +16,7 @@ use crate::fontcache::truetypefontcache::{get_glyph, map_char_to_glyph};
 use crate::game_state::GameState;
 use crate::geometry_type::{Dimension, Point, Rect, centre_bounds};
 use crate::gfx_type::{
-    DrawPixelInfo, FontSize, PaletteID, SpriteID, SpriteType, SubSprite, TextColour,
+    DrawPixelInfo, FontSize, PaletteID, PixelColour, SpriteID, SpriteType, SubSprite, TextColour,
 };
 use crate::newgrf_debug::{pick_sprite, picks_sprites};
 use crate::palette::cur_palette_colour;
@@ -38,9 +38,7 @@ use std::ffi::c_void;
 static COLOUR_REMAP: GameState<*mut u8> = GameState::new(std::ptr::null_mut());
 
 /// `_string_colourremap`: recoloursprite for stringdrawing. The grf loader ensures that
-/// `SpriteType::Font` sprites only use colours 0 to 2. C++ reads the colour of the underline.
-#[unsafe(export_name = "_string_colourremap")]
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+/// `SpriteType::Font` sprites only use colours 0 to 2.
 static STRING_COLOURREMAP: GameState<[u8; 3]> = GameState::new([0; 3]);
 
 /// Set `_colour_remap_ptr`.
@@ -56,7 +54,7 @@ fn set_colour_remap_ptr(remap: *mut u8) {
     clippy::cast_possible_truncation,
     reason = "stores to the module's static; the original cuts a palette colour to `uint8_t`"
 )]
-pub(crate) fn set_colour_remap(colour: TextColour) {
+pub(super) fn set_colour_remap(colour: TextColour) {
     if colour == TextColour::TC_INVALID {
         return;
     }
@@ -78,6 +76,15 @@ pub(crate) fn set_colour_remap(colour: TextColour) {
         remap.add(2).write(u8::from(!no_shade));
     }
     set_colour_remap_ptr(remap);
+}
+
+/// `_string_colourremap[1]`: the colour that [`set_colour_remap`] set last.
+#[expect(unsafe_code, reason = "a load of the module's static")]
+pub(super) fn string_colour() -> PixelColour {
+    // SAFETY: The contract of `gfx_func`; one load within the array.
+    PixelColour {
+        p: unsafe { (*STRING_COLOURREMAP.get())[1] },
+    }
 }
 
 /// Set the remap to a recolour sprite, whose colours follow its first byte.
@@ -102,11 +109,13 @@ pub(crate) fn draw_char_centered(c: u32, r: Rect, colour: TextColour) {
             get_character_width(FontSize::FS_NORMAL, c).into(),
         ),
         centre_bounds(r.top, r.bottom, get_height(FontSize::FS_NORMAL)),
+        &cur_dpi(),
     );
 }
 
-/// `GfxMainBlitter` of the sprite of a glyph, in the colours that [`set_colour_remap`] set.
-pub(crate) fn draw_glyph(sprite: *const Sprite, x: i32, y: i32) {
+/// `GfxMainBlitter` of the sprite of a glyph to `dpi`, in the colours that [`set_colour_remap`]
+/// set.
+pub(super) fn draw_glyph(sprite: *const Sprite, x: i32, y: i32, dpi: &DrawPixelInfo) {
     let image = Image {
         sprite,
         sprite_id: SPR_CURSOR_MOUSE,
@@ -115,7 +124,7 @@ pub(crate) fn draw_glyph(sprite: *const Sprite, x: i32, y: i32) {
         mode: BlitterMode::ColourRemap,
         sub: None,
     };
-    gfx_blitter::<1, true>(&image, ZoomLevel::Min, &cur_dpi());
+    gfx_blitter::<1, true>(&image, ZoomLevel::Min, dpi);
 }
 
 /// `GetSpriteSize`: get the size of a sprite at a zoom level, in pixels, and the sprite position
@@ -515,16 +524,6 @@ pub unsafe extern "C" fn openttd_rust_draw_char_centered(
     draw_char_centered(c, unsafe { r.read() }, colour);
 }
 
-/// `GfxMainBlitter` of a glyph, for the C++ text drawing.
-///
-/// # Safety
-/// `sprite` came from the font cache, and nothing loaded another sprite since.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_glyph(sprite: *const Sprite, x: i32, y: i32) {
-    draw_glyph(sprite, x, y);
-}
-
 /// `DrawSprite`.
 ///
 /// # Safety
@@ -596,11 +595,4 @@ pub unsafe extern "C" fn openttd_rust_get_sprite_size(
             offset.write(position);
         }
     }
-}
-
-/// `SetColourRemap`, for the C++ text drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_colour_remap(colour: TextColour) {
-    set_colour_remap(colour);
 }

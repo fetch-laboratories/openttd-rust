@@ -493,13 +493,13 @@ impl Layouter {
 
     /// The lines.
     #[expect(unsafe_code, reason = "views of the lines this owns a share of")]
-    fn lines(&self) -> impl ExactSizeIterator<Item = &LayoutLine> {
+    pub(crate) fn lines(&self) -> impl ExactSizeIterator<Item = &LayoutLine> {
         // SAFETY: Each pointer is a share of its line until `self` drops.
         self.0.iter().map(|&line| unsafe { &*line })
     }
 
     /// `GetBounds`: get the boundaries of this paragraph, its width and its height.
-    fn get_bounds(&self) -> (u32, u32) {
+    pub(crate) fn get_bounds(&self) -> (u32, u32) {
         self.lines().fold((0, 0), |(width, height), l| {
             // A negative width counts as a large one, as in the original.
             (

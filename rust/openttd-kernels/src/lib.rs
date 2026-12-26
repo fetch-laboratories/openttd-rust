@@ -128,6 +128,7 @@ mod gamelog_internal;
 mod genland;
 mod genworld;
 
+mod geometry_func;
 mod geometry_type;
 mod gfx_func;
 mod gfx_layout;

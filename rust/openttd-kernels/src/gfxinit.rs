@@ -55,6 +55,8 @@ crate::abi::service_table! {
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
         /// `VideoDriver::GetInstance()->AfterBlitterChange()`.
         pub after_blitter_change: extern "C" fn() -> u8,
+        /// `WidgetDimensions::scaled.bevel.top`: the height of the line below underlined text.
+        pub bevel_top: *const u8,
         /// `_blitter_autodetected`: was the blitter autodetected or specified by the user?
         pub blitter_autodetected: *const bool,
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
