@@ -82,12 +82,12 @@ Running beside the ports, without a slot: **#1533** (memory check: the tool chan
 
 Planned and reviewed, waiting only for a slot:
 1. **#1399 PR 2** (57 of the 76 console commands and all aliases; about 4,650), in phase 4: it takes the next free slot. The other 19 wait for #730 PR 5.
-2. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
-
-Being planned: **#1406** (save codec). #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it, #1321 PR 3 and #1399 PR 2, and ends phase 4.
+2. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
+3. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
 Planned and reviewed, waiting on an open port:
 - **#1321 PR 3** (configuration files; about 3,300; it closes the issue), after #1501 PR 2 (#1546), which edits `settings.cpp`.
+- **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it, #1321 PR 3 and #1399 PR 2, and ends phase 4.
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
