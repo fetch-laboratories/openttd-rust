@@ -17,7 +17,6 @@
 
 #include "safeguards.h"
 
-extern std::string _hotkeys_file;
 extern std::string _log_file;
 
 /* fileio_type.rs and fileio_func.rs number these. */
@@ -208,10 +207,6 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 #else
 		.determine_base_paths = [](OpenTTDByteSpan) noexcept {}, // Rust has the body.
 #endif
-		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
-			std::string config_dir{RustByteSpanView(span)};
-			_hotkeys_file = config_dir + "hotkeys.cfg";
-		},
 	};
 	openttd_rust_determine_paths(RustByteSpan(exe), only_local_path, setup);
 
@@ -322,18 +317,4 @@ uint FileScanner::Scan(std::string_view extension, const std::string &directory,
 std::optional<FileHandle> FileHandle::Open(const std::string &filename, std::string_view mode)
 {
 	return FileHandle::Adopt(openttd_rust_file_open(RustByteSpan(filename), RustByteSpan(mode)));
-}
-
-/**
- * Create the RandomAccesFile.
- * @param filename Name of the file at the disk.
- * @param subdir   The sub directory to search this file in.
- */
-RandomAccessFile::RandomAccessFile(std::string_view filename, Subdirectory subdir)
-{
-	switch (openttd_rust_random_access_file_open(this, RustByteSpan(filename), subdir)) {
-		case 1: UserError("Cannot open file '{}'", filename);
-		case 2: UserError("Cannot read file '{}'", filename);
-		default: break;
-	}
 }

@@ -294,8 +294,6 @@ crate::abi::service_table! {
         pub admin_console_updates: extern "C" fn() -> bool,
         /// `IConsoleClearBuffer()`.
         pub clear_buffer: extern "C" fn(),
-        /// `IConsoleClose()`.
-        pub close: extern "C" fn(),
         /// `IConsoleGUIFree`.
         pub gui_free: extern "C" fn(),
         /// `IConsoleGUIInit`.
@@ -304,8 +302,6 @@ crate::abi::service_table! {
         pub gui_print: extern "C" fn(u16, ByteSpan),
         /// `IsValidConsoleColour(c)`, which only an assertion asks.
         pub is_valid_console_colour: extern "C" fn(u16) -> bool,
-        /// `MakeScreenshot(t, name, width, height)`.
-        pub make_screenshot: extern "C" fn(u8, ByteSpan, u32, u32),
         /// `_network_dedicated`.
         pub network_dedicated: *const bool,
         /// `SlErrorCorrupt(msg)`, whose exception goes to the slot, a [`ConsoleException`].

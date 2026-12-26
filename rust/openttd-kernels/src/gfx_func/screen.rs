@@ -10,6 +10,7 @@
 
 use super::cursor::{cursor, undraw_mouse_cursor, update_cursor_size};
 use super::load_string_width_table;
+use crate::backup_type::CurDpiBackup;
 use crate::blitter::{ScrollArea, current_blitter};
 use crate::fontcache::clear_font_caches;
 use crate::game_state::GameState;
@@ -100,10 +101,14 @@ macro_rules! loads {
 loads! {
     /// `_ctrl_pressed`: is Ctrl pressed?
     ctrl_pressed: bool = CTRL_PRESSED;
+    /// `_dirkeys`: 1 = left, 2 = up, 4 = right, 8 = down
+    dirkeys: u8 = DIRKEYS;
     /// `_dirty_block_colour`: the colour of the dirty blocks that are shown.
     dirty_block_colour: u32 = DIRTY_BLOCK_COLOUR;
     /// `_font_zoom`: sprite font zoom level (not clamped).
     font_zoom: ZoomLevel = FONT_ZOOM;
+    /// `_fullscreen`.
+    fullscreen: bool = FULLSCREEN;
     /// `_gui_scale`: GUI scale, 100 is 100%.
     gui_scale: i32 = GUI_SCALE;
     /// `_gui_zoom`: GUI zoom level.
@@ -186,6 +191,42 @@ pub(crate) fn replace_cur_dpi(dpi: *mut DrawPixelInfo) -> *mut DrawPixelInfo {
 pub(super) fn draw_to_screen() {
     // SAFETY: The contract of `gfx_func`.
     unsafe { CUR_DPI.get().write(SCREEN.get()) };
+}
+
+/// The `AutoRestoreBackup`s with which a screenshot draws elsewhere than on the screen: of
+/// `_screen`, `_screen_disable_anim` and `_cur_dpi`. All three are restored when it goes out of
+/// scope.
+#[must_use]
+pub(crate) struct ScreenBackup {
+    screen: DrawPixelInfo,
+    disable_anim: bool,
+    _dpi: CurDpiBackup,
+}
+
+impl ScreenBackup {
+    /// Draw to `screen`, without palette animation, through the record `dpi`, which outlives this.
+    #[expect(unsafe_code, reason = "stores to this module's variables")]
+    pub(crate) fn draw_without_animation(screen: DrawPixelInfo, dpi: *mut DrawPixelInfo) -> Self {
+        // SAFETY: The contract of `gfx_func`; the stores take no reference.
+        unsafe {
+            Self {
+                screen: SCREEN.get().replace(screen),
+                disable_anim: SCREEN_DISABLE_ANIM.get().replace(true),
+                _dpi: CurDpiBackup::with(dpi),
+            }
+        }
+    }
+}
+
+impl Drop for ScreenBackup {
+    #[expect(unsafe_code, reason = "stores to this module's variables")]
+    fn drop(&mut self) {
+        // SAFETY: As above.
+        unsafe {
+            SCREEN_DISABLE_ANIM.get().write(self.disable_anim);
+            SCREEN.get().write(self.screen);
+        }
+    }
 }
 
 /// Set `_support8bpp`, as the settings do.

@@ -175,6 +175,7 @@ inline Point AlignInitialConstructionToolbar(int window_width)
 }
 
 struct HotkeyList;
+struct OpenTTDHotkeyList;
 
 struct WindowDesc;
 #include "abi-record-window_desc.h"

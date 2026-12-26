@@ -487,6 +487,13 @@ pub(crate) fn window_highlight_colour() -> bool {
     unsafe { WINDOW_HIGHLIGHT_COLOUR.get().read() }
 }
 
+/// `_window_highlight_colour = colour`.
+#[expect(unsafe_code, reason = "one store of the module's static")]
+pub(crate) fn set_window_highlight_colour(colour: bool) {
+    // SAFETY: The module's contract.
+    unsafe { WINDOW_HIGHLIGHT_COLOUR.get().write(colour) };
+}
+
 /// `SortButtonState`: state of a sort direction button.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -510,12 +517,16 @@ impl_enum_bitset!(WindowFlags, WindowFlag, u16; test, set, reset);
 pub struct WindowFlag(u8);
 
 impl WindowFlag {
+    /// Window timeout counter.
+    pub const Timeout: Self = Self(0);
     /// Window is being resized towards the right.
     pub const SizingRight: Self = Self(2);
     /// Window is being resized towards the left.
     pub const SizingLeft: Self = Self(3);
     /// Window is made sticky by user
     pub const Sticky: Self = Self(4);
+    /// Window does not do autoscroll.
+    pub const DisableVpScroll: Self = Self(5);
     /// Window white border counter bit mask.
     pub const WhiteBorder: Self = Self(6);
     /// Window has a widget that has a highlight.
@@ -805,9 +816,17 @@ crate::abi::service_table! {
         pub edit_box_lost_focus: extern "C" fn(),
         /// `GetToolbarMaximalImageSize()`.
         pub get_toolbar_maximal_image_size: extern "C" fn(*mut Dimension),
+        /// `QueryString::HandleEditBox(w, widget)` of a `QueryString`, which blinks its caret.
+        pub handle_edit_box: extern "C" fn(*mut WindowRecord, WidgetID, *mut c_void),
+        /// `w->HandleEditBoxKey(widget, key, keycode)`.
+        pub handle_edit_box_key: extern "C" fn(*mut WindowRecord, WidgetID, u32, u16) -> EventState,
         /// Call the function of a part of type `WPT_FUNCTION`. Rust owns the widget that it
         /// returns, or gets null.
         pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
+        /// `NetworkDrawChatMessage()`.
+        pub network_draw_chat_message: extern "C" fn(),
+        /// `ProcessPendingPerformanceMeasurements()`.
+        pub process_pending_performance_measurements: extern "C" fn(),
         /// Update the size of the text of a `QueryString`: `text.UpdateSize()`.
         pub update_text_size: extern "C" fn(*mut c_void),
     }
@@ -978,10 +997,13 @@ impl WindowRef {
         /// Scale of this window -- used to determine how to resize.
         both scale, set_scale: i32;
         /// Resize information
-        get resize: ResizeInfo;
+        both resize, set_resize: ResizeInfo;
         /// Last known unshaded size (only valid while shaded).
-        get unshaded_size: Dimension;
-        @private set white_border_timer, set_white_border_timer: u8;
+        both unshaded_size, set_unshaded_size: Dimension;
+        /// Timer value of the `WindowFlag::Timeout` for flags.
+        both timeout_timer, set_timeout_timer: u8;
+        /// Timer value of the `WindowFlag::WhiteBorder` for flags.
+        both white_border_timer, set_white_border_timer: u8;
         /// The own data of a window that is Rust, or null.
         both state, set_state: *mut c_void;
         @private get handler: *const WindowHandlerTable;
@@ -1058,7 +1080,7 @@ impl WindowRef {
 
     /// `w->shade_select`: the selection widget to use for shading the window, if it can shade.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn shade_selection(self) -> Option<WidgetRef> {
+    pub(crate) fn shade_select(self) -> Option<WidgetRef> {
         WidgetRef::from_ptr(read_field!(self.as_ptr(), shade_select))
     }
 
@@ -1076,26 +1098,6 @@ impl WindowRef {
         unsafe { &raw mut (*self.as_ptr()).widget_lookup }
     }
 
-    /// Store `resize.step_width` and `resize.step_height`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_resize_steps(self, step_width: u32, step_height: u32) {
-        let resize = ResizeInfo {
-            step_width,
-            step_height,
-        };
-        write_field!(self.as_ptr(), resize, resize);
-    }
-
-    /// Store `unshaded_size`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_unshaded_size(self, width: i32, height: i32) {
-        let size = Dimension {
-            width: width.cast_unsigned(),
-            height: height.cast_unsigned(),
-        };
-        write_field!(self.as_ptr(), unshaded_size, size);
-    }
-
     /// `SetWhiteBorder`: set the white border flag of the window and initiate the timer.
     pub(crate) fn set_white_border(self) {
         self.set_flags(self.flags().set(WindowFlag::WhiteBorder));
@@ -1103,13 +1105,19 @@ impl WindowRef {
     }
 
     /// `UpdateQueryStringSize`: update size of all query strings of this window.
-    #[expect(unsafe_code, reason = "loads the entries of a member")]
     pub(crate) fn update_query_string_size(self) {
-        // SAFETY: The module's contract; `UpdateSize` changes the text alone, no entry.
-        let entries = unsafe { &(*self.as_ptr()).querystrings.entries }.iter();
-        for entry in entries {
-            (services().update_text_size)(entry.second);
+        for query in (0..).map_while(|position| self.query_string_at(position)) {
+            (services().update_text_size)(query.second);
         }
+    }
+
+    /// The entry of `w->querystrings` at a position, if there are that many.
+    #[expect(unsafe_code, reason = "loads one entry of a member")]
+    pub(crate) fn query_string_at(self, position: usize) -> Option<QueryStringEntry> {
+        // SAFETY: The module's contract; the borrow ends with the load.
+        unsafe { &(*self.as_ptr()).querystrings.entries }
+            .get(position)
+            .copied()
     }
 
     /// `w->querystrings.clear()`.
@@ -1153,7 +1161,7 @@ impl WindowRef {
 
     /// `IsShaded`: is window shaded currently?
     pub(crate) fn is_shaded(self) -> bool {
-        self.shade_selection()
+        self.shade_select()
             .is_some_and(|select| select.shown_plane() == SZSP_HORIZONTAL)
     }
 
@@ -1165,6 +1173,38 @@ impl WindowRef {
     /// Draw the edit box of a widget, if the window has one there.
     pub(crate) fn draw_edit_box(self, widget: WidgetID) {
         (services().draw_edit_box)(self.as_ptr(), widget);
+    }
+
+    /// `OnKeyPress`: a key has been pressed. `key` is the Unicode value of the key, and `keycode`
+    /// the untranslated key code including shift state. Returns `ES_HANDLED` if the key press has
+    /// been handled and no other window should receive the event.
+    pub(crate) fn on_key_press(self, key: u32, keycode: u16) -> EventState {
+        (self.callbacks().on_key_press)(self.as_ptr(), key, keycode)
+    }
+
+    /// `OnHotkey`: a hotkey has been pressed.
+    pub(crate) fn on_hotkey(self, hotkey: i32) -> EventState {
+        (self.callbacks().on_hotkey)(self.as_ptr(), hotkey)
+    }
+
+    /// `OnCTRLStateChange`: the state of the control key has changed.
+    pub(crate) fn on_ctrl_state_change(self) -> EventState {
+        (self.callbacks().on_ctrl_state_change)(self.as_ptr())
+    }
+
+    /// `OnMouseLoop`: called for every mouse loop run, which is at least once per (game) tick.
+    pub(crate) fn on_mouse_loop(self) {
+        (self.callbacks().on_mouse_loop)(self.as_ptr());
+    }
+
+    /// `OnRealtimeTick`: called periodically.
+    pub(crate) fn on_realtime_tick(self, delta_ms: u32) {
+        (self.callbacks().on_realtime_tick)(self.as_ptr(), delta_ms);
+    }
+
+    /// `OnTimeout`: called when this window's timeout has been reached.
+    pub(crate) fn on_timeout(self) {
+        (self.callbacks().on_timeout)(self.as_ptr());
     }
 
     /// `OnScrollbarScroll`: notify window that a scrollbar position has been updated.
@@ -1495,7 +1535,8 @@ pub extern "C" fn openttd_rust_setup_widget_dimensions() {
 /// The constructor of `Window`: write the record and put the window in front of all others.
 ///
 /// # Safety
-/// `window` is the record of a window under construction, and `handler` lives for the process.
+/// `window` is the record of a window under construction, `handler` lives for the process, and
+/// `window_desc` is a description that outlives the window.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export that writes the caller's record")]
 pub unsafe extern "C" fn openttd_rust_window_init(

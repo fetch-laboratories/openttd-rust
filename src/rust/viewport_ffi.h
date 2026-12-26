@@ -41,7 +41,6 @@ void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 void OPENTTD_RUST_CALL openttd_rust_start_sprite_combine();
 /** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
 void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
-void OPENTTD_RUST_CALL openttd_rust_viewport_do_draw(const ViewportRecord *vp, int32_t left, int32_t top, int32_t right, int32_t bottom);
 
 /** Cancel viewport vehicle following, and raise follow location widget if needed. */
 void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, uint16_t window_class);

@@ -15,7 +15,6 @@
 #include "sound/sound_driver.hpp"
 #include "video/video_driver.hpp"
 #include "saveload/saveload.h"
-#include "screenshot.h"
 #include "network/network_survey.h"
 #include "news_func.h"
 #include "news_gui.h"
@@ -105,11 +104,6 @@ static uint8_t WriteCrashDump(OpenTTDByteSpan filename) noexcept
 
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.has_gui = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI(); },
-	.make_screenshot = [](OpenTTDByteSpan name, void *path) noexcept -> uint8_t {
-		if (!MakeScreenshot(SC_CRASHLOG, std::string{RustByteSpanView(name)})) return 0;
-		RustBytesAssign(*static_cast<RustVector<uint8_t> *>(path), _full_screenshot_path);
-		return 1;
-	},
 	.save_game = [](OpenTTDByteSpan filename) noexcept -> uint8_t {
 		try {
 			/* Don't do a threaded saveload. */

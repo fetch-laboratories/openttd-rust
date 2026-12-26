@@ -59,6 +59,7 @@ static_assert(WPT_TEXTSTYLE == 45 && WPT_ALIGNMENT == 46 && WPT_SCROLLBAR == 47 
 static_assert(NWidgetDisplayFlag::Lowered == 0 && NWidgetDisplayFlag::Disabled == 1 && NWidgetDisplayFlag::NoTransparency == 2 && NWidgetDisplayFlag::ShadeGrey == 3 && NWidgetDisplayFlag::ShadeDimmed == 4 && NWidgetDisplayFlag::DropdownActive == 5 && NWidgetDisplayFlag::ScrollbarUp == 6 && NWidgetDisplayFlag::ScrollbarDown == 7 && NWidgetDisplayFlag::Highlight == 8);
 static_assert(AWV_DECREASE == 0 && AWV_INCREASE == 1 && AWV_LEFT == 2 && AWV_RIGHT == 3 && SBS_OFF == 0 && SBS_DOWN == 1 && TC_FROMSTRING == 0 && SPR_COMPANY_ICON == 747);
 static_assert(to_underlying(FrameFlag::Transparent) == 0 && to_underlying(FrameFlag::BorderOnly) == 1 && to_underlying(FrameFlag::Lowered) == 2 && to_underlying(FrameFlag::Darkened) == 3);
+static_assert(to_underlying(WindowFlag::Timeout) == 0 && to_underlying(WindowFlag::DisableVpScroll) == 5);
 static_assert(to_underlying(WindowFlag::SizingRight) == 2 && to_underlying(WindowFlag::SizingLeft) == 3 && to_underlying(WindowFlag::Sticky) == 4 && to_underlying(WindowFlag::WhiteBorder) == 6 && to_underlying(WindowFlag::Highlighted) == 7);
 static_assert(WDP_MANUAL == 0 && WDP_AUTO == 1 && WDP_CENTER == 2 && WDP_ALIGN_TOOLBAR == 3 && to_underlying(WindowDefaultFlag::Construction) == 0 && to_underlying(WindowDefaultFlag::NoClose) == 3 && to_underlying(WindowFlag::Centred) == 8 && WHITE_BORDER_DURATION == 3);
 static_assert(SHADE_DARKER == 1 && SHADE_DARK == 2 && SHADE_NORMAL == 3 && SHADE_LIGHT == 4 && SHADE_LIGHTER == 5 && SHADE_LIGHTEST == 6);
@@ -69,7 +70,10 @@ static_assert(ST_SMALLEST == 0 && ST_RESIZE == 1 && to_underlying(AspectFlag::Re
 static_assert(NWidContainerFlag::EqualSize == 0 && NWidContainerFlag::BigFirst == 1 && RWV_SHOW_BEVEL == 0);
 static_assert(SZSP_VERTICAL == INT32_MAX / 2 && SZSP_HORIZONTAL == SZSP_VERTICAL + 1 && SZSP_BEGIN == SZSP_VERTICAL && INVALID_WIDGET == -1);
 static_assert(Scrollbar::SS_SMALL == 1 && Scrollbar::SS_BIG == 2 && Scrollbar::npos == INT32_MAX);
-static_assert(WKC_PAGEUP == 5 && WKC_PAGEDOWN == 6 && WKC_END == 7 && WKC_HOME == 8 && WKC_UP == 10 && WKC_DOWN == 12);
+static_assert(WKC_SHIFT == 0x8000 && WKC_CTRL == 0x4000 && WKC_ALT == 0x2000 && WKC_META == 0x1000 && WKC_GLOBAL_HOTKEY == 0x0800 && WKC_ESC == 1 && WKC_BACKSPACE == 2 && WKC_INSERT == 3 && WKC_DELETE == 4 && WKC_PAGEUP == 5 && WKC_PAGEDOWN == 6 && WKC_END == 7 && WKC_HOME == 8);
+static_assert(WKC_LEFT == 9 && WKC_UP == 10 && WKC_DOWN == 12 && WKC_RETURN == 13 && WKC_SPACE == 32 && WKC_F1 == 33 && WKC_F2 == 34 && WKC_F3 == 35 && WKC_F4 == 36 && WKC_F5 == 37 && WKC_F6 == 38 && WKC_F7 == 39 && WKC_F8 == 40);
+static_assert(WKC_F9 == 41 && WKC_F10 == 42 && WKC_F11 == 43 && WKC_F12 == 44 && WKC_BACKQUOTE == 45 && WKC_PAUSE == 46 && WKC_NUM_DIV == 138 && WKC_NUM_MUL == 139 && WKC_NUM_MINUS == 140 && WKC_NUM_PLUS == 141 && WKC_NUM_ENTER == 142 && WKC_NUM_DECIMAL == 143 && WKC_SLASH == 144);
+static_assert(WKC_SEMICOLON == 145 && WKC_EQUALS == 146 && WKC_L_BRACKET == 147 && WKC_BACKSLASH == 148 && WKC_R_BRACKET == 149 && WKC_SINGLEQUOTE == 150 && WKC_COMMA == 151 && WKC_PERIOD == 152 && WKC_MINUS == 153);
 static_assert(ES_HANDLED == 0 && ES_NOT_HANDLED == 1 && WC_NONE == 0 && SA_CENTER == (SA_HOR_CENTER | SA_VERT_CENTER));
 static_assert(SPR_WINDOW_RESIZE_RIGHT == SPR_OPENTTD_BASE + 44 && SPR_ARROW_DOWN == SPR_OPENTTD_BASE + 45 && SPR_ARROW_UP == SPR_OPENTTD_BASE + 46 && SPR_ARROW_LEFT == SPR_OPENTTD_BASE + 47 && SPR_ARROW_RIGHT == SPR_OPENTTD_BASE + 48);
 static_assert(SPR_PIN_UP == SPR_OPENTTD_BASE + 51 && SPR_PIN_DOWN == SPR_OPENTTD_BASE + 52 && SPR_WINDOW_RESIZE_LEFT == SPR_OPENTTD_BASE + 149 && SPR_WINDOW_SHADE == SPR_OPENTTD_BASE + 151 && SPR_WINDOW_UNSHADE == SPR_OPENTTD_BASE + 152);

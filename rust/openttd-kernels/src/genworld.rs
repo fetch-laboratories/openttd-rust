@@ -218,14 +218,6 @@ pub struct SetupFrame {
     _private: [u8; 0],
 }
 
-/// The native storage of `GenerateLandscape`.
-#[repr(C)]
-pub struct LandscapeCall {
-    /// The generation's frame.
-    pub frame: *mut landscape_generation::OpenTTDGenerationFrame,
-    /// The heightmap reader.
-    pub decoder: *const crate::heightmap::Input,
-}
 /// The native storage of `GenerateTowns`.
 #[repr(C)]
 pub struct TownCall {
@@ -295,7 +287,8 @@ pub struct WorldServices {
     /// `InitializeGame(size_x, size_y, true, reset_settings)`, in the setup frame.
     pub initialize: extern "C" fn(*mut SetupFrame, u32, u32, bool) -> bool,
     /// Build `GenerateLandscape`'s native storage in the frame.
-    pub landscape_begin: extern "C" fn(*mut Frame) -> LandscapeCall,
+    pub landscape_begin:
+        extern "C" fn(*mut Frame) -> *mut landscape_generation::OpenTTDGenerationFrame,
     /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
     pub landscape_end: extern "C" fn(*mut Frame) -> bool,
     /// Build `GenerateObjects`' results in the frame.
@@ -466,15 +459,10 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         /* Don't generate landscape items when in the scenario editor. */
         if info.mode.get() != GenWorldMode::GWM_EMPTY {
-            let call = (s.landscape_begin)(frame);
+            let generation = (s.landscape_begin)(frame);
             // SAFETY: The module's contract; the call's storage lives until `landscape_end`.
             landscape_generated = unsafe {
-                landscape_generation::generate_landscape(
-                    s.landscape,
-                    call.frame,
-                    call.decoder,
-                    info.mode.get(),
-                )
+                landscape_generation::generate_landscape(s.landscape, generation, info.mode.get())
             };
             native((s.landscape_end)(frame))?;
         }
@@ -1003,7 +991,6 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDWorldLandscape" ["genworld"] => LandscapeCall { frame, decoder, };
     "OpenTTDWorldTown" ["genworld"] => TownCall { frame, road, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { out, tmp, aux, };
     "OpenTTDWorldServices" ["genworld"] => WorldServices {

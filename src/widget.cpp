@@ -9,6 +9,8 @@
 
 #include "stdafx.h"
 #include "window_gui.h"
+#include "framerate_type.h"
+#include "network/network.h"
 #include "querystring_gui.h"
 #include "video/video_driver.hpp"
 
@@ -117,7 +119,11 @@ static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.edit_box_gained_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxGainedFocus(); },
 	.edit_box_lost_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxLostFocus(); },
 	.get_toolbar_maximal_image_size = [](Dimension *size) noexcept { *size = GetToolbarMaximalImageSize(); },
+	.handle_edit_box = [](OpenTTDWindow *w, int32_t widget, void *query) noexcept { static_cast<QueryString *>(query)->HandleEditBox(static_cast<Window *>(w), widget); },
+	.handle_edit_box_key = [](OpenTTDWindow *w, int32_t widget, uint32_t key, uint16_t keycode) noexcept -> uint8_t { return static_cast<Window *>(w)->HandleEditBoxKey(widget, static_cast<char32_t>(key), keycode); },
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
+	.network_draw_chat_message = []() noexcept { NetworkDrawChatMessage(); },
+	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },
 	.update_text_size = [](void *query) noexcept { static_cast<QueryString *>(query)->text.UpdateSize(); },
 };
 /* Bound before main, as the other tables are. */

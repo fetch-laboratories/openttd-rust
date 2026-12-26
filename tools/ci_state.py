@@ -63,6 +63,14 @@ class NewestRequest:
 
 
 @dataclass
+class Clash:
+    """An open PR, ready or with a preflight stamp, that the head conflicts with."""
+
+    number: int
+    files: list[str]
+
+
+@dataclass
 class PullState:
     """One PR's state as `state` shows it, all read at one head."""
 
@@ -79,6 +87,7 @@ class PullState:
     queue: QueueFact
     reports: list[review_report.ReviewReport]
     enqueue_checks: str
+    clashes: list[Clash]
 
 
 @dataclass
@@ -148,6 +157,22 @@ def report_line(report: review_report.ReviewReport) -> str:
     return f"  {report.agent}: {verdict} {where} {report.url}"
 
 
+def clash_lines(clashes: list[Clash]) -> list[str]:
+    """What an agent reads of the finished PRs its head conflicts with; nothing
+    without one."""
+    if not clashes:
+        return []
+    return [
+        *(
+            f"Conflicts with #{clash.number}, which is finished too, in "
+            f"{', '.join(clash.files)}"
+            for clash in clashes
+        ),
+        "  Ask root for the merge order before your last preflight "
+        "(docs/workflow.md, Integration, step 1)",
+    ]
+
+
 def state_lines(facts: PullState) -> list[str]:
     ready = "draft" if facts.draft else "ready"
     lines = [
@@ -177,7 +202,7 @@ def state_lines(facts: PullState) -> list[str]:
         links = ", ".join(report.url for report in older)
         lines.append(f"  {len(older)} older: {links}")
     lines.append(f"enqueue checks: {facts.enqueue_checks}")
-    return lines
+    return lines + clash_lines(facts.clashes)
 
 
 def no_jobs(run: ci_log.Run, jobs: list[ci_log.Job], name: str | None) -> str:

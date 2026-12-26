@@ -23,7 +23,7 @@ use crate::settings_type::settings_client;
 use crate::toolbar_gui::toolbar_width;
 use crate::widget::leaf_dimensions;
 use crate::widget_type::{SizingType, WidgetType};
-use crate::window_func::{close_window_by_class, find_window_by_class, find_window_by_id};
+use crate::window_func::{close_by_class, find_window_by_class, find_window_by_id};
 use crate::window_gui::{WindowFlag, WindowRef, widget_dimensions};
 use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -423,7 +423,7 @@ fn prevent_hiding(
     let Some(v) = v else { return };
     let (screen_width, _) = screen_size();
 
-    let min_visible = rect.bottom - rect.top + 1;
+    let min_visible = rect.height();
 
     let v_bottom = v.top() + v.height() - 1;
     let v_right = v.left() + v.width() - 1;
@@ -481,7 +481,7 @@ pub(crate) fn ensure_visible_caption(w: WindowRef, nx: i32, ny: i32) {
         let caption_rect = caption.get_current_rect();
         let (screen_width, screen_height) = screen_size();
 
-        let min_visible = caption_rect.bottom - caption_rect.top + 1;
+        let min_visible = caption_rect.height();
 
         // Make sure the window doesn't leave the screen
         pt.x = clamp(
@@ -660,7 +660,7 @@ fn resize_bar(w: WindowRef, new_width: i32) {
 /// `RelocateAllWindows`: relocate all windows to fit the new size of the game application screen,
 /// `new_width` by `new_height`.
 pub(super) fn relocate_all_windows(new_width: i32, new_height: i32) {
-    close_window_by_class(WindowClass::WC_DROPDOWN_MENU, 0);
+    close_by_class(WindowClass::WC_DROPDOWN_MENU, 0);
 
     // Reposition toolbar then status bar before other all windows.
     if let Some(wt) = main_toolbar() {

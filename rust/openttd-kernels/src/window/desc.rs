@@ -14,6 +14,7 @@
 
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
+use crate::hotkeys::HotkeyListRecord;
 use crate::industrytype::NativeVec;
 use crate::ini::save_to_disk;
 use crate::ini_type::IniLoadFile;
@@ -27,7 +28,6 @@ use crate::window_type::WindowClass;
 use crate::zoom_func::scale_gui_trad;
 use openttd_core::impl_enum_bitset;
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::ptr::NonNull;
 
 /// `WindowPosition`: how to position a newly opened window.
@@ -95,7 +95,7 @@ crate::abi::shared_records! {
         /// How many parts there are.
         pub nwid_part_count: usize => "size_t",
         /// Hotkeys for the window.
-        pub hotkeys: *const c_void => "const HotkeyList *",
+        pub hotkeys: *const HotkeyListRecord => "const OpenTTDHotkeyList *",
     }
     /// A description with its place in the original, for the tests of the descriptions.
     #[derive(Clone, Copy, Debug)]
@@ -206,6 +206,7 @@ impl WindowDescRef {
         get cls: WindowClass;
         /// Class of the parent window.
         get parent_cls: WindowClass;
+        @private get hotkeys: *const HotkeyListRecord;
         @private get default_width_trad: i16;
         @private get default_height_trad: i16;
         @private get ini_key: ByteSpan;
@@ -238,6 +239,14 @@ impl WindowDescRef {
     pub(crate) fn parts(self) -> &'static [NWidgetPart] {
         // SAFETY: The constructor stored the span of a static table.
         unsafe { ffi_slice(self.nwid_parts(), self.nwid_part_count()) }
+    }
+
+    /// `w->window_desc->hotkeys->CheckMatch(keycode)`: the hotkey of the window that a keycode
+    /// matches, or -1, also for a window without hotkeys.
+    #[expect(unsafe_code, reason = "borrows the list of a description")]
+    pub(crate) fn check_match(self, keycode: u16) -> i32 {
+        // SAFETY: The constructor stored null or the address of a static.
+        unsafe { self.hotkeys().as_ref() }.map_or(-1, |hotkeys| hotkeys.check_match(keycode))
     }
 
     /// The key to store window defaults, or an empty string if nothing shall be stored.

@@ -1,0 +1,78 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+/** @file resolver-order.hpp Connections of both builds: loopback alone, and a resolver behind the game thread's own store. */
+#ifndef RESOLVER_ORDER_HPP
+#define RESOLVER_ORDER_HPP
+
+#include "3rdparty/fmt/format.h"
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <string_view>
+#include <sys/socket.h>
+
+/* TCPConnecter::CheckActivity stores Status::Resolving after it has started the resolver
+ * thread. A resolver that finishes first has its Status::Connecting overwritten, and the
+ * connecter never connects (#1016). The game stores inside NetworkBackgroundLoop, so a
+ * resolver waits here until a call that ended after it started. An adapter that includes this
+ * wraps console_adapter.RESOLVER_ORDER. */
+static std::mutex _loop_mutex;
+static std::condition_variable _loop_ended;
+static uint64_t _loops; ///< Ended NetworkBackgroundLoop calls, under the mutex.
+
+extern "C" int __real_getaddrinfo(const char *, const char *, const addrinfo *, addrinfo **);
+extern "C" int __wrap_getaddrinfo(const char *node, const char *service, const addrinfo *hints, addrinfo **res)
+{
+	char name[16] = {};
+	pthread_getname_np(pthread_self(), name, sizeof(name));
+	if (std::string_view(name) == "ottd:resolve") {
+		/* Bounded, as a connecter's destructor joins its resolver on the game's thread. */
+		std::unique_lock lock(_loop_mutex);
+		bool ordered = _loop_ended.wait_for(lock, std::chrono::seconds(2), [entered = _loops]() { return _loops > entered; });
+		fmt::print(stderr, "RESOLVE {}\n", ordered ? "ordered" : "expired");
+	}
+	/* No name server is asked: a name has no address, except `localhost`, which has two. The game always
+	 * passes hints, and asks for `localhost` in any family. */
+	addrinfo numeric = *hints;
+	numeric.ai_flags |= AI_NUMERICHOST;
+	if (node == nullptr || std::string_view(node) != "localhost") return __real_getaddrinfo(node, service, &numeric, res);
+	numeric.ai_flags &= ~AI_ADDRCONFIG;
+	int error = __real_getaddrinfo("::1", service, &numeric, res);
+	/* The C library frees each entry of a list by itself. */
+	return error != 0 ? error : __real_getaddrinfo("127.0.0.1", service, &numeric, &(*res)->ai_next);
+}
+
+/* A connection that would leave this machine ends the game. */
+extern "C" int __real_connect(int, const sockaddr *, socklen_t);
+extern "C" int __wrap_connect(int sock, const sockaddr *address, socklen_t length)
+{
+	bool local = true;
+	if (address->sa_family == AF_INET) {
+		local = ntohl(reinterpret_cast<const sockaddr_in *>(address)->sin_addr.s_addr) >> 24 == 127;
+	} else if (address->sa_family == AF_INET6) {
+		local = IN6_IS_ADDR_LOOPBACK(&reinterpret_cast<const sockaddr_in6 *>(address)->sin6_addr);
+	}
+	if (!local) {
+		fmt::print(stderr, "CONNECT leaves this machine\n");
+		std::abort();
+	}
+	return __real_connect(sock, address, length);
+}
+
+extern "C" void __real__Z21NetworkBackgroundLoopv();
+extern "C" void __wrap__Z21NetworkBackgroundLoopv()
+{
+	__real__Z21NetworkBackgroundLoopv();
+	{
+		std::lock_guard lock(_loop_mutex);
+		_loops++;
+	}
+	_loop_ended.notify_all();
+}
+
+#endif /* RESOLVER_ORDER_HPP */
