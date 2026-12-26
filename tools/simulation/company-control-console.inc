@@ -6,7 +6,7 @@
 #include "town.h"
 #include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
-#include "window_func.h"
+#include "window_gui.h"
 
 static bool _company_control_capture = false;
 [[maybe_unused]] static bool _company_control_transfer = false; ///< Read by the original's wrapped command alone.
@@ -58,24 +58,16 @@ COMPANY_CONTROL_WRAP0(_Z24CloseConstructionWindowsv, "construction")
 COMPANY_CONTROL_WRAP0(_Z20MarkWholeScreenDirtyv, "screen")
 #endif
 #undef COMPANY_CONTROL_WRAP0
-extern "C" void __real__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass, WindowNumber, int, bool);
-extern "C" void __wrap__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass cls, WindowNumber number, int data, bool gui)
-{
-	CompanyControlEvent("data", cls, number, data);
-	__real__Z20InvalidateWindowData11WindowClass12WindowNumberib(cls, number, data, gui);
-}
-extern "C" void __real__Z27InvalidateWindowClassesData11WindowClassib(WindowClass, int, bool);
-extern "C" void __wrap__Z27InvalidateWindowClassesData11WindowClassib(WindowClass cls, int data, bool gui)
-{
-	CompanyControlEvent("classes", cls, 0, data);
-	__real__Z27InvalidateWindowClassesData11WindowClassib(cls, data, gui);
-}
-extern "C" void __real__Z14SetWindowDirty11WindowClass12WindowNumber(WindowClass, WindowNumber);
-extern "C" void __wrap__Z14SetWindowDirty11WindowClass12WindowNumber(WindowClass cls, WindowNumber number)
-{
-	CompanyControlEvent("dirty", cls, number);
-	__real__Z14SetWindowDirty11WindowClass12WindowNumber(cls, number);
-}
+/** The windows that notifications of company control tell, each of which records what it is told. The candidate calls them in Rust, past any wrap of the C++ functions. */
+static WindowDesc _company_control_listener_desc(WDP_MANUAL, {}, 0, 0, WC_NONE, WC_NONE, WindowDefaultFlag::NoClose, {});
+struct CompanyControlListener : Window {
+	CompanyControlListener(WindowClass cls, WindowNumber number) : Window(_company_control_listener_desc)
+	{ this->window_class = cls; this->window_number = number; }
+	void OnInvalidateData(int data, bool gui_scope) override
+	{
+		CompanyControlEvent(gui_scope ? "gui-data" : "data", this->window_class, this->window_number, data);
+	}
+};
 #ifndef WITH_RUST
 /* The candidate runs the nested command in Rust. */
 extern "C" CommandCost __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(DoCommandFlags, VehicleID, uint16_t, bool, bool);
@@ -115,6 +107,12 @@ static void CompanyControlProbe()
 	for (Vehicle *v : Vehicle::Iterate()) { coloured = v; break; }
 	if (coloured == nullptr) FixtureAbort(__LINE__);
 	_company_control_coloured = coloured;
+	const std::array<Window *, 6> listeners{
+		new CompanyControlListener(WC_SEND_NETWORK_MSG, DESTTYPE_TEAM),
+		new CompanyControlListener(WC_COMPANY, 0),
+		new CompanyControlListener(WC_SIGN_LIST, 0), new CompanyControlListener(WC_GOALS_LIST, 0),
+		new CompanyControlListener(WC_COMPANY_COLOUR, 0), new CompanyControlListener(WC_CLIENT_LIST, 0),
+	};
 	for (CompanyID target : {CompanyID(0), CompanyID(1), COMPANY_SPECTATOR, COMPANY_SPECTATOR, OWNER_NONE, CompanyID(0)}) {
 		bool switching = _local_company != target;
 		FIXTURE_FIELD(coloured, colourmap) = 0x305;
@@ -122,7 +120,7 @@ static void CompanyControlProbe()
 		SetLocalCompany(target);
 		if (FIXTURE_FIELD(coloured, colourmap) == PAL_NONE) CompanyControlEvent("colourmap");
 		CompanyControlStop();
-		const std::vector<std::string_view> expected = switching ? std::vector<std::string_view>{"data", "classes", "construction", "screen", "classes", "classes", "classes", "colourmap"} : std::vector<std::string_view>{"screen", "classes", "classes", "classes", "colourmap"};
+		const std::vector<std::string_view> expected = switching ? std::vector<std::string_view>{"data", "data", "construction", "screen", "data", "data", "data", "colourmap"} : std::vector<std::string_view>{"screen", "data", "data", "data", "colourmap"};
 		if (_company_control_events != expected || _current_company != target || _local_company != target) FixtureAbort(__LINE__);
 		fmt::print(stderr, "COMPANY-CONTROL local {} {}\n", target.base(), switching);
 	}
@@ -145,7 +143,7 @@ static void CompanyControlProbe()
 		CompanyControlStart();
 		auto cost = CommandProc<CMD_COMPANY_ALLOW_LIST_CTRL>::Run(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, action, value);
 		CompanyControlStop();
-		const std::vector<std::string_view> expected = changed ? std::vector<std::string_view>{"data", "dirty"} : std::vector<std::string_view>{};
+		const std::vector<std::string_view> expected = changed ? std::vector<std::string_view>{"data"} : std::vector<std::string_view>{};
 		if (cost.Succeeded() != success || _company_control_events != expected) FixtureAbort(__LINE__);
 		fmt::print(stderr, "COMPANY-CONTROL allow {} {} {} {}\n", name, cost.Succeeded(), cost.GetErrorMessage(), CompanyMembers(company).allow_list.size());
 	};
@@ -166,6 +164,8 @@ static void CompanyControlProbe()
 	command("restore", true, CALCA_ADD, upper, true, true);
 	command("nonhex", true, CALCA_ADD, nonhex, true, true);
 	if (CompanyMembers(company).allow_list.size() != 2 || CompanyControlKey(company, 0) != upper || CompanyControlKey(company, 1) != nonhex) FixtureAbort(__LINE__);
+	for (Window *w : listeners) w->Close();
+	Window::DeleteClosedWindows();
 	SaveRandomSeeds(&after);
 	if (!SameRandom(before, after)) FixtureAbort(__LINE__);
 	fmt::print(stderr, "COMPANY-CONTROL complete rng-unchanged true\n");

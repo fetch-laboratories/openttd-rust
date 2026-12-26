@@ -1441,10 +1441,7 @@ mod lengths {
         })
     }
     extern "C" fn world() -> *const crate::genworld::WorldServices {
-        leak(crate::genworld::WorldServices {
-            modal: tt::const_true0,
-            ..tt::WORLD
-        })
+        &tt::WORLD
     }
     extern "C" fn frame_begin(
         storage: *mut crate::session::FrameStorage,
@@ -1513,6 +1510,7 @@ mod lengths {
     /// parts in the depot are not checked.
     #[test]
     fn each_broken_train_is_reported_once_and_the_game_pauses_once() {
+        crate::progress::set_modal_progress(true);
         crate::services_assert::isolate_test!(isolate_test_check, record_failure);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(DEPOT, TileType::MP_RAILWAY);

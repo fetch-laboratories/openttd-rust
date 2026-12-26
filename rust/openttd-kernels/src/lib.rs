@@ -304,6 +304,7 @@ mod pathfinder_func;
 mod pathfinder_type;
 mod pbs;
 pub mod pool;
+mod progress;
 mod rail;
 mod rail_cmd;
 mod rail_gui;
@@ -536,6 +537,7 @@ mod widget_type;
 mod widgets;
 #[cfg(windows)]
 mod win32;
+mod window;
 mod window_func;
 mod window_gui;
 mod window_openers;

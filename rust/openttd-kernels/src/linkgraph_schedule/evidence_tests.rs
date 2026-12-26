@@ -279,9 +279,6 @@ fn new_thread(name: &'static str) {
 extern "C" fn networking() -> bool {
     with(|f| f.networking)
 }
-extern "C" fn yes() -> bool {
-    true
-}
 extern "C" fn world() -> *const crate::genworld::WorldServices {
     with(|f| f.world)
 }
@@ -552,10 +549,7 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         network_server: no,
         ..crate::test_tables::COMPANY
     }));
-    let worlds: &'static _ = Box::leak(Box::new(crate::genworld::WorldServices {
-        modal: yes,
-        ..crate::test_tables::WORLD
-    }));
+    crate::progress::set_modal_progress(true);
     let sessions: &'static _ = Box::leak(Box::new(crate::session::Services {
         company,
         shared,
@@ -571,7 +565,7 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         f.post = Some(post);
         f.command = commands;
         f.session = sessions;
-        f.world = worlds;
+        f.world = &crate::test_tables::WORLD;
     });
 }
 /// After the fixture's `ShiftDates` and `Clear`: each pooled graph's compression and first

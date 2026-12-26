@@ -28,9 +28,9 @@ use crate::vehicle_type::VehicleID;
 use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::{Viewport, ViewportRef, ZoomStateChange};
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
-use crate::window_func::{
-    find_window_by_id, find_window_from_pt, get_main_window, window_in_front_of, windows_from_back,
-};
+use crate::window::find_window_from_pt;
+use crate::window::list::{window_in_front_of, windows_from_back};
+use crate::window_func::{find_window_by_id, get_main_window};
 use crate::window_gui::{WindowRecord, WindowRef};
 use crate::window_openers::small_map_center_on_current_pos;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};

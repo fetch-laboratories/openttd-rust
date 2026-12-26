@@ -648,9 +648,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         "fleet",
         native_test_support=True,
         wraps=(
-            "_Z20InvalidateWindowData11WindowClass12WindowNumberib",
-            "_Z27InvalidateWindowClassesData11WindowClassib",
-            "_Z14SetWindowDirty11WindowClass12WindowNumber",
             "_Z24CloseConstructionWindowsv",
             # The candidate marks the screen in Rust, where the fixture asks for the mark.
             *(

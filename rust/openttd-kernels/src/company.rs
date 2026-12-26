@@ -78,8 +78,8 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_func::{VEHICLE_PROFIT_MIN_AGE, is_company_buildable_vehicle_type};
 use crate::vehicle_type::VehicleType;
 use crate::window_func::{
-    close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
-    set_window_classes_dirty, set_window_dirty,
+    change_window_owner, close_company_windows, close_window_by_id, invalidate_window_classes_data,
+    invalidate_window_data, set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 
@@ -240,10 +240,6 @@ crate::abi::service_table! {
         /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
         /// `company`: the new company's bound record.
         pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
-        /// `ChangeWindowOwner(old_owner, new_owner)`.
-        pub change_window_owner: extern "C" fn(Owner, Owner),
-        /// `CloseCompanyWindows(company)`.
-        pub close_company_windows: extern "C" fn(CompanyID),
         /// `CloseConstructionWindows()`.
         pub close_construction_windows: extern "C" fn(),
         /// `CompanyAdminRemove(company_id, reason)`.
@@ -2847,7 +2843,7 @@ pub(crate) fn change_ownership_of_company_items(
 
     // Change colour of existing windows
     if new_owner != Owner::INVALID_OWNER {
-        (s.change_window_owner)(old_owner, new_owner);
+        change_window_owner(old_owner, new_owner);
     }
 
     set_current_company(cur_company);
@@ -3551,7 +3547,7 @@ fn do_acquire_company(
         crate::ai::stop(c.index());
     }
 
-    (s.close_company_windows)(ci);
+    close_company_windows(ci);
     invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_SHIPS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_ROADVEH_LIST, 0, false);

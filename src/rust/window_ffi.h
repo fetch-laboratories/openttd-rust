@@ -9,8 +9,6 @@
 #ifndef RUST_WINDOW_FFI_H
 #define RUST_WINDOW_FFI_H
 #include <cstdint>
-struct OpenTTDWindow;
-struct ViewportRecord;
 #include "abi-table-window.h"
 extern "C" void openttd_rust_window_bind(const OpenTTDWindowServices *services);
 #endif /* RUST_WINDOW_FFI_H */

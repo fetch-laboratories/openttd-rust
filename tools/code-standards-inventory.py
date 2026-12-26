@@ -1090,6 +1090,11 @@ ORIGINAL_STATICS = (
         "SCHEDULED_MONTHLY_SCRIPT",
         "src/console_cmds.cpp: _scheduled_monthly_script",
     ),
+    OriginalStatic(
+        f"{RUST}/window/list.rs",
+        "CLOSED_WINDOWS",
+        "src/window_gui.h: closed_windows",
+    ),
 )
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)
