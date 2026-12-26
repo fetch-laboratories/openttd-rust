@@ -724,8 +724,8 @@ crate::abi::service_table! {
         /// `OnInit()`.
         pub on_init: extern "C" fn(*mut WindowRecord),
         /// `OnInitialPosition(sm_width, sm_height, window_number)`, whose result goes to the
-        /// `Point`.
-        pub on_initial_position: extern "C" fn(*mut WindowRecord, i16, i16, i32, *mut Point),
+        /// last two: `x` and `y`.
+        pub on_initial_position: extern "C" fn(*mut WindowRecord, i16, i16, i32, *mut i32, *mut i32),
         /// `OnInvalidateData(data, gui_scope)`.
         pub on_invalidate_data: extern "C" fn(*mut WindowRecord, i32, u8),
         /// `OnPaint()`.
@@ -1174,7 +1174,8 @@ impl WindowRef {
             sm_width as i16,
             sm_height as i16,
             window_number.base(),
-            &raw mut pt,
+            &raw mut pt.x,
+            &raw mut pt.y,
         );
         pt
     }

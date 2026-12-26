@@ -1067,7 +1067,6 @@ mod tests {
     extern "C" fn no() -> bool {
         false
     }
-    extern "C" fn nothing() {}
     extern "C" fn set_modal(_: bool) {}
     extern "C" fn local_company() -> u8 {
         LOCAL.get()

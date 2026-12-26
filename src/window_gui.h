@@ -1194,6 +1194,11 @@ Twindow *AllocateWindowDescFront(WindowDesc &desc, WindowNumber window_number, T
 	return new Twindow(desc, window_number, std::forward<Targs>(extra_arguments)...);
 }
 
+inline void PositionMainToolbar(Window *w) { openttd_rust_position_main_toolbar(w); }
+inline void PositionNetworkChatWindow(Window *w) { openttd_rust_position_network_chat_window(w); }
+inline void PositionNewsMessage(Window *w) { openttd_rust_position_news_message(w); }
+inline void PositionStatusbar(Window *w) { openttd_rust_position_statusbar(w); }
+
 /**
  * Relocate all windows to fit the new size of the game application screen
  * @param neww New width of the game application screen

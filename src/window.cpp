@@ -479,11 +479,6 @@ static void DrawWindowWidget(const OpenTTDWindow *w, const Rect *r, int32_t widg
 	static_cast<const Window *>(w)->DrawWidget(*r, widget);
 }
 
-static void FindWindowPlacement(OpenTTDWindow *w, int32_t def_width, int32_t def_height, uint8_t allow_resize) noexcept
-{
-	static_cast<Window *>(w)->FindWindowPlacementAndResize(def_width, def_height, allow_resize != 0);
-}
-
 static void GetWindowWidgetString(const OpenTTDWindow *w, int32_t widget, uint32_t stringid, OpenTTDRustStringSink sink, void *target) noexcept
 {
 	const std::string text = static_cast<const Window *>(w)->GetWidgetString(widget, StringID{stringid});
@@ -520,9 +515,11 @@ static void WindowOnInit(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnInit();
 }
 
-static void WindowOnInitialPosition(OpenTTDWindow *w, int16_t sm_width, int16_t sm_height, int32_t window_number, Point *pt) noexcept
+static void WindowOnInitialPosition(OpenTTDWindow *w, int16_t sm_width, int16_t sm_height, int32_t window_number, int32_t *x, int32_t *y) noexcept
 {
-	*pt = static_cast<Window *>(w)->OnInitialPosition(sm_width, sm_height, window_number);
+	const Point pt = static_cast<Window *>(w)->OnInitialPosition(sm_width, sm_height, window_number);
+	*x = pt.x;
+	*y = pt.y;
 }
 
 static void WindowOnInvalidateData(OpenTTDWindow *w, int32_t data, uint8_t gui_scope) noexcept
@@ -569,7 +566,7 @@ static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
 	.close = CloseWindow,
 	.destroy = [](OpenTTDWindow *w) noexcept { delete static_cast<Window *>(w); },
 	.draw_widget = DrawWindowWidget,
-	.find_window_placement_and_resize = FindWindowPlacement,
+	.find_window_placement_and_resize = [](OpenTTDWindow *w, int32_t def_width, int32_t def_height, uint8_t allow_resize) noexcept { static_cast<Window *>(w)->FindWindowPlacementAndResize(def_width, def_height, allow_resize != 0); },
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
 	.on_focus = WindowOnFocus,
@@ -1079,6 +1076,20 @@ static EventState HandleViewportScroll()
 	_cursor.delta.y = 0;
 	_cursor.wheel_moved = false;
 	return ES_HANDLED;
+}
+
+static inline bool IsVitalWindow(const Window *w)
+{
+	switch (w->window_class) {
+		case WC_MAIN_TOOLBAR:
+		case WC_STATUS_BAR:
+		case WC_NEWS_WINDOW:
+		case WC_SEND_NETWORK_MSG:
+			return true;
+
+		default:
+			return false;
+	}
 }
 
 /**
