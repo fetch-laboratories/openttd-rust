@@ -159,7 +159,7 @@ static void CallNetworkCallback(Commands cmd, const CommandCost &result, [[maybe
 		callback(cmd, result, CommandDataBuffer(args.begin(), args.end()), CommandDataBuffer(results.begin(), results.end()));
 	} else {
 		/* Callback with arguments. */
-		std::apply([&](const auto &... values) { callback(cmd, result, values...); }, EndianBufferReader::ToValue<typename CallbackArgsHelper<Tcallback>::Args>(args));
+		std::apply(callback, std::tuple_cat(std::tie(cmd, result), EndianBufferReader::ToValue<typename CallbackArgsHelper<Tcallback>::Args>(args)));
 	}
 }
 
