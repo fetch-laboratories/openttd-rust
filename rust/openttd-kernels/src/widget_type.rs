@@ -191,6 +191,8 @@ impl NWidgetDisplayFlag {
     pub const Lowered: Self = Self(0);
     /// Widget is disabled (greyed out) bit.
     pub const Disabled: Self = Self(1);
+    /// Highlight of widget is on.
+    pub const Highlight: Self = Self(8);
 }
 
 /// `NWidContainerFlag`: nested widget container flags.
@@ -802,6 +804,11 @@ impl WidgetRef {
     /// `IsLowered`: return whether the widget is lowered.
     pub(crate) fn is_lowered(self) -> bool {
         self.disp_flags().test(NWidgetDisplayFlag::Lowered)
+    }
+
+    /// `IsHighlighted`: return whether the widget is highlighted.
+    pub(crate) fn is_highlighted(self) -> bool {
+        self.disp_flags().test(NWidgetDisplayFlag::Highlight)
     }
 
     /// `SetDisabled`: disable (grey-out) or enable the widget.
