@@ -14,6 +14,7 @@
 #include "window_func.h"
 #include "window_gui.h"
 #include "widgets/newgrf_widget.h"
+#include "table/strings.h"
 #include "zoom_func.h"
 
 /** Defined in window.cpp; each description adds itself. */
@@ -282,11 +283,25 @@ static void PrintPadded(Window *w)
 	Print(w, "padded/larger");
 }
 
+/** Replace the label with the version of the build, which differs between the games in its width. It has no ID, but it is below the middle of the title. */
+static void ReplaceVersion(Window *w)
+{
+	NWidgetBase &root = *w->nested_root;
+	for (int y = 0; y < static_cast<int>(root.current_y); y++) {
+		NWidgetCore *wid = root.GetWidgetFromPos(root.current_x / 2, y);
+		if (wid == nullptr || wid->GetString() != STR_ABOUT_VERSION) continue;
+		wid->SetString(STR_ABOUT_ORIGINAL_COPYRIGHT);
+		LayOutSmallest(w);
+		return;
+	}
+}
+
 /** Every layout of a description that needs no window of its own class. */
 static void PrintDescription(WindowDesc &desc)
 {
 	LayoutWindow *w = new LayoutWindow(desc);
 	LayOutSmallest(w);
+	ReplaceVersion(w);
 	Print(w, "smallest");
 	for (const Growth &growth : GROWTHS) {
 		LayOutLarger(w, growth.width, growth.height);

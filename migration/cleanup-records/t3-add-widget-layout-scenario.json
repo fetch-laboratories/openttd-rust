@@ -3,7 +3,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/widget-layout-console.cpp": 325
+      "tools/simulation/widget-layout-console.cpp": 331
     },
     "reason": "The console adapter of the scenario widget-layout, compiled into both games: it lays out the widgets of all 163 window descriptions at three interface scales and in both text directions, and prints digests of them and of the widgets found at points. #1507 PR 1b replaces the widgets and the layout under it, and eleven owners port windows after that.",
     "existing_alternatives": "The gui-* scenarios, which show few windows at one scale and from left to right; Rust tests against captured sizes, which would hold a second copy of the original's results and could not show a difference of one widget.",
