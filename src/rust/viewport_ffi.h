@@ -47,7 +47,6 @@ void OPENTTD_RUST_CALL openttd_rust_viewport_do_draw(const ViewportRecord *vp, i
 
 /** Cancel viewport vehicle following, and raise follow location widget if needed. */
 void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, uint16_t window_class);
-void OPENTTD_RUST_CALL openttd_rust_constrain_all_viewports_zoom();
 /** The place on the map under the cursor, or (-1, -1) for none. */
 void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_tile_zoom_center_window(bool zoom_in, OpenTTDWindow *w, Point *pt);

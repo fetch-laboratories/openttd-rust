@@ -9,6 +9,7 @@
 //! [`crate::music`]; [`crate::base_media_base`] states the contract.
 
 use crate::base_media_base::BaseSet;
+use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 
 /// Maximum number of songs in the 'class' playlists.
@@ -28,6 +29,12 @@ impl MusicTrackType {
     /// MPS GM driver MIDI format (contained in a CAT file)
     pub const MTT_MPSMIDI: Self = Self(1);
 }
+
+/// `BaseMusic::ini_set`: the set as saved in the config file. C++ reads and writes it in place, under
+/// the game-state mutex.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_base_music_ini_set")]
+pub(crate) static BASE_MUSIC_INI_SET: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 crate::abi::shared_records! {
     fn abi_record;

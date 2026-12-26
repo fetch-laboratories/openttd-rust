@@ -45,7 +45,6 @@ inline bool MarkAllViewportsDirty(int left, int top, int right, int bottom) { re
 
 bool DoZoomInOutWindow(ZoomStateChange how, Window *w);
 void ZoomInOrOutToCursorWindow(bool in, Window * w);
-inline void ConstrainAllViewportsZoom() { openttd_rust_constrain_all_viewports_zoom(); }
 void FixTitleGameZoom(int zoom_adjust = 0);
 
 /**

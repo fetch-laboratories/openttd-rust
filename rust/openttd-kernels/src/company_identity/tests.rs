@@ -7,6 +7,7 @@ use super::*;
 use crate::company_func::set_current_company;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
+use crate::services::CommandCost;
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
 use crate::town::record::fixture::TestTowns;
 use crate::window_func::testing::Effect as Window;

@@ -157,28 +157,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     }
     (s.cost.zero)(cost);
 }
-/// # Safety
-/// As `cmd_rename_vehicle`. Panics abort.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_rename(
-    s: &TransactionServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    text: ByteSpan,
-) {
-    unsafe {
-        cmd_rename_vehicle(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdRenameVehicle {
-                veh_id: VehicleID::from_base(id),
-                text,
-            },
-        );
-    }
-}
+
 /// `CmdChangeServiceInt`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdChangeServiceInt {
@@ -248,32 +227,6 @@ pub(crate) unsafe fn cmd_change_service_int(
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(veh_id));
     }
     (s.cost.zero)(cost);
-}
-/// # Safety
-/// As `cmd_change_service_int`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_service_interval(
-    s: &TransactionServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    interval: u16,
-    custom: bool,
-    percent: bool,
-) {
-    unsafe {
-        cmd_change_service_int(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdChangeServiceInt {
-                veh_id: VehicleID::from_base(id),
-                serv_int: interval,
-                is_custom: custom,
-                is_percent: percent,
-            },
-        );
-    }
 }
 
 #[repr(C)]
@@ -825,54 +778,6 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         );
     }
     (b.cost.zero)(cost);
-}
-/// # Safety
-/// As `cmd_sell_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_sell(
-    s: &CommonServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    chain: bool,
-    backup: bool,
-    client: u32,
-) {
-    unsafe {
-        cmd_sell_vehicle(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdSellVehicle {
-                v_id: VehicleID::from_base(id),
-                sell_chain: chain,
-                backup_order: backup,
-                client_id: ClientID::from_underlying(client),
-            },
-        );
-    }
-}
-/// # Safety
-/// As `cmd_start_stop_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_startstop(
-    s: &CommonServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    evaluate: bool,
-) {
-    unsafe {
-        cmd_start_stop_vehicle(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdStartStopVehicle {
-                veh_id: VehicleID::from_base(id),
-                evaluate_startstop_cb: evaluate,
-            },
-        );
-    }
 }
 
 crate::abi::layouts! {

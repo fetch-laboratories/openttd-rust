@@ -13,13 +13,12 @@
 #include "sound_func.h"
 #include "vehicle_base.h"
 #include "rust/services_ffi.h"
-#include "rust/session_ffi.h"
 #include "rust/vehicle_ffi.h"
 
 #include "safeguards.h"
 
 extern "C" {
-	void openttd_rust_change_sound_set(const OpenTTDSessionServices *, int32_t);
+	void openttd_rust_change_sound_set(int32_t);
 	void openttd_rust_initialize_sound();
 	void openttd_rust_snd_play_fx(uint16_t);
 	void openttd_rust_snd_play_tile_fx(const OpenTTDSharedServices *, uint16_t, uint32_t);
@@ -42,7 +41,7 @@ size_t GetSoundPoolAllocatedMemory() { return openttd_rust_sound_pool_allocated_
  * Change the configured sound set and reset sounds.
  * @param index Index of sound set to switch to.
  */
-void ChangeSoundSet(int index) { openttd_rust_change_sound_set(&GetRustSessionServices(), index); }
+void ChangeSoundSet(int index) { openttd_rust_change_sound_set(index); }
 
 void SndPlayTileFx(SoundID sound, TileIndex tile) { openttd_rust_snd_play_tile_fx(&GetRustSharedServices(), sound, tile.base()); }
 void SndPlayFx(SoundID sound) { openttd_rust_snd_play_fx(sound); }

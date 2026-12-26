@@ -390,17 +390,6 @@ pub(crate) fn set_animated_mouse_cursor(table: &'static [AnimCursor]) {
     switch_animated_cursor();
 }
 
-/// `CursorVars::UpdateCursorPositionRelative`: update cursor position based on a relative change.
-fn update_cursor_position_relative(delta_x: i32, delta_y: i32) {
-    let cursor = cursor();
-    native_assert!(cursor.fix_at.get());
-
-    cursor.delta.set(Point {
-        x: delta_x,
-        y: delta_y,
-    });
-}
-
 /// `CursorVars::UpdateCursorPosition`: update cursor position on mouse movement. True, if the OS
 /// cursor position should be warped back to `pos`.
 fn update_cursor_position(x: i32, y: i32) -> bool {
@@ -492,11 +481,4 @@ pub extern "C" fn openttd_rust_undraw_mouse_cursor() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_update_cursor_position(x: i32, y: i32) -> u8 {
     update_cursor_position(x, y).into()
-}
-
-/// `CursorVars::UpdateCursorPositionRelative` of `_cursor`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_cursor_position_relative(delta_x: i32, delta_y: i32) {
-    update_cursor_position_relative(delta_x, delta_y);
 }

@@ -56,17 +56,6 @@ static constexpr inline DoCommandFlags CommandFlagsToDCFlags(CommandFlags cmd_fl
 	return flags;
 }
 
-/** Helper class to keep track of command nesting level; Rust holds the depth. */
-struct RecursiveCommandCounter {
-	RecursiveCommandCounter() noexcept : top_level(openttd_rust_command_enter() != 0) {}
-	~RecursiveCommandCounter() noexcept { openttd_rust_command_leave(); }
-
-	/** Are we in the top-level command execution? */
-	bool IsTopLevel() const { return this->top_level; }
-private:
-	bool top_level;
-};
-
 #if defined(__GNUC__) && !defined(__clang__)
 /*
  * We cast specialized function pointers to a generic one, but don't use the
@@ -157,13 +146,12 @@ private:
 	{
 		((reader >> std::get<Tindices + 1>(ret)), ...);
 	}
-
-	/** Make a command proc result from a \c CommandCost. */
-	static inline Tret MakeResult(const CommandCost &cost)
+	static inline void ReadResults([[maybe_unused]] const OpenTTDCommandResults &results, [[maybe_unused]] Tret &ret)
 	{
-		Tret ret{};
-		ExtractCommandCost(ret) = cost;
-		return ret;
+		if constexpr (!std::is_same_v<Tret, CommandCost>) {
+			EndianBufferReader reader{std::span<const uint8_t>(results.data, results.size)};
+			ReadResults(reader, ret, std::make_index_sequence<std::tuple_size_v<Tret> - 1>{});
+		}
 	}
 
 public:
@@ -182,27 +170,13 @@ public:
 	 */
 	static Tret Do(DoCommandFlags flags, Targs... args)
 	{
-		const auto &services = GetRustCommandServices();
-		if constexpr (std::is_same_v<TileIndex, std::tuple_element_t<0, std::tuple<Targs...>>>) {
-			/* Do not even think about executing out-of-bounds tile-commands. */
-			TileIndex tile = std::get<0>(std::make_tuple(args...));
-			if (openttd_rust_command_tile_rejected(&services, tile.base(), flags.Test(DoCommandFlag::AllTiles)) != 0) return MakeResult(CMD_ERROR);
-		}
-
-		RecursiveCommandCounter counter{};
-
-		/* Only execute the test call if it's toplevel, or we're not execing. */
-		if (openttd_rust_command_do_test(&services, counter.IsTopLevel(), flags.base()) != 0) {
-			Tret res = CommandTraits<Tcmd>::proc(DoCommandFlags{flags}.Reset(DoCommandFlag::Execute), args...);
-			if (openttd_rust_command_do_tested(&services, Cost(res), flags.base(), counter.IsTopLevel()) == 0) return res; // Can modify res.
-		}
-
-		/* Execute the command here. All cost-relevant functions set the expenses type
-		 * themselves to the cost object at some point. */
-		Tret res = CommandTraits<Tcmd>::proc(flags, args...);
-		openttd_rust_command_do_executed(&services, Cost(res), flags.base(), counter.IsTopLevel());
-
-		return res;
+		const auto packed = PackCommandArguments<Tcmd>(std::tuple<const Targs &...>(args...));
+		OpenTTDCommandResults results{}; // Rust writes through a reference, which needs initialized bytes.
+		Tret ret{};
+		OpenTTDCommandCost *cost = Cost(ret);
+		RunCommandEntry<Tcmd>([&](ScriptUnwind *unwind) { openttd_rust_command_do(Tcmd, {packed.data(), packed.size()}, flags.base(), cost, &results, unwind); });
+		ReadResults(results, ret);
+		return ret;
 	}
 
 	/**
@@ -273,10 +247,7 @@ public:
 		Tret ret{};
 		OpenTTDCommandCost *cost = Cost(ret);
 		RunCommandEntry<Tcmd>([&](ScriptUnwind *unwind) { openttd_rust_command_unsafe(&posting, estimate_only, cost, &results, unwind); });
-		if constexpr (!std::is_same_v<Tret, CommandCost>) {
-			EndianBufferReader reader{std::span<const uint8_t>(results.data, results.size)};
-			ReadResults(reader, ret, std::make_index_sequence<std::tuple_size_v<Tret> - 1>{});
-		}
+		ReadResults(results, ret);
 		return ret;
 	}
 
@@ -374,20 +345,5 @@ struct CommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...), false> : CommandHe
 
 template <Commands Tcmd>
 using Command = CommandHelper<Tcmd, typename CommandTraits<Tcmd>::ProcType, !GetCommandFlags<Tcmd>().Test(CommandFlag::Location)>;
-
-/**
- * Run the procedure of a command whose body is Rust's and has no export of its own.
- * @param flags Flags for the command and how to execute the command
- * @param args Parameters for the command
- * @return The cost of the command or an error.
- */
-template <Commands Tcmd>
-CommandCost RustCommandProc(DoCommandFlags flags, const typename CommandTraits<Tcmd>::Args &args)
-{
-	const auto packed = PackCommandArguments<Tcmd>(args);
-	CommandCost result;
-	openttd_rust_command_proc(Tcmd, {packed.data(), packed.size()}, flags.base(), reinterpret_cast<OpenTTDCommandCost *>(&result));
-	return result;
-}
 
 #endif /* COMMAND_FUNC_H */

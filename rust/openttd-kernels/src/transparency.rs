@@ -31,7 +31,7 @@ macro_rules! globals {
         $(#[$doc])*
         #[unsafe(export_name = $cpp)]
         #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-        static $name: GameState<$type> = GameState::new($value);
+        pub(crate) static $name: GameState<$type> = GameState::new($value);
     )+};
 }
 globals! {

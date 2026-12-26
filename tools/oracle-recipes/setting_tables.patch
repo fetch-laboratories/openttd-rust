@@ -1,0 +1,119 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,116 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Every field of every descriptor of the original's setting tables. */
++#include <cstdio>
++#include "settings_table.cpp"
++#undef printf
++
++/* The callbacks that the tables name and other sources define; an unresolved one would read as not set. */
++void NetworkUpdateClientName(const std::string &) {}
++bool NetworkValidateClientName(std::string &) { return true; }
++bool NetworkValidateServerName(std::string &) { return true; }
++void ResetSignalVariant(int32_t) {}
++void SettingsDisableElrail(int32_t) {}
++void UpdateNewGRFConfigPalette(int32_t) {}
++
++/** Print the letter of each callback that is set, or a point. */
++static void PrintCallbacks(auto... callbacks)
++{
++	printf(" ");
++	const char *letter = "ptPTHVDRL";
++	((printf("%c", callbacks != nullptr ? *letter : '.'), letter++), ...);
++}
++
++static void PrintText(std::string_view text)
++{
++	printf(" \"%.*s\"", static_cast<int>(text.size()), text.data());
++}
++
++static void PrintInt(const IntSettingDesc &sd, OneOfManySettingDesc::OnConvert *many_cnvt)
++{
++	printf(" %d %d %u %d %u %u %u %u", sd.def, sd.min, sd.max, sd.interval, sd.str, sd.str_help, sd.str_val, to_underlying(sd.cat));
++	PrintCallbacks(sd.pre_check, sd.post_callback, sd.get_title_cb, sd.get_help_cb, sd.get_value_params_cb, sd.get_def_cb, sd.get_range_cb, many_cnvt);
++}
++
++static void PrintMany(const char *kind, const OneOfManySettingDesc &sd)
++{
++	printf(" %s", kind);
++	PrintInt(sd, sd.many_cnvt);
++	for (auto one : sd.many) PrintText(one);
++}
++
++static void PrintRow(const IntSettingDesc &sd)
++{
++	printf(" Int");
++	PrintInt(sd, nullptr);
++}
++
++static void PrintRow(const BoolSettingDesc &sd)
++{
++	printf(" Bool");
++	PrintInt(sd, nullptr);
++}
++
++static void PrintRow(const OneOfManySettingDesc &sd)
++{
++	PrintMany("OneOfMany", sd);
++}
++
++static void PrintRow(const ManyOfManySettingDesc &sd)
++{
++	PrintMany("ManyOfMany", sd);
++}
++
++static void PrintRow(const StringSettingDesc &sd)
++{
++	printf(" String %u", sd.max_length);
++	PrintCallbacks(sd.pre_check, sd.post_callback);
++	PrintText(sd.def);
++}
++
++static void PrintRow(const ListSettingDesc &sd)
++{
++	printf(" List");
++	PrintText(sd.def);
++}
++
++static void PrintRow(const NullSettingDesc &)
++{
++	printf(" Null");
++}
++
++static void PrintTable(const char *name, SettingTable table)
++{
++	for (const SettingVariant &variant : table) {
++		const SettingDesc &sd = *GetSettingDesc(variant);
++		printf("%s %s %d %u %u ", name, sd.save.name.c_str(), to_underlying(sd.save.cmd), sd.save.conv, sd.save.cmd == SL_STDSTR ? 0 : sd.save.length);
++		printf("%d %d %u %d", to_underlying(sd.save.version_from), to_underlying(sd.save.version_to), sd.flags.base(), sd.startup);
++		std::visit([](const auto &desc) { PrintRow(desc); }, variant);
++		printf("\n");
++	}
++}
++
++int main()
++{
++	PrintTable("company", _company_settings);
++	PrintTable("currency", _currency_settings);
++	PrintTable("difficulty", _difficulty_settings);
++	PrintTable("economy", _economy_settings);
++	PrintTable("game", _game_settings);
++	PrintTable("gui", _gui_settings);
++	PrintTable("linkgraph", _linkgraph_settings);
++	PrintTable("locale", _locale_settings);
++	PrintTable("misc", _misc_settings);
++	PrintTable("multimedia", _multimedia_settings);
++	PrintTable("network_private", _network_private_settings);
++	PrintTable("network_secrets", _network_secrets_settings);
++	PrintTable("network", _network_settings);
++	PrintTable("news_display", _news_display_settings);
++	PrintTable("old_gameopt", _old_gameopt_settings);
++	PrintTable("pathfinding", _pathfinding_settings);
++	PrintTable("script", _script_settings);
++	PrintTable("window", _window_settings);
++	PrintTable("world", _world_settings);
++	/* The destructors of the other globals reach unresolved functions. */
++	fflush(stdout);
++	std::_Exit(0);
++}

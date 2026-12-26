@@ -62,7 +62,7 @@
 #include "safeguards.h"
 
 
-#if defined(WITH_FREETYPE) || defined(_WIN32) || defined(WITH_COCOA)
+#if defined(WITH_FREETYPE) || defined(_WIN32)
 #	define HAS_TRUETYPE_FONT
 #endif
 
@@ -223,9 +223,9 @@ static constexpr std::initializer_list<NWidgetPart> _nested_social_plugins_none_
 	EndContainer(),
 };
 
-class NWidgetSocialPlugins : public NWidgetVertical {
+class NWidgetSocialPlugins : public NWidgetCustom<NWidgetVertical> {
 public:
-	NWidgetSocialPlugins() : NWidgetVertical({}, WID_GO_SOCIAL_PLUGINS)
+	NWidgetSocialPlugins() : NWidgetCustom(NWidContainerFlags{}, WID_GO_SOCIAL_PLUGINS)
 	{
 		this->plugins = SocialIntegration::GetPlugins();
 
@@ -245,7 +245,7 @@ public:
 	void SetupSmallestSize(Window *w) override
 	{
 		this->current_index = -1;
-		NWidgetVertical::SetupSmallestSize(w);
+		NWidgetCustom::SetupSmallestSize(w);
 	}
 
 	/**
@@ -999,12 +999,10 @@ struct GameOptionsWindow : Window {
 				this->SetWidgetLoweredState(WID_GO_VIDEO_ACCEL_BUTTON, _video_hw_accel);
 				this->SetWidgetDirty(WID_GO_VIDEO_ACCEL_BUTTON);
 				this->SetWidgetDirty(WID_GO_VIDEO_ACCEL_TEXT);
-#ifndef __APPLE__
 				this->SetWidgetLoweredState(WID_GO_VIDEO_VSYNC_BUTTON, _video_hw_accel && _video_vsync);
 				this->SetWidgetDisabledState(WID_GO_VIDEO_VSYNC_BUTTON, !_video_hw_accel);
 				this->SetWidgetDirty(WID_GO_VIDEO_VSYNC_BUTTON);
 				this->SetWidgetDirty(WID_GO_VIDEO_VSYNC_TEXT);
-#endif
 				break;
 
 			case WID_GO_VIDEO_VSYNC_BUTTON:
@@ -1533,10 +1531,8 @@ struct GameOptionsWindow : Window {
 		this->SetWidgetLoweredState(WID_GO_VIDEO_ACCEL_BUTTON, _video_hw_accel);
 		this->SetWidgetDisabledState(WID_GO_REFRESH_RATE_DROPDOWN, _video_vsync);
 
-#ifndef __APPLE__
 		this->SetWidgetLoweredState(WID_GO_VIDEO_VSYNC_BUTTON, _video_hw_accel && _video_vsync);
 		this->SetWidgetDisabledState(WID_GO_VIDEO_VSYNC_BUTTON, !_video_hw_accel);
-#endif
 
 		this->SetWidgetLoweredState(WID_GO_GUI_SCALE_AUTO, _gui_scale_cfg == -1);
 		this->SetWidgetLoweredState(WID_GO_GUI_SCALE_BEVEL_BUTTON, _settings_client.gui.scale_bevels);
@@ -1698,12 +1694,10 @@ static constexpr std::initializer_list<NWidgetPart> _nested_game_options_widgets
 								NWidget(WWT_BOOLBTN, GAME_OPTIONS_BACKGROUND, WID_GO_VIDEO_ACCEL_BUTTON), SetAlternateColourTip(GAME_OPTIONS_BUTTON, STR_GAME_OPTIONS_VIDEO_ACCELERATION_TOOLTIP),
 								NWidget(WWT_TEXT, INVALID_COLOUR,WID_GO_VIDEO_ACCEL_TEXT), SetFill(1, 0), SetResize(1, 0), SetTextStyle(GAME_OPTIONS_LABEL),
 							EndContainer(),
-#ifndef __APPLE__
 							NWidget(NWID_HORIZONTAL), SetPIP(0, WidgetDimensions::unscaled.hsep_wide, 0),
 								NWidget(WWT_BOOLBTN, GAME_OPTIONS_BACKGROUND, WID_GO_VIDEO_VSYNC_BUTTON), SetAlternateColourTip(GAME_OPTIONS_BUTTON, STR_GAME_OPTIONS_VIDEO_VSYNC_TOOLTIP),
 								NWidget(WWT_TEXT, INVALID_COLOUR, WID_GO_VIDEO_VSYNC_TEXT), SetFill(1, 0), SetResize(1, 0), SetTextStyle(GAME_OPTIONS_LABEL),
 							EndContainer(),
-#endif
 							NWidget(NWID_HORIZONTAL),
 								NWidget(WWT_EMPTY, INVALID_COLOUR, WID_GO_VIDEO_DRIVER_INFO), SetMinimalTextLines(1, 0), SetFill(1, 0), SetResize(1, 0),
 							EndContainer(),

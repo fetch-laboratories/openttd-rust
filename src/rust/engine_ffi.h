@@ -36,10 +36,6 @@ void openttd_rust_engine_start_one(const OpenTTDEngineServices *, const OpenTTDE
 void openttd_rust_engine_start_all(const OpenTTDEngineServices *);
 void openttd_rust_engine_monthly(const OpenTTDEngineServices *);
 void openttd_rust_engine_clear_hidden(const OpenTTDEngineServices *, uint8_t);
-void openttd_rust_engine_visibility(const OpenTTDEngineServices *, OpenTTDCommandCost *, uint16_t, uint16_t, bool);
-void openttd_rust_engine_want_preview(const OpenTTDEngineServices *, OpenTTDCommandCost *, uint16_t, uint16_t);
-void openttd_rust_engine_control(const OpenTTDEngineServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint8_t, bool);
-void openttd_rust_engine_rename(const OpenTTDEngineServices *, OpenTTDCommandCost *, uint16_t, uint16_t, OpenTTDByteSpan);
 uint8_t openttd_rust_engine_buildable_abi(const OpenTTDEngineServices *, uint16_t, VehicleType, uint8_t);
 extern "C++" inline bool openttd_rust_engine_buildable(const OpenTTDEngineServices *a0, uint16_t a1, VehicleType a2, uint8_t a3) { return openttd_rust_engine_buildable_abi(a0, a1, a2, a3) != 0; }
 }

@@ -69,7 +69,6 @@
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
 const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
-static OpenTTDIndustryTransactionContext GetIndustryTransactionContext();
 
 #include "rust/services_landscape.h"
 #include "rust/command_services.h"
@@ -342,76 +341,6 @@ bool IsTileForestIndustry(TileIndex tile)
 
 
 /**
- * Build/Fund an industry
- * @param flags of operations to conduct
- * @param tile tile where industry is built
- * @param it industry type see table/build_industry.rs and see industry.h
- * @param first_layout first layout to try
- * @param fund false = prospect, true = fund (only valid if current company is DEITY)
- * @param seed seed to use for desyncfree randomisations
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildIndustry(DoCommandFlags flags, TileIndex tile, IndustryType it, uint32_t first_layout, bool fund, uint32_t seed)
-{
-	CommandCost result;
-	auto context = GetIndustryTransactionContext();
-	openttd_rust_industry_build(&result, tile.base(), it, flags.base(), first_layout, fund, seed, &context);
-	return result;
-}
-
-/**
- * Set industry control flags.
- * @param flags Type of operation.
- * @param ind_id IndustryID
- * @param ctlflags IndustryControlFlags
- * @return Empty cost or an error.
- */
-CommandCost CmdIndustrySetFlags(DoCommandFlags flags, IndustryID ind_id, IndustryControlFlags ctlflags)
-{
-	return openttd_rust_industry_set_flags_command(ind_id.base(), flags.base(), ctlflags.base()) ? CommandCost() : CMD_ERROR;
-}
-
-/**
- * Set industry production.
- * @param flags Type of operation.
- * @param ind_id IndustryID
- * @param prod_level Production level.
- * @param show_news Show a news message on production change.
- * @param custom_news Custom news message text.
- * @return Empty cost or an error.
- */
-CommandCost CmdIndustrySetProduction(DoCommandFlags flags, IndustryID ind_id, uint8_t prod_level, bool show_news, const EncodedString &custom_news)
-{
-	return openttd_rust_industry_set_production_command(ind_id.base(), flags.base(), prod_level, show_news, RustEncodedSpan(custom_news), &GetIndustryRustServices()) ? CommandCost() : CMD_ERROR;
-}
-
-/**
- * Change exclusive consumer or supplier for the industry.
- * @param flags Type of operation.
- * @param ind_id IndustryID
- * @param company_id CompanyID to set or INVALID_OWNER (available to everyone) or
- *                   OWNER_NONE (neutral stations only) or OWNER_DEITY (no one)
- * @param consumer Set exclusive consumer if true, supplier if false.
- * @return Empty cost or an error.
- */
-CommandCost CmdIndustrySetExclusivity(DoCommandFlags flags, IndustryID ind_id, Owner company_id, bool consumer)
-{
-	return openttd_rust_industry_set_exclusivity_command(ind_id.base(), flags.base(), company_id.base(), consumer, &GetRustSharedServices()) ? CommandCost() : CMD_ERROR;
-}
-
-/**
- * Change additional industry text.
- * @param flags Type of operation.
- * @param ind_id IndustryID
- * @param text - Additional industry text.
- * @return Empty cost or an error.
- */
-CommandCost CmdIndustrySetText(DoCommandFlags flags, IndustryID ind_id, const EncodedString &text)
-{
-	return openttd_rust_industry_set_text_command(ind_id.base(), flags.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
-}
-
-/**
  * This function will create random industries during game creation.
  * It will scale the amount of industries by mapsize and difficulty level.
  */
@@ -556,17 +485,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 		.command_checks = &GetRustCommandServices(),
 	};
 	return services;
-}
-
-static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
-{
-	return {
-		.map = {Map::SizeX(), Map::SizeY()},
-		.production = &GetIndustryRustServices(),
-		.tiles = &GetIndustryTileServices(),
-		.command_checks = &GetRustCommandServices(),
-		.costs = &GetIndustryCostServices(),
-	};
 }
 
 #include "rust/service_table_check.hpp"

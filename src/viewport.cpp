@@ -633,17 +633,6 @@ void RebuildViewportKdtree()
 }
 
 
-/**
- * Scroll players main viewport.
- * @param flags type of operation
- * @param tile tile to center viewport on
- * @param target ViewportScrollTarget of scroll target
- * @param ref company or client id depending on the target
- * @return the cost of this operation or an error
- */
-CommandCost CmdScrollViewport(DoCommandFlags flags, TileIndex tile, ViewportScrollTarget target, uint32_t ref)
-{
-	return RustCommandProc<CMD_SCROLL_VIEWPORT>(flags, {tile, target, ref});
 }
 
 /** The record of a station or waypoint that is highlighted; null stays null. */

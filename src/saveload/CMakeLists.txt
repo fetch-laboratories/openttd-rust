@@ -1,5 +1,3 @@
-add_subdirectory(compat)
-
 add_files(
     afterload.cpp
     oldloader.cpp
@@ -7,5 +5,4 @@ add_files(
     saveload.h
     saveload_filter.h
     saveload_internal.h
-    settings_sl.cpp
 )

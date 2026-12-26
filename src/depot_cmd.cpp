@@ -43,17 +43,3 @@ const OpenTTDDepotServices &GetRustDepotServices() noexcept
 	};
 	return services;
 }
-
-/**
- * Rename a depot.
- * @param flags type of operation
- * @param depot_id id of depot
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenameDepot(DoCommandFlags flags, DepotID depot_id, const std::string &text)
-{
-	CommandCost cost;
-	openttd_rust_depot_rename(&GetRustDepotServices(), RustCommandCost(&cost), flags.base(), depot_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()});
-	return cost;
-}

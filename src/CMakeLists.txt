@@ -1,5 +1,4 @@
 add_subdirectory(script)
-add_subdirectory(settingsgen)
 add_subdirectory(strgen)
 
 if(OPTION_TOOLS_ONLY)
@@ -31,7 +30,7 @@ add_subdirectory(widgets)
 
 add_files(
     gfx_layout_native.cpp
-    CONDITION WIN32 OR APPLE
+    CONDITION WIN32
 )
 
 add_files(
@@ -233,7 +232,6 @@ add_files(
     rust/viewport_table.h
     rust/window_openers.cpp
     rust/window_openers_table.h
-    rust/window_table.h
     rust/clock_ffi.h
     rust/clock_native.hpp
     rust/clock_registration.hpp
@@ -418,8 +416,6 @@ add_files(
     settings_gui.cpp
     settings_gui.h
     settings_internal.h
-    settings_table.h
-    settings_table.cpp
     settings_type.h
     ship.h
     ship_cmd.cpp
@@ -486,7 +482,6 @@ add_files(
     subsidy_type.h
     survey.cpp
     survey.h
-    terraform_cmd.cpp
     terraform_cmd.h
     terraform_gui.cpp
     terraform_gui.h

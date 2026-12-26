@@ -21,6 +21,7 @@ use crate::raw_field::read_field;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
+use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::{MAX_INTERFACE_SCALE, MIN_INTERFACE_SCALE, ZoomLevel};
 
@@ -31,7 +32,7 @@ macro_rules! globals {
         $(#[$doc])*
         #[unsafe(export_name = $cpp)]
         #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-        static $name: GameState<$type> = GameState::new($value);
+        pub(crate) static $name: GameState<$type> = GameState::new($value);
     )+};
 }
 globals! {
@@ -186,6 +187,7 @@ pub(crate) fn set_support8bpp(value: Support8bpp) {
 }
 
 /// Set `_screen_disable_anim` and return its old value.
+#[cfg(test)]
 #[expect(unsafe_code, reason = "a store to this module's variable")]
 pub(crate) fn replace_screen_disable_anim(value: bool) -> bool {
     // SAFETY: The contract of `gfx_func`.
@@ -590,7 +592,7 @@ fn update_gui_zoom() {
 /// requested. `automatic` is set if the change is occurring due to OS DPI scaling being changed.
 /// Returns true when the zoom level has changed, caller must call `ReInitAllWindows(true)` after
 /// resizing the application's window/buffer.
-fn adjust_gui_zoom(automatic: bool) -> bool {
+pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
     let s = gfxinit::services();
     if (s.has_video_driver)() == 0 {
         return false;
@@ -615,7 +617,7 @@ fn adjust_gui_zoom(automatic: bool) -> bool {
     clear_font_caches(FontSizes::ALL);
     load_string_width_table(FontSizes::REQUIRED);
 
-    (s.setup_widget_dimensions)();
+    setup_widget_dimensions();
     (s.update_all_virt_coords)();
 
     // Adjust all window sizes to match the new zoom level, so that they don't appear

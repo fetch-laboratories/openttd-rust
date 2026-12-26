@@ -65,10 +65,8 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 			return true;
 #endif
 		},
-		.set_sound_ini_set = [](OpenTTDByteSpan name) noexcept { BaseSounds::ini_set = RustByteSpanView(name); },
 		.sound = []() noexcept { SoundDriver::GetInstance()->MainLoop(); },
 		.sound_has_output = []() noexcept { return SoundDriver::GetInstance()->HasOutput(); },
-		.sound_ini_set_empty = []() noexcept { return BaseSounds::ini_set.empty(); },
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
 		.window_tick = []() noexcept { CallWindowGameTickEvent(); },
 

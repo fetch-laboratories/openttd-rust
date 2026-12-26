@@ -65,13 +65,19 @@ crate::abi::shared_records! {
 
 impl IniItem {
     /// `IniItem::IniItem(name)`: a new item, which has no value.
-    fn new(name: &[u8]) -> Self {
+    pub(crate) fn new(name: &[u8]) -> Self {
         Self {
             name: NativeVec::from_vec(str_make_valid(name)),
             value: NativeVec::new(),
             comment: NativeVec::new(),
             has_value: false,
         }
+    }
+
+    /// `SetValue`: replace the current value with another value.
+    pub(crate) fn set_value(&mut self, value: &[u8]) {
+        self.value = NativeVec::from_vec(value.to_vec());
+        self.has_value = true;
     }
 
     /// `value`: the value, where the item has one.
@@ -110,8 +116,14 @@ impl IniGroup {
         created
     }
 
+    /// `GetOrCreateItem`: the item with the given name, which is created if it doesn't exist.
+    pub(crate) fn get_or_create_item(&mut self, name: &[u8]) -> *mut IniItem {
+        let item = self.get_item(name).map(Owned::as_ptr);
+        item.unwrap_or_else(|| self.create_item(IniItem::new(name)))
+    }
+
     /// `RemoveItem`: remove every item with the given name.
-    fn remove_item(&mut self, name: &[u8]) {
+    pub(crate) fn remove_item(&mut self, name: &[u8]) {
         self.items
             .edit(|items| items.retain(|item| *item.get().name != *name));
     }
@@ -144,6 +156,18 @@ impl IniLoadFile {
         let created = group.as_ptr();
         self.groups.push(group);
         created
+    }
+
+    /// `GetOrCreateGroup`: the group with the given name, which is created if it doesn't exist.
+    pub(crate) fn get_or_create_group(&mut self, name: &[u8]) -> *mut IniGroup {
+        let group = self.get_group(name).map(Owned::as_ptr);
+        group.unwrap_or_else(|| self.create_group(name))
+    }
+
+    /// `GetGroup`, to change the group; null where no group has the name.
+    pub(crate) fn group_ptr(&self, name: &[u8]) -> *mut IniGroup {
+        self.get_group(name)
+            .map_or(std::ptr::null_mut(), Owned::as_ptr)
     }
 
     /// `RemoveGroup`: remove every group whose name starts with the given name.
@@ -331,8 +355,7 @@ pub unsafe extern "C" fn openttd_rust_ini_group_get_or_create_item(
 ) -> *mut IniItem {
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
-    let item = group.get_item(name).map(Owned::as_ptr);
-    item.unwrap_or_else(|| group.create_item(IniItem::new(name)))
+    group.get_or_create_item(name)
 }
 
 /// `IniGroup::RemoveItem`.
@@ -413,8 +436,7 @@ pub unsafe extern "C" fn openttd_rust_ini_load_file_get_or_create_group(
 ) -> *mut IniGroup {
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
-    let group = ini.get_group(name).map(Owned::as_ptr);
-    group.unwrap_or_else(|| ini.create_group(name))
+    ini.get_or_create_group(name)
 }
 
 /// `IniLoadFile::LoadFromDisk`, from where the file is open.

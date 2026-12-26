@@ -48,19 +48,25 @@ pub struct SavedScrollPosition {
     pub zoom: ZoomLevel,
 }
 
-/// The addresses of the `DATE` chunk's globals that C++ still stores, filled by
+/// The addresses of the `DATE` and `PATS` chunks' globals that C++ still stores, filled by
 /// `saveload.cpp`; each lives for the process.
 #[repr(C)]
 #[derive(Debug)]
 pub struct DateAddresses {
     /// `&_load_check_data.current_date`.
-    pub load_check_current_date: *mut i32,
+    pub current_date: *mut i32,
+    /// `&_load_check_data.landscape`, for the `PATS` chunk.
+    pub landscape: *mut crate::landscape_type::LandscapeType,
+    /// `&_load_check_data.starting_year`, for the `PATS` chunk.
+    pub starting_year: *mut i32,
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDDateAddresses" ["probe"] => DateAddresses {
-        load_check_current_date,
+        current_date,
+        landscape,
+        starting_year,
     };
 }
 
@@ -333,14 +339,14 @@ fn date_check_desc(a: &DateAddresses) -> [SaveLoad; 2] {
     [
         sleg_condvar(
             b"date",
-            a.load_check_current_date.cast(),
+            a.current_date.cast(),
             VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_I32),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_31,
         ),
         sleg_condvar(
             b"date",
-            a.load_check_current_date.cast(),
+            a.current_date.cast(),
             VarTypes::SLE_INT32,
             SaveLoadVersion::SLV_31,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -520,7 +526,7 @@ impl RustChunkHandler for DateChunkHandler {
         )?;
 
         if version_before(SaveLoadVersion::SLV_31) {
-            add_days_till_original_base_year(addresses.load_check_current_date);
+            add_days_till_original_base_year(addresses.current_date);
         }
         Ok(())
     }
@@ -577,13 +583,17 @@ mod tests {
     /// The globals C++ stores, as the test's own locals.
     #[derive(Default)]
     struct NativeGlobals {
-        load_check_current_date: i32,
+        current_date: i32,
+        landscape: u8,
+        starting_year: i32,
     }
 
     impl NativeGlobals {
         fn addresses(&mut self) -> DateAddresses {
             DateAddresses {
-                load_check_current_date: &raw mut self.load_check_current_date,
+                current_date: &raw mut self.current_date,
+                landscape: (&raw mut self.landscape).cast(),
+                starting_year: (&raw mut self.starting_year).cast(),
             }
         }
     }
@@ -829,7 +839,9 @@ mod tests {
         let _restore = RustGlobals::take();
         RustGlobals::fill();
         let mut native = NativeGlobals {
-            load_check_current_date: 13,
+            current_date: 13,
+            landscape: 17,
+            starting_year: 18,
         };
         set_competitors(11, true, 12);
         GAME.store(Randomizer { state: [14, 15] });
@@ -852,10 +864,7 @@ mod tests {
             );
             assert_eq!(loaded.status, Ok(()), "version {version}");
             assert_eq!(loaded.unread, 1, "version {version}");
-            assert_eq!(
-                native.load_check_current_date, expected,
-                "version {version}"
-            );
+            assert_eq!(native.current_date, expected, "version {version}");
             let after = RustGlobals::take();
             assert_eq!(before.state(), after.state(), "version {version}");
             // The values `fill` gave, from an independent list; the clock is unchanged.

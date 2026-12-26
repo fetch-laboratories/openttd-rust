@@ -25,9 +25,4 @@ struct OpenTTDWaterCommandServices {
 	const OpenTTDWaterGroundServices *water;
 };
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept;
-extern "C" {
-void openttd_rust_water_build_depot(const OpenTTDWaterCommandServices *, OpenTTDCommandCost *, uint16_t, uint32_t, Axis);
-void openttd_rust_water_build_lock(const OpenTTDWaterCommandServices *, OpenTTDCommandCost *, uint16_t, uint32_t);
-void openttd_rust_water_build_canal(const OpenTTDWaterCommandServices *, OpenTTDCommandCost *, uint16_t, uint32_t, uint32_t, WaterClass, bool);
-}
 #endif /* RUST_WATER_COMMAND_FFI_H */

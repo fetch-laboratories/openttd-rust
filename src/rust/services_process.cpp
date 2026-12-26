@@ -43,9 +43,6 @@
 #ifdef _WIN32
 #	include "../os/windows/win32.h"
 #endif
-#ifdef WITH_COCOA
-#	include "../os/macosx/string_osx.h"
-#endif
 #include "../safeguards.h"
 
 /** An EncodedString that Rust encoded with GetEncodedStringWithArgs's encoding. */
@@ -204,8 +201,6 @@ static const OpenTTDStringServices _rust_string_services{
 	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
 #if defined(_WIN32)
 		return OTTDStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
-#elif defined(WITH_COCOA)
-		return MacOSStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
 #else
 		return 0;
 #endif
@@ -213,8 +208,6 @@ static const OpenTTDStringServices _rust_string_services{
 	.os_string_contains = []([[maybe_unused]] OpenTTDByteSpan str, [[maybe_unused]] OpenTTDByteSpan value, [[maybe_unused]] bool case_insensitive) noexcept -> int32_t {
 #if defined(_WIN32)
 		return Win32StringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
-#elif defined(WITH_COCOA)
-		return MacOSStringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
 #else
 		return -1;
 #endif
@@ -228,6 +221,7 @@ static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRE
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
 static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
 static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
+static_assert(WC_BUILD_SIGNAL == 7 && WC_BUILD_STATION == 56 && WC_FOUND_TOWN == 61 && WC_CHEATS == 93 && WC_SPRITE_ALIGNER == 101);
 static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_SCRIPT_DEBUG == 99);
 static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST == 68 && WC_NETWORK_STATUS_WINDOW == 69 && WC_SEND_NETWORK_MSG == 72 && WC_COMPANY_LEAGUE == 81);
 static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
@@ -247,9 +241,6 @@ static const OpenTTDWindowServices _rust_window_services{
 	.invalidate_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { InvalidateNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.invalidate_window_classes_data = [](uint16_t cls, int32_t data, bool gui_scope) noexcept { InvalidateWindowClassesData(static_cast<WindowClass>(cls), data, gui_scope); },
 	.invalidate_window_data = [](uint16_t cls, int32_t number, int32_t data, bool gui_scope) noexcept { InvalidateWindowData(static_cast<WindowClass>(cls), number, data, gui_scope); },
-	.raise_widget_when_lowered = [](OpenTTDWindow *w, int32_t widget_index) noexcept { static_cast<Window *>(w)->RaiseWidgetWhenLowered(widget_index); },
-	.set_widget_dirty = [](const OpenTTDWindow *w, int32_t widget_index) noexcept { static_cast<const Window *>(w)->SetWidgetDirty(widget_index); },
-	.set_widget_disabled_state = [](OpenTTDWindow *w, int32_t widget_index, bool disab_stat) noexcept { static_cast<Window *>(w)->SetWidgetDisabledState(widget_index, disab_stat); },
 	.set_window_classes_dirty = [](uint16_t cls) noexcept { SetWindowClassesDirty(static_cast<WindowClass>(cls)); },
 	.set_window_dirty = [](uint16_t cls, int32_t number) noexcept { SetWindowDirty(static_cast<WindowClass>(cls), number); },
 	.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget_index) noexcept { SetWindowWidgetDirty(static_cast<WindowClass>(cls), number, widget_index); },

@@ -13,11 +13,7 @@
 #include "../strings_type.h"
 #include "../core/string_consumer.hpp"
 #include "../table/control_codes.h"
-#if defined(SETTINGSGEN)
-#include "../error_func.h"
-#else
 #include "../debug.h"
-#endif
 
 static_assert(sizeof(StringID) == sizeof(uint32_t));
 static_assert(SCC_RECORD_SEPARATOR == 0x1E && SCC_ENCODED == 0xE000 && SCC_ENCODED_INTERNAL == 0xE001 && SCC_ENCODED_NUMERIC == 0xE002 && SCC_ENCODED_STRING == 0xE003);
@@ -60,11 +56,7 @@ inline OpenTTDRustEncodedParameter RustEncodedParameter(const StringParameter &p
 /** Use the same logger routing as StringConsumer without exposing its private helper. */
 inline void LogRustEncodedError(std::string &&message)
 {
-#if defined(SETTINGSGEN)
-	FatalErrorI(std::move(message));
-#else
 	DebugPrint("misc", 0, std::move(message));
-#endif
 }
 
 /** Replay one integer diagnostic against its original input. */

@@ -6,7 +6,7 @@
 #include "byte_span_ffi.h"
 extern "C" {
 const LanguageMetadata *openttd_rust_choose_language(OpenTTDByteSpan config_language_file, OpenTTDByteSpan locale);
-#if !(defined(_WIN32) || defined(__APPLE__))
+#ifndef _WIN32
 uint8_t openttd_rust_get_current_locale(const char *param, void (*sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
 #endif
 const LanguageMetadata *openttd_rust_get_language(uint8_t newgrflangid);

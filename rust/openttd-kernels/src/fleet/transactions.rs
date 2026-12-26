@@ -1619,60 +1619,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_valid_abi(
     ))
 }
 
-/// [`cmd_autoreplace_vehicle`], for `CmdAutoreplaceVehicle`'s C++ facade; `cost` is the
-/// facade's result.
-/// # Safety
-/// `w` is the live transaction table and `cost` the caller's live `CommandCost`.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_autoreplace(
-    w: *const Services,
-    cost: *mut crate::services::CommandCost,
-    flags: u16,
-    veh_id: u32,
-) {
-    // SAFETY: The caller's live transaction table.
-    let w = unsafe { &*w };
-    cmd_autoreplace_vehicle(
-        w,
-        Cost(cost, w.build().refit.common.base.cost),
-        DoCommandFlags::from_base(flags),
-        CmdAutoreplaceVehicle {
-            veh_id: VehicleID::from_base(veh_id),
-        },
-    );
-}
-
-/// [`cmd_set_auto_replace`], for `CmdSetAutoReplace`'s C++ facade; `cost` is the facade's
-/// result.
-/// # Safety
-/// `w` is the live transaction table and `cost` the caller's live `CommandCost`.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_set_rule(
-    w: *const Services,
-    cost: *mut crate::services::CommandCost,
-    flags: u16,
-    id_g: u16,
-    old_engine_type: u16,
-    new_engine_type: u16,
-    when_old: u8,
-) {
-    // SAFETY: The caller's live transaction table.
-    let w = unsafe { &*w };
-    cmd_set_auto_replace(
-        w,
-        Cost(cost, w.build().refit.common.base.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetAutoReplace {
-            id_g: GroupID::from_base(id_g),
-            old_engine_type: EngineID::from_base(old_engine_type),
-            new_engine_type: EngineID::from_base(new_engine_type),
-            when_old: when_old != 0,
-        },
-    );
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDFleetTransactionServices" ["fleet"] => Services {

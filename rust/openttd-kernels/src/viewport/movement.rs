@@ -602,13 +602,6 @@ pub unsafe extern "C" fn openttd_rust_viewport_cancel_follow(vp: *mut Viewport, 
     cancel_follow(viewport_ref(vp), WindowClass::from_underlying(window_class));
 }
 
-/// `ConstrainAllViewportsZoom`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_constrain_all_viewports_zoom() {
-    constrain_all_viewports_zoom();
-}
-
 /// `GetTileBelowCursor`.
 ///
 /// # Safety

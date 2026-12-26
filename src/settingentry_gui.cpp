@@ -682,10 +682,6 @@ SettingsContainer &GetSettingsTree()
 				 *  Since it's also able to completely disable the scrollwheel will we display it on all platforms anyway */
 				viewports->Add(new SettingEntry("gui.scrollwheel_scrolling"));
 				viewports->Add(new SettingEntry("gui.scrollwheel_multiplier"));
-#ifdef __APPLE__
-				/* We might need to emulate a right mouse button on mac */
-				viewports->Add(new SettingEntry("gui.right_mouse_btn_emulation"));
-#endif
 				viewports->Add(new SettingEntry("gui.population_in_label"));
 				viewports->Add(new SettingEntry("gui.liveries"));
 				viewports->Add(new SettingEntry("construction.train_signal_side"));
