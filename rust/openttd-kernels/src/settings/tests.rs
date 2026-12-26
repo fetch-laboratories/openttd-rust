@@ -88,7 +88,8 @@ fn a_change_runs_its_callback_after_the_write_and_none_once_refused() {
 #[test]
 #[expect(unsafe_code, reason = "loads and stores the setting's static")]
 fn a_bad_list_reports_one_error_and_takes_its_default() {
-    let sd = get_setting_from_name(b"resolution").expect("a setting");
+    let mut rows = MISC_SETTINGS.iter();
+    let sd = rows.find(|sd| sd.name() == b"resolution").expect("a row");
     let resolution = |width, height| Dimension { width, height };
     for (text, expected) in [
         ("640,480", Some(resolution(640, 480))),

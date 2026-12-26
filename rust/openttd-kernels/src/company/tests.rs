@@ -1027,7 +1027,7 @@ mod startup_tests {
         assert_eq!(c, handle());
         trace("admin");
     }
-    /// The client's own `company.engine_renew_money`, no default.
+    /// The client's own `engine_renew_money`, no default.
     const CLIENT_RENEW_MONEY: i32 = 70_000;
     /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
     const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
@@ -1046,7 +1046,7 @@ mod startup_tests {
         if packet[4] == Commands::CMD_CHANGE_COMPANY_SETTING.to_underlying() {
             // `SyncCompanySettings` sends the one setting whose client value is no default.
             assert_eq!(packet[3], ID);
-            let name = b"company.engine_renew_money";
+            let name = b"engine_renew_money";
             assert!(packet.windows(name.len()).any(|bytes| bytes == name));
             let mut end = CLIENT_RENEW_MONEY.to_le_bytes().to_vec();
             end.push(0);
