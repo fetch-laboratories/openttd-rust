@@ -1087,18 +1087,6 @@ pub unsafe extern "C" fn openttd_rust_station_catchment_tiles(
 pub unsafe extern "C" fn openttd_rust_station_rect_empty_abi(r: *const StationRect) -> u8 {
     u8::from(unsafe { (*r).is_empty() })
 }
-/// Native `StationRect::PtInExtendedRect`.
-/// # Safety
-/// `r` is a live rectangle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rect_pt_in_extended_rect_abi(
-    r: *const StationRect,
-    x: i32,
-    y: i32,
-    distance: i32,
-) -> u8 {
-    u8::from(unsafe { (*r).pt_in_extended_rect(x, y, distance) })
-}
 /// Native `StationRect::BeforeAddTile`; `false` is the too-spread-out error.
 /// # Safety
 /// `r` is a live rectangle; `c` is the live catchment table.
