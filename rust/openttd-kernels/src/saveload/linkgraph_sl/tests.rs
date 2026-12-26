@@ -19,7 +19,6 @@ use crate::linkgraph::job::{JOB_POOL, LinkGraphJob, clean_pool};
 use crate::linkgraph::live::{self, BaseEdge, LinkGraph, NativeGraph};
 use crate::linkgraph_schedule::{self, Services};
 use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID, NodeID};
-use crate::services::ByteSpan;
 use crate::settings_type::{LinkGraphSettings, settings_game};
 use crate::station_type::StationID;
 use crate::test_kit::{TestPool, leak};
@@ -89,7 +88,7 @@ fn new_job(index: u16, graph: &LinkGraph) -> *mut LinkGraphJob {
 /// The new worker's first call, before its job runs: record the locations its job's snapshot
 /// holds by then. The fixture has one job.
 #[expect(unsafe_code, reason = "reads the started job's snapshot")]
-extern "C" fn init_thread(_name: ByteSpan) {
+fn new_thread(_name: &'static str) {
     let job = JOB_POOL.get(LinkGraphJobID::from_base(0));
     // SAFETY: The live fixture job's snapshot, which nothing writes once the worker exists.
     let xys = unsafe {
@@ -120,14 +119,12 @@ impl Pools {
             allocate_at,
             ..crate::test_tables::LINK_GRAPHS
         });
+        crate::thread::testing::observe_new_threads(new_thread);
         GRAPHS.set(Some(graph_pool));
         ALLOCATIONS.set(0);
         let schedule = leak(Services {
             graphs,
-            shared: leak(crate::services::Services {
-                init_thread,
-                ..*shared
-            }),
+            shared: leak(crate::services::Services { ..*shared }),
             ..Services::TEST_TABLE
         });
         Self { schedule }

@@ -85,6 +85,7 @@ impl FiosType {
     }
 
     /// `FIOS_TYPE_DRIVE`.
+    #[cfg(any(windows, test))]
     pub(crate) const FIOS_TYPE_DRIVE: Self =
         Self::new(AbstractFileType::FT_NONE, DetailedFileType::DFT_FIOS_DRIVE);
     /// `FIOS_TYPE_PARENT`.

@@ -641,26 +641,6 @@ pub unsafe extern "C" fn openttd_rust_json_member(value: *mut Value, key: ByteSp
     pointer(unsafe { (*value).member(key.bytes()) })
 }
 
-/// `operator[](key)` of a constant value: the member, or null when there is none.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_find(
-    value: *const Value,
-    key: ByteSpan,
-) -> *const Value {
-    // SAFETY: The module's contract.
-    match unsafe { &*value } {
-        // SAFETY: The module's contract.
-        Value::Object(members) => members
-            .get(unsafe { key.bytes() })
-            .map_or(std::ptr::null(), |member| &raw const **member),
-        _ => std::ptr::null(),
-    }
-}
-
 /// `push_back` of a null value: the new element, or null when the value is neither null nor an
 /// array.
 ///
@@ -671,41 +651,6 @@ pub unsafe extern "C" fn openttd_rust_json_find(
 pub unsafe extern "C" fn openttd_rust_json_append(value: *mut Value) -> *mut Value {
     // SAFETY: The module's contract.
     pointer(unsafe { (*value).push_back(Value::Null) })
-}
-
-/// `size()` of what a loop over the value visits: an array's elements, nothing for null, and
-/// the value itself for a scalar. No caller loops over an object.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_size(value: *const Value) -> usize {
-    // SAFETY: The module's contract.
-    match unsafe { &*value } {
-        Value::Null => 0,
-        Value::Array(elements) => elements.len(),
-        _ => 1,
-    }
-}
-
-/// The value at an index below [`openttd_rust_json_size`].
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_element(
-    value: *const Value,
-    index: usize,
-) -> *const Value {
-    // SAFETY: The module's contract.
-    match unsafe { &*value } {
-        Value::Array(elements) => elements
-            .get(index)
-            .map_or(std::ptr::null(), std::ptr::from_ref),
-        _ => value,
-    }
 }
 
 /// Assign `nlohmann::json::array()`.
@@ -761,21 +706,6 @@ pub unsafe extern "C" fn openttd_rust_json_set_unsigned(value: *mut Value, integ
 pub unsafe extern "C" fn openttd_rust_json_set_string(value: *mut Value, string: ByteSpan) {
     // SAFETY: The module's contract.
     unsafe { *value = Value::String(string.bytes().to_vec()) };
-}
-
-/// `get<std::string>()`: the string's bytes until the value changes, or a null span for any
-/// other type.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_string(value: *const Value) -> ByteSpan {
-    // SAFETY: The module's contract.
-    match unsafe { &*value } {
-        Value::String(string) => ByteSpan::of(string),
-        _ => ByteSpan::EMPTY,
-    }
 }
 
 /// `type_name()`, in static storage.

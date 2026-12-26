@@ -562,14 +562,15 @@ pub(crate) fn resize_window(
         w.set_dirty();
 
         let (smallest_x, smallest_y) = (root.smallest_x(), root.smallest_y());
-        let new_xinc = new_increment(root.current_x(), smallest_x, root.resize_x(), delta_x);
-        let new_yinc = new_increment(root.current_y(), smallest_y, root.resize_y(), delta_y);
+        let width_increment = new_increment(root.current_x(), smallest_x, root.resize_x(), delta_x);
+        let height_increment =
+            new_increment(root.current_y(), smallest_y, root.resize_y(), delta_y);
         root.assign_size_position(
             SizingType::ST_RESIZE,
             0,
             0,
-            smallest_x.wrapping_add(new_xinc),
-            smallest_y.wrapping_add(new_yinc),
+            smallest_x.wrapping_add(width_increment),
+            smallest_y.wrapping_add(height_increment),
             rtl(),
         );
         w.set_width(root.current_x().cast_signed());
@@ -650,26 +651,26 @@ pub(crate) fn position_network_chat_window(w: Option<WindowRef>) -> i32 {
     position_window(w, WindowClass::WC_SEND_NETWORK_MSG, setting)
 }
 
-/// Make a bar as wide as the main toolbar, or the screen of width `neww` if that is narrower.
-fn resize_bar(w: WindowRef, neww: i32) {
-    let width = neww.cast_unsigned().min(toolbar_width()).cast_signed();
+/// Make a bar as wide as the main toolbar, or the screen of width `new_width` if that is narrower.
+fn resize_bar(w: WindowRef, new_width: i32) {
+    let width = new_width.cast_unsigned().min(toolbar_width()).cast_signed();
     resize_window(w, width.wrapping_sub(w.width()), 0, false, true);
 }
 
 /// `RelocateAllWindows`: relocate all windows to fit the new size of the game application screen,
-/// `neww` by `newh`.
-pub(super) fn relocate_all_windows(neww: i32, newh: i32) {
+/// `new_width` by `new_height`.
+pub(super) fn relocate_all_windows(new_width: i32, new_height: i32) {
     close_window_by_class(WindowClass::WC_DROPDOWN_MENU, 0);
 
     // Reposition toolbar then status bar before other all windows.
     if let Some(wt) = main_toolbar() {
-        resize_bar(wt, neww);
+        resize_bar(wt, new_width);
         wt.set_left(position_main_toolbar(Some(wt)));
     }
 
     if let Some(ws) = status_bar() {
-        resize_bar(ws, neww);
-        ws.set_top(newh - ws.height());
+        resize_bar(ws, new_width);
+        ws.set_top(new_height - ws.height());
         ws.set_left(position_statusbar(Some(ws)));
     }
 
@@ -681,18 +682,18 @@ pub(super) fn relocate_all_windows(neww: i32, newh: i32) {
             | WindowClass::WC_BOOTSTRAP
             | WindowClass::WC_HIGHSCORE
             | WindowClass::WC_ENDSCREEN => {
-                resize_window(w, neww, newh, true, true);
+                resize_window(w, new_width, new_height, true, true);
                 continue;
             }
             WindowClass::WC_MAIN_TOOLBAR | WindowClass::WC_STATUS_BAR => continue,
             WindowClass::WC_NEWS_WINDOW => {
-                let top = newh - w.height();
+                let top = new_height - w.height();
                 (position_news_message(Some(w)), top)
             }
             WindowClass::WC_SEND_NETWORK_MSG => {
-                resize_bar(w, neww);
+                resize_bar(w, new_width);
                 let bar = status_bar().expect("a game with a chat window has a status bar");
-                let top = newh - w.height() - bar.height();
+                let top = new_height - w.height() - bar.height();
                 (position_network_chat_window(Some(w)), top)
             }
             WindowClass::WC_CONSOLE => {
@@ -700,16 +701,16 @@ pub(super) fn relocate_all_windows(neww: i32, newh: i32) {
                 continue;
             }
             _ if w.flags().test(WindowFlag::Centred) => {
-                ((neww - w.width()) >> 1, (newh - w.height()) >> 1)
+                ((new_width - w.width()) >> 1, (new_height - w.height()) >> 1)
             }
             _ => {
                 let mut left = w.left();
-                if left + (w.width() >> 1) >= neww {
-                    left = neww - w.width();
+                if left + (w.width() >> 1) >= new_width {
+                    left = new_width - w.width();
                 }
                 let mut top = w.top();
-                if top + (w.height() >> 1) >= newh {
-                    top = newh - w.height();
+                if top + (w.height() >> 1) >= new_height {
+                    top = new_height - w.height();
                 }
                 (left.max(0), top)
             }

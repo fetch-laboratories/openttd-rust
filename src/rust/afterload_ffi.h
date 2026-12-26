@@ -22,5 +22,8 @@ extern "C" {
 OpenTTDAfterLoadResult openttd_rust_after_load_game(const OpenTTDAfterLoadServices *, const OpenTTDTileOwnerContext *, OpenTTDRoadCommandSlot *, ScriptUnwind *);
 /* ReloadNewGRFData: the message of the SlErrorCorrupt it reached, or null. */
 const char *openttd_rust_reload_newgrf_data(const OpenTTDAfterLoadServices *);
+/* The signal handlers that explain a crash of AfterLoadGame. */
+void openttd_rust_reset_signal_handlers();
+void openttd_rust_set_signal_handlers();
 }
 #endif /* RUST_AFTERLOAD_FFI_H */

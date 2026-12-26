@@ -11,7 +11,7 @@
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
 //! [`sequence`] holds `AfterLoadGame` itself: it tests each conversion's savegame version gate
-//! and calls the conversion at the original's place. The engine conversions walk the engine
+//! and calls the conversion at the original's place. [`signals`] holds the signal handlers of a load. The engine conversions walk the engine
 //! pool, the group conversions the group and company pools and the order conversions the order
 //! pools the orders table names; the others follow this contract: each runs over the loaded map
 //! through one `map_func::World`: a load
@@ -38,6 +38,7 @@
 
 pub(crate) mod companies;
 pub(crate) mod sequence;
+pub(crate) mod signals;
 pub(crate) mod vehicles;
 
 use crate::settings_type::settings_game;

@@ -209,7 +209,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // NewGRF files and callbacks.
     sprite_groups: unreachable0,
     // Native library operations.
-    init_thread: unreachable1,
     network_client_info: unreachable1,
     string_data: unreachable2,
     utf8_length: unreachable2,

@@ -13,7 +13,7 @@
 use super::list::{bring_window_to_front, delete_closed_windows};
 use super::opening::{
     bring_window_to_front_by_id, close_all_non_vital_windows, close_non_vital_windows,
-    init_window_system, re_init_all_windows, reset_window_system, uninit_window_system,
+    init_window_system, re_init_all_windows, uninit_window_system,
 };
 use super::placing::{
     align_initial_construction_toolbar, ensure_visible_caption, get_main_view_bottom,
@@ -411,13 +411,6 @@ pub extern "C" fn openttd_rust_re_init_all_windows(zoom_changed: bool) {
     re_init_all_windows(zoom_changed);
 }
 
-/// `ResetWindowSystem`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_reset_window_system() {
-    reset_window_system();
-}
-
 /// `ResizeWindow`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -502,8 +495,8 @@ pub extern "C" fn openttd_rust_window_set_shaded(w: *mut WindowRecord, make_shad
 /// `RelocateAllWindows`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_relocate_all_windows(neww: i32, newh: i32) {
-    relocate_all_windows(neww, newh);
+pub extern "C" fn openttd_rust_relocate_all_windows(new_width: i32, new_height: i32) {
+    relocate_all_windows(new_width, new_height);
 }
 
 /// `Window::InitNested`.
