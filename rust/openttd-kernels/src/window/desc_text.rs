@@ -151,9 +151,6 @@ fn widgets(parts: &[NWidgetPart]) -> String {
     let mut depth = 1;
     for part in parts {
         let tp = part.r#type;
-        // SAFETY: Both kinds of widgets begin with a byte and have their ID at the same place.
-        let (first, id) = unsafe { (part.u.widget.colour, part.u.widget.index) };
-        let first = i64::from(first.to_underlying());
         match tp {
             WidgetType::WPT_ENDCONTAINER => {
                 depth -= 1;
@@ -169,6 +166,10 @@ fn widgets(parts: &[NWidgetPart]) -> String {
             }
             _ => {}
         }
+        // SAFETY: What is left are widgets. Both kinds of them, `NWidgetPartWidget` and
+        // `NWidgetPartContainer`, begin with a byte and have their ID at the same place.
+        let (first, id) = unsafe { (part.u.widget.colour, part.u.widget.index) };
+        let first = i64::from(first.to_underlying());
         let start = match tp {
             WidgetType::NWID_HORIZONTAL
             | WidgetType::NWID_HORIZONTAL_LTR
