@@ -1083,7 +1083,7 @@ ORIGINAL_STATICS = (
     OriginalStatic(
         f"{RUST}/window/list.rs",
         "CLOSED_WINDOWS",
-        "src/window.cpp: Window::closed_windows",
+        "src/window_gui.h: closed_windows",
     ),
 )
 # A file's own name for a `Vec` type.
