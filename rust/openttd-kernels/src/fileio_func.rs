@@ -412,7 +412,7 @@ pub(crate) fn fio_remove(filename: &[u8]) -> bool {
 }
 
 /// `SanitizeFilename`: sanitizes a filename, i.e. removes all illegal characters from it.
-fn sanitize_filename(filename: &mut [u8]) {
+pub(crate) fn sanitize_filename(filename: &mut [u8]) {
     for c in filename {
         // The following characters are not allowed in filenames on at least one of the
         // supported operating systems:
@@ -602,17 +602,6 @@ pub unsafe extern "C" fn openttd_rust_fio_create_directory(name: ByteSpan) {
 pub unsafe extern "C" fn openttd_rust_fio_remove(filename: ByteSpan) -> u8 {
     // SAFETY: This function's contract.
     u8::from(fio_remove(unsafe { filename.bytes() }))
-}
-
-/// `SanitizeFilename`, in place.
-///
-/// # Safety
-/// `filename` names `size` live bytes that nothing else uses during the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_sanitize_filename(filename: *mut u8, size: usize) {
-    // SAFETY: This function's contract.
-    sanitize_filename(unsafe { crate::game_state::ffi_slice_mut(filename, size) });
 }
 
 /// `ReadFileToMem`: whether the file is in the memory `allocate(target, length)` gave, and its

@@ -9,7 +9,7 @@
 //!
 //! A command that changes the game only stores `_switch_mode`, which the main loop reads.
 
-use super::{files, help};
+use super::help;
 use crate::command::PostedCommand;
 use crate::command_post::{company, networking, shared, world};
 use crate::company::{CompanyRef, calculate_company_value, num_vehicle};
@@ -17,13 +17,14 @@ use crate::console::{Threw, services};
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO};
 use crate::debug::Bytes;
-use crate::fileio_type::{AbstractFileType, Subdirectory};
+use crate::fileio_type::AbstractFileType;
 use crate::integer::parse_integer;
 use crate::local_time::DateTime;
 use crate::map_func::World;
 use crate::network_command::CommandCallback;
 use crate::openttd::{GameMode, PauseMode, SwitchMode};
 use crate::raw_field::read_field;
+use crate::saveload::control::{do_exit_save, file_to_saveload};
 use crate::screenshot::{ScreenshotType, make_screenshot};
 use crate::services::ByteSpan;
 use crate::session::{self, CmdPause, game_mode, pause_mode, set_switch_mode};
@@ -380,7 +381,7 @@ pub(super) fn con_reload(argv: &[&[u8]]) -> bool {
     }
 
     if matches!(
-        session_services().file_to_saveload_abstract(),
+        file_to_saveload(|file| file.ftype.r#abstract),
         AbstractFileType::FT_NONE | AbstractFileType::FT_INVALID
     ) {
         iconsole_print(CC_ERROR, b"No game loaded to reload.");
@@ -584,8 +585,7 @@ pub(super) fn con_exit(argv: &[&[u8]]) -> bool {
     }
 
     if game_mode() == GameMode::GM_NORMAL && settings_client().gui.autosave_on_exit.get() {
-        /* `DoExitSave`. */
-        files::save_game_file(b"exit.sav", Subdirectory::AUTOSAVE_DIR);
+        do_exit_save();
     }
 
     (world().set_exit)();

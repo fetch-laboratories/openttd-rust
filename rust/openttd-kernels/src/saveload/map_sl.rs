@@ -63,11 +63,11 @@ fn map_dim() -> (u32, u32) {
 fn load_dimensions(services: &OpenTTDSaveLoadServices) -> Result<bool, OpenTTDRustSaveLoadStatus> {
     let slt = sl_compat_table_header(services, &map_desc(), &MAP_SL_COMPAT)?;
 
-    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? == -1 {
         return Ok(false);
     }
     sl_object(services, std::ptr::null_mut(), &slt)?;
-    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+    if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? != -1 {
         return Err(corrupt("Too many MAPS entries"));
     }
     Ok(true)
@@ -106,19 +106,12 @@ impl RustChunkHandler for MapsChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "stores to the two previewed sizes the services table names"
-    )]
     fn load_check(&self, services: &OpenTTDSaveLoadServices, _len: usize) -> Status {
         if load_dimensions(services)? {
             let (map_dim_x, map_dim_y) = map_dim();
-            // SAFETY: `saveload.cpp` fills the table with the addresses of two members of
-            // `_load_check_data`, which lives for the process.
-            unsafe {
-                services.load_check_map_size_x.write(map_dim_x);
-                services.load_check_map_size_y.write(map_dim_y);
-            }
+            crate::fios::load_check_data(|data| {
+                (data.map_size_x, data.map_size_y) = (map_dim_x, map_dim_y);
+            });
         }
         Ok(())
     }
@@ -331,21 +324,15 @@ mod tests {
         ]
         .concat();
         let row = [256u32.to_be_bytes(), 1024u32.to_be_bytes()].concat();
-        let (mut size_x, mut size_y) = (0, 0);
-        let services = OpenTTDSaveLoadServices {
-            load_check_map_size_x: &raw mut size_x,
-            load_check_map_size_y: &raw mut size_y,
-            ..codec.services()
-        };
-
         let one = array(CH_TABLE, Some(&header), &[&row]);
-        let loaded = TestCodec::load_check_with(&services, &MAPS, &one);
+        let loaded = TestCodec::load_check_with(&codec.services(), &MAPS, &one);
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
-        assert_eq!((size_x, size_y), (256, 1024));
+        let sizes = crate::fios::load_check_data(|data| (data.map_size_x, data.map_size_y));
+        assert_eq!(sizes, (256, 1024));
         assert!(crate::water_regions::openttd_rust_water_regions().is_null());
 
         let two = array(CH_TABLE, Some(&header), &[&row, &row]);
-        let loaded = TestCodec::load_check_with(&services, &MAPS, &two);
+        let loaded = TestCodec::load_check_with(&codec.services(), &MAPS, &two);
         assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
         assert_eq!(loaded.error, b"Too many MAPS entries");
     }

@@ -10,7 +10,6 @@
 #include "../stdafx.h"
 #include "network_gui.h"
 #include "../saveload/saveload.h"
-#include "../saveload/saveload_filter.h"
 #include "../command_func.h"
 #include "../console_func.h"
 #include "../strings_func.h"
@@ -43,38 +42,6 @@
 #include "../safeguards.h"
 
 /* This file handles all the client-commands */
-
-/** Read some packets, and when do use that data as initial load filter. */
-struct PacketReader : LoadFilter {
-	using Buffer = std::deque<uint8_t>; ///< The underlying buffer type that's being use.
-
-	Buffer buffer; ///< Buffer with the raw save game data.
-	Buffer::const_iterator iterator; ///< Buffer we're going to write to/read from.
-	size_t read_bytes = 0; ///< The total number of read bytes.
-
-	/** Initialise everything. */
-	PacketReader() : LoadFilter(nullptr)
-	{
-	}
-
-	size_t Read(uint8_t *rbuf, size_t size) override
-	{
-		/* Limit the amount to read to whatever we still have. */
-		size_t read_size = std::min(this->buffer.size() - this->read_bytes, size);
-
-		std::copy_n(this->iterator, read_size, rbuf);
-		std::advance(this->iterator, read_size);
-		this->read_bytes += read_size;
-
-		return read_size;
-	}
-
-	void Reset() override
-	{
-		this->read_bytes = 0;
-		this->iterator = this->buffer.cbegin();
-	}
-};
 
 /**
  * Create an emergency savegame when the network connection is lost.
@@ -614,6 +581,7 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 			Debug(grf, 0, "NewGRF {:08X} not found; checksum {}", std::byteswap(c.grfid), FormatArrayAsHex(c.md5sum));
 			return false;
 		},
+		.clear_error_messages = []() noexcept { ClearErrorMessages(); },
 		.delete_info = [](void *info) noexcept { delete static_cast<NetworkClientInfo *>(info); },
 		.emergency_save = []() noexcept { ClientNetworkEmergencySave(); },
 		.enable_encryption = [](void *game, void *receive, void *send) noexcept {
@@ -627,17 +595,9 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.join_company = reinterpret_cast<const uint8_t *>(&_network_join.company),
 		.join_status = reinterpret_cast<uint8_t *>(&_network_join_status),
 		.join_waiting = &_network_join_waiting,
-		.map_append_data = [](void *game, OpenTTDByteSpan data) noexcept -> uint32_t { auto *cs = ClientFromGame(game); assert(cs->savegame->read_bytes == 0); std::ranges::copy(std::span(data.data, data.size), std::back_inserter(cs->savegame->buffer)); return static_cast<uint32_t>(cs->savegame->buffer.size()); },
-		.map_create = [](void *game) noexcept { ClientFromGame(game)->savegame = std::make_shared<PacketReader>(); },
-		.map_exists = [](void *game) noexcept -> bool { return ClientFromGame(game)->savegame != nullptr; },
-		.map_load_prepare = [](void *game, void *load) noexcept {
-			auto *cs = ClientFromGame(game);
-			cs->savegame->Reset();
-			ClearErrorMessages();
-			_file_to_saveload.SetMode(FIOS_TYPE_FILE, SLO_LOAD);
-			static_cast<OpenTTDSessionLoad *>(load)->filter = cs->savegame;
-		},
-		.map_release = [](void *game) noexcept { ClientFromGame(game)->savegame = nullptr; },
+		.map_buffer = [](void *game) noexcept -> void * { auto *cs = ClientFromGame(game); return cs->savegame.has_value() ? &*cs->savegame : nullptr; },
+		.map_create = [](void *game) noexcept { ClientFromGame(game)->savegame.emplace(); },
+		.map_release = [](void *game) noexcept { ClientFromGame(game)->savegame.reset(); },
 		.own_client_id = reinterpret_cast<uint32_t *>(&_network_own_client_id),
 		.reconnect = &_network_reconnect,
 		.revision = []() noexcept -> OpenTTDByteSpan { auto value = GetNetworkRevisionString(); return {reinterpret_cast<const uint8_t *>(value.data()), value.size()}; },

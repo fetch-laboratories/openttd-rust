@@ -138,8 +138,9 @@ void SurveyGameSession(JsonRef survey)
 {
 	survey["id"] = GetSavegameId();
 	survey["seconds"] = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - _game_session_stats.start_time).count();
-	if (_game_session_stats.savegame_size.has_value()) {
-		survey["savegame_size"] = _game_session_stats.savegame_size.value();
+	size_t savegame_size;
+	if (openttd_rust_savegame_size(&savegame_size) != 0) {
+		survey["savegame_size"] = savegame_size;
 	}
 }
 

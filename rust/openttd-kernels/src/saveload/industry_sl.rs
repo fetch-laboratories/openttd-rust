@@ -195,7 +195,7 @@ impl StructHandler for SlIndustryAcceptedHistory {
 
     #[expect(unsafe_code, reason = "makes the loaded slot's history")]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let len = get_struct_list_length(services, u32::MAX as usize)?;
+        let len = get_struct_list_length(u32::MAX as usize)?;
         if len == 0 {
             return Ok(());
         }
@@ -250,7 +250,7 @@ impl StructHandler for SlIndustryProducedHistory {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let len = get_struct_list_length(services, HISTORY_RECORDS)?;
+        let len = get_struct_list_length(HISTORY_RECORDS)?;
         load_history(services, produced_history(object), len, self.0.get())
     }
 
@@ -816,7 +816,7 @@ impl RustChunkHandler for IndyChunkHandler {
         // SAFETY: The module's contract: the codec's serialized thread; the borrow ends here.
         unsafe { (*OLD.get()).reset() };
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let i = INDUSTRY_POOL
                 .allocate_at(IndustryID::from_base(index as u16), |index| {
                     Industry::new(index, TileIndex::INVALID_TILE)
@@ -908,11 +908,11 @@ impl RustChunkHandler for IBLDChunkHandler {
             &INDUSTRY_BUILDER_SL_COMPAT,
         )?;
 
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? == -1 {
             return Ok(());
         }
         sl_object(services, std::ptr::null_mut(), &slt)?;
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? != -1 {
             return Err(corrupt("Too many IBLD entries"));
         }
         Ok(())
@@ -988,7 +988,7 @@ impl RustChunkHandler for ITBLChunkHandler {
         )?;
 
         reset_industry_type_build_data();
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             // Any other negative index is out of range as the original's `uint`.
             let Some(it) = u8::try_from(index)
                 .ok()

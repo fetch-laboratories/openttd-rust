@@ -74,10 +74,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that screenshots call and that are still C++.
     "OpenTTDScreenshotServices" ["screenshot"] => pub struct Services {
-        /// `_file_to_saveload.name`, which lives until the next file is chosen.
-        pub file_to_saveload_name: extern "C" fn() -> ByteSpan,
-        /// Assign `GenerateDefaultSaveName()` to the `RustVector<uint8_t>`.
-        pub generate_default_save_name: extern "C" fn(*mut c_void),
         /// Construct a `VideoDriver::VideoBufferLocker`, which lives until the other slot.
         pub lock_video_buffer: extern "C" fn(),
         /// `VideoDriver::QueueOnMainThread` of a call of
@@ -112,13 +108,6 @@ fn services() -> &'static Services {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_screenshot_bind(services: *const Services) {
     SERVICES.exchange(services);
-}
-
-/// Use `_file_to_saveload.name`; `f` chooses no other file.
-#[expect(unsafe_code, reason = "views the native string for one call")]
-pub(crate) fn with_file_to_saveload_name<R>(f: impl FnOnce(&[u8]) -> R) -> R {
-    // SAFETY: The string is live, and nothing assigns it while `f` runs.
-    f(unsafe { (services().file_to_saveload_name)().bytes() })
 }
 
 /// Default filename of a saved screenshot.
@@ -357,9 +346,7 @@ fn make_screenshot_name(default_fn: &[u8], ext: &[u8], crashlog: bool) -> Vec<u8
         {
             default_fn.to_vec()
         } else {
-            let mut name = NativeVec::<u8>::new();
-            (services().generate_default_save_name)((&raw mut name).cast());
-            name.as_slice().to_vec()
+            crate::saveload::control::generate_default_save_name()
         };
     }
 

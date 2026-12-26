@@ -16,14 +16,11 @@ struct NewGRFScanCallback;
 struct OpenTTDSessionFrame;
 struct ScriptUnwind;
 struct OpenTTDNetworkActionsStorage;
-struct OpenTTDSessionLoad;
 struct OpenTTDNetworkFrameServices;
 struct OpenTTDEngineLoadingServices;
 /* Native objects are placement-constructed here; Rust never interprets the bytes. */
 struct alignas(16) OpenTTDSessionFrameStorage { std::byte storage[4096]; };
 struct alignas(16) OpenTTDWorldFrameStorage { std::byte storage[8192]; };
-/** The parameters of SafeLoad its assertions read: fop, dft and whether lf is set. */
-struct OpenTTDSessionLoadArguments { SaveLoadOperation fop; DetailedFileType dft; bool filter; };
 /* Serialized entries; native resource/exception frames live on their callers' stacks.
  * No state access spans a callback, progress yield, reset or network reentry. The
  * groups are the tables, the addresses, the leaves and the frame's services. */
@@ -41,28 +38,22 @@ struct OpenTTDSessionServices {
 	const OpenTTDVehicleVisits *visits;
 	const OpenTTDWorldServices *(*world)() noexcept OPENTTD_SERVICE_DEFAULT(world);
 
-	const AbstractFileType *file_to_saveload_abstract;
 	bool *is_network_server;
 
 	void (*ask_survey)() noexcept OPENTTD_SERVICE_DEFAULT(ask_survey);
 	void (*autosave_frequency)(bool) noexcept OPENTTD_SERVICE_DEFAULT(autosave_frequency);
 	void (*fix_title_zoom)() noexcept OPENTTD_SERVICE_DEFAULT(fix_title_zoom);
 	void (*generate_id)() noexcept OPENTTD_SERVICE_DEFAULT(generate_id);
-	void (*get_save_load_error_message)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_message);
-	void (*get_save_load_error_type)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_type);
 	bool (*has_gui)() noexcept OPENTTD_SERVICE_DEFAULT(has_gui);
 	void (*leave_survey)() noexcept OPENTTD_SERVICE_DEFAULT(leave_survey);
-	OpenTTDSessionLoadArguments (*load_arguments)(OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(load_arguments);
 	void (*music)() noexcept OPENTTD_SERVICE_DEFAULT(music);
 	bool (*network_available)() noexcept OPENTTD_SERVICE_DEFAULT(network_available);
 	void (*network_background)() noexcept OPENTTD_SERVICE_DEFAULT(network_background);
 	void (*news)() noexcept OPENTTD_SERVICE_DEFAULT(news);
 	void (*pause_change)(uint8_t, PauseMode) noexcept OPENTTD_SERVICE_DEFAULT(pause_change);
 	void (*pause_query)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(pause_query);
-	void (*process_async_save)() noexcept OPENTTD_SERVICE_DEFAULT(process_async_save);
 	void (*rail_gui)() noexcept OPENTTD_SERVICE_DEFAULT(rail_gui);
 	void (*reinit_gui_after_toggle_elrail)(bool) noexcept OPENTTD_SERVICE_DEFAULT(reinit_gui_after_toggle_elrail);
-	void (*reset_file_mode)() noexcept OPENTTD_SERVICE_DEFAULT(reset_file_mode);
 	void (*reset_session_stats)() noexcept OPENTTD_SERVICE_DEFAULT(reset_session_stats);
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
@@ -71,15 +62,11 @@ struct OpenTTDSessionServices {
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 
 	OpenTTDConsoleException * (*console_exception)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(console_exception);
-	bool (*desync_save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(desync_save);
 	bool (*failed)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(failed);
-	SaveOrLoadResult (*intro_load)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(intro_load);
-	SaveOrLoadResult (*load)(OpenTTDSessionFrame *, OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(load);
 	OpenTTDNetworkActionsStorage *(*network_actions)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(network_actions);
 	bool (*newgrfs_scanned)(OpenTTDSessionFrame *, NewGRFScanCallback *) noexcept OPENTTD_SERVICE_DEFAULT(newgrfs_scanned);
 	const OpenTTDRoadCommandContext *(*road_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_begin);
 	void (*road_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_end);
-	SaveOrLoadResult (*save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);
 	ScriptUnwind *(*script_unwind)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_unwind);
 	OpenTTDSessionFrame *(*state_frame_begin)(OpenTTDSessionFrameStorage *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_begin);
 	bool (*state_frame_end)(OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_end);
@@ -96,7 +83,6 @@ EncodedString RustEncodedString(std::string_view bytes);
 EncodedString RustEncodedString(OpenTTDByteSpan bytes);
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
 void RustAskUnsafeUnpause(OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept;
-void RustSaveDesyncGame();
 OpenTTDWorldFrame *RustWorldFrameBegin(OpenTTDWorldFrameStorage *) noexcept;
 bool RustWorldFrameEnd(OpenTTDSessionFrame *, OpenTTDWorldFrame *, uint8_t) noexcept;
 OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *refit = nullptr, OpenTTDCommandCost *temporary = nullptr, OpenTTDRoadCommandSlot *road_slot = nullptr) noexcept;
@@ -106,8 +92,6 @@ extern "C++" inline bool openttd_rust_session_intro(const OpenTTDSessionServices
 void openttd_rust_session_settings();
 uint8_t openttd_rust_session_switch_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, SwitchMode);
 extern "C++" inline bool openttd_rust_session_switch(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, SwitchMode a2) { return openttd_rust_session_switch_abi(a0, a1, a2) != 0; }
-uint8_t openttd_rust_session_safe_load_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, OpenTTDSessionLoad *, GameMode);
-extern "C++" inline bool openttd_rust_session_safe_load(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, OpenTTDSessionLoad *a2, GameMode a3) { return openttd_rust_session_safe_load_abi(a0, a1, a2, a3) != 0; }
 uint8_t openttd_rust_session_state_loop_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *);
 extern "C++" inline bool openttd_rust_session_state_loop(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1) { return openttd_rust_session_state_loop_abi(a0, a1) != 0; }
 uint8_t openttd_rust_session_game_loop_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *);

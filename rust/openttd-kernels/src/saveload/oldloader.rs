@@ -13,6 +13,7 @@
 //! prints `Loading failed`.
 
 use super::SavegameType;
+use super::control::{savegame_type, set_savegame_type};
 use super::oldloader_sl::{load_ttd_main, load_tto_main};
 use crate::debug::{Bytes, debug};
 use crate::fileio_func::fio_fopen_file;
@@ -140,8 +141,6 @@ crate::abi::service_table! {
         pub clock: *const crate::timer_game_common::ClockServices,
         /// The engine table, for `FixTTOEngines`.
         pub engines: *const crate::engine::Services,
-        /// `&_savegame_type`.
-        pub savegame_type: *mut SavegameType => "SavegameType *",
         /// The shared services.
         pub shared: *const crate::services::Services,
         /// The sign table, for the deletion of a sign.
@@ -280,16 +279,6 @@ impl State {
     pub(crate) fn shared(self) -> &'static crate::services::Services {
         // SAFETY: As `services`; the shared table lives for the process.
         unsafe { &*self.services().shared }
-    }
-    /// `_savegame_type`.
-    pub(crate) fn savegame_type(self) -> SavegameType {
-        // SAFETY: The table addresses the native global, serialized by the game-state mutex.
-        unsafe { *self.services().savegame_type }
-    }
-    /// `_savegame_type = value`.
-    pub(crate) fn set_savegame_type(self, value: SavegameType) {
-        // SAFETY: As `savegame_type`.
-        unsafe { *self.services().savegame_type = value }
     }
     pub(crate) fn total_read(self) -> u32 {
         // SAFETY: The module contract.
@@ -505,7 +494,7 @@ fn write_value(ptr: *mut u8, kind: OldChunkType, res: u64) {
 )]
 pub(crate) fn load_chunk(ls: State, chunks: &[OldChunks]) -> Result<bool, Threw> {
     for chunk in chunks {
-        let savegame_type = ls.savegame_type();
+        let savegame_type = savegame_type();
         if (chunk.r#type.any(OldChunkType::OC_TTD) && savegame_type == SavegameType::SGT_TTO)
             || (chunk.r#type.any(OldChunkType::OC_TTO) && savegame_type != SavegameType::SGT_TTO)
         {
@@ -655,21 +644,21 @@ pub(crate) fn get_old_save_game_name(file: &[u8]) -> Vec<u8> {
     determine_old_savegame_type_and_name(f.as_ptr()).1
 }
 
-/// `LoadOldSaveGame`, from the open file on: the error the native facade sets, or
-/// `STR_NULL` when the game loaded. `file` is null where the facade could not open `name`.
-fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u8]) -> StringID {
-    let mut state = LoadgameState::new(services, file);
-    let ls = State(&raw mut state);
-
+/// `LoadOldSaveGame`: load the savegame `name`. The error to set, or `STR_NULL` when the game
+/// loaded.
+pub(super) fn load_old_save_game(services: &OldLoaderServices, name: &[u8]) -> StringID {
     debug!(oldloader, 3, "Trying to load a TTD(Patch) savegame");
 
     settings_game().construction.freeform_edges.set(false); // disable so we can convert map array (SetTileType is still used)
 
     /* Open file */
-    if file.is_null() {
+    let Some(f) = fio_fopen_file(name, b"rb", Subdirectory::NO_DIRECTORY, None) else {
         debug!(oldloader, 0, "Cannot open file '{}'", Bytes(name));
         return STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE;
-    }
+    };
+    let file = f.as_ptr();
+    let mut state = LoadgameState::new(services, file);
+    let ls = State(&raw mut state);
 
     let (kind, _) = determine_old_savegame_type_and_name(file);
 
@@ -682,7 +671,7 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
         }
     };
 
-    ls.set_savegame_type(kind);
+    set_savegame_type(kind);
 
     let game_loaded = proc.is_some_and(|proc| proc(ls) == Ok(true));
 
@@ -695,37 +684,14 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
     STR_NULL
 }
 
-/// `LoadOldSaveGame` after the native facade opened the file: returns the `StringID` the
-/// facade passes to `SetSaveLoadError`, or `STR_NULL` when the game loaded.
-///
-/// # Safety
-/// `file` is null or an open `FILE *`; when `name_length` is nonzero, `name` points to
-/// `name_length` initialized bytes of one live allocation, unchanged for the call, and it
-/// may be null when `name_length` is 0; the call holds the game-state mutex.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_load(
-    services: &OldLoaderServices,
-    file: *mut c_void,
-    name: *const u8,
-    name_length: usize,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    let name = unsafe { crate::services::ffi_slice(name, name_length) };
-    load_old_save_game(services, file, name).base()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// `LoadChunk` over `chunks` from an in-memory state whose buffer holds every byte.
     fn load(chunks: &[OldChunks]) -> (Result<bool, Threw>, u32) {
-        let mut savegame_type = SavegameType::SGT_TTD;
-        let services = OldLoaderServices {
-            savegame_type: &raw mut savegame_type,
-            ..OldLoaderServices::TEST_TABLE
-        };
+        set_savegame_type(SavegameType::SGT_TTD);
+        let services = OldLoaderServices::TEST_TABLE;
         let mut state = LoadgameState::new(&raw const services, std::ptr::null_mut());
         // One literal run of 16 bytes.
         state.buffer_count = 17;

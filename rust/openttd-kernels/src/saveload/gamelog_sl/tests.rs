@@ -232,9 +232,9 @@ fn chunk(version: u16, at: u8) -> Vec<u8> {
 #[test]
 fn every_change_loads_from_each_format() {
     let current = SaveLoadVersion::SAVEGAME_VERSION.0;
-    let mut codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     for version in [98, 292, 293, 294, 295, 299, 300, 313, 314, current] {
-        codec.set_version(SaveLoadVersion(version));
+        crate::saveload::set_version(SaveLoadVersion(version));
         crate::gamelog::tests::clear();
         let at = if version >= 294 { 0x42 } else { 1 };
         let bytes = chunk(version, at);
@@ -276,7 +276,7 @@ fn every_change_loads_from_each_format() {
 /// The errors of the three type checks.
 #[test]
 fn an_unknown_type_is_corrupt() {
-    let mut codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let row = [vec![1, 0, 0], gamma(1), vec![11]].concat();
     let cases: [(u16, Vec<u8>, &[u8]); 3] = [
         (98, riff(&[7, 0xFF]), b"Invalid gamelog action type"),
@@ -288,7 +288,7 @@ fn an_unknown_type_is_corrupt() {
         ),
     ];
     for (version, bytes, error) in cases {
-        codec.set_version(SaveLoadVersion(version));
+        crate::saveload::set_version(SaveLoadVersion(version));
         crate::gamelog::tests::clear();
         let loaded = codec.load(&GLOG, &bytes);
         assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));

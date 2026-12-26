@@ -35,9 +35,3 @@ uint8_t GetReverseRailTypeTranslation(RailType railtype, const GRFFile *grffile)
 {
 	return openttd_rust_rail_reverse(railtype, grffile);
 }
-
-
-void ClearRailTypeLabelList()
-{
-	openttd_rust_rail_saved_clear();
-}

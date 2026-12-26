@@ -221,15 +221,6 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 }
 
 /**
- * Sanitizes a filename, i.e. removes all illegal characters from it.
- * @param filename the filename
- */
-void SanitizeFilename(std::string &filename)
-{
-	openttd_rust_sanitize_filename(reinterpret_cast<uint8_t *>(filename.data()), filename.size());
-}
-
-/**
  * Load a file into memory.
  * @param filename Name of the file to load.
  * @param[out] lenp Length of loaded data.

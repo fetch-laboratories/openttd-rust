@@ -7,7 +7,7 @@
 
 use super::{ChunkName, ColourType, Header, INVALID_HEADER, SIGNATURE, zlib_message};
 use crate::stdio::{self, FileHandle};
-use crate::zlib::{Deflate, Flush, MAX_WBITS, Status, crc32};
+use crate::zlib::{DEFAULT_COMPRESSION, Deflate, Flush, MAX_WBITS, Status, crc32};
 
 /// The rows after which `png_set_flush` has the data flushed.
 const FLUSH_ROWS: u32 = 512;
@@ -30,7 +30,7 @@ fn deflate_for(data_size: usize) -> Result<Deflate, Error> {
             window_bits -= 1;
         }
     }
-    Deflate::new(window_bits).map_err(|status| zlib_message(None, status))
+    Deflate::new(DEFAULT_COMPRESSION, window_bits).map_err(|status| zlib_message(None, status))
 }
 
 /// `optimize_cmf`: put the window that `data_size` bytes need into the header of their

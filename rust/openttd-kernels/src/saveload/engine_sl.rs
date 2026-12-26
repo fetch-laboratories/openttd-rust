@@ -245,7 +245,7 @@ pub(super) fn get_temp_data_engine(index: EngineID) -> EngineRef {
 }
 
 /// `ResetTempEngineData`.
-pub(crate) fn reset_temp_engine_data() {
+pub(super) fn reset_temp_engine_data() {
     with_temp_engine(|engines| *engines = Vec::new());
 }
 
@@ -308,7 +308,7 @@ impl RustChunkHandler for EngnChunkHandler {
         /* As engine data is loaded before engines are initialized we need to load
          * this information into a temporary array. This is then copied into the
          * engine pool after processing NewGRFs by CopyTempEngineData(). */
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let e = get_temp_data_engine(EngineID::from_base(index as u16));
             // The engine takes the row's name on the error path too, with what was read.
             set_staged_name(name, e.name());
@@ -452,7 +452,7 @@ impl RustChunkHandler for EidsChunkHandler {
 
         crate::engine_loading::clear_mapping();
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let mut eid = EngineIDMapping::default();
             sl_object(services, (&raw mut eid).cast(), &slt)?;
             crate::engine_loading::set_id(
@@ -465,15 +465,6 @@ impl RustChunkHandler for EidsChunkHandler {
         }
         Ok(())
     }
-}
-
-/* Facades for the native callers. */
-
-/// `ResetTempEngineData`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_reset_temp_data() {
-    reset_temp_engine_data();
 }
 
 #[cfg(test)]

@@ -158,7 +158,7 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
 
         let max_id = u32::from(Self::max_mapping(mapping));
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             if index as u32 >= max_id {
                 return Err(corrupt("Too many NewGRF entity mappings"));
             }
@@ -308,7 +308,7 @@ impl NgrfChunkHandler {
         let slt = sl_compat_table_header(services, &description, &GRFCONFIG_SL_COMPAT)?;
 
         clear_grf_config_list(grfconfig);
-        while iterate_array(services)? != -1 {
+        while iterate_array()? != -1 {
             let c = new_config(GRFConfig::new(NativeVec::new()));
             /* A table without the field leaves the empty filename of a fresh config. */
             filename.clear();
@@ -370,7 +370,7 @@ impl RustChunkHandler for NgrfChunkHandler {
     }
 
     fn load_check(&self, services: &OpenTTDSaveLoadServices, _len: usize) -> Status {
-        Self::load_common(services, services.load_check_grfconfig)
+        Self::load_common(services, crate::fios::load_check_grfconfig())
     }
 }
 

@@ -123,7 +123,7 @@ impl RustChunkHandler for SubsChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &SUBSIDIES_DESC, &SUBSIDIES_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let s = SUBSIDY_POOL
                 .allocate_at(SubsidyID::from_base(index as u16), Subsidy::new)
                 .map_err(corrupt)?;

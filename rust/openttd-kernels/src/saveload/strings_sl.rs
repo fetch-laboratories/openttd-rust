@@ -149,7 +149,7 @@ impl RustChunkHandler for NameChunkHandler {
     chunk!(b"NAME", CH_READONLY);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             if index as usize >= NUM_OLD_STRINGS {
                 return Err(corrupt("Invalid old name index"));
             }
@@ -227,7 +227,7 @@ mod tests {
     /// replaced. Other string IDs give an empty name.
     #[test]
     fn old_names_are_converted_by_version() {
-        let mut codec = TestCodec::new(SaveLoadVersion(36));
+        let codec = TestCodec::new(SaveLoadVersion(36));
         initialize_old_names();
         let cell = [
             b'A', 0xA4, 0xA6, 0xA8, 0xB4, 0xB8, 0xBC, 0xBD, 0xBE, 0x01, 0xE9, 0, b'Z',
@@ -243,7 +243,7 @@ mod tests {
         .collect();
         assert_eq!(copy_from_old_name(old_name(2)), expected.as_bytes());
         assert_eq!(copy_from_old_name(StringID::from_base(2)), b"");
-        codec.set_version(SaveLoadVersion(37));
+        crate::saveload::set_version(SaveLoadVersion(37));
         // An invalid byte is skipped and an unprintable character replaced.
         with_old_names(|names| names[3] = vec![b'a', 0xFF, 0x01, b'b']);
         assert_eq!(copy_from_old_name(old_name(3)), b"a?b");

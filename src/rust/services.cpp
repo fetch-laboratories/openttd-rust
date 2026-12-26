@@ -178,6 +178,13 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #	error "The Rust archive's curl feature must match this game's WITH_CURL"
 #endif
 
+/* And the libraries of the savegame formats (cargo features liblzma and lzo). */
+#if defined(WITH_LIBLZMA) != defined(OPENTTD_RUST_LIBLZMA)
+#	error "The Rust archive's liblzma feature must match this game's WITH_LIBLZMA"
+#endif
+#if defined(WITH_LZO) != defined(OPENTTD_RUST_LZO)
+#	error "The Rust archive's lzo feature must match this game's WITH_LZO"
+#endif
 /* And zlib (cargo feature zlib). */
 #if defined(WITH_ZLIB) != defined(OPENTTD_RUST_ZLIB)
 #	error "The Rust archive's zlib feature must match this game's WITH_ZLIB"

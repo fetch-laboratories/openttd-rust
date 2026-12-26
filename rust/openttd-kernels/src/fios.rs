@@ -24,7 +24,9 @@ use crate::fileio_type::{
 };
 use crate::game_state::{GameState, ServiceSlot, ffi_slice_mut};
 use crate::industrytype::NativeVec;
+use crate::landscape_type::LandscapeType;
 use crate::md5::{MD5Hash, md5_of_file};
+use crate::newgrf_config::{GRFConfigList, GRFListCompatibility, clear_grf_config_list};
 use crate::news_func::Sink;
 use crate::openttd::GameMode;
 use crate::saveload::oldloader::get_old_save_game_name;
@@ -42,6 +44,7 @@ use crate::table::strings::{
 };
 use crate::tar_type::with_tar_filelist;
 use crate::tcp_content_type::ContentInfo;
+use crate::timer_game_calendar::{CalendarDate, CalendarTime, CalendarYear};
 use openttd_core::string_consumer::StringConsumer;
 use std::cell::OnceCell;
 use std::ffi::c_void;
@@ -84,6 +87,88 @@ crate::abi::shared_records! {
         /// The number of the last name, or -1.
         pub number: i32,
     }
+    /// `LoadCheckData`: container for loading in mode `SL_LOAD_CHECK`.
+    #[derive(Debug)]
+    "OpenTTDLoadCheckData" ["load_check_data"] => pub struct LoadCheckData {
+        /// True if the savegame could be checked by `SL_LOAD_CHECK`. (Old savegames are not
+        /// checkable.)
+        pub checkable: bool,
+        /// Error message from loading. `INVALID_STRING_ID` if no error.
+        pub error: StringID => "StringID",
+        /// Data to pass to string parameters when displaying `error`.
+        pub error_msg: NativeVec<u8> => "RustText",
+        /// The width of the map.
+        pub map_size_x: u32,
+        /// The height of the map.
+        pub map_size_y: u32,
+        /// The calendar date.
+        pub current_date: CalendarDate => "TimerGameCalendar::Date",
+        /// Landscape type.
+        pub landscape: LandscapeType => "LandscapeType",
+        /// Starting date.
+        pub starting_year: CalendarYear => "TimerGameCalendar::Year",
+        /// `NewGrf` configuration from save.
+        pub grfconfig: GRFConfigList => "GRFConfigList",
+        /// Summary state of `NewGrfs`, whether missing files or only compatible found.
+        pub grf_compatibility: GRFListCompatibility => "GRFListCompatibility",
+    }
+}
+
+/// `_load_check_data`: data loaded from save during `SL_LOAD_CHECK`.
+#[unsafe(export_name = "_load_check_data")]
+#[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
+static LOAD_CHECK_DATA: GameState<LoadCheckData> = GameState::new(LoadCheckData {
+    checkable: false,
+    error: StringID::from_base(0),
+    error_msg: NativeVec::new(),
+    map_size_x: 0,
+    map_size_y: 0,
+    current_date: CalendarDate::from_base(0),
+    landscape: LandscapeType::Temperate,
+    starting_year: CalendarYear::from_base(0),
+    grfconfig: NativeVec::new(),
+    grf_compatibility: GRFListCompatibility::GLC_NOT_FOUND,
+});
+
+/// `_load_check_data`, for one access.
+#[expect(unsafe_code, reason = "a borrow of the serialized global")]
+pub(crate) fn load_check_data<R>(f: impl FnOnce(&mut LoadCheckData) -> R) -> R {
+    // SAFETY: The module's contract; the borrow is local to `f`, which calls nothing that
+    // reaches the global.
+    f(unsafe { &mut *LOAD_CHECK_DATA.get() })
+}
+
+/// `&_load_check_data.grfconfig`, for the functions of `NewGRF` lists.
+#[expect(unsafe_code, reason = "the address of the serialized global's member")]
+pub(crate) fn load_check_grfconfig() -> *mut GRFConfigList {
+    // SAFETY: The static is live; this takes a member's address only.
+    unsafe { &raw mut (*LOAD_CHECK_DATA.get()).grfconfig }
+}
+
+/// `LoadCheckData::Clear`: reset read data.
+pub(crate) fn clear_load_check_data() {
+    load_check_data(|data| {
+        data.checkable = false;
+        data.error = StringID::INVALID_STRING_ID;
+        data.error_msg = NativeVec::new();
+
+        data.map_size_x = 256; // Default for old savegames which do not store mapsize.
+        data.map_size_y = 256;
+        data.current_date = CalendarTime::MIN_DATE;
+        data.landscape = LandscapeType::Temperate;
+        data.starting_year = CalendarYear::from_base(0);
+    });
+
+    crate::saveload::company_sl::load_check_companies_clear();
+
+    clear_grf_config_list(load_check_grfconfig());
+}
+
+/// [`clear_load_check_data`] for its C++ callers.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_load_check_data_clear() {
+    clear_load_check_data();
 }
 
 /// The items of a `FileList`: list of file information.
@@ -944,7 +1029,7 @@ impl FiosNumberedSaveName {
     /// `Filename`: generate a savegame name and number according to
     /// `_settings_client.gui.max_num_autosaves`. Returns a filename in format
     /// `"<prefix><number>.sav"`.
-    fn filename(&mut self, max_num_autosaves: u8) -> Vec<u8> {
+    pub(crate) fn filename(&mut self, max_num_autosaves: u8) -> Vec<u8> {
         self.number = self.number.wrapping_add(1);
         if self.number >= i32::from(max_num_autosaves) {
             self.number = 0;
@@ -954,7 +1039,7 @@ impl FiosNumberedSaveName {
 
     /// `Extension`: generate an extension for a savegame name. Returns an extension in format
     /// `"-<prefix>.sav"`.
-    fn extension(&self) -> Vec<u8> {
+    pub(crate) fn extension(&self) -> Vec<u8> {
         [b"-", &*self.prefix, b".sav"].concat()
     }
 }
@@ -1149,31 +1234,6 @@ pub unsafe extern "C" fn openttd_rust_fios_numbered_save_name_init(
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_fios_numbered_save_name_free(save_name: &mut FiosNumberedSaveName) {
     save_name.prefix = NativeVec::new();
-}
-
-/// [`FiosNumberedSaveName::filename`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_filename(
-    save_name: &mut FiosNumberedSaveName,
-    max_num_autosaves: u8,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let filename = save_name.filename(max_num_autosaves);
-    sink(target, filename.as_ptr(), filename.len());
-}
-
-/// [`FiosNumberedSaveName::extension`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_extension(
-    save_name: &FiosNumberedSaveName,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let extension = save_name.extension();
-    sink(target, extension.as_ptr(), extension.len());
 }
 
 #[cfg(test)]

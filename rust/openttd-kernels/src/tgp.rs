@@ -1424,7 +1424,6 @@ mod tests {
             increase_progress,
             begin_loop: unreachable1,
             end_loop: unreachable1,
-            file_to_saveload_detailed: std::ptr::null(),
         };
         for (call, cancelled) in [
             (0, (false, 0, 0)),

@@ -11,6 +11,12 @@ class EncodedString;
 inline std::string_view RustBytesView(const RustVector<uint8_t> &bytes) { return bytes.empty() ? std::string_view{} : std::string_view{reinterpret_cast<const char *>(bytes.items), bytes.count}; }
 extern "C" void OPENTTD_RUST_CALL openttd_rust_owned_bytes_assign(RustVector<uint8_t> *, OpenTTDByteSpan);
 inline void RustBytesAssign(RustVector<uint8_t> &bytes, std::string_view text) { openttd_rust_owned_bytes_assign(&bytes, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}); }
+/** A std::string member of a Rust record: its bytes, which Rust assigns and frees. */
+struct RustText : RustVector<uint8_t> {
+	operator std::string_view() const { return RustBytesView(*this); }
+	RustText &operator=(std::string_view text) { RustBytesAssign(*this, text); return *this; }
+};
+static_assert(sizeof(RustText) == sizeof(RustVector<uint8_t>));
 /** An EncodedString member of a Rust record: its encoded bytes, which Rust assigns and frees. */
 struct RustEncodedText : RustVector<uint8_t> {
 	std::string GetDecodedString() const;

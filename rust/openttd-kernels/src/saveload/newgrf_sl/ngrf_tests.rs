@@ -185,11 +185,8 @@ fn load_check_fills_the_preview_list() {
             grfconfig(),
             new_config(GRFConfig::new(NativeVec::from_vec(b"keep".to_vec()))),
         );
-        let mut preview: GRFConfigList = NativeVec::new();
-        let services = OpenTTDSaveLoadServices {
-            load_check_grfconfig: &raw mut preview,
-            ..codec.services()
-        };
+        let preview = crate::fios::load_check_grfconfig();
+        let services = codec.services();
         let loaded = TestCodec::load_check_with(
             &services,
             &NGRF,
@@ -200,12 +197,9 @@ fn load_check_fills_the_preview_list() {
             ),
         );
         assert_eq!(loaded.status, Ok(()));
-        assert_eq!(
-            configs(&raw const preview),
-            [(b"a.grf".to_vec(), 1, vec![4], 0)]
-        );
+        assert_eq!(configs(preview), [(b"a.grf".to_vec(), 1, vec![4], 0)]);
         assert_eq!(configs(grfconfig()), [(b"keep".to_vec(), 0, vec![], 0)]);
-        clear_grf_config_list(&raw mut preview);
+        clear_grf_config_list(preview);
     });
 }
 

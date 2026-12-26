@@ -303,15 +303,8 @@ pub(crate) fn move_waypoints_to_base_stations(
 }
 
 /// `ResetOldWaypoints`.
-fn reset_old_waypoints() {
+pub(super) fn reset_old_waypoints() {
     with_old_waypoints(|list| *list = Vec::new());
-}
-
-/// [`reset_old_waypoints`] for `ResetSaveloadData`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_reset_old_waypoints() {
-    reset_old_waypoints();
 }
 
 /// `_old_waypoint_desc`.
@@ -427,7 +420,7 @@ impl RustChunkHandler for ChkpChunkHandler {
         /* Precaution for when loading failed and it didn't get cleared */
         reset_old_waypoints();
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let wp = with_old_waypoints(|list| {
                 std::ptr::from_mut(list.push_mut(OldWaypoint::new(index as OldWaypointID)))
             });

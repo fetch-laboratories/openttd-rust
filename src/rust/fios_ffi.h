@@ -25,8 +25,6 @@ void openttd_rust_fios_get_savegame_list_callback(SaveLoadOperation fop, OpenTTD
 void openttd_rust_fios_get_scenario_list_callback(SaveLoadOperation fop, OpenTTDByteSpan file, OpenTTDByteSpan ext, FiosType *type, OpenTTDRustStringSink sink, void *title);
 void openttd_rust_fios_make_heightmap_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_fios_make_savegame_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
-void openttd_rust_fios_numbered_save_name_extension(const OpenTTDFiosNumberedSaveName *save_name, OpenTTDRustStringSink sink, void *target);
-void openttd_rust_fios_numbered_save_name_filename(OpenTTDFiosNumberedSaveName *save_name, uint8_t max_num_autosaves, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_fios_numbered_save_name_free(OpenTTDFiosNumberedSaveName *save_name);
 void openttd_rust_fios_numbered_save_name_init(OpenTTDFiosNumberedSaveName *save_name, OpenTTDByteSpan prefix);
 void openttd_rust_fios_sort(FiosItem *items, size_t count);

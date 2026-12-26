@@ -133,7 +133,7 @@ impl RustChunkHandler for CargoMonitorChunkHandler {
 
         (self.clear)(Owner::INVALID_OWNER);
         loop {
-            if iterate_array(services)? < 0 {
+            if iterate_array()? < 0 {
                 break;
             }
             sl_object(services, (&raw mut storage).cast(), &slt)?;

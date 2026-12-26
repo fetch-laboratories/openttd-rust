@@ -15,8 +15,8 @@
 //! statement.
 //!
 //! An error ends the sequence at the statement that reached it and is returned as a
-//! [`Failure`]; the C++ caller raises it once Rust has returned, because `SlError` enters Rust
-//! again to null the pointers. What was converted before it stays converted.
+//! [`Failure`], for which [`crate::saveload::control`] does what `SlError` does. What was
+//! converted before it stays converted.
 
 use std::ffi::{CStr, c_char};
 use std::num::Wrapping;
@@ -54,14 +54,15 @@ use crate::orders::Leaves;
 use crate::rail_type::RailType;
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
-use crate::road_cmd::{CommandSlot, RoadCommandServices};
+use crate::road_cmd::RoadCommandServices;
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadBits, RoadTramType};
+use crate::saveload::control::{file_to_saveload, savegame_type};
 use crate::saveload::misc_sl::saved_scrollpos;
 use crate::saveload::station_sl::{after_load_stations, move_buoys_to_waypoints};
 use crate::saveload::vehicle_sl::afterload as vehicle_sl;
 use crate::saveload::{
-    SaveLoadVersion, SavegameType, version_before, version_before_minor, version_before_or_at,
+    SaveLoadVersion, version_before, version_before_minor, version_before_or_at,
 };
 use crate::script_instance::{Raised, ScriptUnwind, Unwound};
 use crate::services::Services as Shared;
@@ -116,8 +117,6 @@ crate::abi::service_table! {
         pub reset_vehicle_viewport_hash: extern "C" fn(),
         /// The road command table, for `UpdateNearestTownForRoadTiles`.
         pub road: *const RoadCommandServices,
-        /// `&_savegame_type`.
-        pub savegame_type: *const SavegameType => "const SavegameType *",
         /// The session's table, which names the shared, company, town, station, link graph and
         /// engine tables and the world generation's.
         pub session: *const session::Services,
@@ -144,7 +143,7 @@ impl Services {
         unsafe { &*self.vehicles }
     }
     /// The world generation's table.
-    fn world(&self) -> &WorldServices {
+    pub(crate) fn world(&self) -> &WorldServices {
         // SAFETY: As `session`.
         unsafe { &*(self.session().world)() }
     }
@@ -216,60 +215,6 @@ impl From<Raised> for Failure {
     fn from(_: Raised) -> Self {
         Self::Raised
     }
-}
-
-/// The status of an [`AfterLoadResult`]; `afterload_ffi.h` names the same values.
-mod status {
-    /// `return true`.
-    pub(super) const DONE: u8 = 0;
-    /// [`super::Failure::ReturnFalse`].
-    pub(super) const RETURN_FALSE: u8 = 1;
-    /// [`super::Failure::Corrupt`].
-    pub(super) const CORRUPT: u8 = 2;
-    /// [`super::Failure::Error`].
-    pub(super) const ERROR: u8 = 3;
-    /// [`super::Failure::Raised`].
-    pub(super) const RAISED: u8 = 4;
-}
-
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The boundary form of `Result<(), Failure>`.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDAfterLoadResult" ["afterload_result"] => pub struct AfterLoadResult {
-        /// The message of `SlErrorCorrupt`, null for every other status.
-        pub message: *const c_char => "const char *",
-        /// The string of the error, `STR_NULL` for none.
-        pub string: u32,
-        /// An `OPENTTD_RUST_AFTER_LOAD_*` status.
-        pub status: u8,
-    }
-}
-impl From<Result<(), Failure>> for AfterLoadResult {
-    fn from(result: Result<(), Failure>) -> Self {
-        let (status, string, message) = match result {
-            Ok(()) => (status::DONE, STR_NULL, std::ptr::null()),
-            Err(Failure::ReturnFalse(string)) => (status::RETURN_FALSE, string, std::ptr::null()),
-            Err(Failure::Corrupt(message)) => (status::CORRUPT, STR_NULL, message.as_ptr()),
-            Err(Failure::Error(string)) => (status::ERROR, string, std::ptr::null()),
-            Err(Failure::Raised) => (status::RAISED, STR_NULL, std::ptr::null()),
-        };
-        Self {
-            message,
-            string: string.base(),
-            status,
-        }
-    }
-}
-
-/// What the C++ caller's frame lends one `AfterLoadGame`.
-struct Frame<'a> {
-    /// The command costs of `SLV_87`'s `ChangeTileOwner` calls.
-    ownership: &'a crate::tile_owner::Context,
-    /// The road command costs of `SLV_188`'s curves, built on first use.
-    road: *mut CommandSlot,
-    /// The exception slot of the script frames.
-    unwind: *mut ScriptUnwind,
 }
 
 /// `CalendarTime::DEF_MINUTES_PER_YEAR`, as the setting stores it.
@@ -374,7 +319,7 @@ fn initialize_windows_and_caches(a: &Services) {
     update_all_virt_coords(s);
     crate::saveload::misc_sl::reset_viewport_after_load_game();
 
-    if session.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
+    if file_to_saveload(|file| file.ftype.r#abstract) == AbstractFileType::FT_SCENARIO {
         companies::scenario_company_years(s);
     }
 
@@ -845,7 +790,7 @@ fn show_critical(message: StringID) {
     );
 }
 
-/// `AfterLoadGame`: perform a (large) amount of savegame conversion *magic* in order to load
+/// The conversions of `AfterLoadGame`: perform a (large) amount of savegame conversion *magic* in order to load
 /// older savegames and to fill the caches for various purposes. `Ok` iff conversion went
 /// without a problem.
 #[expect(
@@ -857,7 +802,7 @@ fn show_critical(message: StringID) {
     unsafe_code,
     reason = "the process-lifetime tables and addresses C++ binds, and the load's serialized globals"
 )]
-fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
+fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     let session = a.session();
     let company = session.company();
     let s = a.shared();
@@ -875,8 +820,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_98) {
-        // SAFETY: The module's contract: the process-lifetime global's address.
-        gamelog::oldver(unsafe { a.savegame_type.read() });
+        gamelog::oldver(savegame_type());
     }
 
     gamelog::test_revision(s);
@@ -1398,8 +1342,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_93) {
-        // SAFETY: The module's contract: the process-lifetime global.
-        vehicles::convert_orders(orders, unsafe { a.savegame_type.read() });
+        vehicles::convert_orders(orders, savegame_type());
     } else if version_before(SaveLoadVersion::SLV_94) {
         /* Unload and transfer are now mutual exclusive. */
         vehicles::unload_transfer(orders);
@@ -1418,7 +1361,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_87) {
-        companies::dead_company_tiles(frame.ownership);
+        crate::tile_owner::with_context(company.cost, companies::dead_company_tiles);
     }
 
     if version_before(SaveLoadVersion::SLV_88) {
@@ -1779,7 +1722,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
          * Now they have the same length, but that means that trailing articulated parts will
          * take longer to go through the curve than the parts in front which already left the curve.
          * So, make articulated parts catch up. */
-        vehicles::articulated_curves(vs, frame.road);
+        frame.with_road_slot(|road| vehicles::articulated_curves(vs, road));
     }
 
     if version_before(SaveLoadVersion::SLV_190) {
@@ -1945,7 +1888,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Start the scripts. This MUST happen after everything else except
      * starting a new company. */
-    start_scripts(a, frame.unwind)?;
+    start_scripts(a, frame.script_unwind())?;
 
     /* If Load Scenario / New (Scenario) Game is used,
      *  a company does not exist yet. So create one here.
@@ -1956,7 +1899,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
         if !is_valid_id(company, first_human_company) {
             let c = crate::company::do_startup_new_company(
                 company,
-                frame.unwind,
+                frame.script_unwind(),
                 false,
                 first_human_company,
             )?;
@@ -1967,25 +1910,21 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
-/// [`after_load_game`] for `AfterLoadGame`, which has installed the signal handlers and raises
-/// the failure the result names.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_after_load_game(
-    a: &Services,
-    ownership: &crate::tile_owner::Context,
-    road: *mut CommandSlot,
-    unwind: *mut ScriptUnwind,
-) -> AfterLoadResult {
-    after_load_game(
-        a,
-        &Frame {
-            ownership,
-            road,
-            unwind,
-        },
-    )
-    .into()
+/// `AfterLoadGame`: [`convert`] with the signal handlers that explain a crash of it, which stay
+/// installed after an `SlError`. `frame` is the session frame that loads.
+pub(crate) fn after_load_game(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
+    #[cfg(feature = "native-test-support")]
+    crate::native_test_support::observe_after_load(true);
+    super::signals::set_signal_handlers();
+
+    let result = convert(a, frame);
+    if let Err(Failure::ReturnFalse(_)) = result {
+        /* Restore the signals */
+        super::signals::reset_signal_handlers();
+    }
+    #[cfg(feature = "native-test-support")]
+    crate::native_test_support::observe_after_load(false);
+    result
 }
 
 /// `ReloadNewGRFData`: reload all `NewGRF` files during a running game. This is a cut-down

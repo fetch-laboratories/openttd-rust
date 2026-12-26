@@ -1,8 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file screenshot_services.cpp What the screenshots of Rust (`screenshot.rs`) call in C++. */
 #include "../stdafx.h"
-#include "../fios.h"
-#include "../saveload/saveload.h"
 #include "../screenshot_gui.h"
 #include "../smallmap_gui.h"
 #include "../textbuf_gui.h"
@@ -24,8 +22,6 @@ static void ScreenshotConfirmationCallback(Window *, bool confirmed)
 static std::optional<VideoDriver::VideoBufferLocker> _video_buffer_lock; ///< The lock of a crash's screenshot.
 
 static const OpenTTDScreenshotServices _rust_screenshot_services{
-	.file_to_saveload_name = []() noexcept { return RustByteSpan(_file_to_saveload.name); },
-	.generate_default_save_name = [](void *name) noexcept { RustBytesAssign(*static_cast<RustVector<uint8_t> *>(name), GenerateDefaultSaveName()); },
 	.lock_video_buffer = []() noexcept { _video_buffer_lock.emplace(); },
 	.queue_screenshot = [](uint8_t t, OpenTTDByteSpan name, uint32_t width, uint32_t height) noexcept {
 		/* Capture by value to not break scope. */

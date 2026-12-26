@@ -312,14 +312,10 @@ crate::abi::service_table! {
         /// exception in the slot, a [`ConsoleException`].
         pub run_command:
             extern "C" fn(*const c_void, *const ByteSpan, usize, *mut c_void) -> u8,
-        /// `SaveOrLoad(filename, SLO_SAVE, DFT_GAME_FILE, sb)`.
-        pub save_or_load: extern "C" fn(ByteSpan, u8) -> u8,
         /// `NetworkServerSendAdminRcon(admin_index, colour_code, string)`.
         pub server_send_admin_rcon: extern "C" fn(u8, u16, ByteSpan),
         /// `NetworkServerSendRcon(client_id, colour_code, string)`.
         pub server_send_rcon: extern "C" fn(u32, u16, ByteSpan),
-        /// `_file_to_saveload.Set(item)`.
-        pub set_file_to_saveload: extern "C" fn(*const crate::fios::FiosItem),
         /// The shared table, for the settings and the tick counter.
         pub shared: *const crate::services::Services,
         /// `StartNewGameWithoutGUI(seed)`.

@@ -19,7 +19,6 @@
 #include "landscape.h"
 #include "void_map.h"
 #include "genworld.h"
-#include "fios.h"
 #include "error_func.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_tick.h"
@@ -515,7 +514,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 	static const OpenTTDLandscapeGenerationServices services{
 		.begin_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept -> const OpenTTDGenerationLoop * { return &(new (storage) RustGenerationLoop)->view; },
 		.end_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept { reinterpret_cast<RustGenerationLoop *>(storage)->~RustGenerationLoop(); },
-		.file_to_saveload_detailed = reinterpret_cast<const uint8_t *>(&_file_to_saveload.ftype.detailed),
 		.increase_progress = [](OpenTTDGenerationFrame *f, uint8_t stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(static_cast<GenWorldProgress>(stage)); }); },
 		.landscape_commands = &GetRustLandscapeCommandServices(),
 		.set_progress = [](OpenTTDGenerationFrame *f, uint8_t stage, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(static_cast<GenWorldProgress>(stage), total); }); },

@@ -19,6 +19,7 @@ use crate::control_codes::{
     SCC_ENCODED, SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING,
     SCC_RECORD_SEPARATOR,
 };
+use crate::debug::{Bytes, debug};
 use crate::strings_type::{EncodedBytes, StringID, StringParameterData};
 use crate::{builder, consumer, integer, utf8};
 
@@ -76,6 +77,29 @@ pub struct Diagnostic {
     pub tail_length: usize,
     /// Original integer error classification 1 invalid, 2 range, 3 negative hex.
     pub kind: u8,
+}
+
+impl Diagnostic {
+    /// `StringConsumer::LogError` of this error in `input`, the operation's whole input.
+    pub(super) fn log(&self, input: &[u8]) {
+        let (part, rest) = input[self.offset..].split_at(self.length);
+        if self.kind == integer::INTEGER_NEGATIVE_HEX_OUT_OF_RANGE {
+            debug!(misc, 0, "Integer out of range: '{}'", Bytes(part));
+        } else {
+            debug!(
+                misc,
+                0,
+                "{}: '{}'+'{}'",
+                if self.kind == integer::INTEGER_OUT_OF_RANGE {
+                    "Integer out of range"
+                } else {
+                    "Cannot parse integer"
+                },
+                Bytes(part),
+                Bytes(&rest[..self.tail_length])
+            );
+        }
+    }
 }
 
 #[derive(Default)]
