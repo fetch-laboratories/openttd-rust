@@ -56,14 +56,11 @@ def reports(folder: Path) -> sanitizers.Findings:
 def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
     """Prepare the scenario and run its candidate games; what went wrong."""
     scenario = prepare_scenario(scenario, job, result)
-    scenario = cast(
-        Scenario,
-        {
-            **scenario,
-            **scenario.get("role_inputs", {}).get("candidate", {}),
-            "witnesses": False,
-        },
-    )
+    scenario = {
+        **scenario,
+        **scenario.get("role_inputs", {}).get("candidate", {}),
+        "witnesses": False,
+    }
     problems = []
     for mode, desync in MODES:
         run = run_game(

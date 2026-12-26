@@ -144,7 +144,7 @@ class CandidateAloneTests(unittest.TestCase):
             (folder / "stderr.log").write_text(self.prepared_stderr)
         if self.prepare_error is not None:
             raise self.prepare_error
-        scenario["prepared"] = True
+        cast(dict[str, Any], scenario)["prepared"] = True
         return {**scenario, "role_inputs": {"candidate": {"save": "candidate.sav"}}}
 
     def game(self, scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
