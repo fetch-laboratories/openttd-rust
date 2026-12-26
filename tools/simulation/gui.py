@@ -237,6 +237,8 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # Files by name that lie beside the configuration file when the game starts.
+    files: Mapping[str, str] = field(default_factory=dict)
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -965,6 +967,82 @@ SCRIPTS = {
         ),
         settings={"gui": {"smooth_scroll": "false"}},
     ),
+    # Where a new window goes, by each attempt of the original to place one, and what moves and
+    # sizes a window later.
+    "gui-window-places": Script(
+        "32bpp-optimized",
+        (
+            key("open the stations, wider than the file's", "f7"),
+            key("open the finances, which are sticky", "f8"),
+            key("open the subsidies", "f6"),
+            key("open the town directory", "f5"),
+            key("open the trains", "shift+f1"),
+            key("open the road vehicles", "shift+f2"),
+            key("open the ships", "shift+f3"),
+            key("open the aircraft", "shift+f4"),
+            key("open the industry directory", "f12"),
+            key("open the income graph", "f9"),
+            key("open the company league", "f11"),
+            key("open the trees", "shift+f11"),
+            key("close all but the finances", "delete"),
+            click("finances: make them small", 391, 121),
+            click("finances: shade them", 285, 121),
+            click("finances: unshade them", 285, 121),
+            key("open the road vehicles again", "shift+f2"),
+            click("road vehicles: open one", 450, 234),
+            click("vehicle window: open its orders", 548, 117),
+            key("close them", "delete"),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            key("open the rail toolbar beside it", "shift+f7"),
+            click("rail toolbar: open the station picker under it", 325, 49),
+            key("station picker: close it", "escape"),
+            key("open the town directory", "f5"),
+            drag("town directory: make it as small as it goes", (224, 363), (4, 190)),
+            drag("town directory: move it under a toolbar", (60, 183), (420, 3)),
+            drag("town directory: make it larger to the edge", (584, 110), (638, 150)),
+            click("town directory: keep this size", 617, 29, ctrl=True),
+            click("town directory: keep it sticky", 632, 29, ctrl=True),
+            click("town directory: show a town", 400, 55, 60),
+            click("main view: open the town", 320, 226),
+            click("town window: open the local authority", 37, 332),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to advanced", 474, 81),
+            click("game options: enter the filter", 300, 141),
+            text("game options: filter", "status bar", 20),
+            click("game options: open the status bar's places", 162, 176),
+            click("game options: place it on the left", 172, 190),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: set the interface to twice its size", 282, 128, 20),
+            drag("game options: move it to the edge", (320, 56), (638, 400)),
+            key("close all but the finances again", "delete"),
+            key("open the stations at twice their size", "f7"),
+        ),
+        settings={"gui": {"smooth_scroll": "false"}},
+        files={
+            "windows.cfg": """\
+[list_stations]
+pref_sticky = false
+pref_width = 300
+pref_height = 100
+
+[list_subsidies]
+pref_sticky = maybe
+pref_width = wide
+pref_height = 20
+
+[company_finances]
+pref_sticky = true
+pref_width = 0
+pref_height = 0
+
+[no_such_window]
+pref_sticky = true
+pref_width = 100
+"""
+        },
+    ),
     # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
     "gui-config-errors": Script(
         "8bpp-optimized",
@@ -1257,8 +1335,11 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
 
 def install(scenario: Scenario, run_dir: Path) -> None:
     (run_dir / SCRIPT).write_text(script_text(scenario["gui"]))
-    if SCRIPTS[scenario["gui"]].newgrf_lookups:
+    script = SCRIPTS[scenario["gui"]]
+    if script.newgrf_lookups:
         newgrf_drawing.install_lookups(run_dir)
+    for file, contents in script.files.items():
+        (run_dir / file).write_text(contents)
 
 
 def game_args(scenario: Scenario) -> list[str]:
