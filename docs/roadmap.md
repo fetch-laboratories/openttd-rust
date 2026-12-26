@@ -80,13 +80,12 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Running beside the ports, without a slot: **#1533** (memory check: root's final run on merge 394 is going, in `.local/worktrees/root-memory-check`; its agent adds a small Valgrind part for reads of memory never written, the one kind that nothing else sees; phase 2 closes after both) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
-Planned and reviewed, waiting only for a slot:
-1. **#730 PR 2** (network: client list, chat, RCON, timers; 4,300 to 5,000), beside PR 1. PR 5 takes the 19 console commands and four hooks left of #1399, which is closed.
+Being planned: **#730 PRs 2 and 3** (network: client list, chat, RCON, timers; discovery, UDP, start-up; 8,100 to 9,700 together), side by side by two implementers. PR 5 takes the 19 console commands and four hooks left of #1399, which is closed.
 
-Planned and reviewed, waiting on an open port:
+Planned and reviewed; the first two wait only for a slot, the rest on an open port:
 - **#1507 PR 4b** (mouse and wheel; 3,350), on 4a's shared commit: next free slot. **PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
 - **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, on the scenes of PR 2a (merged at m391). PR 3b (rail; 2,300 to 2,900) after both.
-- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), after #1554 and #1405 (#1559); its scenario can start now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a and #1406 PR 2: it ends phase 4.
+- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), after #1405 (#1559); its scenario can start now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a and #1406 PR 2: it ends phase 4.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
@@ -109,7 +108,7 @@ For the next steering to judge:
 
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #1533 (phase 2's memory check), #736 (test-evidence retirement).
-- **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #710 and #724 (host reliability).
+- **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability).
 - **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PR 5b, #1521, #1522 and #1523 PR 2 (the Windows API, fonts and program entry) for their plans ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1440, #1441, #1442), #939 (rules-to-checks candidates).
 
@@ -121,23 +120,22 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): all are taken. A build waited 14 minutes at merge 390.
+An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): five ports and the memory check hold them. The load was 37 on eight cores at merge 396, so nothing new starts until the memory check ends.
 
 | Port | Waits on |
 | --- | --- |
-| #1507 PR 3a (window list, closing, focus, invalidation, repainting; #1554) | The checks of its last base update, which root has approved. 3b (`818c55eafe`, a checkpoint) is written by the same agent and follows |
+| #1507 PR 3b (placing, descriptors, the last slots of 3a; `t3/1507-pr3b-placing-descriptors`) | Nothing: PR 3a merged at m395 (#1554). Its evidence and platform run, then review |
 | #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; 3,250) and PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; 3,250), side by side | 4a rebases onto 3b's `818c55eafe`, then 5a onto 4a's shared commit; they merge after 3b, which follows #1554 by the same agent |
-| #730 PR 1 (network: connecting, server names; 2,700 to 3,600), which ends #693's retries | Nothing |
-| #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; one PR) | Part A (filters, libraries) needs nothing; the rest is written on #1559, and is better after #1554. It changes two workflow files: root reads them and requests its bootstrap Full |
-| #1405 (screenshots, image import; 4,700 to 5,300; it closes the issue) | Nothing. It changes two workflow files: root reads them and requests its bootstrap Full |
+| #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; one PR) | Part A (filters, libraries) needs nothing; the rest is written on #1559. It changes two workflow files: root reads them and requests its bootstrap Full |
+| #1405 (screenshots, image import; 4,700 to 5,300; it closes the issue; #1559) | Its merge of m395, then the closure check and the bootstrap Full that root requests |
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Platform cadence | Passed at merge 385 ([51937423623](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51937423623)) | Next at merge 395 ([every 10th](root-workflow.md#cadences)) |
-| Tools batch | [#1553](https://github.com/fetch-laboratories/openttd-rust/issues/1553): both items picked, dispatched to its agent; it holds no slot | Next pick at the stocktake after merge 406 |
+| Platform cadence | Passed at merge 395 ([51974431474](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51974431474)) | Next at merge 405 ([every 10th](root-workflow.md#cadences)) |
+| Tools batch | #1553 merged at m397 (#1564): preflight fails on new C++ warnings that MSVC also gives, and `ci.py state` names finished PRs that conflict | Open the next issue when an item with a measured cost appears; pick at the stocktake after merge 406 |
 | Speed set & stocktake | Counts at merge 394; profile at merge 382, the next runs on merge 394 after the memory check (`.local/worktrees/root-stocktake-345`) | Next stocktake after merge 406 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Memory check of #1533: `.local/worktrees/root-memory-check`.
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
-- Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/steering-47/`, `.local/retained-network-693`.
+- Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/steering-47/`.

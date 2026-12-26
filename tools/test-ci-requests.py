@@ -1355,6 +1355,9 @@ class RunWaitTests(unittest.TestCase):
         self.assertEqual(found.call_args.args[1:], (123, None))
         self.assertEqual(waited.call_args.args[0], Path("r.json"))
 
+    # What `ready` finds among the open PRs.
+    clashes: Sequence[ci.Clash] = ()
+
     def quick(
         self,
         argv: list[str],
@@ -1392,6 +1395,7 @@ class RunWaitTests(unittest.TestCase):
                 side_effect=lambda *a: statuses_answer(*a) or calls.append(a) or "",
             ),
             patch.object(ci, "require_stamp"),
+            patch.object(ci, "finished_clashes", return_value=self.clashes),
             patch.object(ci, "failure_logs"),
             patch.object(ci.time, "monotonic", side_effect=lambda: next(clock)),
             patch.object(ci.time, "sleep"),
@@ -1485,6 +1489,16 @@ class RunWaitTests(unittest.TestCase):
         )
         self.assertEqual(status, 1)
         self.assertIn("ready 170 --wait", output)
+
+    def test_ready_names_the_finished_prs_it_conflicts_with(self) -> None:
+        self.clashes = [ci.Clash(171, ["tools/a.py", "tools/b.py"])]
+        done = self.check("completed", "success")
+        status, output, calls = self.quick(["ready", "170", "--wait"], [done])
+        self.assertEqual(status, 0)
+        self.assertEqual(calls, [("pr", "ready", "170", "--repo", "example/fork")])
+        self.assertIn("Conflicts with #171, which is finished too, in", output)
+        self.assertIn("tools/a.py, tools/b.py", output)
+        self.assertIn("Ask root for the merge order", output)
 
     def test_ready_wait_follows_the_head_it_marked(self) -> None:
         # A push lands between the ready mark and the wait: the wait stops.

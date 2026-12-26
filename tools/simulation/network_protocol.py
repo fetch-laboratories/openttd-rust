@@ -10,13 +10,12 @@ import subprocess
 import threading
 import time
 import zlib
-from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer
-from .console_adapter import console_adapter
+from .console_adapter import RESOLVER_ORDER, console_adapter
 from .registry import sanitized
 
 NAME = "network-protocol-loopback"
@@ -38,13 +37,6 @@ INVALID_ADMISSION = re.compile(
 # timeout when smaller. A passing step takes about two seconds; the per-game
 # timeout equals the shard job's limit, which cancelled the job before (#693).
 STEP_LIMIT = 120
-# The original's TCPConnecter::CheckActivity stores Status::Resolving after its
-# resolver thread may already have stored Connecting; the connecter then never
-# connects and reports nothing (#693). Its log shows a resolve and no attempt.
-RESOLVED = "resolved in:"
-SIGNATURE = "TCPConnecter stuck in Resolving (#693)"
-# The race is the pair of stores in the first and the start-up lock in the second.
-RACE_FILES = ("src/network/core/tcp_connect.cpp", "src/thread.h")
 REFUSAL = re.compile(r"only available to a network server|forbidden|Only the server")
 # What only a server may run, for a client to try, and the log of its console.
 SERVER_ONLY = (
@@ -77,39 +69,10 @@ class Summary(TypedDict):
 
 class Result(core.Result, total=False):
     network_protocol: dict[str, Summary]
-    network_protocol_retries: int
 
 
 class StepExpired(RuntimeError):
-    """A bounded wait of a session ended without what it waited for.
-    `connecting` names the client of a connection wait that timed out while
-    that client still ran: the only wait the #693 stall can explain."""
-
-    def __init__(self, message: str, connecting: "Peer | None" = None) -> None:
-        super().__init__(message)
-        self.connecting = connecting
-
-
-class Stalled(RuntimeError):
-    """A session failed with a client stuck on the #693 signature."""
-
-    def __init__(self, message: str, peer: str) -> None:
-        super().__init__(message)
-        self.peer = peer
-
-
-# One address line of a resolve block: `... - 127.0.0.2:3979 (IPv4)`.
-ADDRESS = re.compile(r" - \S+ \(IPv[46]\)\s*$")
-
-
-def stuck_resolving(lines: Sequence[str]) -> bool:
-    """The #693 signature: the log ends on a resolve block, the `resolved in:`
-    line and at least one address line, with nothing after it."""
-    resolved = [n for n, line in enumerate(lines) if RESOLVED in line]
-    if not resolved:
-        return False
-    after = [line for line in lines[resolved[-1] + 1 :] if line.strip()]
-    return bool(after) and all(ADDRESS.search(line) for line in after)
+    """A bounded wait of a session ended without what it waited for."""
 
 
 def step_limit(timeout: int) -> int:
@@ -156,6 +119,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_Z25GetRustNetworkTcpServicesv"
             if candidate
             else "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
+            *RESOLVER_ORDER,
         ),
         replace_objects=replaced,
     )
@@ -205,10 +169,8 @@ class Peer:
         count: int = 1,
         failure: re.Pattern[str] | None = None,
         allowed: re.Pattern[str] | None = None,
-        connecting: bool = False,
     ) -> None:
-        """Wait for `count` markers, allowing one full match of `allowed`.
-        `connecting` marks a wait for this client's own connection."""
+        """Wait for `count` markers, allowing one full match of `allowed`."""
 
         def failed() -> list[str]:
             if failure is None:
@@ -241,8 +203,7 @@ class Peer:
                 why = "the process ended" if self.ended else f"{self.step} s passed"
                 raise StepExpired(
                     f"{self.folder.name}: missing {marker} of {count} ({why}); "
-                    f"last line: {self.last()}",
-                    self if connecting and not self.ended else None,
+                    f"last line: {self.last()}"
                 )
 
     def last(self) -> str:
@@ -655,7 +616,7 @@ def session(
                 env,
             )
             peers.append(issuer)
-            issuer.wait("NET574 ready issuer", failure=JOIN_FAILURE, connecting=True)
+            issuer.wait("NET574 ready issuer", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", failure=JOIN_FAILURE)
             joiner = start(
                 binaries[client_role],
@@ -669,7 +630,7 @@ def session(
             )
             peers.append(joiner)
             # Decrypted SERVER_MAP_DONE, before its handler runs.
-            joiner.wait(" 23 17", failure=JOIN_FAILURE, connecting=True)
+            joiner.wait(" 23 17", failure=JOIN_FAILURE)
             issuer.trigger("issue")
             issuer.wait("NET574 callback ", 8)
             joiner.release()
@@ -678,7 +639,7 @@ def session(
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             rejected = invalid_admission(server, host, port)
             reconnect(issuer)
-            issuer.wait("NET574 ready issuer", 2, SEND_ERROR, connecting=True)
+            issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
             assert server.process.stdin is not None
             server.process.stdin.write("unpause\n")
@@ -709,21 +670,9 @@ def session(
 
 
 def failure(error: Exception, peers: list[Peer]) -> Exception:
-    """The session's error, with any cleanup problem in its message. Only a
-    connection wait that timed out while its own client still runs, with that
-    client's log ending on a resolve block, is the #693 stall; and a session
-    whose cleanup also failed is never retried."""
-    client = error.connecting if isinstance(error, StepExpired) else None
-    stuck = (
-        client is not None
-        and client.process.poll() is None
-        and stuck_resolving(client.lines)
-    )
+    """The session's error, with any cleanup problem in its message."""
     if problems := clean_up(peers):
         return RuntimeError(f"{error}; cleanup: " + "; ".join(problems))
-    if stuck and client is not None:
-        name = client.folder.name
-        return Stalled(f"{error}; {name}: {SIGNATURE}", name)
     return error
 
 
@@ -753,78 +702,18 @@ def clean_up(peers: list[Peer]) -> list[str]:
     return problems
 
 
-def connecter_differs() -> str | None:
-    """Why the candidate's connecter source is not the pinned original's, or
-    None when both race files are identical. CI's checkout is shallow, so the
-    pinned commit is fetched when this clone lacks it."""
-    commit = json.loads((core.ROOT / "migration/baseline.json").read_text())["commit"]
-
-    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(
-            ["git", *args], cwd=core.ROOT, capture_output=True, timeout=STEP_LIMIT
-        )
-
-    try:
-        if git("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0:
-            git("fetch", "--quiet", "--depth=1", "--no-tags", "origin", commit)
-        shown = {path: git("show", f"{commit}:{path}") for path in RACE_FILES}
-    except (OSError, subprocess.SubprocessError) as error:
-        return f"the pinned original could not be read ({error})"
-    for path in RACE_FILES:
-        pinned = shown[path]
-        if pinned.returncode != 0:
-            return f"the pinned original's {path} could not be read"
-        current = core.ROOT / path
-        try:
-            if current.read_bytes() != pinned.stdout:
-                return f"{path} differs from the pinned original's"
-        except OSError as error:
-            return f"the candidate's {path} could not be read ({error})"
-    return None
-
-
-def sessions(
-    play: Callable[[Path, str], tuple[Path, Summary]], folder: Path, result: Result
-) -> tuple[dict[str, Path], dict[str, Summary]]:
-    """Both server roles' sessions. A session that stalls on the #693 signature
-    runs once more in a fresh folder, at most once per scenario run and only
-    while both race files equal the pinned original's; the retry is a warning
-    annotation and a count in the report."""
-    saves: dict[str, Path] = {}
-    summaries: dict[str, Summary] = {}
-    result["network_protocol_retries"] = 0
-    for role in ("reference", "candidate"):
-        try:
-            saves[role], summaries[role] = play(folder / role, role)
-            continue
-        except Stalled as stall:
-            if result["network_protocol_retries"]:
-                raise RuntimeError(f"{stall}; a second stall in this run") from stall
-            if reason := connecter_differs():
-                raise RuntimeError(f"{stall}; no retry: {reason}") from stall
-            result["network_protocol_retries"] = 1
-            print(
-                f"::warning::{NAME}: {stall.peer} of the {role}-server session stalled "
-                f"with {SIGNATURE}; running that session once more",
-                flush=True,
-            )
-        saves[role], summaries[role] = play(folder / f"{role}-retry", role)
-    return saves, summaries
-
-
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("network_protocol"):
         return scenario
     folder = job.out / NAME / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
     executables = job.prepared_console("network_protocol", adapter, folder)
-    saves, summaries = sessions(
-        lambda where, role: session(
-            executables, source, where, role, job.timeout, job.env
-        ),
-        folder,
-        result,
-    )
+    saves: dict[str, Path] = {}
+    summaries: dict[str, Summary] = {}
+    for role in core.ROLES:
+        saves[role], summaries[role] = session(
+            executables, source, folder / role, role, job.timeout, job.env
+        )
     for key in ("command_payloads", "callbacks", "refused", "rejected", "rng"):
         if summaries["reference"][key] != summaries["candidate"][key]:
             raise RuntimeError(f"mixed server-role {key} differs")

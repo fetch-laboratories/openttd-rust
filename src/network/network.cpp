@@ -52,6 +52,7 @@
 
 #include "table/strings.h"
 #include "../rust/network_lifecycle_table.h"
+#include "abi-table-tcp_connect.h"
 #include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
@@ -374,34 +375,6 @@ std::string_view ParseFullConnectionString(std::string_view connection_string, u
 }
 
 /**
- * Normalize a connection string. That is, ensure there is a port in the string.
- * @param connection_string The connection string to normalize.
- * @param default_port The port to use if none is given.
- * @return The normalized connection string.
- */
-std::string NormalizeConnectionString(std::string_view connection_string, uint16_t default_port)
-{
-	uint16_t port = default_port;
-	std::string_view ip = ParseFullConnectionString(connection_string, port);
-	return fmt::format("{}:{}", ip, port);
-}
-
-/**
- * Convert a string containing either "hostname" or "hostname:ip" to a
- * NetworkAddress.
- *
- * @param connection_string The string to parse.
- * @param default_port The default port to set port to if not in connection_string.
- * @return A valid NetworkAddress of the parsed information.
- */
-NetworkAddress ParseConnectionString(std::string_view connection_string, uint16_t default_port)
-{
-	uint16_t port = default_port;
-	std::string_view ip = ParseFullConnectionString(connection_string, port);
-	return NetworkAddress(ip, port);
-}
-
-/**
  * Handle the accepting of a connection to the server.
  * @param s The socket of the new connection.
  * @param address The address of the peer.
@@ -435,33 +408,6 @@ static void NetworkInitialize(bool close_admins = true)
 	openttd_rust_network_initialize(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), close_admins);
 }
 
-/** Non blocking connection to query servers for their game info. */
-class TCPQueryConnecter : public TCPServerConnecter {
-private:
-	std::string connection_string;
-
-public:
-	TCPQueryConnecter(std::string_view connection_string) : TCPServerConnecter(connection_string, NETWORK_DEFAULT_PORT), connection_string(connection_string) {}
-
-	void OnFailure() override
-	{
-		Debug(net, 9, "Query::OnFailure(): connection_string={}", this->connection_string);
-
-		NetworkGame *item = NetworkGameListAddItem(connection_string);
-		item->status = NGLS_OFFLINE;
-		item->refreshing = false;
-
-		UpdateNetworkGameWindow();
-	}
-
-	void OnConnect(SOCKET s) override
-	{
-		Debug(net, 9, "Query::OnConnect(): connection_string={}", this->connection_string);
-
-		QueryNetworkGameSocketHandler::QueryServer(s, this->connection_string);
-	}
-};
-
 /**
  * Query a server to fetch the game-info.
  * @param connection_string the address to query.
@@ -476,7 +422,7 @@ void NetworkQueryServer(std::string_view connection_string)
 	NetworkGame *item = NetworkGameListAddItem(connection_string);
 	item->refreshing = true;
 
-	TCPConnecter::Create<TCPQueryConnecter>(connection_string);
+	openttd_rust_tcp_connecter_create_query(RustByteSpan(connection_string));
 }
 
 /**
@@ -537,33 +483,6 @@ void NetworkRebuildHostList()
 	}
 	openttd_rust_string_list_assign(&_network_host_list, hosts.data(), hosts.size());
 }
-
-/** Non blocking connection create to actually connect to servers */
-class TCPClientConnecter : public TCPServerConnecter {
-private:
-	std::string connection_string;
-
-public:
-	TCPClientConnecter(std::string_view connection_string) : TCPServerConnecter(connection_string, NETWORK_DEFAULT_PORT), connection_string(connection_string) {}
-
-	void OnFailure() override
-	{
-		Debug(net, 9, "Client::OnFailure(): connection_string={}", this->connection_string);
-
-		ShowNetworkError(STR_NETWORK_ERROR_NOCONNECTION);
-	}
-
-	void OnConnect(SOCKET s) override
-	{
-		Debug(net, 9, "Client::OnConnect(): connection_string={}", this->connection_string);
-
-		_networking = true;
-		_network_own_client_id = ClientID{};
-		new ClientNetworkGameSocketHandler(s, this->connection_string);
-		IConsoleCmdExec("exec scripts/on_client.scr 0");
-		NetworkClient_Connected();
-	}
-};
 
 /**
  * Join a client to the server at with the given connection string.
@@ -681,7 +600,7 @@ void NetworkBackgroundLoop()
 {
 	_network_content_client.SendReceive();
 	_network_coordinator_client.SendReceive();
-	TCPConnecter::CheckCallbacks();
+	openttd_rust_tcp_connecter_check_callbacks();
 	NetworkHTTPSocketHandler::HTTPReceive();
 	QueryNetworkGameSocketHandler::SendReceive();
 	NetworkGameSocketHandler::ProcessDeferredDeletions();
@@ -979,11 +898,9 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.coordinator_close_client = []() noexcept { _network_coordinator_client.CloseAllConnections(); },
 		.coordinator_close_server = []() noexcept { _network_coordinator_client.CloseConnection(); },
 		.coordinator_register = []() noexcept { _network_coordinator_client.Register(); },
-		.create_client_connecter = []() noexcept { TCPConnecter::Create<TCPClientConnecter>(_network_join.connection_string); },
 		.fill_game_info = []() noexcept { FillStaticNetworkServerGameInfo(); },
 		.initialize_pools = [](bool close_admins) noexcept { InitializeNetworkPools(close_admins); },
 		.join_connection = []() noexcept -> OpenTTDByteSpan { const auto &connection = _network_join.connection_string; return {reinterpret_cast<const uint8_t *>(connection.data()), connection.size()}; },
-		.kill_connecters = []() noexcept { TCPConnecter::KillAll(); },
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
 		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
 		.set_info_company = [](void *info, uint8_t company) noexcept { static_cast<NetworkClientInfo *>(info)->client_playas = CompanyID(company); },
@@ -1003,5 +920,37 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 	};
 	return services;
 }
+
+const OpenTTDTcpConnecterServices &GetRustTcpConnecterServices() noexcept
+{
+	static const OpenTTDTcpConnecterServices services{
+		.client_connected = [](intptr_t s, OpenTTDByteSpan connection_string) noexcept {
+			_networking = true;
+			_network_own_client_id = ClientID{};
+			new ClientNetworkGameSocketHandler(static_cast<SOCKET>(s), std::string{RustByteSpanView(connection_string)});
+			IConsoleCmdExec("exec scripts/on_client.scr 0");
+			NetworkClient_Connected();
+		},
+		.connect_to_server = [](OpenTTDByteSpan invite_code, TCPServerConnecter *connecter) noexcept { _network_coordinator_client.ConnectToServer(RustByteSpanView(invite_code), connecter); },
+		.destroy = [](TCPConnecter *connecter) noexcept { delete connecter; },
+		.on_connect = [](TCPConnecter *connecter, intptr_t s) noexcept { connecter->OnConnect(static_cast<SOCKET>(s)); },
+		.on_failure = [](TCPConnecter *connecter) noexcept { connecter->OnFailure(); },
+		.query_connected = [](intptr_t s, OpenTTDByteSpan connection_string) noexcept {
+			QueryNetworkGameSocketHandler::QueryServer(static_cast<SOCKET>(s), RustByteSpanView(connection_string));
+		},
+		.query_failed = [](OpenTTDByteSpan connection_string) noexcept {
+			NetworkGame *item = NetworkGameListAddItem(RustByteSpanView(connection_string));
+			item->status = NGLS_OFFLINE;
+			item->refreshing = false;
+
+			UpdateNetworkGameWindow();
+		},
+	};
+	return services;
+}
+[[maybe_unused]] static const bool _rust_tcp_connecter_bound = (openttd_rust_tcp_connecter_bind(&GetRustTcpConnecterServices()), true);
+
 #include "abi-visit-OpenTTDNetworkLifecycleServices.hpp"
+#include "abi-visit-OpenTTDTcpConnecterServices.hpp"
 bool CheckAbi_network_lifecycle() { return AbiServicesComplete(GetRustNetworkLifecycleServices()); }
+bool CheckAbi_tcp_connect() { return AbiServicesComplete(GetRustTcpConnecterServices()); }

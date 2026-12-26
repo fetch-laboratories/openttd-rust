@@ -557,6 +557,65 @@ class EnqueueTests(Stack):
         self.assertIsNone(self.clash(self.commit("own", self.base), [1, 2, 3]))
         self.assertIsNone(self.clash(self.commit("shared", queued, "both"), [1, 2, 3]))
 
+    def finished_clashes(self, pr: int, head: str, drafts: dict[int, bool]) -> str:
+        """What `state` and `ready` say of a PR at `head` among open PRs, given as
+        whether each is a draft."""
+        remote = stacked_base.read_remote(self.git)
+        listed = [
+            {"number": n, "draft": draft, "head": {"sha": remote.pulls[n]}}
+            for n, draft in drafts.items()
+        ]
+        with (
+            patch.object(ci, "gh", return_value=json.dumps(listed)),
+            patch.object(ci, "CHECKOUT", self.root),
+            patch.object(ci.preflight_stamp, "ROOT", self.root),
+            contextlib.redirect_stderr(io.StringIO()) as printed,
+        ):
+            found = ci.finished_clashes("example/fork", pr, head)
+        self.printed = printed.getvalue()
+        return "\n".join(ci.clash_lines(found))
+
+    def test_a_finished_pr_that_conflicts_is_named_before_it_queues(self) -> None:
+        """#1553: #1544 and #1548 each learned of #1549 and #1552 only from
+        enqueue, after their last preflight."""
+        self.git("fetch", "-q", "origin")
+        ours = self.commit("shared", self.base, "ours")
+        self.pull(9, ours)
+        self.pull(1, self.commit("other", self.base))
+        self.pull(2, self.commit("shared", self.base, "theirs"))
+        # On top of ours, so it merges.
+        self.pull(3, self.commit("shared", ours, "stacked"))
+        ready = {1: False, 2: False, 3: False, 9: False}
+        text = self.finished_clashes(9, ours, ready)
+        self.assertIn("Conflicts with #2, which is finished too, in shared\n", text)
+        self.assertIn("Ask root for the merge order", text)
+        self.assertEqual(text.count("Conflicts with"), 1)
+        # A draft counts once its head, or one that differs in docs only, is stamped.
+        draft = self.commit("shared", self.base, "draft")
+        self.pull(2, self.commit("AGENTS.md", draft))
+        self.assertEqual(self.finished_clashes(9, ours, ready | {2: True}), "")
+        with patch.object(ci.preflight_stamp, "ROOT", self.root):
+            ci.preflight_stamp.record(self.base, draft)
+        self.assertIn("#2", self.finished_clashes(9, ours, ready | {2: True}))
+        # The base has moved: #1 conflicts with it alone, and #4 took part of it.
+        moved = self.commit("other", self.base, "merged")
+        self.push(moved, TIP)
+        both = self.commit("other", self.commit("own", self.base), "ours too")
+        self.pull(4, self.commit("late", moved))
+        old = ready | {4: False}
+        self.assertEqual(self.finished_clashes(9, ours, {1: False, 4: False}), "")
+        self.assertEqual(self.finished_clashes(9, both, old), "")
+        self.assertIn("with #2,", self.finished_clashes(9, ours, old))
+        late = self.commit("later", moved)
+        self.assertEqual(self.finished_clashes(4, late, {1: False}), "")
+        self.push(self.base, TIP)
+        # Silent with no conflict, and a failed read stops nothing.
+        self.assertEqual(self.finished_clashes(9, ours, {1: False, 9: False}), "")
+        self.assertEqual(self.printed, "")
+        with patch.object(stacked_base, "fetch", side_effect=ValueError("no remote")):
+            self.assertEqual(self.finished_clashes(9, ours, ready), "")
+        self.assertIn("not compared for conflicts: no remote", self.printed)
+
     def test_the_compile_check_gets_the_queue_ahead_in_order(self) -> None:
         heads = [self.commit(name, self.base) for name in ("one", "two", "own")]
         for number, sha in enumerate(heads, 1):

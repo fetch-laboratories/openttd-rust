@@ -109,7 +109,7 @@ NetworkRecvStatus ClientNetworkStunSocketHandler::CloseConnection(bool error)
 
 	/* Also make sure any pending connecter is killed ASAP. */
 	if (this->connecter != nullptr) {
-		this->connecter->Kill();
+		this->connecter.Kill();
 		this->connecter = nullptr;
 	}
 
@@ -119,7 +119,7 @@ NetworkRecvStatus ClientNetworkStunSocketHandler::CloseConnection(bool error)
 ClientNetworkStunSocketHandler::~ClientNetworkStunSocketHandler()
 {
 	if (this->connecter != nullptr) {
-		this->connecter->Kill();
+		this->connecter.Kill();
 		this->connecter = nullptr;
 	}
 }

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -923,6 +923,9 @@ class StateTests(unittest.TestCase):
         conclusion="failure",
     )
 
+    # What `state` finds among the open PRs.
+    clashes: Sequence[ci.Clash] = ()
+
     def world(self) -> World:
         """Rust red, then on a second page native green over an older red run."""
         return World(runs=[[self.RUST_RED], [self.NATIVE_GREEN, self.NATIVE_OLD]])
@@ -939,6 +942,7 @@ class StateTests(unittest.TestCase):
             patch.object(ci, "gh", side_effect=github.gh),
             patch.object(ci, "added_records", return_value=github.world.records),
             patch.object(ci, "stacked_on", return_value=([], set())),
+            patch.object(ci, "finished_clashes", return_value=self.clashes),
             # Its fixtures' commits are in no clone; EnqueueTests read them.
             patch.object(ci, "unreviewed_base_updates"),
             patch(
@@ -1020,6 +1024,19 @@ class StateTests(unittest.TestCase):
         # Every listing is paginated.
         self.assertTrue(
             all("--paginate" in call for call in calls if call[1] != "graphql")
+        )
+
+    def test_a_conflict_with_a_finished_pr_ends_the_screen(self) -> None:
+        self.clashes = [ci.Clash(171, ["tools/a.py"])]
+        _, output, _ = self.state()
+        clash, step = output.splitlines()[-2:]
+        self.assertEqual(
+            clash, "Conflicts with #171, which is finished too, in tools/a.py"
+        )
+        self.assertIn("Ask root for the merge order before your last preflight", step)
+        _, output, _ = self.state("state", "170", "--json")
+        self.assertEqual(
+            json.loads(output)["clashes"], [{"number": 171, "files": ["tools/a.py"]}]
         )
 
     def test_old_acceptance_is_at_its_sha_not_invalid(self) -> None:
