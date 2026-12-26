@@ -9,14 +9,19 @@
 
 use super::screen::{resize_dirty_blocks, screen_address};
 
-pub(crate) use super::screen::take_whole_screen_dirty;
+pub(crate) use super::screen::{take_invalid_rect, take_whole_screen_dirty};
+
+/// Give the screen a small size, with nothing marked for repaint.
+pub(crate) fn watch_screen() {
+    watch_screen_of(128, 8);
+}
 
 /// Give the screen a size, with nothing marked for repaint.
 #[expect(unsafe_code, reason = "stores to the process-wide screen")]
-pub(crate) fn watch_screen() {
+pub(crate) fn watch_screen_of(width: i32, height: i32) {
     let screen = screen_address();
     // SAFETY: One test uses the screen of its process, and no borrow of it exists.
-    unsafe { ((*screen).width, (*screen).height) = (128, 8) };
+    unsafe { ((*screen).width, (*screen).height) = (width, height) };
     resize_dirty_blocks();
     take_whole_screen_dirty();
 }

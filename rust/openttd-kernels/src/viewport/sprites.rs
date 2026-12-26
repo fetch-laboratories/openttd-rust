@@ -722,3 +722,133 @@ pub(crate) fn add_child_sprite_screen(
         });
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ChildScreenSpriteToDraw, FoundationPart, TileSpriteToDraw, ViewportDrawer,
+        add_child_sprite_screen, add_sortable_sprite_to_draw, draw_ground_sprite,
+        offset_ground_sprite,
+    };
+    use crate::geometry_type::{Point, Rect};
+    use crate::gfx_type::SpriteID;
+    use crate::sprite::{Coord3D, SpriteBounds};
+    use crate::sprites::{PAL_NONE, SPR_EMPTY_BOUNDING_BOX};
+    use crate::viewport::with_drawer;
+
+    /// Begin a tile of a view that shows 1,000 virtual pixels to each side of the map's north
+    /// corner.
+    fn begin() {
+        with_drawer(|vd| {
+            vd.clear();
+            vd.begin(Rect {
+                left: -1000,
+                top: -1000,
+                right: 1000,
+                bottom: 1000,
+            });
+            vd.begin_tile();
+        });
+    }
+
+    /// Add a parent sprite that has a box and no image, at a position along the X axis.
+    fn add_parent(x: i32) {
+        let bounds = SpriteBounds {
+            extent: Coord3D { x: 16, y: 16, z: 7 },
+            ..SpriteBounds::default()
+        };
+        let world = Coord3D { x, y: 0, z: 0 };
+        add_sortable_sprite_to_draw(
+            SPR_EMPTY_BOUNDING_BOX,
+            PAL_NONE,
+            world,
+            &bounds,
+            false,
+            None,
+        );
+    }
+
+    /// A world X coordinate that the view does not show.
+    const OUTSIDE: i32 = 5000;
+
+    fn ground(image: SpriteID) {
+        draw_ground_sprite(image, PAL_NONE, None, Point { x: 1, y: 2 });
+    }
+    fn selection(image: SpriteID, part: FoundationPart) {
+        with_drawer(|vd| {
+            vd.draw_selection_sprite(image, PAL_NONE, Coord3D::default(), 7, part);
+        });
+    }
+
+    /// The images and offsets of each parent's children, in the order they are drawn.
+    fn children(vd: &ViewportDrawer) -> Vec<Vec<(SpriteID, i32, i32)>> {
+        let chain = |first: i32| {
+            let child = |index: i32| -> Option<&ChildScreenSpriteToDraw> {
+                Some(&vd.child_screen_sprites[usize::try_from(index).ok()?])
+            };
+            std::iter::successors(child(first), |sprite| child(sprite.next))
+                .map(|sprite| (sprite.image, sprite.x, sprite.y))
+                .collect()
+        };
+        vd.parent_sprites
+            .iter()
+            .map(|ps| chain(ps.first_child))
+            .collect()
+    }
+
+    /// Ground sprites follow the second foundation part, selection sprites the part they name,
+    /// and a building's children the building. Those of a clipped building are dropped, not given
+    /// to the parent before it.
+    #[test]
+    fn children_follow_their_parent_or_foundation_part() {
+        begin();
+        add_parent(0);
+        offset_ground_sprite(31, 1);
+        ground(1);
+        add_parent(1);
+        offset_ground_sprite(31, 9);
+        ground(2);
+        add_parent(2);
+        add_child_sprite_screen(3, PAL_NONE, 5, 6, false);
+        add_parent(OUTSIDE);
+        add_child_sprite_screen(4, PAL_NONE, 5, 6, false);
+        ground(5);
+        selection(6, FoundationPart::FOUNDATION_PART_NORMAL);
+        selection(7, FoundationPart::FOUNDATION_PART_HALFTILE);
+        with_drawer(|vd| {
+            assert_eq!(
+                children(vd),
+                [
+                    // The offset of the part, then that of the sprite, or 7 pixels up.
+                    vec![(1, 128, 12), (6, 124, -24)],
+                    vec![(2, 128, 44), (5, 128, 44), (7, 124, 8)],
+                    vec![(3, 20, 24)],
+                ]
+            );
+            assert!(vd.tile_sprites.is_empty());
+        });
+    }
+
+    /// Where the view clips the foundation, the ground sprites go to the ground.
+    #[test]
+    fn a_clipped_foundation_leaves_the_ground_to_the_tile() {
+        begin();
+        add_parent(OUTSIDE);
+        offset_ground_sprite(31, 1);
+        ground(1);
+        with_drawer(|vd| {
+            assert!(vd.parent_sprites.is_empty() && vd.child_screen_sprites.is_empty());
+            let [
+                TileSpriteToDraw {
+                    image: 1,
+                    x: 4,
+                    y: 8,
+                    ..
+                },
+            ] = *vd.tile_sprites
+            else {
+                panic!("one ground sprite: {:?}", vd.tile_sprites);
+            };
+        });
+    }
+}

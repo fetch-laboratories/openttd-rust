@@ -19,6 +19,7 @@
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
 #include "texteff.hpp"
+#include "town.h"
 #include "gfx_func.h"
 #include "gamelog.h"
 #include "animated_tile_func.h"

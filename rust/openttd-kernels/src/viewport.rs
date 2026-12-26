@@ -1034,3 +1034,89 @@ pub unsafe extern "C" fn openttd_rust_mark_viewport_dirty(
 pub extern "C" fn openttd_rust_mark_tile_dirty(tile: u32) {
     mark_tile_dirty_by_tile(crate::services_assert::shared(), TileIndex::from_base(tile));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        mark_all_viewports_dirty, mark_tile_dirty_by_tile, mark_tile_dirty_with_bridge,
+        openttd_rust_close_viewport, with_open_viewports,
+    };
+    use crate::geometry_type::Rect;
+    use crate::gfx_func::testing::{take_invalid_rect, watch_screen_of};
+    use crate::map_func::fixture::TestMap;
+    use crate::tile_type::TileIndex;
+    use crate::vehicle_type::VehicleID;
+    use crate::viewport_type::Viewport;
+    use crate::zoom_type::ZoomLevel;
+
+    /// An open viewport of 100 by 400 pixels, whose view begins 800 above the map's north corner.
+    fn open(left: i32) -> *const Viewport {
+        let vp = crate::test_kit::leak(Viewport {
+            left,
+            top: 20,
+            width: 100,
+            height: 400,
+            virtual_left: 0,
+            virtual_top: -800,
+            virtual_width: 400,
+            virtual_height: 1600,
+            zoom: ZoomLevel::Normal,
+            follow_vehicle: VehicleID::Invalid,
+            scrollpos_x: 0,
+            scrollpos_y: 0,
+            dest_scrollpos_x: 0,
+            dest_scrollpos_y: 0,
+        });
+        with_open_viewports(|open| open.viewports.push(vp));
+        vp
+    }
+
+    const fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    /// Every open viewport that shows the area is marked, and the result says whether there is
+    /// one. A closed one is neither marked nor counted.
+    #[test]
+    fn only_open_viewports_are_marked() {
+        watch_screen_of(640, 480);
+        let area = rect(40, 0, 80, 40);
+        assert!(!mark_all_viewports_dirty(area));
+
+        let (first, second) = (open(10), open(300));
+        assert!(mark_all_viewports_dirty(area));
+        assert_eq!(take_invalid_rect(), rect(20, 220, 322, 232));
+        // Beside what both show.
+        assert!(!mark_all_viewports_dirty(rect(400, 0, 500, 40)));
+
+        openttd_rust_close_viewport(first);
+        assert!(mark_all_viewports_dirty(area));
+        assert_eq!(take_invalid_rect(), rect(310, 220, 322, 232));
+
+        openttd_rust_close_viewport(second);
+        assert!(!mark_all_viewports_dirty(area));
+        openttd_rust_close_viewport(std::ptr::null());
+    }
+
+    /// A tile's area begins higher with the tile's height, and with that of a bridge over it.
+    #[test]
+    fn a_marked_tile_includes_its_height_and_its_bridge() {
+        watch_screen_of(640, 480);
+        open(10);
+        let tile = TileIndex::from_base(2 * 64 + 1);
+        let mut map = TestMap::new(6, 6);
+
+        mark_tile_dirty_by_tile(map.shared(), tile);
+        assert_eq!(take_invalid_rect(), rect(10, 68, 76, 318));
+        map.set_height(tile, 1);
+        mark_tile_dirty_by_tile(map.shared(), tile);
+        assert_eq!(take_invalid_rect(), rect(10, 60, 76, 310));
+        mark_tile_dirty_with_bridge(map.shared(), tile, 2);
+        assert_eq!(take_invalid_rect(), rect(10, 44, 76, 310));
+    }
+}

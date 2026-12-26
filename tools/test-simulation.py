@@ -1574,7 +1574,7 @@ class SimulationSpeedTests(unittest.TestCase):
     def test_candidate_profile_entries_name_rust_functions(self) -> None:
         # A renamed export toggles no collection, so every profile reports zero loop Ir.
         source = simulate.ROOT / "rust/openttd-kernels/src"
-        for entry in ir.CANDIDATE_ENTRIES:
+        for entry in (*ir.CANDIDATE_ENTRIES, ir.CANDIDATE_DRAW_ENTRY):
             *module, name = entry.split("::")
             module = module[1:] if module[:1] == ["openttd_kernels"] else module
             files = (
@@ -3369,11 +3369,18 @@ class DrawingWorkloadTests(unittest.TestCase):
             s for s in simulate.scenario_list(False) if s["name"] == drawing.NAME
         )
         self.assertIn(scenario["name"], ir.PROFILED)
-        for reference in (True, False):
+        for reference, entry in (
+            (True, ir.DRAW_ENTRY),
+            (False, ir.CANDIDATE_DRAW_ENTRY),
+        ):
             self.assertEqual(
-                ir.flags(scenario, reference)[-1], f"--toggle-collect={ir.DRAW_ENTRY}"
+                ir.flags(scenario, reference)[-1], f"--toggle-collect={entry}"
             )
         with tempfile.TemporaryDirectory() as directory:
+            # A candidate built before the port draws in C++.
+            binary = Path(directory) / "openttd"
+            binary.write_bytes(b"_Z14ViewportDoDrawRK8Viewportiiii")
+            self.assertEqual(ir.candidate_draw_entry(binary), ir.DRAW_ENTRY)
             plan = simulate.prepare_game(
                 scenario, Path("openttd"), Path(directory), Path(directory) / "run", 1
             )
