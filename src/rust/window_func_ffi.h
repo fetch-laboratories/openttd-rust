@@ -59,8 +59,10 @@ void OPENTTD_RUST_CALL openttd_rust_uninit_window_system();
 /* The methods of a window. "base" marks the body of Window itself, which its classes override. */
 void OPENTTD_RUST_CALL openttd_rust_window_base_close(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_base_find_window_placement_and_resize(OpenTTDWindow *w, int32_t def_width, int32_t def_height, bool allow_resize);
+void OPENTTD_RUST_CALL openttd_rust_window_base_on_dropdown_close(OpenTTDWindow *w, Point pt, int32_t widget, int32_t index, int32_t click_result, bool instant_close);
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_focus(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_focus_lost(OpenTTDWindow *w);
+EventState OPENTTD_RUST_CALL openttd_rust_window_base_on_hotkey(OpenTTDWindow *w, int32_t hotkey);
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_initial_position(OpenTTDWindow *w, int16_t sm_width, int16_t sm_height, int32_t window_number, Point &pt);
 void OPENTTD_RUST_CALL openttd_rust_window_close_child_window_by_id(const OpenTTDWindow *w, WindowClass wc, int32_t number);
 void OPENTTD_RUST_CALL openttd_rust_window_close_child_windows(const OpenTTDWindow *w, WindowClass wc);

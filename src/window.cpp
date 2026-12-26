@@ -62,37 +62,6 @@ WindowDesc::WindowDesc(WindowPosition def_pos, std::string_view ini_key, int16_t
 }
 
 /**
- * A dropdown window associated to this window has been closed.
- * @param pt the point inside the window the mouse resides on after closure.
- * @param widget the widget (button) that the dropdown is associated with.
- * @param index the element in the dropdown that is selected.
- * @param instant_close whether the dropdown was configured to close on mouse up.
- */
-void Window::OnDropdownClose(Point pt, WidgetID widget, int index, int click_result, bool instant_close)
-{
-	if (widget < 0) return;
-
-	/* Many dropdown selections depend on the position of the main toolbar,
-	 * so if it doesn't exist (e.g. the end screen has appeared), just skip the instant close behaviour. */
-	if (instant_close && FindWindowById(WC_MAIN_TOOLBAR, 0) != nullptr) {
-		/* Send event for selected option if we're still
-		 * on the parent button of the dropdown (behaviour of the dropdowns in the main toolbar). */
-		if (GetWidgetFromPos(this, pt.x, pt.y) == widget) {
-			this->OnDropdownSelect(widget, index, click_result);
-		}
-	}
-
-	/* Raise the dropdown button */
-	NWidgetCore *nwi2 = this->GetWidget<NWidgetCore>(widget);
-	if ((nwi2->type & WWT_MASK) == NWID_BUTTON_DROPDOWN) {
-		nwi2->disp_flags.Reset(NWidgetDisplayFlag::DropdownActive);
-	} else {
-		this->RaiseWidget(widget);
-	}
-	this->SetWidgetDirty(widget);
-}
-
-/**
  * Get the current input text buffer.
  * @return The currently focused input text buffer or nullptr if no input focused.
  */
@@ -162,31 +131,6 @@ std::string Window::GetWidgetString([[maybe_unused]] WidgetID widget, StringID s
 {
 	if (stringid == STR_NULL) return {};
 	return GetString(stringid);
-}
-
-/**
- * A hotkey has been pressed.
- * @param hotkey  Hotkey index, by default a widget index of a button or editbox.
- * @return #ES_HANDLED if the key press has been handled, and the hotkey is not unavailable for some reason.
- */
-EventState Window::OnHotkey(int hotkey)
-{
-	if (hotkey < 0) return ES_NOT_HANDLED;
-
-	NWidgetCore *nw = this->GetWidget<NWidgetCore>(hotkey);
-	if (nw == nullptr || nw->IsDisabled()) return ES_NOT_HANDLED;
-
-	if (nw->type == WWT_EDITBOX) {
-		if (this->IsShaded()) return ES_NOT_HANDLED;
-
-		/* Focus editbox */
-		this->SetFocusedWidget(hotkey);
-		SetFocusedWindow(this);
-	} else {
-		/* Click button */
-		this->OnClick(Point(), hotkey, 1);
-	}
-	return ES_HANDLED;
 }
 
 /**
@@ -490,9 +434,44 @@ static uint8_t IsWindowNewGRFInspectable(const OpenTTDWindow *w) noexcept
 	return static_cast<const Window *>(w)->IsNewGRFInspectable();
 }
 
+static void ShowWindowNewGRFInspectWindow(const OpenTTDWindow *w) noexcept
+{
+	static_cast<const Window *>(w)->ShowNewGRFInspectWindow();
+}
+
 static void UpdateWindowWidgetSize(OpenTTDWindow *w, int32_t widget, OpenTTDWidgetSize *size) noexcept
 {
 	static_cast<Window *>(w)->UpdateWidgetSize(widget, size->size, size->padding, size->fill, size->resize);
+}
+
+static void WindowOnClick(OpenTTDWindow *w, Point pt, int32_t widget, int32_t click_count) noexcept
+{
+	static_cast<Window *>(w)->OnClick(pt, widget, click_count);
+}
+
+static uint8_t WindowOnCTRLStateChange(OpenTTDWindow *w) noexcept
+{
+	return static_cast<Window *>(w)->OnCTRLStateChange();
+}
+
+static void WindowOnDragDrop(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnDragDrop(pt, widget);
+}
+
+static void WindowOnDropdownClose(OpenTTDWindow *w, Point pt, int32_t widget, int32_t index, int32_t click_result, uint8_t instant_close) noexcept
+{
+	static_cast<Window *>(w)->OnDropdownClose(pt, widget, index, click_result, instant_close != 0);
+}
+
+static void WindowOnDropdownSelect(OpenTTDWindow *w, int32_t widget, int32_t index, int32_t click_result) noexcept
+{
+	static_cast<Window *>(w)->OnDropdownSelect(widget, index, click_result);
+}
+
+static void WindowOnEditboxChanged(OpenTTDWindow *w, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnEditboxChanged(widget);
 }
 
 static void WindowOnFocus(OpenTTDWindow *w) noexcept
@@ -510,6 +489,11 @@ static void WindowOnGameTick(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnGameTick();
 }
 
+static uint8_t WindowOnHotkey(OpenTTDWindow *w, int32_t hotkey) noexcept
+{
+	return static_cast<Window *>(w)->OnHotkey(hotkey);
+}
+
 static void WindowOnInit(OpenTTDWindow *w) noexcept
 {
 	static_cast<Window *>(w)->OnInit();
@@ -525,6 +509,31 @@ static void WindowOnInitialPosition(OpenTTDWindow *w, int16_t sm_width, int16_t 
 static void WindowOnInvalidateData(OpenTTDWindow *w, int32_t data, uint8_t gui_scope) noexcept
 {
 	static_cast<Window *>(w)->OnInvalidateData(data, gui_scope != 0);
+}
+
+static uint8_t WindowOnKeyPress(OpenTTDWindow *w, uint32_t key, uint16_t keycode) noexcept
+{
+	return static_cast<Window *>(w)->OnKeyPress(static_cast<char32_t>(key), keycode);
+}
+
+static void WindowOnMouseDrag(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnMouseDrag(pt, widget);
+}
+
+static void WindowOnMouseLoop(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnMouseLoop();
+}
+
+static void WindowOnMouseOver(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnMouseOver(pt, widget);
+}
+
+static void WindowOnMouseWheel(OpenTTDWindow *w, int32_t wheel, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnMouseWheel(wheel, widget);
 }
 
 static void WindowOnPaint(OpenTTDWindow *w) noexcept
@@ -552,14 +561,63 @@ static void WindowOnPlaceObjectAbort(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnPlaceObjectAbort();
 }
 
+static void WindowOnPlacePresize(OpenTTDWindow *w, Point pt, uint32_t tile) noexcept
+{
+	static_cast<Window *>(w)->OnPlacePresize(pt, TileIndex{tile});
+}
+
+static void WindowOnQueryTextFinished(OpenTTDWindow *w, const OpenTTDByteSpan *str) noexcept
+{
+	std::optional<std::string> text;
+	if (str != nullptr) text.emplace(reinterpret_cast<const char *>(str->data), str->size);
+	static_cast<Window *>(w)->OnQueryTextFinished(std::move(text));
+}
+
+static void WindowOnRealtimeTick(OpenTTDWindow *w, uint32_t delta_ms) noexcept
+{
+	static_cast<Window *>(w)->OnRealtimeTick(delta_ms);
+}
+
 static void WindowOnResize(OpenTTDWindow *w) noexcept
 {
 	static_cast<Window *>(w)->OnResize();
 }
 
+static uint8_t WindowOnRightClick(OpenTTDWindow *w, Point pt, int32_t widget) noexcept
+{
+	return static_cast<Window *>(w)->OnRightClick(pt, widget) ? 1 : 0;
+}
+
+static void WindowOnScroll(OpenTTDWindow *w, Point delta) noexcept
+{
+	static_cast<Window *>(w)->OnScroll(delta);
+}
+
 static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
 {
 	static_cast<Window *>(w)->OnScrollbarScroll(widget);
+}
+
+static void WindowOnTimeout(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnTimeout();
+}
+
+static uint8_t WindowOnTooltip(OpenTTDWindow *w, Point pt, int32_t widget, uint8_t close_cond) noexcept
+{
+	return static_cast<Window *>(w)->OnTooltip(pt, widget, static_cast<TooltipCloseCondition>(close_cond)) ? 1 : 0;
+}
+
+static uint8_t WindowOnVehicleSelect(OpenTTDWindow *w, uint32_t vehicle) noexcept
+{
+	return static_cast<Window *>(w)->OnVehicleSelect(Vehicle::Get(VehicleID{vehicle})) ? 1 : 0;
+}
+
+static uint8_t WindowOnVehiclesSelect(OpenTTDWindow *w, const uint32_t *vehicles, size_t count) noexcept
+{
+	VehicleList list;
+	for (size_t i = 0; i < count; i++) list.push_back(Vehicle::Get(VehicleID{vehicles[i]}));
+	return static_cast<Window *>(w)->OnVehicleSelect(list.begin(), list.end()) ? 1 : 0;
 }
 
 /* static */ const OpenTTDWindowHandler Window::handler_table{
@@ -569,19 +627,41 @@ static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
 	.find_window_placement_and_resize = [](OpenTTDWindow *w, int32_t def_width, int32_t def_height, uint8_t allow_resize) noexcept { static_cast<Window *>(w)->FindWindowPlacementAndResize(def_width, def_height, allow_resize != 0); },
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
+	.on_click = WindowOnClick,
+	.on_ctrl_state_change = WindowOnCTRLStateChange,
+	.on_drag_drop = WindowOnDragDrop,
+	.on_dropdown_close = WindowOnDropdownClose,
+	.on_dropdown_select = WindowOnDropdownSelect,
+	.on_editbox_changed = WindowOnEditboxChanged,
 	.on_focus = WindowOnFocus,
 	.on_focus_lost = WindowOnFocusLost,
 	.on_game_tick = WindowOnGameTick,
+	.on_hotkey = WindowOnHotkey,
 	.on_init = WindowOnInit,
 	.on_initial_position = WindowOnInitialPosition,
 	.on_invalidate_data = WindowOnInvalidateData,
+	.on_key_press = WindowOnKeyPress,
+	.on_mouse_drag = WindowOnMouseDrag,
+	.on_mouse_loop = WindowOnMouseLoop,
+	.on_mouse_over = WindowOnMouseOver,
+	.on_mouse_wheel = WindowOnMouseWheel,
 	.on_paint = WindowOnPaint,
 	.on_place_drag = WindowOnPlaceDrag,
 	.on_place_mouse_up = WindowOnPlaceMouseUp,
 	.on_place_object = WindowOnPlaceObject,
 	.on_place_object_abort = WindowOnPlaceObjectAbort,
+	.on_place_presize = WindowOnPlacePresize,
+	.on_query_text_finished = WindowOnQueryTextFinished,
+	.on_realtime_tick = WindowOnRealtimeTick,
 	.on_resize = WindowOnResize,
+	.on_right_click = WindowOnRightClick,
+	.on_scroll = WindowOnScroll,
 	.on_scrollbar_scroll = WindowOnScrollbarScroll,
+	.on_timeout = WindowOnTimeout,
+	.on_tooltip = WindowOnTooltip,
+	.on_vehicle_select = WindowOnVehicleSelect,
+	.on_vehicles_select = WindowOnVehiclesSelect,
+	.show_newgrf_inspect_window = ShowWindowNewGRFInspectWindow,
 	.update_widget_size = UpdateWindowWidgetSize,
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"

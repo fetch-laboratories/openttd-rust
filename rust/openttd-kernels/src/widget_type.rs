@@ -1038,6 +1038,11 @@ impl WidgetRef {
         self.set_disp_flags(self.disp_flags().set(flag));
     }
 
+    /// `disp_flags.Reset`: reset a flag.
+    pub(crate) fn reset_disp_flag(self, flag: NWidgetDisplayFlag) {
+        self.set_disp_flags(self.disp_flags().reset(flag));
+    }
+
     /// `GetCurrentRect`: the place of the widget in its window.
     pub(crate) fn get_current_rect(self) -> Rect {
         let edge = |start: i32, size: u32| start.wrapping_add_unsigned(size).wrapping_sub(1);

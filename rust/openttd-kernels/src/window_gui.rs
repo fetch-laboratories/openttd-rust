@@ -38,6 +38,7 @@ use crate::strings_func::sink_into;
 use crate::strings_type::{EncodedString, StringID};
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::{ViewportDragDropSelectionProcess, ViewportPlaceMethod};
+use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::widget_type::stacked_zero_size_planes::SZSP_HORIZONTAL;
 use crate::widget_type::{
@@ -46,7 +47,7 @@ use crate::widget_type::{
 use crate::window::desc::{WindowDesc, WindowDescRef};
 use crate::window::list;
 use crate::window_openers::openers;
-use crate::window_type::{INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
+use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
 use openttd_core::impl_enum_bitset;
 use std::ffi::c_void;
@@ -715,12 +716,26 @@ crate::abi::service_table! {
         pub get_widget_string: extern "C" fn(*const WindowRecord, WidgetID, StringID, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
         /// `IsNewGRFInspectable()`.
         pub is_newgrf_inspectable: extern "C" fn(*const WindowRecord) -> u8,
+        /// `OnClick(pt, widget, click_count)`.
+        pub on_click: extern "C" fn(*mut WindowRecord, Point, WidgetID, i32),
+        /// `OnCTRLStateChange()`.
+        pub on_ctrl_state_change: extern "C" fn(*mut WindowRecord) -> EventState,
+        /// `OnDragDrop(pt, widget)`.
+        pub on_drag_drop: extern "C" fn(*mut WindowRecord, Point, WidgetID),
+        /// `OnDropdownClose(pt, widget, index, click_result, instant_close)`.
+        pub on_dropdown_close: extern "C" fn(*mut WindowRecord, Point, WidgetID, i32, i32, u8),
+        /// `OnDropdownSelect(widget, index, click_result)`.
+        pub on_dropdown_select: extern "C" fn(*mut WindowRecord, WidgetID, i32, i32),
+        /// `OnEditboxChanged(widget)`.
+        pub on_editbox_changed: extern "C" fn(*mut WindowRecord, WidgetID),
         /// `OnFocus()`.
         pub on_focus: extern "C" fn(*mut WindowRecord),
         /// `OnFocusLost(closing)`.
         pub on_focus_lost: extern "C" fn(*mut WindowRecord, u8),
         /// `OnGameTick()`.
         pub on_game_tick: extern "C" fn(*mut WindowRecord),
+        /// `OnHotkey(hotkey)`.
+        pub on_hotkey: extern "C" fn(*mut WindowRecord, i32) -> EventState,
         /// `OnInit()`.
         pub on_init: extern "C" fn(*mut WindowRecord),
         /// `OnInitialPosition(sm_width, sm_height, window_number)`, whose result goes to the
@@ -728,6 +743,16 @@ crate::abi::service_table! {
         pub on_initial_position: extern "C" fn(*mut WindowRecord, i16, i16, i32, *mut i32, *mut i32),
         /// `OnInvalidateData(data, gui_scope)`.
         pub on_invalidate_data: extern "C" fn(*mut WindowRecord, i32, u8),
+        /// `OnKeyPress(key, keycode)`.
+        pub on_key_press: extern "C" fn(*mut WindowRecord, u32, u16) -> EventState,
+        /// `OnMouseDrag(pt, widget)`.
+        pub on_mouse_drag: extern "C" fn(*mut WindowRecord, Point, WidgetID),
+        /// `OnMouseLoop()`.
+        pub on_mouse_loop: extern "C" fn(*mut WindowRecord),
+        /// `OnMouseOver(pt, widget)`.
+        pub on_mouse_over: extern "C" fn(*mut WindowRecord, Point, WidgetID),
+        /// `OnMouseWheel(wheel, widget)`.
+        pub on_mouse_wheel: extern "C" fn(*mut WindowRecord, i32, WidgetID),
         /// `OnPaint()`.
         pub on_paint: extern "C" fn(*mut WindowRecord),
         /// `OnPlaceDrag(select_method, select_proc, pt)`.
@@ -738,10 +763,30 @@ crate::abi::service_table! {
         pub on_place_object: extern "C" fn(*mut WindowRecord, Point, u32),
         /// `OnPlaceObjectAbort()`.
         pub on_place_object_abort: extern "C" fn(*mut WindowRecord),
+        /// `OnPlacePresize(pt, tile)`.
+        pub on_place_presize: extern "C" fn(*mut WindowRecord, Point, u32),
+        /// `OnQueryTextFinished(str)`, with null when the user cancelled.
+        pub on_query_text_finished: extern "C" fn(*mut WindowRecord, *const ByteSpan),
+        /// `OnRealtimeTick(delta_ms)`.
+        pub on_realtime_tick: extern "C" fn(*mut WindowRecord, u32),
         /// `OnResize()`.
         pub on_resize: extern "C" fn(*mut WindowRecord),
+        /// `OnRightClick(pt, widget)`.
+        pub on_right_click: extern "C" fn(*mut WindowRecord, Point, WidgetID) -> u8,
+        /// `OnScroll(delta)`.
+        pub on_scroll: extern "C" fn(*mut WindowRecord, Point),
         /// `OnScrollbarScroll(widget)`.
         pub on_scrollbar_scroll: extern "C" fn(*mut WindowRecord, WidgetID),
+        /// `OnTimeout()`.
+        pub on_timeout: extern "C" fn(*mut WindowRecord),
+        /// `OnTooltip(pt, widget, close_cond)`.
+        pub on_tooltip: extern "C" fn(*mut WindowRecord, Point, WidgetID, u8) -> u8,
+        /// `OnVehicleSelect(v)`, with the ID of the vehicle.
+        pub on_vehicle_select: extern "C" fn(*mut WindowRecord, u32) -> u8,
+        /// `OnVehicleSelect(begin, end)`, with the IDs of the vehicles and their number.
+        pub on_vehicles_select: extern "C" fn(*mut WindowRecord, *const VehicleID, usize) -> u8,
+        /// `ShowNewGRFInspectWindow()`.
+        pub show_newgrf_inspect_window: extern "C" fn(*const WindowRecord),
         /// `UpdateWidgetSize(widget, size, padding, fill, resize)`.
         pub update_widget_size: extern "C" fn(*mut WindowRecord, WidgetID, *mut WidgetSize),
     }
@@ -1109,6 +1154,20 @@ impl WindowRef {
     /// `OnScrollbarScroll`: notify window that a scrollbar position has been updated.
     pub(crate) fn on_scrollbar_scroll(self, widget: WidgetID) {
         (self.callbacks().on_scrollbar_scroll)(self.as_ptr(), widget);
+    }
+
+    /// `OnClick`: a click with the left mouse button has been made on the window. `pt` is the point
+    /// inside the window that has been clicked, and `click_count` the number of fast consecutive
+    /// clicks at same position.
+    pub(crate) fn on_click(self, pt: Point, widget: WidgetID, click_count: i32) {
+        (self.callbacks().on_click)(self.as_ptr(), pt, widget, click_count);
+    }
+
+    /// `OnDropdownSelect`: a dropdown option associated to this window has been selected. `widget`
+    /// is the button that the dropdown is associated with, and `index` the element that is
+    /// selected.
+    pub(crate) fn on_dropdown_select(self, widget: WidgetID, index: i32, click_result: i32) {
+        (self.callbacks().on_dropdown_select)(self.as_ptr(), widget, index, click_result);
     }
 
     /// `UpdateWidgetSize`: update size and resize step of a widget in the window.
