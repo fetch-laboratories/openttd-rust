@@ -29,7 +29,6 @@ struct OpenTTDCommandCost;
 struct SpriteGroup;
 struct OpenTTDSpriteGroupServices;
 struct WaterFeature;
-struct SoundEntry;
 struct OpenTTDBaseStation;
 struct ResolverObject;
 struct NetworkClientInfo;
@@ -83,10 +82,6 @@ struct OpenTTDSharedServices {
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.
 	/* NewGRF files and callbacks. */
-	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);
-	void (*sound_entries_construct)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_construct);
-	void (*sound_entries_destroy)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_destroy);
-	void (*sound_entries_relocate)(SoundEntry *, SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_relocate);
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	/* Native library operations. */
 	void (*init_thread)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(init_thread); ///< SetCurrentThreadName(name), then CrashLog::InitThread(), on the new thread.
@@ -94,10 +89,8 @@ struct OpenTTDSharedServices {
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);
 	size_t (*utf8_length)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(utf8_length);
-	/* Presentation: sound and cost animation. */
+	/* Presentation: cost animation. */
 	void (*cost_animation)(int32_t, int32_t, int32_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(cost_animation);
-	void (*play_sound)(uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(play_sound);
-	void (*play_tile_sound)(const GRFFile *, uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(play_tile_sound);
 	/* Fatal and diagnostic paths. */
 	void (*bad_variant_access)() noexcept OPENTTD_SERVICE_DEFAULT(bad_variant_access);
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);

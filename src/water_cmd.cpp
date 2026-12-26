@@ -53,6 +53,7 @@
 #include "rust/vehicle_services.h"
 #include "rail_cmd.h"
 #include "rust/water_command_ffi.h"
+#include "abi-table-water_ground.h"
 #include "rust/rail_command_ffi.h"
 #include "rust/command_services.h"
 #include "rust/company_services.h"
@@ -490,7 +491,6 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
 		.train = &GetTrainServices(),
-		.vehicles = &GetRustVehicleServices(),
 		.water_regions = openttd_rust_water_regions,
 	};
 	return services;

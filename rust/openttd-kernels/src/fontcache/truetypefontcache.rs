@@ -17,10 +17,10 @@
 #[cfg(feature = "freetype")]
 use super::freetypefontcache::{self, FreeTypeFont};
 use super::{
-    FontMetrics, GlyphID, SPRITE_GLYPH, get_font_aa_state, publish, reset_layout_cache,
-    spritefontcache, with_upper,
+    FontMetrics, GlyphID, SPRITE_GLYPH, get_font_aa_state, publish, spritefontcache, with_upper,
 };
 use crate::game_state::ServiceSlot;
+use crate::gfx_layout::reset_font_cache;
 use crate::gfx_type::FontSize;
 use crate::node_hash::NodeMap;
 use crate::services::ByteSpan;
@@ -227,13 +227,13 @@ impl UpperFont {
         }
     }
 
-    /// `GetOSHandle`. For `FreeType` this is the address of the handle in this very value, so only
-    /// the font in the cache is asked, never a copy of it.
-    fn get_os_handle(&self) -> *const c_void {
+    /// `GetOSHandle`, which only the platforms' own layouts ask for.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn get_os_handle(self) -> *const c_void {
         match self {
             #[cfg(feature = "freetype")]
-            Self::FreeType(font) => font.get_os_handle(),
-            Self::Native(font) => (native().get_os_handle)(*font),
+            Self::FreeType(_) => std::ptr::null(),
+            Self::Native(font) => (native().get_os_handle)(font),
         }
     }
 
@@ -271,7 +271,7 @@ impl TrueTypeFontCache {
     /// `~TrueTypeFontCache`: free everything that was allocated for this font cache.
     pub(super) fn unload(self, fs: FontSize) {
         drop(self.glyph_to_sprite_map);
-        reset_layout_cache(fs);
+        reset_font_cache(fs);
         self.font.delete();
     }
 }
@@ -301,7 +301,7 @@ pub(super) fn clear_font_cache(fs: FontSize) -> bool {
     });
     publish(fs);
     drop(glyphs);
-    reset_layout_cache(fs);
+    reset_font_cache(fs);
     true
 }
 
@@ -345,6 +345,15 @@ pub(crate) fn map_char_to_glyph(fs: FontSize, key: u32, allow_fallback: bool) ->
         Some(font) => font.map_char_to_glyph(fs, key, allow_fallback),
         None => spritefontcache::map_char_to_glyph(fs, key),
     }
+}
+
+/// `FontCache::Get(fs)->GetOSHandle()` of a font that `FreeType` renders: its face.
+#[cfg(feature = "harfbuzz")]
+pub(crate) fn get_face(fs: FontSize) -> Option<crate::freetype::Face> {
+    with_upper(fs, |cache| match cache.font {
+        UpperFont::FreeType(font) => Some(font.face()),
+        UpperFont::Native(_) => None,
+    })?
 }
 
 /// `FontCache::Get(fs)->GetDrawGlyphShadow()`: do we need to draw a glyph shadow?
@@ -398,8 +407,9 @@ pub extern "C" fn openttd_rust_get_draw_glyph_shadow(fs: FontSize) -> u8 {
     get_draw_glyph_shadow(fs).into()
 }
 
-/// `FontCache::GetOSHandle`: get the native OS font handle, if there is one. The
-/// caller reads it before its next call into the fonts.
+/// `FontCache::GetOSHandle`: get the native OS font handle, if there is one, for the platform's
+/// own layout.
+#[cfg(any(windows, target_os = "macos"))]
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_font_os_handle(fs: FontSize) -> *const c_void {
@@ -414,7 +424,9 @@ mod tests {
     use crate::fontcache::spritefontcache::set_unicode_glyph;
     use crate::fontcache::{clear_font_caches, load_font_caches};
     use crate::gfx_type::{FontSizes, SpriteType};
-    use crate::gfxinit::testing::{bind_blitters, install_default, record, select, take};
+    use crate::gfxinit::testing::{
+        bind_blitters, install_default, record, record_layout_resets, select, take,
+    };
     use crate::spritecache::{get_sprite, testing::set_sprite};
 
     /// A sprite character, and the sprite of it.
@@ -468,6 +480,7 @@ mod tests {
             ..Services::TEST_TABLE
         };
         install_default();
+        record_layout_resets();
         bind_blitters(false, false);
         select("8bpp-simple");
         SERVICES.exchange(&raw const TABLE);

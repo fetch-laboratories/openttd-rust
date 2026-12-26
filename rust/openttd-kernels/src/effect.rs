@@ -31,6 +31,7 @@ use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services::Services;
 use crate::settings_type::settings_client;
+use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::{
     SPR_BREAKDOWN_SMOKE_0, SPR_BREAKDOWN_SMOKE_3, SPR_BUBBLE_0, SPR_BUBBLE_GENERATE_0,
@@ -696,7 +697,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
             spritenum = 5;
             v.set_spritenum(spritenum);
             if settings_client().sound.ambient.get() {
-                t.vehicles.snd_play_vehicle_fx(
+                snd_play_vehicle_fx(
                     SoundID::from(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL),
                     v.record,
                 );
@@ -708,7 +709,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     if b.y == 4 && b.x == 2 {
         anim_state += 1;
         if settings_client().sound.ambient.get() {
-            t.vehicles.snd_play_vehicle_fx(
+            snd_play_vehicle_fx(
                 SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS),
                 v.record,
             );
@@ -935,6 +936,7 @@ mod tests {
     use crate::animated_tile_map::AnimatedTileState;
     use crate::map_func::fixture::TestMap;
     use crate::random_func::testing::GAME;
+    use crate::sound::testing::{heard, id, listen};
     use crate::vehicle_base::VehicleRecord;
     use std::cell::RefCell;
 
@@ -943,8 +945,6 @@ mod tests {
     struct Observed {
         /// The tiles marked dirty.
         dirty: Vec<u32>,
-        /// The sounds `play_sound` played.
-        sounds: Vec<u16>,
         /// The number of viewport updates.
         viewports: u32,
     }
@@ -957,9 +957,6 @@ mod tests {
 
     fn mark_dirty(tile: TileIndex) {
         observe(|o| o.dirty.push(tile.base()));
-    }
-    extern "C" fn play_sound(_: VehicleRef, sound: u16) {
-        observe(|o| o.sounds.push(sound));
     }
     extern "C" fn viewport(_: VehicleRef) {
         observe(|o| o.viewports += 1);
@@ -1000,7 +997,6 @@ mod tests {
             vehicles: Box::leak(Box::new(VehicleServices {
                 base_viewport: viewport,
                 newgrf: resolver,
-                play_sound,
                 update_delta,
                 ..crate::test_tables::VEHICLE
             })),
@@ -1040,6 +1036,7 @@ mod tests {
     fn bubble_tick_animates_the_catcher_of_its_own_industry_tile() {
         crate::industrytype::clear_test_overrides();
         settings_client().sound.ambient.set(true);
+        listen(None);
         for (industry, animated) in [(None, vec![]), (Some(197), vec![]), (Some(323), vec![323])] {
             let t = tables(industry);
             let animation = crate::animated_tile::Services {
@@ -1059,13 +1056,8 @@ mod tests {
                 !animated.is_empty()
             );
             assert_eq!(state(197), AnimatedTileState::Deleted);
-            observe(|o| {
-                assert_eq!(o.dirty, animated);
-                assert_eq!(
-                    o.sounds,
-                    [SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS).base()]
-                );
-            });
+            observe(|o| assert_eq!(o.dirty, animated));
+            assert_eq!(heard(), [id(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS)]);
             assert_eq!(v.record.first_sprite(), SPR_BUBBLE_0 + 0xA);
             assert_eq!(v.animation_state(), 79);
             assert_eq!(
@@ -1080,19 +1072,20 @@ mod tests {
     #[test]
     fn bubble_tick_without_ambient_sound_plays_nothing_and_still_draws() {
         settings_client().sound.ambient.set(false);
+        listen(None);
         let t = tables(None);
         // `_bubble_float_sw[4]` is `ME(1)`; a zero draw bursts the bubble.
         GAME.set(0, 0);
         let v = bubble(10, 20, 180, 1, 3);
         assert!(bubble_tick(v, &t));
         assert_eq!(GAME.taken(), 1);
-        observe(|o| assert_eq!(o.sounds, Vec::<u16>::new()));
+        assert_eq!(heard(), Vec::<u16>::new());
         assert_eq!(v.record.spritenum(), 5);
         // `_bubble_absorb[78]` is `ME(2)`.
         let v = bubble(10, 20, 100, 6, 77);
         assert!(bubble_tick(v, &t));
         assert_eq!(GAME.taken(), 0);
-        observe(|o| assert_eq!(o.sounds, Vec::<u16>::new()));
+        assert_eq!(heard(), Vec::<u16>::new());
     }
 
     extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -1345,7 +1338,8 @@ mod tests {
     fn floating_bubble_bursts_above_180_or_by_chance() {
         settings_client().sound.ambient.set(true);
         let t = tables(None);
-        let fail = SoundID::from(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL).base();
+        listen(None);
+        let fail = id(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL);
         for (z, random, draws, burst) in [
             (180, 0, 1, true),
             (180, 682, 1, true),
@@ -1357,7 +1351,7 @@ mod tests {
             let v = bubble(10, 20, z, 1, 3);
             assert!(v.tick(&t));
             assert_eq!(GAME.taken(), draws, "z {z}, random {random}");
-            observe(|o| assert_eq!(o.sounds, if burst { vec![fail] } else { vec![] }));
+            assert_eq!(heard(), if burst { vec![fail] } else { vec![] });
             assert_eq!(
                 v.spritenum(),
                 if burst { 5 } else { 1 },

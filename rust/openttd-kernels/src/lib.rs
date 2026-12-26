@@ -132,6 +132,11 @@ mod genworld;
 
 mod geometry_type;
 mod gfx_func;
+mod gfx_layout;
+mod gfx_layout_fallback;
+#[cfg(feature = "harfbuzz")]
+mod gfx_layout_icu;
+mod gfx_layout_native;
 pub mod gfx_type;
 mod gfxinit;
 mod goal_base;
@@ -141,6 +146,8 @@ mod ground_vehicle;
 pub mod group;
 pub mod group_cmd;
 pub mod group_type;
+#[cfg(feature = "harfbuzz")]
+mod harfbuzz;
 mod heightmap;
 mod highscore;
 mod history;
@@ -149,6 +156,13 @@ mod host;
 pub mod house;
 mod house_definition;
 pub mod house_type;
+mod http;
+#[cfg(all(unix, feature = "curl"))]
+mod http_curl;
+#[cfg(any(windows, feature = "curl", test))]
+mod http_shared;
+#[cfg(windows)]
+mod http_winhttp;
 #[cfg(feature = "icu-i18n")]
 mod icu;
 mod industry;
@@ -172,12 +186,14 @@ mod linkgraph_schedule;
 pub mod linkgraph_type;
 mod livery;
 mod local_time;
+mod lrucache;
 mod map;
 mod map_func;
 mod map_type;
 mod math;
 mod md5;
 mod misc_cmd;
+mod mixer;
 mod movement;
 mod music;
 #[cfg(feature = "native-test-support")]
@@ -367,6 +383,8 @@ mod script_vehiclelist;
 mod script_viewport;
 mod script_waypoint;
 mod script_waypointlist;
+#[cfg(any(feature = "harfbuzz", test))]
+mod scriptrun;
 pub mod services;
 pub mod services_assert;
 mod session;
@@ -385,7 +403,9 @@ mod slope_func;
 pub mod slope_type;
 mod snow_line;
 mod social_integration;
+mod sound;
 mod sound_type;
+mod soundloader;
 pub mod source_type;
 mod spiral;
 mod sprite;

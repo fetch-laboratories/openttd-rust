@@ -1071,7 +1071,7 @@ pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
             }
 
             witness::hit(witness::VISITS_LOADING_DEPART);
-            (s.vehicles().play_leave_station_sound)(v);
+            crate::sound::play_leave_station_sound(s.vehicles(), v, false);
 
             leave_station(v, s);
 

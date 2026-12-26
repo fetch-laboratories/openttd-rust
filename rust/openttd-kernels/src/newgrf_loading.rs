@@ -106,7 +106,7 @@ crate::abi::layouts! {
         generic, houses, objects, stations, types,
         game_loop_pause, update_newgrf_scan_status, user_error,
         add_badge_classes_to_configuration,
-        industry_legend, linkstats_legend, snd_copy_to_pool,
+        industry_legend, linkstats_legend,
         sort_industries
     };
 }
@@ -358,8 +358,6 @@ pub struct Services {
     industry_legend: extern "C" fn(),
     /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
     linkstats_legend: extern "C" fn(),
-    /// `SndCopyToPool` (`sound.cpp`), which allocates its entries from the Rust pool.
-    pub(crate) snd_copy_to_pool: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
     sort_industries: extern "C" fn(),
 }
@@ -739,7 +737,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     // Clear all GRF overrides
     unsafe { &mut *crate::engine_loading::GRF_ID_OVERRIDES.get() }.clear();
 
-    crate::newgrf_sound::initialize_sound_pool(s);
+    crate::newgrf_sound::initialize_sound_pool();
     crate::newgrf_spritegroup::clean_pool();
     crate::newgrf_act2::reset_callbacks(false);
 }
@@ -3254,7 +3252,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,
-    snd_copy_to_pool: crate::test_tables::unreachable0,
     sort_industries: crate::test_tables::unreachable0,
 };
 

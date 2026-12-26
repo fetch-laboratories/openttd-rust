@@ -14,7 +14,6 @@
 #include "../newgrf.h"
 #include "../newgrf_commons.h"
 #include "../newgrf_debug.h"
-#include "../newgrf_sound.h"
 #include "../debug.h"
 #include "../newgrf_house.h"
 #include "../house.h"
@@ -27,7 +26,6 @@
 #include "../town.h"
 #include "../newgrf_config.h"
 #include "../newgrf/newgrf_internal.h"
-inline void RustGRFPlayTileSound(const GRFFile *file, uint16_t sound, uint32_t tile) noexcept { PlayTileSound(file, sound, TileIndex{tile}); }
 
 /* Preserve native default-livery and nullable-file translation behavior. */
 

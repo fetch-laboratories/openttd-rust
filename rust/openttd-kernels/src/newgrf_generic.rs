@@ -18,6 +18,7 @@ use crate::map_func::World;
 use crate::math::clamp;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::newgrf_sound::play_tile_sound;
 use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass, ScopeData,
     ScopeResolver, VarSpriteGroupScope,
@@ -26,6 +27,7 @@ use crate::random_func;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
+use crate::sound_type::SoundID;
 use crate::tile_type::{TileIndex, TileType};
 use std::ptr;
 
@@ -525,7 +527,8 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
     };
 
     if let (Some(file), result) = callback {
-        (s.shared().play_tile_sound)(file.as_ptr(), result, tile.base());
+        let sound = SoundID::from_base(result);
+        play_tile_sound(s.shared(), Some(file), sound, tile);
     }
 }
 

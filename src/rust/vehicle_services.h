@@ -43,7 +43,6 @@ template <typename Handle> inline void RustVehicleUpdateDelta(Handle handle) noe
 /** The deletion's last operations over the shell, beside the viewport hash in vehicle.cpp. */
 void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
 void RustVehicleRemoveFromViewportHash(OpenTTDVehicle *record) noexcept;
-inline void RustVehiclePlayLeaveSound(OpenTTDVehicle *v) noexcept { VehicleOf(v)->PlayLeaveStationSound(); }
 inline void RustVehicleShowNewGRFError(EngineID engine, StringID first, StringID second, GRFBug bug, bool critical) noexcept { ShowNewGrfVehicleError(engine, first, second, bug, critical); }
 
 /** Shared native field definitions, also used by bundled observations. */

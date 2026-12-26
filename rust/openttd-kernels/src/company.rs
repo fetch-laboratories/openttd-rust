@@ -231,6 +231,7 @@ crate::abi::service_table! {
         /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
         pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
     }
+
     /// The tables and the native callees the company bodies use. A slot that takes a company
     /// takes the live `Company` its caller resolved.
     "OpenTTDCompanyServices" ["company_services"] => pub struct Services {
@@ -278,8 +279,6 @@ crate::abi::service_table! {
         pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
         /// `ShowCompanyFinances(company)`.
         pub show_company_finances: extern "C" fn(CompanyID),
-        /// `SndPlayFx(sound)`.
-        pub snd_play_fx: extern "C" fn(SoundFx),
         /// The station lifecycle table, resolved at the call.
         pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
         /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
@@ -1660,10 +1659,10 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
                 < read_field!(c, old_economy[4].performance_history)
         {
             if settings.sound.new_year.get() {
-                (s.snd_play_fx)(SoundFx::SND_01_BAD_YEAR);
+                crate::sound::snd_play_fx(SoundFx::SND_01_BAD_YEAR.into());
             }
         } else if settings.sound.new_year.get() {
-            (s.snd_play_fx)(SoundFx::SND_00_GOOD_YEAR);
+            crate::sound::snd_play_fx(SoundFx::SND_00_GOOD_YEAR.into());
         }
     }
 }

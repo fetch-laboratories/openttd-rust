@@ -60,7 +60,8 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
-use crate::sound_type::{SoundFx, SoundID};
+use crate::sound::{snd_play_tile_fx, snd_play_vehicle_fx};
+use crate::sound_type::SoundFx;
 use crate::sprites::{
     SPR_AH_64A, SPR_AH_64A_FIRING, SPR_BLIMP, SPR_BLIMP_CRASHED, SPR_BLIMP_CRASHING, SPR_F_15,
     SPR_F_15_FIRING, SPR_ROTOR_MOVING_1, SPR_ROTOR_MOVING_3, SPR_SUB_LARGE_NE, SPR_SUB_LARGE_NW,
@@ -298,9 +299,9 @@ impl<'a> Tables<'a> {
             .update_position_and_viewport(v, || world.dimensions);
     }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
-    fn play_explosion(&self, v: VehicleRef) {
+    fn play_explosion(v: VehicleRef) {
         if settings_client().sound.disaster.get() {
-            (self.vehicles.play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
+            snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v);
         }
     }
     /// `delete v`.
@@ -638,7 +639,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     let age = increment_age(v.v);
     if age == 1 {
         let _ = create_effect_vehicle_rel(v.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        t.play_explosion(v.v);
+        Tables::play_explosion(v.v);
         v.set_image_override(SPR_BLIMP_CRASHING);
     } else if age == 70 {
         v.set_image_override(SPR_BLIMP_CRASHED);
@@ -827,7 +828,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     /* Destroy? */
     if ufo.v.age() > 50 {
         let _ = create_effect_vehicle_rel(ufo.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        t.play_explosion(ufo.v);
+        Tables::play_explosion(ufo.v);
         t.delete(ufo.v);
         return false;
     }
@@ -935,11 +936,9 @@ fn disaster_tick_aircraft(
                 crate::industry::industry_index(i),
             );
             if settings_client().sound.disaster.get() {
-                (t.shared.play_sound)(
-                    // SAFETY: An industry `Industry::Get` or the industry walk returned.
-                    unsafe { crate::industry::location_tile(i) }.base(),
-                    SoundID::from(SoundFx::SND_12_EXPLOSION).base(),
-                );
+                // SAFETY: An industry `Industry::Get` or the industry walk returned.
+                let tile = unsafe { crate::industry::location_tile(i) };
+                snd_play_tile_fx(t.shared, SoundFx::SND_12_EXPLOSION.into(), tile);
             }
         }
     } else if v.state() == 0 {
@@ -1187,7 +1186,7 @@ fn disaster_tick_big_ufo_destroyer(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         v.set_state(1);
 
         let _ = create_effect_vehicle_rel(u, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        t.play_explosion(u);
+        Tables::play_explosion(u);
 
         t.delete(u);
 

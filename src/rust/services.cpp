@@ -152,10 +152,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_pool = &_station_pool.descriptor,
 	.vehicle_pool = &_vehicle_pool.descriptor,
 	/* NewGRF files and callbacks. */
-	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
-	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
-	.sound_entries_destroy = [](SoundEntry *first, size_t count) noexcept { std::destroy_n(first, count); },
-	.sound_entries_relocate = [](SoundEntry *target, SoundEntry *source, size_t count) noexcept { std::uninitialized_move_n(source, count, target); std::destroy_n(source, count); },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
 	.init_thread = [](OpenTTDByteSpan name) noexcept {
@@ -170,10 +166,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		return reinterpret_cast<const uint8_t *>(str.data());
 	},
 	.utf8_length = RustUtf8Length,
-	/* Presentation: sound and cost animation. */
+	/* Presentation: cost animation. */
 	.cost_animation = RustCostOrIncomeAnimation,
-	.play_sound = RustPlayTileSound,
-	.play_tile_sound = RustGRFPlayTileSound,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,
@@ -199,6 +193,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #endif
 #if (defined(WITH_HARFBUZZ) && defined(WITH_FREETYPE) && defined(WITH_ICU_I18N)) != defined(OPENTTD_RUST_HARFBUZZ)
 #	error "The Rust archive's harfbuzz feature must match this game's WITH_HARFBUZZ"
+#endif
+
+/* Rust calls libcurl (cargo feature curl) where this game has it. */
+#if defined(WITH_CURL) != defined(OPENTTD_RUST_CURL)
+#	error "The Rust archive's curl feature must match this game's WITH_CURL"
 #endif
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */

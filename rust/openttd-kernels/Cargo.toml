@@ -20,6 +20,10 @@ freetype = []
 fontconfig = ["freetype"]
 # Native `WITH_HARFBUZZ` with the two libraries it lays text out with (CMake `Harfbuzz_FOUND`).
 harfbuzz = ["freetype", "icu-i18n"]
+# CMake `OpusFile_FOUND`: `soundloader/opus.rs` calls the installed opusfile library.
+opusfile = []
+# Native `WITH_CURL` (CMake `CURL_FOUND`): `http_curl.rs` calls the installed libcurl, but on Windows.
+curl = []
 
 [lib]
 crate-type = ["staticlib"]
@@ -38,9 +42,11 @@ libc = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
 ] }
 
 [build-dependencies]

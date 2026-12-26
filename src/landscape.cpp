@@ -53,6 +53,7 @@
 #include "rust/tile_owner_services.h"
 #include "rust/road_command_services.h"
 #include "rust/ground_ffi.h"
+#include "abi-table-water_ground.h"
 #include "rust/environment_services.h"
 #include "rust/services_landscape.h"
 #include "rust/town_ffi.h"

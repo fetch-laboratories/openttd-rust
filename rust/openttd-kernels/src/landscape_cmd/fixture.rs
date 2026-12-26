@@ -56,8 +56,10 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn type_availability() -> *const crate::type_availability::Services {
     installed().types
 }
-extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-    REGIONS.with_borrow_mut(|r| std::ptr::from_mut(r.as_mut().expect("the fixture's regions")))
+extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+    REGIONS
+        .with_borrow_mut(|r| std::ptr::from_mut(r.as_mut().expect("the fixture's regions")))
+        .cast()
 }
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
@@ -122,7 +124,6 @@ fn install_tables(
         rail_commands: rail,
         road: std::ptr::null(),
         train: std::ptr::null(),
-        vehicles: std::ptr::null(),
         water_regions,
     });
     let water = leak(crate::water_cmd::WaterCommandServices {

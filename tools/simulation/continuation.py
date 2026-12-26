@@ -47,6 +47,7 @@ class RunOptions(TypedDict):
     timeout: int
     names: list[str]
     sanitize: bool
+    candidate_alone: bool
 
 
 class RunRecord(TypedDict):

@@ -71,6 +71,8 @@ TSAN = os.environ.get(TSAN_VARIABLE) == "1"
 SANITIZED = "-sanitized" if SANITIZE else "-tsan" if TSAN else ""
 REFERENCE_BUILD = COMMON_LOCAL / f"build-reference{SANITIZED}"
 CANDIDATE_BUILD = ROOT / f"build-rust{SANITIZED}"
+# The same with or without --sanitize, for sanitized-tests.
+SANITIZED_CANDIDATE = ROOT / "build-rust-sanitized"
 # Cargo output shared by driver runs and `env` shells, whatever the sanitizer.
 CARGO_TARGET_DIR = ROOT / "build-rust/cargo"
 # The lints whose debt tools/lint-ratchet.py counts (docs/porting.md). The gate's
@@ -133,7 +135,8 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         # only with these features. Clippy links nothing, so it needs no library.
         "--features",
         "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,"
-        "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz",
+        "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,"
+        "openttd-kernels/opusfile,openttd-kernels/curl",
         *options,
         "--",
         "-D",
@@ -668,7 +671,7 @@ def sanitized_rust_tests(execution: Execution, name: str, build: Path) -> None:
         "candidate-rust-tests",
         [
             "env",
-            *(f"{key}={value}" for key, value in SANITIZED_TEST_ENVIRONMENT.items()),
+            *(f"{key}={value}" for key, value in sanitized_test_environment().items()),
             "cargo",
             "test",
             "--workspace",
@@ -678,8 +681,84 @@ def sanitized_rust_tests(execution: Execution, name: str, build: Path) -> None:
     )
 
 
-# Test fixtures leak their service tables on purpose, as the games do.
-SANITIZED_TEST_ENVIRONMENT = {"ASAN_OPTIONS": "detect_leaks=0"}
+def sanitized_test_environment(
+    system: Path = Path("/usr/lib"),
+) -> dict[str, str]:
+    """What a sanitized Rust test's process reads. Fixtures leak their service
+    tables on purpose, as the games do. Rust's ASan runtime names functions only
+    through llvm-symbolizer, which Debian and Ubuntu leave off PATH (#1533)."""
+    env = {"ASAN_OPTIONS": "detect_leaks=0"}
+    installed = sorted(
+        system.glob("llvm-*/bin/llvm-symbolizer"),
+        key=lambda path: [int(n) for n in re.findall(r"\d+", path.parts[-3])],
+    )
+    found = shutil.which("llvm-symbolizer") or (installed[-1] if installed else None)
+    if found:
+        env["ASAN_SYMBOLIZER_PATH"] = str(found)
+    return env
+
+
+SANITIZED_TESTS_USAGE = (
+    "python3 tools/migration.py sanitized-tests [--jobs N] [FILTER ...]"
+)
+
+
+def command_sanitized_tests(argv: list[str]) -> int:
+    """The Cargo tests under ASan and the standard library's unsafe precondition
+    checks, without building a game."""
+    parser = argparse.ArgumentParser(
+        prog="migration.py sanitized-tests",
+        usage=SANITIZED_TESTS_USAGE,
+        description=(
+            "Run the workspace's Cargo tests under AddressSanitizer and Rust's "
+            "unsafe precondition checks, each test in a process of its own, as "
+            "`build --sanitize` does after its games, which this does not build. "
+            "Doc tests are left out. FILTER selects tests by a part of their name."
+        ),
+    )
+    parser.add_argument("--jobs", type=int, help="compiler jobs and tests at once")
+    parser.add_argument("filters", nargs="*", metavar="FILTER")
+    args = parser.parse_args(argv)
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if any(name.startswith("-") for name in args.filters):
+        parser.error("a FILTER is a part of a test's name, not an option")
+    env = driver_environment() | sanitized_rust_environment()
+    host = re.search(
+        r"^host: (\S+)$",
+        subprocess.check_output(["rustc", "-vV"], env=env, cwd=ROOT, text=True),
+        re.M,
+    )
+    if host is None:
+        raise RuntimeError("rustc -vV names no host target")
+    with build_slot("migration.py sanitized tests"):
+        jobs = str(args.jobs or workers())
+        command = [
+            "cargo",
+            "test",
+            "--workspace",
+            "--all-targets",
+            "--locked",
+            "--no-fail-fast",
+            *sanitized_cargo_options(SANITIZED_CANDIDATE, {"target": host[1]}),
+            "--",
+            "--test-threads",
+            jobs,
+            *args.filters,
+        ]
+        return subprocess.run(
+            command,
+            cwd=ROOT,
+            env=slot_environment(
+                env | sanitized_test_environment() | {"CARGO_BUILD_JOBS": jobs}
+            ),
+            check=False,
+        ).returncode
+
+
+def sanitized_rust_environment() -> dict[str, str]:
+    """What rustc reads to build the sanitized Rust code of games and tests."""
+    return {"RUSTFLAGS": RUST_SANITIZER_FLAGS, "RUSTC_BOOTSTRAP": "1"}
 
 
 def sanitized_cargo_options(
@@ -1398,6 +1477,7 @@ AGENT_COMMANDS: dict[str, Callable[[list[str]], int]] = {
     "exec": command_exec,
     "fmt": command_fmt,
     "original": command_original,
+    "sanitized-tests": command_sanitized_tests,
     "slots": command_slots,
 }
 AGENT_EPILOG = f"""\
@@ -1408,6 +1488,8 @@ These take their own arguments, come first and take none of the options above:
       format the Rust workspace and Quick's Python scope at the pinned versions
   {ORIGINAL_USAGE}
       read the pinned original from any worktree
+  {SANITIZED_TESTS_USAGE}
+      run the Cargo tests under AddressSanitizer, without building a game
   {SLOTS_USAGE}
       list the runs that hold and wait for this clone's build slots
 """
@@ -1704,10 +1786,7 @@ def main() -> None:
         profiling_options(args, simulate_args)
     )
     if args.sanitize:
-        env |= {
-            "RUSTFLAGS": RUST_SANITIZER_FLAGS,
-            "RUSTC_BOOTSTRAP": "1",
-        }
+        env |= sanitized_rust_environment()
     if instruction_mode:
         env["CARGO_PROFILE_RELEASE_DEBUG"] = "line-tables-only"
     env["CARGO_BUILD_JOBS"] = str(args.jobs)

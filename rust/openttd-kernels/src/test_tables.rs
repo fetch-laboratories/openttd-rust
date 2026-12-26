@@ -209,10 +209,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
     // NewGRF files and callbacks.
-    sound_data_assign: unreachable2,
-    sound_entries_construct: unreachable2,
-    sound_entries_destroy: unreachable2,
-    sound_entries_relocate: unreachable3,
     sprite_groups: unreachable0,
     // Native library operations.
     init_thread: unreachable1,
@@ -220,10 +216,8 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     network_client_info: unreachable1,
     string_data: unreachable2,
     utf8_length: unreachable2,
-    // Presentation: sound and cost animation.
+    // Presentation: cost animation.
     cost_animation: unreachable4,
-    play_sound: unreachable2,
-    play_tile_sound: unreachable3,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,

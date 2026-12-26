@@ -2835,8 +2835,8 @@ mod tests {
         static REGIONS: RefCell<crate::water_regions::Regions> =
             RefCell::new(crate::water_regions::Regions::new(64, 64));
     }
-    extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-        REGIONS.with(RefCell::as_ptr)
+    extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+        REGIONS.with(RefCell::as_ptr).cast()
     }
     extern "C" fn water_services() -> *const crate::water::WaterServices {
         static WATER: crate::game_state::GameState<crate::water::WaterServices> =
@@ -2848,7 +2848,6 @@ mod tests {
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
                 train: std::ptr::null(),
-                vehicles: std::ptr::null(),
                 water_regions,
             });
         WATER.get()

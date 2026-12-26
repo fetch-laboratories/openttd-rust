@@ -115,6 +115,14 @@ if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32 AND NOT APPLE)
     find_package(Harfbuzz)
     find_package(ICU OPTIONAL_COMPONENTS i18n uc)
 endif()
+# So does opusfile, which only the archive calls.
+if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED)
+    find_package(OpusFile)
+endif()
+# Likewise libcurl's, for HTTP requests. Windows uses WinHttp.
+if(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
+    find_package(CURL)
+endif()
 
 include(Rust)
 
@@ -141,13 +149,6 @@ find_package(LibLZMA)
 find_package(LZO)
 find_package(PNG)
 
-if(WIN32)
-    # Windows uses WinHttp for HTTP requests.
-else()
-    # All other targets use libcurl.
-    find_package(CURL)
-endif()
-
 find_package(unofficial-breakpad NO_MODULE)
 
 if(NOT OPTION_DEDICATED)
@@ -160,7 +161,6 @@ if(NOT OPTION_DEDICATED)
             find_package(Fluidsynth)
         endif()
     endif()
-    find_package(OpusFile)
 endif()
 if(APPLE)
     enable_language(OBJCXX)
@@ -340,7 +340,6 @@ if(NOT OPTION_DEDICATED)
     link_package(Harfbuzz TARGET harfbuzz::harfbuzz)
     link_package(ICU_i18n)
     link_package(ICU_uc)
-    link_package(OpusFile TARGET OpusFile::opusfile)
 
     if(SDL2_FOUND AND OPENGL_FOUND AND UNIX)
         # SDL2 dynamically loads OpenGL if needed, so do not link to OpenGL when
@@ -422,7 +421,6 @@ if(WIN32)
         imm32
         usp10
         psapi
-        winhttp
         bcrypt
     )
 endif()
