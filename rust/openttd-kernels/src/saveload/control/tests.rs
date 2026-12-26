@@ -14,10 +14,16 @@ use std::thread::ThreadId;
 /// What a [`Writer`] was given: each write with its thread, and a `None` for the finish.
 type Written = Arc<Mutex<Vec<(ThreadId, Option<Vec<u8>>)>>>;
 
+/// What runs in place of the first write.
+type Hook = Box<dyn FnOnce() -> Result<(), SaveLoadError> + Send>;
+
+/// A debug line: its category, level and text.
+type Line = (String, i32, Vec<u8>);
+
 /// A filter that records what it gets, or runs `hook` in place of the first write.
 struct Writer {
     written: Written,
-    hook: Option<Box<dyn FnOnce() -> Result<(), SaveLoadError> + Send>>,
+    hook: Option<Hook>,
 }
 
 impl SaveFilter for Writer {
@@ -45,10 +51,7 @@ extern "C" fn exiting() -> bool {
 }
 
 /// A save of the bytes 1, 2, 3 in the format `none` that runs `hook` at its first write.
-fn job(
-    hook: Option<Box<dyn FnOnce() -> Result<(), SaveLoadError> + Send>>,
-    exit_game: extern "C" fn() -> bool,
-) -> (Job, Written) {
+fn job(hook: Option<Hook>, exit_game: extern "C" fn() -> bool) -> (Job, Written) {
     dumper_open();
     for byte in 1..=3 {
         super::super::write_byte(byte);
@@ -96,7 +99,7 @@ fn shared_state_saves() {
 }
 
 /// The windows' effects, the news' effects and the debug lines since the last call.
-fn take() -> (Vec<Effect>, Vec<news::Effect>, Vec<(String, i32, Vec<u8>)>) {
+fn take() -> (Vec<Effect>, Vec<news::Effect>, Vec<Line>) {
     (windows::take(), news::take(), crate::debug::tests::take())
 }
 
@@ -123,18 +126,13 @@ fn not_writeable_window() -> news::Effect {
 }
 
 /// The debug line of the same.
-fn not_writeable_line() -> (String, i32, Vec<u8>) {
+fn not_writeable_line() -> Line {
     let line = b"Game save failed: File not writeable".to_vec();
     ("sl".to_owned(), 0, line)
 }
 
 /// A hook that waits for the test's word and then fails with `string`.
-fn fail_on_word(
-    string: StringID,
-) -> (
-    Sender<()>,
-    Option<Box<dyn FnOnce() -> Result<(), SaveLoadError> + Send>>,
-) {
+fn fail_on_word(string: StringID) -> (Sender<()>, Option<Hook>) {
     let (sender, receiver): (Sender<()>, Receiver<()>) = channel();
     let hook = move || {
         receiver.recv().expect("the test gives the word");
@@ -223,7 +221,7 @@ fn a_late_window_names_the_action_of_its_time() {
     let title = news::encoded(STR_ERROR_GAME_LOAD_FAILED.base(), &[]);
     let (_, shown, _) = take();
     assert!(
-        matches!(&shown[..], [news::Effect::ShowErrorMessage { summary_msg, .. }] if *summary_msg == title),
+        matches!(&*shown, [news::Effect::ShowErrorMessage { summary_msg, .. }] if *summary_msg == title),
         "{shown:?}"
     );
 }

@@ -189,18 +189,17 @@ mod lzo_format {
         LZO_BLOCK_SIZE, LZO_BUFFER_SIZE, LZO_HEADER_SIZE, LoadFilter, SaveFilter, SaveLoadError,
         internal_error, lzo_header,
     };
-    use crate::lzo::{Lzo, WorkMemory};
+    use crate::lzo::{self, WorkMemory};
     use crate::services_assert::native_assert;
     use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE;
 
     // `lzo1x_1_compress` writes a whole block behind the header.
-    const _: () = assert!(LZO_BLOCK_SIZE == LZO_HEADER_SIZE + Lzo::bound(LZO_BUFFER_SIZE));
+    const _: () = assert!(LZO_BLOCK_SIZE == LZO_HEADER_SIZE + lzo::bound(LZO_BUFFER_SIZE));
 
     /// Filter using LZO compression.
     pub(super) struct LzoLoadFilter {
         /// Chained to the (savegame) filters.
         chain: Box<dyn LoadFilter>,
-        lzo: Lzo,
         /// The packed size as the header states it, then the packed bytes. The original's buffer
         /// lacks the four bytes for the largest sizes that it takes.
         block: Box<[u8]>,
@@ -211,12 +210,11 @@ mod lzo_format {
         pub(super) fn create(
             chain: Box<dyn LoadFilter>,
         ) -> Result<Box<dyn LoadFilter>, SaveLoadError> {
-            let Some(lzo) = Lzo::init() else {
+            if !lzo::init() {
                 return Err(internal_error("cannot initialize decompressor"));
-            };
+            }
             Ok(Box::new(Self {
                 chain,
-                lzo,
                 block: vec![0; size_of::<u32>() + LZO_BLOCK_SIZE].into_boxed_slice(),
             }))
         }
@@ -245,14 +243,12 @@ mod lzo_format {
             }
 
             /* Verify checksum */
-            if checksum != self.lzo.adler32(0, block) {
+            if checksum != lzo::adler32(0, block) {
                 return Err(SaveLoadError::corrupt("Bad checksum"));
             }
 
             /* Decompress */
-            self.lzo
-                .decompress(&block[size_of::<u32>()..], buf)
-                .ok_or_else(|| unreadable(""))
+            lzo::decompress(&block[size_of::<u32>()..], buf).ok_or_else(|| unreadable(""))
         }
 
         fn reset(&mut self) {
@@ -264,7 +260,6 @@ mod lzo_format {
     pub(super) struct LzoSaveFilter {
         /// Chained to the (savegame) filters.
         chain: Box<dyn SaveFilter>,
-        lzo: Lzo,
         wrkmem: WorkMemory,
         /// A block's header, then its packed bytes.
         block: Box<[u8]>,
@@ -276,12 +271,11 @@ mod lzo_format {
             chain: Box<dyn SaveFilter>,
             _compression_level: u8,
         ) -> Result<Box<dyn SaveFilter>, SaveLoadError> {
-            let Some(lzo) = Lzo::init() else {
+            if !lzo::init() {
                 return Err(internal_error("cannot initialize compressor"));
-            };
+            }
             Ok(Box::new(Self {
                 chain,
-                lzo,
                 wrkmem: WorkMemory::new(),
                 block: vec![0; LZO_BLOCK_SIZE].into_boxed_slice(),
             }))
@@ -299,11 +293,11 @@ mod lzo_format {
                 /* Compress up to LZO_BUFFER_SIZE bytes at once. */
                 let (chunk, next) = rest.split_at(rest.len().min(LZO_BUFFER_SIZE));
                 let packed = &mut self.block[LZO_HEADER_SIZE..];
-                let length = self.lzo.compress(chunk, packed, &mut self.wrkmem);
+                let length = lzo::compress(chunk, packed, &mut self.wrkmem);
                 let block = &mut self.block[..LZO_HEADER_SIZE + length];
                 block[size_of::<u32>()..LZO_HEADER_SIZE]
                     .copy_from_slice(&(length as u32).to_be_bytes());
-                let checksum = self.lzo.adler32(0, &block[size_of::<u32>()..]);
+                let checksum = lzo::adler32(0, &block[size_of::<u32>()..]);
                 block[..size_of::<u32>()].copy_from_slice(&checksum.to_be_bytes());
                 self.chain.write(block)?;
 
@@ -327,13 +321,6 @@ struct NoCompLoadFilter {
     chain: Box<dyn LoadFilter>,
 }
 
-impl NoCompLoadFilter {
-    /// Initialise this filter; `chain` is the next filter in this chain.
-    fn create(chain: Box<dyn LoadFilter>) -> Result<Box<dyn LoadFilter>, SaveLoadError> {
-        Ok(Box::new(Self { chain }))
-    }
-}
-
 impl LoadFilter for NoCompLoadFilter {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, SaveLoadError> {
         self.chain.read(buf)
@@ -348,16 +335,6 @@ impl LoadFilter for NoCompLoadFilter {
 struct NoCompSaveFilter {
     /// Chained to the (savegame) filters.
     chain: Box<dyn SaveFilter>,
-}
-
-impl NoCompSaveFilter {
-    /// Initialise this filter; `chain` is the next filter in this chain.
-    fn create(
-        chain: Box<dyn SaveFilter>,
-        _compression_level: u8,
-    ) -> Result<Box<dyn SaveFilter>, SaveLoadError> {
-        Ok(Box::new(Self { chain }))
-    }
 }
 
 impl SaveFilter for NoCompSaveFilter {
@@ -670,7 +647,7 @@ const SAVEGAME_TAG_NONE: [u8; 4] = *b"OTTN";
 const SAVEGAME_TAG_ZLIB: [u8; 4] = *b"OTTZ";
 const SAVEGAME_TAG_LZMA: [u8; 4] = *b"OTTX";
 
-/// The different saveload formats known/understood by OpenTTD.
+/// The different saveload formats known/understood by `OpenTTD`.
 pub(crate) static SAVELOAD_FORMATS: [SaveLoadFormat; 4] = [
     /* Roughly 75% larger than zlib level 6 at only ~7% of the CPU usage. */
     #[cfg(feature = "lzo")]
@@ -689,8 +666,8 @@ pub(crate) static SAVELOAD_FORMATS: [SaveLoadFormat; 4] = [
     SaveLoadFormat {
         name: "none",
         tag: SAVEGAME_TAG_NONE,
-        init_load: Some(NoCompLoadFilter::create),
-        init_write: Some(NoCompSaveFilter::create),
+        init_load: Some(|chain| Ok(Box::new(NoCompLoadFilter { chain }))),
+        init_write: Some(|chain, _| Ok(Box::new(NoCompSaveFilter { chain }))),
         min_compression: 0,
         default_compression: 0,
         max_compression: 0,

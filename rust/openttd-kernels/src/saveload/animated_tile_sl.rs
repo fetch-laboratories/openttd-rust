@@ -112,6 +112,15 @@ mod tests {
         array(CH_TABLE, Some(&header), &[&[gamma(3), tiles].concat()])
     }
 
+    /// An input's name, bytes and version, its error, and the tiles after it.
+    type Row<'a> = (
+        &'a str,
+        Vec<u8>,
+        SaveLoadVersion,
+        Option<&'a str>,
+        &'a [u32],
+    );
+
     /// The outcome of a damaged or old chunk, and the queue it leaves of 11, 22: the values are
     /// those of the original.
     #[test]
@@ -128,7 +137,7 @@ mod tests {
         fixed[2..4].copy_from_slice(&[4, 0]);
 
         let end = "Unexpected end of chunk";
-        let rows: [(&str, Vec<u8>, SaveLoadVersion, Option<&str>, &[u32]); 6] = [
+        let rows: [Row<'_>; 6] = [
             ("valid", valid, CURRENT, None, &[333, 444, 555]),
             (
                 "header",

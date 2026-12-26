@@ -371,8 +371,6 @@ mod tests {
     /// The string the probe chunk saves and loads.
     static STRING: GameState<Vec<u8>> = GameState::new(Vec::new());
 
-    /// The inputs the encoded-fix replay saw.
-
     /// One string field, `SLE_STR` with `flags`, at `string`.
     fn table(string: *mut Vec<u8>, flags: VarTypes) -> [SaveLoad; 1] {
         [sleg_condsstr(
