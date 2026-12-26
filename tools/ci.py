@@ -2552,6 +2552,9 @@ def review_demands(
         except ReviewDemand as demand:
             skipped.append(demand.uncovered)
             pending.append(demand)
+    if options.override is not None:
+        if held := [d for d in pending if isinstance(d, AcceptanceDemand)]:
+            raise ValueError(held[0].root_block())
     if not pending or options.override is not None:
         return skipped
     found, posted = raw_reports(*discussion, ctx.head)
@@ -3009,8 +3012,43 @@ def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
     if ctx.head.startswith(latest_sha):
         return latest_sha, []
     sites = changed_exempt_unsafe_sites(latest_sha, ctx.head)
+    owned = base_owned(latest_sha, ctx.head, sites)
+    sites = [site for site in sites if site not in owned]
     judged = judged_by_base_review(ctx, reports, sites) if sites else set()
     return latest_sha, [site for site in sites if site not in judged]
+
+
+def base_owned(reviewed: str, head: str, sites: list[str]) -> set[str]:
+    """The sites whose item at the head is the clean merge of the base's change
+    to it into the item as reviewed: base updates brought every change since,
+    and CI covers them as it covers the rest of a base update (#1574)."""
+    if not sites:
+        return set()
+    found = [
+        base_update.git_bytes(CHECKOUT, "merge-base", commit, BASE_REF)
+        for commit in (reviewed, head)
+    ]
+    # Without both merge bases nothing is the base's: the demand stands.
+    if any(done.returncode for done in found):
+        return set()
+    at_review, at_head = (done.stdout.decode().strip() for done in found)
+    if at_review == at_head:
+        return set()
+    script = Path(__file__).with_name("lint-policy.py")
+    questions = [(site, at_review, reviewed, at_head, head) for site in sites]
+    done = subprocess.run(
+        [sys.executable, str(script), "--merged-items"],
+        input=json.dumps(questions),
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        raise ValueError(
+            f"Comparing unsafe_code items with the base failed (exit "
+            f"{done.returncode}); run git fetch origin if a commit is missing from "
+            f"this clone: {(done.stderr or done.stdout).strip()[-2000:]}"
+        )
+    return {site for site, merged in zip(sites, json.loads(done.stdout)) if merged}
 
 
 def unreviewed_exempt_unsafe(ctx: ReviewContext) -> list[str]:
@@ -3036,7 +3074,7 @@ def enforce_exempt_unsafe(ctx: ReviewContext) -> None:
     )
 
 
-def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[str]:
+def unaccepted(repository: str, pr: int, body: str, head: str) -> list[dict[str, Any]]:
     """Each record the PR adds at `head` that no reviewer has accepted.
 
     With Quick green at the head every growth, suppression and exception has a
@@ -3051,25 +3089,57 @@ def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[s
         return []
     author = author_of(body)
     comments = cleanup_contract.discussion(f"repos/{repository}", pr, run=gh)
-    missing = []
-    for record in records:
-        if not cleanup_contract.reviewed(record, comments, author):
-            missing.append(cleanup_contract.record_name(record))
-    return missing
+    return [
+        record
+        for record in records
+        if not cleanup_contract.reviewed(record, comments, author)
+    ]
 
 
-def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None:
-    """Refuse, naming each record the PR adds that no reviewer has accepted."""
-    if missing := unaccepted_records(repository, pr, pull.get("body") or "", head):
-        raise ReviewDemand(
-            f"PR #{pr} at {head} lacks {len(missing)} cleanup acceptance(s); have "
+def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[str]:
+    """The names of `unaccepted`'s records."""
+    return [
+        cleanup_contract.record_name(record)
+        for record in unaccepted(repository, pr, body, head)
+    ]
+
+
+class AcceptanceDemand(ReviewDemand):
+    """Records without an acceptance, which the merge group refuses whatever
+    `enqueue --override` says: root accepts them itself after the third round."""
+
+    def __init__(self, pr: int, head: str, records: list[dict[str, Any]]) -> None:
+        names = [cleanup_contract.record_name(record) for record in records]
+        super().__init__(
+            f"PR #{pr} at {head} lacks {len(names)} cleanup acceptance(s); have "
             "each accepted, or delete a record nothing uses:\n"
-            + "\n".join(f"  {line}" for line in missing)
+            + "\n".join(f"  {line}" for line in names)
             + "\nThe merge group reads each acceptance from the PR's comments and "
             "refuses a record without one, whatever enqueue is told",
             ("records",),
             f"\nStart one: python3 tools/ci.py reviewer {pr} records --commits {head}",
         )
+        self.pr, self.head, self.records = pr, head, records
+
+    def root_block(self) -> str:
+        """The refusal under --override: the block root posts once it has read
+        the records, since no review starts after the third round (#1574)."""
+        block = json.dumps({"head": self.head, "accept": self.records}, indent=1)
+        return (
+            f"{self.uncovered}\n--override passes no cleanup acceptance. Within "
+            "the three rounds, have the next review accept them. After them, root "
+            "reads each record against the PR's diff and, where it holds, posts "
+            "this block in a PR comment under root's own attribution line, then "
+            f"runs python3 tools/ci.py enqueue {self.pr} --override 'REASON' "
+            "again (docs/workflow.md#review):\n"
+            f"```cleanup-acceptance\n{block}\n```"
+        )
+
+
+def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None:
+    """Refuse, naming each record the PR adds that no reviewer has accepted."""
+    if records := unaccepted(repository, pr, pull.get("body") or "", head):
+        raise AcceptanceDemand(pr, head, records)
 
 
 def acceptances_command(args: argparse.Namespace) -> None:

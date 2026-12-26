@@ -9,8 +9,9 @@ and refuses a review beyond what docs/workflow.md's Review gives a PR: a second
 whole-PR review of one kind, a second re-check after an accepted one, or any
 review after the third round (ADR 0059). The first stage is one round and each
 later review another. A re-check waits for every first-stage report, and a
-closure check for its re-check's. --override passes any limit, logged with its
-reason.
+closure check for its re-check's. --override passes any other limit, logged
+with its reason; no review starts after the third round (ADR 0059), where root
+reads what is left and accepts pending cleanup records itself (#1574).
 
 A start holds its place until its report lands: --again prints the same call
 for a dispatch that failed, and --release frees a start whose reviewer ended
@@ -66,7 +67,7 @@ PROVIDERS = {
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
 HELP = """Print the delegate_task call that starts one reviewer of a PR, on the
 review row of docs/team.md with a fixed message for its kind, or refuse a
-review beyond the PR's limits (--override passes any limit).
+review beyond the PR's limits (--override passes any but the three rounds).
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
 records (the acceptance of any pending cleanup record or unsafe_code item at the head)."""
@@ -203,7 +204,8 @@ def round_refusal(
         return None
     return (
         f"a review after its {ROUNDS} rounds ({', '.join(r.name for r in earlier)}): "
-        "fix the last findings, and root reads what is left (docs/workflow.md, Review)"
+        "fix the last findings, and root reads what is left and accepts any "
+        "pending cleanup record itself (docs/workflow.md, Review)"
     )
 
 
@@ -694,7 +696,10 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         ]
         asked = Start(kind, name, args.commits or [], findings)
         found = refusal(pr, kind, earlier, facts.required)
-        if found and args.override is None:
+        if found and (
+            args.override is None or round_refusal(kind, earlier, facts.required)
+        ):
+            # ADR 0059 holds whatever the reason: --override passes no round.
             pass_limit(pr, name, facts.head, found, None)
         if kind == "recheck" and not findings:
             raise ValueError(
@@ -762,8 +767,8 @@ def register(commands: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--override",
         metavar="REASON",
-        help="start past any review limit; logged with REASON. For root, or an "
-        "agent root authorizes",
+        help="start past a review limit other than the three rounds; logged "
+        "with REASON. For root, or an agent root authorizes",
     )
     parser.add_argument(
         "--again",
