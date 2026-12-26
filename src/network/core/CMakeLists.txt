@@ -29,16 +29,3 @@ add_files(
     udp.cpp
     udp.h
 )
-
-add_files(
-    http_curl.cpp
-    CONDITION CURL_FOUND
-)
-add_files(
-    http_winhttp.cpp
-    CONDITION WIN32
-)
-add_files(
-    http_none.cpp
-    CONDITION NOT CURL_FOUND AND NOT WIN32
-)

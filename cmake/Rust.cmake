@@ -178,6 +178,12 @@ endif()
 if(OpusFile_FOUND)
     list(APPEND RUST_FEATURES "opusfile")
 endif()
+# And whether it has libcurl (WITH_CURL), which http_curl.rs calls. services.cpp rejects a game
+# that differs from the feature.
+if(CURL_FOUND)
+    list(APPEND RUST_FEATURES "curl")
+    add_compile_definitions(OPENTTD_RUST_CURL)
+endif()
 # Local builds compile the crate once: the game links the archive that also holds the native
 # oracles, which add code only. CI and instruction builds keep a game archive without them.
 set(RUST_SHARED_TEST_ARCHIVE OFF)
