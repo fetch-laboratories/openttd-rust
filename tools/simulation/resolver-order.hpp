@@ -36,7 +36,8 @@ extern "C" int __wrap_getaddrinfo(const char *node, const char *service, const a
 		bool ordered = _loop_ended.wait_for(lock, std::chrono::seconds(2), [entered = _loops]() { return _loops > entered; });
 		fmt::print(stderr, "RESOLVE {}\n", ordered ? "ordered" : "expired");
 	}
-	/* No name server is asked: a name has no address, except `localhost`, which has two. */
+	/* No name server is asked: a name has no address, except `localhost`, which has two. The game always
+	 * passes hints, and asks for `localhost` in any family. */
 	addrinfo numeric = *hints;
 	numeric.ai_flags |= AI_NUMERICHOST;
 	if (node == nullptr || std::string_view(node) != "localhost") return __real_getaddrinfo(node, service, &numeric, res);

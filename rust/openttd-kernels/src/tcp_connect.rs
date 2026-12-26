@@ -49,6 +49,7 @@ use crate::os_abstraction::{
 };
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached, shared};
+use crate::stdio::until_nul;
 use crate::table::strings::STR_NETWORK_ERROR_NOCONNECTION;
 use crate::thread::start_new_thread;
 use std::cell::{Cell, RefCell};
@@ -159,13 +160,8 @@ impl Resolution {
         // The name ends at its first NUL, as `c_str()` did. An empty one stays an empty name,
         // which Linux refuses and Windows answers with its own addresses; no name at all would be
         // the loopback address.
-        let hostname: Vec<u8> = address
-            .get_hostname()
-            .iter()
-            .copied()
-            .take_while(|&c| c != 0)
-            .collect();
-        let hostname = CString::new(hostname).expect("the name ends before a NUL");
+        let hostname =
+            CString::new(until_nul(address.get_hostname())).expect("the name ends before a NUL");
 
         let start = Instant::now();
         let ai = AddrInfo::lookup(

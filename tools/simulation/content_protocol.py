@@ -812,8 +812,10 @@ class FullServer:
 
     def close(self) -> None:
         """End the server; its log is complete afterwards."""
-        self.listener.close()
+        # Closing alone does not wake a thread that still waits for a client.
+        self.listener.shutdown(socket.SHUT_RDWR)
         self.thread.join(timeout=30)
+        self.listener.close()
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:

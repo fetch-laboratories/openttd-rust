@@ -139,3 +139,58 @@ pub const COMPAT_MTU: usize = 1460;
  */
 /// Number of bytes in a single TCP packet (`TCP_MTU`).
 pub const TCP_MTU: usize = 32767;
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        network_content_mirror_uri_string, network_content_server_connection_string,
+        network_coordinator_connection_string, network_stun_connection_string,
+        network_survey_uri_string,
+    };
+
+    /// Each name comes from its own variable on every call, and an empty variable counts as none.
+    /// The defaults are the production servers', which nothing here contacts.
+    #[test]
+    #[expect(unsafe_code, reason = "changes this test process's environment")]
+    fn server_names_come_from_the_environment_or_are_the_originals() {
+        let names: [(&str, fn() -> Vec<u8>, &str); 5] = [
+            (
+                "OTTD_COORDINATOR_CS",
+                network_coordinator_connection_string,
+                "coordinator.openttd.org",
+            ),
+            (
+                "OTTD_STUN_CS",
+                network_stun_connection_string,
+                "stun.openttd.org",
+            ),
+            (
+                "OTTD_CONTENT_SERVER_CS",
+                network_content_server_connection_string,
+                "content.openttd.org",
+            ),
+            (
+                "OTTD_CONTENT_MIRROR_URI",
+                network_content_mirror_uri_string,
+                "https://binaries.openttd.org/bananas",
+            ),
+            (
+                "OTTD_SURVEY_URI",
+                network_survey_uri_string,
+                "https://survey-participate.openttd.org/",
+            ),
+        ];
+        for (variable, name, default) in names {
+            let value = format!("127.0.0.1:{}", variable.len());
+            // SAFETY: The test's process runs no other thread that reads the environment.
+            unsafe { std::env::set_var(variable, &value) };
+            assert_eq!(name(), value.as_bytes(), "{variable}");
+            // SAFETY: As above.
+            unsafe { std::env::set_var(variable, "") };
+            assert_eq!(name(), default.as_bytes(), "{variable}");
+            // SAFETY: As above.
+            unsafe { std::env::remove_var(variable) };
+            assert_eq!(name(), default.as_bytes(), "{variable}");
+        }
+    }
+}
