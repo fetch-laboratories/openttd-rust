@@ -61,7 +61,6 @@ use std::{cell::OnceCell, ptr};
 pub struct ConflictKinds {
     pub kinds: [u8; 3],
 }
-#[repr(C)]
 pub struct TransactionContext {
     pub map: super::Map,
     pub production: *const Services,

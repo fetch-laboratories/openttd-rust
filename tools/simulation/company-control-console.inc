@@ -8,7 +8,8 @@
 #include "industry-pool-fixture.hpp"
 #include "window_func.h"
 
-static bool _company_control_capture = false, _company_control_transfer = false;
+static bool _company_control_capture = false;
+[[maybe_unused]] static bool _company_control_transfer = false; ///< Read by the original's wrapped command alone.
 static std::vector<std::string_view> _company_control_events;
 /** The vehicle whose seeded colour map shows where `ResetVehicleColourMap` ran, or null. */
 static Vehicle *_company_control_coloured = nullptr;
