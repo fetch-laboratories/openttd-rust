@@ -43,7 +43,7 @@ use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::registry;
-use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services::{ByteSpan, Cost};
 use crate::session::game_mode;
 use crate::settings::{get_company_setting_from_name, get_setting_from_name, parse_one_of_many};
 use crate::settings_internal::IntSettingDesc;
