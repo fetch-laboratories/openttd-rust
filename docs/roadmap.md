@@ -81,11 +81,11 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
-2. **#1523 PR 1b** (crash handling and the OS layer; about 4,700), since PR 1a merged at m382. #1406 PR 2 is better after it.
-3. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
-
-Being planned: **#1507 PRs 2 and 3** (widget drawing; the window list), side by side. PRs 4 and 5 wait for both and for #1404 PR 2, and the twelve window owners for those.
+1. **#1507 PR 3a** (the window list, closing, focus, invalidation, repainting; about 4,200), on the longest chain: 3b (descriptors, opening, placing; 3,600) follows it, then PRs 4 and 5, then the twelve window owners. Written from #1548's head and merged after it.
+2. **#1507 PR 2** (widget drawing, scrollbar clicks, sliders, the parser; about 4,800), beside 3a. Also after #1548.
+3. **#1406 PR 1** (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500), in phase 4.
+4. **#1523 PR 1b** (crash handling and the OS layer; about 4,700), since PR 1a merged at m382. #1406 PR 2 is better after it.
+5. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
 Planned and reviewed, waiting on an open port:
 - **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it, #1321 PR 3 and #1399 PR 2, and ends phase 4.
