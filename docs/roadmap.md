@@ -81,7 +81,7 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Running beside the ports, without a slot: **#1533** (memory check: root's final run on merge 394 is going, in `.local/worktrees/root-memory-check`, with no fault of ours so far; its Valgrind part merged at m399 and runs on that tip; phase 2 closes after both) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
-- **#1507 PR 5b** (lists, edit boxes, menus, `signs_gui.cpp`; 2,750) after 4a and 5a. The twelve window owners start after 5b; their scenarios can be written at any time.
+- **First PRs of the window owners** (#1508 to #1519) after #1507 PR 5b, as the table on [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507) says; each needs its plan. Their scenarios can be written at any time.
 - **#730 PR 3** (discovery: game info, game list, UDP, start-up; 3,900 to 4,700) and **PR 2** (client list, chat, RCON, timers; 4,300 to 5,000), side by side, in either order. Both merge after #1406 PR 2 (#1563), whose tables they change, and can be written before. PR 4 waits on both. PR 5 takes the 19 console commands and four hooks left of #1399, which is closed.
 - **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, on the scenes of PR 2a (merged at m391). PR 3b (rail; 2,300 to 2,900) after both.
 - **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, the shared (#1487), world and NewGRF loading tables; about 3,800), waits for nothing now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a and #1406 PR 2: it ends phase 4.
@@ -125,6 +125,7 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 | --- | --- |
 | #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; #1562), then PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; #1567) | Their last checks, then the queue, in this order. Final heads 31f39240cf and dfe21fbc9d, each with the one before; root has approved the merges |
 | #1507 PR 4b (mouse, wheel, input loop; 3,350; ends `window.cpp`), with the ten slots left of 3a | Written on 4a's `ad0b2b15cb`; merges after 5a |
+| #1507 PR 5b (lists, edit boxes, menus, `signs_gui.cpp`; 2,750), which lets the window owners start | Written on 5a's `dfe21fbc9d`; merges after 5a |
 | #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; #1563) | Nothing: #1559 is on `rust-migration`. It changes two workflow files: root reads them and requests its bootstrap Full. #730 PRs 2 and 3 merge after it |
 
 | Work | State | Next action |
