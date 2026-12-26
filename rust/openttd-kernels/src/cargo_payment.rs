@@ -983,9 +983,8 @@ mod settlement_tests {
     use std::ptr;
 
     /// The fixture's settlement log: (operation, first value, second value). Operations:
-    /// 3 invalidate the owner's windows, 4 write the profit, 5 local company, 6 a sound,
-    /// 8 feeder animation, 9 cost animation. Each runs after the front's link is cleared,
-    /// with the owner as the current company.
+    /// 3 invalidate the owner's windows, 4 write the profit, 5 local company, 6 a sound.
+    /// Each runs after the front's link is cleared, with the owner as the current company.
     type Settlement = Vec<(u8, i64, i64)>;
     /// The front's engine.
     const ENGINE: crate::engine_type::EngineID = crate::engine_type::EngineID::from_base(7);
