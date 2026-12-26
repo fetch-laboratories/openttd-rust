@@ -20,7 +20,7 @@ Pre-code plan reviews use the `Plan review` row with [plan review brief](plan-re
 Two limits hold at once:
 
 - **Implementers, for usage:** at most four are active at once ([ADR 0049](adr/0049-implementer-limit.md)). One counts while its turn runs, not while it waits on a job, a review, CI or the merge queue. A [partner](#several-implementers-on-one-work-order) counts; reviewers, planners, research and fathom agents do not.
-- **Open ports, for the machine:** seven slots. A port holds one from dispatch until it merges or stops, waits included. A running profile or deep check holds one; tools and fathom PRs hold none. Root may change the number to suit the machine: up when build slots stand empty, down while ports wait more than about 20 minutes for one. When the user lifts the implementer limit, this limit stays.
+- **Open ports, for the machine:** six slots (seven until 2026-12-26, when builds waited 40 to 60 minutes for a build slot with the processor at 97%). A port holds one from dispatch until it merges or stops, waits included. A running profile or deep check holds one; tools and fathom PRs hold none. Root may change the number to suit the machine: up when build slots stand empty, down while ports wait more than about 20 minutes for one. When the user lifts the implementer limit, this limit stays.
 
 This machine runs only this project, so use all of it.
 

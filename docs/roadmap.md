@@ -86,7 +86,7 @@ Planned and reviewed, waiting only for a slot:
 
 Planned and reviewed, waiting on an open port:
 - **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a.
-- **#1404 PR 1b** (signs, text effects; about 3,000), written from PR 1a's shared commit; it merges after PR 1a and #1403 PR 2. **#1404 PR 2** (movement, highlighting) needs its own plan once PR 1a runs.
+- **#1404 PR 1b** (signs, text effects; about 3,000), which can be written from PR 1a's commit 702509c1e9 now; it takes the first free slot and merges after PR 1a and #1403 PR 2. **#1404 PR 2** (movement, highlighting) needs its own plan once PR 1a runs.
 - **#1507 PR 1b** (window system core: widgets, containers, the Rust window's record and trait; about 5,000, for a lead and one partner), after #1403 PRs 1 and 2; its shared commit and the containers can be written before. Eleven window owners build on it.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
@@ -121,7 +121,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. They fill the seven [slots](team.md#slots).
+An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): with seven ports open, the next port waits until #1320 and one more have merged, and until a build waits less than about 20 minutes.
 
 | Port | Waits on |
 | --- | --- |
@@ -130,7 +130,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | #1402 PR 2 (text layout; #1534) | Its first review round. #1403 PR 2 waits for it |
 | #1321 PR 2 (setting descriptors and tables, `OPTS`, `PATS`), with up to two partners once its shared commit is pushed | Nothing. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
 | #1403 PR 1 (screen, cursor, shapes, sprites; #1535), then PR 2 (drawing text; about 1,400) by the same agent | #1320 and #1402 PR 2, with which PR 1 conflicts; then its last preflight and `native`. PR 2 is being written on a join with #1402 PR 2; #1507 PR 1b waits for it |
-| #1404 PR 1a (viewport drawing, sprite sorting), with a partner if its parts hold | #1403 PR 1, on whose reviewed head it starts. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
+| #1404 PR 1a (viewport drawing, sprite sorting) | #1403 PR 1, on whose reviewed head it starts. #1405, #1447 PRs 2 to 7 and #1507 PR 3 wait for it |
 | #1320 (sound, mixer, sound loaders; #1525) | Its last merge of `rust-migration`; then a second bootstrap Full |
 
 | Work | State | Next action |
