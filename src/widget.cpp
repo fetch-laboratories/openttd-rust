@@ -24,9 +24,12 @@
 #include "table/sprites.h"
 #include "table/strings.h"
 
+#include "rust/service_table_check.hpp"
+#include "rust/widget_table.h"
+
 #include "safeguards.h"
 
-WidgetDimensions WidgetDimensions::scaled = {};
+extern Dimension GetToolbarMaximalImageSize();
 
 static std::string GetStringForWidget(const Window *w, const NWidgetCore *nwid, bool secondary = false)
 {
@@ -38,93 +41,6 @@ static std::string GetStringForWidget(const Window *w, const NWidgetCore *nwid, 
 	}
 
 	return w->GetWidgetString(nwid->GetIndex(), stringid + (secondary ? 1 : 0));
-}
-
-/**
- * Scale a RectPadding to GUI zoom level.
- * @param r RectPadding at ZOOM_BASE (traditional "normal" interface size).
- * @return RectPadding at current interface size.
- */
-static inline RectPadding ScaleGUITrad(const RectPadding &r)
-{
-	return {(uint8_t)ScaleGUITrad(r.left), (uint8_t)ScaleGUITrad(r.top), (uint8_t)ScaleGUITrad(r.right), (uint8_t)ScaleGUITrad(r.bottom)};
-}
-
-/**
- * Scale a Dimension to GUI zoom level.
- * @param d Dimension at ZOOM_BASE (traditional "normal" interface size).
- * @return Dimension at current interface size.
- */
-static inline Dimension ScaleGUITrad(const Dimension &dim)
-{
-	return {(uint)ScaleGUITrad(dim.width), (uint)ScaleGUITrad(dim.height)};
-}
-
-/**
- * Scale sprite size for GUI.
- * Offset is ignored.
- */
-Dimension GetScaledSpriteSize(SpriteID sprid)
-{
-	Point offset;
-	Dimension d = GetSpriteSize(sprid, &offset, ZoomLevel::Normal);
-	d.width  -= offset.x;
-	d.height -= offset.y;
-	return ScaleGUITrad(d);
-}
-
-/**
- * Scale sprite size for GUI, as a square.
- * Offset is ignored.
- * @param sprid The sprite to get the size from.
- * @return The square scaled dimension of the sprite.
- */
-Dimension GetSquareScaledSpriteSize(SpriteID sprid)
-{
-	Dimension d = GetScaledSpriteSize(sprid);
-	uint x = std::max(d.width, d.height);
-	return {x, x};
-}
-
-static Dimension _toolbar_image_size{}; ///< Cached dimension of maximal toolbar sprite size.
-extern Dimension GetToolbarMaximalImageSize();
-
-/**
- * Set up pre-scaled versions of Widget Dimensions.
- */
-void SetupWidgetDimensions()
-{
-	WidgetDimensions::scaled.imgbtn       = ScaleGUITrad(WidgetDimensions::unscaled.imgbtn);
-	WidgetDimensions::scaled.inset        = ScaleGUITrad(WidgetDimensions::unscaled.inset);
-	WidgetDimensions::scaled.vscrollbar   = ScaleGUITrad(WidgetDimensions::unscaled.vscrollbar);
-	WidgetDimensions::scaled.hscrollbar   = ScaleGUITrad(WidgetDimensions::unscaled.hscrollbar);
-	if (_settings_client.gui.scale_bevels) {
-		WidgetDimensions::scaled.bevel    = ScaleGUITrad(WidgetDimensions::unscaled.bevel);
-	} else {
-		WidgetDimensions::scaled.bevel    = WidgetDimensions::unscaled.bevel;
-	}
-	WidgetDimensions::scaled.fullbevel    = ScaleGUITrad(WidgetDimensions::unscaled.fullbevel);
-	WidgetDimensions::scaled.framerect    = ScaleGUITrad(WidgetDimensions::unscaled.framerect);
-	WidgetDimensions::scaled.frametext    = ScaleGUITrad(WidgetDimensions::unscaled.frametext);
-	WidgetDimensions::scaled.matrix       = ScaleGUITrad(WidgetDimensions::unscaled.matrix);
-	WidgetDimensions::scaled.shadebox     = ScaleGUITrad(WidgetDimensions::unscaled.shadebox);
-	WidgetDimensions::scaled.stickybox    = ScaleGUITrad(WidgetDimensions::unscaled.stickybox);
-	WidgetDimensions::scaled.debugbox     = ScaleGUITrad(WidgetDimensions::unscaled.debugbox);
-	WidgetDimensions::scaled.defsizebox   = ScaleGUITrad(WidgetDimensions::unscaled.defsizebox);
-	WidgetDimensions::scaled.resizebox    = ScaleGUITrad(WidgetDimensions::unscaled.resizebox);
-	WidgetDimensions::scaled.closebox     = ScaleGUITrad(WidgetDimensions::unscaled.closebox);
-	WidgetDimensions::scaled.captiontext  = ScaleGUITrad(WidgetDimensions::unscaled.captiontext);
-	WidgetDimensions::scaled.dropdowntext = ScaleGUITrad(WidgetDimensions::unscaled.dropdowntext);
-	WidgetDimensions::scaled.dropdownlist = ScaleGUITrad(WidgetDimensions::unscaled.dropdownlist);
-	WidgetDimensions::scaled.modalpopup   = ScaleGUITrad(WidgetDimensions::unscaled.modalpopup);
-
-	WidgetDimensions::scaled.vsep_normal  = ScaleGUITrad(WidgetDimensions::unscaled.vsep_normal);
-	WidgetDimensions::scaled.vsep_wide    = ScaleGUITrad(WidgetDimensions::unscaled.vsep_wide);
-	WidgetDimensions::scaled.hsep_normal  = ScaleGUITrad(WidgetDimensions::unscaled.hsep_normal);
-	WidgetDimensions::scaled.hsep_wide    = ScaleGUITrad(WidgetDimensions::unscaled.hsep_wide);
-	WidgetDimensions::scaled.hsep_indent  = ScaleGUITrad(WidgetDimensions::unscaled.hsep_indent);
-
-	_toolbar_image_size = GetToolbarMaximalImageSize();
 }
 
 /**
@@ -275,23 +191,9 @@ void ScrollbarClickHandler(Window *w, NWidgetCore *nw, int x, int y)
 		mi = nw->pos_y;
 		ma = nw->pos_y + nw->current_y;
 	}
-	NWidgetScrollbar *scrollbar = dynamic_cast<NWidgetScrollbar*>(nw);
+	NWidgetScrollbar *scrollbar = NWidgetCast<NWidgetScrollbar>(nw);
 	assert(scrollbar != nullptr);
 	ScrollbarClickPositioning(w, scrollbar, x, y, mi, ma);
-}
-
-/**
- * Returns the index for the widget located at the given position
- * relative to the window. It includes all widget-corner pixels as well.
- * @param *w Window to look inside
- * @param  x The Window client X coordinate
- * @param  y The Window client y coordinate
- * @return A widget index, or \c INVALID_WIDGET if no widget was found.
- */
-WidgetID GetWidgetFromPos(const Window *w, int x, int y)
-{
-	NWidgetCore *nw = w->nested_root->GetWidgetFromPos(x, y);
-	return (nw != nullptr) ? nw->GetIndex() : INVALID_WIDGET;
 }
 
 /**
@@ -844,494 +746,44 @@ static void DrawOutline(const Window *, const NWidgetBase *wid)
 }
 
 /**
- * @defgroup NestedWidgets Hierarchical widgets
- * Hierarchical widgets, also known as nested widgets, are widgets stored in a tree. At the leafs of the tree are (mostly) the 'real' widgets
- * visible to the user. At higher levels, widgets get organized in container widgets, until all widgets of the window are merged.
- *
- * \section nestedwidgetkinds Hierarchical widget kinds
- * A leaf widget is one of
- * <ul>
- * <li> #NWidgetLeaf for widgets visible for the user, or
- * <li> #NWidgetSpacer for creating (flexible) empty space between widgets.
- * </ul>
- * The purpose of a leaf widget is to provide interaction with the user by displaying settings, and/or allowing changing the settings.
- *
- * A container widget is one of
- * <ul>
- * <li> #NWidgetHorizontal for organizing child widgets in a (horizontal) row. The row switches order depending on the language setting (thus supporting
- *      right-to-left languages),
- * <li> #NWidgetHorizontalLTR for organizing child widgets in a (horizontal) row, always in the same order. All children below this container will also
- *      never swap order.
- * <li> #NWidgetVertical for organizing child widgets underneath each other.
- * <li> #NWidgetMatrix for organizing child widgets in a matrix form.
- * <li> #NWidgetBackground for adding a background behind its child widget.
- * <li> #NWidgetStacked for stacking child widgets on top of each other.
- * </ul>
- * The purpose of a container widget is to structure its leafs and sub-containers to allow proper resizing.
- *
- * \section nestedwidgetscomputations Hierarchical widget computations
- * The first 'computation' is the creation of the nested widgets tree by calling the constructors of the widgets listed above and calling \c Add() for every child,
- * or by means of specifying the tree as a collection of nested widgets parts and instantiating the tree from the array.
- *
- * After the creation step,
- * - The leafs have their own minimal size (\e min_x, \e min_y), filling (\e fill_x, \e fill_y), and resize steps (\e resize_x, \e resize_y).
- * - Containers only know what their children are, \e fill_x, \e fill_y, \e resize_x, and \e resize_y are not initialized.
- *
- * Computations in the nested widgets take place as follows:
- * <ol>
- * <li> A bottom-up sweep by recursively calling NWidgetBase::SetupSmallestSize() to initialize the smallest size (\e smallest_x, \e smallest_y) and
- *      to propagate filling and resize steps upwards to the root of the tree.
- * <li> A top-down sweep by recursively calling NWidgetBase::AssignSizePosition() with #ST_SMALLEST to make the smallest sizes consistent over
- *      the entire tree, and to assign the top-left (\e pos_x, \e pos_y) position of each widget in the tree. This step uses \e fill_x and \e fill_y at each
- *      node in the tree to decide how to fill each widget towards consistent sizes. Also the current size (\e current_x and \e current_y) is set.
- * <li> After initializing the smallest size in the widget tree with #ST_SMALLEST, the tree can be resized (the current size modified) by calling
- *      NWidgetBase::AssignSizePosition() at the root with #ST_RESIZE and the new size of the window. For proper functioning, the new size should be the smallest
- *      size + a whole number of resize steps in both directions (ie you can only resize in steps of length resize_{x,y} from smallest_{x,y}).
- * </ol>
- * After the second step, the current size of the widgets are set to the smallest size.
- *
- * To resize, perform the last step with the new window size. This can be done as often as desired.
- * When the smallest size of at least one widget changes, the whole procedure has to be redone from the start.
- *
- * @see NestedWidgetParts
- */
-
-/**
- * @fn void NWidgetBase::SetupSmallestSize(Window *w)
- * Compute smallest size needed by the widget.
- *
- * The smallest size of a widget is the smallest size that a widget needs to
- * display itself properly. In addition, filling and resizing of the widget are computed.
- * The function calls #Window::UpdateWidgetSize for each leaf widget and
- * background widget without child with a non-negative index.
- *
- * @param w          Window owning the widget.
- *
- * @note After the computation, the results can be queried by accessing the #smallest_x and #smallest_y data members of the widget.
- */
-
-/**
- * @fn void NWidgetBase::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
- * Assign size and position to the widget.
- * @param sizing       Type of resizing to perform.
- * @param x            Horizontal offset of the widget relative to the left edge of the window.
- * @param y            Vertical offset of the widget relative to the top edge of the window.
- * @param given_width  Width allocated to the widget.
- * @param given_height Height allocated to the widget.
- * @param rtl          Adapt for right-to-left languages (position contents of horizontal containers backwards).
- *
- * Afterwards, \e pos_x and \e pos_y contain the top-left position of the widget, \e smallest_x and \e smallest_y contain
- * the smallest size such that all widgets of the window are consistent, and \e current_x and \e current_y contain the current size.
- */
-
-/**
- * @fn void NWidgetBase::FillWidgetLookup(WidgetLookup &widget_lookup)
- * Fill the Window::widget_lookup with pointers to nested widgets in the tree.
- * @param widget_lookup The WidgetLookup.
- */
-void NWidgetBase::FillWidgetLookup(WidgetLookup &widget_lookup)
-{
-	if (this->index >= 0) widget_lookup[this->index] = this;
-}
-
-/**
  * @fn void NWidgetBase::Draw(const Window *w)
  * Draw the widgets of the tree.
  * The function calls #Window::DrawWidget for each widget with a non-negative index, after the widget itself is painted.
  * @param w Window that owns the tree.
  */
-
-/**
- * Mark the widget as 'dirty' (in need of repaint).
- * @param w Window owning the widget.
- */
-void NWidgetBase::SetDirty(const Window *w) const
+void NWidgetBase::Draw(const Window *w)
 {
-	int abs_left = w->left + this->pos_x;
-	int abs_top = w->top + this->pos_y;
-	AddDirtyBlock(abs_left, abs_top, abs_left + this->current_x, abs_top + this->current_y);
-}
-
-/**
- * @fn NWidgetCore *NWidgetBase::GetWidgetFromPos(int x, int y)
- * Retrieve a widget by its position.
- * @param x Horizontal position relative to the left edge of the window.
- * @param y Vertical position relative to the top edge of the window.
- * @return Returns the deepest nested widget that covers the given position, or \c nullptr if no widget can be found.
- */
-
-/**
- * Retrieve a widget by its type.
- * @param tp Widget type to search for.
- * @return Returns the first widget of the specified type, or \c nullptr if no widget can be found.
- */
-NWidgetBase *NWidgetBase::GetWidgetOfType(WidgetType tp)
-{
-	return (this->type == tp) ? this : nullptr;
-}
-
-void NWidgetBase::ApplyAspectRatio()
-{
-	if (this->aspect_ratio == 0) return;
-	if (this->smallest_x == 0 || this->smallest_y == 0) return;
-
-	uint x = this->smallest_x;
-	uint y = this->smallest_y;
-	if (this->aspect_flags.Test(AspectFlag::ResizeX)) x = std::max(this->smallest_x, static_cast<uint>(this->smallest_y * std::abs(this->aspect_ratio)));
-	if (this->aspect_flags.Test(AspectFlag::ResizeY)) y = std::max(this->smallest_y, static_cast<uint>(this->smallest_x / std::abs(this->aspect_ratio)));
-
-	this->smallest_x = x;
-	this->smallest_y = y;
-}
-
-void NWidgetBase::AdjustPaddingForZoom()
-{
-	this->padding = ScaleGUITrad(this->uz_padding);
-}
-
-/**
- * Constructor for resizable nested widgets.
- * @param tp     Nested widget type.
- * @param fill_x Horizontal fill step size, \c 0 means no filling is allowed.
- * @param fill_y Vertical fill step size, \c 0 means no filling is allowed.
- */
-NWidgetResizeBase::NWidgetResizeBase(WidgetType tp, WidgetID index, uint fill_x, uint fill_y) : NWidgetBase(tp, index)
-{
-	this->fill_x = fill_x;
-	this->fill_y = fill_y;
-}
-
-/**
- * Set desired aspect ratio of this widget.
- * @param ratio Desired aspect ratio, or 0 for none.
- * @param flags Dimensions which should be resized.
- */
-void NWidgetResizeBase::SetAspect(float ratio, AspectFlags flags)
-{
-	this->aspect_ratio = ratio;
-	this->aspect_flags = flags;
-}
-
-/**
- * Set desired aspect ratio of this widget, in terms of horizontal and vertical dimensions.
- * @param x_ratio Desired horizontal component of aspect ratio.
- * @param y_ratio Desired vertical component of aspect ratio.
- * @param flags Dimensions which should be resized.
- */
-void NWidgetResizeBase::SetAspect(int x_ratio, int y_ratio, AspectFlags flags)
-{
-	this->SetAspect(static_cast<float>(x_ratio) / static_cast<float>(y_ratio), flags);
-}
-
-void NWidgetResizeBase::AdjustPaddingForZoom()
-{
-	if (!this->absolute) {
-		this->min_x = ScaleGUITrad(this->uz_min_x);
-		this->min_y = std::max(ScaleGUITrad(this->uz_min_y), this->uz_text_lines * GetCharacterHeight(this->uz_text_size) + ScaleGUITrad(this->uz_text_spacing));
-		if (this->toolbar_size > 0) {
-			this->min_x = std::max(this->min_x, this->toolbar_size * _toolbar_image_size.width + WidgetDimensions::scaled.imgbtn.Horizontal());
-			this->min_y = std::max(this->min_y, _toolbar_image_size.height + WidgetDimensions::scaled.imgbtn.Vertical());
-		}
-	}
-	NWidgetBase::AdjustPaddingForZoom();
-}
-
-/**
- * Set minimal size of the widget.
- * @param min_x Horizontal minimal size of the widget.
- * @param min_y Vertical minimal size of the widget.
- */
-void NWidgetResizeBase::SetMinimalSize(uint min_x, uint min_y)
-{
-	this->uz_min_x = std::max(this->uz_min_x, min_x);
-	this->uz_min_y = std::max(this->uz_min_y, min_y);
-}
-
-/**
- * Set minimal size of the widget in toolbar-icon-relative width.
- * @param toolbar_size Toolbar button size of the widget.
- */
-void NWidgetResizeBase::SetToolbarMinimalSize(uint8_t toolbar_size)
-{
-	this->toolbar_size = toolbar_size;
-}
-
-/**
- * Set absolute (post-scaling) minimal size of the widget.
- * @param min_x Horizontal minimal size of the widget.
- * @param min_y Vertical minimal size of the widget.
- */
-void NWidgetResizeBase::SetMinimalSizeAbsolute(uint min_x, uint min_y)
-{
-	this->absolute = true;
-	this->min_x = std::max(this->min_x, min_x);
-	this->min_y = std::max(this->min_y, min_y);
-}
-
-/**
- * Set minimal text lines for the widget.
- * @param min_lines Number of text lines of the widget.
- * @param spacing   Extra unscaled spacing (eg WidgetDimensions::unscaled.framerect.Vertical()) of the widget.
- * @param size      Font size of text.
- */
-void NWidgetResizeBase::SetMinimalTextLines(uint8_t min_lines, uint8_t spacing, FontSize size)
-{
-	this->uz_text_lines = min_lines;
-	this->uz_text_spacing = spacing;
-	this->uz_text_size = size;
-}
-
-/**
- * Set the filling of the widget from initial size.
- * @param fill_x Horizontal fill step size, \c 0 means no filling is allowed.
- * @param fill_y Vertical fill step size, \c 0 means no filling is allowed.
- */
-void NWidgetResizeBase::SetFill(uint fill_x, uint fill_y)
-{
-	this->fill_x = fill_x;
-	this->fill_y = fill_y;
-}
-
-/**
- * Set resize step of the widget.
- * @param resize_x Resize step in horizontal direction, value \c 0 means no resize, otherwise the step size in pixels.
- * @param resize_y Resize step in vertical direction, value \c 0 means no resize, otherwise the step size in pixels.
- */
-void NWidgetResizeBase::SetResize(uint resize_x, uint resize_y)
-{
-	this->resize_x = resize_x;
-	this->resize_y = resize_y;
-}
-
-/**
- * Try to set optimum widget size for a multiline text widget.
- * The window will need to be reinited if the size is changed.
- * @param str Multiline string contents that will fill the widget.
- * @param max_line Maximum number of lines.
- * @return true iff the widget minimum size has changed.
- */
-bool NWidgetResizeBase::UpdateMultilineWidgetSize(const std::string &str, int max_lines)
-{
-	int y = GetStringHeight(str, this->current_x);
-	if (y > max_lines * GetCharacterHeight(FS_NORMAL)) {
-		/* Text at the current width is too tall, so try to guess a better width. */
-		Dimension d = GetStringBoundingBox(str);
-		d.height *= max_lines;
-		d.width /= 2;
-		return this->UpdateSize(d.width, d.height);
-	}
-	return this->UpdateVerticalSize(y);
-}
-
-/**
- * Set absolute (post-scaling) minimal size of the widget.
- * The window will need to be reinited if the size is changed.
- * @param min_x Horizontal minimal size of the widget.
- * @param min_y Vertical minimal size of the widget.
- * @return true iff the widget minimum size has changed.
- */
-bool NWidgetResizeBase::UpdateSize(uint min_x, uint min_y)
-{
-	if (min_x == this->min_x && min_y == this->min_y) return false;
-	this->min_x = min_x;
-	this->min_y = min_y;
-	return true;
-}
-
-/**
- * Set absolute (post-scaling) minimal size of the widget.
- * The window will need to be reinited if the size is changed.
- * @param min_y Vertical minimal size of the widget.
- * @return true iff the widget minimum size has changed.
- */
-bool NWidgetResizeBase::UpdateVerticalSize(uint min_y)
-{
-	if (min_y == this->min_y) return false;
-	this->min_y = min_y;
-	return true;
-}
-
-void NWidgetResizeBase::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool)
-{
-	this->StoreSizePosition(sizing, x, y, given_width, given_height);
-}
-
-/**
- * Initialization of a 'real' widget.
- * @param tp          Type of the widget.
- * @param colour      Colour of the widget.
- * @param index       Index of the widget.
- * @param fill_x      Default horizontal filling.
- * @param fill_y      Default vertical filling.
- * @param widget_data Data component of the widget. @see Widget::data
- * @param tool_tip    Tool tip of the widget. @see Widget::tooltips
- */
-NWidgetCore::NWidgetCore(WidgetType tp, Colours colour, WidgetID index, uint fill_x, uint fill_y, const WidgetData &widget_data, StringID tool_tip) : NWidgetResizeBase(tp, index, fill_x, fill_y)
-{
-	this->colour = colour;
-	this->widget_data = widget_data;
-	this->SetToolTip(tool_tip);
-	this->text_colour = tp == WWT_CAPTION ? TC_WHITE : TC_BLACK;
-}
-
-/**
- * Set string of the nested widget.
- * @param string The new string.
- */
-void NWidgetCore::SetString(StringID string)
-{
-	this->widget_data.string = string;
-}
-
-/**
- * Set string and tool tip of the nested widget.
- * @param string The new string.
- * @param tool_tip The new tool_tip.
- */
-void NWidgetCore::SetStringTip(StringID string, StringID tool_tip)
-{
-	this->SetString(string);
-	this->SetToolTip(tool_tip);
-}
-
-/**
- * Set sprite of the nested widget.
- * @param sprite The new sprite.
- */
-void NWidgetCore::SetSprite(SpriteID sprite)
-{
-	this->widget_data.sprite = sprite;
-}
-
-/**
- * Set sprite and tool tip of the nested widget.
- * @param sprite The new sprite.
- * @param tool_tip The new tool_tip.
- */
-void NWidgetCore::SetSpriteTip(SpriteID sprite, StringID tool_tip)
-{
-	this->SetSprite(sprite);
-	this->SetToolTip(tool_tip);
-}
-
-/**
- * Set the matrix dimension.
- * @param columns The number of columns in the matrix (0 for autoscaling).
- * @param rows The number of rows in the matrix (0 for autoscaling).
- */
-void NWidgetCore::SetMatrixDimension(uint32_t columns, uint32_t rows)
-{
-	this->widget_data.matrix = { columns, rows };
-}
-
-/**
- * Set the resize widget type of the nested widget.
- * @param type The new resize widget.
- */
-void NWidgetCore::SetResizeWidgetType(ResizeWidgetValues type)
-{
-	this->widget_data.resize_widget_type = type;
-}
-
-/**
- * Set the text style of the nested widget.
- * @param colour TextColour to use.
- * @param size Font size to use.
- */
-void NWidgetCore::SetTextStyle(TextColour colour, FontSize size)
-{
-	this->text_colour = colour;
-	this->text_size = size;
-}
-
-/**
- * Set the tool tip of the nested widget.
- * @param tool_tip Tool tip string to use.
- */
-void NWidgetCore::SetToolTip(StringID tool_tip)
-{
-	this->tool_tip = tool_tip;
-}
-
-/**
- * Get the tool tip of the nested widget.
- * @return The tool tip string.
- */
-StringID NWidgetCore::GetToolTip() const
-{
-	return this->tool_tip;
-}
-
-/**
- * Set the text/image alignment of the nested widget.
- * @param align Alignment to use.
- */
-void NWidgetCore::SetAlignment(StringAlignment align)
-{
-	this->align = align;
-}
-
-/**
- * Get the string that has been set for this nested widget.
- * @return The string.
- */
-StringID NWidgetCore::GetString() const
-{
-	return this->widget_data.string;
-}
-
-/**
- * Get the \c WidgetID of this nested widget's scrollbar.
- * @return The \c WidgetID.
- */
-WidgetID NWidgetCore::GetScrollbarIndex() const
-{
-	return this->scrollbar_index;
-}
-
-NWidgetCore *NWidgetCore::GetWidgetFromPos(int x, int y)
-{
-	return (IsInsideBS(x, this->pos_x, this->current_x) && IsInsideBS(y, this->pos_y, this->current_y)) ? this : nullptr;
-}
-
-NWidgetBase *NWidgetContainer::GetWidgetOfType(WidgetType tp)
-{
-	if (this->type == tp) return this;
-	for (const auto &child_wid : this->children) {
-		NWidgetBase *nwid = child_wid->GetWidgetOfType(tp);
-		if (nwid != nullptr) return nwid;
-	}
-	return nullptr;
-}
-
-void NWidgetContainer::AdjustPaddingForZoom()
-{
-	for (const auto &child_wid : this->children) {
-		child_wid->AdjustPaddingForZoom();
-	}
-	NWidgetBase::AdjustPaddingForZoom();
-}
-
-/**
- * Append widget \a wid to container.
- * @param wid Widget to append.
- */
-void NWidgetContainer::Add(std::unique_ptr<NWidgetBase> &&wid)
-{
-	assert(wid != nullptr);
-	wid->parent = this;
-	this->children.push_back(std::move(wid));
-}
-
-void NWidgetContainer::FillWidgetLookup(WidgetLookup &widget_lookup)
-{
-	this->NWidgetBase::FillWidgetLookup(widget_lookup);
-	for (const auto &child_wid : this->children) {
-		child_wid->FillWidgetLookup(widget_lookup);
+	if (this->custom != nullptr) {
+		this->custom->draw(this, w);
+	} else {
+		this->DrawClass(w);
 	}
 }
 
-void NWidgetContainer::Draw(const Window *w)
+/**
+ * Draw the widget as its own class does, below any class of a window file.
+ * @param w Window that owns the tree.
+ */
+void NWidgetBase::DrawClass(const Window *w)
+{
+	switch (this->widget_class) {
+		case NWidgetClass::Container:
+		case NWidgetClass::Horizontal:
+		case NWidgetClass::HorizontalLTR:
+		case NWidgetClass::Vertical: static_cast<NWidgetContainer *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Stacked: static_cast<NWidgetStacked *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Layer: static_cast<NWidgetLayer *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Matrix: static_cast<NWidgetMatrix *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Spacer: static_cast<NWidgetSpacer *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Background: static_cast<NWidgetBackground *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Viewport: static_cast<NWidgetViewport *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Scrollbar: static_cast<NWidgetScrollbar *>(this)->DrawSelf(w); break;
+		case NWidgetClass::Leaf: static_cast<NWidgetLeaf *>(this)->DrawSelf(w); break;
+		default: NOT_REACHED(); // Pure virtual: the class of the window file draws all of it.
+	}
+}
+
+void NWidgetContainer::DrawSelf(const Window *w)
 {
 	for (const auto &child_wid : this->children) {
 		child_wid->Draw(w);
@@ -1340,89 +792,7 @@ void NWidgetContainer::Draw(const Window *w)
 	DrawOutline(w, this);
 }
 
-NWidgetCore *NWidgetContainer::GetWidgetFromPos(int x, int y)
-{
-	if (!IsInsideBS(x, this->pos_x, this->current_x) || !IsInsideBS(y, this->pos_y, this->current_y)) return nullptr;
-
-	for (const auto &child_wid : this->children) {
-		NWidgetCore *nwid = child_wid->GetWidgetFromPos(x, y);
-		if (nwid != nullptr) return nwid;
-	}
-	return nullptr;
-}
-
-void NWidgetStacked::SetupSmallestSize(Window *w)
-{
-	/* Zero size plane selected */
-	if (this->shown_plane >= SZSP_BEGIN) {
-		Dimension size    = {0, 0};
-		Dimension padding = {0, 0};
-		Dimension fill    = {(this->shown_plane == SZSP_HORIZONTAL), (this->shown_plane == SZSP_VERTICAL)};
-		Dimension resize  = {(this->shown_plane == SZSP_HORIZONTAL), (this->shown_plane == SZSP_VERTICAL)};
-		/* Here we're primarily interested in the value of resize */
-		if (this->index >= 0) w->UpdateWidgetSize(this->index, size, padding, fill, resize);
-
-		this->smallest_x = size.width;
-		this->smallest_y = size.height;
-		this->fill_x = fill.width;
-		this->fill_y = fill.height;
-		this->resize_x = resize.width;
-		this->resize_y = resize.height;
-		this->ApplyAspectRatio();
-		return;
-	}
-
-	/* First sweep, recurse down and compute minimal size and filling. */
-	this->smallest_x = 0;
-	this->smallest_y = 0;
-	this->fill_x = this->IsEmpty() ? 0 : 1;
-	this->fill_y = this->IsEmpty() ? 0 : 1;
-	this->resize_x = this->IsEmpty() ? 0 : 1;
-	this->resize_y = this->IsEmpty() ? 0 : 1;
-	for (const auto &child_wid : this->children) {
-		child_wid->SetupSmallestSize(w);
-
-		this->smallest_x = std::max(this->smallest_x, child_wid->smallest_x + child_wid->padding.Horizontal());
-		this->smallest_y = std::max(this->smallest_y, child_wid->smallest_y + child_wid->padding.Vertical());
-		this->fill_x = std::lcm(this->fill_x, child_wid->fill_x);
-		this->fill_y = std::lcm(this->fill_y, child_wid->fill_y);
-		this->resize_x = std::lcm(this->resize_x, child_wid->resize_x);
-		this->resize_y = std::lcm(this->resize_y, child_wid->resize_y);
-		this->ApplyAspectRatio();
-	}
-}
-
-void NWidgetStacked::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
-{
-	assert(given_width >= this->smallest_x && given_height >= this->smallest_y);
-	this->StoreSizePosition(sizing, x, y, given_width, given_height);
-
-	if (this->shown_plane >= SZSP_BEGIN) return;
-
-	for (const auto &child_wid : this->children) {
-		uint hor_step = (sizing == ST_SMALLEST) ? 1 : child_wid->GetHorizontalStepSize(sizing);
-		uint child_width = ComputeMaxSize(child_wid->smallest_x, given_width - child_wid->padding.Horizontal(), hor_step);
-		uint child_pos_x = (rtl ? child_wid->padding.right : child_wid->padding.left);
-
-		uint vert_step = (sizing == ST_SMALLEST) ? 1 : child_wid->GetVerticalStepSize(sizing);
-		uint child_height = ComputeMaxSize(child_wid->smallest_y, given_height - child_wid->padding.Vertical(), vert_step);
-		uint child_pos_y = child_wid->padding.top;
-
-		child_wid->AssignSizePosition(sizing, x + child_pos_x, y + child_pos_y, child_width, child_height, rtl);
-	}
-}
-
-void NWidgetStacked::FillWidgetLookup(WidgetLookup &widget_lookup)
-{
-	/* We need to update widget_lookup later. */
-	this->widget_lookup = &widget_lookup;
-
-	this->NWidgetContainer::FillWidgetLookup(widget_lookup);
-	/* In case widget IDs are repeated, make sure Window::GetWidget works on displayed widgets. */
-	if (static_cast<size_t>(this->shown_plane) < this->children.size()) this->children[shown_plane]->FillWidgetLookup(widget_lookup);
-}
-
-void NWidgetStacked::Draw(const Window *w)
+void NWidgetStacked::DrawSelf(const Window *w)
 {
 	if (this->shown_plane >= SZSP_BEGIN) return;
 
@@ -1431,81 +801,7 @@ void NWidgetStacked::Draw(const Window *w)
 	DrawOutline(w, this);
 }
 
-NWidgetCore *NWidgetStacked::GetWidgetFromPos(int x, int y)
-{
-	if (this->shown_plane >= SZSP_BEGIN) return nullptr;
-
-	if (!IsInsideBS(x, this->pos_x, this->current_x) || !IsInsideBS(y, this->pos_y, this->current_y)) return nullptr;
-
-	if (static_cast<size_t>(this->shown_plane) >= this->children.size()) return nullptr;
-	return this->children[shown_plane]->GetWidgetFromPos(x, y);
-}
-
-/**
- * Select which plane to show (for #NWID_SELECTION only).
- * @param plane Plane number to display.
- * @return true iff the shown plane changed.
- */
-bool NWidgetStacked::SetDisplayedPlane(int plane)
-{
-	if (this->shown_plane == plane) return false;
-	this->shown_plane = plane;
-	/* In case widget IDs are repeated, make sure Window::GetWidget works on displayed widgets. */
-	if (static_cast<size_t>(this->shown_plane) < this->children.size()) this->children[shown_plane]->FillWidgetLookup(*this->widget_lookup);
-	return true;
-}
-
-class NWidgetLayer : public NWidgetContainer {
-public:
-	NWidgetLayer(WidgetID index) : NWidgetContainer(NWID_LAYER, index) {}
-
-	void SetupSmallestSize(Window *w) override;
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
-
-	void Draw(const Window *w) override;
-};
-
-void NWidgetLayer::SetupSmallestSize(Window *w)
-{
-	/* First sweep, recurse down and compute minimal size and filling. */
-	this->smallest_x = 0;
-	this->smallest_y = 0;
-	this->fill_x = this->IsEmpty() ? 0 : 1;
-	this->fill_y = this->IsEmpty() ? 0 : 1;
-	this->resize_x = this->IsEmpty() ? 0 : 1;
-	this->resize_y = this->IsEmpty() ? 0 : 1;
-	for (const auto &child_wid : this->children) {
-		child_wid->SetupSmallestSize(w);
-
-		this->smallest_x = std::max(this->smallest_x, child_wid->smallest_x + child_wid->padding.Horizontal());
-		this->smallest_y = std::max(this->smallest_y, child_wid->smallest_y + child_wid->padding.Vertical());
-		this->fill_x = std::lcm(this->fill_x, child_wid->fill_x);
-		this->fill_y = std::lcm(this->fill_y, child_wid->fill_y);
-		this->resize_x = std::lcm(this->resize_x, child_wid->resize_x);
-		this->resize_y = std::lcm(this->resize_y, child_wid->resize_y);
-		this->ApplyAspectRatio();
-	}
-}
-
-void NWidgetLayer::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
-{
-	assert(given_width >= this->smallest_x && given_height >= this->smallest_y);
-	this->StoreSizePosition(sizing, x, y, given_width, given_height);
-
-	for (const auto &child_wid : this->children) {
-		uint hor_step = (sizing == ST_SMALLEST) ? 1 : child_wid->GetHorizontalStepSize(sizing);
-		uint child_width = ComputeMaxSize(child_wid->smallest_x, given_width - child_wid->padding.Horizontal(), hor_step);
-		uint child_pos_x = (rtl ? child_wid->padding.right : child_wid->padding.left);
-
-		uint vert_step = (sizing == ST_SMALLEST) ? 1 : child_wid->GetVerticalStepSize(sizing);
-		uint child_height = ComputeMaxSize(child_wid->smallest_y, given_height - child_wid->padding.Vertical(), vert_step);
-		uint child_pos_y = child_wid->padding.top;
-
-		child_wid->AssignSizePosition(sizing, x + child_pos_x, y + child_pos_y, child_width, child_height, rtl);
-	}
-}
-
-void NWidgetLayer::Draw(const Window *w)
+void NWidgetLayer::DrawSelf(const Window *w)
 {
 	/* Draw in reverse order, as layers are arranged top-down. */
 	for (auto it = std::rbegin(this->children); it != std::rend(this->children); ++it) {
@@ -1515,419 +811,7 @@ void NWidgetLayer::Draw(const Window *w)
 	DrawOutline(w, this);
 }
 
-void NWidgetPIPContainer::AdjustPaddingForZoom()
-{
-	this->pip_pre = ScaleGUITrad(this->uz_pip_pre);
-	this->pip_inter = ScaleGUITrad(this->uz_pip_inter);
-	this->pip_post = ScaleGUITrad(this->uz_pip_post);
-	NWidgetContainer::AdjustPaddingForZoom();
-}
-
-/**
- * Set additional pre/inter/post space for the container.
- *
- * @param pip_pre   Additional space in front of the first child widget (above
- *                  for the vertical container, at the left for the horizontal container).
- * @param pip_inter Additional space between two child widgets.
- * @param pip_post  Additional space after the last child widget (below for the
- *                  vertical container, at the right for the horizontal container).
- */
-void NWidgetPIPContainer::SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post)
-{
-	this->uz_pip_pre = pip_pre;
-	this->uz_pip_inter = pip_inter;
-	this->uz_pip_post = pip_post;
-
-	this->pip_pre = ScaleGUITrad(this->uz_pip_pre);
-	this->pip_inter = ScaleGUITrad(this->uz_pip_inter);
-	this->pip_post = ScaleGUITrad(this->uz_pip_post);
-}
-
-/**
- * Set additional pre/inter/post space for the container.
- *
- * @param pip_ratio_pre   Ratio of additional space in front of the first child widget (above
- *                        for the vertical container, at the left for the horizontal container).
- * @param pip_ratio_inter Ratio of additional space between two child widgets.
- * @param pip_ratio_post  Ratio of additional space after the last child widget (below for the
- *                        vertical container, at the right for the horizontal container).
- */
-void NWidgetPIPContainer::SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post)
-{
-	this->pip_ratio_pre = pip_ratio_pre;
-	this->pip_ratio_inter = pip_ratio_inter;
-	this->pip_ratio_post = pip_ratio_post;
-}
-
-void NWidgetHorizontal::SetupSmallestSize(Window *w)
-{
-	this->smallest_x = 0; // Sum of minimal size of all children.
-	this->smallest_y = 0; // Biggest child.
-	this->fill_x = 0;     // smallest non-zero child widget fill step.
-	this->fill_y = 1;     // smallest common child fill step.
-	this->resize_x = 0;   // smallest non-zero child widget resize step.
-	this->resize_y = 1;   // smallest common child resize step.
-	this->gaps = 0;
-
-	/* 1a. Forward call, collect longest/widest child length. */
-	uint longest = 0; // Longest child found.
-	uint max_vert_fill = 0; // Biggest vertical fill step.
-	for (const auto &child_wid : this->children) {
-		child_wid->SetupSmallestSize(w);
-		longest = std::max(longest, child_wid->smallest_x);
-		max_vert_fill = std::max(max_vert_fill, child_wid->GetVerticalStepSize(ST_SMALLEST));
-		this->smallest_y = std::max(this->smallest_y, child_wid->smallest_y + child_wid->padding.Vertical());
-		if (child_wid->smallest_x != 0 || child_wid->fill_x != 0) this->gaps++;
-	}
-	if (this->gaps > 0) this->gaps--; // Number of gaps is number of widgets less one.
-	/* 1b. Make the container higher if needed to accommodate all children nicely. */
-	[[maybe_unused]] uint max_smallest = this->smallest_y + 3 * max_vert_fill; // Upper limit to computing smallest height.
-	uint cur_height = this->smallest_y;
-	for (;;) {
-		for (const auto &child_wid : this->children) {
-			uint step_size = child_wid->GetVerticalStepSize(ST_SMALLEST);
-			uint child_height = child_wid->smallest_y + child_wid->padding.Vertical();
-			if (step_size > 1 && child_height < cur_height) { // Small step sizes or already fitting children are not interesting.
-				uint remainder = (cur_height - child_height) % step_size;
-				if (remainder > 0) { // Child did not fit entirely, widen the container.
-					cur_height += step_size - remainder;
-					assert(cur_height < max_smallest); // Safeguard against infinite height expansion.
-					/* Remaining children will adapt to the new cur_height, thus speeding up the computation. */
-				}
-			}
-		}
-		if (this->smallest_y == cur_height) break;
-		this->smallest_y = cur_height; // Smallest height got changed, try again.
-	}
-	/* 2. For containers that must maintain equal width, extend child minimal size. */
-	for (const auto &child_wid : this->children) {
-		child_wid->smallest_y = this->smallest_y - child_wid->padding.Vertical();
-		child_wid->ApplyAspectRatio();
-		longest = std::max(longest, child_wid->smallest_x);
-	}
-	if (this->flags.Test(NWidContainerFlag::EqualSize)) {
-		for (const auto &child_wid : this->children) {
-			if (child_wid->fill_x == 1) child_wid->smallest_x = longest;
-		}
-	}
-	/* 3. Compute smallest, fill, and resize values of the container. */
-	for (const auto &child_wid : this->children) {
-		this->smallest_x += child_wid->smallest_x + child_wid->padding.Horizontal();
-		if (child_wid->fill_x > 0) {
-			if (this->fill_x == 0 || this->fill_x > child_wid->fill_x) this->fill_x = child_wid->fill_x;
-		}
-		this->fill_y = std::lcm(this->fill_y, child_wid->fill_y);
-
-		if (child_wid->resize_x > 0) {
-			if (this->resize_x == 0 || this->resize_x > child_wid->resize_x) this->resize_x = child_wid->resize_x;
-		}
-		this->resize_y = std::lcm(this->resize_y, child_wid->resize_y);
-	}
-	if (this->fill_x == 0 && this->pip_ratio_pre + this->pip_ratio_inter + this->pip_ratio_post > 0) this->fill_x = 1;
-	/* 4. Increase by required PIP space. */
-	this->smallest_x += this->pip_pre + this->gaps * this->pip_inter + this->pip_post;
-}
-
-void NWidgetHorizontal::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
-{
-	assert(given_width >= this->smallest_x && given_height >= this->smallest_y);
-
-	/* Compute additional width given to us. */
-	uint additional_length = given_width - (this->pip_pre + this->gaps * this->pip_inter + this->pip_post);
-	for (const auto &child_wid : this->children) {
-		if (child_wid->smallest_x != 0 || child_wid->fill_x != 0) additional_length -= child_wid->smallest_x + child_wid->padding.Horizontal();
-	}
-
-	this->StoreSizePosition(sizing, x, y, given_width, given_height);
-
-	/* In principle, the additional horizontal space is distributed evenly over the available resizable children. Due to step sizes, this may not always be feasible.
-	 * To make resizing work as good as possible, first children with biggest step sizes are done. These may get less due to rounding down.
-	 * This additional space is then given to children with smaller step sizes. This will give a good result when resize steps of each child is a multiple
-	 * of the child with the smallest non-zero stepsize.
-	 *
-	 * Since child sizes are computed out of order, positions cannot be calculated until all sizes are known. That means it is not possible to compute the child
-	 * size and position, and directly call child->AssignSizePosition() with the computed values.
-	 * Instead, computed child widths and heights are stored in child->current_x and child->current_y values. That is allowed, since this method overwrites those values
-	 * then we call the child.
-	 */
-
-	/* First loop: Find biggest stepsize, find number of children that want a piece of the pie, handle vertical size for all children,
-	 * handle horizontal size for non-resizing children.
-	 */
-	int num_changing_childs = 0; // Number of children that can change size.
-	uint biggest_stepsize = 0;
-	for (const auto &child_wid : this->children) {
-		uint hor_step = child_wid->GetHorizontalStepSize(sizing);
-		if (hor_step > 0) {
-			if (!flags.Test(NWidContainerFlag::BigFirst)) num_changing_childs++;
-			biggest_stepsize = std::max(biggest_stepsize, hor_step);
-		} else {
-			child_wid->current_x = child_wid->smallest_x;
-		}
-
-		uint vert_step = (sizing == ST_SMALLEST) ? 1 : child_wid->GetVerticalStepSize(sizing);
-		child_wid->current_y = ComputeMaxSize(child_wid->smallest_y, given_height - child_wid->padding.Vertical(), vert_step);
-	}
-
-	/* First.5 loop: count how many children are of the biggest step size. */
-	if (flags.Test(NWidContainerFlag::BigFirst) && biggest_stepsize > 0) {
-		for (const auto &child_wid : this->children) {
-			uint hor_step = child_wid->GetHorizontalStepSize(sizing);
-			if (hor_step == biggest_stepsize) {
-				num_changing_childs++;
-			}
-		}
-	}
-
-	/* Second loop: Allocate the additional horizontal space over the resizing children, starting with the biggest resize steps. */
-	while (biggest_stepsize > 0) {
-		uint next_biggest_stepsize = 0;
-		for (const auto &child_wid : this->children) {
-			uint hor_step = child_wid->GetHorizontalStepSize(sizing);
-			if (hor_step > biggest_stepsize) continue; // Already done
-			if (hor_step == biggest_stepsize) {
-				uint increment = additional_length / num_changing_childs;
-				num_changing_childs--;
-				if (hor_step > 1) increment -= increment % hor_step;
-				child_wid->current_x = child_wid->smallest_x + increment;
-				additional_length -= increment;
-				continue;
-			}
-			next_biggest_stepsize = std::max(next_biggest_stepsize, hor_step);
-		}
-		biggest_stepsize = next_biggest_stepsize;
-
-		if (num_changing_childs == 0 && flags.Test(NWidContainerFlag::BigFirst) && biggest_stepsize > 0) {
-			/* Second.5 loop: count how many children are of the updated biggest step size. */
-			for (const auto &child_wid : this->children) {
-				uint hor_step = child_wid->GetHorizontalStepSize(sizing);
-				if (hor_step == biggest_stepsize) {
-					num_changing_childs++;
-				}
-			}
-		}
-	}
-	assert(num_changing_childs == 0);
-
-	uint pre = this->pip_pre;
-	uint inter = this->pip_inter;
-
-	if (additional_length > 0) {
-		/* Allocate remaining space by pip ratios. If this doesn't round exactly, the unused space will fall into pip_post
-		 * which is never explicitly needed. */
-		int r = this->pip_ratio_pre + this->gaps * this->pip_ratio_inter + this->pip_ratio_post;
-		if (r > 0) {
-			pre += this->pip_ratio_pre * additional_length / r;
-			if (this->gaps > 0) inter += this->pip_ratio_inter * additional_length / r;
-		}
-	}
-
-	/* Third loop: Compute position and call the child. */
-	uint position = rtl ? this->current_x - pre : pre; // Place to put next child relative to origin of the container.
-	for (const auto &child_wid : this->children) {
-		uint child_width = child_wid->current_x;
-		uint child_x = x + (rtl ? position - child_width - child_wid->padding.left : position + child_wid->padding.left);
-		uint child_y = y + child_wid->padding.top;
-
-		child_wid->AssignSizePosition(sizing, child_x, child_y, child_width, child_wid->current_y, rtl);
-		if (child_wid->current_x != 0) {
-			uint padded_child_width = child_width + child_wid->padding.Horizontal() + inter;
-			position = rtl ? position - padded_child_width : position + padded_child_width;
-		}
-	}
-}
-
-void NWidgetHorizontalLTR::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool)
-{
-	NWidgetHorizontal::AssignSizePosition(sizing, x, y, given_width, given_height, false);
-}
-
-void NWidgetVertical::SetupSmallestSize(Window *w)
-{
-	this->smallest_x = 0; // Biggest child.
-	this->smallest_y = 0; // Sum of minimal size of all children.
-	this->fill_x = 1;     // smallest common child fill step.
-	this->fill_y = 0;     // smallest non-zero child widget fill step.
-	this->resize_x = 1;   // smallest common child resize step.
-	this->resize_y = 0;   // smallest non-zero child widget resize step.
-	this->gaps = 0;
-
-	/* 1a. Forward call, collect longest/widest child length. */
-	uint highest = 0; // Highest child found.
-	uint max_hor_fill = 0; // Biggest horizontal fill step.
-	for (const auto &child_wid : this->children) {
-		child_wid->SetupSmallestSize(w);
-		highest = std::max(highest, child_wid->smallest_y);
-		max_hor_fill = std::max(max_hor_fill, child_wid->GetHorizontalStepSize(ST_SMALLEST));
-		this->smallest_x = std::max(this->smallest_x, child_wid->smallest_x + child_wid->padding.Horizontal());
-		if (child_wid->smallest_y != 0 || child_wid->fill_y != 0) this->gaps++;
-	}
-	if (this->gaps > 0) this->gaps--; // Number of gaps is number of widgets less one.
-	/* 1b. Make the container wider if needed to accommodate all children nicely. */
-	[[maybe_unused]] uint max_smallest = this->smallest_x + 3 * max_hor_fill; // Upper limit to computing smallest height.
-	uint cur_width = this->smallest_x;
-	for (;;) {
-		for (const auto &child_wid : this->children) {
-			uint step_size = child_wid->GetHorizontalStepSize(ST_SMALLEST);
-			uint child_width = child_wid->smallest_x + child_wid->padding.Horizontal();
-			if (step_size > 1 && child_width < cur_width) { // Small step sizes or already fitting children are not interesting.
-				uint remainder = (cur_width - child_width) % step_size;
-				if (remainder > 0) { // Child did not fit entirely, widen the container.
-					cur_width += step_size - remainder;
-					assert(cur_width < max_smallest); // Safeguard against infinite width expansion.
-					/* Remaining children will adapt to the new cur_width, thus speeding up the computation. */
-				}
-			}
-		}
-		if (this->smallest_x == cur_width) break;
-		this->smallest_x = cur_width; // Smallest width got changed, try again.
-	}
-	/* 2. For containers that must maintain equal width, extend children minimal size. */
-	for (const auto &child_wid : this->children) {
-		child_wid->smallest_x = this->smallest_x - child_wid->padding.Horizontal();
-		child_wid->ApplyAspectRatio();
-		highest = std::max(highest, child_wid->smallest_y);
-	}
-	if (this->flags.Test(NWidContainerFlag::EqualSize)) {
-		for (const auto &child_wid : this->children) {
-			if (child_wid->fill_y == 1) child_wid->smallest_y = highest;
-		}
-	}
-	/* 3. Compute smallest, fill, and resize values of the container. */
-	for (const auto &child_wid : this->children) {
-		this->smallest_y += child_wid->smallest_y + child_wid->padding.Vertical();
-		if (child_wid->fill_y > 0) {
-			if (this->fill_y == 0 || this->fill_y > child_wid->fill_y) this->fill_y = child_wid->fill_y;
-		}
-		this->fill_x = std::lcm(this->fill_x, child_wid->fill_x);
-
-		if (child_wid->resize_y > 0) {
-			if (this->resize_y == 0 || this->resize_y > child_wid->resize_y) this->resize_y = child_wid->resize_y;
-		}
-		this->resize_x = std::lcm(this->resize_x, child_wid->resize_x);
-	}
-	if (this->fill_y == 0 && this->pip_ratio_pre + this->pip_ratio_inter + this->pip_ratio_post > 0) this->fill_y = 1;
-	/* 4. Increase by required PIP space. */
-	this->smallest_y += this->pip_pre + this->gaps * this->pip_inter + this->pip_post;
-}
-
-void NWidgetVertical::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
-{
-	assert(given_width >= this->smallest_x && given_height >= this->smallest_y);
-
-	/* Compute additional height given to us. */
-	uint additional_length = given_height - (this->pip_pre + this->gaps * this->pip_inter + this->pip_post);
-	for (const auto &child_wid : this->children) {
-		if (child_wid->smallest_y != 0 || child_wid->fill_y != 0) additional_length -= child_wid->smallest_y + child_wid->padding.Vertical();
-	}
-
-	this->StoreSizePosition(sizing, x, y, given_width, given_height);
-
-	/* Like the horizontal container, the vertical container also distributes additional height evenly, starting with the children with the biggest resize steps.
-	 * It also stores computed widths and heights into current_x and current_y values of the child.
-	 */
-
-	/* First loop: Find biggest stepsize, find number of children that want a piece of the pie, handle horizontal size for all children, handle vertical size for non-resizing child. */
-	int num_changing_childs = 0; // Number of children that can change size.
-	uint biggest_stepsize = 0;
-	for (const auto &child_wid : this->children) {
-		uint vert_step = child_wid->GetVerticalStepSize(sizing);
-		if (vert_step > 0) {
-			if (!flags.Test(NWidContainerFlag::BigFirst)) num_changing_childs++;
-			biggest_stepsize = std::max(biggest_stepsize, vert_step);
-		} else {
-			child_wid->current_y = child_wid->smallest_y;
-		}
-
-		uint hor_step = (sizing == ST_SMALLEST) ? 1 : child_wid->GetHorizontalStepSize(sizing);
-		child_wid->current_x = ComputeMaxSize(child_wid->smallest_x, given_width - child_wid->padding.Horizontal(), hor_step);
-	}
-
-	/* First.5 loop: count how many children are of the biggest step size. */
-	if (this->flags.Test(NWidContainerFlag::BigFirst) && biggest_stepsize > 0) {
-		for (const auto &child_wid : this->children) {
-			uint vert_step = child_wid->GetVerticalStepSize(sizing);
-			if (vert_step == biggest_stepsize) {
-				num_changing_childs++;
-			}
-		}
-	}
-
-	/* Second loop: Allocate the additional vertical space over the resizing children, starting with the biggest resize steps. */
-	while (biggest_stepsize > 0) {
-		uint next_biggest_stepsize = 0;
-		for (const auto &child_wid : this->children) {
-			uint vert_step = child_wid->GetVerticalStepSize(sizing);
-			if (vert_step > biggest_stepsize) continue; // Already done
-			if (vert_step == biggest_stepsize) {
-				uint increment = additional_length / num_changing_childs;
-				num_changing_childs--;
-				if (vert_step > 1) increment -= increment % vert_step;
-				child_wid->current_y = child_wid->smallest_y + increment;
-				additional_length -= increment;
-				continue;
-			}
-			next_biggest_stepsize = std::max(next_biggest_stepsize, vert_step);
-		}
-		biggest_stepsize = next_biggest_stepsize;
-
-		if (num_changing_childs == 0 && flags.Test(NWidContainerFlag::BigFirst) && biggest_stepsize > 0) {
-			/* Second.5 loop: count how many children are of the updated biggest step size. */
-			for (const auto &child_wid : this->children) {
-				uint vert_step = child_wid->GetVerticalStepSize(sizing);
-				if (vert_step == biggest_stepsize) {
-					num_changing_childs++;
-				}
-			}
-		}
-	}
-	assert(num_changing_childs == 0);
-
-	uint pre = this->pip_pre;
-	uint inter = this->pip_inter;
-
-	if (additional_length > 0) {
-		/* Allocate remaining space by pip ratios. If this doesn't round exactly, the unused space will fall into pip_post
-		 * which is never explicitly needed. */
-		int r = this->pip_ratio_pre + this->gaps * this->pip_ratio_inter + this->pip_ratio_post;
-		if (r > 0) {
-			pre += this->pip_ratio_pre * additional_length / r;
-			if (this->gaps > 0) inter += this->pip_ratio_inter * additional_length / r;
-		}
-	}
-
-	/* Third loop: Compute position and call the child. */
-	uint position = pre; // Place to put next child relative to origin of the container.
-	for (const auto &child_wid : this->children) {
-		uint child_x = x + (rtl ? child_wid->padding.right : child_wid->padding.left);
-		uint child_height = child_wid->current_y;
-
-		child_wid->AssignSizePosition(sizing, child_x, y + position + child_wid->padding.top, child_wid->current_x, child_height, rtl);
-		if (child_wid->current_y != 0) {
-			position += child_height + child_wid->padding.Vertical() + inter;
-		}
-	}
-}
-
-/**
- * Generic spacer widget.
- * @param width  Horizontal size of the spacer widget.
- * @param height Vertical size of the spacer widget.
- */
-NWidgetSpacer::NWidgetSpacer(int width, int height) : NWidgetResizeBase(NWID_SPACER, INVALID_WIDGET, 0, 0)
-{
-	this->SetMinimalSize(width, height);
-	this->SetResize(0, 0);
-}
-
-void NWidgetSpacer::SetupSmallestSize(Window *)
-{
-	this->smallest_x = this->min_x;
-	this->smallest_y = this->min_y;
-	this->ApplyAspectRatio();
-}
-
-void NWidgetSpacer::Draw(const Window *w)
+void NWidgetSpacer::DrawSelf(const Window *w)
 {
 	/* Spacer widget is never normally visible. */
 
@@ -1939,152 +823,7 @@ void NWidgetSpacer::Draw(const Window *w)
 	}
 }
 
-void NWidgetSpacer::SetDirty(const Window *) const
-{
-	/* Spacer widget never need repainting. */
-}
-
-NWidgetCore *NWidgetSpacer::GetWidgetFromPos(int, int)
-{
-	return nullptr;
-}
-
-/**
- * Sets the clicked element in the matrix.
- * @param clicked The clicked element.
- */
-void NWidgetMatrix::SetClicked(int clicked)
-{
-	this->clicked = clicked;
-	if (this->clicked >= 0 && this->sb != nullptr && this->widgets_x != 0) {
-		int vpos = (this->clicked / this->widgets_x) * this->widget_h; // Vertical position of the top.
-		/* Need to scroll down -> Scroll to the bottom.
-		 * However, last entry has no 'this->pip_inter' underneath, and we must stay below this->sb->GetCount() */
-		if (this->sb->GetPosition() < vpos) vpos += this->widget_h - this->pip_inter - 1;
-		this->sb->ScrollTowards(vpos);
-	}
-}
-
-/**
- * Set the number of elements in this matrix.
- * @note Updates the number of elements/capacity of the real scrollbar.
- * @param count The number of elements.
- */
-void NWidgetMatrix::SetCount(int count)
-{
-	this->count = count;
-
-	if (this->sb == nullptr || this->widgets_x == 0) return;
-
-	/* We need to get the number of pixels the matrix is high/wide.
-	 * So, determine the number of rows/columns based on the number of
-	 * columns/rows (one is constant/unscrollable).
-	 * Then multiply that by the height of a widget, and add the pre
-	 * and post spacing "offsets". */
-	count = CeilDiv(count, this->sb->IsVertical() ? this->widgets_x : this->widgets_y);
-	count *= (this->sb->IsVertical() ? this->children.front()->smallest_y : this->children.front()->smallest_x) + this->pip_inter;
-	if (count > 0) count -= this->pip_inter; // We counted an inter too much in the multiplication above
-	count += this->pip_pre + this->pip_post;
-	this->sb->SetCount(count);
-	this->sb->SetCapacity(this->sb->IsVertical() ? this->current_y : this->current_x);
-	this->sb->SetStepSize(this->sb->IsVertical() ? this->widget_h  : this->widget_w);
-}
-
-/**
- * Assign a scrollbar to this matrix.
- * @param sb The scrollbar to assign to us.
- */
-void NWidgetMatrix::SetScrollbar(Scrollbar *sb)
-{
-	this->sb = sb;
-}
-
-/**
- * Get current element.
- * @returns index of current element.
- */
-int NWidgetMatrix::GetCurrentElement() const
-{
-	return this->current_element;
-}
-
-void NWidgetMatrix::SetupSmallestSize(Window *w)
-{
-	assert(this->children.size() == 1);
-
-	this->children.front()->SetupSmallestSize(w);
-
-	Dimension padding = { (uint)this->pip_pre + this->pip_post, (uint)this->pip_pre + this->pip_post};
-	Dimension size    = {this->children.front()->smallest_x + padding.width, this->children.front()->smallest_y + padding.height};
-	Dimension fill    = {0, 0};
-	Dimension resize  = {this->pip_inter + this->children.front()->smallest_x, this->pip_inter + this->children.front()->smallest_y};
-
-	if (this->index >= 0) w->UpdateWidgetSize(this->index, size, padding, fill, resize);
-
-	this->smallest_x = size.width;
-	this->smallest_y = size.height;
-	this->fill_x = fill.width;
-	this->fill_y = fill.height;
-	this->resize_x = resize.width;
-	this->resize_y = resize.height;
-	this->ApplyAspectRatio();
-}
-
-void NWidgetMatrix::AssignSizePosition(SizingType, int x, int y, uint given_width, uint given_height, bool)
-{
-	assert(given_width >= this->smallest_x && given_height >= this->smallest_y);
-
-	this->pos_x = x;
-	this->pos_y = y;
-	this->current_x = given_width;
-	this->current_y = given_height;
-
-	/* Determine the size of the widgets, and the number of visible widgets on each of the axis. */
-	this->widget_w = this->children.front()->smallest_x + this->pip_inter;
-	this->widget_h = this->children.front()->smallest_y + this->pip_inter;
-
-	/* Account for the pip_inter is between widgets, so we need to account for that when
-	 * the division assumes pip_inter is used for all widgets. */
-	this->widgets_x = CeilDiv(this->current_x - this->pip_pre - this->pip_post + this->pip_inter, this->widget_w);
-	this->widgets_y = CeilDiv(this->current_y - this->pip_pre - this->pip_post + this->pip_inter, this->widget_h);
-
-	/* When resizing, update the scrollbar's count. E.g. with a vertical
-	 * scrollbar becoming wider or narrower means the amount of rows in
-	 * the scrollbar becomes respectively smaller or higher. */
-	this->SetCount(this->count);
-}
-
-NWidgetCore *NWidgetMatrix::GetWidgetFromPos(int x, int y)
-{
-	/* Falls outside of the matrix widget. */
-	if (!IsInsideBS(x, this->pos_x, this->current_x) || !IsInsideBS(y, this->pos_y, this->current_y)) return nullptr;
-
-	int start_x, start_y, base_offs_x, base_offs_y;
-	this->GetScrollOffsets(start_x, start_y, base_offs_x, base_offs_y);
-
-	bool rtl = _current_text_dir == TD_RTL;
-
-	int widget_col = (rtl ?
-				-x + (int)this->pip_post + this->pos_x + base_offs_x + this->widget_w - 1 - (int)this->pip_inter :
-				 x - (int)this->pip_pre  - this->pos_x - base_offs_x
-			) / this->widget_w;
-
-	int widget_row = (y - base_offs_y - (int)this->pip_pre - this->pos_y) / this->widget_h;
-
-	this->current_element = (widget_row + start_y) * this->widgets_x + start_x + widget_col;
-	if (this->current_element >= this->count) return nullptr;
-
-	NWidgetCore *child = dynamic_cast<NWidgetCore *>(this->children.front().get());
-	assert(child != nullptr);
-	child->AssignSizePosition(ST_RESIZE,
-			this->pos_x + (rtl ? this->pip_post - widget_col * this->widget_w : this->pip_pre + widget_col * this->widget_w) + base_offs_x,
-			this->pos_y + this->pip_pre + widget_row * this->widget_h + base_offs_y,
-			child->smallest_x, child->smallest_y, rtl);
-
-	return child->GetWidgetFromPos(x, y);
-}
-
-/* virtual */ void NWidgetMatrix::Draw(const Window *w)
+void NWidgetMatrix::DrawSelf(const Window *w)
 {
 	/* Fill the background. */
 	GfxFillRect(this->GetCurrentRect(), GetColourGradient(this->colour, SHADE_LIGHT));
@@ -2092,38 +831,39 @@ NWidgetCore *NWidgetMatrix::GetWidgetFromPos(int x, int y)
 	/* Set up a clipping area for the previews. */
 	bool rtl = _current_text_dir == TD_RTL;
 	DrawPixelInfo tmp_dpi;
-	if (!FillDrawPixelInfo(&tmp_dpi, this->pos_x + (rtl ? this->pip_post : this->pip_pre), this->pos_y + this->pip_pre, this->current_x - this->pip_pre - this->pip_post, this->current_y - this->pip_pre - this->pip_post)) return;
+	if (!FillDrawPixelInfo(&tmp_dpi, this->pos_x + (rtl ? this->pip.pip_post : this->pip.pip_pre), this->pos_y + this->pip.pip_pre, this->current_x - this->pip.pip_pre - this->pip.pip_post, this->current_y - this->pip.pip_pre - this->pip.pip_post)) return;
 
 	{
 		AutoRestoreBackup dpi_backup(_cur_dpi, &tmp_dpi);
 
 		/* Get the appropriate offsets so we can draw the right widgets. */
-		NWidgetCore *child = dynamic_cast<NWidgetCore *>(this->children.front().get());
+		NWidgetCore *child = NWidgetCast<NWidgetCore>(this->children.front());
 		assert(child != nullptr);
-		int start_x, start_y, base_offs_x, base_offs_y;
-		this->GetScrollOffsets(start_x, start_y, base_offs_x, base_offs_y);
+		OpenTTDNWidgetScrollOffsets offsets;
+		openttd_rust_nwidget_matrix_get_scroll_offsets(this, &offsets);
+		const auto [start_x, start_y, base_offs_x, base_offs_y] = offsets;
 
 		int offs_y = base_offs_y;
-		for (int y = start_y; y < start_y + this->widgets_y + 1; y++, offs_y += this->widget_h) {
+		for (int y = start_y; y < start_y + this->matrix.widgets_y + 1; y++, offs_y += this->matrix.widget_h) {
 			/* Are we within bounds? */
 			if (offs_y + child->smallest_y <= 0) continue;
 			if (offs_y >= (int)this->current_y) break;
 
 			/* We've passed our amount of widgets. */
-			if (y * this->widgets_x >= this->count) break;
+			if (y * this->matrix.widgets_x >= this->matrix.count) break;
 
 			int offs_x = base_offs_x;
-			for (int x = start_x; x < start_x + this->widgets_x + 1; x++, offs_x += rtl ? -this->widget_w : this->widget_w) {
+			for (int x = start_x; x < start_x + this->matrix.widgets_x + 1; x++, offs_x += rtl ? -this->matrix.widget_w : this->matrix.widget_w) {
 				/* Are we within bounds? */
 				if (offs_x + child->smallest_x <= 0) continue;
 				if (offs_x >= (int)this->current_x) continue;
 
 				/* Do we have this many widgets? */
-				this->current_element = y * this->widgets_x + x;
-				if (this->current_element >= this->count) break;
+				this->matrix.current_element = y * this->matrix.widgets_x + x;
+				if (this->matrix.current_element >= this->matrix.count) break;
 
 				child->AssignSizePosition(ST_RESIZE, offs_x, offs_y, child->smallest_x, child->smallest_y, rtl);
-				child->SetLowered(this->clicked == this->current_element);
+				child->SetLowered(this->matrix.clicked == this->matrix.current_element);
 				child->Draw(w);
 			}
 		}
@@ -2132,200 +872,7 @@ NWidgetCore *NWidgetMatrix::GetWidgetFromPos(int x, int y)
 	DrawOutline(w, this);
 }
 
-/**
- * Get the different offsets that are influenced by scrolling.
- * @param[out] start_x     The start position in columns (index of the left-most column, swapped in RTL).
- * @param[out] start_y     The start position in rows.
- * @param[out] base_offs_x The base horizontal offset in pixels (X position of the column \a start_x).
- * @param[out] base_offs_y The base vertical offset in pixels (Y position of the column \a start_y).
- */
-void NWidgetMatrix::GetScrollOffsets(int &start_x, int &start_y, int &base_offs_x, int &base_offs_y)
-{
-	base_offs_x = _current_text_dir == TD_RTL ? this->widget_w * (this->widgets_x - 1) : 0;
-	base_offs_y = 0;
-	start_x = 0;
-	start_y = 0;
-	if (this->sb != nullptr) {
-		if (this->sb->IsVertical()) {
-			start_y = this->sb->GetPosition() / this->widget_h;
-			base_offs_y += -this->sb->GetPosition() + start_y * this->widget_h;
-		} else {
-			start_x = this->sb->GetPosition() / this->widget_w;
-			int sub_x = this->sb->GetPosition() - start_x * this->widget_w;
-			if (_current_text_dir == TD_RTL) {
-				base_offs_x += sub_x;
-			} else {
-				base_offs_x -= sub_x;
-			}
-		}
-	}
-}
-
-/**
- * Constructor parent nested widgets.
- * @param tp     Type of parent widget.
- * @param colour Colour of the parent widget.
- * @param index  Index of the widget.
- * @param child  Child container widget (if supplied). If not supplied, a
- *               vertical container will be inserted while adding the first
- *               child widget.
- */
-NWidgetBackground::NWidgetBackground(WidgetType tp, Colours colour, WidgetID index, std::unique_ptr<NWidgetPIPContainer> &&child) : NWidgetCore(tp, colour, index, 1, 1, {}, STR_NULL)
-{
-	assert(tp == WWT_PANEL || tp == WWT_INSET || tp == WWT_FRAME);
-	this->child = std::move(child);
-	if (this->child != nullptr) this->child->parent = this;
-	this->SetAlignment(SA_TOP | SA_LEFT);
-}
-
-/**
- * Add a child to the parent.
- * @param nwid Nested widget to add to the background widget.
- *
- * Unless a child container has been given in the constructor, a parent behaves as a vertical container.
- * You can add several children to it, and they are put underneath each other.
- */
-void NWidgetBackground::Add(std::unique_ptr<NWidgetBase> &&nwid)
-{
-	if (this->child == nullptr) {
-		this->child = std::make_unique<NWidgetVertical>();
-	}
-	nwid->parent = this->child.get();
-	this->child->Add(std::move(nwid));
-}
-
-/**
- * Set additional pre/inter/post space for the background widget.
- *
- * @param pip_pre   Additional space in front of the first child widget (above
- *                  for the vertical container, at the left for the horizontal container).
- * @param pip_inter Additional space between two child widgets.
- * @param pip_post  Additional space after the last child widget (below for the
- *                  vertical container, at the right for the horizontal container).
- * @note Using this function implies that the widget has (or will have) child widgets.
- */
-void NWidgetBackground::SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post)
-{
-	if (this->child == nullptr) {
-		this->child = std::make_unique<NWidgetVertical>();
-	}
-	this->child->parent = this;
-	this->child->SetPIP(pip_pre, pip_inter, pip_post);
-}
-
-/**
- * Set additional pre/inter/post space ratios for the background widget.
- *
- * @param pip_ratio_pre   Ratio of additional space in front of the first child widget (above
- *                        for the vertical container, at the left for the horizontal container).
- * @param pip_ratio_inter Ratio of additional space between two child widgets.
- * @param pip_ratio_post  Ratio of additional space after the last child widget (below for the
- *                        vertical container, at the right for the horizontal container).
- * @note Using this function implies that the widget has (or will have) child widgets.
- */
-void NWidgetBackground::SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post)
-{
-	if (this->child == nullptr) {
-		this->child = std::make_unique<NWidgetVertical>();
-	}
-	this->child->parent = this;
-	this->child->SetPIPRatio(pip_ratio_pre, pip_ratio_inter, pip_ratio_post);
-}
-
-void NWidgetBackground::AdjustPaddingForZoom()
-{
-	if (child != nullptr) child->AdjustPaddingForZoom();
-	NWidgetCore::AdjustPaddingForZoom();
-}
-
-void NWidgetBackground::SetupSmallestSize(Window *w)
-{
-	if (this->child != nullptr) {
-		this->child->SetupSmallestSize(w);
-
-		this->smallest_x = this->child->smallest_x;
-		this->smallest_y = this->child->smallest_y;
-		this->fill_x = this->child->fill_x;
-		this->fill_y = this->child->fill_y;
-		this->resize_x = this->child->resize_x;
-		this->resize_y = this->child->resize_y;
-
-		/* Don't apply automatic padding if there is no child widget. */
-		if (w == nullptr) return;
-
-		if (this->type == WWT_FRAME) {
-			std::string text = GetStringForWidget(w, this);
-			Dimension text_size = text.empty() ? Dimension{0, 0} : GetStringBoundingBox(text, this->text_size);
-
-			/* Account for the size of the frame's text if that exists */
-			this->child->padding     = WidgetDimensions::scaled.frametext;
-			this->child->padding.top = std::max<uint8_t>(WidgetDimensions::scaled.frametext.top, text_size.height != 0 ? text_size.height + WidgetDimensions::scaled.frametext.top / 2 : 0);
-
-			this->smallest_x += this->child->padding.Horizontal();
-			this->smallest_y += this->child->padding.Vertical();
-
-			this->smallest_x = std::max(this->smallest_x, text_size.width + WidgetDimensions::scaled.frametext.Horizontal());
-		} else if (this->type == WWT_INSET) {
-			/* Apply automatic padding for bevel thickness. */
-			this->child->padding = WidgetDimensions::scaled.bevel;
-
-			this->smallest_x += this->child->padding.Horizontal();
-			this->smallest_y += this->child->padding.Vertical();
-		}
-		this->ApplyAspectRatio();
-	} else {
-		Dimension d = {this->min_x, this->min_y};
-		Dimension fill = {this->fill_x, this->fill_y};
-		Dimension resize  = {this->resize_x, this->resize_y};
-		if (w != nullptr) { // A non-nullptr window pointer acts as switch to turn dynamic widget size on.
-			if (this->type == WWT_FRAME || this->type == WWT_INSET) {
-				std::string text = GetStringForWidget(w, this);
-				if (!text.empty()) {
-					Dimension background = GetStringBoundingBox(text, this->text_size);
-					background.width += (this->type == WWT_FRAME) ? (WidgetDimensions::scaled.frametext.Horizontal()) : (WidgetDimensions::scaled.inset.Horizontal());
-					d = maxdim(d, background);
-				}
-			}
-			if (this->index >= 0) {
-				Dimension padding;
-				switch (this->type) {
-					default: NOT_REACHED();
-					case WWT_PANEL: padding = {WidgetDimensions::scaled.framerect.Horizontal(), WidgetDimensions::scaled.framerect.Vertical()}; break;
-					case WWT_FRAME: padding = {WidgetDimensions::scaled.frametext.Horizontal(), WidgetDimensions::scaled.frametext.Vertical()}; break;
-					case WWT_INSET: padding = {WidgetDimensions::scaled.inset.Horizontal(),     WidgetDimensions::scaled.inset.Vertical()};     break;
-				}
-				w->UpdateWidgetSize(this->index, d, padding, fill, resize);
-			}
-		}
-		this->smallest_x = d.width;
-		this->smallest_y = d.height;
-		this->fill_x = fill.width;
-		this->fill_y = fill.height;
-		this->resize_x = resize.width;
-		this->resize_y = resize.height;
-		this->ApplyAspectRatio();
-	}
-}
-
-void NWidgetBackground::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
-{
-	this->StoreSizePosition(sizing, x, y, given_width, given_height);
-
-	if (this->child != nullptr) {
-		uint x_offset = (rtl ? this->child->padding.right : this->child->padding.left);
-		uint width = given_width - this->child->padding.Horizontal();
-		uint height = given_height - this->child->padding.Vertical();
-		this->child->AssignSizePosition(sizing, x + x_offset, y + this->child->padding.top, width, height, rtl);
-	}
-}
-
-void NWidgetBackground::FillWidgetLookup(WidgetLookup &widget_lookup)
-{
-	this->NWidgetCore::FillWidgetLookup(widget_lookup);
-	if (this->child != nullptr) this->child->FillWidgetLookup(widget_lookup);
-}
-
-void NWidgetBackground::Draw(const Window *w)
+void NWidgetBackground::DrawSelf(const Window *w)
 {
 	if (this->current_x == 0 || this->current_y == 0) return;
 
@@ -2352,7 +899,7 @@ void NWidgetBackground::Draw(const Window *w)
 	}
 
 	if (this->index >= 0) w->DrawWidget(r, this->index);
-	if (this->child != nullptr) this->child->Draw(w);
+	if (!this->children.empty()) this->children.front()->Draw(w);
 
 	if (this->IsDisabled()) {
 		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, SHADE_DARKER), FILLRECT_CHECKER);
@@ -2361,36 +908,7 @@ void NWidgetBackground::Draw(const Window *w)
 	DrawOutline(w, this);
 }
 
-NWidgetCore *NWidgetBackground::GetWidgetFromPos(int x, int y)
-{
-	NWidgetCore *nwid = nullptr;
-	if (IsInsideBS(x, this->pos_x, this->current_x) && IsInsideBS(y, this->pos_y, this->current_y)) {
-		if (this->child != nullptr) nwid = this->child->GetWidgetFromPos(x, y);
-		if (nwid == nullptr) nwid = this;
-	}
-	return nwid;
-}
-
-NWidgetBase *NWidgetBackground::GetWidgetOfType(WidgetType tp)
-{
-	NWidgetBase *nwid = nullptr;
-	if (this->child != nullptr) nwid = this->child->GetWidgetOfType(tp);
-	if (nwid == nullptr && this->type == tp) nwid = this;
-	return nwid;
-}
-
-NWidgetViewport::NWidgetViewport(WidgetID index) : NWidgetCore(NWID_VIEWPORT, INVALID_COLOUR, index, 1, 1, {}, STR_NULL)
-{
-}
-
-void NWidgetViewport::SetupSmallestSize(Window *)
-{
-	this->smallest_x = this->min_x;
-	this->smallest_y = this->min_y;
-	this->ApplyAspectRatio();
-}
-
-void NWidgetViewport::Draw(const Window *w)
+void NWidgetViewport::DrawSelf(const Window *w)
 {
 	if (this->current_x == 0 || this->current_y == 0) return;
 
@@ -2440,177 +958,7 @@ void NWidgetViewport::UpdateViewportCoordinates(Window *w)
 	vp.virtual_height = ScaleByZoom(vp.height, vp.zoom);
 }
 
-/**
- * Compute the row of a scrolled widget that a user clicked in.
- * @param clickpos    Vertical position of the mouse click (without taking scrolling into account).
- * @param w           The window the click was in.
- * @param widget      Widget number of the widget clicked in.
- * @param padding     Amount of empty space between the widget edge and the top of the first row. Default value is \c 0.
- * @param line_height Height of a single row. A negative value means using the vertical resize step of the widget.
- * @return Row number clicked at. If clicked at a wrong position, #Scrollbar::npos is returned.
- */
-Scrollbar::size_type Scrollbar::GetScrolledRowFromWidget(int clickpos, const Window * const w, WidgetID widget, int padding, int line_height) const
-{
-	int pos = w->GetRowFromWidget(clickpos, widget, padding, line_height);
-	if (pos != INT_MAX) pos += this->GetPosition();
-	return (pos < 0 || pos >= this->GetCount()) ? Scrollbar::npos : pos;
-}
-
-/**
- * Update the given list position as if it were on this scroll bar when the given keycode was pressed.
- * This does not update the actual position of this scroll bar, that is left to the caller. It does,
- * however use the capacity and count of the scroll bar for the bounds and amount to scroll.
- *
- * When the count is 0 or the return is ES_NOT_HANDLED, then the position is not updated.
- * With WKC_UP and WKC_DOWN the position goes one up or down respectively.
- * With WKC_PAGEUP and WKC_PAGEDOWN the position goes one capacity up or down respectively.
- * With WKC_HOME the first position is selected and with WKC_END the last position is selected.
- * This function ensures that pos is in the range [0..count).
- * @param list_position The current position in the list.
- * @param key_code      The pressed key code.
- * @return ES_NOT_HANDLED when another key than the 6 specific keys was pressed, otherwise ES_HANDLED.
- */
-EventState Scrollbar::UpdateListPositionOnKeyPress(int &list_position, uint16_t keycode) const
-{
-	int new_pos = list_position;
-	switch (keycode) {
-		case WKC_UP:
-			/* scroll up by one */
-			new_pos--;
-			break;
-
-		case WKC_DOWN:
-			/* scroll down by one */
-			new_pos++;
-			break;
-
-		case WKC_PAGEUP:
-			/* scroll up a page */
-			new_pos -= this->GetCapacity();
-			break;
-
-		case WKC_PAGEDOWN:
-			/* scroll down a page */
-			new_pos += this->GetCapacity();
-			break;
-
-		case WKC_HOME:
-			/* jump to beginning */
-			new_pos = 0;
-			break;
-
-		case WKC_END:
-			/* jump to end */
-			new_pos = this->GetCount() - 1;
-			break;
-
-		default:
-			return ES_NOT_HANDLED;
-	}
-
-	/* If there are no elements, there is nothing to scroll/update. */
-	if (this->GetCount() != 0) {
-		list_position = Clamp(new_pos, 0, this->GetCount() - 1);
-	}
-	return ES_HANDLED;
-}
-
-
-/**
- * Set capacity of visible elements from the size and resize properties of a widget.
- * @param w       Window.
- * @param widget  Widget with size and resize properties.
- * @param padding Padding to subtract from the size.
- * @note Updates the position if needed.
- */
-void Scrollbar::SetCapacityFromWidget(Window *w, WidgetID widget, int padding)
-{
-	NWidgetBase *nwid = w->GetWidget<NWidgetBase>(widget);
-	if (this->IsVertical()) {
-		this->SetCapacity(((int)nwid->current_y - padding) / (int)nwid->resize_y);
-	} else {
-		this->SetCapacity(((int)nwid->current_x - padding) / (int)nwid->resize_x);
-	}
-}
-
-/**
- * Apply 'scroll' to a rect to be drawn in.
- * @param r Rect to be 'scrolled'.
- * @param sb The scrollbar affecting the scroll.
- * @param resize_step Resize step of the widget/scrollbar (1 if the scrollbar is pixel-based.)
- * @returns Scrolled rect.
- */
-Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step)
-{
-	const int count = sb.GetCount() * resize_step;
-	const int position = sb.GetPosition() * resize_step;
-
-	if (sb.IsVertical()) {
-		r.top -= position;
-		r.bottom = r.top + count;
-	} else {
-		bool rtl = _current_text_dir == TD_RTL;
-		if (rtl) {
-			r.right += position;
-			r.left = r.right - count;
-		} else {
-			r.left -= position;
-			r.right = r.left + count;
-		}
-	}
-
-	return r;
-}
-
-/**
- * Scrollbar widget.
- * @param tp     Scrollbar type. (horizontal/vertical)
- * @param colour Colour of the scrollbar.
- * @param index  Index of the widget.
- */
-NWidgetScrollbar::NWidgetScrollbar(WidgetType tp, Colours colour, WidgetID index) : NWidgetCore(tp, colour, index, 1, 1, {}, STR_NULL), Scrollbar(tp != NWID_HSCROLLBAR)
-{
-	assert(tp == NWID_HSCROLLBAR || tp == NWID_VSCROLLBAR);
-
-	switch (this->type) {
-		case NWID_HSCROLLBAR:
-			this->SetResize(1, 0);
-			this->SetFill(1, 0);
-			this->SetToolTip(STR_TOOLTIP_HSCROLL_BAR_SCROLLS_LIST);
-			break;
-
-		case NWID_VSCROLLBAR:
-			this->SetResize(0, 1);
-			this->SetFill(0, 1);
-			this->SetToolTip(STR_TOOLTIP_VSCROLL_BAR_SCROLLS_LIST);
-			break;
-
-		default: NOT_REACHED();
-	}
-}
-
-void NWidgetScrollbar::SetupSmallestSize(Window *)
-{
-	this->min_x = 0;
-	this->min_y = 0;
-
-	switch (this->type) {
-		case NWID_HSCROLLBAR:
-			this->SetMinimalSizeAbsolute(NWidgetScrollbar::GetHorizontalDimension().width * 3, NWidgetScrollbar::GetHorizontalDimension().height);
-			break;
-
-		case NWID_VSCROLLBAR:
-			this->SetMinimalSizeAbsolute(NWidgetScrollbar::GetVerticalDimension().width, NWidgetScrollbar::GetVerticalDimension().height * 3);
-			break;
-
-		default: NOT_REACHED();
-	}
-
-	this->smallest_x = this->min_x;
-	this->smallest_y = this->min_y;
-}
-
-void NWidgetScrollbar::Draw(const Window *w)
+void NWidgetScrollbar::DrawSelf(const Window *w)
 {
 	if (this->current_x == 0 || this->current_y == 0) return;
 
@@ -2636,55 +984,6 @@ void NWidgetScrollbar::Draw(const Window *w)
 	DrawOutline(w, this);
 }
 
-/* static */ void NWidgetScrollbar::InvalidateDimensionCache()
-{
-	vertical_dimension.width   = vertical_dimension.height   = 0;
-	horizontal_dimension.width = horizontal_dimension.height = 0;
-}
-
-/* static */ Dimension NWidgetScrollbar::GetVerticalDimension()
-{
-	if (vertical_dimension.width == 0) {
-		vertical_dimension = maxdim(GetScaledSpriteSize(SPR_ARROW_UP), GetScaledSpriteSize(SPR_ARROW_DOWN));
-		vertical_dimension.width += WidgetDimensions::scaled.vscrollbar.Horizontal();
-		vertical_dimension.height += WidgetDimensions::scaled.vscrollbar.Vertical();
-	}
-	return vertical_dimension;
-}
-
-/* static */ Dimension NWidgetScrollbar::GetHorizontalDimension()
-{
-	if (horizontal_dimension.width == 0) {
-		horizontal_dimension = maxdim(GetScaledSpriteSize(SPR_ARROW_LEFT), GetScaledSpriteSize(SPR_ARROW_RIGHT));
-		horizontal_dimension.width += WidgetDimensions::scaled.hscrollbar.Horizontal();
-		horizontal_dimension.height += WidgetDimensions::scaled.hscrollbar.Vertical();
-	}
-	return horizontal_dimension;
-}
-
-Dimension NWidgetScrollbar::vertical_dimension = {0, 0};
-Dimension NWidgetScrollbar::horizontal_dimension = {0, 0};
-
-/** Reset the cached dimensions. */
-/* static */ void NWidgetLeaf::InvalidateDimensionCache()
-{
-	shadebox_dimension.width   = shadebox_dimension.height   = 0;
-	debugbox_dimension.width   = debugbox_dimension.height   = 0;
-	defsizebox_dimension.width = defsizebox_dimension.height = 0;
-	stickybox_dimension.width  = stickybox_dimension.height  = 0;
-	resizebox_dimension.width  = resizebox_dimension.height  = 0;
-	closebox_dimension.width   = closebox_dimension.height   = 0;
-	dropdown_dimension.width   = dropdown_dimension.height   = 0;
-}
-
-Dimension NWidgetLeaf::shadebox_dimension   = {0, 0};
-Dimension NWidgetLeaf::debugbox_dimension   = {0, 0};
-Dimension NWidgetLeaf::defsizebox_dimension = {0, 0};
-Dimension NWidgetLeaf::stickybox_dimension  = {0, 0};
-Dimension NWidgetLeaf::resizebox_dimension  = {0, 0};
-Dimension NWidgetLeaf::closebox_dimension   = {0, 0};
-Dimension NWidgetLeaf::dropdown_dimension   = {0, 0};
-
 /**
  * Nested leaf widget.
  * @param tp     Type of leaf widget.
@@ -2693,303 +992,17 @@ Dimension NWidgetLeaf::dropdown_dimension   = {0, 0};
  * @param data   Data of the widget.
  * @param tip    Tooltip of the widget.
  */
-NWidgetLeaf::NWidgetLeaf(WidgetType tp, Colours colour, WidgetID index, const WidgetData &data, StringID tip) : NWidgetCore(tp, colour, index, 1, 1, data, tip)
+NWidgetLeaf::NWidgetLeaf(WidgetType tp, Colours colour, WidgetID index, const WidgetData &data, StringID tip)
 {
-	assert(index >= 0 || tp == WWT_LABEL || tp == WWT_TEXT || tp == WWT_CAPTION || tp == WWT_RESIZEBOX || tp == WWT_SHADEBOX || tp == WWT_DEFSIZEBOX || tp == WWT_DEBUGBOX || tp == WWT_STICKYBOX || tp == WWT_CLOSEBOX);
-	this->min_x = 0;
-	this->min_y = 0;
-	this->SetResize(0, 0);
-
-	switch (tp) {
-		case WWT_EMPTY:
-			if (colour != INVALID_COLOUR) [[unlikely]] throw std::runtime_error("WWT_EMPTY should not have a colour");
-			break;
-
-		case WWT_TEXT:
-			if (colour != INVALID_COLOUR) [[unlikely]] throw std::runtime_error("WWT_TEXT should not have a colour");
-			this->SetFill(0, 0);
-			this->SetAlignment(SA_LEFT | SA_VERT_CENTER);
-			break;
-
-		case WWT_LABEL:
-			if (colour != INVALID_COLOUR) [[unlikely]] throw std::runtime_error("WWT_LABEL should not have a colour");
-			[[fallthrough]];
-
-		case WWT_PUSHBTN:
-		case WWT_IMGBTN:
-		case WWT_PUSHIMGBTN:
-		case WWT_IMGBTN_2:
-		case WWT_TEXTBTN:
-		case WWT_PUSHTXTBTN:
-		case WWT_TEXTBTN_2:
-		case WWT_IMGTEXTBTN:
-		case WWT_PUSHIMGTEXTBTN:
-		case WWT_BOOLBTN:
-		case WWT_MATRIX:
-		case NWID_BUTTON_DROPDOWN:
-		case NWID_PUSHBUTTON_DROPDOWN:
-			this->SetFill(0, 0);
-			break;
-
-		case WWT_ARROWBTN:
-		case WWT_PUSHARROWBTN:
-			this->SetFill(0, 0);
-			this->SetAspect(WidgetDimensions::ASPECT_LEFT_RIGHT_BUTTON);
-			break;
-
-		case WWT_EDITBOX:
-			this->SetFill(0, 0);
-			break;
-
-		case WWT_CAPTION:
-			this->SetFill(1, 0);
-			this->SetResize(1, 0);
-			this->SetMinimalSize(0, WidgetDimensions::WD_CAPTION_HEIGHT);
-			this->SetMinimalTextLines(1, WidgetDimensions::unscaled.captiontext.Vertical(), FS_NORMAL);
-			this->SetToolTip(STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS);
-			break;
-
-		case WWT_STICKYBOX:
-			this->SetFill(0, 0);
-			this->SetMinimalSize(WidgetDimensions::WD_STICKYBOX_WIDTH, WidgetDimensions::WD_CAPTION_HEIGHT);
-			this->SetToolTip(STR_TOOLTIP_STICKY);
-			this->SetAspect(this->min_x, this->min_y);
-			break;
-
-		case WWT_SHADEBOX:
-			this->SetFill(0, 0);
-			this->SetMinimalSize(WidgetDimensions::WD_SHADEBOX_WIDTH, WidgetDimensions::WD_CAPTION_HEIGHT);
-			this->SetToolTip(STR_TOOLTIP_SHADE);
-			this->SetAspect(this->min_x, this->min_y);
-			break;
-
-		case WWT_DEBUGBOX:
-			this->SetFill(0, 0);
-			this->SetMinimalSize(WidgetDimensions::WD_DEBUGBOX_WIDTH, WidgetDimensions::WD_CAPTION_HEIGHT);
-			this->SetToolTip(STR_TOOLTIP_DEBUG);
-			this->SetAspect(this->min_x, this->min_y);
-			break;
-
-		case WWT_DEFSIZEBOX:
-			this->SetFill(0, 0);
-			this->SetMinimalSize(WidgetDimensions::WD_DEFSIZEBOX_WIDTH, WidgetDimensions::WD_CAPTION_HEIGHT);
-			this->SetToolTip(STR_TOOLTIP_DEFSIZE);
-			this->SetAspect(this->min_x, this->min_y);
-			break;
-
-		case WWT_RESIZEBOX:
-			this->SetFill(0, 0);
-			this->SetMinimalSize(WidgetDimensions::WD_RESIZEBOX_WIDTH, 12);
-			this->SetResizeWidgetType(RWV_SHOW_BEVEL);
-			this->SetToolTip(STR_TOOLTIP_RESIZE);
-			break;
-
-		case WWT_CLOSEBOX:
-			this->SetFill(0, 0);
-			this->SetMinimalSize(WidgetDimensions::WD_CLOSEBOX_WIDTH, WidgetDimensions::WD_CAPTION_HEIGHT);
-			this->SetToolTip(STR_TOOLTIP_CLOSE_WINDOW);
-			this->SetAspect(this->min_x, this->min_y);
-			break;
-
-		case WWT_DROPDOWN:
-			this->SetFill(0, 0);
-			this->SetMinimalSize(0, WidgetDimensions::WD_DROPDOWN_HEIGHT);
-			this->SetAlignment(SA_TOP | SA_LEFT);
-			break;
-
-		default:
-			NOT_REACHED();
+	if (colour != INVALID_COLOUR) {
+		if (tp == WWT_EMPTY) [[unlikely]] throw std::runtime_error("WWT_EMPTY should not have a colour");
+		if (tp == WWT_TEXT) [[unlikely]] throw std::runtime_error("WWT_TEXT should not have a colour");
+		if (tp == WWT_LABEL) [[unlikely]] throw std::runtime_error("WWT_LABEL should not have a colour");
 	}
+	openttd_rust_nwidget_init_leaf(this, tp, colour, index, &data, tip);
 }
 
-void NWidgetLeaf::SetupSmallestSize(Window *w)
-{
-	Dimension padding = {0, 0};
-	Dimension size = {this->min_x, this->min_y};
-	Dimension fill = {this->fill_x, this->fill_y};
-	Dimension resize = {this->resize_x, this->resize_y};
-	switch (this->type) {
-		case WWT_EMPTY: {
-			break;
-		}
-		case WWT_MATRIX: {
-			padding = {WidgetDimensions::scaled.matrix.Horizontal(), WidgetDimensions::scaled.matrix.Vertical()};
-			break;
-		}
-		case WWT_SHADEBOX: {
-			padding = {WidgetDimensions::scaled.shadebox.Horizontal(), WidgetDimensions::scaled.shadebox.Vertical()};
-			if (NWidgetLeaf::shadebox_dimension.width == 0) {
-				NWidgetLeaf::shadebox_dimension = maxdim(GetScaledSpriteSize(SPR_WINDOW_SHADE), GetScaledSpriteSize(SPR_WINDOW_UNSHADE));
-				NWidgetLeaf::shadebox_dimension.width += padding.width;
-				NWidgetLeaf::shadebox_dimension.height += padding.height;
-			}
-			size = maxdim(size, NWidgetLeaf::shadebox_dimension);
-			break;
-		}
-		case WWT_DEBUGBOX:
-			if (_settings_client.gui.newgrf_developer_tools && w->IsNewGRFInspectable()) {
-				padding = {WidgetDimensions::scaled.debugbox.Horizontal(), WidgetDimensions::scaled.debugbox.Vertical()};
-				if (NWidgetLeaf::debugbox_dimension.width == 0) {
-					NWidgetLeaf::debugbox_dimension = GetScaledSpriteSize(SPR_WINDOW_DEBUG);
-					NWidgetLeaf::debugbox_dimension.width += padding.width;
-					NWidgetLeaf::debugbox_dimension.height += padding.height;
-				}
-				size = maxdim(size, NWidgetLeaf::debugbox_dimension);
-			} else {
-				/* If the setting is disabled we don't want to see it! */
-				size.width = 0;
-				fill.width = 0;
-				resize.width = 0;
-			}
-			break;
-
-		case WWT_STICKYBOX: {
-			padding = {WidgetDimensions::scaled.stickybox.Horizontal(), WidgetDimensions::scaled.stickybox.Vertical()};
-			if (NWidgetLeaf::stickybox_dimension.width == 0) {
-				NWidgetLeaf::stickybox_dimension = maxdim(GetScaledSpriteSize(SPR_PIN_UP), GetScaledSpriteSize(SPR_PIN_DOWN));
-				NWidgetLeaf::stickybox_dimension.width += padding.width;
-				NWidgetLeaf::stickybox_dimension.height += padding.height;
-			}
-			size = maxdim(size, NWidgetLeaf::stickybox_dimension);
-			break;
-		}
-
-		case WWT_DEFSIZEBOX: {
-			padding = {WidgetDimensions::scaled.defsizebox.Horizontal(), WidgetDimensions::scaled.defsizebox.Vertical()};
-			if (NWidgetLeaf::defsizebox_dimension.width == 0) {
-				NWidgetLeaf::defsizebox_dimension = GetScaledSpriteSize(SPR_WINDOW_DEFSIZE);
-				NWidgetLeaf::defsizebox_dimension.width += padding.width;
-				NWidgetLeaf::defsizebox_dimension.height += padding.height;
-			}
-			size = maxdim(size, NWidgetLeaf::defsizebox_dimension);
-			break;
-		}
-
-		case WWT_RESIZEBOX: {
-			padding = {WidgetDimensions::scaled.resizebox.Horizontal(), WidgetDimensions::scaled.resizebox.Vertical()};
-			if (NWidgetLeaf::resizebox_dimension.width == 0) {
-				NWidgetLeaf::resizebox_dimension = maxdim(GetScaledSpriteSize(SPR_WINDOW_RESIZE_LEFT), GetScaledSpriteSize(SPR_WINDOW_RESIZE_RIGHT));
-				NWidgetLeaf::resizebox_dimension.width += padding.width;
-				NWidgetLeaf::resizebox_dimension.height += padding.height;
-			}
-			size = maxdim(size, NWidgetLeaf::resizebox_dimension);
-			break;
-		}
-		case WWT_EDITBOX: {
-			Dimension sprite_size = GetScaledSpriteSize(_current_text_dir == TD_RTL ? SPR_IMG_DELETE_RIGHT : SPR_IMG_DELETE_LEFT);
-			size.width = std::max(size.width, ScaleGUITrad(30) + sprite_size.width);
-			size.height = std::max(sprite_size.height, GetStringBoundingBox("_").height + WidgetDimensions::scaled.framerect.Vertical());
-		}
-		[[fallthrough]];
-		case WWT_PUSHBTN: {
-			padding = {WidgetDimensions::scaled.frametext.Horizontal(), WidgetDimensions::scaled.framerect.Vertical()};
-			break;
-		}
-
-		case WWT_BOOLBTN:
-			size.width = SETTING_BUTTON_WIDTH;
-			size.height = SETTING_BUTTON_HEIGHT;
-			break;
-
-		case WWT_IMGBTN:
-		case WWT_IMGBTN_2:
-		case WWT_PUSHIMGBTN: {
-			padding = {WidgetDimensions::scaled.imgbtn.Horizontal(), WidgetDimensions::scaled.imgbtn.Vertical()};
-			Dimension d2 = GetScaledSpriteSize(this->widget_data.sprite);
-			if (this->type == WWT_IMGBTN_2) d2 = maxdim(d2, GetScaledSpriteSize(this->widget_data.sprite + 1));
-			d2.width += padding.width;
-			d2.height += padding.height;
-			size = maxdim(size, d2);
-			break;
-		}
-
-		case WWT_IMGTEXTBTN:
-		case WWT_PUSHIMGTEXTBTN: {
-			padding = {WidgetDimensions::scaled.framerect.Horizontal(), WidgetDimensions::scaled.framerect.Vertical()};
-			Dimension di = GetSquareScaledSpriteSize(this->widget_data.sprite);
-			Dimension dt = GetStringBoundingBox(GetStringForWidget(w, this), this->text_size);
-			Dimension d2{
-				padding.width + di.width + WidgetDimensions::scaled.hsep_wide + dt.width,
-				padding.height + std::max(di.height, dt.height)
-			};
-			size = maxdim(size, d2);
-			break;
-		}
-
-		case WWT_ARROWBTN:
-		case WWT_PUSHARROWBTN: {
-			padding = {WidgetDimensions::scaled.imgbtn.Horizontal(), WidgetDimensions::scaled.imgbtn.Vertical()};
-			Dimension d2 = maxdim(GetScaledSpriteSize(SPR_ARROW_LEFT), GetScaledSpriteSize(SPR_ARROW_RIGHT));
-			d2.width += padding.width;
-			d2.height += padding.height;
-			size = maxdim(size, d2);
-			break;
-		}
-
-		case WWT_CLOSEBOX: {
-			padding = {WidgetDimensions::scaled.closebox.Horizontal(), WidgetDimensions::scaled.closebox.Vertical()};
-			if (NWidgetLeaf::closebox_dimension.width == 0) {
-				NWidgetLeaf::closebox_dimension = GetScaledSpriteSize(SPR_CLOSEBOX);
-				NWidgetLeaf::closebox_dimension.width += padding.width;
-				NWidgetLeaf::closebox_dimension.height += padding.height;
-			}
-			size = maxdim(size, NWidgetLeaf::closebox_dimension);
-			break;
-		}
-		case WWT_TEXTBTN:
-		case WWT_PUSHTXTBTN:
-		case WWT_TEXTBTN_2: {
-			padding = {WidgetDimensions::scaled.framerect.Horizontal(), WidgetDimensions::scaled.framerect.Vertical()};
-			Dimension d2 = GetStringBoundingBox(GetStringForWidget(w, this), this->text_size);
-			d2.width += padding.width;
-			d2.height += padding.height;
-			size = maxdim(size, d2);
-			break;
-		}
-		case WWT_LABEL:
-		case WWT_TEXT: {
-			size = maxdim(size, GetStringBoundingBox(GetStringForWidget(w, this), this->text_size));
-			break;
-		}
-		case WWT_CAPTION: {
-			padding = {WidgetDimensions::scaled.captiontext.Horizontal(), WidgetDimensions::scaled.captiontext.Vertical()};
-			Dimension d2 = GetStringBoundingBox(GetStringForWidget(w, this), this->text_size);
-			d2.width += padding.width;
-			d2.height += padding.height;
-			size = maxdim(size, d2);
-			break;
-		}
-		case WWT_DROPDOWN:
-		case NWID_BUTTON_DROPDOWN:
-		case NWID_PUSHBUTTON_DROPDOWN: {
-			if (NWidgetLeaf::dropdown_dimension.width == 0) {
-				NWidgetLeaf::dropdown_dimension = GetScaledSpriteSize(SPR_ARROW_DOWN);
-				NWidgetLeaf::dropdown_dimension.width += WidgetDimensions::scaled.vscrollbar.Horizontal();
-				NWidgetLeaf::dropdown_dimension.height += WidgetDimensions::scaled.vscrollbar.Vertical();
-			}
-			padding = {WidgetDimensions::scaled.dropdowntext.Horizontal() + NWidgetLeaf::dropdown_dimension.width + WidgetDimensions::scaled.fullbevel.Horizontal(), WidgetDimensions::scaled.dropdowntext.Vertical()};
-			Dimension d2 = GetStringBoundingBox(GetStringForWidget(w, this), this->text_size);
-			d2.width += padding.width;
-			d2.height = std::max(d2.height + padding.height, NWidgetLeaf::dropdown_dimension.height);
-			size = maxdim(size, d2);
-			break;
-		}
-		default:
-			NOT_REACHED();
-	}
-
-	if (this->index >= 0) w->UpdateWidgetSize(this->index, size, padding, fill, resize);
-
-	this->smallest_x = size.width;
-	this->smallest_y = size.height;
-	this->fill_x = fill.width;
-	this->fill_y = fill.height;
-	this->resize_x = resize.width;
-	this->resize_y = resize.height;
-	this->ApplyAspectRatio();
-}
-
-void NWidgetLeaf::Draw(const Window *w)
+void NWidgetLeaf::DrawSelf(const Window *w)
 {
 	if (this->current_x == 0 || this->current_y == 0) return;
 
@@ -3126,23 +1139,103 @@ void NWidgetLeaf::Draw(const Window *w)
 	DrawOutline(w, this);
 }
 
-/**
- * For a #NWID_BUTTON_DROPDOWN, test whether \a pt refers to the button or to the drop-down.
- * @param pt Point in the widget.
- * @return The point refers to the button.
- *
- * @note The magic constants are also used at #DrawButtonDropdown.
- */
-bool NWidgetLeaf::ButtonHit(const Point &pt)
+/* == The table of the widget classes in window files == */
+
+template <class Base>
+static NWidgetCustom<Base> *ToCustomWidget(OpenTTDNWidget *nwid)
 {
-	if (_current_text_dir == TD_LTR) {
-		int button_width = this->pos_x + this->current_x - NWidgetLeaf::dropdown_dimension.width;
-		return pt.x < button_width;
-	} else {
-		int button_left = this->pos_x + NWidgetLeaf::dropdown_dimension.width;
-		return pt.x >= button_left;
-	}
+	return static_cast<NWidgetCustom<Base> *>(nwid);
 }
+
+template <class Base>
+static void AssignCustomSizePosition(OpenTTDNWidget *nwid, uint8_t sizing, int32_t x, int32_t y, uint32_t given_width, uint32_t given_height, uint8_t rtl) noexcept
+{
+	ToCustomWidget<Base>(nwid)->AssignSizePosition(static_cast<SizingType>(sizing), x, y, given_width, given_height, rtl != 0);
+}
+
+template <class Base>
+static void DestroyCustomWidget(OpenTTDNWidget *nwid) noexcept
+{
+	delete ToCustomWidget<Base>(nwid);
+}
+
+template <class Base>
+static void DrawCustomWidget(OpenTTDNWidget *nwid, const OpenTTDWindow *w) noexcept
+{
+	ToCustomWidget<Base>(nwid)->Draw(static_cast<const Window *>(w));
+}
+
+template <class Base>
+static void FillCustomWidgetLookup(OpenTTDNWidget *nwid, WidgetLookup *widget_lookup) noexcept
+{
+	ToCustomWidget<Base>(nwid)->FillWidgetLookup(*widget_lookup);
+}
+
+template <class Base>
+static OpenTTDNWidget *GetCustomWidgetFromPos(OpenTTDNWidget *nwid, int32_t x, int32_t y) noexcept
+{
+	return ToCustomWidget<Base>(nwid)->GetWidgetFromPos(x, y);
+}
+
+template <class Base>
+static void SetupCustomSmallestSize(OpenTTDNWidget *nwid, OpenTTDWindow *w) noexcept
+{
+	ToCustomWidget<Base>(nwid)->SetupSmallestSize(static_cast<Window *>(w));
+}
+
+template <class Base>
+const OpenTTDCustomWidget NWidgetCustom<Base>::table{
+	.assign_size_position = AssignCustomSizePosition<Base>,
+	.destroy = DestroyCustomWidget<Base>,
+	.draw = DrawCustomWidget<Base>,
+	.fill_widget_lookup = FillCustomWidgetLookup<Base>,
+	.get_widget_from_pos = GetCustomWidgetFromPos<Base>,
+	.setup_smallest_size = SetupCustomSmallestSize<Base>,
+};
+
+template <class Base>
+void NWidgetCustom<Base>::SetupSmallestSize(Window *w)
+{
+	openttd_rust_nwidget_base_setup_smallest_size(this, w);
+}
+
+template <class Base>
+void NWidgetCustom<Base>::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
+{
+	openttd_rust_nwidget_base_assign_size_position(this, sizing, x, y, given_width, given_height, rtl);
+}
+
+template <class Base>
+void NWidgetCustom<Base>::FillWidgetLookup(WidgetLookup &widget_lookup)
+{
+	openttd_rust_nwidget_base_fill_widget_lookup(this, &widget_lookup);
+}
+
+template <class Base>
+NWidgetCore *NWidgetCustom<Base>::GetWidgetFromPos(int x, int y)
+{
+	return static_cast<NWidgetCore *>(openttd_rust_nwidget_base_get_widget_from_pos(this, x, y));
+}
+
+template <class Base>
+void NWidgetCustom<Base>::Draw(const Window *w)
+{
+	this->DrawClass(w);
+}
+
+template class NWidgetCustom<NWidgetBase>;
+template class NWidgetCustom<NWidgetContainer>;
+template class NWidgetCustom<NWidgetVertical>;
+template class NWidgetCustom<NWidgetLeaf>;
+
+static const OpenTTDWindowSystemServices _rust_window_system_services{
+	.get_toolbar_maximal_image_size = [](Dimension *size) noexcept { *size = GetToolbarMaximalImageSize(); },
+};
+/* Bound before main, as the other tables are. */
+[[maybe_unused]] static const bool _rust_window_system_bound = (openttd_rust_window_system_bind(&_rust_window_system_services), true);
+#include "abi-visit-OpenTTDCustomWidget.hpp"
+#include "abi-visit-OpenTTDWindowSystemServices.hpp"
+bool CheckAbi_widget() { return AbiServicesComplete(_rust_window_system_services) && AbiServicesComplete(NWidgetCustom<NWidgetBase>::table); }
 
 /* == Conversion code from NWidgetPart array to NWidgetBase* tree == */
 
@@ -3166,7 +1259,7 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 {
 	switch (nwid.type) {
 		case WPT_RESIZE: {
-			NWidgetResizeBase *nwrb = dynamic_cast<NWidgetResizeBase *>(dest);
+			NWidgetResizeBase *nwrb = NWidgetCast<NWidgetResizeBase>(dest);
 			if (nwrb == nullptr) [[unlikely]] throw std::runtime_error("WPT_RESIZE requires NWidgetResizeBase");
 			assert(nwid.u.xy.x >= 0 && nwid.u.xy.y >= 0);
 			nwrb->SetResize(nwid.u.xy.x, nwid.u.xy.y);
@@ -3174,7 +1267,7 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 		}
 
 		case WPT_MINSIZE: {
-			NWidgetResizeBase *nwrb = dynamic_cast<NWidgetResizeBase *>(dest);
+			NWidgetResizeBase *nwrb = NWidgetCast<NWidgetResizeBase>(dest);
 			if (nwrb == nullptr) [[unlikely]] throw std::runtime_error("WPT_MINSIZE requires NWidgetResizeBase");
 			assert(nwid.u.xy.x >= 0 && nwid.u.xy.y >= 0);
 			nwrb->SetMinimalSize(nwid.u.xy.x, nwid.u.xy.y);
@@ -3182,7 +1275,7 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 		}
 
 		case WPT_MINTEXTLINES: {
-			NWidgetResizeBase *nwrb = dynamic_cast<NWidgetResizeBase *>(dest);
+			NWidgetResizeBase *nwrb = NWidgetCast<NWidgetResizeBase>(dest);
 			if (nwrb == nullptr) [[unlikely]] throw std::runtime_error("WPT_MINTEXTLINES requires NWidgetResizeBase");
 			assert(nwid.u.text_lines.size >= FS_BEGIN && nwid.u.text_lines.size < FS_END);
 			nwrb->SetMinimalTextLines(nwid.u.text_lines.lines, nwid.u.text_lines.spacing, nwid.u.text_lines.size);
@@ -3190,7 +1283,7 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 		}
 
 		case WPT_TOOLBARSIZE: {
-			NWidgetResizeBase *nwrb = dynamic_cast<NWidgetResizeBase *>(dest);
+			NWidgetResizeBase *nwrb = NWidgetCast<NWidgetResizeBase>(dest);
 			if (nwrb == nullptr) [[unlikely]] throw std::runtime_error("WPT_TOOLBARSIZE requires NWidgetResizeBase");
 			assert(nwid.u.xy.x >= 0);
 			nwrb->SetToolbarMinimalSize(nwid.u.xy.x);
@@ -3198,28 +1291,28 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 		}
 
 		case WPT_TEXTSTYLE: {
-			NWidgetCore *nwc = dynamic_cast<NWidgetCore *>(dest);
+			NWidgetCore *nwc = NWidgetCast<NWidgetCore>(dest);
 			if (nwc == nullptr) [[unlikely]] throw std::runtime_error("WPT_TEXTSTYLE requires NWidgetCore");
 			nwc->SetTextStyle(nwid.u.text_style.colour, nwid.u.text_style.size);
 			break;
 		}
 
 		case WPT_ALIGNMENT: {
-			NWidgetCore *nwc = dynamic_cast<NWidgetCore *>(dest);
+			NWidgetCore *nwc = NWidgetCast<NWidgetCore>(dest);
 			if (nwc == nullptr) [[unlikely]] throw std::runtime_error("WPT_ALIGNMENT requires NWidgetCore");
 			nwc->SetAlignment(nwid.u.align.align);
 			break;
 		}
 
 		case WPT_FILL: {
-			NWidgetResizeBase *nwrb = dynamic_cast<NWidgetResizeBase *>(dest);
+			NWidgetResizeBase *nwrb = NWidgetCast<NWidgetResizeBase>(dest);
 			if (nwrb == nullptr) [[unlikely]] throw std::runtime_error("WPT_FILL requires NWidgetResizeBase");
 			nwrb->SetFill(nwid.u.xy.x, nwid.u.xy.y);
 			break;
 		}
 
 		case WPT_DATATIP: {
-			NWidgetCore *nwc = dynamic_cast<NWidgetCore *>(dest);
+			NWidgetCore *nwc = NWidgetCast<NWidgetCore>(dest);
 			if (nwc == nullptr) [[unlikely]] throw std::runtime_error("WPT_DATATIP requires NWidgetCore");
 			nwc->widget_data = nwid.u.data_tip.data;
 			nwc->SetToolTip(nwid.u.data_tip.tooltip);
@@ -3232,10 +1325,10 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 			break;
 
 		case WPT_PIPSPACE: {
-			NWidgetPIPContainer *nwc = dynamic_cast<NWidgetPIPContainer *>(dest);
+			NWidgetPIPContainer *nwc = NWidgetCast<NWidgetPIPContainer>(dest);
 			if (nwc != nullptr) nwc->SetPIP(nwid.u.pip.pre, nwid.u.pip.inter, nwid.u.pip.post);
 
-			NWidgetBackground *nwb = dynamic_cast<NWidgetBackground *>(dest);
+			NWidgetBackground *nwb = NWidgetCast<NWidgetBackground>(dest);
 			if (nwb != nullptr) nwb->SetPIP(nwid.u.pip.pre, nwid.u.pip.inter, nwid.u.pip.post);
 
 			if (nwc == nullptr && nwb == nullptr) [[unlikely]] throw std::runtime_error("WPT_PIPSPACE requires NWidgetPIPContainer or NWidgetBackground");
@@ -3243,10 +1336,10 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 		}
 
 		case WPT_PIPRATIO: {
-			NWidgetPIPContainer *nwc = dynamic_cast<NWidgetPIPContainer *>(dest);
+			NWidgetPIPContainer *nwc = NWidgetCast<NWidgetPIPContainer>(dest);
 			if (nwc != nullptr) nwc->SetPIPRatio(nwid.u.pip.pre, nwid.u.pip.inter, nwid.u.pip.post);
 
-			NWidgetBackground *nwb = dynamic_cast<NWidgetBackground *>(dest);
+			NWidgetBackground *nwb = NWidgetCast<NWidgetBackground>(dest);
 			if (nwb != nullptr) nwb->SetPIPRatio(nwid.u.pip.pre, nwid.u.pip.inter, nwid.u.pip.post);
 
 			if (nwc == nullptr && nwb == nullptr) [[unlikely]] throw std::runtime_error("WPT_PIPRATIO requires NWidgetPIPContainer or NWidgetBackground");
@@ -3254,7 +1347,7 @@ void ApplyNWidgetPartAttribute(const NWidgetPart &nwid, NWidgetBase *dest)
 		}
 
 		case WPT_SCROLLBAR: {
-			NWidgetCore *nwc = dynamic_cast<NWidgetCore *>(dest);
+			NWidgetCore *nwc = NWidgetCast<NWidgetCore>(dest);
 			if (nwc == nullptr) [[unlikely]] throw std::runtime_error("WPT_SCROLLBAR requires NWidgetCore");
 			nwc->scrollbar_index = nwid.u.widget.index;
 			break;
@@ -3366,8 +1459,8 @@ static std::span<const NWidgetPart>::iterator MakeWidgetTree(std::span<const NWi
 {
 	/* If *parent == nullptr, only the first widget is read and returned. Otherwise, *parent must point to either
 	 * a #NWidgetContainer or a #NWidgetBackground object, and parts are added as much as possible. */
-	NWidgetContainer *nwid_cont = dynamic_cast<NWidgetContainer *>(parent.get());
-	NWidgetBackground *nwid_parent = dynamic_cast<NWidgetBackground *>(parent.get());
+	NWidgetContainer *nwid_cont = NWidgetCast<NWidgetContainer>(parent.get());
+	NWidgetBackground *nwid_parent = NWidgetCast<NWidgetBackground>(parent.get());
 	assert(parent == nullptr || (nwid_cont != nullptr && nwid_parent == nullptr) || (nwid_cont == nullptr && nwid_parent != nullptr));
 
 	while (nwid_begin != nwid_end) {
@@ -3437,7 +1530,7 @@ std::unique_ptr<NWidgetBase> MakeWindowNWidgetTree(std::span<const NWidgetPart> 
 	nwid_begin = MakeWidgetTree(nwid_begin, nwid_end, nwid);
 	assert(nwid != nullptr);
 
-	NWidgetHorizontal *hor_cont = dynamic_cast<NWidgetHorizontal *>(nwid.get());
+	NWidgetHorizontal *hor_cont = NWidgetCast<NWidgetHorizontal>(nwid.get());
 
 	auto root = std::make_unique<NWidgetVertical>();
 	root->Add(std::move(nwid));
@@ -3522,7 +1615,7 @@ void NWidgetContainer::UnfocusWidgets(Window *parent_window)
 	assert(parent_window != nullptr);
 	if (parent_window->nested_focus != nullptr) {
 		for (auto &widget : this->children) {
-			if (parent_window->nested_focus == widget.get()) {
+			if (parent_window->nested_focus == widget) {
 				parent_window->UnfocusFocusedWidget();
 			}
 		}

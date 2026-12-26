@@ -39,12 +39,6 @@ crate::abi::service_table! {
         pub invalidate_window_classes_data: extern "C" fn(u16, i32, bool),
         /// `InvalidateWindowData(cls, number, data, gui_scope)`.
         pub invalidate_window_data: extern "C" fn(u16, i32, i32, bool),
-        /// `w->RaiseWidgetWhenLowered(widget_index)`.
-        pub raise_widget_when_lowered: extern "C" fn(*mut WindowRecord, WidgetID),
-        /// `w->SetWidgetDirty(widget_index)`.
-        pub set_widget_dirty: extern "C" fn(*const WindowRecord, WidgetID),
-        /// `w->SetWidgetDisabledState(widget_index, disab_stat)`.
-        pub set_widget_disabled_state: extern "C" fn(*mut WindowRecord, WidgetID, bool),
         /// `SetWindowClassesDirty(cls)`.
         pub set_window_classes_dirty: extern "C" fn(u16),
         /// `SetWindowDirty(cls, number)`.
@@ -83,15 +77,6 @@ extern "C" fn unbound_invalidate_window_classes_data(_: u16, _: i32, _: bool) {
 extern "C" fn unbound_invalidate_window_data(_: u16, _: i32, _: i32, _: bool) {
     std::process::abort()
 }
-extern "C" fn unbound_raise_widget_when_lowered(_: *mut WindowRecord, _: WidgetID) {
-    std::process::abort()
-}
-extern "C" fn unbound_set_widget_dirty(_: *const WindowRecord, _: WidgetID) {
-    std::process::abort()
-}
-extern "C" fn unbound_set_widget_disabled_state(_: *mut WindowRecord, _: WidgetID, _: bool) {
-    std::process::abort()
-}
 extern "C" fn unbound_set_window_classes_dirty(_: u16) {
     std::process::abort()
 }
@@ -117,9 +102,6 @@ static UNBOUND: Services = Services {
     invalidate_newgrf_inspect_window: unbound_invalidate_newgrf_inspect_window,
     invalidate_window_classes_data: unbound_invalidate_window_classes_data,
     invalidate_window_data: unbound_invalidate_window_data,
-    raise_widget_when_lowered: unbound_raise_widget_when_lowered,
-    set_widget_dirty: unbound_set_widget_dirty,
-    set_widget_disabled_state: unbound_set_widget_disabled_state,
     set_window_classes_dirty: unbound_set_window_classes_dirty,
     set_window_dirty: unbound_set_window_dirty,
     set_window_widget_dirty: unbound_set_window_widget_dirty,
@@ -268,7 +250,6 @@ pub(crate) mod testing {
         InvalidateNewGRFInspectWindow(GrfSpecFeature, u32),
         InvalidateWindowClassesData(WindowClass, i32, bool),
         InvalidateWindowData(WindowClass, WindowNumber, i32, bool),
-        RaiseWidgetWhenLowered(WindowClass, WidgetID),
         SetWindowClassesDirty(WindowClass),
         SetWindowDirty(WindowClass, WindowNumber),
         SetWindowWidgetDirty(WindowClass, WindowNumber, WidgetID),
@@ -353,20 +334,6 @@ pub(crate) mod testing {
     fn window(w: *const WindowRecord) -> WindowRef {
         WindowRef::from_ptr(w.cast_mut()).expect("a window")
     }
-    extern "C" fn raise_widget_when_lowered(w: *mut WindowRecord, widget_index: WidgetID) {
-        push(Effect::RaiseWidgetWhenLowered(
-            window(w).window_class(),
-            widget_index,
-        ));
-    }
-    extern "C" fn set_widget_dirty(w: *const WindowRecord, widget_index: WidgetID) {
-        let w = window(w);
-        push(Effect::SetWindowWidgetDirty(
-            w.window_class(),
-            w.window_number(),
-            widget_index,
-        ));
-    }
     /// A window of a test.
     #[repr(C)]
     struct TestWindow {
@@ -391,14 +358,13 @@ pub(crate) mod testing {
     ) -> WindowRef {
         bind();
         let record = WindowRecord {
-            handler,
             left: place.left,
             top: place.top,
             width: place.right - place.left,
             height: place.bottom - place.top,
             window_number: number,
             window_class: cls,
-            unused: [0; 2],
+            ..WindowRecord::new(handler)
         };
         let window = Box::into_raw(Box::new(TestWindow { record, viewport }));
         WINDOWS_FROM_BACK.with_borrow_mut(|windows| windows.push(window));
@@ -492,14 +458,11 @@ pub(crate) mod testing {
         invalidate_newgrf_inspect_window,
         invalidate_window_classes_data,
         invalidate_window_data,
-        raise_widget_when_lowered,
-        set_widget_dirty,
         set_window_classes_dirty,
         set_window_dirty,
         set_window_widget_dirty,
         window_from_back,
         window_viewport,
-        ..Services::TEST_TABLE
     };
 
     /// Bind the recording table once for the process. The first binding stays, so a test that

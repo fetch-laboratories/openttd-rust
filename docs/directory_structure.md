@@ -20,24 +20,18 @@ your operating system:
         - `C:\My Documents\OpenTTD` (95, 98, ME)
         - `C:\Documents and Settings\<username>\My Documents\OpenTTD` (2000, XP)
         - `C:\Users\<username>\Documents\OpenTTD` (7, 8.1, 10, 11)
-    - macOS: `~/Documents/OpenTTD`
     - Linux: `$XDG_DATA_HOME/openttd` which is usually `~/.local/share/openttd`
        when built with XDG base directory support, otherwise `~/.openttd`
 3. The shared directory
     - Windows:
         - `C:\Documents and Settings\All Users\Shared Documents\OpenTTD` (2000, XP)
         - `C:\Users\Public\Documents\OpenTTD` (7, 8.1, 10, 11)
-    - macOS: `/Library/Application Support/OpenTTD`
     - Linux: not available
 4. The binary directory (where the OpenTTD executable is)
     - Windows: `C:\Program Files\OpenTTD`
     - Linux: `/usr/games`
 5. The installation directory (Linux only)
     - Linux: `/usr/share/games/openttd`
-6. The application bundle (macOS only)
-
-    It includes the OpenTTD files (grf+lng) and it will work as long as they
-    are not touched
 
 Different types of data or extensions go into different subdirectories of the
 chosen main OpenTTD directory:

@@ -54,7 +54,7 @@
 #define WM_DPICHANGED 0x02E0
 #endif
 
-bool _window_maximize;
+extern "C" bool _window_maximize; ///< Rust's static (video_driver.rs), read and written in place.
 static Dimension _bck_resolution;
 DWORD _imm_props;
 

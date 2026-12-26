@@ -26,6 +26,7 @@ static void CommandObserve(Commands cmd, const CommandCost &cost, TileIndex tile
 #include "news_gui.h"
 #include "string_func.h"
 #include "cargo-pool-fixture.hpp"
+#include "command-fixture.hpp"
 #include "vehicle-record-fixture.hpp"
 #ifdef WITH_RUST
 #include "rust/console_ffi.h"

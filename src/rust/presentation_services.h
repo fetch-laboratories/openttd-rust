@@ -10,7 +10,6 @@
 #define RUST_PRESENTATION_SERVICES_H
 #include "../string_func.h"
 #include "../debug.h"
-#include "../texteff.hpp"
 #include "../gfx_func.h"
 #include "../town_type.h"
 #include "../window_func.h"
@@ -20,6 +19,4 @@ inline void OpenTTDInvalidateTownView(uint16_t town) noexcept { InvalidateWindow
 inline void RustResetWindowSystem() noexcept { ResetWindowSystem(); }
 inline void RustSetupColoursAndInitialWindow() noexcept { SetupColoursAndInitialWindow(); }
 inline size_t RustUtf8Length(const uint8_t *text, size_t length) noexcept { return Utf8StringLength(std::string_view(reinterpret_cast<const char *>(text), length)); }
-inline void RustCostOrIncomeAnimation(int32_t x, int32_t y, int32_t z, int64_t amount) noexcept { ShowCostOrIncomeAnimation(x, y, z, Money(amount)); }
-inline void RustFeederIncomeAnimation(int32_t x, int32_t y, int32_t z, int64_t transfer, int64_t income) noexcept { ShowFeederIncomeAnimation(x, y, z, Money(transfer), Money(income)); }
 #endif /* RUST_PRESENTATION_SERVICES_H */

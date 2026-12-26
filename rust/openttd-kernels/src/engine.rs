@@ -54,7 +54,7 @@ use crate::road::availability::{add_date_introduced_road_types, get_company_road
 use crate::road::get_road_type_info;
 use crate::road_type::RoadType;
 use crate::script_event_types::ScriptEvent;
-use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost};
+use crate::services::{CalendarYmd, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::strings_func::get_encoded_string;
@@ -1454,107 +1454,6 @@ pub extern "C" fn openttd_rust_engine_monthly(s: &Services) {
 pub extern "C" fn openttd_rust_engine_clear_hidden(s: &Services, cid: u8) {
     hit(ENGINE_ENTRIES);
     clear_engines_hidden_flag_of_company(s, CompanyID::from_base(cid));
-}
-
-/// `CmdSetVehicleVisibility`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_visibility(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-    hide: bool,
-) {
-    hit(ENGINE_ENTRIES);
-    let cmd = CmdSetVehicleVisibility {
-        engine_id: EngineID::from_base(engine_id),
-        hide,
-    };
-    cmd_set_vehicle_visibility(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
-}
-
-/// `CmdWantEnginePreview`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_want_preview(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-) {
-    hit(ENGINE_ENTRIES);
-    let cmd = CmdWantEnginePreview {
-        engine_id: EngineID::from_base(engine_id),
-    };
-    cmd_want_engine_preview(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
-}
-
-/// `CmdEngineCtrl`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_control(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-    company_id: u8,
-    allow: bool,
-) {
-    hit(ENGINE_ENTRIES);
-    let cmd = CmdEngineCtrl {
-        engine_id: EngineID::from_base(engine_id),
-        company_id: CompanyID::from_base(company_id),
-        allow,
-    };
-    cmd_engine_ctrl(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
-}
-
-/// `CmdRenameEngine`.
-///
-/// # Safety
-/// `text` is readable for its length, and may be null only when empty.
-#[allow(unsafe_code, reason = "the exported symbol and its borrowed text")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-    text: ByteSpan,
-) {
-    hit(ENGINE_ENTRIES);
-    let text: &[u8] = if text.size == 0 {
-        &[]
-    } else {
-        // SAFETY: The caller's contract: the command's string, live for the call.
-        unsafe { std::slice::from_raw_parts(text.data, text.size) }
-    };
-    let cmd = CmdRenameEngine {
-        engine_id: EngineID::from_base(engine_id),
-        text,
-    };
-    cmd_rename_engine(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
 }
 
 /// `IsEngineBuildable`.

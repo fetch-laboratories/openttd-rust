@@ -34,7 +34,7 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
-use crate::services::{CommandCost, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{TreePlacer, settings_client, settings_game};
 use crate::sound::snd_play_tile_fx;
@@ -142,19 +142,17 @@ pub struct TreeServices {
     pub sin: extern "C" fn(f32) -> f32,
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The parameters of `CmdPlantTree`, in the original's order.
-    "OpenTTDPlantTreeArgs" ["probe"] => pub struct CmdPlantTree {
-        /// End tile of area-drag.
-        pub tile: TileIndex,
-        /// Start tile of area-drag of tree plantation.
-        pub start_tile: TileIndex,
-        /// Tree type, `TREE_INVALID` means random.
-        pub tree_to_plant: u8,
-        /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
-        pub diagonal: bool,
-    }
+/// The parameters of `CmdPlantTree`, in the original's order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdPlantTree {
+    /// End tile of area-drag.
+    pub(crate) tile: TileIndex,
+    /// Start tile of area-drag of tree plantation.
+    pub(crate) start_tile: TileIndex,
+    /// Tree type, `TREE_INVALID` means random.
+    pub(crate) tree_to_plant: u8,
+    /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
+    pub(crate) diagonal: bool,
 }
 
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
@@ -1545,32 +1543,6 @@ pub unsafe extern "C" fn openttd_rust_trees_place_group(
         count,
         set_zone,
     )
-}
-
-/// `CmdPlantTree`, writing its result to the native slot `out`.
-/// # Safety
-/// Tables are live and immutable; game thread only. Services are `noexcept`. `args` and the
-/// native result slot live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_trees_cmd_plant(
-    flags: u16,
-    args: *const CmdPlantTree,
-    out: *mut CommandCost,
-    services: *const TreeServices,
-    shared: *const Services,
-    commands: *const CommandServices,
-) {
-    // SAFETY: The caller's contract.
-    unsafe {
-        let commands = &*commands;
-        cmd_plant_tree(
-            &Trees::new(services, shared),
-            commands,
-            DoCommandFlags::from_base(flags),
-            &*args,
-            Cost(out, commands.cost),
-        );
-    }
 }
 
 crate::abi::layouts! {

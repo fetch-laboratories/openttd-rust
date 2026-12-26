@@ -223,7 +223,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     from .console_adapter import console_adapter
 
     return console_adapter(
-        build, folder, env, ROOT / "tools/simulation/water-console.cpp", "ships"
+        build,
+        folder,
+        env,
+        ROOT / "tools/simulation/water-console.cpp",
+        "ships",
+        native_test_support=True,
     )
 
 

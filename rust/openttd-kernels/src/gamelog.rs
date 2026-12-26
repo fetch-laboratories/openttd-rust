@@ -536,7 +536,7 @@ pub(crate) fn oldver(savegame_type: SavegameType) {
 }
 
 /// `Setting`: logs change in game settings. Only non-networksafe settings are logged.
-fn setting(name: &[u8], oldval: i32, newval: i32) {
+pub(crate) fn setting(name: &[u8], oldval: i32, newval: i32) {
     native_assert!(action_type() == GamelogActionType::GLAT_SETTING);
 
     change(LoggedChange::SettingChanged(LoggedChangeSettingChanged {

@@ -1,5 +1,3 @@
-add_subdirectory(settings)
-
 add_files(
     airporttile_ids.h
     bridge_land.h

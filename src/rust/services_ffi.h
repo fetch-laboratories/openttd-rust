@@ -33,8 +33,6 @@ static_assert(std::is_trivially_copyable_v<OpenTTDEconomyDate> && std::is_standa
 #endif
 
 enum Slope : uint8_t;
-/** Pool ID and its coordinate on the dimension being split. */
-struct OpenTTDKdtreeKey { uint16_t coordinate; uint16_t id; };
 struct OpenTTDCalendarYMD { int32_t year; uint8_t month, day; };
 struct OpenTTDFoundationSlope { int32_t z; Slope slope; };
 /* The tables C++ fills for Rust are defined in shared_services_table.h, which only the C++ that fills or calls them includes. */

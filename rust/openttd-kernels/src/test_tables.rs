@@ -211,12 +211,9 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     sprite_groups: unreachable0,
     // Native library operations.
     init_thread: unreachable1,
-    kdtree_partition: unreachable2,
     network_client_info: unreachable1,
     string_data: unreachable2,
     utf8_length: unreachable2,
-    // Presentation: cost animation.
-    cost_animation: unreachable4,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,
@@ -502,7 +499,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 
 /// `crate::cargo_payment::Services` with every callback unreachable.
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
-    feeder_animation: unreachable5,
     finance: ptr::null(),
     resolver: ptr::null(),
     shared: ptr::null(),
@@ -557,10 +553,8 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
-    set_sound_ini_set: unreachable1,
     sound: unreachable0,
     sound_has_output: unreachable0,
-    sound_ini_set_empty: unreachable0,
     vehicle_calendar_tables: unreachable0,
     window_tick: unreachable0,
 

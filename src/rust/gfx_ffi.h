@@ -36,13 +36,14 @@ void OPENTTD_RUST_CALL openttd_rust_draw_dirty_blocks();
 void OPENTTD_RUST_CALL openttd_rust_draw_mouse_cursor();
 void OPENTTD_RUST_CALL openttd_rust_draw_rect_outline(const Rect *r, uint8_t colour, int32_t width, int32_t dash);
 void OPENTTD_RUST_CALL openttd_rust_draw_sprite(uint32_t img, uint32_t pal, int32_t x, int32_t y, const SubSprite *sub, int8_t zoom);
-uint8_t OPENTTD_RUST_CALL openttd_rust_draw_sprite_to_rgba_buffer(uint32_t sprite_id, int8_t zoom, uint32_t *(OPENTTD_RUST_CALL *allocate)(void *target, size_t count) noexcept, void *target);
 void OPENTTD_RUST_CALL openttd_rust_draw_sprite_viewport(uint32_t img, uint32_t pal, int32_t x, int32_t y, const SubSprite *sub);
 int32_t OPENTTD_RUST_CALL openttd_rust_draw_string(int32_t left, int32_t right, int32_t top, OpenTTDByteSpan str, const TextStyle *style);
 int32_t OPENTTD_RUST_CALL openttd_rust_draw_string_multi_line(const Rect *r, OpenTTDByteSpan str, const TextStyle *style);
 uint8_t OPENTTD_RUST_CALL openttd_rust_draw_string_multi_line_with_clipping(const Rect *r, OpenTTDByteSpan str, const TextStyle *style);
 uint8_t OPENTTD_RUST_CALL openttd_rust_fill_draw_pixel_info(DrawPixelInfo *n, int32_t left, int32_t top, int32_t width, int32_t height);
+void OPENTTD_RUST_CALL openttd_rust_get_scaled_sprite_size(uint32_t sprid, Dimension *size);
 void OPENTTD_RUST_CALL openttd_rust_get_sprite_size(uint32_t sprid, Point *offset, int8_t zoom, Dimension *size);
+void OPENTTD_RUST_CALL openttd_rust_get_square_scaled_sprite_size(uint32_t sprid, Dimension *size);
 void OPENTTD_RUST_CALL openttd_rust_get_string_bounding_box(OpenTTDByteSpan str, FontSize start_fontsize, Dimension *size);
 int32_t OPENTTD_RUST_CALL openttd_rust_get_string_height(OpenTTDByteSpan str, int32_t maxw, FontSize fontsize);
 int32_t OPENTTD_RUST_CALL openttd_rust_get_string_line_count(OpenTTDByteSpan str, int32_t maxw);
@@ -62,7 +63,6 @@ void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor(uint32_t sprite, uint32_t p
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor_busy(bool busy);
 void OPENTTD_RUST_CALL openttd_rust_undraw_mouse_cursor();
 uint8_t OPENTTD_RUST_CALL openttd_rust_update_cursor_position(int32_t x, int32_t y);
-void OPENTTD_RUST_CALL openttd_rust_update_cursor_position_relative(int32_t delta_x, int32_t delta_y);
 void OPENTTD_RUST_CALL openttd_rust_update_gui_zoom();
 }
 #endif /* RUST_GFX_FFI_H */

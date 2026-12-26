@@ -14,9 +14,6 @@
 #include "string_type.h"
 #include "newgrf_config.h"
 
-struct IniFile;
-struct CompanySettings;
-struct WindowDesc;
 
 void IConsoleSetSetting(std::string_view name, std::string_view value, bool force_newgame = false);
 void IConsoleSetSetting(std::string_view name, int32_t value);
@@ -26,16 +23,9 @@ void IConsoleListSettings(std::string_view prefilter);
 void LoadFromConfig(bool minimal = false);
 void SaveToConfig();
 
-void IniLoadWindowSettings(IniFile &ini, std::string_view grpname, WindowDesc *desc);
-void IniSaveWindowSettings(IniFile &ini, std::string_view grpname, WindowDesc *desc);
-
 StringList GetGRFPresetList();
 OwnedGRFConfigList LoadGRFPresetFromConfig(std::string_view config_name);
 void SaveGRFPresetToConfig(std::string_view config_name, GRFConfigList &config);
 void DeleteGRFPresetFromConfig(std::string_view config_name);
-
-void SetDefaultCompanySettings(CompanyID cid, CompanySettings *settings);
-
-void SyncCompanySettings(const CompanySettings *settings);
 
 #endif /* SETTINGS_FUNC_H */

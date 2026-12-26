@@ -7,9 +7,11 @@
 #include "../rust/subsidy_table.h"
 #include "../rust/service_table_check.hpp"
 #include "../company_type.h"
+#include "../core/geometry_type.hpp"
 #include "../newgrf_text_type.h"
 #include "abi-visit-OpenTTDSubsidyServices.hpp"
 #include "../settings_type.h"
+#include "../rust/settings_ffi.h"
 #include "../rust/settings_table_ffi.h"
 #include "../rust/newgrf_vehicle_table.h"
 #include "../rust/landscape_command_ffi.h"
@@ -47,8 +49,9 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle_cmd) \
 	X(vehiclelist) \
 	X(viewport) \
-	X(window_handler) \
 	X(window_openers) \
+	X(widget) \
+	X(window) \
 	X(engine) \
 	X(engine_capabilities) \
 	X(aircraft_cmd) \

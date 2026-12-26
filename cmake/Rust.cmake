@@ -31,49 +31,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     set(RUST_PLATFORM_CHECK "defined(__linux__) && defined(__GLIBC__)")
     set(RUST_CHECK_HEADERS "#include <features.h>")
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    if(NOT RUST_HOST STREQUAL "aarch64-apple-darwin" OR
-       NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-        message(FATAL_ERROR "The Rust build requires native macOS with exactly CMAKE_OSX_ARCHITECTURES=arm64; universal and Intel targets are unsupported")
-    endif()
-    if(CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS "11.0")
-        message(FATAL_ERROR "Rust macOS arm64 requires a deployment target of at least 11.0")
-    endif()
-    if(IS_ABSOLUTE "${CMAKE_OSX_SYSROOT}")
-        set(RUST_SDKROOT "${CMAKE_OSX_SYSROOT}")
-    else()
-        if(CMAKE_OSX_SYSROOT)
-            set(RUST_SDK_NAME "${CMAKE_OSX_SYSROOT}")
-        else()
-            set(RUST_SDK_NAME macosx)
-        endif()
-        execute_process(COMMAND xcrun --sdk "${RUST_SDK_NAME}" --show-sdk-path
-            OUTPUT_VARIABLE RUST_SDKROOT OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE RUST_RESULT)
-        if(NOT RUST_RESULT EQUAL 0)
-            message(FATAL_ERROR "Cannot resolve the configured macOS SDK")
-        endif()
-    endif()
-    if(NOT IS_DIRECTORY "${RUST_SDKROOT}")
-        message(FATAL_ERROR "Configured macOS SDK does not exist: ${RUST_SDKROOT}")
-    endif()
-    # Both compilers consume the same SDK and deployment minimum.
-    set(CMAKE_OSX_SYSROOT "${RUST_SDKROOT}" CACHE PATH "macOS SDK" FORCE)
-    list(APPEND RUST_BUILD_ENV "SDKROOT=${RUST_SDKROOT}" "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
-    string(REPLACE "." ";" RUST_MIN_COMPONENTS "${CMAKE_OSX_DEPLOYMENT_TARGET}")
-    list(LENGTH RUST_MIN_COMPONENTS RUST_MIN_COUNT)
-    list(GET RUST_MIN_COMPONENTS 0 RUST_MIN_MAJOR)
-    set(RUST_MIN_MINOR 0)
-    set(RUST_MIN_PATCH 0)
-    if(RUST_MIN_COUNT GREATER 1)
-        list(GET RUST_MIN_COMPONENTS 1 RUST_MIN_MINOR)
-    endif()
-    if(RUST_MIN_COUNT GREATER 2)
-        list(GET RUST_MIN_COMPONENTS 2 RUST_MIN_PATCH)
-    endif()
-    math(EXPR RUST_MIN_MACRO "${RUST_MIN_MAJOR} * 10000 + ${RUST_MIN_MINOR} * 100 + ${RUST_MIN_PATCH}")
-    set(RUST_ARCH_CHECK "defined(__aarch64__)")
-    set(RUST_PLATFORM_CHECK "defined(__APPLE__) && TARGET_OS_OSX && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ == ${RUST_MIN_MACRO}")
-    set(RUST_CHECK_HEADERS "#include <TargetConditionals.h>")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     # WindowsRust selected CRT and x64 before target creation; compiler macros
     # below validate that target.
@@ -110,7 +67,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     endif()
     list(APPEND RUST_BUILD_ENV "RUSTFLAGS=-C target-feature=+crt-static" "--unset=CARGO_ENCODED_RUSTFLAGS")
 else()
-    message(FATAL_ERROR "The Rust build supports native GNU/Linux, macOS arm64 and validated Windows MSVC only")
+    message(FATAL_ERROR "The Rust build supports native GNU/Linux and validated Windows MSVC only")
 endif()
 include(CheckCXXSourceCompiles)
 unset(RUST_CXX_TARGET_MATCHES CACHE)
@@ -126,11 +83,11 @@ set(RUST_CRT "${RUST_CRT}" CACHE INTERNAL "Validated native CRT policy" FORCE)
 set(RUST_EFFECTIVE_FLAGS "${RUST_EFFECTIVE_FLAGS}" CACHE INTERNAL "Direct rustc and Cargo target flags" FORCE)
 set(RUST_PLATFORM "${CMAKE_SYSTEM_NAME}" CACHE INTERNAL "Validated C++ platform" FORCE)
 set(RUST_POINTER_WIDTH "${CMAKE_SIZEOF_VOID_P}" CACHE INTERNAL "Validated C++ pointer bytes" FORCE)
-file(WRITE "${CMAKE_BINARY_DIR}/rust-toolchain.txt" "${RUST_VERSION}\ntarget=${RUST_TARGET}\ncrt=${RUST_CRT}\nflags=${RUST_EFFECTIVE_FLAGS}\narchitecture=${CMAKE_OSX_ARCHITECTURES}\npointer_bytes=${RUST_POINTER_WIDTH}\nsdk=${RUST_SDKROOT}\ndeployment_target=${CMAKE_OSX_DEPLOYMENT_TARGET}\n")
+file(WRITE "${CMAKE_BINARY_DIR}/rust-toolchain.txt" "${RUST_VERSION}\ntarget=${RUST_TARGET}\ncrt=${RUST_CRT}\nflags=${RUST_EFFECTIVE_FLAGS}\npointer_bytes=${RUST_POINTER_WIDTH}\n")
 # Makefiles do not track command-line/environment changes as output dependencies.
 # Generate a content-stable configuration file and invalidate the release crate
-# only when its effective configuration changes, including SDK-only changes.
-set(RUST_CONFIGURATION "compiler=${RUSTC_EXECUTABLE}\ncargo=${CARGO_EXECUTABLE}\n${RUST_VERSION}target=${RUST_TARGET}\ncrt=${RUST_CRT}\nflags=${RUST_EFFECTIVE_FLAGS}\nsdk=${RUST_SDKROOT}\ndeployment=${CMAKE_OSX_DEPLOYMENT_TARGET}\n")
+# only when its effective configuration changes.
+set(RUST_CONFIGURATION "compiler=${RUSTC_EXECUTABLE}\ncargo=${CARGO_EXECUTABLE}\n${RUST_VERSION}target=${RUST_TARGET}\ncrt=${RUST_CRT}\nflags=${RUST_EFFECTIVE_FLAGS}\n")
 # Native _DEBUG is a build-time choice in Rust too: Debug selects the original
 # TileAdd's coordinate reconstruction and assertions (map.cpp). services_ffi.h
 # rejects a translation unit whose _DEBUG differs from the archive's feature.
@@ -197,6 +154,11 @@ if(RUST_FEATURES)
 endif()
 string(TOUPPER "${RUST_TARGET}" RUST_TARGET_ENV)
 string(REPLACE "-" "_" RUST_TARGET_ENV "${RUST_TARGET_ENV}")
+if(OPTION_DEDICATED)
+    # The [pre-amble] conditions of the setting tables read it.
+    list(APPEND RUST_BUILD_ENV "OPENTTD_DEDICATED=1")
+    string(APPEND RUST_CONFIGURATION "dedicated\n")
+endif()
 set(RUST_CONFIGURATION_ENV RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC_WRAPPER
     RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTFLAGS
     "CARGO_TARGET_${RUST_TARGET_ENV}_RUSTFLAGS" "CARGO_TARGET_${RUST_TARGET_ENV}_LINKER"
@@ -235,6 +197,8 @@ file(GLOB RUST_BUILD_SCRIPT_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*
 file(GLOB_RECURSE RUST_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*.rs" "${CMAKE_SOURCE_DIR}/rust/*/Cargo.toml")
 # openttd-kernels' build script derives table::strings from the master language file.
 set(RUST_MASTER_LANG_FILE "${CMAKE_SOURCE_DIR}/src/lang/english.txt")
+# And table::settings from the setting tables.
+file(GLOB RUST_SETTING_TABLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/table/settings/*.ini")
 # Track only manifest/toolchain/build-script files as configure dependencies; content edits
 # to .rs files trigger the build-time custom commands without a full CMake reconfigure.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_MANIFEST_INPUTS} ${RUST_BUILD_SCRIPT_INPUTS}
@@ -296,12 +260,16 @@ add_custom_command(OUTPUT "${RUST_ARCHIVE}"
         "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "-DFEATURES=${RUST_FEATURES}"
         -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+    DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" ${RUST_SETTING_TABLES} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
         "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
         "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
         "${CMAKE_BINARY_DIR}/rust-build-configuration.txt"
     COMMENT "Building shared Rust algorithms for ${RUST_TARGET}" VERBATIM)
 add_custom_target(openttd_rust_build DEPENDS "${RUST_ARCHIVE}")
+if(OPTION_TOOLS_ONLY)
+    # No program of a generators-only build links the archive; its checks still read it.
+    add_dependencies(tools openttd_rust_build)
+endif()
 add_library(openttd_rust STATIC IMPORTED)
 set_target_properties(openttd_rust PROPERTIES IMPORTED_LOCATION "${RUST_ARCHIVE}")
 add_dependencies(openttd_rust openttd_rust_build)
@@ -317,21 +285,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     endforeach()
     target_link_options(openttd_rust INTERFACE "SHELL:${RUST_NATIVE_OPTIONS}")
 else()
-    # Keep framework pairs intact if a future pinned standard library requires them.
-    set(RUST_FRAMEWORK_NEXT FALSE)
     foreach(RUST_LIB IN LISTS RUST_NATIVE_LIBS)
-        if(RUST_FRAMEWORK_NEXT)
-            target_link_options(openttd_rust INTERFACE "SHELL:-framework ${RUST_LIB}")
-            set(RUST_FRAMEWORK_NEXT FALSE)
-        elseif(RUST_LIB STREQUAL "-framework")
-            set(RUST_FRAMEWORK_NEXT TRUE)
-        else()
-            target_link_libraries(openttd_rust INTERFACE "${RUST_LIB}")
-        endif()
+        target_link_libraries(openttd_rust INTERFACE "${RUST_LIB}")
     endforeach()
-    if(RUST_FRAMEWORK_NEXT)
-        message(FATAL_ERROR "Incomplete Rust framework link flag")
-    endif()
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND OpusFile_FOUND)
     # vcpkg's static library is on no search path and needs opus and ogg, which its target names.
@@ -366,7 +322,7 @@ elseif(NOT OPTION_TOOLS_ONLY)
             "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-native-test-build-configuration.txt"
             -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+        DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}" ${RUST_SETTING_TABLES} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
             "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
             "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
             "${CMAKE_BINARY_DIR}/rust-native-test-build-configuration.txt"

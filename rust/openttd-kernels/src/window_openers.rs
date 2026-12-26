@@ -10,10 +10,13 @@
 //!
 //! Every entry is a synchronous call that can run handlers of windows, so no borrow of game or
 //! window state lasts over one. The Rust function of each entry stands in the module of its
-//! original header, but for that of `smallmap_gui.cpp`, which has no module yet.
+//! original header, or here if that has none yet.
 
 use crate::game_state::ServiceSlot;
 use crate::services::ByteSpan;
+use crate::signs_type::SignID;
+use crate::station_type::StationID;
+use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window_gui::WindowRecord;
 
@@ -25,8 +28,16 @@ crate::abi::service_table! {
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
         /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
         pub gui_show_tooltips: extern "C" fn(*mut WindowRecord, ByteSpan, u8),
+        /// `HandleClickOnSign(Sign::Get(si))`.
+        pub handle_click_on_sign: extern "C" fn(SignID),
+        /// `ShowStationViewWindow(station)`.
+        pub show_station_view_window: extern "C" fn(StationID),
+        /// `ShowTownViewWindow(town)`.
+        pub show_town_view_window: extern "C" fn(TownID),
         /// `ShowVehicleViewWindow(v)`.
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
+        /// `ShowWaypointWindow(Waypoint::Get(wp))`.
+        pub show_waypoint_window: extern "C" fn(StationID),
         /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
         pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartStopVehicle(v, texteffect)`.
@@ -59,4 +70,24 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
 /// current center of the viewport, if it is open.
 pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
+}
+
+/// `HandleClickOnSign` (`signs_func.h`): handle clicking on a sign.
+pub(crate) fn handle_click_on_sign(si: SignID) {
+    (openers().handle_click_on_sign)(si);
+}
+
+/// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.
+pub(crate) fn show_station_view_window(station: StationID) {
+    (openers().show_station_view_window)(station);
+}
+
+/// `ShowTownViewWindow` (`town.h`): opens the window of a town.
+pub(crate) fn show_town_view_window(town: TownID) {
+    (openers().show_town_view_window)(town);
+}
+
+/// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
+pub(crate) fn show_waypoint_window(wp: StationID) {
+    (openers().show_waypoint_window)(wp);
 }

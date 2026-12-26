@@ -12,11 +12,6 @@
 
 #include "squirrel.hpp"
 
-#if defined(__APPLE__)
-/* Which idiotic system makes 'require' a macro? :s Oh well.... */
-#undef require
-#endif /* __APPLE__ */
-
 /**
  * By default we want to give a set of standard commands to a SQ script.
  * Most of them are easy wrappers around internal functions. Of course we

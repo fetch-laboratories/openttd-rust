@@ -32,7 +32,7 @@ pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
 /// `Support8bpp`: modes for 8bpp support.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Support8bpp(u8);
+pub struct Support8bpp(pub(crate) u8);
 impl Support8bpp {
     /// No support for 8bpp by OS or hardware, force 32bpp blitters.
     pub const S8BPP_NONE: Self = Self(0);
@@ -245,6 +245,13 @@ pub struct PixelColour {
     pub p: u8,
 }
 
+impl PixelColour {
+    /// `ToTextColour`.
+    pub(crate) const fn to_text_colour(self) -> TextColour {
+        TextColour(self.p as u16 | TextColour::TC_IS_PALETTE_COLOUR.0)
+    }
+}
+
 /// `PALETTE_ANIM_SIZE`: number of animated colours.
 pub const PALETTE_ANIM_SIZE: u8 = 28;
 /// `PALETTE_ANIM_START`: index in the `_palettes` array from which all animations are taking
@@ -301,6 +308,28 @@ pub struct CursorSprite {
     pub pos: Point,
 }
 
+/// `WindowKeyCodes`: the keys, with the state of the modifier keys.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowKeyCodes(u16);
+impl WindowKeyCodes {
+    /// Page up.
+    pub const WKC_PAGEUP: Self = Self(5);
+    /// Page down.
+    pub const WKC_PAGEDOWN: Self = Self(6);
+    /// End.
+    pub const WKC_END: Self = Self(7);
+    /// Home.
+    pub const WKC_HOME: Self = Self(8);
+    /// Arrow to the left.
+    #[cfg(test)]
+    pub const WKC_LEFT: Self = Self(9);
+    /// Arrow up.
+    pub const WKC_UP: Self = Self(10);
+    /// Arrow down.
+    pub const WKC_DOWN: Self = Self(12);
+}
+
 /// `StringAlignment`: how to align the to-be drawn text.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -327,6 +356,9 @@ impl StringAlignment {
     /// Force the alignment, i.e. don't swap for RTL languages.
     pub const SA_FORCE: Self = Self(1 << 4);
 
+    /// Center both horizontally and vertically.
+    pub const SA_CENTER: Self = Self(Self::SA_HOR_CENTER.0 | Self::SA_VERT_CENTER.0);
+
     /// `self & flag`: whether a flag is set.
     pub(crate) const fn has_flag(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -345,6 +377,11 @@ impl StringAlignment {
     /// `self ^ flag`.
     pub(crate) const fn toggled(self, flag: Self) -> Self {
         Self(self.0 ^ flag.0)
+    }
+
+    /// `self | flag`.
+    pub(crate) const fn with(self, flag: Self) -> Self {
+        Self(self.0 | flag.0)
     }
 }
 

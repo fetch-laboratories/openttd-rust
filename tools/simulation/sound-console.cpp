@@ -79,13 +79,23 @@ static std::string_view NameOf(const auto &set)
 	}
 }
 
+/** The name of the configured set. */
+static std::string_view ConfiguredSet()
+{
+#ifdef WITH_RUST
+	return RustBytesView(_base_sounds_ini_set);
+#else
+	return BaseSounds::ini_set;
+#endif
+}
+
 /** Use the set with the name, whose place in the list depends on the order of the folder. */
 static void UseSet(std::string_view name)
 {
 	for (int i = 0; i < BaseSounds::GetNumSets(); i++) {
 		if (NameOf(*BaseSounds::GetSet(i)) != name) continue;
 		ChangeSoundSet(i);
-		fmt::print(stderr, "SOUND set {} {}\n", name, BaseSounds::GetIndexOfUsedSet() == i && BaseSounds::ini_set == name);
+		fmt::print(stderr, "SOUND set {} {}\n", name, BaseSounds::GetIndexOfUsedSet() == i && ConfiguredSet() == name);
 		return;
 	}
 	fmt::print(stderr, "SOUND set {} is missing\n", name);

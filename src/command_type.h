@@ -465,7 +465,6 @@ template <Commands Tcmd> struct CommandTraits;
 		using Args = typename CommandFunctionTraitHelper<ProcType>::Args; \
 		using RetTypes = typename CommandFunctionTraitHelper<ProcType>::RetTypes; \
 		static constexpr Commands cmd = cmd_; \
-		static constexpr auto &proc = proc_; \
 		static constexpr CommandFlags flags = flags_; \
 		static constexpr CommandType type = type_; \
 		static inline constexpr std::string_view name = #proc_; \

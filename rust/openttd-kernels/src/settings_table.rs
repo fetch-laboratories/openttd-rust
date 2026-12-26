@@ -1,13 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Simulation callbacks of `settings_table.cpp` and the setting commands of `settings.cpp`.
+//! The callbacks of `settings_table.cpp`, which the rows of [`crate::table::settings`] name, and
+//! the setting commands of `settings.cpp`.
 //!
-//! Native setting descriptors stay opaque: lookup, validation and `IntSettingDesc::ChangeValue`
-//! are whole native operations, and `ChangeValue` reenters these callbacks.
+//! The callbacks have the original's parameters, so what they reach is the table C++ binds once
+//! for the process, before `main`. A change of a setting ([`crate::settings`]) calls them, and
+//! they may change other settings.
 //!
 //! Contract: every entry runs under the game-state mutex on the thread that changes the
-//! setting. The tables and the addresses in them live for the process; each field-sized load or
+//! setting; a callback that only describes a value also runs in the crash handler. The tables
+//! and the addresses in them live for the process; each field-sized load or
 //! store through an address ends before the next call. No borrow of Rust state spans
-//! `ChangeValue`, which reenters these callbacks, or a window call or an error message. The map
+//! a callback, or a window call or an error message. The map
 //! is reached through an entry-local `World` whose descriptor no call these entries make resets
 //! or reallocates, and a vehicle walk holds no reference across its body; no body here allocates
 //! or frees a vehicle.
@@ -23,7 +26,9 @@ use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
-use crate::gfx_func::screen::mark_whole_screen_dirty;
+use crate::game_state::ServiceSlot;
+use crate::gfx_func::screen::{adjust_gui_zoom, mark_whole_screen_dirty};
+use crate::industrytype::NativeVec;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
 use crate::order_func::get_service_interval_clamped;
@@ -36,36 +41,45 @@ use crate::order_func::{
 };
 use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
-use crate::services::Cost;
-use crate::services::{ByteSpan, CommandCost};
+use crate::script_info::ScriptInfoKind;
+use crate::script_scanner::registry;
+use crate::services::{ByteSpan, Cost};
 use crate::session::game_mode;
+use crate::settings::{get_company_setting_from_name, get_setting_from_name, parse_one_of_many};
+use crate::settings_internal::IntSettingDesc;
 use crate::settings_type::{
-    CompanySettings, TimekeepingUnits, VehicleDefaultSettings, settings_client, settings_game,
-    settings_newgame,
+    TimekeepingUnits, VehicleDefaultSettings, settings_client, settings_game, settings_newgame,
 };
+use crate::spritecache::gfx_clear_sprite_cache;
 use crate::strings_func::get_encoded_string;
-use crate::strings_type::EncodedString;
+use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::{
     STR_CONFIG_SETTING_DYNAMIC_ENGINES_EXISTING_VEHICLES, STR_CONFIG_SETTING_EDGES_NOT_EMPTY,
-    STR_CONFIG_SETTING_EDGES_NOT_WATER, STR_CONFIG_SETTING_TOO_HIGH_MOUNTAIN,
+    STR_CONFIG_SETTING_EDGES_NOT_WATER,
+    STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_GAMEUNITS_DAYS,
+    STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_GAMEUNITS_SECS,
+    STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_IMPERIAL,
+    STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_KNOTS,
+    STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_METRIC,
+    STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_SI, STR_CONFIG_SETTING_TOO_HIGH_MOUNTAIN,
+    STR_WARNING_NO_SUITABLE_AI,
 };
 use crate::tile_map::{set_tile_height, set_tile_type, tile_height_in};
 use crate::tile_type::TileType;
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::{EconomyDate, EconomyYear, using_wallclock_units};
+use crate::town_type::TownFounding;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{AccelerationModel, VehicleType};
-use crate::window_func::{invalidate_window_classes_data, set_window_classes_dirty};
-use crate::window_type::WindowClass;
+use crate::window_func::{
+    close_window_by_class, close_window_by_id, invalidate_window_classes_data,
+    invalidate_window_data, set_window_classes_dirty,
+};
+use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness::{self, hit};
+use std::ffi::c_void;
 
-/// Opaque native `SettingDesc`: a setting's descriptor, which C++ stores.
-#[repr(C)]
-pub struct SettingDesc {
-    _private: [u8; 0],
-}
-
-/// A range callback's `{min, max}` result.
+/// `IntSettingDesc::GetRange`'s `{min, max}` result, for C++.
 #[repr(C)]
 pub struct Range {
     /// The setting's minimum.
@@ -76,37 +90,77 @@ pub struct Range {
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// What the setting callbacks and commands reach: the owners' tables, the addresses of the
-    /// globals they read and write in place, and the setting-descriptor leaves C++ keeps.
+    /// What the setting callbacks and commands reach: the owners' tables, and the original
+    /// bodies that are still C++.
     "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
-        /// `sd->AsIntSetting()->ChangeValue(settings, value)`, `settings` being the company's
-        /// `&Company::Get(company)->settings`.
-        pub change_company_setting: extern "C" fn(*const SettingDesc, *mut CompanySettings, i32),
-        /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
-        pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
+        /// `BuildLandLegend()`.
+        pub build_land_legend: extern "C" fn(),
         /// The clocks' table.
         pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
         /// The company table.
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
-        /// `GetCompanySettingFromName(name)`.
-        pub company_setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
         /// The engine-loading table.
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
+        /// The network lifecycle's table.
+        pub network: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
+        /// `NetworkServerSendConfigUpdate()`.
+        pub network_server_send_config_update: extern "C" fn(),
+        /// `NetworkUpdateClientName(client_name)`.
+        pub network_update_client_name: extern "C" fn(ByteSpan),
+        /// `NetworkUpdateServerGameType()`.
+        pub network_update_server_game_type: extern "C" fn(),
+        /// `NetworkValidateClientName(client_name)` of a `NativeVec<u8>`, which may change the name.
+        pub network_validate_client_name: extern "C" fn(*mut c_void) -> u8,
+        /// `NetworkValidateServerName(server_name)` of a `NativeVec<u8>`, which may change the name.
+        pub network_validate_server_name: extern "C" fn(*mut c_void) -> u8,
+        /// `PositionMainToolbar(nullptr)`.
+        pub position_main_toolbar: extern "C" fn(),
+        /// `PositionNetworkChatWindow(nullptr)`.
+        pub position_network_chat_window: extern "C" fn(),
+        /// `PositionNewsMessage(nullptr)`.
+        pub position_news_message: extern "C" fn(),
+        /// `PositionStatusbar(nullptr)`.
+        pub position_statusbar: extern "C" fn(),
+        /// `ResetSignalVariant()`.
+        pub reset_signal_variant: extern "C" fn(),
+        /// `SaveToConfig()`.
+        pub save_to_config: extern "C" fn(),
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
-        /// `GetSettingFromName(name)`.
-        pub setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
-        /// `SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)`.
-        pub setting_current: extern "C" fn(*const SettingDesc) -> bool,
-        /// `sd->IsEditable(true)`.
-        pub setting_editable: extern "C" fn(*const SettingDesc) -> bool,
-        /// `sd->IsIntSetting()`.
-        pub setting_int: extern "C" fn(*const SettingDesc) -> bool,
+        /// The session's table.
+        pub session: extern "C" fn() -> &'static crate::session::Services,
         /// The shared table.
         pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
         /// The vehicle transaction table.
         pub transactions: &'static crate::vehicle_transactions::TransactionServices = &crate::test_tables::VEHICLE_TRANSACTION,
     }
+}
+
+/// The table C++ binds.
+pub(crate) static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
+
+/// The bound table.
+#[expect(unsafe_code, reason = "reads the bound native table")]
+pub(crate) fn services() -> &'static Services {
+    // SAFETY: The module's contract: bound before `main`, for the process.
+    unsafe { SERVICES.table() }
+}
+
+/// Bind the table for the process.
+#[expect(unsafe_code, reason = "exports the binding under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_settings_bind(table: *const Services) {
+    SERVICES.exchange(table);
+}
+
+/// `_networking`.
+pub(crate) fn networking() -> bool {
+    (services().company.finance.networking)()
+}
+
+/// `_network_server`.
+pub(crate) fn network_server() -> bool {
+    (services().company.network_server)()
 }
 
 /// `Vehicle::Iterate()`: each live vehicle in pool order. Each step ends before the loop body
@@ -164,8 +218,120 @@ fn show_setting_error(summary_msg: crate::strings_type::StringID) {
     );
 }
 
+/// `SettingTitleWallclock`: switch setting title depending on wallclock setting.
+pub(crate) fn setting_title_wallclock(sd: &IntSettingDesc) -> StringID {
+    wallclock_string(sd.str)
+}
+
+/// `SettingHelpWallclock`: switch setting help depending on wallclock setting.
+pub(crate) fn setting_help_wallclock(sd: &IntSettingDesc) -> StringID {
+    wallclock_string(sd.str_help)
+}
+
+/// `UsingWallclockUnits(_game_mode == GM_MENU) ? str + 1 : str`.
+fn wallclock_string(str: StringID) -> StringID {
+    if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
+        offset(str, 1)
+    } else {
+        str
+    }
+}
+
+/// `str + n`.
+fn offset(str: StringID, n: u32) -> StringID {
+    StringID::from_base(str.base().wrapping_add(n))
+}
+
+/// `SettingsValueVelocityUnit`: setting values for velocity unit localisation.
+pub(crate) fn settings_value_velocity_unit(
+    _: &IntSettingDesc,
+    value: i32,
+) -> (StringID, Option<i32>) {
+    let val = match value {
+        0 => STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_IMPERIAL,
+        1 => STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_METRIC,
+        2 => STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_SI,
+        3 if using_wallclock_units(game_mode() == GameMode::GM_MENU) => {
+            STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_GAMEUNITS_SECS
+        }
+        3 => STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_GAMEUNITS_DAYS,
+        4 => STR_CONFIG_SETTING_LOCALISATION_UNITS_VELOCITY_KNOTS,
+        _ => crate::services_assert::not_reached(),
+    };
+    (val, None)
+}
+
+/// `SettingsValueAbsolute`: a negative value has another string (the one after `strval`).
+pub(crate) fn settings_value_absolute(sd: &IntSettingDesc, value: i32) -> (StringID, Option<i32>) {
+    let str = offset(sd.str_val, u32::from(value >= 0));
+    (str, Some(value.wrapping_abs()))
+}
+
+/// `ServiceIntervalSettingsValueText`: service Interval Settings Default Value displays the
+/// correct units or as a percentage.
+#[expect(
+    unsafe_code,
+    reason = "reads one field of the defaults record in place under the module contract"
+)]
+pub(crate) fn service_interval_settings_value_text(
+    sd: &IntSettingDesc,
+    value: i32,
+) -> (StringID, Option<i32>) {
+    let (vds, _) = vehicle_default_settings(services());
+
+    let str = if value == 0 {
+        offset(sd.str_val, 3)
+    } else if read_field!(vds, servint_ispercent) {
+        offset(sd.str_val, 2)
+    } else if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
+        offset(sd.str_val, 1)
+    } else {
+        sd.str_val
+    };
+    (str, Some(value))
+}
+
+/// `v_PositionMainToolbar`: reposition the main toolbar as the setting changed.
+pub(crate) fn v_position_main_toolbar(_: i32) {
+    if game_mode() != GameMode::GM_MENU {
+        (services().position_main_toolbar)();
+    }
+}
+
+/// `v_PositionStatusbar`: reposition the statusbar as the setting changed.
+pub(crate) fn v_position_statusbar(_: i32) {
+    if game_mode() != GameMode::GM_MENU {
+        let s = services();
+        (s.position_statusbar)();
+        (s.position_news_message)();
+        (s.position_network_chat_window)();
+    }
+}
+
+/// `RedrawSmallmap`: redraw the smallmap after a colour scheme change.
+pub(crate) fn redraw_smallmap(_: i32) {
+    let s = services();
+    (s.build_land_legend)();
+    (s.company.identity.build_owner_legend)();
+    set_window_classes_dirty(WindowClass::WC_SMALLMAP);
+}
+
+/// `UpdateLinkgraphColours`: redraw linkgraph links after a colour scheme change.
+pub(crate) fn update_linkgraph_colours(_: i32) {
+    (crate::gfxinit::grf_services().linkstats_legend)();
+    mark_whole_screen_dirty();
+}
+
+/// `StationSpreadChanged`.
+pub(crate) fn station_spread_changed(_: i32) {
+    let number = WindowNumber::from_base(0);
+    invalidate_window_data(WindowClass::WC_SELECT_STATION, number, 0, false);
+    invalidate_window_data(WindowClass::WC_BUILD_STATION, number, 0, false);
+}
+
 /// `UpdateConsists`.
-fn update_consists(s: &Services) {
+pub(crate) fn update_consists(_: i32) {
+    let s = services();
     for v in vehicles(s) {
         if v.r#type() != VehicleType::VEH_TRAIN {
             continue;
@@ -193,7 +359,8 @@ fn update_consists(s: &Services) {
     clippy::cast_sign_loss,
     reason = "`VehicleDefaultSettings::servint_*` and `SetServiceInterval` take `uint16_t` from the `uint` defaults and the `int` of `CompanyServiceInterval`"
 )]
-fn update_all_service_interval(s: &Services, new_value: i32) {
+pub(crate) fn update_all_service_interval(new_value: i32) {
+    let s = services();
     let (vds, company) = vehicle_default_settings(s);
 
     if new_value != 0 {
@@ -240,8 +407,8 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
     unsafe_code,
     reason = "reads one field of the defaults record in place under the module contract"
 )]
-fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
-    let (vds, _) = vehicle_default_settings(s);
+pub(crate) fn can_update_service_interval(_: VehicleType, new_value: i32) -> bool {
+    let (vds, _) = vehicle_default_settings(services());
 
     /* Test if the interval is valid */
     let interval = i32::from(get_service_interval_clamped(
@@ -257,7 +424,8 @@ fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
     clippy::cast_sign_loss,
     reason = "`Vehicle::SetServiceInterval(uint16_t)` takes the `int32_t` setting value"
 )]
-fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
+pub(crate) fn update_service_interval(kind: VehicleType, new_value: i32) {
+    let s = services();
     let current_company = current_company();
     if game_mode() != GameMode::GM_MENU
         && crate::company_base::is_valid_id(s.shared, current_company)
@@ -278,7 +446,7 @@ fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
 }
 
 /// `GetDefaultServiceInterval`: checks if the service intervals in the settings are specified as
-/// percentages and corrects the default value accordingly. `def` is the descriptor's `sd.def`.
+/// percentages and corrects the default value accordingly.
 #[expect(
     unsafe_code,
     reason = "reads one field of the defaults record in place under the module contract"
@@ -287,8 +455,8 @@ fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
     clippy::cast_possible_wrap,
     reason = "the `order_func.h` defaults are small `uint` constants returned as `int32_t`"
 )]
-fn get_default_service_interval(s: &Services, def: i32, kind: VehicleType) -> i32 {
-    let (vds, _) = vehicle_default_settings(s);
+pub(crate) fn get_default_service_interval(sd: &IntSettingDesc, kind: VehicleType) -> i32 {
+    let (vds, _) = vehicle_default_settings(services());
 
     if read_field!(vds, servint_ispercent) {
         return DEF_SERVINT_PERCENT as i32;
@@ -304,7 +472,7 @@ fn get_default_service_interval(s: &Services, def: i32, kind: VehicleType) -> i3
         };
     }
 
-    def
+    sd.def
 }
 
 /// `GetServiceIntervalRange`.
@@ -316,31 +484,23 @@ fn get_default_service_interval(s: &Services, def: i32, kind: VehicleType) -> i3
     clippy::cast_possible_wrap,
     reason = "the `order_func.h` minimums are small `uint` constants stored as the range's `int32_t`"
 )]
-fn get_service_interval_range(s: &Services) -> Range {
-    let (vds, _) = vehicle_default_settings(s);
+pub(crate) fn get_service_interval_range(_: &IntSettingDesc) -> (i32, u32) {
+    let (vds, _) = vehicle_default_settings(services());
 
     if read_field!(vds, servint_ispercent) {
-        return Range {
-            min: MIN_SERVINT_PERCENT as i32,
-            max: MAX_SERVINT_PERCENT,
-        };
+        return (MIN_SERVINT_PERCENT as i32, MAX_SERVINT_PERCENT);
     }
 
     if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
-        return Range {
-            min: MIN_SERVINT_MINUTES as i32,
-            max: MAX_SERVINT_MINUTES,
-        };
+        return (MIN_SERVINT_MINUTES as i32, MAX_SERVINT_MINUTES);
     }
 
-    Range {
-        min: MIN_SERVINT_DAYS as i32,
-        max: MAX_SERVINT_DAYS,
-    }
+    (MIN_SERVINT_DAYS as i32, MAX_SERVINT_DAYS)
 }
 
 /// `TrainAccelerationModelChanged`.
-fn train_acceleration_model_changed(s: &Services) {
+pub(crate) fn train_acceleration_model_changed(_: i32) {
+    let s = services();
     for v in vehicles(s) {
         if v.r#type() != VehicleType::VEH_TRAIN {
             continue;
@@ -366,7 +526,8 @@ fn train_acceleration_model_changed(s: &Services) {
 
 /// `TrainSlopeSteepnessChanged`: this function updates the train acceleration cache after a
 /// steepness change.
-fn train_slope_steepness_changed(s: &Services) {
+pub(crate) fn train_slope_steepness_changed(_: i32) {
+    let s = services();
     for v in vehicles(s) {
         if v.r#type() == VehicleType::VEH_TRAIN && v.is_front_engine() {
             hit(witness::SETTINGS_SLOPE);
@@ -377,7 +538,8 @@ fn train_slope_steepness_changed(s: &Services) {
 
 /// `RoadVehAccelerationModelChanged`: this function updates realistic acceleration caches when
 /// the setting "Road vehicle acceleration model" is set.
-fn road_veh_acceleration_model_changed(s: &Services) {
+pub(crate) fn road_veh_acceleration_model_changed(_: i32) {
+    let s = services();
     if settings_game().vehicle.roadveh_acceleration_model.get() != AccelerationModel::AM_ORIGINAL {
         for v in vehicles(s) {
             if v.r#type() == VehicleType::VEH_ROAD && v.is_front_engine() {
@@ -395,7 +557,8 @@ fn road_veh_acceleration_model_changed(s: &Services) {
 
 /// `RoadVehSlopeSteepnessChanged`: this function updates the road vehicle acceleration cache
 /// after a steepness change.
-fn road_veh_slope_steepness_changed(s: &Services) {
+pub(crate) fn road_veh_slope_steepness_changed(_: i32) {
+    let s = services();
     for v in vehicles(s) {
         if v.r#type() == VehicleType::VEH_ROAD && v.is_front_engine() {
             hit(witness::SETTINGS_SLOPE);
@@ -404,12 +567,57 @@ fn road_veh_slope_steepness_changed(s: &Services) {
     }
 }
 
+/// `TownFoundingChanged`.
+pub(crate) fn town_founding_changed(_: i32) {
+    let number = WindowNumber::from_base(0);
+    if game_mode() != GameMode::GM_EDITOR
+        && settings_game().economy.found_town.get() == TownFounding::TF_FORBIDDEN
+    {
+        close_window_by_id(WindowClass::WC_FOUND_TOWN, number, true, 0);
+    } else {
+        invalidate_window_data(WindowClass::WC_FOUND_TOWN, number, 0, false);
+    }
+}
+
+/// `ZoomMinMaxChanged`.
+pub(crate) fn zoom_min_max_changed(_: i32) {
+    crate::viewport::movement::constrain_all_viewports_zoom();
+    gfx_clear_sprite_cache();
+    invalidate_window_classes_data(WindowClass::WC_SPRITE_ALIGNER, 0, false);
+    if adjust_gui_zoom(false) {
+        reinit_all_windows(true);
+    }
+}
+
+/// `SpriteZoomMinChanged`.
+pub(crate) fn sprite_zoom_min_changed(_: i32) {
+    gfx_clear_sprite_cache();
+    /* Force all sprites to redraw at the new chosen zoom level */
+    mark_whole_screen_dirty();
+}
+
+/// `InvalidateNewGRFChangeWindows`: update any possible saveload window and delete any newgrf
+/// dialogue as its widget parts might change. Reinit all windows as it allows access to the
+/// newgrf debug button.
+pub(crate) fn invalidate_newgrf_change_windows(_: i32) {
+    invalidate_window_classes_data(WindowClass::WC_SAVELOAD, 0, false);
+    close_window_by_class(WindowClass::WC_GAME_OPTIONS, 0);
+    reinit_all_windows(false);
+}
+
+/// `InvalidateCompanyLiveryWindow`.
+pub(crate) fn invalidate_company_livery_window(_: i32) {
+    invalidate_window_classes_data(WindowClass::WC_COMPANY_COLOUR, -1, false);
+    crate::vehicle_base::reset_vehicle_colour_map(&services().clock.scheduler().pool());
+}
+
 /// `DifficultyNoiseChange`.
 #[expect(
     unsafe_code,
     reason = "calls the station owner's `UpdateAirportsNoise` with its process-lifetime table"
 )]
-fn difficulty_noise_change(s: &Services) {
+pub(crate) fn difficulty_noise_change(_: i32) {
+    let s = services();
     if game_mode() == GameMode::GM_NORMAL {
         hit(witness::SETTINGS_NOISE);
         // SAFETY: The shared registry returns the process-lifetime station command table.
@@ -420,9 +628,38 @@ fn difficulty_noise_change(s: &Services) {
     }
 }
 
+/// `MaxNoAIsChange`.
+#[expect(unsafe_code, reason = "reads the live scanner of the AIs")]
+pub(crate) fn max_no_ais_change(_: i32) {
+    let settings = if game_mode() == GameMode::GM_MENU {
+        settings_newgame()
+    } else {
+        settings_game()
+    };
+    // SAFETY: A setting changes only while the scanner of the AIs exists; the borrow ends here.
+    let no_ais = || unsafe { &(*registry(ScriptInfoKind::AI_INFO)).info_list }.is_empty();
+    if settings.difficulty.max_no_competitors.get() != 0
+        && no_ais()
+        && (!networking() || network_server())
+    {
+        show_error_message(
+            &get_encoded_string(STR_WARNING_NO_SUITABLE_AI, &[]),
+            &EncodedString::default(),
+            WarningLevel::WL_CRITICAL,
+            0,
+            0,
+            &EncodedString::default(),
+            CompanyID::Invalid,
+        );
+    }
+
+    invalidate_window_classes_data(WindowClass::WC_GAME_OPTIONS, 0, false);
+}
+
 /// `CheckRoadSide`: check whether the road side may be changed. Returns true if the road side may
 /// be changed.
-fn check_road_side(s: &Services) -> bool {
+pub(crate) fn check_road_side(_: &mut i32) -> bool {
+    let s = services();
     let allowed = game_mode() == GameMode::GM_MENU
         || !crate::road_cmd::road_vehicles_are_built(vehicles(s).map(VehicleRef::r#type));
     if !allowed {
@@ -431,12 +668,21 @@ fn check_road_side(s: &Services) -> bool {
     allowed
 }
 
+/// `ConvertLandscape`: conversion callback for `_gameopt_settings_game.landscape`. It converts (or
+/// try) between old values and the new ones, without losing initial setting of the user.
+pub(crate) fn convert_landscape(value: &[u8]) -> Option<u32> {
+    /* try with the old values */
+    const OLD_LANDSCAPE_VALUES: [&[u8]; 4] = [b"normal", b"hilly", b"desert", b"candy"];
+    parse_one_of_many(value, &OLD_LANDSCAPE_VALUES)
+}
+
 /// `CheckFreeformEdges`.
-fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
+pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
+    let s = services();
     if game_mode() == GameMode::GM_MENU {
         return true;
     }
-    if new_value != 0 {
+    if *new_value != 0 {
         let map = s.shared.map();
         for v in vehicles(s) {
             if v.r#type() != VehicleType::VEH_SHIP {
@@ -501,7 +747,8 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
 }
 
 /// `UpdateFreeformEdges`.
-fn update_freeform_edges(s: &Services, new_value: i32) {
+pub(crate) fn update_freeform_edges(new_value: i32) {
+    let s = services();
     if game_mode() == GameMode::GM_MENU {
         return;
     }
@@ -534,12 +781,12 @@ fn update_freeform_edges(s: &Services, new_value: i32) {
 
 /// `CheckDynamicEngines`: changing the setting "allow multiple `NewGRF` sets" is not allowed if
 /// there are vehicles.
-fn check_dynamic_engines(s: &Services) -> bool {
+pub(crate) fn check_dynamic_engines(_: &mut i32) -> bool {
     if game_mode() == GameMode::GM_MENU {
         return true;
     }
 
-    if !crate::engine_loading::reset_to_current_newgrf_config(s.engines) {
+    if !crate::engine_loading::reset_to_current_newgrf_config(services().engines) {
         hit(witness::SETTINGS_DYNAMIC_REFUSED);
         show_setting_error(STR_CONFIG_SETTING_DYNAMIC_ENGINES_EXISTING_VEHICLES);
         return false;
@@ -549,7 +796,7 @@ fn check_dynamic_engines(s: &Services) -> bool {
 }
 
 /// `CheckMaxHeightLevel`.
-fn check_max_height_level(s: &Services, new_value: i32) -> bool {
+pub(crate) fn check_max_height_level(new_value: &mut i32) -> bool {
     let mode = game_mode();
     if mode == GameMode::GM_NORMAL {
         return false;
@@ -560,14 +807,14 @@ fn check_max_height_level(s: &Services, new_value: i32) -> bool {
 
     /* Check if at least one mountain on the map is higher than the new value.
      * If yes, disallow the change. */
-    let w = World::new(s.shared);
+    let w = World::new(services().shared);
     for t in Map::iterate(w.types.count()) {
         // `(int32_t)TileHeight(t)` of a byte height.
         #[expect(
             clippy::cast_possible_wrap,
             reason = "`(int32_t)TileHeight(t)` in `CheckMaxHeightLevel`; a height is one byte"
         )]
-        if tile_height_in(&w, t) as i32 > new_value {
+        if tile_height_in(&w, t) as i32 > *new_value {
             hit(witness::SETTINGS_HEIGHT_REFUSED);
             show_setting_error(STR_CONFIG_SETTING_TOO_HIGH_MOUNTAIN);
             /* Return old, unchanged value */
@@ -583,13 +830,104 @@ fn check_max_height_level(s: &Services, new_value: i32) -> bool {
     unsafe_code,
     reason = "builds the catchment context over the shared registry's process-lifetime table"
 )]
-fn station_catchment_changed(s: &Services) {
+pub(crate) fn station_catchment_changed(_: i32) {
+    let s = services();
     hit(witness::SETTINGS_CATCHMENT);
     // SAFETY: The shared registry returns the process-lifetime catchment table.
     crate::station::recompute_catchment_for_all(&unsafe {
         crate::station::Ctx::new((s.shared.station_catchment)())
     });
     mark_whole_screen_dirty();
+}
+
+/// `MaxVehiclesChanged`.
+pub(crate) fn max_vehicles_changed(_: i32) {
+    invalidate_window_classes_data(WindowClass::WC_BUILD_TOOLBAR, 0, false);
+    mark_whole_screen_dirty();
+}
+
+/// `ReplaceAsteriskWithEmptyPassword`: replace a passwords that are a literal asterisk with an
+/// empty string.
+pub(crate) fn replace_asterisk_with_empty_password(newval: &mut Vec<u8>) -> bool {
+    if newval == b"*" {
+        newval.clear();
+    }
+    true
+}
+
+/// `UpdateClientConfigValues`: update the game info, and send it to the clients when we are
+/// running as a server.
+pub(crate) fn update_client_config_values() {
+    network_server_update_game_info();
+
+    invalidate_window_data(
+        WindowClass::WC_CLIENT_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
+
+    if network_server() {
+        (services().network_server_send_config_update)();
+    }
+}
+
+/// `NetworkServerUpdateGameInfo`.
+pub(crate) fn network_server_update_game_info() {
+    (services().network.update_game_info)();
+}
+
+/// `ChangeNetworkRestartTime`.
+pub(crate) fn change_network_restart_time(reset: bool) {
+    (services().network.change_restart_time)(u8::from(reset));
+}
+
+/// `NetworkUpdateServerGameType`.
+pub(crate) fn network_update_server_game_type() {
+    (services().network_update_server_game_type)();
+}
+
+/// `NetworkUpdateClientName`.
+pub(crate) fn network_update_client_name(client_name: &[u8]) {
+    (services().network_update_client_name)(ByteSpan::of(client_name));
+}
+
+/// `NetworkValidateClientName`.
+pub(crate) fn network_validate_client_name(client_name: &mut Vec<u8>) -> bool {
+    validate_name(services().network_validate_client_name, client_name)
+}
+
+/// `NetworkValidateServerName`.
+pub(crate) fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
+    validate_name(services().network_validate_server_name, server_name)
+}
+
+/// Whether `validate` accepts `name`, which it may change also when it refuses.
+fn validate_name(validate: extern "C" fn(*mut c_void) -> u8, name: &mut Vec<u8>) -> bool {
+    let mut bytes = NativeVec::from_vec(std::mem::take(name));
+    let valid = validate((&raw mut bytes).cast()) != 0;
+    *name = bytes.into_vec();
+    valid
+}
+
+/// `ResetSignalVariant`.
+pub(crate) fn reset_signal_variant(_: i32) {
+    (services().reset_signal_variant)();
+}
+
+/// `SettingsDisableElrail`.
+pub(crate) fn settings_disable_elrail(new_value: i32) {
+    crate::elrail::settings_disable_elrail((services().session)(), new_value);
+}
+
+/// `UpdateNewGRFConfigPalette`.
+pub(crate) fn update_newgrf_config_palette(_: i32) {
+    crate::newgrf_config::update_newgrf_config_palette();
+}
+
+/// `ReInitAllWindows`.
+pub(crate) fn reinit_all_windows(zoom_changed: bool) {
+    (crate::gfxinit::services().reinit_all_windows)(u8::from(zoom_changed));
 }
 
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.
@@ -601,10 +939,11 @@ fn station_catchment_changed(s: &Services) {
     clippy::cast_possible_truncation,
     reason = "`minutes_per_calendar_year` is `uint16_t`; `CalendarTime::DEF_MINUTES_PER_YEAR` is 12"
 )]
-fn change_timekeeping_units(s: &Services) {
+pub(crate) fn change_timekeeping_units(_: i32) {
+    let s = services();
     /* If service intervals are in time units (calendar days or real-world minutes), reset them to the correct defaults. */
     if !read_field!(settings_client().vehicle_defaults(), servint_ispercent) {
-        update_all_service_interval(s, 0);
+        update_all_service_interval(0);
     }
 
     /* If we are using calendar timekeeping, "minutes per year" must be default. */
@@ -655,7 +994,7 @@ fn change_timekeeping_units(s: &Services) {
     clippy::cast_sign_loss,
     reason = "`minutes_per_calendar_year = clamped` stores the `int` in the `uint16_t` setting"
 )]
-fn change_minutes_per_year(s: &Services, new_value: i32) {
+pub(crate) fn change_minutes_per_year(new_value: i32) {
     /* We don't allow setting Minutes Per Year below default, unless it's to 0 for frozen calendar time. */
     if new_value < CalendarTime::DEF_MINUTES_PER_YEAR {
         hit(witness::SETTINGS_MINUTES_CLAMPED);
@@ -692,36 +1031,36 @@ fn change_minutes_per_year(s: &Services, new_value: i32) {
             .economy
             .timekeeping_units
             .set(TimekeepingUnits::TKU_WALLCLOCK);
-        change_timekeeping_units(s);
+        change_timekeeping_units(0);
     }
 }
 
 /// `GetMinutesPerYearRange`: get the valid range of the "minutes per calendar year" setting.
-fn get_minutes_per_year_range() -> Range {
+pub(crate) fn get_minutes_per_year_range(_: &IntSettingDesc) -> (i32, u32) {
     /* Allow a non-default value only if using Wallclock timekeeping units. */
     if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
-        return Range {
-            min: CalendarTime::FROZEN_MINUTES_PER_YEAR,
-            max: CalendarTime::MAX_MINUTES_PER_YEAR.cast_unsigned(),
-        };
+        return (
+            CalendarTime::FROZEN_MINUTES_PER_YEAR,
+            CalendarTime::MAX_MINUTES_PER_YEAR.cast_unsigned(),
+        );
     }
 
-    Range {
-        min: CalendarTime::DEF_MINUTES_PER_YEAR,
-        max: CalendarTime::DEF_MINUTES_PER_YEAR.cast_unsigned(),
-    }
+    (
+        CalendarTime::DEF_MINUTES_PER_YEAR,
+        CalendarTime::DEF_MINUTES_PER_YEAR.cast_unsigned(),
+    )
 }
 
 /// `CanChangeTimetableMode`: pre-callback check when trying to change the timetable mode. This
 /// is locked to Seconds when using wallclock units. Returns true if we allow changing the
 /// timetable mode.
-fn can_change_timetable_mode() -> bool {
+pub(crate) fn can_change_timetable_mode(_: &mut i32) -> bool {
     !using_wallclock_units(false)
 }
 
 /// Arguments of `CmdChangeSetting`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdChangeSetting<T = ByteSpan> {
+pub(crate) struct CmdChangeSetting<T> {
     /// The name of the setting to change.
     pub(crate) name: T,
     /// The new value for the setting.
@@ -732,60 +1071,55 @@ command_args!(CMD_CHANGE_SETTING: for<'a> CmdChangeSetting<&'a [u8]> { name, val
 
 impl PostedCommand for CmdChangeSetting<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        cmd_change_setting(
-            crate::command_post::settings(),
-            out.0,
-            flags,
-            CmdChangeSetting {
-                name: ByteSpan::of(self.name),
-                value: self.value,
-            },
-        );
+        cmd_change_setting(out, flags, *self);
     }
 }
 
 /// `CmdChangeSetting`: network-safe changing of settings (server-only). The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
-/// returns it, and keeps the facade's `CommandCost()` otherwise.
+/// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_setting(
-    s: &Services,
-    cost: *mut CommandCost,
+    cost: Cost<'_>,
     flags: DoCommandFlags,
-    args: CmdChangeSetting,
+    args: CmdChangeSetting<&[u8]>,
 ) {
     let CmdChangeSetting { name, value } = args;
-    let cmd_error = || {
+    let cmd_error = |cost| {
         hit(witness::SETTINGS_COMMAND_REFUSED);
-        crate::command_func::cmd_error(crate::services::Cost(cost, s.transactions.cost));
+        crate::command_func::cmd_error(cost);
     };
-    if name.size == 0 {
-        return cmd_error();
+    if name.is_empty() {
+        return cmd_error(cost);
     }
-    let sd = (s.setting)(name);
-
-    if sd.is_null() {
-        return cmd_error();
+    let Some(sd) = get_setting_from_name(name) else {
+        return cmd_error(cost);
+    };
+    if !sd.save.is_currently_valid() {
+        return cmd_error(cost);
     }
-    if !(s.setting_current)(sd) {
-        return cmd_error();
-    }
-    if !(s.setting_int)(sd) {
-        return cmd_error();
+    if sd.int().is_none() {
+        return cmd_error(cost);
     }
 
-    if !(s.setting_editable)(sd) {
-        return cmd_error();
+    if !sd.is_editable(true) {
+        return cmd_error(cost);
     }
 
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMMAND);
-        (s.change_game_setting)(sd, value);
+        let settings = if game_mode() == GameMode::GM_MENU {
+            settings_newgame()
+        } else {
+            settings_game()
+        };
+        let object = std::ptr::from_ref(settings).cast_mut().cast();
+        sd.change_int_value(object, value);
     }
 }
 
 /// Arguments of `CmdChangeCompanySetting`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdChangeCompanySetting<T = ByteSpan> {
+pub(crate) struct CmdChangeCompanySetting<T> {
     /// The name of the company setting to change.
     pub(crate) name: T,
     /// The new value for the setting.
@@ -798,262 +1132,39 @@ command_args!(CMD_CHANGE_COMPANY_SETTING: for<'a> CmdChangeCompanySetting<&'a [u
 
 impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        cmd_change_company_setting(
-            crate::command_post::settings(),
-            out.0,
-            flags,
-            CmdChangeCompanySetting {
-                name: ByteSpan::of(self.name),
-                value: self.value,
-            },
-        );
+        cmd_change_company_setting(out, flags, *self);
     }
 }
 
 /// `CmdChangeCompanySetting`: change one of the per-company settings. The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
-/// returns it, and keeps the facade's `CommandCost()` otherwise.
+/// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_company_setting(
-    s: &Services,
-    cost: *mut CommandCost,
+    cost: Cost<'_>,
     flags: DoCommandFlags,
-    args: CmdChangeCompanySetting,
+    args: CmdChangeCompanySetting<&[u8]>,
 ) {
     let CmdChangeCompanySetting { name, value } = args;
-    let cmd_error = || {
+    let cmd_error = |cost| {
         hit(witness::SETTINGS_COMMAND_REFUSED);
-        crate::command_func::cmd_error(crate::services::Cost(cost, s.transactions.cost));
+        crate::command_func::cmd_error(cost);
     };
-    if name.size == 0 {
-        return cmd_error();
+    if name.is_empty() {
+        return cmd_error(cost);
     }
-    let sd = (s.company_setting)(name);
+    let Some(sd) = get_company_setting_from_name(name) else {
+        return cmd_error(cost);
+    };
 
-    if sd.is_null() {
-        return cmd_error();
-    }
-    if !(s.setting_int)(sd) {
-        return cmd_error();
+    if sd.int().is_none() {
+        return cmd_error(cost);
     }
 
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMPANY_COMMAND);
-        let current_company = current_company();
-        (s.change_company_setting)(
-            sd,
-            CompanyRef::get(s.company, current_company).settings(),
-            value,
-        );
+        let company = CompanyRef::get(services().company, current_company());
+        sd.change_int_value(company.settings().cast(), value);
     }
-}
-
-/// [`update_consists`] for `UpdateConsists`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_update_consists(s: &Services) {
-    update_consists(s);
-}
-
-/// [`update_all_service_interval`] for `UpdateAllServiceInterval`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_update_all_service_interval(s: &Services, new_value: i32) {
-    update_all_service_interval(s, new_value);
-}
-
-/// [`can_update_service_interval`] for `CanUpdateServiceInterval`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_can_update_service_interval_abi(
-    s: &Services,
-    new_value: i32,
-) -> u8 {
-    u8::from(can_update_service_interval(s, new_value))
-}
-
-/// [`update_service_interval`] for `UpdateServiceInterval`, which passes the type's base.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_update_service_interval(
-    s: &Services,
-    kind: u8,
-    new_value: i32,
-) {
-    update_service_interval(s, VehicleType::from_underlying(kind), new_value);
-}
-
-/// [`get_default_service_interval`] for `GetDefaultServiceInterval`, which passes `sd.def` and
-/// the type's base.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_default_service_interval(
-    s: &Services,
-    def: i32,
-    kind: u8,
-) -> i32 {
-    get_default_service_interval(s, def, VehicleType::from_underlying(kind))
-}
-
-/// [`get_service_interval_range`] for `GetServiceIntervalRange`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_service_interval_range(s: &Services) -> Range {
-    get_service_interval_range(s)
-}
-
-/// [`train_acceleration_model_changed`] for `TrainAccelerationModelChanged`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_train_acceleration_model_changed(s: &Services) {
-    train_acceleration_model_changed(s);
-}
-
-/// [`train_slope_steepness_changed`] for `TrainSlopeSteepnessChanged`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_train_slope_steepness_changed(s: &Services) {
-    train_slope_steepness_changed(s);
-}
-
-/// [`road_veh_acceleration_model_changed`] for `RoadVehAccelerationModelChanged`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_road_acceleration_model_changed(s: &Services) {
-    road_veh_acceleration_model_changed(s);
-}
-
-/// [`road_veh_slope_steepness_changed`] for `RoadVehSlopeSteepnessChanged`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_road_slope_steepness_changed(s: &Services) {
-    road_veh_slope_steepness_changed(s);
-}
-
-/// [`difficulty_noise_change`] for `DifficultyNoiseChange`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_difficulty_noise_change(s: &Services) {
-    difficulty_noise_change(s);
-}
-
-/// [`check_road_side`] for `CheckRoadSide`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_check_road_side_abi(s: &Services) -> u8 {
-    u8::from(check_road_side(s))
-}
-
-/// [`check_freeform_edges`] for `CheckFreeformEdges`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_check_freeform_edges_abi(
-    s: &Services,
-    new_value: i32,
-) -> u8 {
-    u8::from(check_freeform_edges(s, new_value))
-}
-
-/// [`update_freeform_edges`] for `UpdateFreeformEdges`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_update_freeform_edges(s: &Services, new_value: i32) {
-    update_freeform_edges(s, new_value);
-}
-
-/// [`check_dynamic_engines`] for `CheckDynamicEngines`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_check_dynamic_engines_abi(s: &Services) -> u8 {
-    u8::from(check_dynamic_engines(s))
-}
-
-/// [`check_max_height_level`] for `CheckMaxHeightLevel`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_check_max_height_level_abi(
-    s: &Services,
-    new_value: i32,
-) -> u8 {
-    u8::from(check_max_height_level(s, new_value))
-}
-
-/// [`station_catchment_changed`] for `StationCatchmentChanged`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_station_catchment_changed(s: &Services) {
-    station_catchment_changed(s);
-}
-
-/// [`change_timekeeping_units`] for `ChangeTimekeepingUnits`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_change_timekeeping_units(s: &Services) {
-    change_timekeeping_units(s);
-}
-
-/// [`change_minutes_per_year`] for `ChangeMinutesPerYear`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_change_minutes_per_year(s: &Services, new_value: i32) {
-    change_minutes_per_year(s, new_value);
-}
-
-/// [`get_minutes_per_year_range`] for `GetMinutesPerYearRange`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_minutes_per_year_range() -> Range {
-    get_minutes_per_year_range()
-}
-
-/// [`can_change_timetable_mode`] for `CanChangeTimetableMode`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_can_change_timetable_mode_abi() -> u8 {
-    u8::from(can_change_timetable_mode())
-}
-
-/// [`cmd_change_setting`] for `CmdChangeSetting`, which passes its flags' base and the name's
-/// bytes.
-///
-/// # Safety
-/// `cost` is the facade's live native `CommandCost`; `name` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cmd_change_setting(
-    s: &Services,
-    cost: *mut CommandCost,
-    flags: u16,
-    name: ByteSpan,
-    value: i32,
-) {
-    cmd_change_setting(
-        s,
-        cost,
-        DoCommandFlags::from_base(flags),
-        CmdChangeSetting { name, value },
-    );
-}
-
-/// [`cmd_change_company_setting`] for `CmdChangeCompanySetting`, which passes its flags' base
-/// and the name's bytes.
-///
-/// # Safety
-/// As for `openttd_rust_cmd_change_setting`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cmd_change_company_setting(
-    s: &Services,
-    cost: *mut CommandCost,
-    flags: u16,
-    name: ByteSpan,
-    value: i32,
-) {
-    cmd_change_company_setting(
-        s,
-        cost,
-        DoCommandFlags::from_base(flags),
-        CmdChangeCompanySetting { name, value },
-    );
 }
 
 crate::abi::layouts! {

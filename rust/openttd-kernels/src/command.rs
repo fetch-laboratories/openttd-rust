@@ -7,12 +7,12 @@
 //! A command is its argument struct, which implements [`PostedCommand`] next to its procedure.
 //! Every post runs through [`internal_post`]: that of a Rust caller ([`PostedCommand::post`]),
 //! that of the native `Command<cmd>::Post` ([`openttd_rust_command_post`]) and that of the
-//! network's queue ([`post_from_net`]). The native `Command<cmd>::Do` still runs its procedure
-//! itself, between the steps exported here.
+//! network's queue ([`post_from_net`]). `Do` runs in [`command_do`], for a Rust caller
+//! ([`PostedCommand::run`]) and for the native `Command<cmd>::Do` ([`openttd_rust_command_do`]).
 //!
 //! Contract of every entry: it holds the game-state mutex; a result pointer is a live native
 //! `CommandCost` exclusive to the call; and no borrow of Rust state spans a procedure, which
-//! may reenter [`command_do`]. Exported predicates return `u8` 0 or 1.
+//! may reenter [`command_do`].
 use crate::backup_type::CompanyBackup;
 use crate::command_func::{cmd_error, command_flags_to_dc_flags};
 use crate::command_type::{
@@ -61,12 +61,18 @@ static COUNTER: GameState<i32> = GameState::new(0);
 pub(crate) struct RecursiveCommandCounter(());
 impl RecursiveCommandCounter {
     #[allow(unsafe_code, reason = "a serialised store of the game-state counter")]
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         // SAFETY: The module contract: the game-state mutex is held.
         unsafe {
             *COUNTER.get() = (*COUNTER.get()).wrapping_add(1);
         }
         Self(())
+    }
+
+    /// Drops a counter that a console fixture leaked while it held it.
+    #[cfg(feature = "native-test-support")]
+    pub(crate) fn leave() {
+        drop(Self(()));
     }
 }
 impl Drop for RecursiveCommandCounter {
@@ -81,26 +87,9 @@ impl Drop for RecursiveCommandCounter {
 
 /// `RecursiveCommandCounter::IsTopLevel`: are we in the top-level command execution?
 #[allow(unsafe_code, reason = "a serialised load of the game-state counter")]
-fn is_top_level() -> bool {
+pub(crate) fn is_top_level() -> bool {
     // SAFETY: The module contract: the game-state mutex is held.
     unsafe { *COUNTER.get() == 1 }
-}
-
-/// `RecursiveCommandCounter` construction in a native template, which holds the counter until
-/// [`openttd_rust_command_leave`]; returns `IsTopLevel()`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export.
-pub extern "C" fn openttd_rust_command_enter() -> u8 {
-    std::mem::forget(RecursiveCommandCounter::new());
-    u8::from(is_top_level())
-}
-
-/// `RecursiveCommandCounter` destruction in a native template, also while an exception
-/// unwinds: the end of the counter [`openttd_rust_command_enter`] began.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export.
-pub extern "C" fn openttd_rust_command_leave() {
-    drop(RecursiveCommandCounter(()));
 }
 
 /// Do not even think about executing out-of-bounds tile-commands: the test of `Do` and
@@ -111,21 +100,6 @@ fn tile_rejected(shared: &crate::services::Services, tile: TileIndex, all_tiles:
     }
     tile >= shared.map_size()
         || (!crate::map_func::World::new(shared).is_valid_tile(tile) && !all_tiles)
-}
-
-/// [`tile_rejected`] for the native templates.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export.
-pub extern "C" fn openttd_rust_command_tile_rejected(
-    s: &CommandServices,
-    tile: u32,
-    all_tiles: bool,
-) -> u8 {
-    u8::from(tile_rejected(
-        s.shared,
-        TileIndex::from_base(tile),
-        all_tiles,
-    ))
 }
 
 /// `CommandHelperBase::InternalDoBefore`: prepare for calling a command proc. `top_level`:
@@ -185,10 +159,23 @@ pub(crate) fn command_do<T: Default>(
     flags: DoCommandFlags,
     mut body: impl FnMut(DoCommandFlags) -> T,
 ) -> T {
+    /* `body` never raises. */
+    command_do_unwinding(s, out, tile, flags, |flags| Ok(body(flags))).unwrap_or_default()
+}
+
+/// [`command_do`] around a procedure that can raise. `Err` when it did: the nesting level is
+/// restored and nothing after the procedure runs, as while an exception unwinds.
+fn command_do_unwinding<T: Default>(
+    s: &CommandServices,
+    out: Cost<'_>,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+    mut body: impl FnMut(DoCommandFlags) -> Result<T, Raised>,
+) -> Result<T, Raised> {
     /* Do not even think about executing out-of-bounds tile-commands. */
     if tile_rejected(s.shared, tile, flags.test(DoCommandFlag::AllTiles)) {
         cmd_error(out);
-        return T::default();
+        return Ok(T::default());
     }
 
     let _counter = RecursiveCommandCounter::new();
@@ -198,21 +185,21 @@ pub(crate) fn command_do<T: Default>(
     let top_level = is_top_level();
     if top_level || !flags.test(DoCommandFlag::Execute) {
         internal_do_before(s, top_level, true);
-        let res = body(flags.reset(DoCommandFlag::Execute));
+        let res = body(flags.reset(DoCommandFlag::Execute))?;
         internal_do_after(s, out, flags, is_top_level(), true); // Can modify res.
 
         if out.failed() || !flags.test(DoCommandFlag::Execute) {
-            return res;
+            return Ok(res);
         }
     }
 
     /* Execute the command here. All cost-relevant functions set the expenses type
      * themselves to the cost object at some point. */
     internal_do_before(s, is_top_level(), false);
-    let res = body(flags);
+    let res = body(flags)?;
     internal_do_after(s, out, flags, is_top_level(), false);
 
-    res
+    Ok(res)
 }
 
 /// `Command<cmd>::Do(flags, args)` around the Rust procedure `body` of a command with no tile
@@ -244,61 +231,6 @@ pub(crate) fn command_do_discard(
             );
         });
     }
-}
-
-/// `Do` in a native template: [`internal_do_before`] of the test call when it runs, else of
-/// the execution. Returns whether the test call runs.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export.
-pub extern "C" fn openttd_rust_command_do_test(s: &CommandServices, top: bool, flags: u16) -> u8 {
-    /* Only execute the test call if it's toplevel, or we're not execing. */
-    let test = top || !DoCommandFlags::from_base(flags).test(DoCommandFlag::Execute);
-    internal_do_before(s, top, test);
-    u8::from(test)
-}
-
-/// `Do` in a native template after its test call: [`internal_do_after`], then
-/// [`internal_do_before`] of the execution when it follows. Returns 0 to return the test
-/// result.
-///
-/// # Safety
-/// `result` is the live exclusive test result.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export over the template's result.
-pub unsafe extern "C" fn openttd_rust_command_do_tested(
-    s: &CommandServices,
-    result: *mut CommandCost,
-    flags: u16,
-    top: bool,
-) -> u8 {
-    let (res, flags) = (Cost(result, s.cost), DoCommandFlags::from_base(flags));
-    internal_do_after(s, res, flags, top, true); // Can modify res.
-    if res.failed() || !flags.test(DoCommandFlag::Execute) {
-        return 0;
-    }
-    internal_do_before(s, top, false);
-    1
-}
-
-/// `Do` in a native template after its execution: [`internal_do_after`].
-///
-/// # Safety
-/// `result` is the live exclusive execution result.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export over the template's result.
-pub unsafe extern "C" fn openttd_rust_command_do_executed(
-    s: &CommandServices,
-    result: *mut CommandCost,
-    flags: u16,
-    top: bool,
-) {
-    internal_do_after(
-        s,
-        Cost(result, s.cost),
-        DoCommandFlags::from_base(flags),
-        top,
-        false,
-    );
 }
 
 /// `IsCommandAllowedWhilePaused`: returns whether the command is allowed while the game is
@@ -636,7 +568,7 @@ fn internal_post_result(
          * something. Furthermore in the editor there is no
          * concept of cost, so don't show it there either. */
         let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
-        (s.shared.cost_animation)(x, y, z, res.get_cost());
+        crate::texteff::show_cost_or_income_animation(x, y, z, res.get_cost());
     }
 }
 
@@ -1277,29 +1209,50 @@ pub unsafe extern "C" fn openttd_rust_command_unsafe(
     });
 }
 
-/// `CommandTraits<cmd>::proc(flags, args...)` for the native facade of a command whose body has
-/// no export of its own. The command's `CommandCost` is `out`.
+/// [`command_do`] of `command`, its `CommandCost` in `out` and its other results in `command`.
+/// `Err` when it raised.
+fn do_unwinding(
+    command: &mut dyn CommandPosting,
+    out: Cost<'_>,
+    flags: DoCommandFlags,
+    unwind: *mut ScriptUnwind,
+) -> Unwound {
+    let s = crate::command_post::command();
+    let tile = command.tile();
+    command_do_unwinding(s, out, tile, flags, |flags| {
+        /* The test run and the execution each start with `CommandCost()`. */
+        out.zero();
+        command.run_proc(out, flags, unwind)
+    })
+}
+
+/// `Command<cmd>::Do(flags, args...)` of a native caller, whose `CommandCost` is `out`:
+/// [`command_do`] of the command. An exception goes to `unwind`.
 ///
 /// # Safety
-/// As [`openttd_rust_command_unsafe`].
+/// `cmd` is a valid command and `args` its packed arguments, live for the call; `out`,
+/// `results` and `unwind` are as for [`openttd_rust_command_unsafe`].
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
     reason = "the native export over the caller's arguments and result"
 )]
-pub unsafe extern "C" fn openttd_rust_command_proc(
-    cmd: u8,
+pub unsafe extern "C" fn openttd_rust_command_do(
+    cmd: Commands,
     args: ByteSpan,
     flags: u16,
     out: *mut CommandCost,
+    results: &mut PackedResults,
+    unwind: *mut ScriptUnwind,
 ) {
     // SAFETY: The caller's contract.
     let args = unsafe { args.bytes() };
     let out = Cost(out, crate::command_post::command().cost);
-    let flags = DoCommandFlags::from_base(flags);
-    crate::command_table::entry(Commands::from_underlying(cmd)).unpack(args, |command| {
-        /* Such a command starts no AI, so nothing raises. */
-        let _ = command.run_proc(out, flags, std::ptr::null_mut());
+    crate::command_table::entry(cmd).unpack(args, |command| {
+        /* A rejected tile runs nothing and leaves the results of `Tret{}`. */
+        if do_unwinding(command, out, DoCommandFlags::from_base(flags), unwind).is_ok() {
+            command.write_results(results);
+        }
     });
 }
 

@@ -7,6 +7,9 @@ use crate::services::ByteSpan;
 /// Encoded network public-key capacity, including the terminating NUL.
 pub const NETWORK_PUBLIC_KEY_LENGTH: usize = 65;
 
+/// `MAX_CLIENTS`: how many clients can we have.
+pub const MAX_CLIENTS: u32 = 255;
+
 /// Simple helper to (more easily) manage authorized keys.
 ///
 /// The authorized keys are hexadecimal representations of their binary form.
@@ -192,7 +195,7 @@ impl NetworkVehicleType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServerGameType(u8);
-crate::enum_type::impl_underlying!(ServerGameType, u8; from_underlying);
+crate::enum_type::impl_underlying!(ServerGameType, u8);
 
 impl ServerGameType {
     /// Native `SERVER_GAME_TYPE_LOCAL`.

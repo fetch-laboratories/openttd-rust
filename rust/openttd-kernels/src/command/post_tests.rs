@@ -1,13 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The order of effects of one post, over recording tables: `CmdScrollViewport`, whose first
 //! argument is a tile and whose execution ends the active tool and scrolls the main view.
-use super::PostedCommand;
+use super::{
+    CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
+};
 use crate::command_type::{
     CommandFlag, CommandFlags, CommandType, Commands, DoCommandFlag, DoCommandFlags,
 };
 use crate::company_type::Owner;
 use crate::geometry_type::Rect;
 use crate::network_command::CommandCallback;
+use crate::script_instance::{Raised, ScriptUnwind};
 use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
 use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::strings_type::StringID;
@@ -70,8 +73,11 @@ extern "C" fn networking() -> bool {
 extern "C" fn deity() -> u8 {
     Owner::OWNER_DEITY.base()
 }
-extern "C" fn cost_animation(x: i32, y: i32, _: i32, cost: i64) {
-    log(format!("cost {x} {y} {cost}"));
+/// Log the rising texts since the last call.
+fn log_texts() {
+    for text in crate::texteff::testing::take() {
+        log(format!("text {:?} {:?}", text.position, text.msg));
+    }
 }
 extern "C" fn estimate(cost: i64, x: i32, y: i32) {
     log(format!("estimate {x} {y} {cost}"));
@@ -93,6 +99,7 @@ extern "C" fn native_callback(
     results: ByteSpan,
 ) {
     assert_eq!((args.size, results.size), (0, 0));
+    log_texts();
     let succeeded = (FAKE_COMMAND_COSTS.success)(result);
     log(format!("callback {index} {cmd} {tile} {succeeded}"));
 }
@@ -116,7 +123,6 @@ fn install() {
     let shared = leak(crate::services::Services {
         movement: &raw const *movement,
         company_identity: crate::test_kit::company_identity,
-        cost_animation,
         local_company: deity,
         ..*crate::map_func::fixture::recording()
     });
@@ -160,6 +166,7 @@ fn install() {
     crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
     crate::viewport::testing::bind_shared(shared);
     crate::viewport::testing::bind_window_openers();
+    crate::texteff::testing::take();
     take();
     let screen = Rect {
         left: 0,
@@ -215,10 +222,11 @@ fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
         r#ref: 0x0403_0201,
     }
     .post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION);
+    log_texts();
     (succeeded, LOG.take())
 }
 
-/// `InternalPost` runs a command, then shows its cost, then calls the callback. A failure
+/// `InternalPost` runs a command, which costs nothing here, then calls the callback. A failure
 /// opens the error window with the caller's message before its callback. An estimate shows
 /// the cost and calls none.
 #[test]
@@ -233,7 +241,6 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             vec![
                 "reset object".to_owned(),
                 SCROLLED.to_owned(),
-                "cost 48 80 0".to_owned(),
                 format!("callback 13 {cmd} {tile} true"),
             ]
         )
@@ -302,13 +309,41 @@ fn a_post_at_a_tile_outside_the_map_does_nothing() {
 
 /// A command that adds to its cost, as the area commands do.
 struct AddsCost {
+    tile: TileIndex,
     amount: i64,
 }
-crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: AddsCost { amount });
+crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: AddsCost { tile, amount });
 impl PostedCommand for AddsCost {
     fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
         out.add_cost(self.amount);
     }
+}
+
+/// `InternalPostResult` shows what a command cost or earned at its tile, before the callback.
+#[test]
+fn a_local_post_shows_its_cost_before_it_calls_back() {
+    install();
+    crate::viewport::testing::bind();
+    let cmd = Commands::CMD_MONEY_CHEAT.to_underlying();
+    let tile = TILE.base();
+    let pt = crate::landscape::remap_coords(48, 80, 0);
+    let income = AddsCost {
+        tile: TILE,
+        amount: -7,
+    };
+    assert!(income.post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION));
+    log_texts();
+    let msg = crate::strings_func::get_encoded_string(
+        crate::table::strings::STR_INCOME_FLOAT_INCOME,
+        &[crate::strings_type::StringParameterData::Integer(7)],
+    );
+    assert_eq!(
+        LOG.take(),
+        [
+            format!("text {:?} {msg:?}", (pt.x, pt.y)),
+            format!("callback 13 {cmd} {tile} true"),
+        ]
+    );
 }
 
 /// `Do` runs the test and the execution each from an empty `CommandCost`, so an executed
@@ -318,7 +353,87 @@ fn a_run_takes_its_cost_from_the_execution_alone() {
     install();
     let cost = |out: Cost<'_>, ()| (out.succeeded(), out.get_cost());
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
-    assert_eq!(AddsCost { amount: 5 }.run(execute, cost), (true, 5));
+    let adds = AddsCost {
+        tile: TILE,
+        amount: 5,
+    };
+    assert_eq!(adds.run(execute, cost), (true, 5));
     let cheat = crate::misc_cmd::CmdMoneyCheat { amount: 7 };
     assert_eq!(cheat.run(DoCommandFlags::EMPTY, cost), (true, -7));
+}
+
+/// A command that returns how often it has run, and raises in the run `raise_in`.
+struct CountsRuns {
+    tile: TileIndex,
+    raise_in: u32,
+}
+crate::endian_buffer::command_args!(CMD_CLEAR_AREA: CountsRuns { tile, raise_in } -> (i64,));
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
+thread_local! {
+    static RUNS: Cell<u32> = const { Cell::new(0) };
+}
+impl PostedCommand for CountsRuns {
+    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+        out.add_cost(5);
+        RUNS.set(RUNS.get() + 1);
+        (i64::from(RUNS.get()),)
+    }
+    fn proc_unwinding(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        _: *mut ScriptUnwind,
+    ) -> Result<Self::Results, Raised> {
+        let results = self.proc(out, flags);
+        if RUNS.get() == self.raise_in {
+            return Err(Raised);
+        }
+        Ok(results)
+    }
+}
+
+/// The native `Do` of a command with the arguments `args` as an execution, outside any other
+/// command: whether it returned, its cost, its extra result and the number of its runs.
+fn native_do(args: CountsRuns) -> (bool, bool, i64, i64, u32) {
+    RUNS.set(0);
+    let mut command = Posting::new(args);
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    let result = crate::test_kit::FakeCost::new();
+    let returned = do_unwinding(&mut command, result.cost(), execute, std::ptr::null_mut());
+    let counter = RecursiveCommandCounter::new();
+    assert!(is_top_level(), "the command left its nesting level");
+    drop(counter);
+    let cost = result.cost();
+    (
+        returned.is_ok(),
+        cost.succeeded(),
+        cost.get_cost(),
+        command.additional_money(),
+        RUNS.get(),
+    )
+}
+
+/// The native `Do` returns the cost and the results of the execution, not of the test run nor
+/// of both; a tile outside the map gives an error, the results of `Tret{}` and no run.
+#[test]
+fn a_native_do_returns_what_its_last_run_gave() {
+    install();
+    let at = |tile| CountsRuns { tile, raise_in: 0 };
+    assert_eq!(native_do(at(TILE)), (true, true, 5, 2, 2));
+    let outside = TileIndex::from_base(64 * 64);
+    assert_eq!(native_do(at(outside)), (true, false, 0, 0, 0));
+}
+
+/// A procedure that raises ends the native `Do` at once: no execution follows a raised test
+/// run, and the nesting level is restored after either.
+#[test]
+fn a_raised_native_do_leaves_its_nesting_level() {
+    install();
+    for raise_in in [1, 2] {
+        let (returned, .., runs) = native_do(CountsRuns {
+            tile: TILE,
+            raise_in,
+        });
+        assert_eq!((returned, runs), (false, raise_in));
+    }
 }

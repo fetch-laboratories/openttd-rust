@@ -220,47 +220,6 @@ pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
     unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
 }
 
-/// The station kd-tree's builds, insertions, removals and searches over
-/// fixed ids, compared with the original `Kdtree` template.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_tree_sequence(
-    s: *const Services,
-    context: *mut std::ffi::c_void,
-    visit: extern "C" fn(*mut std::ffi::c_void, u32, u16),
-) {
-    let s = unsafe { &*s };
-    let xy = |id: u16, dim: usize| if dim == 0 { id % 3 } else { id % 5 };
-    let split = |keys: &mut [crate::kdtree::SplitKey<u16>]| crate::kdtree::native_split(s, keys);
-    let mut tree = crate::kdtree::Kdtree::new();
-    let observe = |tree: &crate::kdtree::Kdtree<u16>, phase| {
-        tree.contained([0, 0], [10, 10], &xy, |id| visit(context, phase, id));
-        tree.contained([1, 1], [2, 4], &xy, |id| visit(context, phase + 100, id));
-        if tree.count() != 0 {
-            visit(context, phase + 200, tree.nearest([1, 2], &xy));
-        }
-    };
-    tree.build(0..20, &xy, &split);
-    observe(&tree, 0);
-    let mut first = Vec::new();
-    tree.contained([0, 0], [10, 10], &xy, |id| first.push(id));
-    for (phase, id) in [(1, first[0]), (2, first[1])] {
-        tree.remove(id, &xy, &split);
-        observe(&tree, phase);
-    }
-    for id in 20..40 {
-        tree.insert(id, &xy, &split);
-        observe(&tree, u32::from(id));
-    }
-    for (phase, id) in [(40, 20), (41, 30), (42, 39)] {
-        tree.remove(id, &xy, &split);
-        observe(&tree, phase);
-    }
-    tree.build([], &xy, &split);
-    observe(&tree, 43);
-    tree.insert(12, &xy, &split);
-    observe(&tree, 44);
-}
-
 // Mixed widths force padding; the recursive pointer checks the generated native type.
 crate::abi::shared_records! {
     fn abi_record;
@@ -352,6 +311,48 @@ pub extern "C" fn openttd_test_network_run_queued_commands() {
     let network = (tables.network)();
     crate::network_command::distribute_commands(network);
     crate::network_command::execute_local_command_queue((tables.session)(), network);
+}
+
+/// `RecursiveCommandCounter` construction for the console fixtures, which hold the counter
+/// until `openttd_test_command_leave`; returns `IsTopLevel()`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_command_enter() -> u8 {
+    std::mem::forget(crate::command::RecursiveCommandCounter::new());
+    u8::from(crate::command::is_top_level())
+}
+
+/// `RecursiveCommandCounter` destruction for the console fixtures.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_command_leave() {
+    crate::command::RecursiveCommandCounter::leave();
+}
+
+/// `_cleared_object_areas.clear()`, as a top-level command begins, for the objects console.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_clear_object_areas() {
+    crate::objects::clear_areas();
+}
+
+/// `CommandTraits<cmd>::proc(flags, args...)` for the console fixtures, whose `CommandCost` is
+/// `out`. No fixture starts an AI with it, so nothing raises.
+/// # Safety
+/// `cmd` is a valid command, `args` its packed arguments and `out` a `CommandCost()`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_command_proc(
+    cmd: crate::command_type::Commands,
+    args: crate::services::ByteSpan,
+    flags: u16,
+    out: *mut crate::services::CommandCost,
+    results: &mut crate::command::PackedResults,
+) {
+    // SAFETY: The caller's contract.
+    let args = unsafe { args.bytes() };
+    let out = crate::services::Cost(out, crate::command_post::command().cost);
+    let flags = crate::command_type::DoCommandFlags::from_base(flags);
+    crate::command_table::entry(cmd).unpack(args, |command| {
+        let _ = command.run_proc(out, flags, std::ptr::null_mut());
+        command.write_results(results);
+    });
 }
 
 /// A deep copy of an engine's bindings, which no pool owns.
@@ -634,15 +635,6 @@ pub unsafe extern "C" fn openttd_test_industry_new(
     pool.allocate(unsafe { &*shared }, |index| {
         crate::industry::Industry::new(index, TileIndex::from_base(tile))
     })
-}
-/// `new (TownID(index)) Town()`, in the free slot `index` of the production pool.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_town_new_at(index: u16) -> *mut crate::town::Town {
-    crate::town::record::TOWN_POOL
-        .allocate_at(crate::town_type::TownID::from_base(index), |index| {
-            crate::town::Town::new(index, TileIndex::INVALID_TILE)
-        })
-        .expect("a free slot")
 }
 /// `Industry{}` with no index, for a fixture's own storage, which holds no industry yet.
 #[unsafe(no_mangle)]

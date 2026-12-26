@@ -8,11 +8,18 @@
 
 use crate::company_type::CompanyID;
 use crate::game_state::GameState;
+use crate::industrytype::NativeVec;
 
 /// `_current_company`: company currently doing an action.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(export_name = "_current_company")]
 static CURRENT_COMPANY: GameState<CompanyID> = GameState::new(CompanyID::from_base(0));
+
+/// `_company_manager_face`: for company manager face storage in openttd.cfg. C++ reads and writes
+/// it in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_company_manager_face")]
+pub(crate) static COMPANY_MANAGER_FACE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// `_current_company`, read at the original's observation point.
 #[expect(unsafe_code, reason = "a field-sized load of the process-wide static")]
@@ -26,4 +33,19 @@ pub(crate) fn current_company() -> CompanyID {
 pub(crate) fn set_current_company(company: CompanyID) {
     // SAFETY: The module's contract.
     unsafe { CURRENT_COMPANY.get().write(company) };
+}
+
+/// `_company_manager_face = value`.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "assigns a string that C++ shares")]
+pub(crate) fn set_company_manager_face(value: &[u8]) {
+    // SAFETY: The module's contract, and `value` is live for the call.
+    unsafe { NativeVec::assign(COMPANY_MANAGER_FACE.get(), value.as_ptr(), value.len()) };
+}
+
+/// `_company_manager_face`: a copy of the setting's bytes.
+#[expect(unsafe_code, reason = "reads a string that C++ shares")]
+pub(crate) fn company_manager_face() -> Vec<u8> {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    unsafe { &*COMPANY_MANAGER_FACE.get() }.to_vec()
 }

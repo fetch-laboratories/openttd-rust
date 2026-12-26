@@ -203,7 +203,6 @@ uint ScaleByInverseCargoScale(uint num, bool town)
  * NewGRF sprite-group resolution cannot reenter these owners or execute commands.
  * No exception crosses Rust; allocation/debug/UI failures terminate here. */
 static const OpenTTDCargoServices _cargo_services = {
-	.feeder_animation = RustFeederIncomeAnimation,
 	.finance = &GetRustCompanyFinanceServices(),
 	.resolver = &GetIndustryResolverServices(),
 	.shared = &GetRustSharedServices(),
@@ -221,8 +220,6 @@ Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_per
 static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {
 	.cargo = CargoStorageServices(),
-	.show_filling_percent = [](int32_t x, int32_t y, int32_t z, uint8_t percent, uint32_t colour) noexcept -> TextEffectID { return ShowFillingPercent(x, y, z, percent, StringID{colour}); },
-	.update_filling_percent = [](TextEffectID te_id, uint8_t percent, uint32_t colour) noexcept { UpdateFillingPercent(te_id, percent, StringID{colour}); },
 	.vehicle = &GetRustVehicleServices(),
 };
 
@@ -246,24 +243,6 @@ static const IntervalTimer<TimerGameCalendar> _calendar_inflation_monthly({Timer
  */
 static const IntervalTimer<TimerGameEconomy> _economy_companies_monthly({ TimerGameEconomy::MONTH, TimerGameEconomy::Priority::COMPANY }, RustClockCallback{openttd_rust_clock_economy_month, &GetRustClockCompanyServices()});
 
-
-/**
- * Buy up another company.
- * When a competing company is gone bankrupt you get the chance to purchase
- * that company.
- * @todo currently this only works for AI companies
- * @param flags type of operation
- * @param target_company company to buy up
- * @param hostile_takeover whether to buy up the company even if it is not bankrupt
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuyCompany(DoCommandFlags flags, CompanyID target_company, bool hostile_takeover)
-{
-	RustTileOwnerContext ownership;
-	CommandCost result;
-	openttd_rust_company_buy(&GetRustCompanyServices(), &ownership.view, RustCommandCost(&result), flags.base(), target_company.base(), hostile_takeover);
-	return result;
-}
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCargoServices.hpp"

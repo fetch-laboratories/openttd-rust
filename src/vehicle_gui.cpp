@@ -2927,7 +2927,7 @@ void CcStartStopVehicle(Commands, const CommandCost &result, VehicleID veh_id, b
 
 	StringID msg = v->GetVehStatus().Test(VehState::Stopped) ? STR_VEHICLE_COMMAND_STOPPED : STR_VEHICLE_COMMAND_STARTED;
 	Point pt = RemapCoords(v->Record().x_pos, v->Record().y_pos, v->Record().z_pos);
-	AddTextEffect(GetEncodedString(msg), pt.x, pt.y, Ticks::DAY_TICKS, TE_RISING);
+	openttd_rust_add_rising_text(RustByteSpan(RustEncodedBytes(GetEncodedString(msg))), pt.x, pt.y);
 }
 
 /**

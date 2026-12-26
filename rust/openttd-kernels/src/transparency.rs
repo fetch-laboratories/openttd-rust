@@ -21,6 +21,12 @@ use crate::station_type::StationFacilities;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransparencyOption(u8);
+impl TransparencyOption {
+    /// signs
+    pub const TO_SIGNS: Self = Self(0);
+    /// loading and cost/income text
+    pub const TO_TEXT: Self = Self(8);
+}
 
 /// `TransparencyOptionBits`: transparency option bits
 type TransparencyOptionBits = u32;
@@ -31,7 +37,7 @@ macro_rules! globals {
         $(#[$doc])*
         #[unsafe(export_name = $cpp)]
         #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-        static $name: GameState<$type> = GameState::new($value);
+        pub(crate) static $name: GameState<$type> = GameState::new($value);
     )+};
 }
 globals! {
@@ -65,6 +71,11 @@ pub(crate) fn is_transparency_set(to: TransparencyOption) -> bool {
 pub(crate) fn is_invisibility_set(to: TransparencyOption) -> bool {
     has_bit(load(&TRANSPARENCY_OPT) & load(&INVISIBILITY_OPT), to.0)
         && game_mode() != GameMode::GM_MENU
+}
+
+/// `_facility_display_opt`.
+pub(crate) fn facility_display_opt() -> StationFacilities {
+    load(&FACILITY_DISPLAY_OPT)
 }
 
 /// `_display_opt`.

@@ -12,6 +12,7 @@ use crate::geometry_type::Point;
 use crate::map_func::{Map, World};
 use crate::math::{ceil_div, clamp};
 use crate::movement;
+use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::slope_func::{
@@ -19,7 +20,7 @@ use crate::slope_func::{
     slope_with_one_corner_raised, steep_slope,
 };
 use crate::slope_type::{Corner, Foundation, Slope};
-use crate::tile_type::{TILE_HEIGHT, TILE_PIXELS, TILE_SIZE};
+use crate::tile_type::{TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
 
 /// `TILE_SIZE`, as the `int` the coordinates are.
@@ -33,6 +34,18 @@ pub(crate) const fn remap_coords(x: i32, y: i32, z: i32) -> Point {
         x: y.wrapping_sub(x).wrapping_mul(2 * ZOOM_BASE),
         y: y.wrapping_add(x).wrapping_sub(z).wrapping_mul(ZOOM_BASE),
     }
+}
+
+/// `RemapCoords2(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE)`: the 2D coordinate of a tile's
+/// northern corner.
+pub(crate) fn remap_tile_coords(s: &Shared, tile: TileIndex) -> Point {
+    let world = World::new(s);
+    let map = world.dimensions;
+    remap_coords2(
+        &world,
+        map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed(),
+        map.tile_y(tile).wrapping_mul(TILE_SIZE).cast_signed(),
+    )
 }
 
 /// `InverseRemapCoords`: map 2D viewport or smallmap coordinate to 3D world or tile coordinate.

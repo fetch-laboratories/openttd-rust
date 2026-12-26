@@ -1,0 +1,21 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_add_rising_text": 1,
+      "rust/expanded.rs | openttd_rust_init_text_effects": 1,
+      "rust/expanded.rs | openttd_rust_move_all_text_effects": 1,
+      "rust/expanded.rs | openttd_rust_rebuild_viewport_kdtree": 1,
+      "rust/expanded.rs | openttd_rust_station_mark_sign_dirty": 1,
+      "rust/expanded.rs | openttd_rust_station_update_virt_coord": 1,
+      "rust/expanded.rs | openttd_rust_update_all_virt_coords": 1,
+      "rust/expanded.rs | openttd_rust_viewport_sign_at": 1,
+      "rust/expanded.rs | openttd_rust_waypoint_remove_sign": 1
+    },
+    "reason": "The bodies of viewport signs and text effects are Rust now, and these are the calls that C++ still makes to them: the windows and the console update the signs' positions; misc.cpp starts a game with an empty tree and no texts; a C++ timer moves the texts; the destructors of the C++ shells of stations and waypoints take their sign away; HandleViewportClicked asks whose sign was clicked. Two exports go: openttd_rust_mark_viewport_dirty and openttd_test_station_tree_sequence.",
+    "existing_alternatives": "Keeping the C++ body behind each call, with the callback slots it needed: this change removes 26 slots and adds one.",
+    "retirement_condition": "Each export with its last C++ caller.",
+    "retiring_owner": "#1399 PR 2, #1509 and #1517 (openttd_rust_update_all_virt_coords: console_cmds.cpp, main_gui.cpp, settings_gui.cpp); #1513 (openttd_rust_station_update_virt_coord); #1502 (openttd_rust_station_mark_sign_dirty, openttd_rust_waypoint_remove_sign); #1511 (openttd_rust_add_rising_text); #1400 PR 2 (openttd_rust_init_text_effects, openttd_rust_rebuild_viewport_kdtree, whose use in signs-console.cpp goes with #736); #1400 PR 2, or #1507 PR 4 if it comes first (openttd_rust_move_all_text_effects); #1404 PR 2 (openttd_rust_viewport_sign_at)"
+  }
+]

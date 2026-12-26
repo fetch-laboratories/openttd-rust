@@ -29,7 +29,6 @@ use std::ptr;
 /// The fixture's `TownProtocolWorld`: observable counters and settings.
 #[derive(Default)]
 struct World {
-    population: u32,
     square_clears: u32,
     /// The tiles marked dirty.
     dirty: u32,
@@ -180,22 +179,11 @@ fn mark_dirty(index: TileIndex) {
         }
     });
 }
-#[expect(
-    unsafe_code,
-    reason = "reads population from the fixture's live owner pointer"
-)]
-extern "C" fn update_virt(town: *mut Town) {
-    // SAFETY: The fixture's live owner; no other borrow spans this leaf.
-    let population = unsafe { (*owner()).cache.population };
-    with(|w| w.population = population);
-    with(|w| w.presentation.push(Presentation::UpdateVirtCoord(town)));
-}
 /// A native presentation call or a square clear, in the order the code under test made
 /// it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Presentation {
     Window(crate::window_func::testing::Effect),
-    UpdateVirtCoord(*mut Town),
     ClearSquare(u32),
 }
 fn window_call(effect: &crate::window_func::testing::Effect) {
@@ -503,8 +491,8 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
+    crate::viewport::testing::bind();
     let mut leaves = TOWN_LEAVES;
-    leaves.update_virt = update_virt;
     leaves.build_bridge = no_bridge;
     leaves.build_tunnel = no_tunnel;
     leaves.houses = leak(houses);
@@ -828,19 +816,20 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     unsafe {
         spatial::openttd_rust_town_rebuild_index(services);
     }
-    // SAFETY: Live fixture tables, owner and cost.
-    unsafe {
-        house::openttd_rust_house_place(
-            leaves,
-            services,
-            (&raw mut cost).cast(),
-            1,
-            2080,
-            1,
-            true,
-            false,
-        );
-    }
+    house::house(leaves, services).cmd_place_house(
+        house::HouseCommandCall {
+            result: (&raw mut cost).cast(),
+            flags: crate::command_type::DoCommandFlags::from_element(
+                crate::command_type::DoCommandFlag::Execute,
+            ),
+        },
+        house::CmdPlaceHouse {
+            tile: TileIndex::from_base(2080),
+            house: 1,
+            is_protected: true,
+            replace: false,
+        },
+    );
     assert_eq!(
         (cost, with(|w| (w.landscape_clears, w.clears, w.animations))),
         (true, (4, 4, 4)),
@@ -853,14 +842,15 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
         "placement: (tile, house) writes"
     );
     // SAFETY: The fixture's live owner; no borrow spans these reads.
-    let (houses, ids) = unsafe {
+    let (population, houses, ids) = unsafe {
         (
+            (*owner).cache.population,
             (*owner).cache.num_houses,
             (*owner).cache.building_counts.id_count.clone(),
         )
     };
     assert_eq!(
-        (with(|w| w.population), houses),
+        (population, houses),
         (10, 2),
         "placement: population, houses"
     );
@@ -876,7 +866,11 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
                 0,
                 false
             )),
-            Presentation::UpdateVirtCoord(owner),
+            // `UpdateTownVirtCoord`.
+            Presentation::Window(Effect::SetWindowDirty(
+                WindowClass::WC_TOWN_VIEW,
+                WindowNumber::from_base(0)
+            )),
             Presentation::Window(Effect::InvalidateWindowData(
                 WindowClass::WC_TOWN_DIRECTORY,
                 WindowNumber::from_base(0),
@@ -981,7 +975,7 @@ extern "C" fn evaluated_and_failed(_: *const u8, _: usize, _: *const u8, _: usiz
 )]
 fn protocol_checks(assertions: bool) {
     // Commands the protocol reaches run nested, without the top-level money steps.
-    crate::command::openttd_rust_command_enter();
+    let nested = crate::command::RecursiveCommandCounter::new();
     // Process-wide registry scalar.
     let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::EMPTY);
     let saved_year = crate::timer_game_common::calendar_year();
@@ -1053,7 +1047,7 @@ fn protocol_checks(assertions: bool) {
     crate::type_registry::exchange_roadtypes_road(saved_mask);
     crate::timer_game_common::set_calendar_year(saved_year);
     crate::timer_game_common::set_calendar_date(saved_date);
-    crate::command::openttd_rust_command_leave();
+    drop(nested);
     OWNER.set(ptr::null_mut());
 }
 

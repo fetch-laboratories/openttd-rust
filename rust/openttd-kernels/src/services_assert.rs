@@ -231,6 +231,12 @@ pub(crate) fn shared() -> &'static crate::services::Services {
     unsafe { shared.as_ref() }.expect("the game binds the shared table before main")
 }
 
+/// Whether a test has bound a shared table.
+#[cfg(test)]
+pub(crate) fn is_shared_bound() -> bool {
+    !SHARED.load(Ordering::Acquire).is_null()
+}
+
 /// The canonical native `NOT_REACHED` operation, independent of assertion policy, reporting
 /// its caller's file and line.
 #[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]

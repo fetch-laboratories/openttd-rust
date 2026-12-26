@@ -11,6 +11,7 @@
 #define MUSIC_MUSIC_DRIVER_HPP
 
 #include "../driver.h"
+#include "../rust/owned_bytes.h"
 
 struct MusicSongInfo;
 
@@ -49,6 +50,6 @@ public:
 	}
 };
 
-extern std::string _ini_musicdriver;
+extern "C" RustVector<uint8_t> _ini_musicdriver; ///< The music driver as stored in the configuration file: Rust's static (driver.rs).
 
 #endif /* MUSIC_MUSIC_DRIVER_HPP */

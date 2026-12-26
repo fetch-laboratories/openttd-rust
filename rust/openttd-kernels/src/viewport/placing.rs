@@ -14,6 +14,7 @@
 use super::drag::hide_measurement_tooltips;
 use super::highlight::{THD, get_autorail_ht};
 use super::movement::{get_tile_below_cursor, translate_xy_to_tile_coord};
+use super::signs::check_click_on_viewport_sign;
 use super::{
     SIZE, mark_all_viewports_dirty, mark_tile_dirty_by_tile, mark_tile_dirty_in, services,
 };
@@ -385,7 +386,7 @@ fn handle_viewport_clicked(vp: ViewportRef, x: i32, y: i32) -> bool {
         return true;
     }
 
-    if (services().check_click_on_viewport_sign)(vp.as_ptr(), x, y) != 0 {
+    if check_click_on_viewport_sign(&vp.get(), x, y) {
         return true;
     }
     let result = check_click_on_landscape(vp, x, y);

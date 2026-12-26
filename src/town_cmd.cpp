@@ -15,7 +15,6 @@
 #include "road_cmd.h"
 #include "landscape.h"
 #include "viewport_func.h"
-#include "viewport_kdtree.h"
 #include "command_func.h"
 #include "company_func.h"
 #include "industry.h"
@@ -151,38 +150,6 @@ static void DrawTile_Town(TileInfo *ti)
 }
 
 
-/** Resize the sign (label) of the town after it changes population. */
-void UpdateTownVirtCoord(Town *t)
-{
-	Point pt = RemapCoords2(TileX(t->xy) * TILE_SIZE, TileY(t->xy) * TILE_SIZE);
-
-	if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index));
-
-	std::string town_string;
-	if (t->larger_town) {
-		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_CITY_POP : STR_VIEWPORT_TOWN_CITY, t->index, t->cache.population);
-	} else {
-		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_POP : STR_TOWN_NAME, t->index, t->cache.population);
-	}
-
-	t->cache.sign.UpdatePosition(pt.x, pt.y - 24 * ZOOM_BASE,
-		town_string,
-		GetString(STR_TOWN_NAME, t->index, t->cache.population)
-);
-
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeTown(t->index));
-
-	SetWindowDirty(WC_TOWN_VIEW, t->index);
-}
-
-/** Update the virtual coords needed to draw the town sign for all towns. */
-void UpdateAllTownVirtCoords()
-{
-	for (Town *t : _town_pool.Iterate()) {
-		UpdateTownVirtCoord(t);
-	}
-}
-
 /**
  * Get the total population, the sum of all towns in the world.
  * @return The calculated population of the world
@@ -286,7 +253,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
 		.houses = &GetRustHouseServices(),
-		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 	};
 	return services;
 }
@@ -318,19 +284,10 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.increase_progress = [](void *frame) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
 		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.shared = &GetRustSharedServices(),
-		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
 	};
 	return services;
 }
 
-std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIndex tile, TownSize size, bool city, TownLayout layout, bool random_location, uint32_t townnameparts, const std::string &text)
-{
-	int64_t extra_money = 0;
-	CommandCost cost;
-	RustRoadCommandContext road;
-	TownID town_id{openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &extra_money, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, RustByteSpan(text), flags.base())};
-	return {std::move(cost), Money(extra_money), town_id};
-}
 uint GetDefaultTownsForMapSize()
 {
 	return openttd_rust_town_default_number(&GetRustTownFoundingServices());
@@ -364,36 +321,6 @@ HouseZone GetTownRadiusGroup(const Town *t, TileIndex tile)
 
 
 /**
- * Place an individual house.
- * @param flags Type of operation.
- * @param tile Tile on which to place the house.
- * @param HouseID The HouseID of the house spec.
- * @param is_protected Whether the house is protected from the town upgrading it.
- * @param replace Whether to automatically demolish an existing house on this tile, if present.
- * @return Empty cost or an error.
- */
-CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, bool is_protected, bool replace)
-{
-	CommandCost result;
-	openttd_rust_house_place(&GetRustTownServices(), &GetRustSharedServices(), RustCommandCost(&result), flags.base(), tile.base(), house, is_protected, replace);
-	return result;
-}
-
-/**
- * Rename a town (server-only).
- * @param flags type of operation
- * @param town_id town ID to rename
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenameTown(DoCommandFlags flags, TownID town_id, const std::string &text)
-{
-	CommandCost result;
-	openttd_rust_town_rename(&GetRustTownFoundingServices(), RustCommandCost(&result), town_id.base(), RustByteSpan(text), flags.base());
-	return result;
-}
-
-/**
  * Determines the first cargo with a certain town effect
  * @param effect Town effect of interest
  * @return first active cargo slot with that effect
@@ -422,88 +349,9 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.founding = &GetRustTownFoundingServices(),
 		.invalidate_view = OpenTTDInvalidateTownView,
 		.objects = &GetRustObjectServices(),
-		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
 		.subsidies = &GetRustSubsidyServices(),
 	};
 	return services;
-}
-
-CommandCost CmdTownCargoGoal(DoCommandFlags flags, TownID town_id, TownAcceptanceEffect tae, uint32_t goal)
-{
-	CommandCost result;
-	openttd_rust_town_cargo_goal(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base(), tae, goal);
-	return result;
-}
-
-/**
- * Set a custom text in the Town window.
- * @param flags Type of operation.
- * @param town_id Town ID to change the text of.
- * @param text The new text (empty to remove the text).
- * @return Empty cost or an error.
- */
-CommandCost CmdTownSetText(DoCommandFlags flags, TownID town_id, const EncodedString &text)
-{
-	CommandCost result;
-	openttd_rust_town_text_command(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base(), RustEncodedSpan(text));
-	return result;
-}
-
-/**
- * Change the growth rate of the town.
- * @param flags Type of operation.
- * @param town_id Town ID to cargo game of.
- * @param growth_rate Amount of days between growth, or TOWN_GROWTH_RATE_NONE, or 0 to reset custom growth rate.
- * @return Empty cost or an error.
- */
-CommandCost CmdTownGrowthRate(DoCommandFlags flags, TownID town_id, uint16_t growth_rate)
-{
-	CommandCost result;
-	openttd_rust_town_growth_command(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base(), growth_rate);
-	return result;
-}
-
-/**
- * Change the rating of a company in a town
- * @param flags Type of operation.
- * @param town_id Town ID to change, bit 16..23 =
- * @param company_id Company ID to change.
- * @param rating New rating of company (signed int16_t).
- * @return Empty cost or an error.
- */
-CommandCost CmdTownRating(DoCommandFlags flags, TownID town_id, CompanyID company_id, int16_t rating)
-{
-	CommandCost result;
-	openttd_rust_town_rating_command(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base(), company_id.base(), rating);
-	return result;
-}
-
-/**
- * Expand a town (scenario editor only).
- * @param flags Type of operation.
- * @param TownID Town ID to expand.
- * @param grow_amount Amount to grow, or 0 to grow a random size up to the current amount of houses.
- * @return Empty cost or an error.
- */
-CommandCost CmdExpandTown(DoCommandFlags flags, TownID town_id, uint32_t grow_amount, TownExpandModes modes)
-{
-	CommandCost result;
-	RustRoadCommandContext road;
-	openttd_rust_town_expand_command(&GetRustTownCommandServices(), &road.view, RustCommandCost(&result), flags.base(), town_id.base(), grow_amount, modes.base());
-	return result;
-}
-
-/**
- * Delete a town (scenario editor or worldgen only).
- * @param flags Type of operation.
- * @param town_id Town ID to delete.
- * @return Empty cost or an error.
- */
-CommandCost CmdDeleteTown(DoCommandFlags flags, TownID town_id)
-{
-	CommandCost result;
-	openttd_rust_town_delete_command(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base());
-	return result;
 }
 
 /**
@@ -516,23 +364,6 @@ TownActions GetMaskOfTownActions(CompanyID cid, const Town *t)
 {
 	return TownActions(openttd_rust_town_action_mask(&GetRustTownCommandServices(), cid.base(), t));
 }
-
-/**
- * Do a town action.
- * This performs an action such as advertising, building a statue, funding buildings,
- * but also bribing the town-council
- * @param flags type of operation
- * @param town_id town to do the action at
- * @param action action to perform, @see _town_action_proc for the list of available actions
- * @return the cost of this operation or an error
- */
-CommandCost CmdDoTownAction(DoCommandFlags flags, TownID town_id, TownAction action)
-{
-	CommandCost result;
-	openttd_rust_town_action(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base(), to_underlying(action));
-	return result;
-}
-
 
 /**
  * Return the town closest (in distance or ownership) to a given tile, within a given threshold.

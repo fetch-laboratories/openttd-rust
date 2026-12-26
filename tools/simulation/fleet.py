@@ -656,9 +656,11 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             *(
                 ()
                 if link_target(build) == "openttd-rust"
-                else ("_Z20MarkWholeScreenDirtyv",)
+                else (
+                    "_Z20MarkWholeScreenDirtyv",
+                    "_Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb",
+                )
             ),
-            "_Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb",
         ),
     )
 

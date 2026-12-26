@@ -386,12 +386,12 @@ mod tests {
             )
 
     def test_only_a_dropped_target_may_go_without_a_replacement(self) -> None:
-        """The archive keeps the browser build's link-only target, and its loss
-        excuses no other (ADR 0044)."""
-        dropped = "WASM::WASM"
+        """The archive keeps the targets of the browser and macOS builds, and their
+        loss excuses no other (ADR 0044)."""
         base = copy.deepcopy(RECORDED)
-        self.assertIn(dropped, base["native_targets"])
-        self.assertNotIn(dropped, TREE["native_targets"])
+        for dropped in ("WASM::WASM", "Iconv::Iconv"):
+            self.assertIn(dropped, base["native_targets"])
+            self.assertNotIn(dropped, TREE["native_targets"])
         for lost in (None, "openttd_rust_abi"):
             tree = copy.deepcopy(TREE)
             tree["comparisons"] = copy.deepcopy(RECORDED["comparisons"])

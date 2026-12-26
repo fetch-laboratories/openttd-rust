@@ -27,7 +27,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
-use crate::services::{ByteSpan, CommandCost, CommandServices, Cost, Services as Shared};
+use crate::services::{ByteSpan, CommandServices, Cost, Services as Shared};
 use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
@@ -110,6 +110,22 @@ static mut COMPANY_COLOURS: [Colours; MAX_COMPANIES as usize] =
 #[allow(unsafe_code)] // Export attribute only.
 pub extern "C" fn openttd_rust_company_colours() -> *mut u8 {
     (&raw mut COMPANY_COLOURS).cast()
+}
+
+/// `_company_colours[company]`, of a company below `MAX_COMPANIES`.
+#[expect(
+    unsafe_code,
+    reason = "loads one element of the process-lifetime array"
+)]
+pub(crate) fn company_colour(company: CompanyID) -> Colours {
+    native_assert!(company.base() < MAX_COMPANIES);
+    // SAFETY: The game-state mutex serializes the array; one element-sized load.
+    unsafe {
+        (&raw const COMPANY_COLOURS)
+            .cast::<Colours>()
+            .add(usize::from(company.base()))
+            .read()
+    }
 }
 
 /// `_company_colours[company] = colour`.
@@ -918,95 +934,6 @@ pub(crate) fn get_engine_livery_scheme(
 #[allow(unsafe_code)] // Export attribute only.
 pub extern "C" fn openttd_rust_company_reset_livery(c: CompanyRef) {
     reset_company_livery(c);
-}
-
-/// `CmdSetCompanyManagerFace`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_manager_face(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    style: u32,
-    bits: u32,
-) {
-    cmd_set_company_manager_face(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetCompanyManagerFace { style, bits },
-    );
-}
-
-/// `CmdSetCompanyColour`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_colour(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    scheme: u8,
-    primary: bool,
-    colour: u8,
-) {
-    cmd_set_company_colour(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetCompanyColour {
-            scheme: LiveryScheme::from_underlying(scheme),
-            primary,
-            colour: Colours::from_underlying(colour),
-        },
-    );
-}
-
-/// `CmdRenameCompany`, for the command table's native facade.
-///
-/// # Safety
-/// `text` denotes the command's live `std::string` bytes and `out` its live `CommandCost`,
-/// both for the synchronous call, as the facade in `company_cmd.cpp` passes them.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute and the command's text bytes.
-pub unsafe extern "C" fn openttd_rust_company_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    text: ByteSpan,
-) {
-    cmd_rename_company(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdRenameCompany {
-            // SAFETY: The function's contract: the facade's text is live for the call.
-            text: unsafe { text.bytes() },
-        },
-    );
-}
-
-/// `CmdRenamePresident`, for the command table's native facade.
-///
-/// # Safety
-/// `text` denotes the command's live `std::string` bytes and `out` its live `CommandCost`,
-/// both for the synchronous call, as the facade in `company_cmd.cpp` passes them.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute and the command's text bytes.
-pub unsafe extern "C" fn openttd_rust_president_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    text: ByteSpan,
-) {
-    cmd_rename_president(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdRenamePresident {
-            // SAFETY: The function's contract: the facade's text is live for the call.
-            text: unsafe { text.bytes() },
-        },
-    );
 }
 
 /// Determines the livery for a vehicle. `engine_type` is the engine of the vehicle, `company`

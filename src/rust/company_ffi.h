@@ -12,7 +12,6 @@
 #include <cstdint>
 #include "services_ffi.h"
 #include "call_ffi.h"
-#include "abi-record-company.h"
 struct BaseStation;
 struct Company;
 struct CompanyFinances;
@@ -53,9 +52,6 @@ void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_available_money(const OpenTTDCompanyServices *, uint8_t);
 void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint8_t, uint32_t);
 Company *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
-void OPENTTD_RUST_CALL openttd_rust_company_control(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, OpenTTDCommandCost *, ScriptUnwind *, uint16_t, const OpenTTDCmdCompanyCtrl *);
-void openttd_rust_company_allow_list(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, OpenTTDByteSpan);
-void OPENTTD_RUST_CALL openttd_rust_company_give_money(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, int64_t, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_value(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *, bool);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_hostile_takeover_value(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *);
 int32_t OPENTTD_RUST_CALL openttd_rust_company_update_rating(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *, bool);
@@ -63,10 +59,5 @@ void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompan
 void OPENTTD_RUST_CALL openttd_rust_economy_initialize();
 int64_t OPENTTD_RUST_CALL openttd_rust_economy_get_price(const OpenTTDSharedServices *, uint8_t, uint32_t, const GRFFile *, int32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_economy_scale_by_inverse_cargo_scale(uint32_t, bool);
-void OPENTTD_RUST_CALL openttd_rust_company_buy(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, OpenTTDCommandCost *, uint16_t, uint8_t, bool);
-void OPENTTD_RUST_CALL openttd_rust_company_increase_loan(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, int64_t);
-void OPENTTD_RUST_CALL openttd_rust_company_decrease_loan(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, int64_t);
-void OPENTTD_RUST_CALL openttd_rust_company_set_max_loan(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, int64_t);
-void OPENTTD_RUST_CALL openttd_rust_company_change_bank_balance(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint32_t, int64_t, uint8_t, uint8_t);
 }
 #endif /* RUST_COMPANY_FFI_H */

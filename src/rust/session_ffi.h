@@ -67,10 +67,8 @@ struct OpenTTDSessionServices {
 	void (*reset_session_stats)() noexcept OPENTTD_SERVICE_DEFAULT(reset_session_stats);
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
-	void (*set_sound_ini_set)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
 	void (*sound)() noexcept OPENTTD_SERVICE_DEFAULT(sound);
 	bool (*sound_has_output)() noexcept OPENTTD_SERVICE_DEFAULT(sound_has_output);
-	bool (*sound_ini_set_empty)() noexcept OPENTTD_SERVICE_DEFAULT(sound_ini_set_empty);
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 	void (*window_tick)() noexcept OPENTTD_SERVICE_DEFAULT(window_tick);
 
@@ -101,12 +99,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept;
 EncodedString RustEncodedString(std::string_view bytes);
 EncodedString RustEncodedString(OpenTTDByteSpan bytes);
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
-/** RustEncodedBytes as a span, which borrows the string. */
-inline OpenTTDByteSpan RustEncodedSpan(const EncodedString &string) noexcept
-{
-	std::string_view bytes = RustEncodedBytes(string);
-	return {reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()};
-}
 void RustAskUnsafeUnpause(OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept;
 void RustSaveDesyncGame();
 OpenTTDWorldFrame *RustWorldFrameBegin(OpenTTDWorldFrameStorage *) noexcept;
@@ -116,7 +108,6 @@ extern "C" {
 uint8_t openttd_rust_session_intro_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, bool);
 extern "C++" inline bool openttd_rust_session_intro(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, bool a2) { return openttd_rust_session_intro_abi(a0, a1, a2) != 0; }
 void openttd_rust_session_settings();
-void openttd_rust_settings_disable_elrail(const OpenTTDSessionServices *, int32_t new_value);
 uint8_t openttd_rust_session_switch_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, SwitchMode);
 extern "C++" inline bool openttd_rust_session_switch(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, SwitchMode a2) { return openttd_rust_session_switch_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_session_safe_load_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, OpenTTDSessionLoad *, GameMode);
@@ -127,7 +118,5 @@ uint8_t openttd_rust_session_game_loop_abi(const OpenTTDSessionServices *, OpenT
 extern "C++" inline bool openttd_rust_session_game_loop(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1) { return openttd_rust_session_game_loop_abi(a0, a1) != 0; }
 uint8_t openttd_rust_session_scan_abi(NewGRFScanCallback *);
 extern "C++" inline bool openttd_rust_session_scan(NewGRFScanCallback *a0) { return openttd_rust_session_scan_abi(a0) != 0; }
-uint8_t openttd_rust_session_pause_abi(const OpenTTDSessionServices *, uint16_t, PauseMode, bool);
-extern "C++" inline bool openttd_rust_session_pause(const OpenTTDSessionServices *a0, uint16_t a1, PauseMode a2, bool a3) { return openttd_rust_session_pause_abi(a0, a1, a2, a3) != 0; }
 }
 #endif

@@ -30,6 +30,7 @@
 #include "waypoint_cmd.h"
 #include "tunnelbridge_cmd.h"
 #include "industry.h"
+#include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
 #include "newgrf_station.h"
 #include "newgrf_roadstop.h"
@@ -150,7 +151,7 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 	WaterCost("low-bridge", Command<CMD_BUILD_BRIDGE>::Do(DoCommandFlag::Execute, TileXY(97, 134), TileXY(97, 130), TRANSPORT_ROAD, 0, ROADTYPE_ROAD));
 	WaterCost("low-bridge-lock", Command<CMD_BUILD_LOCK>::Do({}, TileXY(96, 132)));
 	SetTileHeight(TileXY(107, 132), 5);
-	WaterCost("sloped-end-lock", CmdBuildLock(DoCommandFlag::Execute, TileXY(108, 132)));
+	WaterCost("sloped-end-lock", CommandProc<CMD_BUILD_LOCK>::Run(DoCommandFlag::Execute, TileXY(108, 132)));
 	for (uint x : {107u, 108u, 109u}) WaterState("sloped-end", TileXY(x, 132));
 	/* An NE lock site whose lower end is the last sea column, and that sea tile, without freeform edges. */
 	for (uint y = 99; y <= 101; ++y) for (uint x = 251; x <= 253; ++x) MakeClear(TileXY(x, y), CLEAR_GRASS, 3);
@@ -182,7 +183,7 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 	WaterState("bankrupt", tile); WaterState("bankrupt-other", tile + 1);
 	tile = TileXY(180, 160); WaterLand(tile);
 	MakeCanal(tile, _current_company, 0); MakeCanal(tile + 1, CompanyID(0), 0);
-	WaterCost("second-clear-failure", CmdBuildShipDepot(DoCommandFlag::Execute, tile, AXIS_X));
+	WaterCost("second-clear-failure", CommandProc<CMD_BUILD_SHIP_DEPOT>::Run(DoCommandFlag::Execute, tile, AXIS_X));
 	WaterState("partial-first", tile); WaterState("partial-second", tile + 1);
 	fmt::print(stderr, "WATER-CMD complete\n");
 	local.Restore(); company.Restore();

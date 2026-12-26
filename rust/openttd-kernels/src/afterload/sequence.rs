@@ -70,7 +70,9 @@ use crate::settings_type::{
     GameSettings, IndustryDensity, TimekeepingUnits, old_units, old_vds, settings_client,
     settings_game, settings_newgame,
 };
+use crate::signs_cmd::update_all_sign_virt_coords;
 use crate::station_base::Airport;
+use crate::station_cmd::update_all_station_virt_coords;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::{
@@ -78,6 +80,7 @@ use crate::table::strings::{
     STR_NETWORK_ERROR_CLIENT_NEWGRF_MISMATCH, STR_NEWGRF_COMPATIBLE_LOAD_WARNING,
     STR_NEWGRF_DISABLED_WARNING, STR_NULL,
 };
+use crate::texteff::update_all_text_effect_virt_coords;
 use crate::tile_type::{MIN_SNOWLINE_HEIGHT, TILE_HEIGHT, TileIndex, TileType, TropicZone};
 use crate::timer_game_calendar::{self, CalendarTime};
 use crate::timer_game_common::{
@@ -89,11 +92,13 @@ use crate::timer_game_economy::{self, EconomyDate, EconomyTime};
 use crate::timer_game_tick::DAY_TICKS;
 use crate::town::record::TOWN_POOL;
 use crate::town::spatial::closest_town_from_tile;
+use crate::town::update_all_town_virt_coords;
 use crate::town_type::{TownCargoGenMode, TownID, TownLayout};
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleServices;
 use crate::vehicle_type::AccelerationModel;
+use crate::viewport::kdtree::rebuild_viewport_kdtree;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
@@ -107,8 +112,6 @@ crate::abi::service_table! {
         pub delete_invalid_engine_news: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
         pub invalidate_all_picker_windows: extern "C" fn(),
-        /// `RebuildViewportKdtree()`.
-        pub rebuild_viewport_kdtree: extern "C" fn(),
         /// `ResetSignalHandlers()`.
         pub reset_signal_handlers: extern "C" fn(),
         /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
@@ -337,6 +340,22 @@ fn identify_storage_owners(s: &Shared) {
     }
 }
 
+/// `UpdateAllVirtCoords`: update the viewport coordinates of all signs.
+pub(crate) fn update_all_virt_coords(s: &Shared) {
+    update_all_station_virt_coords(s);
+    update_all_sign_virt_coords();
+    update_all_town_virt_coords(s);
+    update_all_text_effect_virt_coords();
+    rebuild_viewport_kdtree(s);
+}
+
+/// `UpdateAllVirtCoords`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_update_all_virt_coords() {
+    update_all_virt_coords(crate::services_assert::shared());
+}
+
 /// `InitializeWindowsAndCaches`: initialization of the windows and several kinds of caches.
 /// This is not done directly in [`after_load_game`] because these functions require that all
 /// saveload conversions have been done. As people tend to add savegame conversion stuff after
@@ -354,7 +373,7 @@ fn initialize_windows_and_caches(a: &Services) {
 
     /* Update coordinates of the signs. */
     clear_all_cached_names(s);
-    (crate::gfxinit::services().update_all_virt_coords)();
+    update_all_virt_coords(s);
     crate::saveload::misc_sl::reset_viewport_after_load_game();
 
     if session.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
@@ -869,7 +888,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     crate::station::spatial::rebuild_station_kdtree(s);
     /* This needs to be done even before conversion, because some conversions will destroy objects
      * that otherwise won't exist in the tree. */
-    (a.rebuild_viewport_kdtree)();
+    rebuild_viewport_kdtree(s);
 
     /* Group hierarchy may be evaluated during conversion, so ensure its correct early on. */
     crate::fleet::update_group_children();
