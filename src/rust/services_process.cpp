@@ -32,8 +32,10 @@
 #include "../news_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
+#include "../tilehighlight_func.h"
 #include "../town.h"
 #include "../vehicle_gui.h"
+#include "../viewport_func.h"
 #include "../widgets/station_widget.h"
 #include "../widgets/vehicle_widget.h"
 #include "../window_func.h"
@@ -243,6 +245,8 @@ static const OpenTTDWindowServices _rust_window_services{
 	.invalidate_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { InvalidateNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.invalidate_window_classes_data = [](uint16_t cls, int32_t data, bool gui_scope) noexcept { InvalidateWindowClassesData(static_cast<WindowClass>(cls), data, gui_scope); },
 	.invalidate_window_data = [](uint16_t cls, int32_t number, int32_t data, bool gui_scope) noexcept { InvalidateWindowData(static_cast<WindowClass>(cls), number, data, gui_scope); },
+	.reset_object_to_place = []() noexcept { ResetObjectToPlace(); },
+	.scroll_main_window_to_tile = [](uint32_t tile, bool instant) noexcept { ScrollMainWindowToTile(TileIndex(tile), instant); },
 	.set_window_classes_dirty = [](uint16_t cls) noexcept { SetWindowClassesDirty(static_cast<WindowClass>(cls)); },
 	.set_window_dirty = [](uint16_t cls, int32_t number) noexcept { SetWindowDirty(static_cast<WindowClass>(cls), number); },
 	.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget_index) noexcept { SetWindowWidgetDirty(static_cast<WindowClass>(cls), number, widget_index); },

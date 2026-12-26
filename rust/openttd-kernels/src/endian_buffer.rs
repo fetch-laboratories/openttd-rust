@@ -4,13 +4,14 @@
 //!
 //! A command's argument struct holds the parameters of its procedure (`CommandTraits<cmd>::Args`)
 //! in the original's order, and [`command_args!`](crate::endian_buffer::command_args) gives it
-//! [`PackCommand`]. What the original's templates do for each argument is stated once for its
-//! type, by [`CommandArg`].
+//! [`PackCommand`] and [`UnpackCommand`]. What the original's templates do for each argument is
+//! stated once for its type, by [`CommandArg`] and [`ReadArg`].
 
-#[cfg(test)]
 use crate::cargo_type::CargoArray;
 use crate::command_type::Commands;
 use crate::network_type::ClientID;
+use crate::string_type::StringValidationSettings;
+use crate::string_validation::make_valid;
 use crate::strings_type::EncodedStr;
 use crate::tile_type::TileIndex;
 
@@ -122,18 +123,33 @@ pub(crate) trait CommandArg {
         TileIndex::from_base(0)
     }
 
-    /// `SetClientIdHelper`: helper to process a single `ClientID` argument.
-    fn set_client_id(&mut self) {}
+    /// `SetClientIdHelper`, of `command_func.h` and of `network_command.cpp`: helper to
+    /// process a single `ClientID` argument, which `edit` changes. No other type calls it.
+    fn edit_client_id(&mut self, _edit: &impl Fn(&mut ClientID)) {}
 
     /// `ClientIdIsSet`: check if a `ClientID` argument is set to a valid value.
     fn client_id_is_set(&self) -> bool {
         true
     }
+
+    /// `SanitizeSingleStringHelper`, then `operator <<`: validate a single string argument
+    /// coming from network. Only a `std::string` differs from [`CommandArg::write`].
+    fn write_sanitized<D: Destination>(
+        &self,
+        w: &mut EndianBufferWriter<D>,
+        _settings: StringValidationSettings,
+    ) {
+        self.write(w);
+    }
+
+    /// `ExtractAdditionalMoney` of a command whose first result after the `CommandCost` this
+    /// is: the value itself if it is a `Money`, and otherwise nothing.
+    fn additional_money(&self) -> i64 {
+        0
+    }
 }
 
-/// The reading half of a [`CommandArg`], for the tests: C++ still reads the arguments of a
-/// command from the network.
-#[cfg(test)]
+/// The reading half of a [`CommandArg`].
 pub(crate) trait ReadArg<'a>: CommandArg {
     /// The original type's name. An integer has one name for all its aliases, which are one
     /// type to the compiler, and `Money`, an `i64` here, has the name of `int64_t`.
@@ -145,14 +161,16 @@ pub(crate) trait ReadArg<'a>: CommandArg {
 
 /// [`CommandArg`] of integers: the fundamental `Write` and `Read`.
 macro_rules! integer_args {
-    ($($int:ty => $name:literal;)+) => {$(
+    ($($int:ty => $name:literal $(, $additional_money:ident)?;)+) => {$(
         impl CommandArg for $int {
             const MAX_SIZE: Option<usize> = Some(size_of::<Self>());
             fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
                 w.buffer.append(&self.to_le_bytes());
             }
+            $(fn $additional_money(&self) -> i64 {
+                *self
+            })?
         }
-        #[cfg(test)]
         impl ReadArg<'_> for $int {
             const TYPE: &'static str = $name;
             fn read(r: &mut EndianBufferReader<'_>) -> Self {
@@ -164,7 +182,7 @@ macro_rules! integer_args {
 integer_args! {
     i16 => "int16_t";
     i32 => "int32_t";
-    i64 => "int64_t";
+    i64 => "int64_t", additional_money;
     u8 => "uint8_t";
     u16 => "uint16_t";
     u32 => "uint32_t";
@@ -181,7 +199,6 @@ macro_rules! wrapped_args {
                 self.$to().write(w);
             }
         }
-        #[cfg(test)]
         impl ReadArg<'_> for crate::$module::$name {
             const TYPE: &'static str = wrapped_args!(@name $name $($original)?);
             fn read(r: &mut EndianBufferReader<'_>) -> Self {
@@ -268,7 +285,6 @@ impl CommandArg for bool {
         u8::from(*self).write(w);
     }
 }
-#[cfg(test)]
 impl ReadArg<'_> for bool {
     const TYPE: &'static str = "bool";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {
@@ -285,7 +301,6 @@ impl CommandArg for TileIndex {
         *self
     }
 }
-#[cfg(test)]
 impl ReadArg<'_> for TileIndex {
     const TYPE: &'static str = "TileIndex";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {
@@ -298,16 +313,13 @@ impl CommandArg for ClientID {
     fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
         self.to_underlying().write(w);
     }
-    fn set_client_id(&mut self) {
-        if *self == Self::INVALID_CLIENT_ID {
-            *self = Self::CLIENT_ID_SERVER;
-        }
+    fn edit_client_id(&mut self, edit: &impl Fn(&mut ClientID)) {
+        edit(self);
     }
     fn client_id_is_set(&self) -> bool {
         *self != Self::INVALID_CLIENT_ID
     }
 }
-#[cfg(test)]
 impl ReadArg<'_> for ClientID {
     const TYPE: &'static str = "ClientID";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {
@@ -322,8 +334,14 @@ impl CommandArg for &[u8] {
     fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
         w.write_string(self);
     }
+    fn write_sanitized<D: Destination>(
+        &self,
+        w: &mut EndianBufferWriter<D>,
+        settings: StringValidationSettings,
+    ) {
+        w.write_string(&make_valid(self, settings));
+    }
 }
-#[cfg(test)]
 impl<'a> ReadArg<'a> for &'a [u8] {
     const TYPE: &'static str = "std::string";
     fn read(r: &mut EndianBufferReader<'a>) -> Self {
@@ -337,7 +355,6 @@ impl CommandArg for EncodedStr<'_> {
         w.write_string(self.0);
     }
 }
-#[cfg(test)]
 impl<'a> ReadArg<'a> for EncodedStr<'a> {
     const TYPE: &'static str = "EncodedString";
     fn read(r: &mut EndianBufferReader<'a>) -> Self {
@@ -346,7 +363,6 @@ impl<'a> ReadArg<'a> for EncodedStr<'a> {
 }
 
 /// The operators `vehicle_cmd.h` gives a `CargoArray`: each amount in turn.
-#[cfg(test)]
 impl CommandArg for CargoArray {
     const MAX_SIZE: Option<usize> = Some(size_of::<Self>());
     fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
@@ -355,7 +371,6 @@ impl CommandArg for CargoArray {
         }
     }
 }
-#[cfg(test)]
 impl ReadArg<'_> for CargoArray {
     const TYPE: &'static str = "CargoArray";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {
@@ -369,21 +384,41 @@ pub(crate) trait PackCommand {
     /// The command.
     const CMD: Commands;
 
+    /// `CommandFlag::Location`: the command has implicit location argument.
+    const LOCATION: bool;
+
     /// The most bytes the arguments pack to; `None` if one of them is a string.
     const MAX_SIZE: Option<usize>;
+
+    /// `CommandTraits<cmd>::RetTypes`: what the procedure returns after its `CommandCost`.
+    type Results: CommandResults;
 
     /// `EndianBufferWriter::operator <<(const std::tuple<Targs...> &data)`: each parameter in
     /// the command's order.
     fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>);
 
+    /// `SanitizeStringsHelper`, then [`PackCommand::pack`]: each `std::string` validated.
+    fn pack_sanitized<D: Destination>(
+        &self,
+        w: &mut EndianBufferWriter<D>,
+        settings: StringValidationSettings,
+    );
+
     /// The first argument, where it is a `TileIndex`, and otherwise tile 0.
     fn tile(&self) -> TileIndex;
 
-    /// `SetClientIds`: set all invalid `ClientID`s to the proper value.
-    fn set_client_ids(&mut self);
+    /// `SetClientIds`: `edit` each `ClientID` argument.
+    fn edit_client_ids(&mut self, edit: &impl Fn(&mut ClientID));
 
     /// `AllClientIdsSet`: check if all `ClientID` arguments are set to valid values.
     fn all_client_ids_set(&self) -> bool;
+}
+
+/// `SetClientIdHelper` of `command_func.h`: set an invalid `ClientID` to the proper value.
+pub(crate) fn set_client_id(data: &mut ClientID) {
+    if *data == ClientID::INVALID_CLIENT_ID {
+        *data = ClientID::CLIENT_ID_SERVER;
+    }
 }
 
 /// `EndianBufferWriter::FromValue(args)`: the packed arguments of a command.
@@ -391,60 +426,92 @@ pub(crate) fn packed<A: PackCommand>(args: &A) -> Vec<u8> {
     EndianBufferWriter::from_value(|w| args.pack(w))
 }
 
-/// What the tests compare of a [`PackCommand`] with the original's traits of its command.
-#[cfg(test)]
+/// The reading half of a [`PackCommand`]. Written by [`command_args!`].
 pub(crate) trait UnpackCommand<'a>: PackCommand + Sized {
-    /// `CommandFlag::Location`: the command has implicit location argument.
-    const LOCATION: bool;
-
     /// The struct's name, which is the original procedure's.
+    #[cfg(test)]
     const NAME: &'static str;
 
     /// The names of the parameters.
+    #[cfg(test)]
     const FIELDS: &'static [&'static str];
 
-    /// `CommandTraits<cmd>::RetTypes`: what the procedure returns after its `CommandCost`.
-    type Results: UnpackTuple<'a>;
-
     /// The original types of the parameters.
-    fn types(&self) -> Vec<&'static str>;
+    const TYPES: &'static [&'static str];
 
     /// `EndianBufferReader::ToValue<CommandTraits<cmd>::Args>`.
     fn unpack(r: &mut EndianBufferReader<'a>) -> Self;
 }
 
 /// A command's result tuple, without the `CommandCost`.
-#[cfg(test)]
-pub(crate) trait UnpackTuple<'a> {
+pub(crate) trait CommandResults: Sized {
     /// The original types of the values.
     const TYPES: &'static [&'static str];
 
-    /// Read the values and write them again.
-    fn repack(r: &mut EndianBufferReader<'a>, w: &mut EndianBufferWriter);
+    /// The bytes the values pack to.
+    const SIZE: usize;
+
+    /// The values read from their bytes.
+    fn read(r: &mut EndianBufferReader<'_>) -> Self;
+
+    /// Write the values: `EndianBufferWriter::FromValue(RemoveFirstTupleElement(res))`.
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>);
+
+    /// `ExtractAdditionalMoney`: if the second result element is of type `Money`, this is the
+    /// additional cash required for the command.
+    fn additional_money(&self) -> i64;
+
+    /// The values of `Tret{}`, all of them zero.
+    fn empty() -> Self {
+        Self::read(&mut EndianBufferReader::new(&[]))
+    }
 }
 
-/// [`UnpackTuple`] of the tuples of `$value` types.
-#[cfg(test)]
-macro_rules! unpack_tuples {
-    ($(($($value:ident),*);)+) => {$(
-        impl<'a, $($value: ReadArg<'a>),*> UnpackTuple<'a> for ($($value,)*) {
-            const TYPES: &'static [&'static str] = &[$($value::TYPE),*];
-            fn repack(_r: &mut EndianBufferReader<'a>, _w: &mut EndianBufferWriter) {
-                $($value::read(_r).write(_w);)*
+/// The bytes a value of `T` packs to; a string has no fixed size and is no result.
+const fn fixed_size<T: CommandArg>() -> usize {
+    T::MAX_SIZE.expect("no command returns a string")
+}
+
+impl CommandResults for () {
+    const TYPES: &'static [&'static str] = &[];
+    const SIZE: usize = 0;
+    fn read(_r: &mut EndianBufferReader<'_>) -> Self {}
+    fn write<D: Destination>(&self, _w: &mut EndianBufferWriter<D>) {}
+    fn additional_money(&self) -> i64 {
+        0
+    }
+}
+
+/// [`CommandResults`] of the tuples of `$value` types.
+macro_rules! command_results {
+    ($(($first:ident $first_at:tt $(, $value:ident $at:tt)*);)+) => {$(
+        impl<$first: for<'r> ReadArg<'r> $(, $value: for<'r> ReadArg<'r>)*> CommandResults
+            for ($first, $($value,)*)
+        {
+            const TYPES: &'static [&'static str] =
+                &[<$first as ReadArg<'static>>::TYPE $(, <$value as ReadArg<'static>>::TYPE)*];
+            const SIZE: usize = fixed_size::<$first>() $(+ fixed_size::<$value>())*;
+            fn read(r: &mut EndianBufferReader<'_>) -> Self {
+                ($first::read(r), $($value::read(r),)*)
+            }
+            fn write<Buffer: Destination>(&self, w: &mut EndianBufferWriter<Buffer>) {
+                self.$first_at.write(w);
+                $(self.$at.write(w);)*
+            }
+            fn additional_money(&self) -> i64 {
+                self.$first_at.additional_money()
             }
         }
     )+};
 }
-#[cfg(test)]
-unpack_tuples! {
-    ();
-    (A);
-    (A, B);
-    (A, B, C);
-    (A, B, C, D);
+command_results! {
+    (A 0);
+    (A 0, B 1);
+    (A 0, B 1, C 2);
+    (A 0, B 1, C 2, D 3);
 }
 
-/// [`PackCommand`] for the argument struct of a command:
+/// [`PackCommand`] and [`UnpackCommand`] for the argument struct of a command:
 ///
 /// ```text
 /// command_args!(CMD_X: CmdX { field, ... });
@@ -468,11 +535,13 @@ macro_rules! command_args {
         [$($location:ident)?] [$($results:ty)?]) => {
         impl $($generics)* $crate::endian_buffer::PackCommand for $args {
             const CMD: $crate::command_type::Commands = $crate::command_type::Commands::$cmd;
+            const LOCATION: bool = $crate::endian_buffer::command_args!(@location $($location)?);
             const MAX_SIZE: Option<usize> = {
                 let size = $crate::endian_buffer::max_size(|args: &$args| &args.$first, Some(0));
                 $(let size = $crate::endian_buffer::max_size(|args: &$args| &args.$field, size);)*
                 size
             };
+            type Results = $crate::endian_buffer::command_args!(@results $($results)?);
             fn pack<D: $crate::endian_buffer::Destination>(
                 &self,
                 w: &mut $crate::endian_buffer::EndianBufferWriter<D>,
@@ -480,31 +549,36 @@ macro_rules! command_args {
                 $crate::endian_buffer::CommandArg::write(&self.$first, w);
                 $($crate::endian_buffer::CommandArg::write(&self.$field, w);)*
             }
+            fn pack_sanitized<D: $crate::endian_buffer::Destination>(
+                &self,
+                w: &mut $crate::endian_buffer::EndianBufferWriter<D>,
+                settings: $crate::string_type::StringValidationSettings,
+            ) {
+                $crate::endian_buffer::CommandArg::write_sanitized(&self.$first, w, settings);
+                $($crate::endian_buffer::CommandArg::write_sanitized(&self.$field, w, settings);)*
+            }
             fn tile(&self) -> $crate::tile_type::TileIndex {
                 $crate::endian_buffer::CommandArg::tile(&self.$first)
             }
-            fn set_client_ids(&mut self) {
-                $crate::endian_buffer::CommandArg::set_client_id(&mut self.$first);
-                $($crate::endian_buffer::CommandArg::set_client_id(&mut self.$field);)*
+            fn edit_client_ids(&mut self, edit: &impl Fn(&mut $crate::network_type::ClientID)) {
+                $crate::endian_buffer::CommandArg::edit_client_id(&mut self.$first, edit);
+                $($crate::endian_buffer::CommandArg::edit_client_id(&mut self.$field, edit);)*
             }
             fn all_client_ids_set(&self) -> bool {
                 $crate::endian_buffer::CommandArg::client_id_is_set(&self.$first)
                     $(&& $crate::endian_buffer::CommandArg::client_id_is_set(&self.$field))*
             }
         }
-        #[cfg(test)]
         impl $($generics)* $crate::endian_buffer::UnpackCommand<$a> for $args {
-            const LOCATION: bool = $crate::endian_buffer::command_args!(@location $($location)?);
+            #[cfg(test)]
             const NAME: &'static str = stringify!($args);
+            #[cfg(test)]
             const FIELDS: &'static [&'static str] =
                 &[stringify!($first) $(, stringify!($field))*];
-            type Results = $crate::endian_buffer::command_args!(@results $($results)?);
-            fn types(&self) -> Vec<&'static str> {
-                vec![
-                    $crate::endian_buffer::type_of(&self.$first)
-                    $(, $crate::endian_buffer::type_of(&self.$field))*
-                ]
-            }
+            const TYPES: &'static [&'static str] = &[
+                $crate::endian_buffer::type_of(|args: &$args| &args.$first)
+                $(, $crate::endian_buffer::type_of(|args: &$args| &args.$field))*
+            ];
             fn unpack(r: &mut $crate::endian_buffer::EndianBufferReader<$a>) -> Self {
                 let $first = $crate::endian_buffer::ReadArg::read(r);
                 $(let $field = $crate::endian_buffer::ReadArg::read(r);)*
@@ -531,9 +605,8 @@ pub(crate) const fn max_size<C, T: CommandArg>(
     }
 }
 
-/// The original type of `value`.
-#[cfg(test)]
-pub(crate) fn type_of<'a, T: ReadArg<'a>>(_value: &T) -> &'static str {
+/// The original type of the argument `field` returns, as [`max_size`] takes it.
+pub(crate) const fn type_of<'a, C, T: ReadArg<'a>>(_field: fn(&C) -> &T) -> &'static str {
     T::TYPE
 }
 

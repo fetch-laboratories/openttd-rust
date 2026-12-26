@@ -207,8 +207,6 @@ pub(crate) use crate::services_assert::shared;
 #[derive(Clone, Copy)]
 pub struct Services {
     // Tables of other owners.
-    /// `GetRustCommandPostServices`: the command post table.
-    pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
     /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
     /// native static-init cycles.
     pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
@@ -375,7 +373,6 @@ crate::abi::layouts! {
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
         // Tables of other owners.
-        command_post,
         company_identity,
         map,
         movement,
@@ -436,7 +433,6 @@ pub fn fixture() -> Services {
     }
     Services {
         // Tables of other owners.
-        command_post: crate::test_tables::unreachable0,
         company_identity: crate::test_kit::no_companies,
         map: crate::map_func::fixture::statics(),
         movement: std::ptr::null(),
@@ -489,6 +485,14 @@ impl Cost<'_> {
     /// `CommandCost()`: a successful result of no cost.
     pub(crate) fn zero(self) {
         (self.1.zero)(self.0);
+    }
+    /// `success ? CommandCost() : CMD_ERROR`.
+    pub(crate) fn succeed_if(self, success: bool) {
+        if success {
+            self.zero();
+        } else {
+            crate::command_func::cmd_error(self);
+        }
     }
     /// `CommandCost(msg)`: an error with a message.
     pub(crate) fn error(self, msg: StringID) {

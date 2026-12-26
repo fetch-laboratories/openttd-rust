@@ -54,12 +54,10 @@ struct CargoSpec;
 struct OpenTTDPbsServices;
 struct OpenTTDMovementServices;
 struct GRFFile;
-struct OpenTTDCommandPostServices;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDVehicleServices;
 struct OpenTTDSharedServices {
 	/* Tables of other owners. */
-	const OpenTTDCommandPostServices &(*command_post)() noexcept OPENTTD_SERVICE_DEFAULT(command_post);
 	const OpenTTDCompanyIdentityServices *(*company_identity)() noexcept OPENTTD_SERVICE_DEFAULT(company_identity);
 	OpenTTDMapStorage *map = nullptr;
 	const OpenTTDMovementServices *movement = nullptr;

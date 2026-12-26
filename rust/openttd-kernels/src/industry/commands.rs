@@ -9,6 +9,7 @@
 //! and writes follow the native source order.
 use super::{INDUSTRY_POOL, Industry, IndustryControlFlag, IndustryControlFlags};
 use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
@@ -16,6 +17,7 @@ use crate::endian_buffer::command_args;
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;
 use crate::services::ByteSpan;
+use crate::services::Cost;
 use crate::services::Services as Shared;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedStr, EncodedString, StringID, StringParameterData::Integer};
@@ -36,6 +38,13 @@ pub(crate) struct CmdIndustrySetFlags {
     pub(crate) ctlflags: IndustryControlFlags,
 }
 command_args!(CMD_INDUSTRY_SET_FLAGS: CmdIndustrySetFlags { ind_id, ctlflags });
+
+impl PostedCommand for CmdIndustrySetFlags {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        out.succeed_if(cmd_industry_set_flags(flags, *self));
+    }
+}
+
 /// Original `CmdIndustrySetFlags`: set industry control flags. Returns false for
 /// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_flags(flags: DoCommandFlags, args: CmdIndustrySetFlags) -> bool {
@@ -88,6 +97,23 @@ pub(crate) struct CmdIndustrySetProduction<T = ByteSpan> {
 command_args!(CMD_INDUSTRY_SET_PRODUCTION: for<'a> CmdIndustrySetProduction<EncodedStr<'a>> {
     ind_id, prod_level, show_news, custom_news,
 });
+
+impl PostedCommand for CmdIndustrySetProduction<EncodedStr<'_>> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdIndustrySetProduction {
+            ind_id: self.ind_id,
+            prod_level: self.prod_level,
+            show_news: self.show_news,
+            custom_news: ByteSpan::of(self.custom_news.0),
+        };
+        out.succeed_if(cmd_industry_set_production(
+            flags,
+            args,
+            super::production(),
+        ));
+    }
+}
+
 /// Original `CmdIndustrySetProduction`: set industry production. Returns false for
 /// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_production(
@@ -190,6 +216,17 @@ pub(crate) struct CmdIndustrySetExclusivity {
 command_args!(CMD_INDUSTRY_SET_EXCLUSIVITY: CmdIndustrySetExclusivity {
     ind_id, company_id, consumer,
 });
+
+impl PostedCommand for CmdIndustrySetExclusivity {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        out.succeed_if(cmd_industry_set_exclusivity(
+            flags,
+            *self,
+            crate::command_post::shared(),
+        ));
+    }
+}
+
 /// Original `CmdIndustrySetExclusivity`: change exclusive consumer or supplier for the
 /// industry. Returns false for `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_exclusivity(
@@ -252,6 +289,17 @@ pub(crate) struct CmdIndustrySetText<T = ByteSpan> {
     pub(crate) text: T,
 }
 command_args!(CMD_INDUSTRY_SET_TEXT: for<'a> CmdIndustrySetText<EncodedStr<'a>> { ind_id, text });
+
+impl PostedCommand for CmdIndustrySetText<EncodedStr<'_>> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdIndustrySetText {
+            ind_id: self.ind_id,
+            text: ByteSpan::of(self.text.0),
+        };
+        out.succeed_if(cmd_industry_set_text(flags, args));
+    }
+}
+
 /// Original `CmdIndustrySetText`: change additional industry text. Returns false for
 /// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_text(flags: DoCommandFlags, args: CmdIndustrySetText) -> bool {

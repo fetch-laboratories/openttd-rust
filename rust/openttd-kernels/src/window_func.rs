@@ -38,6 +38,10 @@ crate::abi::service_table! {
         pub invalidate_window_classes_data: extern "C" fn(u16, i32, bool),
         /// `InvalidateWindowData(cls, number, data, gui_scope)`.
         pub invalidate_window_data: extern "C" fn(u16, i32, i32, bool),
+        /// `ResetObjectToPlace()`.
+        pub reset_object_to_place: extern "C" fn(),
+        /// `ScrollMainWindowToTile(tile, instant)`.
+        pub scroll_main_window_to_tile: extern "C" fn(u32, bool),
         /// `SetWindowClassesDirty(cls)`.
         pub set_window_classes_dirty: extern "C" fn(u16),
         /// `SetWindowDirty(cls, number)`.
@@ -70,6 +74,12 @@ extern "C" fn unbound_invalidate_window_classes_data(_: u16, _: i32, _: bool) {
 extern "C" fn unbound_invalidate_window_data(_: u16, _: i32, _: i32, _: bool) {
     std::process::abort()
 }
+extern "C" fn unbound_reset_object_to_place() {
+    std::process::abort()
+}
+extern "C" fn unbound_scroll_main_window_to_tile(_: u32, _: bool) {
+    std::process::abort()
+}
 extern "C" fn unbound_set_window_classes_dirty(_: u16) {
     std::process::abort()
 }
@@ -93,6 +103,8 @@ static UNBOUND: Services = Services {
     invalidate_newgrf_inspect_window: unbound_invalidate_newgrf_inspect_window,
     invalidate_window_classes_data: unbound_invalidate_window_classes_data,
     invalidate_window_data: unbound_invalidate_window_data,
+    reset_object_to_place: unbound_reset_object_to_place,
+    scroll_main_window_to_tile: unbound_scroll_main_window_to_tile,
     set_window_classes_dirty: unbound_set_window_classes_dirty,
     set_window_dirty: unbound_set_window_dirty,
     set_window_widget_dirty: unbound_set_window_widget_dirty,
@@ -123,6 +135,18 @@ fn bind(services: &'static Services) {
 /// The bound table, or the aborting services before the native table binds.
 pub(crate) fn services() -> &'static Services {
     SERVICES.get().copied().unwrap_or(&UNBOUND)
+}
+
+/// `ResetObjectToPlace`: reset the cursor and mouse mode handling back to default (normal
+/// cursor, only clicking in windows).
+pub(crate) fn reset_object_to_place() {
+    (services().reset_object_to_place)();
+}
+
+/// `ScrollMainWindowToTile`: scrolls the viewport of the main window to a given location.
+/// `instant`: jump to the location instead of slowly moving to it.
+pub(crate) fn scroll_main_window_to_tile(tile: crate::tile_type::TileIndex, instant: bool) {
+    (services().scroll_main_window_to_tile)(tile.base(), instant);
 }
 
 /// `SetWindowDirty`: mark the window of the given class and number as dirty.
@@ -209,6 +233,8 @@ pub(crate) mod testing {
         InvalidateNewGRFInspectWindow(GrfSpecFeature, u32),
         InvalidateWindowClassesData(WindowClass, i32, bool),
         InvalidateWindowData(WindowClass, WindowNumber, i32, bool),
+        ResetObjectToPlace,
+        ScrollMainWindowToTile(crate::tile_type::TileIndex, bool),
         SetWindowClassesDirty(WindowClass),
         SetWindowDirty(WindowClass, WindowNumber),
         SetWindowWidgetDirty(WindowClass, WindowNumber, WidgetID),
@@ -289,6 +315,15 @@ pub(crate) mod testing {
             widget_index,
         ));
     }
+    extern "C" fn reset_object_to_place() {
+        push(Effect::ResetObjectToPlace);
+    }
+    extern "C" fn scroll_main_window_to_tile(tile: u32, instant: bool) {
+        push(Effect::ScrollMainWindowToTile(
+            crate::tile_type::TileIndex::from_base(tile),
+            instant,
+        ));
+    }
     type Walk = (&'static [Option<Viewport>], Option<fn()>);
     thread_local! {
         /// The viewports of the windows from back to front, none for a window without one, and
@@ -333,6 +368,8 @@ pub(crate) mod testing {
         invalidate_newgrf_inspect_window,
         invalidate_window_classes_data,
         invalidate_window_data,
+        reset_object_to_place,
+        scroll_main_window_to_tile,
         set_window_classes_dirty,
         set_window_dirty,
         set_window_widget_dirty,

@@ -47,6 +47,7 @@ use crate::base_station_base::{self, BaseStation, Station, StationRectMode, Wayp
 use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
@@ -558,6 +559,11 @@ impl<'a> Ctx<'a> {
             command: unsafe { &*s.command },
             map: std::cell::Cell::new(None),
         }
+    }
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        // SAFETY: The tables live for the process.
+        unsafe { Self::new(crate::command_post::tile_owners().station) }
     }
     /// The catchment tables for this entry.
     fn catchment(&self) -> crate::station::Ctx<'a> {
@@ -1144,6 +1150,20 @@ pub(crate) struct CmdRenameStation<T = ByteSpan> {
 
 command_args!(CMD_RENAME_STATION: for<'a> CmdRenameStation<&'a [u8]> { station_id, text });
 
+impl PostedCommand for CmdRenameStation<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        c.cmd_rename_station(
+            out,
+            flags,
+            CmdRenameStation {
+                station_id: self.station_id,
+                text: ByteSpan::of(self.text),
+            },
+        );
+    }
+}
+
 /// `CmdMoveStationName`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdMoveStationName {
@@ -1154,6 +1174,14 @@ pub(crate) struct CmdMoveStationName {
 }
 
 command_args!(CMD_MOVE_STATION_NAME: CmdMoveStationName { station_id, tile } -> (StationID,));
+
+impl PostedCommand for CmdMoveStationName {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        (c.cmd_move_station_name(out, flags, *self),)
+    }
+}
+
 /// `CmdOpenCloseAirport`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdOpenCloseAirport {
@@ -1162,6 +1190,13 @@ pub(crate) struct CmdOpenCloseAirport {
 }
 
 command_args!(CMD_OPEN_CLOSE_AIRPORT: CmdOpenCloseAirport { station_id });
+
+impl PostedCommand for CmdOpenCloseAirport {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        c.cmd_open_close_airport(out, flags, *self);
+    }
+}
 
 impl Ctx<'_> {
     /// `CmdRenameStation`: rename a station.
@@ -1474,6 +1509,15 @@ pub(crate) struct CmdBuildRailStation {
 command_args!(CMD_BUILD_RAIL_STATION: CmdBuildRailStation {
     tile_org, rt, axis, numtracks, plat_len, spec_class, spec_index, station_to_join, adjacent,
 });
+
+impl PostedCommand for CmdBuildRailStation {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            c.cmd_build_rail_station(out, ret, flags, *self);
+        });
+    }
+}
 
 impl Ctx<'_> {
     /// `CheckIfAuthorityAllowsNewStation`.
@@ -2777,6 +2821,13 @@ command_args!(CMD_BUILD_ROAD_STOP: CmdBuildRoadStop {
     station_to_join, adjacent,
 });
 
+impl PostedCommand for CmdBuildRoadStop {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| c.cmd_build_road_stop(out, ret, flags, *self));
+    }
+}
+
 impl Ctx<'_> {
     fn vehicle(&self) -> &crate::vehicle::VehicleServices {
         unsafe { &*self.s.vehicle }
@@ -3997,6 +4048,16 @@ pub(crate) struct CmdRemoveRoadStop {
 command_args!(CMD_REMOVE_ROAD_STOP: CmdRemoveRoadStop {
     tile, width, height, stop_type, remove_road,
 });
+
+impl PostedCommand for CmdRemoveRoadStop {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_road_stop(out, ret, error, flags, *self);
+        });
+    }
+}
+
 /// `CmdRemoveFromRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveFromRoadWaypoint {
@@ -4007,6 +4068,15 @@ pub(crate) struct CmdRemoveFromRoadWaypoint {
 }
 
 command_args!(CMD_REMOVE_FROM_ROAD_WAYPOINT: CmdRemoveFromRoadWaypoint { start, end });
+
+impl PostedCommand for CmdRemoveFromRoadWaypoint {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_from_road_waypoint(out, ret, error, flags, *self);
+        });
+    }
+}
 
 /// # Safety
 /// Tables, native cost slots and serialized map/pools remain live for this call.
@@ -4125,6 +4195,13 @@ pub(crate) struct CmdBuildAirport {
 command_args!(CMD_BUILD_AIRPORT: CmdBuildAirport {
     tile, airport_type, layout, station_to_join, allow_adjacent,
 });
+
+impl PostedCommand for CmdBuildAirport {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| c.cmd_build_airport(out, ret, flags, *self));
+    }
+}
 
 impl Ctx<'_> {
     /// `AirportTileTableIterator` over `spec->layouts[layout].tiles` from `tile`: each entry's
@@ -4609,11 +4686,7 @@ impl Ctx<'_> {
             let r#as = unsafe { &*spec };
             for i in 0..crate::station_base::AirportHangars::get_num_hangars(r#as) {
                 let tile_cur = airport.get_hangar_tile(i, r#as);
-                crate::orders::order_backup_reset(
-                    tile_cur,
-                    false,
-                    unsafe { &*self.s.vehicle }.orders(),
-                );
+                crate::orders::order_backup_reset(tile_cur, false);
                 close_window_by_id(
                     WindowClass::WC_VEHICLE_DEPOT,
                     WindowNumber::from(tile_cur),
@@ -4765,6 +4838,13 @@ pub(crate) struct CmdBuildDock {
 
 command_args!(CMD_BUILD_DOCK: CmdBuildDock { tile, station_to_join, adjacent });
 
+impl PostedCommand for CmdBuildDock {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| c.cmd_build_dock(out, ret, flags, *self));
+    }
+}
+
 /// `CmdRemoveFromRailWaypoint`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveFromRailWaypoint {
@@ -4778,6 +4858,21 @@ pub(crate) struct CmdRemoveFromRailWaypoint {
 
 command_args!(CMD_REMOVE_FROM_RAIL_WAYPOINT: CmdRemoveFromRailWaypoint { start, end, keep_rail });
 
+impl PostedCommand for CmdRemoveFromRailWaypoint {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdRemoveFromRailBaseStation {
+            start: self.start,
+            end: self.end,
+            keep_rail: self.keep_rail,
+            waypoint: true,
+        };
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
+        });
+    }
+}
+
 /// `CmdRemoveFromRailStation`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveFromRailStation {
@@ -4790,6 +4885,21 @@ pub(crate) struct CmdRemoveFromRailStation {
 }
 
 command_args!(CMD_REMOVE_FROM_RAIL_STATION: CmdRemoveFromRailStation { start, end, keep_rail });
+
+impl PostedCommand for CmdRemoveFromRailStation {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdRemoveFromRailBaseStation {
+            start: self.start,
+            end: self.end,
+            keep_rail: self.keep_rail,
+            waypoint: false,
+        };
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
+        });
+    }
+}
 
 impl Ctx<'_> {
     /// `IsPossibleDockingTile`.

@@ -2883,8 +2883,9 @@ class OrdinaryRustTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "src").mkdir()
+            # The empty table stops Cargo from looking for a workspace above it (#1528).
             (root / "Cargo.toml").write_text(
-                '[package]\nname="openttd-kernels"\nversion="0.1.0"\nedition="2024"\n'
+                '[workspace]\n[package]\nname="openttd-kernels"\nversion="0.1.0"\nedition="2024"\n'
                 "[features]\nnative-test-support = []\nicu-i18n = []\n"
                 "freetype = []\nfontconfig = []\nharfbuzz = []\nopusfile = []\ncurl = []\n"
             )

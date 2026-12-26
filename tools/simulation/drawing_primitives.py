@@ -2,7 +2,7 @@
 
 A console command gives the game a small screen of its own within a larger buffer, puts a
 pattern on it before each step, and prints a digest of the whole buffer after it: rectangles,
-polygons, lines, boxes, sprites, characters, areas, scrolling and the cursor, over each edge of
+polygons, lines, boxes, sprites, characters, texts, areas, scrolling and the cursor, over each edge of
 the screen and of a part of it. A window of its own notes what `DrawDirtyBlocks` paints and marks
 more while it does, and a video driver of its own notes what the game shows. It runs with a
 paletted blitter, one of 32 bits, and one that keeps its own record of the animated colours.
@@ -56,7 +56,18 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 # The parts of the command, by the first part of the names of their steps.
 SECTIONS = (
     *("rect", "polygon", "line", "outline", "box", "sprite", "sub-sprite"),
-    *("text-sprite", "char", "size", "rgba", "picker", "dpi", "scroll"),
+    *(
+        "text-sprite",
+        "char",
+        "text",
+        "lines",
+        "measure",
+        "size",
+        "rgba",
+        "picker",
+        "dpi",
+        "scroll",
+    ),
     *("cursor", "dirty", "redraw", "scale", "speed", "complete"),
 )
 

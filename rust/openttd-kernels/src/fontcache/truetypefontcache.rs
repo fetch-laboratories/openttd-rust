@@ -357,7 +357,7 @@ pub(crate) fn get_face(fs: FontSize) -> Option<crate::freetype::Face> {
 }
 
 /// `FontCache::Get(fs)->GetDrawGlyphShadow()`: do we need to draw a glyph shadow?
-fn get_draw_glyph_shadow(fs: FontSize) -> bool {
+pub(crate) fn get_draw_glyph_shadow(fs: FontSize) -> bool {
     with_upper(fs, |_| ()).is_some() && fs == FontSize::FS_NORMAL && get_font_aa_state()
 }
 

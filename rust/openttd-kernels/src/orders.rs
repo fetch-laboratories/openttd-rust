@@ -37,14 +37,15 @@ use crate::base_consist::{VehicleFlag, VehicleFlags};
 use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::depot_base::DepotRef;
 use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter, command_args};
-#[cfg(test)]
 use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
+use crate::network_command::CommandCallback;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
 use crate::order_backup::OrderBackupID;
@@ -670,18 +671,6 @@ impl Leaves {
     fn vehicle_transactions(&self) -> &'static crate::vehicle_transactions::TransactionServices {
         // SAFETY: The table names the process-lifetime transaction table.
         unsafe { &*self.vehicle_transactions }
-    }
-    /// The company table, for the network flags.
-    fn company(&self) -> &'static crate::company::Services {
-        crate::command_post::company(self.shared())
-    }
-    /// `_networking`.
-    pub(crate) fn networking(&self) -> bool {
-        (self.company().finance.networking)()
-    }
-    /// `_network_server`.
-    pub(crate) fn network_server(&self) -> bool {
-        (self.company().network_server)()
     }
     /// The vehicle visit table.
     fn visits(&self) -> &'static crate::vehicle::visits::Services {
@@ -4039,6 +4028,12 @@ pub(crate) struct CmdInsertOrder {
 
 command_args!(CMD_INSERT_ORDER: CmdInsertOrder { veh, sel_ord, new_order }, location);
 
+impl PostedCommand for CmdInsertOrder {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_insert_order(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// The operators `order_cmd.h` gives an `Order`: each member in the original's order.
 impl CommandArg for Order {
     const MAX_SIZE: Option<usize> = Some(11);
@@ -4052,7 +4047,6 @@ impl CommandArg for Order {
         self.max_speed.write(w);
     }
 }
-#[cfg(test)]
 impl ReadArg<'_> for Order {
     const TYPE: &'static str = "Order";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {
@@ -4468,6 +4462,12 @@ pub(crate) struct CmdDeleteOrder {
 
 command_args!(CMD_DELETE_ORDER: CmdDeleteOrder { veh_id, sel_ord }, location);
 
+impl PostedCommand for CmdDeleteOrder {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_delete_order(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// `CmdDeleteOrder`: delete an order from the orderlist of a vehicle.
 pub(crate) fn cmd_delete_order(
     s: &Leaves,
@@ -4511,6 +4511,12 @@ pub(crate) struct CmdSkipToOrder {
 }
 
 command_args!(CMD_SKIP_TO_ORDER: CmdSkipToOrder { veh_id, sel_ord }, location);
+
+impl PostedCommand for CmdSkipToOrder {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_skip_to_order(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
 
 /// `CmdSkipToOrder`: goto order of order-list.
 pub(crate) fn cmd_skip_to_order(
@@ -4575,6 +4581,12 @@ pub(crate) struct CmdMoveOrder {
 }
 
 command_args!(CMD_MOVE_ORDER: CmdMoveOrder { veh, moving_order, target_order }, location);
+
+impl PostedCommand for CmdMoveOrder {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_move_order(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
 
 /// `CmdMoveOrder`: move an order inside the orderlist. The target order will move one place
 /// down in the orderlist if you move the order upwards else it'll move it one place down.
@@ -4703,6 +4715,12 @@ pub(crate) struct CmdModifyOrder {
 }
 
 command_args!(CMD_MODIFY_ORDER: CmdModifyOrder { veh, sel_ord, mof, data }, location);
+
+impl PostedCommand for CmdModifyOrder {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_modify_order(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
 
 /// `CmdModifyOrder`: modify an order in the orderlist of a vehicle.
 #[expect(
@@ -5168,6 +5186,12 @@ pub(crate) struct CmdCloneOrder {
 
 command_args!(CMD_CLONE_ORDER: CmdCloneOrder { action, veh_dst, veh_src }, location);
 
+impl PostedCommand for CmdCloneOrder {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_clone_order(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// `CmdCloneOrder`: clone/share/copy an order-list of another vehicle.
 #[expect(
     clippy::too_many_lines,
@@ -5420,6 +5444,12 @@ pub(crate) struct CmdOrderRefit {
 
 command_args!(CMD_ORDER_REFIT: CmdOrderRefit { veh, order_number, cargo }, location);
 
+impl PostedCommand for CmdOrderRefit {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_order_refit(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// `CmdOrderRefit`: add/remove refit orders from an order.
 pub(crate) fn cmd_order_refit(
     s: &Leaves,
@@ -5652,6 +5682,12 @@ pub(crate) struct CmdChangeTimetable {
 
 command_args!(CMD_CHANGE_TIMETABLE: CmdChangeTimetable { veh, order_number, mtf, data });
 
+impl PostedCommand for CmdChangeTimetable {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_timetable(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// `CmdChangeTimetable`: change timetable data of an order.
 #[expect(clippy::too_many_lines, reason = "one function per original body")]
 #[expect(
@@ -5811,6 +5847,12 @@ pub(crate) struct CmdBulkChangeTimetable {
 
 command_args!(CMD_BULK_CHANGE_TIMETABLE: CmdBulkChangeTimetable { veh, mtf, data });
 
+impl PostedCommand for CmdBulkChangeTimetable {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_bulk_change_timetable(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// `CmdBulkChangeTimetable`: change timetable data of all orders of a vehicle.
 pub(crate) fn cmd_bulk_change_timetable(
     s: &Leaves,
@@ -5876,6 +5918,12 @@ pub(crate) struct CmdSetVehicleOnTime {
 }
 
 command_args!(CMD_SET_VEHICLE_ON_TIME: CmdSetVehicleOnTime { veh, apply_to_group });
+
+impl PostedCommand for CmdSetVehicleOnTime {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_vehicle_on_time(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
 
 /// `CmdSetVehicleOnTime`: clear the lateness counter to make the vehicle on time.
 pub(crate) fn cmd_set_vehicle_on_time(
@@ -6013,6 +6061,12 @@ pub(crate) struct CmdSetTimetableStart {
 
 command_args!(CMD_SET_TIMETABLE_START: CmdSetTimetableStart { veh_id, timetable_all, start_tick });
 
+impl PostedCommand for CmdSetTimetableStart {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_timetable_start(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// `CmdSetTimetableStart`: set the start date of the timetable.
 #[expect(
     clippy::cast_possible_truncation,
@@ -6142,6 +6196,12 @@ pub(crate) struct CmdAutofillTimetable {
 }
 
 command_args!(CMD_AUTOFILL_TIMETABLE: CmdAutofillTimetable { veh, autofill, preserve_wait_time });
+
+impl PostedCommand for CmdAutofillTimetable {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_autofill_timetable(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
 
 /// `CmdAutofillTimetable`: start or stop filling the timetable automatically from the time
 /// the vehicle actually takes to complete it. When starting to autofill the current times are
@@ -6570,6 +6630,12 @@ pub(crate) struct CmdClearOrderBackup {
 
 command_args!(CMD_CLEAR_ORDER_BACKUP: CmdClearOrderBackup { tile, user_id });
 
+impl PostedCommand for CmdClearOrderBackup {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_clear_order_backup(crate::command_post::vehicles().orders, out, flags, *self);
+    }
+}
+
 /// `CmdClearOrderBackup`: clear an `OrderBackup`.
 pub(crate) fn cmd_clear_order_backup(
     _s: &Leaves,
@@ -6593,8 +6659,8 @@ pub(crate) fn cmd_clear_order_backup(
 
 /// `OrderBackup::ResetUser`: reset an user's `OrderBackup` if needed. `_network_server`;
 /// must not be used from a command.
-pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
-    native_assert!(s.network_server());
+pub(crate) fn order_backup_reset_user(user: u32) {
+    native_assert!(crate::command_post::network_server());
 
     for ob in iterate_order_backups() {
         /* If it's not a backup of us, ignore it. */
@@ -6602,11 +6668,11 @@ pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
             continue;
         }
 
-        crate::command_post::clear_order_backup(
-            s,
-            TileIndex::from_base(0),
-            ClientID::from_underlying(user),
-        );
+        CmdClearOrderBackup {
+            tile: TileIndex::from_base(0),
+            user_id: ClientID::from_underlying(user),
+        }
+        .post(StringID::from_base(0), CommandCallback::NONE);
         return;
     }
 }
@@ -6614,16 +6680,13 @@ pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
 /// `OrderBackup::Reset`: reset the `OrderBackup`s from GUI/game logic. `t` is the tile of the
 /// order backup; `from_gui` says whether the call came from the GUI, i.e. whether it must be
 /// synced over the network.
-#[expect(unsafe_code, reason = "reads the process-lifetime network table")]
-pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
+pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool) {
     /* The user has CLIENT_ID_SERVER as default when network play is not active,
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the
      * default is just plain and simple: 0. */
-    let user = if s.networking() && !s.network_server() {
-        // SAFETY: The session table names the process-lifetime network frame table.
-        let network = unsafe { &*((s.shared().command_post)().session)().network };
-        crate::network_client::own_client_id(network.client).to_underlying()
+    let user = if crate::command_post::networking() && !crate::command_post::network_server() {
+        crate::command_post::own_client_id().to_underlying()
     } else {
         ClientID::CLIENT_ID_SERVER.to_underlying()
     };
@@ -6642,10 +6705,12 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
             /* We need to circumvent the "prevention" from this command being executed
              * while the game is paused, so use the internal method. Nor do we want
              * this command to get its cost estimated when shift is pressed. */
-            crate::command_post::clear_order_backup_unsafe(
-                s,
+            crate::command::execute_unsafe(
                 ob.tile(),
-                ClientID::from_underlying(user),
+                CmdClearOrderBackup {
+                    tile: ob.tile(),
+                    user_id: ClientID::from_underlying(user),
+                },
             );
         } else {
             /* The command came from the game logic, i.e. the clearing of a tile.
@@ -7250,14 +7315,14 @@ pub extern "C" fn openttd_rust_backup_clear_user(tile: u32, user: u32) {
 /// `OrderBackup::ResetUser`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_reset(user: u32, s: &'static Leaves) {
-    order_backup_reset_user(user, s);
+pub extern "C" fn openttd_rust_backup_reset(user: u32) {
+    order_backup_reset_user(user);
 }
 /// `OrderBackup::Reset`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8, s: &'static Leaves) {
-    order_backup_reset(TileIndex::from_base(tile), from_gui != 0, s);
+pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8) {
+    order_backup_reset(TileIndex::from_base(tile), from_gui != 0);
 }
 
 #[cfg(test)]

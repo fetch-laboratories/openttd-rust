@@ -46,6 +46,8 @@ extern uint ConvertDisplaySpeedToSpeed(uint speed, VehicleType type);
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang.header; }
 static std::string_view Text(const RustVector<uint8_t> &text) { return RustBytesView(text); }
 static void Assign(RustVector<uint8_t> &text, std::string_view value) { RustBytesAssign(text, value); }
+extern "C" LoadedLanguagePack _langpack;
+static std::string_view GetEllipsis() { return RustBytesView(_langpack.ellipsis); }
 #else
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang; }
 static std::string_view Text(const std::string &text) { return text; }

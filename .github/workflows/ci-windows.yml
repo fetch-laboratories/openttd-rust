@@ -21,6 +21,11 @@ on:
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
+  # A stalled transfer fails after a minute instead of hanging to the job's limit, and
+  # actions/checkout, our fetch loops and rustup then retry it (#1528).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  RUSTUP_DOWNLOAD_TIMEOUT: 60
 
 jobs:
   windows:
@@ -42,9 +47,19 @@ jobs:
         fetch-depth: 2
         persist-credentials: false
 
+    # The full history, as vcpkg.json's builtin-baseline names a commit of it.
+    # OpenTTD/actions/setup-vcpkg, used before, tries once, and a failed attempt's error
+    # annotation fails the run even when another follows (#1528).
     - name: Setup vcpkg
-      id: vcpkg
-      uses: OpenTTD/actions/setup-vcpkg@v6
+      shell: bash
+      run: |
+        for wait in 5 20 0; do
+          rm -rf "$RUNNER_TEMP/vcpkg"
+          if git clone https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg" &&
+             (cd "$RUNNER_TEMP/vcpkg" && ./bootstrap-vcpkg.bat -disableMetrics); then break; fi
+          if [ "$wait" = 0 ]; then exit 1; fi
+          sleep "$wait"
+        done
 
     - name: Install OpenGFX
       uses: ./.github/actions/install-opengfx
@@ -131,7 +146,7 @@ jobs:
       shell: bash
       run: |
         v=4.14.1
-        curl -fsSL -o ccache.zip "https://github.com/ccache/ccache/releases/download/v$v/ccache-$v-windows-x86_64.zip"
+        curl -fsSL --retry 3 --connect-timeout 30 --speed-time 60 -o ccache.zip "https://github.com/ccache/ccache/releases/download/v$v/ccache-$v-windows-x86_64.zip"
         echo "6219f3865ca59aec41ee4b678df171d5d35855ecb2b6dbbbd20690b3a68af7b4  ccache.zip" | sha256sum -c -
         unzip -q -j ccache.zip "ccache-$v-windows-x86_64/ccache.exe" -d "$RUNNER_TEMP/ccache-bin"
         rm ccache.zip
@@ -180,7 +195,7 @@ jobs:
         cmake -S . -B build \
           -GNinja \
           -DVCPKG_TARGET_TRIPLET=${{ inputs.arch }}-windows-static \
-          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake }}" \
+          -DCMAKE_TOOLCHAIN_FILE="${{ runner.temp }}/vcpkg/scripts/buildsystems/vcpkg.cmake" \
           "${rust_parameters[@]}"
         echo "::endgroup::"
 
@@ -295,9 +310,9 @@ jobs:
         changed=true
         if [ -n "$MERGE" ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
           rules='^(src/)?CMakeLists\.txt$|\.cmake(\.in)?$|^cmake/|(^|/)Cargo\.(toml|lock)$|(^|/)build\.rs$|^\.cargo/'
-          rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/(strgen|settingsgen)/|^vcpkg|^\.github/"
+          rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/strgen/|^vcpkg|^\.github/"
           # A generators-only configure and its test read these source lists too.
-          rules="$rules|^src/(script|script/api|table/settings)/CMakeLists\.txt$"
+          rules="$rules|^src/script/(api/)?CMakeLists\.txt$"
           rules="$rules|^tools/(check-rust-platform|migration|generate-abi)\.py$|^\""
           grep -qE "$rules" <<< "$paths" || changed=false
         fi
@@ -315,7 +330,7 @@ jobs:
           -DOPTION_USE_ASSERTS=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
           -DVCPKG_TARGET_TRIPLET=${{ inputs.arch }}-windows-static \
           -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/build/vcpkg_installed" \
-          -DCMAKE_TOOLCHAIN_FILE="${{ steps.vcpkg.outputs.vcpkg-cmake }}"
+          -DCMAKE_TOOLCHAIN_FILE="${{ runner.temp }}/vcpkg/scripts/buildsystems/vcpkg.cmake"
         cmake --build .local/build-tools-windows --target tools --parallel 4 -- -d keeprsp
 
     - name: Validate refusals and actual archive freshness
@@ -378,6 +393,6 @@ jobs:
       with:
         name: windows-vcpkg-${{ inputs.arch }}-logs
         path: |
-          ${{ steps.vcpkg.outputs.vcpkg-location }}/buildtrees/**/*.log
+          ${{ runner.temp }}/vcpkg/buildtrees/**/*.log
           build/vcpkg-manifest-install.log
           build/CMakeFiles/CMakeConfigureLog.yaml

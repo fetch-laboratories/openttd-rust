@@ -18,6 +18,7 @@
 #include "viewport_func.h"
 #include "widget_type.h"
 #include "window_func.h"
+#include "window_gui.h"
 #include "zoom_type.h"
 #include "rust/gfxinit_table.h"
 #include "rust/newgrf_loading_ffi.h"
@@ -30,6 +31,7 @@ static_assert(S8BPP_NONE == 0 && sizeof(_support8bpp) == sizeof(Support8bpp));
 
 static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
+	.bevel_top = &WidgetDimensions::scaled.bevel.top,
 	.blitter_autodetected = &_blitter_autodetected,
 	.clear_system_sprites = []() noexcept { VideoDriver::GetInstance()->ClearSystemSprites(); },
 	.draw_overlapped_window_for_all = [](int32_t left, int32_t top, int32_t right, int32_t bottom) noexcept { DrawOverlappedWindowForAll(left, top, right, bottom); },

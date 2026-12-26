@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file network_command_ffi.h Rust network command queues; argument bytes stay encoded by the native command traits. */
+/** @file network_command_ffi.h Rust network command queues. */
 #ifndef RUST_NETWORK_COMMAND_FFI_H
 #define RUST_NETWORK_COMMAND_FFI_H
 #include "service_defaults.hpp"
@@ -10,27 +10,11 @@ struct OpenTTDNetworkFrameServices;
 struct OpenTTDNetworkSocketSync;
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
-/** Native leaves of the command queues; packet pointers are valid only during the call. */
-struct OpenTTDNetworkCommandServices {
-	void (*admin_log)(const void *, const OpenTTDCommandPacket *) noexcept OPENTTD_SERVICE_DEFAULT(admin_log);
-	const void *(*callback)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(callback);
-	size_t callback_count;
-	const OpenTTDCompanyServices *company;
-	void (*execute)(const OpenTTDCommandPacket *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(execute);
-	bool (*has_unpack)(uint8_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(has_unpack);
-	const OpenTTDNetworkFrameServices &(*network)() noexcept OPENTTD_SERVICE_DEFAULT(network);
-	bool (*next_client)(size_t, OpenTTDNetworkCommandClient *) noexcept OPENTTD_SERVICE_DEFAULT(next_client);
-	void *(*next_info)(uint32_t *) noexcept OPENTTD_SERVICE_DEFAULT(next_info);
-	OpenTTDCommandData (*replace_client_id)(uint8_t, OpenTTDByteSpan, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(replace_client_id);
-	OpenTTDCommandData (*sanitize_strings)(uint8_t, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(sanitize_strings);
-
-};
+/** Defined in network_command_table.h, which only the C++ that fills or copies it includes. */
+struct OpenTTDNetworkCommandServices;
 const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept;
 extern "C" {
-uint8_t openttd_rust_network_registered_callback(const OpenTTDNetworkCommandServices *, const void *);
-void openttd_rust_network_send_command(const OpenTTDNetworkCommandServices *, uint8_t cmd, uint32_t err_msg, const void *callback, uint8_t company, OpenTTDByteSpan data);
-void openttd_rust_command_data_grow(OpenTTDCommandData *);
-void openttd_rust_command_data_free(OpenTTDCommandData *);
+void openttd_rust_network_send_command(const OpenTTDNetworkCommandServices *, uint8_t cmd, uint32_t err_msg, uint8_t callback, uint8_t company, OpenTTDByteSpan data);
 void openttd_rust_command_queue_free(OpenTTDCommandQueue *);
 }
 #endif /* RUST_NETWORK_COMMAND_FFI_H */

@@ -1,0 +1,76 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/command.rs | trait PostedCommand > fn post_at | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "PostedCommand::post_at",
+    "source_contract": "`Post(err_message, callback, location, args...)` of `CommandHelper<Tcmd, ..., false>` (src/command_func.h), the only Post of the 15 commands with CommandFlag::Location.",
+    "existing_alternatives": "Leaving it out: each window owner would then add it to a trait it does not own. The unit test of its tile check is its one caller.",
+    "reason": "No Rust caller posts a command with a location yet; the first ported window that does makes the expectation fail, which removes it.",
+    "retiring_owner": "#1505 (the first window owner that posts such a command)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/network_command.rs | macro callbacks | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "The 28 constants of CommandCallback",
+    "source_contract": "`_callback_tuple` (src/network/network_command.cpp), whose index goes over the network.",
+    "existing_alternatives": "Adding each constant with its first Rust caller: the table and its names would then come from two lists.",
+    "reason": "The rows give every callback its name at once; the windows that post with them are still C++.",
+    "retiring_owner": "#1505 (the window owners); phase 6 for CcAI and CcGame, which script_object.hpp posts with",
+    "retirement_condition": "When Rust windows and scripts name every callback."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/network_command.rs | macro callbacks | allow non_upper_case_globals",
+    "before": 0,
+    "after": 1,
+    "operation": "The 28 constants of CommandCallback",
+    "source_contract": "The names of the original's callback functions, such as CcPlaySound_EXPLOSION.",
+    "existing_alternatives": "Upper-case names, which would leave the original's vocabulary.",
+    "reason": "A window names a callback as the original does.",
+    "retiring_owner": "none: the original's vocabulary",
+    "retirement_condition": "When the original names are given up."
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-table-command_post.h": 14,
+      "abi-table-network_command.h": 13,
+      "abi-table-window.h": 2
+    },
+    "existing_alternatives": "The two hand-written C++ tables of command_post_ffi.h and network_command_ffi.h, which these replace; for the window table, the two slots of the world generation table that move into it.",
+    "reason": "A service table a change touches is declared by `service_table!`. The window table takes ResetObjectToPlace and ScrollMainWindowToTile, which CmdScrollViewport and the world generation call.",
+    "retiring_owner": "#1501 PR 3 and #730 (the command tables); #1404 (the window table's two slots)",
+    "retirement_condition": "When C++ fills the tables no more."
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/company_economy.cpp": 4
+    },
+    "existing_alternatives": "Leaving the fixture's command tables bound, which would reach every later test of the process.",
+    "reason": "The test's command tables are now bound for the process, not found through its own shared table, so it binds the game's again at its end.",
+    "retiring_owner": "#736",
+    "retirement_condition": "When the test retires with the C++ company shell."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/commands-console.cpp": 4
+    },
+    "existing_alternatives": "PostFromNet and InternalPost, which the candidate has no C++ form of any more.",
+    "reason": "The console posts with a callback of the network's table and runs the queued command through the network's own distribute and execute functions, in both games.",
+    "retiring_owner": "#1501 PR 3",
+    "retirement_condition": "With the console adapters that post commands in both games."
+  }
+]
