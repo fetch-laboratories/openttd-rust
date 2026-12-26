@@ -18,7 +18,7 @@ use crate::debug::{Bytes, format};
 use crate::fileio_func::{fio_fopen_file, fios_get_screenshot_dir};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
-use crate::local_time::LocalTime;
+use crate::local_time::DateTime;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, Services, result_sprite};
@@ -203,7 +203,7 @@ fn get_output_filename(grffile: *const GRFFile) -> Vec<u8> {
     format(format_args!(
         "{}grfprofile-{}-{:08X}.csv",
         Bytes(fios_get_screenshot_dir()),
-        LocalTime::now().compact(),
+        DateTime::local().compact(),
         printed_grfid(grffile)
     ))
 }

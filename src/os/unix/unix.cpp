@@ -11,63 +11,14 @@
 #include "../../textbuf_gui.h"
 #include "../../debug.h"
 #include "../../string_func.h"
-#include "../../fios.h"
-#include "../../thread.h"
 
-#include <filesystem>
-#include <dirent.h>
 #include <unistd.h>
-#include <sys/stat.h>
-#include <time.h>
-#include <signal.h>
-#include <pthread.h>
 
 #ifdef WITH_SDL2
 #include <SDL.h>
 #endif
 
-#if (defined(_POSIX_VERSION) && _POSIX_VERSION >= 200112L) || defined(__GLIBC__)
-#	define HAS_STATVFS
-#endif
-
-#if defined(OPENBSD) || defined(__NetBSD__) || defined(__FreeBSD__)
-#	define HAS_SYSCTL
-#endif
-
-#ifdef HAS_STATVFS
-#include <sys/statvfs.h>
-#endif
-
-#ifdef HAS_SYSCTL
-#include <sys/sysctl.h>
-#endif
-
 #include "../../safeguards.h"
-
-bool FiosIsRoot(const std::string &path)
-{
-	return path == PATHSEP;
-}
-
-void FiosGetDrives(FileList &)
-{
-	return;
-}
-
-std::optional<uint64_t> FiosGetDiskFreeSpace(const std::string &path)
-{
-#ifdef HAS_STATVFS
-	struct statvfs s;
-
-	if (statvfs(path.c_str(), &s) == 0) return static_cast<uint64_t>(s.f_frsize) * s.f_bavail;
-#endif
-	return std::nullopt;
-}
-
-bool FiosIsHiddenFile(const std::filesystem::path &path)
-{
-	return path.filename().string().starts_with(".");
-}
 
 void ShowInfoI(std::string_view str)
 {
@@ -112,11 +63,4 @@ void OSOpenBrowser(const std::string &url)
 	execvp(args[0], const_cast<char * const *>(args));
 	Debug(misc, 0, "Failed to open url: {}", url);
 	exit(0);
-}
-
-void SetCurrentThreadName([[maybe_unused]] const std::string &thread_name)
-{
-#if defined(__GLIBC__)
-	pthread_setname_np(pthread_self(), thread_name.c_str());
-#endif /* defined(__GLIBC__) */
 }

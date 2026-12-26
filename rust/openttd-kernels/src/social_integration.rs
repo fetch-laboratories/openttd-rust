@@ -6,7 +6,7 @@
  */
 
 //! Base implementation of social integration support (`social_integration.cpp`): the plugins,
-//! their loading, and the events of the game they are told of. Loading a library stays native.
+//! their loading, and the events of the game they are told of.
 //!
 //! Every entry runs under the game-state mutex, or at startup and shutdown, when no other thread
 //! uses the plugins. A plugin keeps its address from its scan to [`shutdown`]: its library holds
@@ -22,10 +22,11 @@ use crate::fileio_func::scan::{FileScanner, Scan};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
+use crate::library_loader::{close_library, get_symbol, open_library};
 use crate::map_func::World;
 use crate::openttd::GameMode;
 use crate::raw_field::{read_field, write_field};
-use crate::services::{ByteSpan, Services as Shared};
+use crate::services::Services as Shared;
 use crate::services_assert::not_reached;
 use crate::signature::validate_signature_file;
 use api_v1::{Event, GetInfo, Init, InitResult, MapEvent, OpenTTDInfo, PluginApi, PluginInfo};
@@ -34,23 +35,22 @@ use std::ffi::{CStr, c_char, c_void};
 use std::ops::ControlFlow;
 use std::ptr::NonNull;
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// `LibraryLoader` of `library_loader.h`.
-    "OpenTTDSocialIntegrationServices" ["social_integration"] => pub struct Services {
-        /// `~LibraryLoader()` of a loaded library.
-        pub close_library: extern "C" fn(*mut c_void),
-        /// `LibraryLoader::GetFunction(symbol_name)` of a loaded library: null, with
-        /// `GetLastError()` assigned to the last argument, a `RustVector<uint8_t>`, when
-        /// `HasError()`.
-        pub get_function: extern "C" fn(*mut c_void, ByteSpan, *mut c_void) -> *mut c_void,
-        /// `LibraryLoader(filename)`: null, with `GetLastError()` as for `get_function`, when
-        /// `HasError()`.
-        pub open_library: extern "C" fn(ByteSpan, *mut c_void) -> *mut c_void,
-        /// The shared table.
-        pub shared: &'static Shared = &crate::test_tables::SHARED,
-    }
+/// How `LibraryLoader` reaches the system, for which a test has libraries of its own.
+struct Loader {
+    /// `~LibraryLoader()` of a loaded library.
+    close: fn(NonNull<c_void>),
+    /// `LibraryLoader::GetFunction(symbol_name)` of a loaded library, or its error.
+    get_function: fn(NonNull<c_void>, &[u8]) -> Result<NonNull<c_void>, Vec<u8>>,
+    /// `LibraryLoader(filename)`, or its error.
+    open: fn(&[u8]) -> Result<NonNull<c_void>, Vec<u8>>,
 }
+
+/// The loader of the system.
+static SYSTEM_LOADER: Loader = Loader {
+    close: close_library,
+    get_function: get_symbol,
+    open: open_library,
+};
 
 /// `SocialIntegrationPlugin::State`.
 #[repr(transparent)]
@@ -98,33 +98,24 @@ crate::abi::shared_records! {
 /// A loaded library (`std::unique_ptr<LibraryLoader>` without an error), closed when dropped.
 struct Library {
     handle: NonNull<c_void>,
-    services: &'static Services,
+    loader: &'static Loader,
 }
 
 impl Library {
     /// `LibraryLoader(filename)`, or its error.
-    fn open(services: &'static Services, filename: &[u8]) -> Result<Self, NativeVec<u8>> {
-        let mut error = NativeVec::<u8>::new();
-        let target = (&raw mut error).cast();
-        let handle = (services.open_library)(ByteSpan::of(filename), target);
-        NonNull::new(handle)
-            .map(|handle| Self { handle, services })
-            .ok_or(error)
+    fn open(loader: &'static Loader, filename: &[u8]) -> Result<Self, Vec<u8>> {
+        (loader.open)(filename).map(|handle| Self { handle, loader })
     }
 
     /// `GetFunction(symbol_name)`, or its error.
-    fn get_function(&self, symbol_name: &str) -> Result<NonNull<c_void>, NativeVec<u8>> {
-        let mut error = NativeVec::<u8>::new();
-        let target = (&raw mut error).cast();
-        let name = ByteSpan::of(symbol_name.as_bytes());
-        let function = (self.services.get_function)(self.handle.as_ptr(), name, target);
-        NonNull::new(function).ok_or(error)
+    fn get_function(&self, symbol_name: &str) -> Result<NonNull<c_void>, Vec<u8>> {
+        (self.loader.get_function)(self.handle, symbol_name.as_bytes())
     }
 }
 
 impl Drop for Library {
     fn drop(&mut self) {
-        (self.services.close_library)(self.handle.as_ptr());
+        (self.loader.close)(self.handle);
     }
 }
 
@@ -197,7 +188,8 @@ const EXTENSION: &str = if cfg!(windows) {
 /// `SocialIntegrationFileScanner`: helper for scanning for files with `SocialIntegration` as
 /// extension.
 struct SocialIntegrationFileScanner {
-    services: &'static Services,
+    shared: &'static Shared,
+    loader: &'static Loader,
     /// Whether the build defines `ALLOW_INVALID_SIGNATURE`.
     allow_invalid_signature: bool,
 }
@@ -209,7 +201,7 @@ impl InternalPlugin {
         scanner: &SocialIntegrationFileScanner,
         filename: &[u8],
         basepath: &[u8],
-    ) -> (Self, Option<NativeVec<u8>>) {
+    ) -> (Self, Option<Vec<u8>>) {
         let mut plugin = Self {
             plugin_info: PluginInfo {
                 social_platform: std::ptr::null(),
@@ -219,10 +211,7 @@ impl InternalPlugin {
             plugin_api: PluginApi::default(),
             openttd_info: OpenTTDInfo {
                 // The text of a C++ string, whose terminator follows it.
-                openttd_version: crate::rev::revision(scanner.services.shared)
-                    .revision
-                    .data
-                    .cast(),
+                openttd_version: crate::rev::revision(scanner.shared).revision.data.cast(),
             },
             library: None,
             external: SocialIntegrationPlugin {
@@ -240,7 +229,7 @@ impl InternalPlugin {
             return (plugin, None);
         }
 
-        match Library::open(scanner.services, filename) {
+        match Library::open(scanner.loader, filename) {
             Ok(library) => {
                 plugin.library = Some(library);
                 (plugin, None)
@@ -428,9 +417,10 @@ impl FileScanner for SocialIntegrationFileScanner {
 
 /// `SocialIntegration::Initialize`: initialize the social integration system, loading any social
 /// integration plugins that are available.
-fn initialize(services: &'static Services, allow_invalid_signature: bool) {
+fn initialize(shared: &'static Shared, loader: &'static Loader, allow_invalid_signature: bool) {
     let mut scanner = SocialIntegrationFileScanner {
-        services,
+        shared,
+        loader,
         allow_invalid_signature,
     };
     let mut scan = Scan {
@@ -573,10 +563,10 @@ pub(crate) fn update_social_integration(
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export")]
 pub extern "C" fn openttd_rust_social_integration_initialize(
-    services: &'static Services,
+    shared: &'static Shared,
     allow_invalid_signature: bool,
 ) {
-    initialize(services, allow_invalid_signature);
+    initialize(shared, &SYSTEM_LOADER, allow_invalid_signature);
 }
 
 /// The plugin at an index of `SocialIntegration::GetPlugins()`, or null past the last one. It

@@ -456,7 +456,7 @@ pub(crate) fn network_http_initialize(revision: &[u8]) {
     *lock(&SETUP) = Some(setup.clone());
 
     HTTP_THREAD_EXIT.store(false, Ordering::SeqCst);
-    *lock(&HTTP_THREAD) = start_new_thread(shared(), "ottd:http", move || http_thread(&setup));
+    *lock(&HTTP_THREAD) = start_new_thread("ottd:http", move || http_thread(&setup));
 }
 
 /// `NetworkHTTPUninitialize`: uninitialize the HTTP socket handler.

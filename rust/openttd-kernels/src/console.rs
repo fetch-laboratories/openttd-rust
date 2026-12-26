@@ -427,10 +427,3 @@ pub unsafe extern "C" fn openttd_rust_console_suggestions(
         suggest(&alias.name);
     }
 }
-
-/// `CloseConsoleLogIfActive` for the Windows crash handler.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_console_close_log() -> u8 {
-    u8::from(close_console_log_if_active())
-}

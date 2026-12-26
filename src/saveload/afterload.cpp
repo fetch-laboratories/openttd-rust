@@ -26,8 +26,6 @@
 
 #include "saveload_internal.h"
 
-#include <signal.h>
-
 #include "table/strings.h"
 
 #include "../rust/afterload_ffi.h"
@@ -53,112 +51,11 @@ void ClearAllCachedNames()
 	openttd_rust_industry_clear_cached_names();
 }
 
-typedef void (CDECL *SignalHandlerPointer)(int);
-static SignalHandlerPointer _prev_segfault = nullptr;
-static SignalHandlerPointer _prev_abort    = nullptr;
-static SignalHandlerPointer _prev_fpe      = nullptr;
-
-static void CDECL HandleSavegameLoadCrash(int signum);
-
-/**
- * Replaces signal handlers of SIGSEGV and SIGABRT
- * and stores pointers to original handlers in memory.
- */
-static void SetSignalHandlers()
-{
-	_prev_segfault = signal(SIGSEGV, HandleSavegameLoadCrash);
-	_prev_abort    = signal(SIGABRT, HandleSavegameLoadCrash);
-	_prev_fpe      = signal(SIGFPE,  HandleSavegameLoadCrash);
-}
-
-/**
- * Resets signal handlers back to original handlers.
- */
-static void ResetSignalHandlers()
-{
-	signal(SIGSEGV, _prev_segfault);
-	signal(SIGABRT, _prev_abort);
-	signal(SIGFPE,  _prev_fpe);
-}
-
-/** Was the saveload crash because of missing NewGRFs? */
-static bool _saveload_crash_with_missing_newgrfs = false;
-
-/**
- * Did loading the savegame cause a crash? If so,
- * were NewGRFs missing?
- * @return when the saveload crashed due to missing NewGRFs.
- */
-bool SaveloadCrashWithMissingNewGRFs()
-{
-	return _saveload_crash_with_missing_newgrfs;
-}
-
-/**
- * Signal handler used to give a user a more useful report for crashes during
- * the savegame loading process; especially when there's problems with the
- * NewGRFs that are required by the savegame.
- * @param signum received signal
- */
-static void CDECL HandleSavegameLoadCrash(int signum)
-{
-	ResetSignalHandlers();
-
-	std::string message;
-	message.reserve(1024);
-	message += "Loading your savegame caused OpenTTD to crash.\n";
-
-	_saveload_crash_with_missing_newgrfs = std::ranges::any_of(_grfconfig, [](const auto &c) { return c->flags.Test(GRFConfigFlag::Compatible) || c->status == GCS_NOT_FOUND; });
-
-	if (_saveload_crash_with_missing_newgrfs) {
-		message +=
-			"This is most likely caused by a missing NewGRF or a NewGRF that\n"
-			"has been loaded as replacement for a missing NewGRF. OpenTTD\n"
-			"cannot easily determine whether a replacement NewGRF is of a newer\n"
-			"or older version.\n"
-			"It will load a NewGRF with the same GRF ID as the missing NewGRF.\n"
-			"This means that if the author makes incompatible NewGRFs with the\n"
-			"same GRF ID, OpenTTD cannot magically do the right thing. In most\n"
-			"cases, OpenTTD will load the savegame and not crash, but this is an\n"
-			"exception.\n"
-			"Please load the savegame with the appropriate NewGRFs installed.\n"
-			"The missing/compatible NewGRFs are:\n";
-
-		for (const auto &c : _grfconfig) {
-			if (c->flags.Test(GRFConfigFlag::Compatible)) {
-				const GRFIdentifier &replaced = _gamelog.GetOverriddenIdentifier(*c);
-				format_append(message, "NewGRF {:08X} (checksum {}) not found.\n  Loaded NewGRF \"{}\" (checksum {}) with same GRF ID instead.\n",
-						std::byteswap(c->ident.grfid), FormatArrayAsHex(c->original_md5sum), RustBytesView(c->filename), FormatArrayAsHex(replaced.md5sum));
-			}
-			if (c->status == GCS_NOT_FOUND) {
-				format_append(message, "NewGRF {:08X} ({}) not found; checksum {}.\n",
-						std::byteswap(c->ident.grfid), RustBytesView(c->filename), FormatArrayAsHex(c->ident.md5sum));
-			}
-		}
-	} else {
-		message +=
-			"This is probably caused by a corruption in the savegame.\n"
-			"Please file a bug report and attach this savegame.\n";
-	}
-
-	ShowInfoI(message);
-
-	SignalHandlerPointer call = nullptr;
-	switch (signum) {
-		case SIGSEGV: call = _prev_segfault; break;
-		case SIGABRT: call = _prev_abort; break;
-		case SIGFPE:  call = _prev_fpe; break;
-		default: NOT_REACHED();
-	}
-	if (call != nullptr) call(signum);
-}
-
 const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 {
 	static const OpenTTDAfterLoadServices services{
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
-		.reset_signal_handlers = []() noexcept { ResetSignalHandlers(); },
 		.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
 		.reset_viewport = []() noexcept { ResetViewportAfterLoadGame(); },
 		.road = &GetRustRoadCommandServices(),
@@ -178,7 +75,7 @@ bool CheckAbi_afterload() { return AbiServicesComplete(GetRustAfterLoadServices(
  */
 bool AfterLoadGame()
 {
-	SetSignalHandlers();
+	openttd_rust_set_signal_handlers();
 
 	RustTileOwnerContext ownership;
 	OpenTTDRoadCommandSlot road;
@@ -190,7 +87,7 @@ bool AfterLoadGame()
 		case OPENTTD_RUST_AFTER_LOAD_RETURN_FALSE:
 			if (result.string != STR_NULL) SetSaveLoadError(result.string);
 			/* Restore the signals */
-			ResetSignalHandlers();
+			openttd_rust_reset_signal_handlers();
 			return false;
 		/* SlError enters Rust again, so it is raised here; it leaves the signal handlers installed. */
 		case OPENTTD_RUST_AFTER_LOAD_CORRUPT: SlErrorCorrupt(result.message);

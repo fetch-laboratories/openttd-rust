@@ -250,10 +250,6 @@ pub struct Services {
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     // Native library operations.
-    /// `SetCurrentThreadName(name)`, then `CrashLog::InitThread()`: `StartNewThread`'s first
-    /// statements on the new thread. Growth record: the platform's thread leaves, which retire
-    /// with #1523.
-    pub init_thread: extern "C" fn(ByteSpan),
     /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
     pub network_client_info: extern "C" fn(u32) -> *mut c_void,
     /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
@@ -386,7 +382,6 @@ crate::abi::layouts! {
         // NewGRF files and callbacks.
         sprite_groups,
         // Native library operations.
-        init_thread,
         network_client_info,
         string_data,
         utf8_length,
@@ -439,7 +434,6 @@ pub fn fixture() -> Services {
         // NewGRF files and callbacks.
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
-        init_thread: crate::test_tables::unreachable1,
         network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,

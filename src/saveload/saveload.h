@@ -1019,7 +1019,6 @@ void SlScriptSaveEmpty();
 void SlCopy(void *object, size_t length, VarType conv);
 void SlObject(void *object, const SaveLoadTable &slt);
 
-bool SaveloadCrashWithMissingNewGRFs();
 
 extern "C" RustVector<uint8_t> _savegame_format; ///< How to compress savegames: Rust's static (saveload.rs).
 extern bool _do_autosave;

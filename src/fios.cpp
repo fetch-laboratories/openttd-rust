@@ -21,14 +21,8 @@
 #include "rust/string_services.h"
 #include "abi-table-fios.h"
 #include "abi-visit-OpenTTDFiosServices.hpp"
-#include <filesystem>
 
 #include "safeguards.h"
-
-/* OS-specific functions are taken from their respective files (win32/unix .c) */
-extern bool FiosIsRoot(const std::string &path);
-extern bool FiosIsHiddenFile(const std::filesystem::path &path);
-extern void FiosGetDrives(FileList &file_list);
 
 /* fileio_type.rs and fios.rs number these. */
 static_assert(FT_NONE == 0 && FT_SAVEGAME == 1 && FT_SCENARIO == 2 && FT_HEIGHTMAP == 3 && FT_TOWN_DATA == 4 && FT_INVALID == 7);
@@ -38,9 +32,6 @@ static_assert(SLO_LOAD == 1 && SLO_SAVE == 2);
 static_assert(SORT_ASCENDING == 0 && SORT_DESCENDING == 1 && SORT_BY_DATE == 0 && SORT_BY_NAME == 2);
 
 static const OpenTTDFiosServices _rust_fios_services{
-	.fios_get_drives = [](void *file_list) noexcept { FiosGetDrives(*static_cast<FileList *>(static_cast<RustVector<FiosItem> *>(file_list))); },
-	.fios_is_hidden_file = [](OpenTTDByteSpan path) noexcept -> uint8_t { return FiosIsHiddenFile(OTTD2FS(RustByteSpanView(path))); },
-	.fios_is_root = [](OpenTTDByteSpan path) noexcept -> uint8_t { return FiosIsRoot(std::string{RustByteSpanView(path)}); },
 	.personal_dir = RustByteSpan(PERSONAL_DIR),
 #ifdef WITH_PNG
 	.with_png = 1,
@@ -80,6 +71,18 @@ const FiosItem *FileList::FindItem(std::string_view file)
 std::string FiosGetCurrentPath()
 {
 	return std::string{RustByteSpanView(openttd_rust_fios_get_current_path())};
+}
+
+/**
+ * Get the free space of the drive that holds a path.
+ * @param path The path.
+ * @return The bytes that are free, or \c std::nullopt if the system does not know.
+ */
+std::optional<uint64_t> FiosGetDiskFreeSpace(const std::string &path)
+{
+	uint64_t free_space;
+	if (openttd_rust_fios_get_disk_free_space(RustByteSpan(path), &free_space) == 0) return std::nullopt;
+	return free_space;
 }
 
 /**

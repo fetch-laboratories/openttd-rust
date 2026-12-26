@@ -59,6 +59,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle_services) \
 	X(ground_physics) \
 	X(company_adapter) \
+	X(crash_log) \
 	X(command_post) \
 	X(autoreplace_cmd) \
 	X(network_client) \
@@ -77,7 +78,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(genworld) \
 	X(gfxinit) \
 	X(session) \
-	X(social_integration) \
 	X(object_cmd) \
 	X(oldloader) \
 	X(subsidy) \

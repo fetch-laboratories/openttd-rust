@@ -1,16 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `survey.cpp`: functions to survey the current game, for the crash log and the network
-//! survey, with `SurveyGamelog` of `crashlog.cpp`. Here are the bodies whose state is in Rust;
-//! C++ keeps the others.
+//! survey, with `SurveyGamelog` of `crashlog.cpp` and `SurveyOS` of `survey_unix.cpp` and
+//! `survey_win.cpp`. Here are the bodies whose state is in Rust; C++ keeps the others.
 //!
 //! Contract: every entry runs under the game-state mutex or in the crash handler, on a live
 //! null value that nothing else accesses.
 //!
-//! In the crash handler the state may be damaged, and reading it can crash again. On Unix a
-//! `longjmp` then leaves the entry. So an entry takes no lock, and what it holds while it
-//! reads the state is memory alone, which the jump loses. On Windows the native handler catches the second crash,
-//! but not a panic, which would lose the whole log: arithmetic on the state wraps, as in the
-//! original, and nothing indexes by it with a check of its own.
+//! In the crash handler the state may be damaged, and reading it can crash again. The entry is
+//! then left where it is, and the log goes on behind it (`crashlog.rs`). So an entry takes no
+//! lock, and what it holds while it reads the state is memory alone, which the crash loses. A
+//! panic is such a crash too, but on Windows a second one in a log would lose all of it:
+//! arithmetic on the state wraps, as in the original, and nothing indexes by it with a check of
+//! its own.
 
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
@@ -21,6 +22,7 @@ use crate::math::{ceil, ceil_div};
 use crate::newgrf_config::{GRFConfig, GRFConfigFlag, GRFPalette, GRFStatus};
 use crate::raw_field::read_field;
 use crate::script_info::Info;
+use crate::services::Services;
 use crate::settings::{GENERIC_SETTING_TABLES, SettingTable, custom_currency};
 use crate::settings_type::{settings_client, settings_game};
 use crate::social_integration::{SocialIntegrationPlugin, State};
@@ -75,7 +77,7 @@ fn script_name(info: *const Info) -> Value {
 }
 
 /// `SurveyFont`: convert font information to JSON.
-fn survey_font(survey: &mut Value) {
+pub(crate) fn survey_font(survey: &mut Value) {
     for (key, fs) in [
         ("small", FontSize::FS_SMALL),
         ("medium", FontSize::FS_NORMAL),
@@ -110,7 +112,7 @@ fn survey_settings_table(
 }
 
 /// `SurveySettings`: convert settings to JSON.
-fn survey_settings(survey: &mut Value, skip_if_default: bool) {
+pub(crate) fn survey_settings(survey: &mut Value, skip_if_default: bool) {
     let none = std::ptr::null_mut();
     survey_settings_table(survey, MISC_SETTINGS, none, skip_if_default);
     #[cfg(all(windows, not(openttd_dedicated)))]
@@ -135,8 +137,8 @@ fn survey_settings(survey: &mut Value, skip_if_default: bool) {
 }
 
 /// `SurveyCompanies`: convert company information to JSON.
-fn survey_companies(survey: &mut Value, services: &ClockServices) {
-    for c in crate::company_base::iterate(services.shared(), 0) {
+pub(crate) fn survey_companies(survey: &mut Value, shared: &Services) {
+    for c in crate::company_base::iterate(shared, 0) {
         let c = CompanyRef(c);
         let index = c.index();
         let info = crate::ai::get_info(index);
@@ -184,7 +186,7 @@ fn survey_company(company: &mut Value, c: CompanyRef, info: *const Info) {
 }
 
 /// `SurveyTimers`: convert timer information to JSON.
-fn survey_timers(survey: &mut Value) {
+pub(crate) fn survey_timers(survey: &mut Value) {
     let ticks = tick_counter();
     survey.set("ticks", Value::NumberUnsigned(ticks));
 
@@ -207,7 +209,7 @@ fn format_date(year: i32, month: clock::Month, day: clock::Day, fract: clock::Da
 
 /// `SurveyGrfs`: convert GRF information to JSON.
 #[expect(unsafe_code, reason = "reads the live configs in place")]
-fn survey_grfs(survey: &mut Value) {
+pub(crate) fn survey_grfs(survey: &mut Value) {
     // SAFETY: The module's contract: the list and its configs are live and nothing here
     // changes them.
     for &c in unsafe { &*crate::newgrf_config::grfconfig() } {
@@ -248,7 +250,7 @@ fn survey_grf(survey: &mut Value, c: &GRFConfig) {
 }
 
 /// `SurveyGameScript`: convert game-script information to JSON.
-fn survey_game_script(survey: &mut Value) {
+pub(crate) fn survey_game_script(survey: &mut Value) {
     let info = crate::game::get_info();
     if info.is_null() {
         return;
@@ -258,7 +260,7 @@ fn survey_game_script(survey: &mut Value) {
 }
 
 /// `SurveyGamelog`: writes the gamelog data to the buffer, as an array of its lines.
-fn survey_gamelog(survey: &mut Value) {
+pub(crate) fn survey_gamelog(survey: &mut Value) {
     *survey = Value::Array(Vec::new());
 
     crate::gamelog::print(|s| {
@@ -270,7 +272,7 @@ fn survey_gamelog(survey: &mut Value) {
 
 /// `SurveyPlugins`: convert plugin information to JSON.
 #[expect(unsafe_code, reason = "reads the live plugins in place")]
-fn survey_plugins(survey: &mut Value) {
+pub(crate) fn survey_plugins(survey: &mut Value) {
     for plugin in crate::social_integration::get_plugins() {
         // SAFETY: The module's contract: nothing here changes or frees a plugin.
         survey_plugin(survey, unsafe { &*plugin });
@@ -317,6 +319,121 @@ fn survey_memory_to_text(memory: u64) -> String {
     format!("{} MiB", ceil(memory, 4))
 }
 
+/// `SurveyOS`: convert information of the operating system to JSON.
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "system calls over a local record, and its strings"
+)]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "the original's product of two long is passed as a uint64_t"
+)]
+pub(crate) fn survey_os(json: &mut Value) {
+    use std::ffi::{CStr, c_char};
+
+    /// A string of the record.
+    fn text(name: &[c_char]) -> Value {
+        // SAFETY: The system terminates every string of the record.
+        let name = unsafe { CStr::from_ptr(name.as_ptr()) };
+        Value::String(name.to_bytes().to_vec())
+    }
+
+    let mut name = std::mem::MaybeUninit::<libc::utsname>::uninit();
+    // SAFETY: A writable record.
+    if unsafe { libc::uname(name.as_mut_ptr()) } < 0 {
+        json.set("os", "Unix".into());
+        return;
+    }
+    // SAFETY: The call succeeded, and filled the record.
+    let name = unsafe { name.assume_init_ref() };
+
+    json.set("os", text(&name.sysname));
+    json.set("release", text(&name.release));
+    json.set("machine", text(&name.machine));
+    json.set("version", text(&name.version));
+
+    // SAFETY: Calls without a precondition.
+    let (pages, page_size) = unsafe {
+        (
+            libc::sysconf(libc::_SC_PHYS_PAGES),
+            libc::sysconf(libc::_SC_PAGE_SIZE),
+        )
+    };
+    let memory = pages.wrapping_mul(page_size) as u64;
+    json.set("memory", survey_memory_to_text(memory).into());
+    json.set("hardware_concurrency", hardware_concurrency().into());
+}
+
+/// `std::thread::hardware_concurrency()` of the GNU C++ library. Rust's
+/// `available_parallelism` also reads the quota of a container.
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "a C library call without a precondition")]
+fn hardware_concurrency() -> u32 {
+    unsafe extern "C" {
+        fn get_nprocs() -> std::ffi::c_int;
+    }
+    // SAFETY: It has no precondition.
+    unsafe { get_nprocs() }.cast_unsigned()
+}
+
+/// `SurveyOS`: convert information of the operating system to JSON.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "system calls over local records")]
+pub(crate) fn survey_os(json: &mut Value) {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetVersionExA, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOA,
+    };
+    /// `sizeof(T)` as the member that tells the system the record's version.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the size of a small record into the original's DWORD"
+    )]
+    const fn size_of_record<T>() -> u32 {
+        size_of::<T>() as u32
+    }
+
+    let mut os = OSVERSIONINFOA {
+        dwOSVersionInfoSize: size_of_record::<OSVERSIONINFOA>(),
+        ..Default::default()
+    };
+    // SAFETY: A writable record that says its size.
+    unsafe { GetVersionExA(&raw mut os) };
+
+    json.set("os", "Windows".into());
+    let mut release = format!(
+        "{}.{}.{} (",
+        os.dwMajorVersion, os.dwMinorVersion, os.dwBuildNumber
+    )
+    .into_bytes();
+    let version = os.szCSDVersion.map(i8::cast_unsigned);
+    release.extend_from_slice(crate::stdio::until_nul(&version));
+    release.push(b')');
+    json.set("release", Value::String(release));
+
+    let mut status = MEMORYSTATUSEX {
+        dwLength: size_of_record::<MEMORYSTATUSEX>(),
+        ..Default::default()
+    };
+    // SAFETY: A writable record that says its size.
+    unsafe { GlobalMemoryStatusEx(&raw mut status) };
+
+    json.set("memory", survey_memory_to_text(status.ullTotalPhys).into());
+    json.set("hardware_concurrency", hardware_concurrency().into());
+}
+
+/// `std::thread::hardware_concurrency()` of Microsoft's C++ library. Rust's
+/// `available_parallelism` could differ from it.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "a system call over a local record")]
+fn hardware_concurrency() -> u32 {
+    use windows_sys::Win32::System::SystemInformation::{GetNativeSystemInfo, SYSTEM_INFO};
+    let mut info = SYSTEM_INFO::default();
+    // SAFETY: A writable record.
+    unsafe { GetNativeSystemInfo(&raw mut info) };
+    info.dwNumberOfProcessors
+}
+
 /// `SurveyCompanies`.
 ///
 /// # Safety
@@ -328,7 +445,7 @@ pub unsafe extern "C" fn openttd_rust_survey_companies(
     services: &ClockServices,
 ) {
     // SAFETY: The module's contract.
-    survey_companies(unsafe { &mut *survey }, services);
+    survey_companies(unsafe { &mut *survey }, services.shared());
 }
 
 /// `SurveyFont`.
@@ -353,17 +470,6 @@ pub unsafe extern "C" fn openttd_rust_survey_game_script(survey: *mut Value) {
     survey_game_script(unsafe { &mut *survey });
 }
 
-/// `SurveyGamelog`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_gamelog(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_gamelog(unsafe { &mut *survey });
-}
-
 /// `SurveyGrfs`.
 ///
 /// # Safety
@@ -375,15 +481,15 @@ pub unsafe extern "C" fn openttd_rust_survey_grfs(survey: *mut Value) {
     survey_grfs(unsafe { &mut *survey });
 }
 
-/// Assign `SurveyMemoryToText(memory)`.
+/// `SurveyOS`.
 ///
 /// # Safety
 /// The module's contract.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_memory_to_text(survey: *mut Value, memory: u64) {
+pub unsafe extern "C" fn openttd_rust_survey_os(survey: *mut Value) {
     // SAFETY: The module's contract.
-    unsafe { *survey = survey_memory_to_text(memory).into() };
+    survey_os(unsafe { &mut *survey });
 }
 
 /// `SurveyPlugins`.
