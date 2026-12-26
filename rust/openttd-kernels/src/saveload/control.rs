@@ -66,7 +66,6 @@ use crate::timer_game_tick::{TICKS_PER_SECOND, tick_counter};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
-use std::thread::JoinHandle;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -531,13 +530,11 @@ fn do_save(writer: Box<dyn SaveFilter>, threaded: bool) -> Result<SaveOrLoadResu
         format: get_savegame_format(&savegame_format()),
         exit_game: services().after_load().world().exit_game,
     };
-    Ok(write_save(job, threaded.then_some(start_thread as Start)))
+    Ok(write_save(job, threaded.then_some(START_THREAD)))
 }
 
-/// `StartNewThread`, for a boxed body.
-fn start_thread(name: &'static str, body: Box<dyn FnOnce() + Send>) -> Option<JoinHandle<()>> {
-    crate::thread::start_new_thread(name, body)
-}
+/// `StartNewThread`.
+const START_THREAD: Start = |name, body| crate::thread::start_new_thread(name, body);
 
 /// The end of `DoSave`: compress and write the savegame, on the thread that `start` starts, or
 /// on the caller.

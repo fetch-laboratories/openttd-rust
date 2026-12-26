@@ -609,6 +609,11 @@ pub(crate) fn receive_server_map_size(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DATA`.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the original stores the size_t in the uint32_t `_network_join_bytes`"
+)]
 pub(crate) fn receive_server_map_data(
     s: &Services,
     game: *mut socket::GameSocket,
@@ -631,12 +636,9 @@ pub(crate) fn receive_server_map_data(
         buffer.edit(|buffer| buffer.extend_from_slice(crate::game_state::ffi_slice(data, size)));
         buffer.len()
     };
-    #[allow(clippy::cast_possible_wrap)]
     unsafe {
         (*p).transfer_commit(size as isize);
-        // The original stores the size_t in the uint32_t.
-        s.join_bytes
-            .write((total & 0xFFFF_FFFF).try_into().unwrap_or(0));
+        s.join_bytes.write(total as u32);
     }
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,

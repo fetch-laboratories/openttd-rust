@@ -1330,10 +1330,6 @@ impl World<'_> {
     /// `GenerateLandscape`; false when loading the heightmap failed or a progress call
     /// aborted generation.
     #[allow(
-        unsafe_code,
-        reason = "the module's entry contract: the live `_file_to_saveload` field"
-    )]
-    #[allow(
         clippy::too_many_lines,
         reason = "the original's body, with its comments"
     )]

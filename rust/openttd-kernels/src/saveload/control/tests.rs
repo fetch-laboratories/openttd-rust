@@ -174,7 +174,7 @@ fn a_threaded_failure_shows_when_its_outcome_is_taken() {
     let (word, hook) = fail_on_word(STR_NETWORK_ERROR_LOSTCONNECTION);
     let (lost, _) = job(hook, playing);
     assert_eq!(
-        write_save(lost, Some(start_thread)),
+        write_save(lost, Some(START_THREAD)),
         SaveOrLoadResult::SL_OK
     );
     word.send(()).expect("the thread waits");
@@ -187,7 +187,7 @@ fn a_threaded_failure_shows_when_its_outcome_is_taken() {
     let (word, hook) = fail_on_word(STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE);
     let (failed, _) = job(hook, playing);
     assert_eq!(
-        write_save(failed, Some(start_thread)),
+        write_save(failed, Some(START_THREAD)),
         SaveOrLoadResult::SL_OK
     );
     process_async_save_finish();
@@ -214,7 +214,7 @@ fn a_late_window_names_the_action_of_its_time() {
     start_saving();
     let (word, hook) = fail_on_word(STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE);
     let (failed, _) = job(hook, playing);
-    write_save(failed, Some(start_thread));
+    write_save(failed, Some(START_THREAD));
     shared(|s| s.action = SaveLoadAction::SLA_LOAD.0);
     word.send(()).expect("the thread waits");
     assert_eq!(wait_till_saved(), Ok(()));
@@ -232,7 +232,7 @@ fn a_failure_at_exit_leaves_the_save_in_progress() {
     start_saving();
     let (word, hook) = fail_on_word(STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE);
     let (job, _) = job(hook, exiting);
-    write_save(job, Some(start_thread));
+    write_save(job, Some(START_THREAD));
     word.send(()).expect("the thread waits");
     assert_eq!(wait_till_saved(), Ok(()));
     assert_eq!(take(), (vec![], vec![], vec![not_writeable_line()]));
@@ -256,7 +256,7 @@ fn the_save_thread_does_not_wait_for_itself() {
         Ok(())
     };
     let (job, _) = job(Some(Box::new(hook)), playing);
-    write_save(job, Some(start_thread));
+    write_save(job, Some(START_THREAD));
     word.send(()).expect("the thread waits");
     assert_eq!(wait_till_saved(), Ok(()));
     assert_eq!(

@@ -46,8 +46,6 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
-use crate::saveload::SaveOrLoadResult;
-use crate::saveload::control::save_game;
 use unix as system;
 #[cfg(windows)]
 use windows as system;
@@ -60,6 +58,8 @@ use crate::json::Value;
 use crate::local_time::DateTime;
 use crate::map_func::Map;
 use crate::openttd::GameMode;
+use crate::saveload::SaveOrLoadResult;
+use crate::saveload::control::save_game;
 use crate::screenshot::{ScreenshotType, full_screenshot_path, make_screenshot};
 use crate::services::{ByteSpan, Services as Shared};
 use crate::{gamelog, stdio, survey};
