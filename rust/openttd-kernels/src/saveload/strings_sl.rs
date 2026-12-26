@@ -259,6 +259,13 @@ mod conversion_tests {
         write_value,
     };
     use super::{initialize_old_names, reset_old_names, with_old_names};
+    use crate::control_codes::{
+        SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING, SCC_RECORD_SEPARATOR,
+    };
+    use crate::encoded::tests::{
+        Part::{Char, Str},
+        compose,
+    };
     use std::ffi::c_void;
 
     /// `std::string::resize` over a `Vec<u8>` the test owns.
@@ -304,9 +311,10 @@ mod conversion_tests {
     extern "C" fn data(ptr: *const c_void, length: *mut usize) -> *const u8 {
         // SAFETY: As `resize`.
         unsafe {
-            let string = &*ptr.cast::<Vec<u8>>();
+            // `StrMakeValidInPlace` writes through the address, so the borrow is mutable.
+            let string = &mut *ptr.cast_mut().cast::<Vec<u8>>();
             *length = string.len();
-            string.as_ptr()
+            string.as_mut_ptr()
         }
     }
     extern "C" fn replay(
@@ -325,14 +333,46 @@ mod conversion_tests {
     /// first one of both in turn.
     #[test]
     fn old_encoded_strings_are_reencoded_in_the_native_string() {
-        let unsigned = "\u{E000}22\u{1E}\u{E002}ffffffffffffffff";
-        let negative = "\u{E000}777\u{1E}\u{E002}-1";
+        let numeric = |id, value| {
+            compose(&[
+                Char(SCC_ENCODED),
+                Str(id),
+                Char(SCC_RECORD_SEPARATOR),
+                Char(SCC_ENCODED_NUMERIC),
+                Str(value),
+            ])
+        };
+        let negative = numeric("777", "-1");
         for (version, saved, expected) in [
-            (349, "\u{E000}22:-1", unsigned),
-            (168, "\u{E028}0:\u{E028}1", "\u{E000}0\u{1E}\u{E000}1"),
-            (349, "\u{E000}4:\"Foo\"", "\u{E000}4\u{1E}\u{E003}Foo"),
-            (352, negative, "\u{E000}777\u{1E}\u{E002}ffffffffffffffff"),
-            (353, negative, negative),
+            (
+                349,
+                "\u{E000}22:-1".into(),
+                numeric("22", "ffffffffffffffff"),
+            ),
+            (
+                168,
+                "\u{E028}0:\u{E028}1".into(),
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("0"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED),
+                    Str("1"),
+                ]),
+            ),
+            (
+                349,
+                "\u{E000}4:\"Foo\"".into(),
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("4"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("Foo"),
+                ]),
+            ),
+            (352, negative.clone(), numeric("777", "ffffffffffffffff")),
+            (353, negative.clone(), negative),
         ] {
             let codec = TestCodec::new(SaveLoadVersion(version));
             let shared = crate::services::Services {
@@ -346,7 +386,8 @@ mod conversion_tests {
                 ..codec.services()
             };
             let mut string = b"previous".to_vec();
-            let bytes = [gamma(saved.len()).as_slice(), saved.as_bytes()].concat();
+            let saved: Vec<u8> = saved;
+            let bytes = [gamma(saved.len()), saved.clone()].concat();
             let loaded =
                 TestCodec::read_with(&services, SaveLoadAction::SLA_LOAD, &bytes, |services| {
                     std_string(
@@ -356,7 +397,7 @@ mod conversion_tests {
                     )
                 });
             assert_eq!((loaded.status, loaded.unread), (Ok(()), 0), "{version}");
-            assert_eq!(string, expected.as_bytes(), "{version}: {saved:?}");
+            assert_eq!(string, expected, "{version}: {saved:?}");
         }
     }
 }

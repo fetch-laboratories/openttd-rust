@@ -599,7 +599,7 @@ pub unsafe extern "C" fn openttd_rust_encoded_destroy(owner: *mut std::ffi::c_vo
 /// steps (`src/rust/encoded_adapter.hpp` and the candidate `strings.cpp`/`saveload.cpp`
 /// facades) are reconstructed where they turn Rust results into logs, assertions and strings.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{
         Output, StringID, StringParameterData, fix_scc_encoded, fix_scc_encoded_negative,
         get_encoded_string_with_args, replace_param,
@@ -1106,13 +1106,13 @@ mod tests {
     }
 
     /// A part of `Compose` in `src/tests/string_func.cpp`: a character or a string.
-    enum Part<'a> {
+    pub(crate) enum Part<'a> {
         Char(u32),
         Str(&'a str),
     }
 
     /// `Compose`: the string of the parts in order.
-    fn compose(parts: &[Part<'_>]) -> Vec<u8> {
+    pub(crate) fn compose(parts: &[Part<'_>]) -> Vec<u8> {
         let mut result = Vec::new();
         for part in parts {
             match part {
