@@ -12,6 +12,7 @@ use super::{Services, WindowCell, new_window, openttd_rust_rust_window_bind};
 use crate::company_type::CompanyID;
 use crate::geometry_type::{Point, Rect};
 use crate::services_assert::{failure_count, isolate_test};
+use crate::timer_window::{IntervalTimer, elapsed};
 use crate::viewport::placing::reset_object_to_place;
 use crate::window::desc::{RustWindowDesc, WindowDefaultFlags, WindowDesc, WindowPosition};
 use crate::window::handler::WindowHandler;
@@ -235,5 +236,44 @@ fn the_data_of_a_closed_window_lasts_until_it_is_deleted() {
     assert_eq!(ENDED.take(), ["data", "window"]);
     delete_closed_windows();
     assert!(ENDED.with_borrow(Vec::is_empty));
+    assert_eq!(failure_count(), 0);
+}
+
+/// A window that counts the periods of its timer.
+struct TimerWindow {
+    periods: Cell<u32>,
+    _count_interval: IntervalTimer<Self>,
+}
+impl WindowHandler for TimerWindow {}
+
+/// A timer runs from before the constructor's body until the window is deleted, also while the
+/// window is closed.
+#[test]
+#[expect(unsafe_code, reason = "binds a table that lives for the process")]
+fn a_timer_ends_with_the_data_of_its_window() {
+    isolate_test!(isolate_test_record);
+    // SAFETY: It is a static.
+    unsafe { openttd_rust_rust_window_bind(&raw const SERVICES) };
+    let state = |w| TimerWindow {
+        periods: Cell::new(0),
+        _count_interval: IntervalTimer::new(w, 2, |this: &TimerWindow, _, count| {
+            this.periods.set(this.periods.get() + count);
+        }),
+    };
+    let periods = |w: WindowRef| w.with_state(|this: &TimerWindow| this.periods.get());
+    let w = new_window(&DESC, state, |this, _| {
+        elapsed(2);
+        assert_eq!(this.periods.get(), 1);
+    });
+    elapsed(4);
+    assert_eq!(periods(w), Some(3));
+    w.close(0);
+    elapsed(2);
+    assert_eq!(periods(w), Some(4));
+
+    delete_closed_windows();
+    assert_eq!(periods(w), None);
+    // A timer that was left over would look for the data, and find none.
+    elapsed(2);
     assert_eq!(failure_count(), 0);
 }

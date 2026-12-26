@@ -62,6 +62,24 @@
 //! if let Some(town) = town { show_town_view_window(town); }
 //! ```
 //!
+//! # Timers
+//!
+//! A timer of the original's class is a member of the struct, an
+//! [`IntervalTimer<Self>`](crate::timer_window::IntervalTimer) or a
+//! [`TimeoutTimer<Self>`](crate::timer_window::TimeoutTimer), and starts in the first closure of
+//! [`new_window`]: the original's member initializers start it too, before the body of the
+//! constructor. The town view's
+//! `redraw_interval = {std::chrono::seconds(3), [this](auto) { this->SetDirty(); }}` becomes
+//!
+//! ```ignore
+//! redraw_interval: IntervalTimer::new(w, 3000, |_, w, _| w.set_dirty()),
+//! ```
+//!
+//! The period is in milliseconds. The callback gets the data, the window and, from an interval, how
+//! many periods passed. It captures nothing, and may enter windows as any other callback may. As in
+//! the original, the timer still runs after the window is closed, until the window is freed: it ends
+//! with the data that holds it. So never keep one outside its window's data.
+//!
 //! # Closing
 //!
 //! `w.close(0)` marks the window closed, and frees nothing until the next `InputLoop`, which no
@@ -106,6 +124,7 @@ use super::handler::{WindowHandler, handler_table};
 use super::opening::bring_window_to_front_by_id;
 use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
+use crate::timer_window::WindowState;
 use crate::viewport_type::Viewport;
 use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef};
 use crate::window_type::WindowNumber;
@@ -235,6 +254,14 @@ impl WindowRef {
             let type_id = state.cast::<TypeId>().as_ref()?;
             (*type_id == TypeId::of::<T>()).then(|| &(*state.cast::<StateBox<T>>()).state)
         }
+    }
+}
+
+/// The timers of a window that is Rust find its data here.
+impl<T: WindowHandler> WindowState for T {
+    fn with_state(w: WindowRef, action: impl FnOnce(&Self)) {
+        let found = w.with_state(action);
+        found.expect("a timer lies in the data of its own window");
     }
 }
 
