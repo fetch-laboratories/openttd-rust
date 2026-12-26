@@ -27,7 +27,7 @@ import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from . import core, savegame
 from .savegame import (
@@ -539,21 +539,15 @@ def load(
     stream: Path,
     pristine: Path,
     run_dir: Path,
-    *,
-    settings: Mapping[str, Mapping[str, str]] | None = None,
-    save_as: str = "loaded",
+    changes: Mapping[str, Any] | None = None,
 ) -> core.Run:
     """Start a game on `stream`; `game_start.scr` saves what it loaded, and the
-    unmutated save is the intro game a rejection falls back to."""
+    unmutated save is the intro game a rejection falls back to. `changes` replaces keys of
+    the scenario."""
     scenario = cast(
         core.Scenario,
-        {
-            "name": NAME,
-            "kind": "save",
-            "ticks": 1,
-            "console": [f"save {save_as}"],
-            "settings": settings or {},
-        },
+        {"name": NAME, "kind": "save", "ticks": 1, "console": ["save loaded"]}
+        | dict(changes or {}),
     )
     core.prepare_run_dir(scenario, game.build, run_dir)
     (run_dir / "baseset").mkdir()

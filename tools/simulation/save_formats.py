@@ -406,9 +406,11 @@ class Formats:
                 sources[role],
                 self.world,
                 self.folder / role / name,
-                settings={
-                    "misc": {"savegame_format": value},
-                    "gui": {"threaded_saves": str(threaded).lower()},
+                {
+                    "settings": {
+                        "misc": {"savegame_format": value},
+                        "gui": {"threaded_saves": str(threaded).lower()},
+                    }
                 },
             )
             if (outcome := load_outcome(run)) != "loaded":
@@ -451,7 +453,7 @@ def not_writeable(formats: Formats) -> list[str]:
             formats.world,
             formats.world,
             formats.folder / role / "not-writeable",
-            save_as="missing/loaded",
+            {"console": ["save missing/loaded"]},
         )
         if (outcome := load_outcome(run)) != NOT_WRITEABLE:
             problems.append(f"not-writeable: {role}: {outcome}")
