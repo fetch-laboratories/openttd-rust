@@ -386,6 +386,7 @@ pub unsafe extern "C" fn openttd_test_command_proc(
     out: *mut crate::services::CommandCost,
     results: &mut crate::command::PackedResults,
 ) {
+    // SAFETY: The caller's contract.
     let args = unsafe { args.bytes() };
     let out = crate::services::Cost(out, crate::command_post::command().cost);
     let flags = crate::command_type::DoCommandFlags::from_base(flags);
