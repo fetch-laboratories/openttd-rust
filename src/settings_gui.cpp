@@ -223,9 +223,9 @@ static constexpr std::initializer_list<NWidgetPart> _nested_social_plugins_none_
 	EndContainer(),
 };
 
-class NWidgetSocialPlugins : public NWidgetVertical {
+class NWidgetSocialPlugins : public NWidgetCustom<NWidgetVertical> {
 public:
-	NWidgetSocialPlugins() : NWidgetVertical({}, WID_GO_SOCIAL_PLUGINS)
+	NWidgetSocialPlugins() : NWidgetCustom(NWidContainerFlags{}, WID_GO_SOCIAL_PLUGINS)
 	{
 		this->plugins = SocialIntegration::GetPlugins();
 
@@ -245,7 +245,7 @@ public:
 	void SetupSmallestSize(Window *w) override
 	{
 		this->current_index = -1;
-		NWidgetVertical::SetupSmallestSize(w);
+		NWidgetCustom::SetupSmallestSize(w);
 	}
 
 	/**

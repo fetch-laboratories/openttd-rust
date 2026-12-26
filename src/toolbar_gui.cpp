@@ -1353,12 +1353,12 @@ static MenuClickedProc * const _menu_clicked_procs[] = {
 };
 
 /** Full blown container to make it behave exactly as we want :) */
-class NWidgetToolbarContainer : public NWidgetContainer {
+class NWidgetToolbarContainer : public NWidgetCustom<NWidgetContainer> {
 protected:
 	uint spacers = 0; ///< Number of spacer widgets in this toolbar
 
 public:
-	NWidgetToolbarContainer() : NWidgetContainer(NWID_HORIZONTAL)
+	NWidgetToolbarContainer() : NWidgetCustom(NWID_HORIZONTAL)
 	{
 	}
 
@@ -1427,10 +1427,10 @@ public:
 		/* Create us ourselves a quick lookup table from WidgetID to slot. */
 		std::map<WidgetID, uint> lookup;
 		for (auto it = std::begin(this->children); it != std::end(this->children); ++it) {
-			NWidgetBase *nwid = it->get();
+			NWidgetBase *nwid = *it;
 			nwid->current_x = 0; /* Hide widget, it will be revealed in the next step. */
 			if (nwid->type == NWID_SPACER) continue;
-			NWidgetCore *nwc = dynamic_cast<NWidgetCore *>(nwid);
+			NWidgetCore *nwc = NWidgetCast<NWidgetCore>(nwid);
 			assert(nwc != nullptr);
 			lookup[nwc->GetIndex()] = std::distance(this->children.begin(), it);
 		}
@@ -1484,7 +1484,7 @@ public:
 		GfxFillRect(r, PC_VERY_DARK_RED);
 		GfxFillRect(r, PC_DARK_RED, FILLRECT_CHECKER);
 
-		this->NWidgetContainer::Draw(w);
+		this->NWidgetCustom::Draw(w);
 	}
 
 	/**

@@ -42,7 +42,9 @@ int32_t OPENTTD_RUST_CALL openttd_rust_draw_string(int32_t left, int32_t right, 
 int32_t OPENTTD_RUST_CALL openttd_rust_draw_string_multi_line(const Rect *r, OpenTTDByteSpan str, const TextStyle *style);
 uint8_t OPENTTD_RUST_CALL openttd_rust_draw_string_multi_line_with_clipping(const Rect *r, OpenTTDByteSpan str, const TextStyle *style);
 uint8_t OPENTTD_RUST_CALL openttd_rust_fill_draw_pixel_info(DrawPixelInfo *n, int32_t left, int32_t top, int32_t width, int32_t height);
+void OPENTTD_RUST_CALL openttd_rust_get_scaled_sprite_size(uint32_t sprid, Dimension *size);
 void OPENTTD_RUST_CALL openttd_rust_get_sprite_size(uint32_t sprid, Point *offset, int8_t zoom, Dimension *size);
+void OPENTTD_RUST_CALL openttd_rust_get_square_scaled_sprite_size(uint32_t sprid, Dimension *size);
 void OPENTTD_RUST_CALL openttd_rust_get_string_bounding_box(OpenTTDByteSpan str, FontSize start_fontsize, Dimension *size);
 int32_t OPENTTD_RUST_CALL openttd_rust_get_string_height(OpenTTDByteSpan str, int32_t maxw, FontSize fontsize);
 int32_t OPENTTD_RUST_CALL openttd_rust_get_string_line_count(OpenTTDByteSpan str, int32_t maxw);

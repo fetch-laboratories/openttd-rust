@@ -14,6 +14,7 @@
 #include "strings_type.h"
 #include "gfx_type.h"
 #include "window_type.h"
+#include "rust/rust_vector.h"
 
 /** Values for an arrow widget */
 enum ArrowWidgetValues : uint8_t {
@@ -121,47 +122,148 @@ enum class AspectFlag : uint8_t {
 };
 using AspectFlags = EnumBitSet<AspectFlag, uint8_t>;
 
-/* Forward declarations. */
-class NWidgetCore;
-class Scrollbar;
+/** Nested widget flags that affect display and interaction with 'real' widgets. */
+enum NWidgetDisplayFlag : uint8_t {
+	/* Generic. */
+	Lowered, ///< Widget is lowered (pressed down) bit.
+	Disabled, ///< Widget is disabled (greyed out) bit.
 
-/** Lookup between widget IDs and NWidget objects. */
-using WidgetLookup = std::map<WidgetID, class NWidgetBase *>;
+	/* Viewport widget. */
+	NoTransparency, ///< Viewport is never transparent.
+	ShadeGrey, ///< Shade viewport to grey-scale.
+	ShadeDimmed, ///< Display dimmed colours in the viewport.
+
+	/* Button dropdown widget. */
+	DropdownActive, ///< Dropdown menu of the button dropdown widget is active. @see #NWID_BUTTON_DROPDOWN
+
+	/* Scrollbar widget. */
+	ScrollbarUp, ///< Up-button is lowered bit.
+	ScrollbarDown, ///< Down-button is lowered bit.
+
+	/* Generic. */
+	Highlight, ///< Highlight of widget is on.
+	DropdownClosed, ///< Dropdown menu of the dropdown widget has closed.
+};
+using NWidgetDisplayFlags = EnumBitSet<NWidgetDisplayFlag, uint16_t>;
+
+/** Display planes with zero size for #NWidgetStacked. */
+enum StackedZeroSizePlanes : int {
+	SZSP_VERTICAL = INT_MAX / 2, ///< Display plane with zero size horizontally, and filling and resizing vertically.
+	SZSP_HORIZONTAL,             ///< Display plane with zero size vertically, and filling and resizing horizontally.
+	SZSP_NONE,                   ///< Display plane with zero size in both directions (none filling and resizing).
+
+	SZSP_BEGIN = SZSP_VERTICAL,  ///< First zero-size plane.
+};
+
+/** Nested widget container flags, */
+enum NWidContainerFlag : uint8_t {
+	EqualSize, ///< Containers should keep all their (resizing) children equally large.
+	BigFirst, ///< Allocate space to biggest resize first.
+};
+using NWidContainerFlags = EnumBitSet<NWidContainerFlag, uint8_t>;
 
 /**
- * Baseclass for nested widgets.
+ * The class of a widget. A class and those derived from it are neighbours, so that a cast to it is a test of a range.
+ * Of a class of a window file, which derives from #NWidgetCustom, it is the class below that one.
+ */
+enum class NWidgetClass : uint8_t {
+	Base, ///< #NWidgetBase, of a class in a window file.
+	Container, ///< #NWidgetContainer, of a class in a window file.
+	Stacked, ///< #NWidgetStacked.
+	Layer, ///< #NWidgetLayer.
+	Horizontal, ///< #NWidgetHorizontal.
+	HorizontalLTR, ///< #NWidgetHorizontalLTR.
+	Vertical, ///< #NWidgetVertical.
+	Matrix, ///< #NWidgetMatrix.
+	Spacer, ///< #NWidgetSpacer.
+	Background, ///< #NWidgetBackground.
+	Viewport, ///< #NWidgetViewport.
+	Scrollbar, ///< #NWidgetScrollbar.
+	Leaf, ///< #NWidgetLeaf.
+};
+
+/** Container with the data associated to a single widget. */
+struct WidgetData {
+	StringID string{};
+	SpriteID sprite{};
+	ArrowWidgetValues arrow_widget_type{};
+	ResizeWidgetValues resize_widget_type{};
+	Colours alternate_colour = INVALID_COLOUR;
+	Dimension matrix{};
+};
+
+/* Forward declarations. */
+class NWidgetBase;
+class NWidgetCore;
+class NWidgetScrollbar;
+class Scrollbar;
+struct OpenTTDCustomWidget;
+struct WidgetLookup;
+
+/* The records of a widget and of an entry of a lookup, from the types above. */
+#include "abi-record-widget.h"
+
+/** Lookup between widget IDs and NWidget objects, sorted by ID. Only Rust adds entries. */
+struct WidgetLookup : RustVector<OpenTTDWidgetLookupEntry> {
+	/**
+	 * Find the entry of a widget.
+	 * @param index The index of the widget.
+	 * @return The entry, or end() if there is none.
+	 */
+	const OpenTTDWidgetLookupEntry *find(WidgetID index) const
+	{
+		const OpenTTDWidgetLookupEntry *first = this->begin();
+		size_t length = this->size();
+		while (length > 0) {
+			const size_t half = length / 2;
+			if (first[half].first < index) {
+				first += half + 1;
+				length -= half + 1;
+			} else {
+				length = half;
+			}
+		}
+		return (first != this->end() && first->first == index) ? first : this->end();
+	}
+
+	/** Remove all entries. */
+	void clear() { this->count = 0; }
+};
+
+#include "rust/widget_ffi.h"
+
+/**
+ * Baseclass for nested widgets. All widget classes are faces of one record, which Rust defines and changes: none adds data to it or has virtual methods.
  * @invariant After initialization, \f$current\_x = smallest\_x + n * resize\_x, for n \geq 0\f$.
  * @invariant After initialization, \f$current\_y = smallest\_y + m * resize\_y, for m \geq 0\f$.
  * @ingroup NestedWidgets
  */
-class NWidgetBase {
+class NWidgetBase : public OpenTTDNWidget {
 public:
-	NWidgetBase(WidgetType tp, WidgetID index = INVALID_WIDGET) : type(tp), index(index) {}
-	virtual ~NWidgetBase() = default;
+	/* The classes this one is a base of. Each class has its own pair. */
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Base;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Leaf;
 
-	void ApplyAspectRatio();
-	virtual void AdjustPaddingForZoom();
-	virtual void SetupSmallestSize(Window *w) = 0;
-	virtual void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) = 0;
+	NWidgetBase(WidgetType tp, WidgetID index = INVALID_WIDGET) { openttd_rust_nwidget_init_base(this, NWidgetClass::Base, tp, index); }
+	NWidgetBase(const NWidgetBase &) = delete;
+	NWidgetBase &operator=(const NWidgetBase &) = delete;
 
-	virtual void FillWidgetLookup(WidgetLookup &widget_lookup);
+	/* Rust owns the memory of every widget but those of NWidgetCustom. */
+	static void *operator new(size_t) { return openttd_rust_nwidget_allocate(); }
+	/** Frees the widget and all widgets below it. */
+	static void operator delete(NWidgetBase *nwid, std::destroying_delete_t) { openttd_rust_nwidget_delete(nwid); }
+	/** Only for a widget whose constructor failed. */
+	static void operator delete(void *nwid) { openttd_rust_nwidget_deallocate(static_cast<OpenTTDNWidget *>(nwid)); }
 
-	virtual NWidgetCore *GetWidgetFromPos(int x, int y) = 0;
-	virtual NWidgetBase *GetWidgetOfType(WidgetType tp);
+	void ApplyAspectRatio() { openttd_rust_nwidget_apply_aspect_ratio(this); }
+	void AdjustPaddingForZoom() { openttd_rust_nwidget_adjust_padding_for_zoom(this); }
+	inline void SetupSmallestSize(Window *w);
+	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) { openttd_rust_nwidget_assign_size_position(this, sizing, x, y, given_width, given_height, rtl); }
 
-	/**
-	 * Get parent widget of type NWID.
-	 * @tparam NWID Type of the nested widget.
-	 * @returns Parent widget, or nullptr if no widget of the specified type is found.
-	 */
-	template <class NWID>
-	NWID *GetParentWidget()
-	{
-		for (NWidgetBase *nwid_parent = this->parent; nwid_parent != nullptr; nwid_parent = nwid_parent->parent) {
-			if (NWID *nwid = dynamic_cast<NWID *>(nwid_parent); nwid != nullptr) return nwid;
-		}
-		return nullptr;
-	}
+	void FillWidgetLookup(WidgetLookup &widget_lookup) { openttd_rust_nwidget_fill_widget_lookup(this, &widget_lookup); }
+
+	inline NWidgetCore *GetWidgetFromPos(int x, int y);
+	NWidgetBase *GetWidgetOfType(WidgetType tp) { return static_cast<NWidgetBase *>(openttd_rust_nwidget_get_widget_of_type(this, tp)); }
 
 	/**
 	 * Get parent widget of type NWID.
@@ -169,18 +271,23 @@ public:
 	 * @returns Parent widget, or nullptr if no widget of the specified type is found.
 	 */
 	template <class NWID>
-	const NWID *GetParentWidget() const
-	{
-		for (const NWidgetBase *nwid_parent = this->parent; nwid_parent != nullptr; nwid_parent = nwid_parent->parent) {
-			if (const NWID *nwid = dynamic_cast<const NWID *>(nwid_parent); nwid != nullptr) return nwid;
-		}
-		return nullptr;
-	}
+	NWID *GetParentWidget();
+
+	/**
+	 * Get parent widget of type NWID.
+	 * @tparam NWID Type of the nested widget.
+	 * @returns Parent widget, or nullptr if no widget of the specified type is found.
+	 */
+	template <class NWID>
+	const NWID *GetParentWidget() const;
 
 	inline WidgetID GetIndex() const { return this->index; }
-	virtual bool IsHighlighted() const { return false; }
-	virtual TextColour GetHighlightColour() const { return TC_INVALID; }
-	virtual void SetHighlighted([[maybe_unused]] TextColour highlight_colour) {}
+
+	/** Return whether the widget is highlighted. */
+	bool IsHighlighted() const { return this->disp_flags.Test(NWidgetDisplayFlag::Highlight); }
+	/** Return the colour of the highlight. */
+	TextColour GetHighlightColour() const { return this->highlight_colour; }
+	inline void SetHighlighted(TextColour highlight_colour);
 
 	/**
 	 * Set additional space (padding) around the widget.
@@ -191,11 +298,7 @@ public:
 	 */
 	inline void SetPadding(uint8_t top, uint8_t right, uint8_t bottom, uint8_t left)
 	{
-		this->uz_padding.top = top;
-		this->uz_padding.right = right;
-		this->uz_padding.bottom = bottom;
-		this->uz_padding.left = left;
-		this->AdjustPaddingForZoom();
+		this->SetPadding(RectPadding{left, top, right, bottom});
 	}
 
 	/**
@@ -211,8 +314,8 @@ public:
 	inline uint GetHorizontalStepSize(SizingType sizing) const;
 	inline uint GetVerticalStepSize(SizingType sizing) const;
 
-	virtual void Draw(const Window *w) = 0;
-	virtual void SetDirty(const Window *w) const;
+	void Draw(const Window *w);
+	inline void SetDirty(const Window *w) const;
 
 	Rect GetCurrentRect() const
 	{
@@ -224,32 +327,11 @@ public:
 		return r;
 	}
 
-	WidgetType type{}; ///< Type of the widget / nested widget.
-	uint fill_x = 0; ///< Horizontal fill stepsize (from initial size, \c 0 means not resizable).
-	uint fill_y = 0; ///< Vertical fill stepsize (from initial size, \c 0 means not resizable).
-	uint resize_x = 0; ///< Horizontal resize step (\c 0 means not resizable).
-	uint resize_y = 0; ///< Vertical resize step (\c 0 means not resizable).
-	/* Size of the widget in the smallest window possible.
-	 * Computed by #SetupSmallestSize() followed by #AssignSizePosition().
-	 */
-	uint smallest_x = 0; ///< Smallest horizontal size of the widget in a filled window.
-	uint smallest_y = 0; ///< Smallest vertical size of the widget in a filled window.
-	/* Current widget size (that is, after resizing). */
-	uint current_x = 0; ///< Current horizontal size (after resizing).
-	uint current_y = 0; ///< Current vertical size (after resizing).
-	float aspect_ratio = 0; ///< Desired aspect ratio of widget.
-	AspectFlags aspect_flags = AspectFlag::ResizeX; ///< Which dimensions can be resized.
-
-	int pos_x = 0; ///< Horizontal position of top-left corner of the widget in the window.
-	int pos_y = 0; ///< Vertical position of top-left corner of the widget in the window.
-
-	RectPadding padding{}; ///< Padding added to the widget. Managed by parent container widget. (parent container may swap left and right for RTL)
-	RectPadding uz_padding{}; ///< Unscaled padding, for resize calculation.
-
-	NWidgetBase *parent = nullptr; ///< Parent widget of this widget, automatically filled in when added to container.
-
 protected:
-	const WidgetID index = INVALID_WIDGET; ///< Index of the nested widget (\c INVALID_WIDGET means 'not used').
+	/** For a derived class, whose constructor writes the record. */
+	NWidgetBase() {}
+
+	void DrawClass(const Window *w);
 
 	inline void StoreSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height);
 };
@@ -292,6 +374,46 @@ inline void NWidgetBase::StoreSizePosition(SizingType sizing, int x, int y, uint
 	this->current_y = given_height;
 }
 
+/**
+ * Cast a widget to one of its classes.
+ * @tparam NWID The class.
+ * @param nwid The widget, or \c nullptr.
+ * @return The widget, or \c nullptr if it is not of that class.
+ */
+template <class NWID>
+inline NWID *NWidgetCast(NWidgetBase *nwid)
+{
+	if (nwid == nullptr || nwid->widget_class < NWID::FIRST_CLASS || nwid->widget_class > NWID::LAST_CLASS) return nullptr;
+	if constexpr (std::is_polymorphic_v<NWID>) {
+		/* A class of a window file: NWidgetCustom knows its own widgets by their table. */
+		if (nwid->custom != &NWID::Custom::table) return nullptr;
+		return dynamic_cast<NWID *>(static_cast<typename NWID::Custom *>(nwid));
+	} else {
+		return static_cast<NWID *>(nwid);
+	}
+}
+
+/** Cast a constant widget to one of its classes. */
+template <class NWID>
+inline const NWID *NWidgetCast(const NWidgetBase *nwid)
+{
+	return NWidgetCast<NWID>(const_cast<NWidgetBase *>(nwid));
+}
+
+template <class NWID>
+NWID *NWidgetBase::GetParentWidget()
+{
+	for (NWidgetBase *nwid_parent = this->parent; nwid_parent != nullptr; nwid_parent = nwid_parent->parent) {
+		if (NWID *nwid = NWidgetCast<NWID>(nwid_parent); nwid != nullptr) return nwid;
+	}
+	return nullptr;
+}
+
+template <class NWID>
+const NWID *NWidgetBase::GetParentWidget() const
+{
+	return const_cast<NWidgetBase *>(this)->GetParentWidget<NWID>();
+}
 
 /**
  * Base class for a resizable nested widget.
@@ -299,69 +421,66 @@ inline void NWidgetBase::StoreSizePosition(SizingType sizing, int x, int y, uint
  */
 class NWidgetResizeBase : public NWidgetBase {
 public:
-	NWidgetResizeBase(WidgetType tp, WidgetID index, uint fill_x, uint fill_y);
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Spacer;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Leaf;
 
-	void AdjustPaddingForZoom() override;
-	void SetMinimalSize(uint min_x, uint min_y);
-	void SetMinimalSizeAbsolute(uint min_x, uint min_y);
-	void SetMinimalTextLines(uint8_t min_lines, uint8_t spacing, FontSize size);
-	void SetToolbarMinimalSize(uint8_t toolbar_size);
-	void SetFill(uint fill_x, uint fill_y);
-	void SetResize(uint resize_x, uint resize_y);
-	void SetAspect(float ratio, AspectFlags flags = AspectFlag::ResizeX);
-	void SetAspect(int x_ratio, int y_ratio, AspectFlags flags = AspectFlag::ResizeX);
+	/**
+	 * Set minimal size of the widget.
+	 * @param min_x Horizontal minimal size of the widget.
+	 * @param min_y Vertical minimal size of the widget.
+	 */
+	void SetMinimalSize(uint min_x, uint min_y)
+	{
+		this->uz_min_x = std::max(this->uz_min_x, min_x);
+		this->uz_min_y = std::max(this->uz_min_y, min_y);
+	}
 
-	bool UpdateMultilineWidgetSize(const std::string &str, int max_lines);
-	bool UpdateSize(uint min_x, uint min_y);
-	bool UpdateVerticalSize(uint min_y);
+	/**
+	 * Set minimal text lines for the widget.
+	 * @param min_lines Number of text lines of the widget.
+	 * @param spacing   Extra unscaled spacing (eg WidgetDimensions::unscaled.framerect.Vertical()) of the widget.
+	 * @param size      Font size of text.
+	 */
+	void SetMinimalTextLines(uint8_t min_lines, uint8_t spacing, FontSize size)
+	{
+		this->uz_text_lines = min_lines;
+		this->uz_text_spacing = spacing;
+		this->uz_text_size = size;
+	}
 
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
+	/**
+	 * Set minimal size of the widget in toolbar-icon-relative width.
+	 * @param toolbar_size Toolbar button size of the widget.
+	 */
+	void SetToolbarMinimalSize(uint8_t toolbar_size) { this->toolbar_size = toolbar_size; }
 
-	uint min_x = 0; ///< Minimal horizontal size of only this widget.
-	uint min_y = 0; ///< Minimal vertical size of only this widget.
+	/**
+	 * Set the filling of the widget from initial size.
+	 * @param fill_x Horizontal fill step size, \c 0 means no filling is allowed.
+	 * @param fill_y Vertical fill step size, \c 0 means no filling is allowed.
+	 */
+	void SetFill(uint fill_x, uint fill_y)
+	{
+		this->fill_x = fill_x;
+		this->fill_y = fill_y;
+	}
 
-	bool absolute = false; ///< Set if minimum size is fixed and should not be resized.
-	uint uz_min_x = 0; ///< Unscaled Minimal horizontal size of only this widget.
-	uint uz_min_y = 0; ///< Unscaled Minimal vertical size of only this widget.
+	/**
+	 * Set resize step of the widget.
+	 * @param resize_x Resize step in horizontal direction, value \c 0 means no resize, otherwise the step size in pixels.
+	 * @param resize_y Resize step in vertical direction, value \c 0 means no resize, otherwise the step size in pixels.
+	 */
+	void SetResize(uint resize_x, uint resize_y)
+	{
+		this->resize_x = resize_x;
+		this->resize_y = resize_y;
+	}
 
-	uint8_t uz_text_lines = 0; ///< 'Unscaled' text lines, stored for resize calculation.
-	uint8_t uz_text_spacing = 0; ///< 'Unscaled' text padding, stored for resize calculation.
-	FontSize uz_text_size{}; ///< 'Unscaled' font size, stored for resize calculation.
-	uint8_t toolbar_size = 0; ///< Minimal size in terms of toolbar images.
-};
+	bool UpdateMultilineWidgetSize(std::string_view str, int max_lines) { return openttd_rust_nwidget_update_multiline_widget_size(this, {reinterpret_cast<const uint8_t *>(str.data()), str.size()}, max_lines) != 0; }
+	bool UpdateVerticalSize(uint min_y) { return openttd_rust_nwidget_update_vertical_size(this, min_y) != 0; }
 
-/** Nested widget flags that affect display and interaction with 'real' widgets. */
-enum NWidgetDisplayFlag : uint8_t {
-	/* Generic. */
-	Lowered, ///< Widget is lowered (pressed down) bit.
-	Disabled, ///< Widget is disabled (greyed out) bit.
-
-	/* Viewport widget. */
-	NoTransparency, ///< Viewport is never transparent.
-	ShadeGrey, ///< Shade viewport to grey-scale.
-	ShadeDimmed, ///< Display dimmed colours in the viewport.
-
-	/* Button dropdown widget. */
-	DropdownActive, ///< Dropdown menu of the button dropdown widget is active. @see #NWID_BUTTON_DROPDOWN
-
-	/* Scrollbar widget. */
-	ScrollbarUp, ///< Up-button is lowered bit.
-	ScrollbarDown, ///< Down-button is lowered bit.
-
-	/* Generic. */
-	Highlight, ///< Highlight of widget is on.
-	DropdownClosed, ///< Dropdown menu of the dropdown widget has closed.
-};
-using NWidgetDisplayFlags = EnumBitSet<NWidgetDisplayFlag, uint16_t>;
-
-/** Container with the data associated to a single widget. */
-struct WidgetData {
-	StringID string{};
-	SpriteID sprite{};
-	ArrowWidgetValues arrow_widget_type{};
-	ResizeWidgetValues resize_widget_type{};
-	Colours alternate_colour = INVALID_COLOUR;
-	Dimension matrix{};
+protected:
+	NWidgetResizeBase() {}
 };
 
 /**
@@ -370,21 +489,52 @@ struct WidgetData {
  */
 class NWidgetCore : public NWidgetResizeBase {
 public:
-	NWidgetCore(WidgetType tp, Colours colour, WidgetID index, uint fill_x, uint fill_y, const WidgetData &widget_data, StringID tool_tip);
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Background;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Leaf;
 
-	void SetString(StringID string);
-	void SetStringTip(StringID string, StringID tool_tip);
-	void SetSprite(SpriteID sprite);
-	void SetSpriteTip(SpriteID sprite, StringID tool_tip);
-	void SetMatrixDimension(uint32_t columns, uint32_t rows);
-	void SetResizeWidgetType(ResizeWidgetValues type);
-	void SetToolTip(StringID tool_tip);
-	StringID GetToolTip() const;
-	void SetTextStyle(TextColour colour, FontSize size);
-	void SetAlignment(StringAlignment align);
+	/** Set string of the nested widget. */
+	void SetString(StringID string) { this->widget_data.string = string; }
+	/** Set sprite of the nested widget. */
+	void SetSprite(SpriteID sprite) { this->widget_data.sprite = sprite; }
+	/** Set the tool tip of the nested widget. */
+	void SetToolTip(StringID tool_tip) { this->tool_tip = tool_tip; }
+	/** Set the text/image alignment of the nested widget. */
+	void SetAlignment(StringAlignment align) { this->align = align; }
 
-	StringID GetString() const;
-	WidgetID GetScrollbarIndex() const;
+	/** Set string and tool tip of the nested widget. */
+	void SetStringTip(StringID string, StringID tool_tip)
+	{
+		this->SetString(string);
+		this->SetToolTip(tool_tip);
+	}
+
+	/** Set sprite and tool tip of the nested widget. */
+	void SetSpriteTip(SpriteID sprite, StringID tool_tip)
+	{
+		this->SetSprite(sprite);
+		this->SetToolTip(tool_tip);
+	}
+
+	/**
+	 * Set the matrix dimension.
+	 * @param columns The number of columns in the matrix (0 for autoscaling).
+	 * @param rows The number of rows in the matrix (0 for autoscaling).
+	 */
+	void SetMatrixDimension(uint32_t columns, uint32_t rows) { this->widget_data.matrix = { columns, rows }; }
+
+	/** Set the text style of the nested widget. */
+	void SetTextStyle(TextColour colour, FontSize size)
+	{
+		this->text_colour = colour;
+		this->text_size = size;
+	}
+
+	/** Get the tool tip of the nested widget. */
+	StringID GetToolTip() const { return this->tool_tip; }
+	/** Get the string that has been set for this nested widget. */
+	StringID GetString() const { return this->widget_data.string; }
+	/** Get the \c WidgetID of this nested widget's scrollbar. */
+	WidgetID GetScrollbarIndex() const { return this->scrollbar_index; }
 
 	inline void SetLowered(bool lowered);
 	inline bool IsLowered() const;
@@ -394,46 +544,24 @@ public:
 	inline TextColour GetTextColour() const { return this->text_colour; }
 	inline FontSize GetFontSize() const { return this->text_size; }
 
-	NWidgetCore *GetWidgetFromPos(int x, int y) override;
-	bool IsHighlighted() const override;
-	TextColour GetHighlightColour() const override;
-	void SetHighlighted(TextColour highlight_colour) override;
-
-	NWidgetDisplayFlags disp_flags; ///< Flags that affect display and interaction with the widget.
-	Colours colour;            ///< Colour of this widget.
 protected:
-	WidgetData widget_data{}; ///< Data of the widget. @see Widget::data
-	StringID tool_tip{}; ///< Tooltip of the widget. @see Widget::tool_tips
-	WidgetID scrollbar_index = INVALID_WIDGET; ///< Index of an attached scrollbar.
-	TextColour highlight_colour{}; ///< Colour of highlight.
-	TextColour text_colour{}; ///< Colour of text within widget.
-	FontSize text_size = FS_NORMAL; ///< Size of text within widget.
-	StringAlignment align = SA_CENTER; ///< Alignment of text/image within widget.
-
-	/* This function constructs the widgets, so it should be able to write the variables. */
-	friend void ApplyNWidgetPartAttribute(const struct NWidgetPart &nwid, NWidgetBase *dest);
+	NWidgetCore() {}
 };
 
+inline NWidgetCore *NWidgetBase::GetWidgetFromPos(int x, int y)
+{
+	return static_cast<NWidgetCore *>(openttd_rust_nwidget_get_widget_from_pos(this, x, y));
+}
+
 /**
- * Highlight the widget or not.
+ * Highlight the widget or not. Only a 'real' widget can be highlighted.
  * @param highlight_colour Widget must be highlighted (blink).
  */
-inline void NWidgetCore::SetHighlighted(TextColour highlight_colour)
+inline void NWidgetBase::SetHighlighted(TextColour highlight_colour)
 {
+	if (NWidgetCast<NWidgetCore>(this) == nullptr) return;
 	highlight_colour != TC_INVALID ? this->disp_flags.Set(NWidgetDisplayFlag::Highlight) : this->disp_flags.Reset(NWidgetDisplayFlag::Highlight);
 	this->highlight_colour = highlight_colour;
-}
-
-/** Return whether the widget is highlighted. */
-inline bool NWidgetCore::IsHighlighted() const
-{
-	return this->disp_flags.Test(NWidgetDisplayFlag::Highlight);
-}
-
-/** Return the colour of the highlight. */
-inline TextColour NWidgetCore::GetHighlightColour() const
-{
-	return this->highlight_colour;
 }
 
 /**
@@ -473,20 +601,18 @@ inline bool NWidgetCore::IsDisabled() const
  */
 class NWidgetContainer : public NWidgetBase {
 public:
-	NWidgetContainer(WidgetType tp, WidgetID index = INVALID_WIDGET) : NWidgetBase(tp, index) {}
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Container;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Matrix;
 
-	void AdjustPaddingForZoom() override;
-	void Add(std::unique_ptr<NWidgetBase> &&wid);
-	void FillWidgetLookup(WidgetLookup &widget_lookup) override;
+	NWidgetContainer(WidgetType tp, WidgetID index = INVALID_WIDGET) : NWidgetContainer(NWidgetClass::Container, tp, index) {}
 
-	void Draw(const Window *w) override;
-	NWidgetCore *GetWidgetFromPos(int x, int y) override;
+	inline void Add(std::unique_ptr<NWidgetBase> &&wid);
 
 	/** Return whether the container is empty. */
 	inline bool IsEmpty() { return this->children.empty(); }
 
-	NWidgetBase *GetWidgetOfType(WidgetType tp) override;
 	void UnfocusWidgets(Window *parent_window);
+	void DrawSelf(const Window *w);
 
 	/**
 	 * Clears the container, deleting all widgets that were contained.
@@ -495,21 +621,23 @@ public:
 	inline void Clear(Window *parent_window)
 	{
 		this->UnfocusWidgets(parent_window);
-		this->children.clear();
+		openttd_rust_nwidget_clear(this);
 	}
 
 protected:
-	std::vector<std::unique_ptr<NWidgetBase>> children{}; ///< Child widgets in container.
+	NWidgetContainer() {}
+	NWidgetContainer(NWidgetClass widget_class, WidgetType tp, WidgetID index) { openttd_rust_nwidget_init_base(this, widget_class, tp, index); }
 };
 
-/** Display planes with zero size for #NWidgetStacked. */
-enum StackedZeroSizePlanes : int {
-	SZSP_VERTICAL = INT_MAX / 2, ///< Display plane with zero size horizontally, and filling and resizing vertically.
-	SZSP_HORIZONTAL,             ///< Display plane with zero size vertically, and filling and resizing horizontally.
-	SZSP_NONE,                   ///< Display plane with zero size in both directions (none filling and resizing).
-
-	SZSP_BEGIN = SZSP_VERTICAL,  ///< First zero-size plane.
-};
+/**
+ * Append widget \a wid to container.
+ * @param wid Widget to append.
+ */
+inline void NWidgetContainer::Add(std::unique_ptr<NWidgetBase> &&wid)
+{
+	assert(wid != nullptr);
+	openttd_rust_nwidget_add(this, wid.release());
+}
 
 /**
  * Stacked widgets, widgets all occupying the same space in the window.
@@ -523,52 +651,40 @@ enum StackedZeroSizePlanes : int {
  */
 class NWidgetStacked : public NWidgetContainer {
 public:
-	NWidgetStacked(WidgetID index) : NWidgetContainer(NWID_SELECTION, index) {}
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Stacked;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Stacked;
 
-	void SetupSmallestSize(Window *w) override;
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
-	void FillWidgetLookup(WidgetLookup &widget_lookup) override;
+	NWidgetStacked(WidgetID index) : NWidgetContainer(NWidgetClass::Stacked, NWID_SELECTION, index) {}
 
-	void Draw(const Window *w) override;
-	NWidgetCore *GetWidgetFromPos(int x, int y) override;
-
-	bool SetDisplayedPlane(int plane);
-
-	int shown_plane = 0; ///< Plane being displayed (for #NWID_SELECTION only).
-private:
-	WidgetLookup *widget_lookup = nullptr; ///< Window's widget lookup, updated in SetDisplayedPlane().
+	bool SetDisplayedPlane(int plane) { return openttd_rust_nwidget_set_displayed_plane(this, plane) != 0; }
+	void DrawSelf(const Window *w);
 };
 
-/** Nested widget container flags, */
-enum NWidContainerFlag : uint8_t {
-	EqualSize, ///< Containers should keep all their (resizing) children equally large.
-	BigFirst, ///< Allocate space to biggest resize first.
+/**
+ * Layered widgets, all visible together.
+ * @ingroup NestedWidgets
+ */
+class NWidgetLayer : public NWidgetContainer {
+public:
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Layer;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Layer;
+
+	NWidgetLayer(WidgetID index) : NWidgetContainer(NWidgetClass::Layer, NWID_LAYER, index) {}
+	void DrawSelf(const Window *w);
 };
-using NWidContainerFlags = EnumBitSet<NWidContainerFlag, uint8_t>;
 
 /** Container with pre/inter/post child space. */
 class NWidgetPIPContainer : public NWidgetContainer {
 public:
-	NWidgetPIPContainer(WidgetType tp, NWidContainerFlags flags = {}, WidgetID index = INVALID_WIDGET) : NWidgetContainer(tp, index), flags(flags) {}
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Horizontal;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Matrix;
 
-	void AdjustPaddingForZoom() override;
-	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post);
-	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post);
+	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post) { openttd_rust_nwidget_set_pip(this, pip_pre, pip_inter, pip_post); }
+	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post) { openttd_rust_nwidget_set_pip_ratio(this, pip_ratio_pre, pip_ratio_inter, pip_ratio_post); }
 
 protected:
-	NWidContainerFlags flags{}; ///< Flags of the container.
-	uint8_t pip_pre = 0; ///< Amount of space before first widget.
-	uint8_t pip_inter = 0; ///< Amount of space between widgets.
-	uint8_t pip_post = 0; ///< Amount of space after last widget.
-	uint8_t pip_ratio_pre = 0; ///< Ratio of remaining space before first widget.
-	uint8_t pip_ratio_inter = 0; ///< Ratio of remaining space between widgets.
-	uint8_t pip_ratio_post = 0; ///< Ratio of remaining space after last widget.
-
-	uint8_t uz_pip_pre = 0; ///< Unscaled space before first widget.
-	uint8_t uz_pip_inter = 0; ///< Unscaled space between widgets.
-	uint8_t uz_pip_post = 0; ///< Unscaled space after last widget.
-
-	uint8_t gaps = 0; ///< Number of gaps between widgets.
+	NWidgetPIPContainer() {}
+	NWidgetPIPContainer(NWidgetClass widget_class, WidgetType tp, NWidContainerFlags flags, WidgetID index) { openttd_rust_nwidget_init_pip_container(this, widget_class, tp, flags.base(), index); }
 };
 
 /**
@@ -577,10 +693,13 @@ protected:
  */
 class NWidgetHorizontal : public NWidgetPIPContainer {
 public:
-	NWidgetHorizontal(NWidContainerFlags flags = {}, WidgetID index = INVALID_WIDGET, WidgetType type = NWID_HORIZONTAL) : NWidgetPIPContainer(type, flags, index) {}
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Horizontal;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::HorizontalLTR;
 
-	void SetupSmallestSize(Window *w) override;
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
+	NWidgetHorizontal(NWidContainerFlags flags = {}, WidgetID index = INVALID_WIDGET) : NWidgetPIPContainer(NWidgetClass::Horizontal, NWID_HORIZONTAL, flags, index) {}
+
+protected:
+	NWidgetHorizontal(NWidgetClass widget_class, WidgetType tp, NWidContainerFlags flags, WidgetID index) : NWidgetPIPContainer(widget_class, tp, flags, index) {}
 };
 
 /**
@@ -589,9 +708,10 @@ public:
  */
 class NWidgetHorizontalLTR : public NWidgetHorizontal {
 public:
-	NWidgetHorizontalLTR(NWidContainerFlags flags = {}, WidgetID index = INVALID_WIDGET) : NWidgetHorizontal(flags, index, NWID_HORIZONTAL_LTR) {}
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::HorizontalLTR;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::HorizontalLTR;
 
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
+	NWidgetHorizontalLTR(NWidContainerFlags flags = {}, WidgetID index = INVALID_WIDGET) : NWidgetHorizontal(NWidgetClass::HorizontalLTR, NWID_HORIZONTAL_LTR, flags, index) {}
 };
 
 /**
@@ -600,10 +720,10 @@ public:
  */
 class NWidgetVertical : public NWidgetPIPContainer {
 public:
-	NWidgetVertical(NWidContainerFlags flags = {}, WidgetID index = INVALID_WIDGET) : NWidgetPIPContainer(NWID_VERTICAL, flags, index) {}
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Vertical;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Vertical;
 
-	void SetupSmallestSize(Window *w) override;
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
+	NWidgetVertical(NWidContainerFlags flags = {}, WidgetID index = INVALID_WIDGET) : NWidgetPIPContainer(NWidgetClass::Vertical, NWID_VERTICAL, flags, index) {}
 };
 
 /**
@@ -616,31 +736,17 @@ public:
  */
 class NWidgetMatrix : public NWidgetPIPContainer {
 public:
-	NWidgetMatrix(Colours colour, WidgetID index) : NWidgetPIPContainer(NWID_MATRIX, NWidContainerFlag::EqualSize, index), colour(colour) {}
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Matrix;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Matrix;
 
-	void SetClicked(int clicked);
-	void SetCount(int count);
-	void SetScrollbar(Scrollbar *sb);
-	int GetCurrentElement() const;
+	NWidgetMatrix(Colours colour, WidgetID index) { openttd_rust_nwidget_init_matrix(this, colour, index); }
 
-	void SetupSmallestSize(Window *w) override;
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
-
-	NWidgetCore *GetWidgetFromPos(int x, int y) override;
-	void Draw(const Window *w) override;
-protected:
-	Colours colour{}; ///< Colour of this widget.
-	int clicked = -1; ///< The currently clicked element.
-	int count = 0; ///< Amount of valid elements.
-	int current_element = 0; ///< The element currently being processed.
-	Scrollbar *sb = nullptr;  ///< The scrollbar we're associated with.
-private:
-	int widget_w = 0; ///< The width of the child widget including inter spacing.
-	int widget_h = 0; ///< The height of the child widget including inter spacing.
-	int widgets_x = 0; ///< The number of visible widgets in horizontal direction.
-	int widgets_y = 0; ///< The number of visible widgets in vertical direction.
-
-	void GetScrollOffsets(int &start_x, int &start_y, int &base_offs_x, int &base_offs_y);
+	void SetClicked(int clicked) { openttd_rust_nwidget_matrix_set_clicked(this, clicked); }
+	void DrawSelf(const Window *w);
+	void SetCount(int count) { openttd_rust_nwidget_matrix_set_count(this, count); }
+	inline void SetScrollbar(Scrollbar *sb);
+	/** Get the index of the current element. */
+	int GetCurrentElement() const { return this->matrix.current_element; }
 };
 
 
@@ -650,13 +756,11 @@ private:
  */
 class NWidgetSpacer : public NWidgetResizeBase {
 public:
-	NWidgetSpacer(int width, int height);
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Spacer;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Spacer;
 
-	void SetupSmallestSize(Window *w) override;
-
-	void Draw(const Window *w) override;
-	void SetDirty(const Window *w) const override;
-	NWidgetCore *GetWidgetFromPos(int x, int y) override;
+	NWidgetSpacer(int width, int height) { openttd_rust_nwidget_init_spacer(this, width, height); }
+	void DrawSelf(const Window *w);
 };
 
 /**
@@ -665,24 +769,15 @@ public:
  */
 class NWidgetBackground : public NWidgetCore {
 public:
-	NWidgetBackground(WidgetType tp, Colours colour, WidgetID index, std::unique_ptr<NWidgetPIPContainer> &&child = nullptr);
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Background;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Background;
 
-	void Add(std::unique_ptr<NWidgetBase> &&nwid);
-	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post);
-	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post);
+	NWidgetBackground(WidgetType tp, Colours colour, WidgetID index) { openttd_rust_nwidget_init_background(this, tp, colour, index); }
 
-	void AdjustPaddingForZoom() override;
-	void SetupSmallestSize(Window *w) override;
-	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
-
-	void FillWidgetLookup(WidgetLookup &widget_lookup) override;
-
-	void Draw(const Window *w) override;
-	NWidgetCore *GetWidgetFromPos(int x, int y) override;
-	NWidgetBase *GetWidgetOfType(WidgetType tp) override;
-
-private:
-	std::unique_ptr<NWidgetPIPContainer> child{}; ///< Child widget.
+	void Add(std::unique_ptr<NWidgetBase> &&nwid) { openttd_rust_nwidget_add(this, nwid.release()); }
+	void DrawSelf(const Window *w);
+	void SetPIP(uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post) { openttd_rust_nwidget_set_pip(this, pip_pre, pip_inter, pip_post); }
+	void SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_inter, uint8_t pip_ratio_post) { openttd_rust_nwidget_set_pip_ratio(this, pip_ratio_pre, pip_ratio_inter, pip_ratio_post); }
 };
 
 /**
@@ -696,31 +791,25 @@ private:
  */
 class NWidgetViewport : public NWidgetCore {
 public:
-	NWidgetViewport(WidgetID index);
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Viewport;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Viewport;
 
-	void SetupSmallestSize(Window *w) override;
-	void Draw(const Window *w) override;
+	NWidgetViewport(WidgetID index) { openttd_rust_nwidget_init_viewport(this, index); }
 
 	void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
+	void DrawSelf(const Window *w);
 	void UpdateViewportCoordinates(Window *w);
 };
 
 /**
- * Scrollbar data structure
+ * Scrollbar data structure. Every scrollbar is the second base of a #NWidgetScrollbar, whose record holds the data.
  */
 class Scrollbar {
 public:
 	using size_type = int32_t;
 	static constexpr size_type max_size_type = std::numeric_limits<size_type>::max();
 	static constexpr size_type npos = max_size_type;
-private:
-	const bool is_vertical = false; ///< Scrollbar has vertical orientation.
-	size_type count = 0; ///< Number of elements in the list.
-	size_type cap = 0; ///< Number of visible elements of the scroll bar.
-	size_type pos = 0; ///< Index of first visible item of the list.
-	size_type stepsize = 1; ///< Distance to scroll, when pressing the buttons or using the wheel.
 
-public:
 	/** Stepping sizes when scrolling */
 	enum ScrollbarStepping : uint8_t {
 		SS_RAW,             ///< Step in single units.
@@ -728,34 +817,20 @@ public:
 		SS_BIG,             ///< Step in #cap units.
 	};
 
-	Scrollbar(bool is_vertical) : is_vertical(is_vertical) {}
-
-	/**
-	 * Gets the number of elements in the list
-	 * @return the number of elements
-	 */
-	inline size_type GetCount() const
-	{
-		return this->count;
-	}
-
-	/**
-	 * Gets the number of visible elements of the scrollbar
-	 * @return the number of visible elements
-	 */
-	inline size_type GetCapacity() const
-	{
-		return this->cap;
-	}
-
-	/**
-	 * Gets the position of the first visible element in the list
-	 * @return the position of the element
-	 */
-	inline size_type GetPosition() const
-	{
-		return this->pos;
-	}
+	/* Defined below, where the widget is known. */
+	inline size_type GetCount() const;
+	inline size_type GetCapacity() const;
+	inline size_type GetPosition() const;
+	inline bool IsVertical() const;
+	inline void SetStepSize(size_t stepsize);
+	inline void SetCount(size_t num);
+	inline void SetCapacity(size_t capacity);
+	inline void SetCapacityFromWidget(Window *w, WidgetID widget, int padding = 0);
+	inline bool SetPosition(size_type position);
+	inline bool UpdatePosition(int difference, ScrollbarStepping unit = SS_SMALL);
+	inline void ScrollTowards(size_type position);
+	inline size_type GetScrolledRowFromWidget(int clickpos, const Window * const w, WidgetID widget, int padding = 0, int line_height = -1) const;
+	inline EventState UpdateListPositionOnKeyPress(int &list_position, uint16_t keycode) const;
 
 	/**
 	 * Checks whether given current item is visible in the list
@@ -766,105 +841,6 @@ public:
 	{
 		return IsInsideBS(item, this->GetPosition(), this->GetCapacity());
 	}
-
-	/**
-	 * Is the scrollbar vertical or not?
-	 * @return True iff the scrollbar is vertical.
-	 */
-	inline bool IsVertical() const
-	{
-		return this->is_vertical;
-	}
-
-	/**
-	 * Set the distance to scroll when using the buttons or the wheel.
-	 * @param stepsize Scrolling speed.
-	 */
-	void SetStepSize(size_t stepsize)
-	{
-		assert(stepsize > 0);
-
-		this->stepsize = ClampTo<size_type>(stepsize);
-	}
-
-	/**
-	 * Sets the number of elements in the list
-	 * @param num the number of elements in the list
-	 * @note updates the position if needed
-	 */
-	void SetCount(size_t num)
-	{
-		assert(num < Scrollbar::max_size_type);
-
-		this->count = ClampTo<size_type>(num);
-		/* Ensure position is within bounds */
-		this->SetPosition(this->pos);
-	}
-
-	/**
-	 * Set the capacity of visible elements.
-	 * @param capacity the new capacity
-	 * @note updates the position if needed
-	 */
-	void SetCapacity(size_t capacity)
-	{
-		assert(capacity < Scrollbar::max_size_type);
-
-		this->cap = ClampTo<size_type>(capacity);
-		/* Ensure position is within bounds */
-		this->SetPosition(this->pos);
-	}
-
-	void SetCapacityFromWidget(Window *w, WidgetID widget, int padding = 0);
-
-	/**
-	 * Sets the position of the first visible element
-	 * @param position the position of the element
-	 * @return true iff the position has changed
-	 */
-	bool SetPosition(size_type position)
-	{
-		size_type old_pos = this->pos;
-		this->pos = Clamp(position, 0, std::max(this->count - this->cap, 0));
-		return this->pos != old_pos;
-	}
-
-	/**
-	 * Updates the position of the first visible element by the given amount.
-	 * If the position would be too low or high it will be clamped appropriately
-	 * @param difference the amount of change requested
-	 * @param unit The stepping unit of \a difference
-	 * @return true iff the position has changed
-	 */
-	bool UpdatePosition(int difference, ScrollbarStepping unit = SS_SMALL)
-	{
-		if (difference == 0) return false;
-		switch (unit) {
-			case SS_SMALL: difference *= this->stepsize; break;
-			case SS_BIG:   difference *= this->cap; break;
-			default: break;
-		}
-		return this->SetPosition(this->pos + difference);
-	}
-
-	/**
-	 * Scroll towards the given position; if the item is visible nothing
-	 * happens, otherwise it will be shown either at the bottom or top of
-	 * the window depending on where in the list it was.
-	 * @param position the position to scroll towards.
-	 */
-	void ScrollTowards(size_type position)
-	{
-		if (position < this->GetPosition()) {
-			/* scroll up to the item */
-			this->SetPosition(position);
-		} else if (position >= this->GetPosition() + this->GetCapacity()) {
-			/* scroll down so that the item is at the bottom */
-			this->SetPosition(position - this->GetCapacity() + 1);
-		}
-	}
-
-	size_type GetScrolledRowFromWidget(int clickpos, const Window * const w, WidgetID widget, int padding = 0, int line_height = -1) const;
 
 	/**
 	 * Get a pair of iterators for the range of visible elements in a container.
@@ -900,7 +876,14 @@ public:
 		return std::next(std::begin(container), row);
 	}
 
-	EventState UpdateListPositionOnKeyPress(int &list_position, uint16_t keycode) const;
+private:
+	friend class NWidgetScrollbar;
+	Scrollbar() {}
+	Scrollbar(const Scrollbar &) = delete;
+	Scrollbar &operator=(const Scrollbar &) = delete;
+
+	inline NWidgetScrollbar *Widget();
+	inline const NWidgetScrollbar *Widget() const;
 };
 
 /**
@@ -908,21 +891,63 @@ public:
  * Also assign the scrollbar to other widgets using #SetScrollbar() to make the mousewheel work.
  * @ingroup NestedWidgets
  */
-class NWidgetScrollbar : public NWidgetCore, public Scrollbar {
+class EMPTY_BASES NWidgetScrollbar : public NWidgetCore, public Scrollbar {
 public:
-	NWidgetScrollbar(WidgetType tp, Colours colour, WidgetID index);
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Scrollbar;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Scrollbar;
 
-	void SetupSmallestSize(Window *w) override;
-	void Draw(const Window *w) override;
+	NWidgetScrollbar(WidgetType tp, Colours colour, WidgetID index) { openttd_rust_nwidget_init_scrollbar(this, tp, colour, index); }
 
-	static void InvalidateDimensionCache();
-	static Dimension GetVerticalDimension();
-	static Dimension GetHorizontalDimension();
+	void DrawSelf(const Window *w);
 
-private:
-	static Dimension vertical_dimension;   ///< Cached size of vertical scrollbar button.
-	static Dimension horizontal_dimension; ///< Cached size of horizontal scrollbar button.
+	static void InvalidateDimensionCache() { openttd_rust_scrollbar_invalidate_dimension_cache(); }
+
+	static Dimension GetVerticalDimension()
+	{
+		Dimension size;
+		openttd_rust_scrollbar_get_vertical_dimension(&size);
+		return size;
+	}
+
+	static Dimension GetHorizontalDimension()
+	{
+		Dimension size;
+		openttd_rust_scrollbar_get_horizontal_dimension(&size);
+		return size;
+	}
 };
+
+inline NWidgetScrollbar *Scrollbar::Widget() { return static_cast<NWidgetScrollbar *>(this); }
+inline const NWidgetScrollbar *Scrollbar::Widget() const { return static_cast<const NWidgetScrollbar *>(this); }
+
+/** Gets the number of elements in the list. */
+inline Scrollbar::size_type Scrollbar::GetCount() const { return this->Widget()->scrollbar.count; }
+/** Gets the number of visible elements of the scrollbar. */
+inline Scrollbar::size_type Scrollbar::GetCapacity() const { return this->Widget()->scrollbar.cap; }
+/** Gets the position of the first visible element in the list. */
+inline Scrollbar::size_type Scrollbar::GetPosition() const { return this->Widget()->scrollbar.pos; }
+/** Is the scrollbar vertical or not? */
+inline bool Scrollbar::IsVertical() const { return this->Widget()->scrollbar.is_vertical; }
+/** Set the distance to scroll when using the buttons or the wheel. */
+inline void Scrollbar::SetStepSize(size_t stepsize) { openttd_rust_scrollbar_set_step_size(this->Widget(), stepsize); }
+/** Sets the number of elements in the list. */
+inline void Scrollbar::SetCount(size_t num) { openttd_rust_scrollbar_set_count(this->Widget(), num); }
+/** Set the capacity of visible elements. */
+inline void Scrollbar::SetCapacity(size_t capacity) { openttd_rust_scrollbar_set_capacity(this->Widget(), capacity); }
+/** Sets the position of the first visible element; true iff the position has changed. */
+inline bool Scrollbar::SetPosition(size_type position) { return openttd_rust_scrollbar_set_position(this->Widget(), position) != 0; }
+/** Updates the position of the first visible element by the given amount; true iff the position has changed. */
+inline bool Scrollbar::UpdatePosition(int difference, ScrollbarStepping unit) { return openttd_rust_scrollbar_update_position(this->Widget(), difference, unit) != 0; }
+/** Scroll towards the given position. */
+inline void Scrollbar::ScrollTowards(size_type position) { openttd_rust_scrollbar_scroll_towards(this->Widget(), position); }
+/** Update the given list position as if it were on this scroll bar when the given keycode was pressed. */
+inline EventState Scrollbar::UpdateListPositionOnKeyPress(int &list_position, uint16_t keycode) const { return openttd_rust_scrollbar_update_list_position_on_key_press(this->Widget(), &list_position, keycode); }
+
+/**
+ * Assign a scrollbar to this matrix.
+ * @param sb The scrollbar to assign to us.
+ */
+inline void NWidgetMatrix::SetScrollbar(Scrollbar *sb) { this->matrix.sb = static_cast<NWidgetScrollbar *>(sb); }
 
 /**
  * Leaf widget.
@@ -930,24 +955,69 @@ private:
  */
 class NWidgetLeaf : public NWidgetCore {
 public:
+	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Leaf;
+	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Leaf;
+
 	NWidgetLeaf(WidgetType tp, Colours colour, WidgetID index, const WidgetData &data, StringID tip);
 
-	void SetupSmallestSize(Window *w) override;
-	void Draw(const Window *w) override;
+	bool ButtonHit(const Point &pt) { return openttd_rust_nwidget_leaf_button_hit(this, &pt) != 0; }
+	void DrawSelf(const Window *w);
 
-	bool ButtonHit(const Point &pt);
+	/** Reset the cached dimensions. */
+	static void InvalidateDimensionCache() { openttd_rust_nwidget_leaf_invalidate_dimension_cache(); }
 
-	static void InvalidateDimensionCache();
-
-	static Dimension dropdown_dimension;  ///< Cached size of a dropdown widget.
-	static Dimension resizebox_dimension; ///< Cached size of a resizebox widget.
-	static Dimension closebox_dimension;  ///< Cached size of a closebox widget.
-private:
-	static Dimension shadebox_dimension;  ///< Cached size of a shadebox widget.
-	static Dimension debugbox_dimension;  ///< Cached size of a debugbox widget.
-	static Dimension defsizebox_dimension; ///< Cached size of a defsizebox widget.
-	static Dimension stickybox_dimension; ///< Cached size of a stickybox widget.
+	static constexpr Dimension &dropdown_dimension = _nwidget_leaf_dimensions.dropdown; ///< Cached size of a dropdown widget.
+	static constexpr Dimension &resizebox_dimension = _nwidget_leaf_dimensions.resizebox; ///< Cached size of a resizebox widget.
+	static constexpr Dimension &closebox_dimension = _nwidget_leaf_dimensions.closebox; ///< Cached size of a closebox widget.
 };
+
+/* Each class is a face of the record and nothing more, as Rust allocates its memory. */
+static_assert(sizeof(NWidgetBase) == sizeof(OpenTTDNWidget) && !std::is_polymorphic_v<NWidgetBase>);
+static_assert(sizeof(NWidgetContainer) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetStacked) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetLayer) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetHorizontal) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetHorizontalLTR) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetVertical) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetMatrix) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetSpacer) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetBackground) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetViewport) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetScrollbar) == sizeof(OpenTTDNWidget));
+static_assert(sizeof(NWidgetLeaf) == sizeof(OpenTTDNWidget));
+/* The records leave no padding at their end, which a derived class could use. */
+static_assert(sizeof(OpenTTDNWidget) == offsetof(OpenTTDNWidget, align) + sizeof(OpenTTDNWidget::align));
+
+/**
+ * Base class of the widget classes in window files, which alone have virtual methods and data. Rust calls the methods through a table.
+ * Each method of this class is that of \a Base: an override calls it as \c NWidgetCustom::SetupSmallestSize and so on.
+ * @tparam Base The widget class to derive from.
+ */
+template <class Base>
+class NWidgetCustom : public Base {
+public:
+	using Custom = NWidgetCustom<Base>;
+	static const OpenTTDCustomWidget table; ///< The virtual methods, for Rust.
+
+	/**
+	 * Construct the widget.
+	 * @param args The arguments of the constructor of \a Base.
+	 */
+	template <typename... Args>
+	NWidgetCustom(Args &&... args) : Base(std::forward<Args>(args)...) { this->custom = &NWidgetCustom<Base>::table; }
+	virtual ~NWidgetCustom() { openttd_rust_nwidget_clear(this); }
+
+	/* These widgets hold data of C++, so C++ owns their memory. */
+	static void *operator new(size_t size) { return ::operator new(size); }
+	static void operator delete(void *nwid) { ::operator delete(nwid); }
+
+	virtual void SetupSmallestSize(Window *w);
+	virtual void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl);
+	virtual void FillWidgetLookup(WidgetLookup &widget_lookup);
+	virtual NWidgetCore *GetWidgetFromPos(int x, int y);
+	virtual void Draw(const Window *w);
+};
+
 
 /**
  * Return the biggest possible size of a nested widget.
@@ -1456,6 +1526,7 @@ std::unique_ptr<NWidgetBase> MakeWindowNWidgetTree(std::span<const NWidgetPart> 
 
 std::unique_ptr<NWidgetBase> MakeCompanyButtonRows(WidgetID widget_first, WidgetID widget_last, Colours button_colour, int max_length, StringID button_tooltip, bool resizable = true);
 
-void SetupWidgetDimensions();
+/** Set up pre-scaled versions of Widget Dimensions. */
+inline void SetupWidgetDimensions() { openttd_rust_setup_widget_dimensions(); }
 
 #endif /* WIDGET_TYPE_H */

@@ -16,13 +16,13 @@ use crate::geometry_func::maxdim;
 use crate::geometry_type::{Dimension, Rect};
 use crate::gfx_layout::{LayoutLine, Layouter};
 use crate::gfx_type::{Fill, FontSize, StringAlignment, TextColour};
-use crate::gfxinit;
 use crate::language::{current_text_dir, get_ellipsis};
 use crate::math::round_div_su;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::get_string;
 use crate::strings_type::StringID;
+use crate::window_gui::widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use openttd_core::strings_type::TextDirection;
 
@@ -140,7 +140,7 @@ fn draw_line(
 ///
 /// Returns in case of left or center alignment the right most pixel we have drawn to, and in case
 /// of right alignment the left most pixel we have drawn to.
-#[expect(unsafe_code, reason = "one load of the native widget dimension")]
+#[expect(unsafe_code, reason = "borrows the ellipsis of the loaded pack")]
 fn draw_layout_line(
     line: &LayoutLine,
     y: i32,
@@ -257,8 +257,7 @@ fn draw_layout_line(
     }
 
     if style.underline {
-        // SAFETY: The table names the process-wide variable; one load.
-        let bevel_top = i32::from(unsafe { gfxinit::services().bevel_top.read() });
+        let bevel_top = i32::from(widget_dimensions().bevel.top);
         let top = y.wrapping_add(h);
         gfx_fill_rect(
             Rect {
