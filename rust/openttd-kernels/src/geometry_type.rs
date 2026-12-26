@@ -35,3 +35,18 @@ pub struct Point {
     /// Y coordinate.
     pub y: i32,
 }
+
+/// `Dimension`: dimensions (a width and height) of a rectangle in 2D.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dimension {
+    /// The width.
+    pub width: u32,
+    /// The height.
+    pub height: u32,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "Dimension" ["settings"] => Dimension { width, height };
+}

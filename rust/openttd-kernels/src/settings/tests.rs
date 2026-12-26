@@ -2,7 +2,8 @@
 //! Tests of the order of a change and of the error of a list.
 
 use super::*;
-use crate::driver::{CUR_RESOLUTION, Dimension};
+use crate::driver::CUR_RESOLUTION;
+use crate::geometry_type::Dimension;
 use crate::saveload::descriptor::sleg_var;
 use crate::settings_internal::{IntSettingDesc, Limits, SettingCategory, SettingFlags};
 use crate::table::strings::STR_NULL;
@@ -114,8 +115,6 @@ fn a_bad_list_reports_one_error_and_takes_its_default() {
         assert_eq!(take_errors(), errors, "{text}");
         // SAFETY: As above.
         let stored = unsafe { CUR_RESOLUTION.get().read() };
-        let expected = expected.unwrap_or(resolution(0, 0));
-        let sizes = [stored, expected].map(|size| (size.width, size.height));
-        assert_eq!(sizes[0], sizes[1], "{text}");
+        assert_eq!(stored, expected.unwrap_or(resolution(0, 0)), "{text}");
     }
 }

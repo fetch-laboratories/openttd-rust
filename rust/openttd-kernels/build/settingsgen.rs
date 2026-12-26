@@ -244,10 +244,9 @@ impl Row<'_> {
         match (name, defined) {
             ("UNIX", true) => Ok(Some("#[cfg(unix)]\n")),
             ("UNIX", false) => Ok(Some("#[cfg(not(unix))]\n")),
-            // `defined(WITH_FREETYPE) || defined(_WIN32)` in `settings_table.cpp`. The tests
-            // hold every row to the original's.
+            // `defined(WITH_FREETYPE) || defined(_WIN32)` in `settings_table.cpp`.
             ("HAS_TRUETYPE_FONT", true) => {
-                Ok(Some("#[cfg(any(feature = \"freetype\", windows, test))]\n"))
+                Ok(Some("#[cfg(any(feature = \"freetype\", windows))]\n"))
             }
             ("DEDICATED", _) => known(dedicated),
             // macOS is no target (docs/adr/0044-supported-targets-no-releases.md).
@@ -751,6 +750,17 @@ pub(crate) fn tables(folder: &Path, dedicated: bool) -> Result<String, String> {
         let table = table(stem, &text, dedicated, &mut lists)
             .map_err(|error| format!("{}: {error}", path.display()))?;
         out.push_str(&table);
+        if stem == "misc_settings" {
+            // The tests run without the font rows of a build that has no true type font, so they
+            // compare a copy of the table that has them.
+            let copy = (table.replace("#[cfg(any(feature = \"freetype\", windows))]\n", ""))
+                .replace("MISC_SETTINGS: ", "MISC_SETTINGS_WITH_FONTS: ")
+                .replace(
+                    "/// `_misc_settings`.",
+                    "/// `_misc_settings` with every font row.\n#[cfg(test)]",
+                );
+            out.push_str(&copy);
+        }
     }
     // `_place_houses` is in no row; `HandleOldDiffCustom` reads `_old_diff_settings`.
     lists.retain(|(name, _)| name == "OLD_DIFF_SETTINGS" || out.contains(&format!(", {name}")));

@@ -7,6 +7,7 @@
 #include "../rust/subsidy_table.h"
 #include "../rust/service_table_check.hpp"
 #include "../company_type.h"
+#include "../core/geometry_type.hpp"
 #include "../newgrf_text_type.h"
 #include "abi-visit-OpenTTDSubsidyServices.hpp"
 #include "../settings_type.h"

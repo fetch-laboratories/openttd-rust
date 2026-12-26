@@ -92,7 +92,7 @@ fn every_descriptor_matches_the_original() {
         ("gui", GUI_SETTINGS, 86),
         ("linkgraph", LINKGRAPH_SETTINGS, 10),
         ("locale", LOCALE_SETTINGS, 12),
-        ("misc", MISC_SETTINGS, 36),
+        ("misc", MISC_SETTINGS_WITH_FONTS, 36),
         ("multimedia", MULTIMEDIA_SETTINGS, 15),
         ("network_private", NETWORK_PRIVATE_SETTINGS, 6),
         ("network_secrets", NETWORK_SECRETS_SETTINGS, 7),

@@ -6,17 +6,8 @@
 //! a string ends before the next assignment.
 
 use crate::game_state::GameState;
+use crate::geometry_type::Dimension;
 use crate::industrytype::NativeVec;
-
-/// `Dimension` (`geometry_type.hpp`): dimensions (a width and height) of a rectangle in 2D.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct Dimension {
-    /// The width.
-    pub width: u32,
-    /// The height.
-    pub height: u32,
-}
 
 /// `_ini_videodriver`: the video driver as stored in the configuration file.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
