@@ -14,6 +14,8 @@ from pathlib import Path
 # Each game's reports, in its folder; a forked process writes its own file.
 REPORTS = "memcheck"
 OPTIONS = (
+    "--command-line-only=yes",
+    "--tool=memcheck",
     "--quiet",
     "--error-limit=no",
     "--num-callers=30",
@@ -56,7 +58,8 @@ def reports(folder: Path) -> Iterator[tuple[str, str]]:
     was stopped leaves its file open, so this reads whole errors, not a tree."""
     for path in sorted(folder.rglob(f"{REPORTS}/report.*.xml")):
         text = path.read_text(errors="replace")
-        game = Path(field(text, "exe")).name
+        # `vargv` before it names Valgrind itself.
+        game = Path(field(field(text, "argv"), "exe")).name
         for error in ERROR.findall(text):
             kind = field(error, "kind")
             # The game leaves memory to the system at its exit, as the original does.

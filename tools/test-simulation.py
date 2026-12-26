@@ -23,6 +23,7 @@ import unittest.mock
 import zlib
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -59,6 +60,7 @@ from simulation import (
     game as game_module,
 )
 from simulation import instructions as ir
+from simulation import memcheck
 from simulation import models as simulate_models
 from simulation.instructions import SPEED_BUDGETS, speed_budget
 
@@ -991,6 +993,34 @@ class ContinuedRunTests(unittest.TestCase):
         self.assertEqual(output.count("not compared with the original"), 2)
         report = json.loads((self.run_dir / "report.json").read_text())
         self.assertEqual(report["mode"], "candidate-alone")
+
+    def test_memcheck_runs_reports_and_continues_as_its_own_mode(self) -> None:
+        """#1533: the ordinary candidate alone, each game under Valgrind."""
+        calls: list[tuple[object, bool]] = []
+
+        def alone(
+            pair: object, scenario: simulate.Scenario, *args: object
+        ) -> dict[str, Any]:
+            result = self.scenario(scenario, *args)
+            calls.append((pair, configuration.configuration().memcheck))
+            record = {"failures": [], "unprepared": [], "reports": []}
+            return result | {"candidate_alone": record}
+
+        with (
+            patch.object(simulation_cli.memcheck, "installed", return_value=True),
+            patch.object(simulation_cli.candidate_alone, "run", alone),
+        ):
+            self.cut_at = 3
+            with self.assertRaises(Cut):
+                self.main("--memcheck")
+            self.cut_at, self.dead = None, False
+            code, output = self.main()
+            self.assertEqual((code, len(calls)), (2, 2))
+            self.assertIn("Continue refused: options", output)
+            self.main("--memcheck")
+        self.assertEqual(calls, [(None, True)] * 5)
+        report = json.loads((self.run_dir / "report.json").read_text())
+        self.assertEqual(report["mode"], "memcheck")
 
     def link_refusal(self, during: Callable[[], None]) -> list[str]:
         from simulation import continuation
@@ -4208,6 +4238,33 @@ class InputViewportTests(unittest.TestCase):
                             savegame.viewport_input(source, target, screen), source
                         )
                         self.assertFalse(target.exists())
+
+    def test_prepare_game_launches_under_memcheck_only_when_asked(self) -> None:
+        save = str(self.SAVES / "padhattan-ridge-2006.sav")
+        scenario = cast(
+            simulate.Scenario,
+            {"name": "small", "kind": "save", "save": save, "ticks": 1},
+        )
+        for asked in (False, True):
+            with (
+                self.subTest(memcheck=asked),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    configuration,
+                    "_current",
+                    replace(configuration.configuration(), memcheck=asked),
+                ),
+            ):
+                root = Path(directory)
+                run_dir = root / "small/candidate"
+                plan = game_module.prepare_game(
+                    scenario, root / "openttd-rust", root, run_dir, 10, {}, False
+                )
+                start = memcheck.command(run_dir) if asked else []
+                self.assertEqual(
+                    plan["command"][: len(start) + 1],
+                    [*start, str(root / "openttd-rust")],
+                )
 
     def test_prepare_game_launches_the_copy_and_identity_sees_it(self) -> None:
         def prepared(root: Path, name: str) -> tuple[simulate.Scenario, Any]:

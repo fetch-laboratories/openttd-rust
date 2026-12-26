@@ -114,7 +114,9 @@ OVERFLOW = (
 OVERFLOW_KEY = "UBSan src/a.cpp in Foo(int): shift exponent N"
 
 
-MEMCHECK_XML = """<valgrindoutput><args><argv><exe>/run/openttd-rust</exe></argv></args>
+MEMCHECK_XML = """<valgrindoutput><args>
+<vargv><exe>/usr/bin/valgrind.bin</exe><arg>--quiet</arg></vargv>
+<argv><exe>/run/openttd-rust</exe></argv></args>
 <error><kind>UninitCondition</kind><stack>
 <frame><obj>/lib/libc.so.6</obj><fn>memcmp</fn></frame>
 <frame><obj>/run/openttd-rust</obj><fn>kernels::orders::reallocate::h0123456789abcdef</fn>
@@ -370,6 +372,7 @@ class CandidateAloneTests(unittest.TestCase):
         for sanitize, extra, found, message in (
             (True, [], True, "runs the ordinary candidate alone"),
             (False, ["--self"], True, "runs the ordinary candidate alone"),
+            (False, ["--prepare-aircraft-save"], True, "or fixture preparation"),
             (False, [], False, "needs valgrind on PATH"),
         ):
             with (

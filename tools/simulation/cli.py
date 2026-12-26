@@ -187,8 +187,13 @@ def check_sanitized(
         or args.pass_count
         or args.benchmark
         or args.frozen_runtimes
+        or args.prepare_water_save
+        or args.prepare_aircraft_save
     ):
-        parser.error("--memcheck runs the ordinary candidate alone, without profiling")
+        parser.error(
+            "--memcheck runs the ordinary candidate alone, without profiling or "
+            "fixture preparation"
+        )
     if args.memcheck and not memcheck.installed():
         parser.error("--memcheck needs valgrind on PATH")
 
