@@ -338,7 +338,7 @@ pub unsafe extern "C" fn openttd_rust_ini_group_get_or_create_item(
 /// `ini` is writable storage for a record.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export that fills the caller's storage")]
-pub unsafe extern "C" fn openttd_rust_ini_file_construct(ini: *mut IniLoadFile) {
+pub unsafe extern "C" fn openttd_rust_ini_load_file_construct(ini: *mut IniLoadFile) {
     // SAFETY: This function's contract; the storage holds no record yet.
     unsafe { ini.write(IniLoadFile::default()) };
 }
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn openttd_rust_ini_file_construct(ini: *mut IniLoadFile) 
 /// No caller uses the record or anything in it afterwards.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export that ends the caller's record")]
-pub unsafe extern "C" fn openttd_rust_ini_file_destroy(ini: *mut IniLoadFile) {
+pub unsafe extern "C" fn openttd_rust_ini_load_file_destroy(ini: *mut IniLoadFile) {
     // SAFETY: This function's contract.
     unsafe { ini.drop_in_place() };
 }

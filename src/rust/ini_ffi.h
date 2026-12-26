@@ -20,8 +20,8 @@ OpenTTDIniItem *openttd_rust_ini_group_get_item(const OpenTTDIniGroup &group, Op
 OpenTTDIniItem *openttd_rust_ini_group_get_or_create_item(OpenTTDIniGroup &group, OpenTTDByteSpan name);
 void openttd_rust_ini_item_set_value(OpenTTDIniItem *item, OpenTTDByteSpan value);
 /** Fills the uninitialized `ini`. */
-void openttd_rust_ini_file_construct(OpenTTDIniLoadFile *ini);
-void openttd_rust_ini_file_destroy(OpenTTDIniLoadFile *ini);
+void openttd_rust_ini_load_file_construct(OpenTTDIniLoadFile *ini);
+void openttd_rust_ini_load_file_destroy(OpenTTDIniLoadFile *ini);
 OpenTTDIniGroup *openttd_rust_ini_load_file_get_group(const OpenTTDIniLoadFile &ini, OpenTTDByteSpan name);
 OpenTTDIniGroup *openttd_rust_ini_load_file_get_or_create_group(OpenTTDIniLoadFile &ini, OpenTTDByteSpan name);
 void openttd_rust_ini_load_file_load_from_disk(OpenTTDIniLoadFile &ini, OpenTTDByteSpan filename, Subdirectory subdir);

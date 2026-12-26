@@ -80,10 +80,10 @@ static_assert(sizeof(IniItem) == sizeof(OpenTTDIniItem) && sizeof(IniGroup) == s
 /** Ini file that supports both loading and saving: the record of Rust, with its functions. */
 struct IniFile : OpenTTDIniLoadFile {
 	/** Create a new ini file without groups. */
-	IniFile() { openttd_rust_ini_file_construct(this); }
+	IniFile() { openttd_rust_ini_load_file_construct(this); }
 	IniFile(const IniFile &) = delete;
 	void operator=(const IniFile &) = delete;
-	~IniFile() { openttd_rust_ini_file_destroy(this); }
+	~IniFile() { openttd_rust_ini_load_file_destroy(this); }
 
 	/** Get the group with the given name, or \c nullptr if not found. */
 	const IniGroup *GetGroup(std::string_view name) const { return static_cast<const IniGroup *>(openttd_rust_ini_load_file_get_group(*this, RustByteSpan(name))); }
