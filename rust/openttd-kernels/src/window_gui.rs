@@ -15,18 +15,32 @@
 //! the same record. Closing a window frees nothing until the next `InputLoop`, which no handler
 //! reaches.
 
-use crate::company_type::Owner;
+use crate::company_identity::company_colour;
+use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::game_state::{GameState, ServiceSlot};
-use crate::geometry_type::{Dimension, Point, RectPadding};
+use crate::geometry_type::{Dimension, Point, Rect, RectPadding};
+use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::{add_dirty_block, gui_scale};
+use crate::gfx_func::shapes::gfx_fill_rect;
+use crate::gfx_func::sprites::get_aligned_position;
+use crate::gfx_func::text::{TextStyle, draw_string, get_string_bounding_box};
+use crate::gfx_type::{Colours, Fill, FontSize};
+use crate::palette::get_colour_gradient;
+use crate::palette_func::ColourShade;
 use crate::raw_field::record_accessors;
+use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
+use crate::sprites::PALETTE_TO_TRANSPARENT;
 use crate::strings_func::sink_into;
 use crate::strings_type::{EncodedString, StringID};
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::{ViewportDragDropSelectionProcess, ViewportPlaceMethod};
 use crate::viewport_type::ViewportRef;
-use crate::widget_type::{WidgetLookup, WidgetRecord, WidgetRef, find_widget};
+use crate::widget_type::stacked_zero_size_planes::SZSP_HORIZONTAL;
+use crate::widget_type::{
+    NWidgetPart, WidgetLookup, WidgetRecord, WidgetRef, find_widget, lookup_widgets,
+};
 use crate::window_openers::openers;
 use crate::window_type::{INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
@@ -41,13 +55,31 @@ pub struct FrameFlag(u8);
 impl FrameFlag {
     /// Makes the background transparent if set
     pub const Transparent: Self = Self(0);
+    /// Draw border only, no background
+    pub const BorderOnly: Self = Self(1);
+    /// If set the frame is lowered and the background colour brighter (ie. buttons when pressed)
+    pub const Lowered: Self = Self(2);
+    /// If set the background is darker, allows for lowered frames with normal background colour
+    /// when used with [`FrameFlag::Lowered`] (ie. dropdown boxes)
+    pub const Darkened: Self = Self(3);
 }
 
 /// `FrameFlags`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameFlags(u8);
-openttd_core::impl_enum_bitset!(FrameFlags, FrameFlag, u8; EMPTY, from_element);
+impl_enum_bitset!(FrameFlags, FrameFlag, u8; EMPTY, from_element, set, test);
+
+impl FrameFlags {
+    /// `clicked ? FrameFlag::Lowered : FrameFlags{}`.
+    pub(crate) const fn lowered_if(clicked: bool) -> Self {
+        if clicked {
+            Self::from_element(FrameFlag::Lowered)
+        } else {
+            Self::EMPTY
+        }
+    }
+}
 
 /// `WidgetDimensions`: distances used in drawing widgets.
 #[repr(C)]
@@ -299,6 +331,166 @@ pub(crate) fn setup_widget_dimensions() {
     unsafe { TOOLBAR_IMAGE_SIZE.get().write(size) };
 }
 
+/// `DrawFrameRect`: draw frame rectangle.
+///
+/// `r` is the outside of the frame, `colour` the colour table to use, and `flags` control how to
+/// draw the frame.
+pub(crate) fn draw_frame_rect(r: Rect, colour: Colours, flags: FrameFlags) {
+    if flags.test(FrameFlag::Transparent) {
+        gfx_fill_rect(r, Fill::Recolour(PALETTE_TO_TRANSPARENT));
+        return;
+    }
+    native_assert!(colour < Colours::COLOUR_END);
+
+    let shade = |shade| Fill::Opaque(get_colour_gradient(colour, shade));
+    let dark = shade(ColourShade::SHADE_DARK);
+    let medium_dark = shade(ColourShade::SHADE_LIGHT);
+    let medium_light = shade(ColourShade::SHADE_LIGHTER);
+    let light = shade(ColourShade::SHADE_LIGHTEST);
+
+    let outer = r; // Outside rectangle
+    let inner = outer.shrink(widget_dimensions().bevel); // Inside rectangle
+    let fill = |left: i32, top: i32, right: i32, bottom: i32, fill: Fill| {
+        let area = Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        gfx_fill_rect(area, fill);
+    };
+    let left_of_inner = inner.left.wrapping_sub(1);
+    let above_inner = inner.top.wrapping_sub(1);
+    let right_of_inner = inner.right.wrapping_add(1);
+    let below_inner = inner.bottom.wrapping_add(1);
+
+    let interior = if flags.test(FrameFlag::Lowered) {
+        fill(outer.left, outer.top, left_of_inner, outer.bottom, dark); // Left
+        fill(inner.left, outer.top, outer.right, above_inner, dark); // Top
+        fill(right_of_inner, inner.top, outer.right, inner.bottom, light); // Right
+        fill(inner.left, below_inner, outer.right, outer.bottom, light); // Bottom
+        if flags.test(FrameFlag::Darkened) {
+            medium_dark
+        } else {
+            medium_light
+        }
+    } else {
+        fill(outer.left, outer.top, left_of_inner, inner.bottom, light); // Left
+        fill(inner.left, outer.top, inner.right, above_inner, light); // Top
+        fill(right_of_inner, outer.top, outer.right, inner.bottom, dark); // Right
+        fill(outer.left, below_inner, outer.right, outer.bottom, dark); // Bottom
+        medium_dark
+    };
+    if !flags.test(FrameFlag::BorderOnly) {
+        gfx_fill_rect(inner, interior);
+    }
+}
+
+/// `DrawCaption`: draw a caption bar.
+///
+/// `r` is the rectangle of the bar, `colour` the colour of the window and `owner` its 'owner'. The
+/// text of the bar is `str`, drawn in `style`.
+pub(crate) fn draw_caption(r: Rect, colour: Colours, owner: Owner, str: &[u8], style: TextStyle) {
+    let company_owned = owner.base() < MAX_COMPANIES;
+    let scaled = widget_dimensions();
+
+    draw_frame_rect(r, colour, FrameFlags::from_element(FrameFlag::BorderOnly));
+    let ir = r.shrink(scaled.bevel);
+    let mut flags = FrameFlags::from_element(FrameFlag::Lowered).set(FrameFlag::Darkened);
+    if company_owned {
+        flags = flags.set(FrameFlag::BorderOnly);
+    }
+    draw_frame_rect(ir, colour, flags);
+
+    if company_owned {
+        let colour = company_colour(CompanyID::from_base(owner.base()));
+        gfx_fill_rect(
+            ir.shrink(scaled.bevel),
+            Fill::Opaque(get_colour_gradient(colour, ColourShade::SHADE_NORMAL)),
+        );
+    }
+
+    if str.is_empty() {
+        return;
+    }
+
+    // The original measures the text in the normal font, whichever one it draws, and leaves the
+    // left space of a caption on both sides.
+    let d = get_string_bounding_box(str, FontSize::FS_NORMAL);
+    let p = get_aligned_position(r, d, style.align);
+    let space = i32::from(scaled.captiontext.left);
+    let (left, right) = (r.left.wrapping_add(space), r.right.wrapping_sub(space));
+    draw_string(left, right, p.y, str, style);
+}
+
+/// Declare variables that C++ reads and stores in place, under its names.
+macro_rules! globals {
+    ($($(#[$doc:meta])* $name:ident ($cpp:literal): $type:ty = $value:expr;)+) => {$(
+        $(#[$doc])*
+        #[unsafe(export_name = $cpp)]
+        #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+        static $name: GameState<$type> = GameState::new($value);
+    )+};
+}
+globals! {
+    /// `_cursorpos_drag_start`: where the mouse was when it took hold of a scrollbar.
+    CURSORPOS_DRAG_START ("_cursorpos_drag_start"): Point = Point { x: 0, y: 0 };
+    /// `_scrollbar_size`: how far the bar of the dragged scrollbar can move.
+    SCROLLBAR_SIZE ("_scrollbar_size"): i32 = 0;
+    /// `_scrollbar_start_pos`: where the bar of the dragged scrollbar was.
+    SCROLLBAR_START_POS ("_scrollbar_start_pos"): i32 = 0;
+    /// `_scroller_click_timeout`: how long a held arrow of a scrollbar waits until it scrolls
+    /// again.
+    SCROLLER_CLICK_TIMEOUT ("_scroller_click_timeout"): u8 = 0;
+    /// `_window_highlight_colour`: if false, highlight is white, otherwise the by the widget
+    /// defined colour.
+    WINDOW_HIGHLIGHT_COLOUR ("_window_highlight_colour"): bool = false;
+}
+
+/// `_scroller_click_timeout`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn scroller_click_timeout() -> u8 {
+    // SAFETY: The module's contract.
+    unsafe { SCROLLER_CLICK_TIMEOUT.get().read() }
+}
+
+/// `_scroller_click_timeout = timeout`.
+#[expect(unsafe_code, reason = "one store of the module's static")]
+pub(crate) fn set_scroller_click_timeout(timeout: u8) {
+    // SAFETY: The module's contract.
+    unsafe { SCROLLER_CLICK_TIMEOUT.get().write(timeout) };
+}
+
+/// Take hold of the bar of a scrollbar at the mouse: `_scrollbar_start_pos`, `_scrollbar_size` and
+/// `_cursorpos_drag_start`.
+#[expect(unsafe_code, reason = "stores to the module's statics")]
+pub(crate) fn start_scrollbar_drag(start_pos: i32, size: i32) {
+    // SAFETY: The module's contract.
+    unsafe {
+        SCROLLBAR_START_POS.get().write(start_pos);
+        SCROLLBAR_SIZE.get().write(size);
+        CURSORPOS_DRAG_START.get().write(cursor().pos.get());
+    }
+}
+
+/// `_window_highlight_colour`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn window_highlight_colour() -> bool {
+    // SAFETY: The module's contract.
+    unsafe { WINDOW_HIGHLIGHT_COLOUR.get().read() }
+}
+
+/// `SortButtonState`: state of a sort direction button.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SortButtonState(u8);
+impl SortButtonState {
+    /// Do not sort (with this button).
+    pub const SBS_OFF: Self = Self(0);
+    /// Sort ascending.
+    pub const SBS_DOWN: Self = Self(1);
+}
+
 /// `WindowFlags`: window flags. Only C++ sets and tests the others until windows are ported.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,8 +503,16 @@ impl_enum_bitset!(WindowFlags, WindowFlag, u16; test);
 pub struct WindowFlag(u8);
 
 impl WindowFlag {
+    /// Window is being resized towards the right.
+    pub const SizingRight: Self = Self(2);
+    /// Window is being resized towards the left.
+    pub const SizingLeft: Self = Self(3);
     /// Window is made sticky by user
     pub const Sticky: Self = Self(4);
+    /// Window white border counter bit mask.
+    pub const WhiteBorder: Self = Self(6);
+    /// Window has a widget that has a highlight.
+    pub const Highlighted: Self = Self(7);
 }
 
 crate::abi::layouts! {
@@ -403,6 +603,8 @@ crate::abi::service_table! {
     /// The callbacks of a kind of window. Each entry takes the window first. There is one table
     /// for all windows of C++, whose entries make the virtual calls.
     "OpenTTDWindowHandler" ["window_gui"] => pub struct WindowHandlerTable {
+        /// `DrawWidget(r, widget)`.
+        pub draw_widget: extern "C" fn(*const WindowRecord, *const Rect, WidgetID),
         /// `GetWidgetString(widget, stringid)`, whose bytes go to the sink.
         pub get_widget_string: extern "C" fn(*const WindowRecord, WidgetID, StringID, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
         /// `IsNewGRFInspectable()`.
@@ -415,13 +617,21 @@ crate::abi::service_table! {
         pub on_place_object: extern "C" fn(*mut WindowRecord, Point, u32),
         /// `OnPlaceObjectAbort()`.
         pub on_place_object_abort: extern "C" fn(*mut WindowRecord),
+        /// `OnScrollbarScroll(widget)`.
+        pub on_scrollbar_scroll: extern "C" fn(*mut WindowRecord, WidgetID),
         /// `UpdateWidgetSize(widget, size, padding, fill, resize)`.
         pub update_widget_size: extern "C" fn(*mut WindowRecord, WidgetID, *mut WidgetSize),
     }
     /// What the window system calls in C++, apart from windows.
     "OpenTTDWindowSystemServices" ["window_gui"] => pub struct Services {
+        /// Draw the edit box of a widget, if the window has one there: `GetQueryString(widget)`
+        /// and `QueryString::DrawEditBox(w, widget)`.
+        pub draw_edit_box: extern "C" fn(*const WindowRecord, WidgetID),
         /// `GetToolbarMaximalImageSize()`.
         pub get_toolbar_maximal_image_size: extern "C" fn(*mut Dimension),
+        /// Call the function of a part of type `WPT_FUNCTION`. Rust owns the widget that it
+        /// returns, or gets null.
+        pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
     }
 }
 
@@ -490,6 +700,11 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 fn services() -> &'static Services {
     // SAFETY: Bound before `main`, for the process.
     unsafe { SERVICES.table() }
+}
+
+/// The widget that the function of a part of type `WPT_FUNCTION` makes, if it makes one.
+pub(crate) fn make_function_widget(part: &NWidgetPart) -> Option<WidgetRef> {
+    WidgetRef::from_ptr((services().make_function_widget)(part))
 }
 
 impl WindowRecord {
@@ -565,6 +780,12 @@ impl WindowRef {
         get window_class: WindowClass;
         /// Window flags
         get flags: WindowFlags;
+        /// The owner of the content shown in this window.
+        get owner: Owner;
+        /// ID of current mouse capture widget (e.g. dragged scrollbar). `INVALID_WIDGET` if no
+        /// widget has mouse capture.
+        both mouse_capture_widget, set_mouse_capture_widget: WidgetID;
+        @private get shade_select: *mut WidgetRecord;
         @private get handler: *const WindowHandlerTable;
         @private get nested_root: *mut WidgetRecord;
     }
@@ -582,6 +803,39 @@ impl WindowRef {
     pub(crate) fn widget(self, widnum: WidgetID) -> Option<WidgetRef> {
         // SAFETY: The module's contract; naming the member forms no reference.
         find_widget(unsafe { &raw const (*self.as_ptr()).widget_lookup }, widnum)
+    }
+
+    /// The widgets that have an ID, in the order of the IDs.
+    #[expect(unsafe_code, reason = "names a member of the live record")]
+    pub(crate) fn widgets(self) -> impl Iterator<Item = WidgetRef> {
+        // SAFETY: The module's contract; naming the member forms no reference.
+        lookup_widgets(unsafe { &raw const (*self.as_ptr()).widget_lookup })
+    }
+
+    /// The root of the nested tree.
+    pub(crate) fn root(self) -> Option<WidgetRef> {
+        WidgetRef::from_ptr(self.nested_root())
+    }
+
+    /// `IsShaded`: is window shaded currently?
+    pub(crate) fn is_shaded(self) -> bool {
+        WidgetRef::from_ptr(self.shade_select())
+            .is_some_and(|select| select.shown_plane() == SZSP_HORIZONTAL)
+    }
+
+    /// `DrawWidget`: draw the contents of a nested widget in its rectangle `r`.
+    pub(crate) fn draw_widget(self, r: Rect, widget: WidgetID) {
+        (self.callbacks().draw_widget)(self.as_ptr(), &raw const r, widget);
+    }
+
+    /// Draw the edit box of a widget, if the window has one there.
+    pub(crate) fn draw_edit_box(self, widget: WidgetID) {
+        (services().draw_edit_box)(self.as_ptr(), widget);
+    }
+
+    /// `OnScrollbarScroll`: notify window that a scrollbar position has been updated.
+    pub(crate) fn on_scrollbar_scroll(self, widget: WidgetID) {
+        (self.callbacks().on_scrollbar_scroll)(self.as_ptr(), widget);
     }
 
     /// `UpdateWidgetSize`: update size and resize step of a widget in the window.
@@ -733,6 +987,44 @@ pub unsafe extern "C" fn openttd_rust_window_system_bind(services: *const Servic
     SERVICES.exchange(services);
 }
 
+/// `DrawCaption`.
+///
+/// # Safety
+/// `r` and `style` are live for the call, and `str` views live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_draw_caption(
+    r: *const Rect,
+    colour: Colours,
+    owner: u8,
+    str: ByteSpan,
+    style: *const TextStyle,
+) {
+    // SAFETY: This function's contract.
+    let (r, str, style) = unsafe { (r.read(), str.bytes(), style.read()) };
+    draw_caption(r, colour, Owner::from_base(owner), str, style);
+}
+
+/// `DrawFrameRect`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_draw_frame_rect(
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    colour: Colours,
+    flags: FrameFlags,
+) {
+    let r = Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    draw_frame_rect(r, colour, flags);
+}
+
 /// `SetupWidgetDimensions`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -764,7 +1056,7 @@ pub unsafe extern "C" fn openttd_rust_window_destroy(window: *mut WindowRecord) 
     // The original destroys its members from the last to the first: the lookup before the widgets.
     // SAFETY: This function's contract; the window owns its lookup.
     unsafe { std::ptr::drop_in_place(&raw mut (*window).widget_lookup) };
-    if let Some(root) = WidgetRef::from_ptr(WindowRef::new(window).nested_root()) {
+    if let Some(root) = WindowRef::new(window).root() {
         root.delete();
     }
 }

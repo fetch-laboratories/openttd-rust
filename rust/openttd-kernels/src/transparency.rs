@@ -26,10 +26,15 @@ impl TransparencyOption {
     pub const TO_SIGNS: Self = Self(0);
     /// loading and cost/income text
     pub const TO_TEXT: Self = Self(8);
+
+    /// `1 << to`: the option's bit.
+    pub(crate) const fn bit(self) -> TransparencyOptionBits {
+        1 << self.0
+    }
 }
 
 /// `TransparencyOptionBits`: transparency option bits
-type TransparencyOptionBits = u32;
+pub(crate) type TransparencyOptionBits = u32;
 
 /// Declare the variables under their C++ names.
 macro_rules! globals {
@@ -58,6 +63,18 @@ globals! {
 fn load<T: Copy>(variable: &GameState<T>) -> T {
     // SAFETY: The module's contract; the load takes no reference.
     unsafe { variable.get().read() }
+}
+
+/// `_transparency_opt`.
+pub(crate) fn transparency_opt() -> TransparencyOptionBits {
+    load(&TRANSPARENCY_OPT)
+}
+
+/// `_transparency_opt = options`.
+#[expect(unsafe_code, reason = "a store to the module's static")]
+pub(crate) fn set_transparency_opt(options: TransparencyOptionBits) {
+    // SAFETY: The module's contract; one store.
+    unsafe { TRANSPARENCY_OPT.get().write(options) };
 }
 
 /// `IsTransparencySet`: check if the transparency option bit is set and if we aren't in the game

@@ -78,21 +78,12 @@ WindowList _z_windows;
 	_z_windows.remove(nullptr);
 }
 
-/** If false, highlight is white, otherwise the by the widget defined colour. */
-bool _window_highlight_colour = false;
-
 /*
  * Window that currently has focus. - The main purpose is to generate
  * #FocusLost events, not to give next window in z-order focus when a
  * window is closed.
  */
 Window *_focused_window;
-
-Point _cursorpos_drag_start;
-
-int _scrollbar_start_pos;
-int _scrollbar_size;
-uint8_t _scroller_click_timeout = 0;
 
 bool _scrolling_viewport;  ///< A viewport is being scrolled with the mouse.
 bool _mouse_hovering;      ///< The mouse is hovering over the same point.
@@ -1818,6 +1809,11 @@ void Window::InitNested(WindowNumber window_number)
 
 /* The entries of the handler table of every C++ window: each makes one virtual call. */
 
+static void DrawWindowWidget(const OpenTTDWindow *w, const Rect *r, int32_t widget) noexcept
+{
+	static_cast<const Window *>(w)->DrawWidget(*r, widget);
+}
+
 static void GetWindowWidgetString(const OpenTTDWindow *w, int32_t widget, uint32_t stringid, OpenTTDRustStringSink sink, void *target) noexcept
 {
 	const std::string text = static_cast<const Window *>(w)->GetWidgetString(widget, StringID{stringid});
@@ -1854,13 +1850,20 @@ static void WindowOnPlaceObjectAbort(OpenTTDWindow *w) noexcept
 	static_cast<Window *>(w)->OnPlaceObjectAbort();
 }
 
+static void WindowOnScrollbarScroll(OpenTTDWindow *w, int32_t widget) noexcept
+{
+	static_cast<Window *>(w)->OnScrollbarScroll(widget);
+}
+
 static const OpenTTDWindowHandler _window_handler{
+	.draw_widget = DrawWindowWidget,
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
 	.on_place_drag = WindowOnPlaceDrag,
 	.on_place_mouse_up = WindowOnPlaceMouseUp,
 	.on_place_object = WindowOnPlaceObject,
 	.on_place_object_abort = WindowOnPlaceObjectAbort,
+	.on_scrollbar_scroll = WindowOnScrollbarScroll,
 	.update_widget_size = UpdateWindowWidgetSize,
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"
@@ -1893,14 +1896,6 @@ void InitializeWindowViewport(Window *w, int x, int y,
 	openttd_rust_initialize_viewport(vp.get(), follows_vehicle, target, to_underlying(zoom));
 
 	w->viewport = std::move(vp);
-}
-
-/**
- * Draw the viewport of this window.
- */
-void Window::DrawViewport() const
-{
-	openttd_rust_draw_window_viewport(this->viewport.get(), this->left, this->top);
 }
 
 /**

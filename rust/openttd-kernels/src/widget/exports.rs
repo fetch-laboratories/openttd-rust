@@ -8,19 +8,23 @@
 //! What the C++ faces of the widget classes (`widget_type.h`) and their callers call. Every entry
 //! keeps the contract of `widget_type.rs`; a pointer to a widget or a window is never null.
 
+use super::parts::{
+    CompanyButtonRows, is_container_widget_type, make_company_button_rows, make_nwidgets,
+    make_window_nwidget_tree,
+};
 use super::{
     get_scaled_sprite_size, get_square_scaled_sprite_size, invalidate_leaf_dimension_cache,
     scrollbar,
 };
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
-use crate::services::ByteSpan;
+use crate::services::{ByteSpan, ffi_slice};
 use crate::strings_type::StringID;
 use crate::widget_type::{
-    NWidContainerFlags, NWidgetClass, ScrollOffsets, ScrollbarRef, ScrollbarStepping, SizingType,
+    NWidContainerFlags, NWidgetClass, NWidgetPart, ScrollbarRef, ScrollbarStepping, SizingType,
     WidgetData, WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
 };
-use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window_gui::{SortButtonState, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID};
 use std::mem::MaybeUninit;
 
@@ -296,6 +300,32 @@ pub unsafe extern "C" fn openttd_rust_nwidget_get_widget_from_pos(
     address(live(nwid).get_widget_from_pos(x, y))
 }
 
+/// `Draw`.
+///
+/// # Safety
+/// `nwid` is a live widget, and `w` the live window that owns it.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_nwidget_draw(
+    nwid: *mut WidgetRecord,
+    w: *const WindowRecord,
+) {
+    live(nwid).draw(WindowRef::new(w.cast_mut()));
+}
+
+/// `Draw` of the widget's own class.
+///
+/// # Safety
+/// `nwid` is a live widget, and `w` the live window that owns it.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_nwidget_base_draw(
+    nwid: *mut WidgetRecord,
+    w: *const WindowRecord,
+) {
+    live(nwid).base_draw(WindowRef::new(w.cast_mut()));
+}
+
 /// `SetupSmallestSize` of the widget's own class.
 ///
 /// # Safety
@@ -480,20 +510,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_matrix_set_count(
     live(nwid).set_count(count);
 }
 
-/// `NWidgetMatrix::GetScrollOffsets`.
-///
-/// # Safety
-/// `nwid` is a live matrix, and `offsets` is writable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_matrix_get_scroll_offsets(
-    nwid: *mut WidgetRecord,
-    offsets: *mut ScrollOffsets,
-) {
-    // SAFETY: This function's contract.
-    unsafe { offsets.write(live(nwid).get_scroll_offsets()) };
-}
-
 /// `NWidgetLeaf::ButtonHit`.
 ///
 /// # Safety
@@ -570,6 +586,107 @@ pub extern "C" fn openttd_rust_nwidget_leaf_invalidate_dimension_cache() {
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_scrollbar_invalidate_dimension_cache() {
     scrollbar::invalidate_dimension_cache();
+}
+
+/// `IsContainerWidgetType`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_is_container_widget_type(tp: WidgetType) -> u8 {
+    is_container_widget_type(tp).into()
+}
+
+/// `MakeNWidgets`. The caller gives `container` up, which may be null, and owns the result.
+///
+/// # Safety
+/// `parts` holds `count` parts, and `container` is null or a live widget.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_make_nwidgets(
+    parts: *const NWidgetPart,
+    count: usize,
+    container: *mut WidgetRecord,
+) -> *mut WidgetRecord {
+    // SAFETY: This function's contract.
+    let parts = unsafe { ffi_slice(parts, count) };
+    make_nwidgets(parts, WidgetRef::from_ptr(container)).as_ptr()
+}
+
+/// `MakeWindowNWidgetTree`. The caller owns the result.
+///
+/// # Safety
+/// `parts` holds `count` parts, and `shade_select` is writable.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_make_window_nwidget_tree(
+    parts: *const NWidgetPart,
+    count: usize,
+    shade_select: *mut *mut WidgetRecord,
+) -> *mut WidgetRecord {
+    // SAFETY: This function's contract.
+    let (root, select) = make_window_nwidget_tree(unsafe { ffi_slice(parts, count) });
+    // SAFETY: As above.
+    unsafe { shade_select.write(address(select)) };
+    root.as_ptr()
+}
+
+/// `MakeCompanyButtonRows`. The caller owns the result, which is null if there is no button.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_make_company_button_rows(
+    widget_first: WidgetID,
+    widget_last: WidgetID,
+    button_colour: Colours,
+    max_length: i32,
+    button_tooltip: u32,
+    resizable: bool,
+) -> *mut WidgetRecord {
+    address(make_company_button_rows(CompanyButtonRows {
+        widget_first,
+        widget_last,
+        button_colour,
+        max_length,
+        button_tooltip: StringID::from_base(button_tooltip),
+        resizable,
+    }))
+}
+
+/// `Window::DrawWidgets`.
+///
+/// # Safety
+/// `w` is a live window with widgets.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_window_draw_widgets(w: *const WindowRecord) {
+    WindowRef::new(w.cast_mut()).draw_widgets();
+}
+
+/// `Window::DrawSortButtonState`.
+///
+/// # Safety
+/// `w` is a live window with `widget`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_window_draw_sort_button_state(
+    w: *const WindowRecord,
+    widget: WidgetID,
+    state: SortButtonState,
+) {
+    WindowRef::new(w.cast_mut()).draw_sort_button_state(widget, state);
+}
+
+/// `ScrollbarClickHandler`.
+///
+/// # Safety
+/// `w` is a live window, and `nw` a live scrollbar widget of it.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_scrollbar_click_handler(
+    w: *mut WindowRecord,
+    nw: *mut WidgetRecord,
+    x: i32,
+    y: i32,
+) {
+    scrollbar::scrollbar_click_handler(WindowRef::new(w), live(nw), x, y);
 }
 
 /// `Scrollbar::SetStepSize`.

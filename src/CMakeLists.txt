@@ -433,7 +433,6 @@ add_files(
     signs_func.h
     signs_gui.cpp
     signs_type.h
-    slider.cpp
     slider_func.h
     slope_func.h
     slope_type.h

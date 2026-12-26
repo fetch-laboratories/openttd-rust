@@ -1117,7 +1117,6 @@ void ToggleDirtyBlocks()
  */
 void ToggleWidgetOutlines()
 {
-	extern bool _draw_widget_outlines;
 	/* Always allow to toggle them off */
 	if (_settings_client.gui.newgrf_developer_tools || _draw_widget_outlines) {
 		_draw_widget_outlines = !_draw_widget_outlines;
