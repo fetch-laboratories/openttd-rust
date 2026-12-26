@@ -34,7 +34,6 @@ struct OpenTTDWorldServices {
 	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);
 	void (*hide_windows)() noexcept OPENTTD_SERVICE_DEFAULT(hide_windows);
 	bool (*modal)() noexcept OPENTTD_SERVICE_DEFAULT(modal);
-	void (*place_cursor)() noexcept OPENTTD_SERVICE_DEFAULT(place_cursor);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
 	void (*reset_windows)() noexcept OPENTTD_SERVICE_DEFAULT(reset_windows);
 	void (*set_exit)() noexcept OPENTTD_SERVICE_DEFAULT(set_exit);

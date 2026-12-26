@@ -6,7 +6,7 @@
  */
 
 //! Handling of all viewports (`viewport.cpp`): drawing them, creating them and marking what they
-//! show for repaint. Scrolling, clicks and the placement of objects are still C++.
+//! show for repaint, scrolling them, and the tools that select tiles in them.
 //!
 //! ```text
 //! The in-game coordinate system looks like this
@@ -65,8 +65,11 @@
 //! sprites. So no borrow of the drawer lasts over a slot; the tile they draw ([`CUR_TI`]) and the
 //! area they draw to ([`VD_DPI`]) are statics of their own that only raw pointers reach.
 
+mod drag;
 pub(crate) mod highlight;
 pub(crate) mod kdtree;
+pub(crate) mod movement;
+pub(crate) mod placing;
 pub(crate) mod signs;
 mod sorter;
 pub(crate) mod sprites;
@@ -84,7 +87,6 @@ use crate::gfx_type::{Colours, DrawPixelInfo, SubSprite};
 use crate::landscape::{inverse_remap_coords, remap_coords};
 use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
-use crate::movement::get_slope_pixel_z;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
@@ -96,9 +98,11 @@ use crate::tile_type::{
     MAX_BUILDING_PIXELS, TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex, TileType,
 };
 use crate::vehicle_base;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::Viewport;
-use crate::window_gui::FrameFlags;
+use crate::window_func::get_main_window;
+use crate::window_gui::{FrameFlags, WindowRecord};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
@@ -110,6 +114,10 @@ crate::abi::service_table! {
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
         /// `ViewportAddVehicles(dpi)`.
         pub add_vehicles: extern "C" fn(*mut DrawPixelInfo),
+        /// `CheckClickOnVehicle(vp, x, y)`: the closest vehicle on a clicked place, or null.
+        pub check_click_on_vehicle: extern "C" fn(*const Viewport, i32, i32) -> *mut VehicleRecord,
+        /// `ClickTile(tile)`: the `click_tile_proc` of the tile's type.
+        pub click_tile: extern "C" fn(u32) -> u8,
         /// `DrawFrameRect(left, top, right, bottom, colour, flags)`.
         pub draw_frame_rect: extern "C" fn(i32, i32, i32, i32, Colours, FrameFlags),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
@@ -117,8 +125,8 @@ crate::abi::service_table! {
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
         /// `_tile_type_procs[tile_type]->draw_tile_proc(ti)`.
         pub draw_tile: extern "C" fn(TileType, *mut TileInfo),
-        /// `GetMainWindow()->viewport.get()`.
-        pub main_viewport: extern "C" fn() -> *const Viewport,
+        /// `RebuildViewportOverlay(w)`: the overlay of the window's viewport changed its place.
+        pub rebuild_viewport_overlay: extern "C" fn(*mut WindowRecord),
     }
 }
 
@@ -224,6 +232,13 @@ const fn map_xyz_to_viewport(vp: &Viewport, x: i32, y: i32, z: i32) -> Point {
     }
 }
 
+/// Where a viewport shows a live vehicle in its centre.
+fn vehicle_place(vp: &Viewport, vehicle: VehicleID) -> Point {
+    let pool = vehicle_base::pool(crate::services_assert::shared());
+    let veh = vehicle_base::get_asserted(&pool, vehicle).expect("a view follows a live vehicle");
+    map_xyz_to_viewport(vp, veh.x_pos(), veh.y_pos(), veh.z_pos())
+}
+
 /// What a new viewport shows.
 #[derive(Clone, Copy, Debug)]
 enum Focus {
@@ -235,10 +250,6 @@ enum Focus {
 
 /// `InitializeWindowViewport`: initialize viewport of the window for use. `vp` has its place on
 /// the screen and its size already, and is otherwise zero.
-#[expect(
-    unsafe_code,
-    reason = "reads a live vehicle and the main window's viewport"
-)]
 fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewport {
     let gui = &settings_client().gui;
     vp.zoom = clamp(zoom, gui.zoom_min.get(), gui.zoom_max.get());
@@ -250,15 +261,12 @@ fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewp
     let pt = match focus {
         Focus::Vehicle(vehicle) => {
             vp.follow_vehicle = vehicle;
-            let pool = vehicle_base::pool(crate::services_assert::shared());
-            let veh =
-                vehicle_base::get_asserted(&pool, vehicle).expect("a view follows a live vehicle");
-            map_xyz_to_viewport(&vp, veh.x_pos(), veh.y_pos(), veh.z_pos())
+            vehicle_place(&vp, vehicle)
         }
         // No tile? Use center of main viewport.
         Focus::Tile(TileIndex::INVALID_TILE) => {
-            // SAFETY: The main window has a viewport, and nothing changes it here.
-            let main = unsafe { (services().main_viewport)().read() };
+            let main = get_main_window().viewport();
+            let main = main.expect("the main window has a viewport").get();
 
             // center on same place as main window (zoom is maximum, no adjustment needed)
             Point {
@@ -277,7 +285,12 @@ fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewp
             let map = shared.map();
             let x = map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed();
             let y = map.tile_y(tile).wrapping_mul(TILE_SIZE).cast_signed();
-            map_xyz_to_viewport(&vp, x, y, get_slope_pixel_z(shared, x, y, false))
+            map_xyz_to_viewport(
+                &vp,
+                x,
+                y,
+                crate::movement::get_slope_pixel_z(shared, x, y, false),
+            )
         }
     };
 
@@ -834,6 +847,11 @@ pub(crate) fn mark_tile_dirty_with_bridge(
 ) {
     let height = World::new(shared).tile_height(tile);
     mark_tile_dirty_at_height(shared, tile, bridge_level_offset, height);
+}
+
+/// `MarkTileDirtyByTile(tile)` for a caller that already holds the map view.
+fn mark_tile_dirty_in(world: &World<'_>, tile: TileIndex) {
+    mark_tile_dirty_at_height(world.shared, tile, 0, world.tile_height(tile));
 }
 
 /// `MarkTileDirtyByTile(tile)`: mark a tile given by its index dirty for repaint.

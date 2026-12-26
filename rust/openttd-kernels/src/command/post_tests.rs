@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The order of effects of one post, over recording tables: `CmdScrollViewport`, whose first
-//! argument is a tile and whose execution is two window calls.
+//! argument is a tile and whose execution ends the active tool and scrolls the main view.
 use super::{
     CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
 };
@@ -8,21 +8,29 @@ use crate::command_type::{
     CommandFlag, CommandFlags, CommandType, Commands, DoCommandFlag, DoCommandFlags,
 };
 use crate::company_type::Owner;
+use crate::geometry_type::Rect;
 use crate::network_command::CommandCallback;
 use crate::script_instance::{Raised, ScriptUnwind};
 use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
+use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::strings_type::StringID;
 use crate::test_kit::{FAKE_COMMAND_COSTS, leak};
 use crate::test_tables::const_true0;
 use crate::tile_type::TileIndex;
+use crate::tilehighlight_type::HighLightStyle;
 use crate::town_type::TownID;
+use crate::viewport::placing::set_object_to_place;
 use crate::viewport_cmd::CmdScrollViewport;
-use crate::viewport_type::ViewportScrollTarget;
-use crate::window_func::testing::{Effect as Window, observe, take};
+use crate::viewport_type::{ViewportRef, ViewportScrollTarget};
+use crate::window_func::testing::{open_window, take};
+use crate::window_gui::{WindowHandlerTable, WindowRecord};
+use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::{Cell, RefCell};
 
 /// The tile (3, 5) of the 64 by 64 map.
 const TILE: TileIndex = TileIndex::from_base(5 * 64 + 3);
+/// The middle of that tile in the middle of the main view, of 2560 by 1920 at this zoom.
+const SCROLLED: &str = "scroll to -1024 -384";
 
 /// `{CommandFlag::Deity}`, the flag this test's current company needs.
 extern "C" fn flags(_: u8) -> u16 {
@@ -40,10 +48,24 @@ thread_local! {
     static COMMAND: Cell<Option<&'static CommandServices>> = const { Cell::new(None) };
     static NETWORK: Cell<Option<&'static crate::network_command::Services>> =
         const { Cell::new(None) };
+    /// The view of the main window, and whether its scroll is logged.
+    static MAIN_VIEW: Cell<Option<ViewportRef>> = const { Cell::new(None) };
+    static IS_SCROLLED: Cell<bool> = const { Cell::new(false) };
     static COMPANY: Cell<Option<&'static crate::company::Services>> = const { Cell::new(None) };
 }
 fn log(entry: String) {
+    let scrolled = MAIN_VIEW
+        .get()
+        .is_some_and(|view| view.dest_scrollpos_x() != 0);
+    if scrolled && !IS_SCROLLED.replace(true) {
+        log(format!("scroll to {}", dest_of_main_view()));
+    }
     LOG.with_borrow_mut(|log| log.push(entry));
+}
+/// Where the main view goes, in its coordinates.
+fn dest_of_main_view() -> String {
+    let view = MAIN_VIEW.get().expect("the main window has a view");
+    format!("{} {}", view.dest_scrollpos_x(), view.dest_scrollpos_y())
 }
 extern "C" fn networking() -> bool {
     NETWORKING.get()
@@ -142,19 +164,58 @@ fn install() {
     }));
     crate::company_func::set_current_company(Owner::OWNER_DEITY);
     crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+    crate::viewport::testing::bind_shared(shared);
+    crate::viewport::testing::bind_window_openers();
     crate::texteff::testing::take();
     take();
-    observe(Some(|effect| match effect {
-        Window::ResetObjectToPlace => log("reset object".to_owned()),
-        Window::ScrollMainWindowToTile(tile, instant) => {
-            log(format!("scroll {} {instant}", tile.base()));
-        }
-        effect => log(format!("{effect:?}")),
-    }));
+    let screen = Rect {
+        left: 0,
+        top: 0,
+        right: 640,
+        bottom: 480,
+    };
+    let number = WindowNumber::from_base(0);
+    let main = open_window(
+        WindowClass::WC_MAIN_WINDOW,
+        number,
+        screen,
+        Some(crate::viewport::testing::view(screen)),
+        &NO_TOOL_CALLBACKS,
+    );
+    open_window(TOOL_WINDOW, number, screen, None, &TOOL_CALLBACKS);
+    MAIN_VIEW.set(main.viewport());
 }
+
+/// The window of the tool that is active before each post.
+const TOOL_WINDOW: WindowClass = WindowClass::WC_BUILD_TOOLBAR;
+extern "C" fn abort_tool(_: *mut WindowRecord) {
+    log("reset object".to_owned());
+}
+extern "C" fn abort_no_tool(_: *mut WindowRecord) {}
+/// Without a tool the main window is the one that is told.
+static NO_TOOL_CALLBACKS: WindowHandlerTable = WindowHandlerTable {
+    on_place_object_abort: abort_no_tool,
+    ..WindowHandlerTable::TEST_TABLE
+};
+static TOOL_CALLBACKS: WindowHandlerTable = WindowHandlerTable {
+    on_place_object_abort: abort_tool,
+    ..WindowHandlerTable::TEST_TABLE
+};
 
 /// Post the scroll with a message and a callback; whether it succeeded, and its effects.
 fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
+    // The post scrolls from the map's corner, which `log` sees with the next entry.
+    let view = MAIN_VIEW.get().expect("the main window has a view");
+    view.set_dest_scrollpos_x(0);
+    IS_SCROLLED.set(false);
+    set_object_to_place(
+        SPR_CURSOR_MOUSE,
+        PAL_NONE,
+        HighLightStyle::HT_NONE,
+        TOOL_WINDOW,
+        WindowNumber::from_base(0),
+    );
+    LOG.take();
     let succeeded = CmdScrollViewport {
         tile: TILE,
         target,
@@ -179,7 +240,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             true,
             vec![
                 "reset object".to_owned(),
-                format!("scroll {tile} false"),
+                SCROLLED.to_owned(),
                 format!("callback 13 {cmd} {tile} true"),
             ]
         )

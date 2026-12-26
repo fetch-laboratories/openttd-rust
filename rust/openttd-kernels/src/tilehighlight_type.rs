@@ -15,7 +15,7 @@ use crate::window_type::{WindowClass, WindowNumber};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HighLightStyle(u16);
-crate::enum_type::impl_underlying!(HighLightStyle, u16; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(HighLightStyle, u16; to_underlying, from_underlying);
 
 impl HighLightStyle {
     /// default
@@ -24,10 +24,19 @@ impl HighLightStyle {
     pub const HT_RECT: Self = Self(0x010);
     /// point (lower land, raise land, level land, ...)
     pub const HT_POINT: Self = Self(0x020);
+    /// special mode used for highlighting while dragging (and for tunnels/docks)
+    pub const HT_SPECIAL: Self = Self(0x030);
+    /// dragging items in the depot windows
+    pub const HT_DRAG: Self = Self(0x040);
     /// used for autorail highlighting (longer stretches), lower bits: direction
     pub const HT_LINE: Self = Self(0x008);
     /// autorail (one piece), lower bits: direction
     pub const HT_RAIL: Self = Self(0x080);
+    /// vehicle is accepted as target as well (bitmask)
+    pub const HT_VEHICLE: Self = Self(0x100);
+    /// Also allow 'diagonal rectangles'. Only usable in combination with [`Self::HT_RECT`] or
+    /// [`Self::HT_POINT`].
+    pub const HT_DIAGONAL: Self = Self(0x200);
     /// Mask for the tile drag-type modes.
     pub const HT_DRAG_MASK: Self = Self(0x0F8);
 
@@ -54,6 +63,16 @@ impl HighLightStyle {
     pub(crate) const fn any(self, flags: Self) -> bool {
         self.0 & flags.0 != 0
     }
+
+    /// These flags and those of `flags`.
+    pub(crate) const fn with(self, flags: Self) -> Self {
+        Self(self.0 | flags.0)
+    }
+
+    /// These flags but for those of `flags`.
+    pub(crate) const fn without(self, flags: Self) -> Self {
+        Self(self.0 & !flags.0)
+    }
 }
 
 impl std::ops::BitAnd for HighLightStyle {
@@ -64,18 +83,56 @@ impl std::ops::BitAnd for HighLightStyle {
 }
 
 /// `ViewportPlaceMethod`: viewport place method (type of highlighted area and placed objects).
-/// Only C++ names its values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewportPlaceMethod(u8);
-crate::enum_type::impl_underlying!(ViewportPlaceMethod, u8; from_underlying);
+crate::enum_type::impl_underlying!(ViewportPlaceMethod, u8; to_underlying, from_underlying);
+impl ViewportPlaceMethod {
+    /// drag in X or Y direction
+    pub const VPM_X_OR_Y: Self = Self(0);
+    /// drag only in X axis
+    pub const VPM_FIX_X: Self = Self(1);
+    /// drag only in Y axis
+    pub const VPM_FIX_Y: Self = Self(2);
+    /// area of land in X and Y directions
+    pub const VPM_X_AND_Y: Self = Self(3);
+    /// area of land of limited size
+    pub const VPM_X_AND_Y_LIMITED: Self = Self(4);
+    /// drag only in horizontal direction
+    pub const VPM_FIX_HORIZONTAL: Self = Self(5);
+    /// drag only in vertical direction
+    pub const VPM_FIX_VERTICAL: Self = Self(6);
+    /// Drag only in X axis with limited size
+    pub const VPM_X_LIMITED: Self = Self(7);
+    /// Drag only in Y axis with limited size
+    pub const VPM_Y_LIMITED: Self = Self(8);
+    /// all rail directions
+    pub const VPM_RAILDIRS: Self = Self(0x40);
+    /// similar to `VPM_RAILDIRS`, but with different cursor
+    pub const VPM_SIGNALDIRS: Self = Self(0x80);
+
+    /// Whether a flag of `flags` is set.
+    pub(crate) const fn any(self, flags: Self) -> bool {
+        self.0 & flags.0 != 0
+    }
+
+    /// This method and the flags of `flags`.
+    pub(crate) const fn with(self, flags: Self) -> Self {
+        Self(self.0 | flags.0)
+    }
+
+    /// This method but for the flags of `flags`.
+    pub(crate) const fn without(self, flags: Self) -> Self {
+        Self(self.0 & !flags.0)
+    }
+}
 
 /// `ViewportDragDropSelectionProcess`: drag and drop selection process, or, what to do with an
 /// area of land when you've selected it. Only C++ names its values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewportDragDropSelectionProcess(u8);
-crate::enum_type::impl_underlying!(ViewportDragDropSelectionProcess, u8; from_underlying);
+crate::enum_type::impl_underlying!(ViewportDragDropSelectionProcess, u8; to_underlying, from_underlying);
 
 crate::abi::shared_records! {
     fn abi_record;

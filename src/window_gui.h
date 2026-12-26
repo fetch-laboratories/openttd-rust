@@ -10,6 +10,8 @@
 #ifndef WINDOW_GUI_H
 #define WINDOW_GUI_H
 
+#include "tilehighlight_type.h"
+#include "rust/viewport_ffi.h"
 #include "vehiclelist.h"
 #include "vehicle_type.h"
 #include "viewport_type.h"
@@ -1033,7 +1035,7 @@ enum SpecialMouseMode : uint8_t {
 	WSM_PRESIZE,  ///< Presizing mode (docks, tunnels).
 	WSM_DRAGGING, ///< Dragging mode (trees).
 };
-extern SpecialMouseMode _special_mouse_mode;
+extern "C" SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse, which Rust stores.
 
 void SetFocusedWindow(Window *w);
 
@@ -1051,5 +1053,41 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 	openttd_rust_scroll_rect(&r, static_cast<const NWidgetScrollbar *>(&sb), resize_step);
 	return r;
 }
+
+/* The faces of `viewport/movement.rs` and `viewport/placing.rs` that take a window; the others are in viewport_func.h and tilehighlight_func.h. */
+
+/**
+ * Cancel viewport vehicle following, and raise follow location widget if needed.
+ * @param viewport_window Window of this viewport.
+ */
+inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
+
+inline Point GetTileZoomCenterWindow(bool in, Window *w)
+{
+	Point pt;
+	openttd_rust_get_tile_zoom_center_window(in, w, &pt);
+	return pt;
+}
+
+inline void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out) { openttd_rust_handle_zoom_message(w, &vp, widget_zoom_in, widget_zoom_out); }
+
+/**
+ * Is a xy position inside the viewport of the window?
+ * @param w Window to examine its viewport
+ * @param x X coordinate of the xy position
+ * @param y Y coordinate of the xy position
+ * @return Pointer to the viewport if the xy position is in the viewport of the window,
+ *         otherwise \c nullptr is returned.
+ */
+inline Viewport *IsPtInWindowViewport(const Window *w, int x, int y)
+{
+	Viewport *vp = w->viewport.get();
+	return vp != nullptr && openttd_rust_is_pt_in_viewport(vp, x, y) != 0 ? vp : nullptr;
+}
+
+inline bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false) { return openttd_rust_scroll_window_to(x, y, z, w, instant) != 0; }
+inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
+inline void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Window *w) { openttd_rust_set_object_to_place_wnd(icon, pal, mode, w); }
+inline void UpdateViewportPosition(Window *w, uint32_t delta_ms) { openttd_rust_update_viewport_position(w, delta_ms); }
 
 #endif /* WINDOW_GUI_H */

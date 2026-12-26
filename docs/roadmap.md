@@ -78,15 +78,13 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
+Running beside the ports, without a slot: **#1447 PR 2a** (scenes of every tile type), **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed, waiting only for a slot:
-1. **#1405** (screenshots, image import; 4,700 to 5,300), in phase 4. Its import half can start now, its screenshots after #1404 PR 2 (#1548). It changes two workflow files, so root reads them and requests its bootstrap Full.
-2. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
-
-Being planned: **#1447 PRs 2 and 3** (tile drawing; PR 1 merged at m387).
+1. **#730 PR 1** (network: connecting and server names; 2,700 to 3,600), which ends #693's retries. **#730 PR 2** (client list, chat, RCON, timers; 4,300 to 5,000) runs beside it. Planned anew at merge 379.
 
 Planned and reviewed, waiting on an open port:
+- **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, after PR 2a (their scenes). PR 3b (rail; 2,300 to 2,900) after both.
 - **#1406 PR 2** (filters, save thread, load and save control; about 4,500), after its PR 1, #1399 PR 2 and #1404 PR 2 (#1548); its planner recounts. #1400 PR 2 (startup, the four large service tables, the shared one under #1487) waits for it and #1399 PR 2 (#1321 closed at merge 386), and ends phase 4.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
@@ -126,12 +124,12 @@ An agent holds each; the PR's status comment has its state. There are six [slots
 
 | Port | Waits on |
 | --- | --- |
-| #1507 PR 3a (window list, closing, focus, invalidation, repainting; about 4,200) | Written from #1548's head; merges after it. 3b follows |
-| #1507 PR 2 (widget drawing, scrollbar clicks, sliders, the parser; about 4,800), with a partner if its parts hold | Written from #1548's head; merges after it, in either order with 3a |
-| #1399 PR 2 (57 of the 76 console commands and all aliases; about 4,650) | Nothing. The other 19 commands wait for #730 PR 5 |
+| #1507 PR 3a (window list, closing, focus, invalidation, repainting; about 4,200; #1554) | Its writing; third in line, after #1555. 3b follows |
+| #1507 PR 2 (widget drawing, scrollbar clicks, sliders, the parser; about 4,800; #1555) | Its re-check and `native`, then one small base update; second in line, after #1550 |
+| #1399 PR 2 (57 of the 76 console commands and all aliases; about 4,650; #1550) | Its last base update, after merge 388; first in line. The other 19 commands wait for #730 PR 5 |
 | #1406 PR 1 (save codec: the scenario `saveload-formats` and the last C++ descriptor classes; about 2,500) | Nothing. PR 2 follows |
 | #1523 PR 1b (crash handling and the OS layer; about 4,700) | Nothing. #1406 PR 2 is better after it |
-| #1404 PR 2 (movement, placing, highlighting; about 5,200), with a partner if its parts hold | Its last base update, after merge 387; #1548. It goes next: #1507 PRs 2 and 3a and #1399 PR 2 (#1550) wait for it |
+| #1405 (screenshots, image import; 4,700 to 5,300; it closes the issue) | Nothing. It changes two workflow files: root reads them and requests its bootstrap Full |
 
 | Work | State | Next action |
 | --- | --- | --- |
