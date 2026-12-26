@@ -28,6 +28,7 @@ oldloader-ttd
 oldloader-ttdp
 oldloader-ttdp-grf
 saveload-load-errors
+saveload-formats
 files-search-and-scan
 fonts
 text-layout
@@ -136,6 +137,7 @@ script-host-strings-error
 script-discovery
 script-discovery-reload
 console-parser
+console-commands
 stations-stale-refresh
 stations-stale-release
 stations-airport-definitions
