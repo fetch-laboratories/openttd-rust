@@ -38,7 +38,7 @@ pub(crate) fn un_scale_gui(value: i32) -> i32 {
 /// `value` is the pixel amount at `ZOOM_BASE` (traditional "normal" interface size); returns the
 /// pixel amount at the current interface size.
 pub(crate) fn scale_sprite_trad(value: i32) -> i32 {
-    un_scale_gui(value * ZOOM_BASE)
+    un_scale_gui(value.wrapping_mul(ZOOM_BASE))
 }
 
 /// `ScaleGUITrad`: scale traditional pixel dimensions to GUI zoom level.

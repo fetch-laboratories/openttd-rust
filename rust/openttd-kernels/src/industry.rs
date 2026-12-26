@@ -59,6 +59,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_tick::tick_counter;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
@@ -1771,7 +1772,7 @@ fn plant_farm_field(
         if is_suitable_for_farm_field(&world, cur_tile, true, true) {
             world.make_field(cur_tile, field_type, industry);
             world.set_clear_counter(cur_tile, counter);
-            (svc.shared().mark_dirty)(cur_tile.base());
+            mark_tile_dirty_by_tile(svc.shared(), cur_tile);
         }
     }
     let mut kind = 3;

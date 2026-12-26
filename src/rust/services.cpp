@@ -13,7 +13,6 @@
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
-#include "services_viewport.h"
 #include "station_command_ffi.h"
 #include "station_catchment_ffi.h"
 #include "road_command_ffi.h"
@@ -165,10 +164,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		return reinterpret_cast<const uint8_t *>(str.data());
 	},
 	.utf8_length = RustUtf8Length,
-	/* Presentation: dirty marks and cost animation. */
+	/* Presentation: cost animation. */
 	.cost_animation = RustCostOrIncomeAnimation,
-	.mark_dirty = RustMarkTileDirty,
-	.mark_dirty_height = RustMarkTileDirtyHeight,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,

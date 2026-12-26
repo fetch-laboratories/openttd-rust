@@ -89,6 +89,7 @@ use crate::vehicle::scheduler::SchedulerServices;
 use crate::vehicle::{VehicleRef, VehicleServices, get_direction_towards, get_new_vehicle_pos};
 use crate::vehicle_base::{VehState, VehStates, is_ground_vehicle};
 use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::viewport::mark_tile_dirty_by_tile;
 use std::ptr::NonNull;
 
 /// Delay counter for considering the next disaster.
@@ -850,7 +851,7 @@ fn destruct_industry(t: &Tables<'_>, i: *mut Industry) {
     for tile in Map::iterate(world.types.count()) {
         if crate::industry::tile_belongs_to_industry(&world, tile, index) {
             world.reset_industry_construction_stage(tile);
-            (t.shared.mark_dirty)(tile.base());
+            mark_tile_dirty_by_tile(t.shared, tile);
         }
     }
 }

@@ -87,6 +87,7 @@ use crate::transport_type::TransportType;
 use crate::vehicle_base::{TILE_AXIAL_DISTANCE, TILE_CORNER_DISTANCE, VehState};
 use crate::vehicle_func::{has_vehicle_on_tile, vehicles_on_tile};
 use crate::vehicle_type::VehicleType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
@@ -589,7 +590,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared, tile);
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
     fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {

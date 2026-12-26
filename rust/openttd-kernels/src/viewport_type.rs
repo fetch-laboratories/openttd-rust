@@ -7,6 +7,7 @@
 
 //! Types related to viewports (`viewport_type.h`).
 
+use crate::vehicle_type::VehicleID;
 use crate::zoom_type::ZoomLevel;
 
 /// `ViewportScrollTarget`: target of the viewport scrolling GS method.
@@ -23,33 +24,53 @@ impl ViewportScrollTarget {
     pub const VST_CLIENT: Self = Self(2);
 }
 
-/// `Viewport`: data structure for viewport, display of a part of the world. C++ owns every record
-/// (`window_gui.h`) until #1404.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct Viewport {
-    /// Screen coordinate left edge of the viewport
-    pub left: i32,
-    /// Screen coordinate top edge of the viewport
-    pub top: i32,
-    /// Screen width of the viewport
-    pub width: i32,
-    /// Screen height of the viewport
-    pub height: i32,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `Viewport`: data structure for viewport, display of a part of the world, with the members
+    /// of the window's `ViewportData`.
+    ///
+    /// A viewport is either following a vehicle (its id in then in `follow_vehicle`), or it aims
+    /// to display a specific location `dest_scrollpos_x`, `dest_scrollpos_y`
+    /// (`follow_vehicle` is then `VehicleID::Invalid()`). The actual location being shown is
+    /// `scrollpos_x`, `scrollpos_y`.
+    #[derive(Clone, Copy, Debug)]
+    "ViewportRecord" ["viewport"] => pub struct Viewport {
+        /// Screen coordinate left edge of the viewport
+        pub left: i32,
+        /// Screen coordinate top edge of the viewport
+        pub top: i32,
+        /// Screen width of the viewport
+        pub width: i32,
+        /// Screen height of the viewport
+        pub height: i32,
 
-    /// Virtual left coordinate
-    pub virtual_left: i32,
-    /// Virtual top coordinate
-    pub virtual_top: i32,
-    /// width << zoom
-    pub virtual_width: i32,
-    /// height << zoom
-    pub virtual_height: i32,
+        /// Virtual left coordinate
+        pub virtual_left: i32,
+        /// Virtual top coordinate
+        pub virtual_top: i32,
+        /// width << zoom
+        pub virtual_width: i32,
+        /// height << zoom
+        pub virtual_height: i32,
 
-    /// The zoom level of the viewport.
-    pub zoom: ZoomLevel,
-    /// `std::shared_ptr<LinkGraphOverlay>`, which only C++ uses.
-    pub overlay: [usize; 2],
+        /// The zoom level of the viewport.
+        pub zoom: ZoomLevel => "ZoomLevel",
+
+        /// Vehicle to follow if following a vehicle, `VehicleID::Invalid()` otherwise.
+        pub follow_vehicle: VehicleID => "VehicleID",
+        /// Currently shown x coordinate (virtual screen coordinate of topleft corner of the
+        /// viewport).
+        pub scrollpos_x: i32,
+        /// Currently shown y coordinate (virtual screen coordinate of topleft corner of the
+        /// viewport).
+        pub scrollpos_y: i32,
+        /// Current destination x coordinate to display (virtual screen coordinate of topleft
+        /// corner of the viewport).
+        pub dest_scrollpos_x: i32,
+        /// Current destination y coordinate to display (virtual screen coordinate of topleft
+        /// corner of the viewport).
+        pub dest_scrollpos_y: i32,
+    }
 }
 
 /// `TrackedViewportSign`: a viewport sign that tracks whether it is valid for entering into a
@@ -84,18 +105,6 @@ impl TrackedViewportSign {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "Viewport" ["scheduler"] => Viewport {
-        left,
-        top,
-        width,
-        height,
-        virtual_left,
-        virtual_top,
-        virtual_width,
-        virtual_height,
-        zoom,
-        overlay,
-    };
     "TrackedViewportSign" ["signs_base"] => TrackedViewportSign {
         center,
         top,

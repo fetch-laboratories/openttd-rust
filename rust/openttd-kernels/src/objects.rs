@@ -68,6 +68,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
 use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
@@ -626,7 +627,7 @@ pub(crate) fn build_object(
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
         }
-        (c.shared.mark_dirty)(t.base());
+        mark_tile_dirty_by_tile(c.shared, t);
     }
 
     inc_type_count(r#type);
@@ -659,7 +660,7 @@ fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
         // We encode the company HQ size in the animation state.
         let map = c.map();
         map.set_animation_frame(t, map.get_animation_frame(t).wrapping_add(1));
-        (c.shared.mark_dirty)(t.base());
+        mark_tile_dirty_by_tile(c.shared, t);
     }
     crate::witness::hit(crate::witness::OBJECT_HQ_GROW);
 }

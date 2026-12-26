@@ -45,6 +45,7 @@ use crate::table::strings::{
 use crate::tile_map::{set_tile_height, tile_height_in};
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::tilearea::TileIterator;
+use crate::viewport::{mark_tile_dirty_at_height, mark_tile_dirty_by_tile};
 use crate::water_map::WaterClass;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::{addr_of, addr_of_mut};
@@ -56,8 +57,6 @@ pub struct LandscapeServices {
     pub commands: *const CommandServices,
     /// The native `CommandCost` operations.
     pub costs: *const CommandCostServices,
-    /// Native `MarkTileDirtyByTile(tile, 0, height)`.
-    pub mark_dirty_height: extern "C" fn(u32, i32),
     /// The shared service table.
     pub shared: *const Services,
     /// The tables of the tile type procs the two dispatches call.
@@ -1044,11 +1043,11 @@ impl<'a> World<'a> {
         if flags.test(DoCommandFlag::Execute) {
             /* Mark affected areas dirty. */
             for &t in &ts.dirty_tiles {
-                (self.s.mark_dirty)(t.base());
+                mark_tile_dirty_by_tile(self.s, t);
                 let Some(&new_height) = ts.tile_to_new_height.get(&t) else {
                     continue;
                 };
-                (self.a.mark_dirty_height)(t.base(), new_height);
+                mark_tile_dirty_at_height(self.s, t, 0, new_height);
             }
 
             /* change the height */
@@ -1477,7 +1476,6 @@ crate::abi::layouts! {
     "OpenTTDLandscapeCommandServices" ["landscape"] => crate::landscape_cmd::LandscapeServices {
         commands,
         costs,
-        mark_dirty_height,
         shared,
         tile_procs,
     };

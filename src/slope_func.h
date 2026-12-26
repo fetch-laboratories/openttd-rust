@@ -324,6 +324,8 @@ inline Foundation HalftileFoundation(Corner corner)
 	return static_cast<Foundation>(static_cast<uint>(FOUNDATION_HALFTILE_W) + static_cast<uint>(corner));
 }
 
+extern "C" const uint8_t _slope_to_sprite_offset[32]; ///< landscape slope => sprite
+
 /**
  * Returns the #Sprite offset for a given #Slope.
  *
@@ -332,7 +334,6 @@ inline Foundation HalftileFoundation(Corner corner)
  */
 inline uint SlopeToSpriteOffset(Slope s)
 {
-	extern const uint8_t _slope_to_sprite_offset[32];
 	return _slope_to_sprite_offset[s];
 }
 

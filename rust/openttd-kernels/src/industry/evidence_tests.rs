@@ -136,8 +136,8 @@ fn industry() -> *mut Industry {
     INDUSTRY_POOL.get(IndustryID::from_base(0))
 }
 
-extern "C" fn mark_dirty(tile: u32) {
-    record([3, tile, 0, 0]);
+fn mark_dirty(tile: TileIndex) {
+    record([3, tile.base(), 0, 0]);
 }
 /// The fixture's shared table, which `tables` leaks; the sound stub reads the map through it.
 static SHARED_TABLE: AtomicPtr<crate::services::Services> = AtomicPtr::new(ptr::null_mut());
@@ -280,7 +280,7 @@ use crate::test_kit::leak;
 fn tables() -> Tables {
     crate::industrytype::clear_test_overrides();
     let mut shared = SHARED;
-    shared.mark_dirty = mark_dirty;
+    crate::viewport::testing::observe_marks(mark_dirty);
     shared.sprite_groups = resolver_table;
     shared.map = crate::map_func::fixture::statics();
     shared.station_catchment = catchment;

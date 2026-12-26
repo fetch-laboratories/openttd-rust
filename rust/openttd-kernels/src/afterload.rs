@@ -41,6 +41,7 @@ pub(crate) mod sequence;
 pub(crate) mod vehicles;
 
 use crate::settings_type::settings_game;
+use crate::viewport::mark_tile_dirty_by_tile;
 use std::ffi::CStr;
 
 use crate::airport::AirportTypes;
@@ -169,7 +170,7 @@ fn set_water_class_depending_on_surroundings(
     }
 
     /* Mark tile dirty in all cases */
-    (s.mark_dirty)(t.base());
+    mark_tile_dirty_by_tile(s, t);
 
     let map = w.dimensions;
     let max_y = Map::max_y(w.size_y());
@@ -2833,14 +2834,9 @@ mod tests {
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        /// The tiles marked dirty.
-        static DIRTY: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
         /// The fixture map's water regions.
         static REGIONS: RefCell<crate::water_regions::Regions> =
             RefCell::new(crate::water_regions::Regions::new(64, 64));
-    }
-    extern "C" fn mark_dirty(tile: u32) {
-        DIRTY.with_borrow_mut(|tiles| tiles.push(tile));
     }
     extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
         REGIONS.with(RefCell::as_ptr).cast()
@@ -2886,7 +2882,6 @@ mod tests {
     fn old_objects() -> TestMap {
         let mut map = TestMap::new(6, 6).with_shared(|s| {
             s.company_identity = company_identity;
-            s.mark_dirty = mark_dirty;
             s.water_services = water_services;
         });
         for (tile, r#type, offset, m2) in [
@@ -3067,12 +3062,15 @@ mod tests {
             town: std::ptr::null(),
         };
         let previous = crate::animated_tile::exchange(&raw const animated);
-        DIRTY.take();
+        crate::viewport::testing::take_marked_tiles();
         assert!(make_objects(map.shared(), &pool));
         crate::animated_tile::exchange(previous);
         // `DoClearSquare` makes each clear grass and marks it dirty.
         let cleared = [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65];
-        assert_eq!(DIRTY.take(), cleared);
+        assert_eq!(
+            crate::viewport::testing::take_marked_tiles(),
+            cleared.map(TileIndex::from_base)
+        );
         for tile in cleared {
             map.with_world(|w| {
                 assert!(w.is_tile_type(TileIndex::from_base(tile), TileType::MP_CLEAR));

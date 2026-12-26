@@ -215,10 +215,8 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     network_client_info: unreachable1,
     string_data: unreachable2,
     utf8_length: unreachable2,
-    // Presentation: sound, dirty marks and cost animation.
+    // Presentation: cost animation.
     cost_animation: unreachable4,
-    mark_dirty: unreachable1,
-    mark_dirty_height: unreachable2,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,
@@ -321,7 +319,6 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     crate::landscape_cmd::LandscapeServices {
         commands: ptr::null(),
         costs: ptr::null(),
-        mark_dirty_height: unreachable2,
         shared: ptr::null(),
         tile_procs: ptr::null(),
     };
@@ -534,7 +531,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     visits: ptr::null(),
     world: unreachable0,
 
-    display_opt: ptr::null(),
     file_to_saveload_abstract: ptr::null(),
     is_network_server: ptr::null_mut(),
 

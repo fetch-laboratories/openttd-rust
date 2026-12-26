@@ -75,18 +75,6 @@ inline uint TilePixelHeight(Tile tile)
 }
 
 /**
- * Returns the height of a tile in pixels, also for tiles outside the map (virtual "black" tiles).
- *
- * @param x X coordinate of the tile, may be outside the map.
- * @param y Y coordinate of the tile, may be outside the map.
- * @return The height in pixels in the same unit as TilePixelHeight.
- */
-inline uint TilePixelHeightOutsideMap(int x, int y)
-{
-	return TileHeightOutsideMap(x, y) * TILE_HEIGHT;
-}
-
-/**
  * Get the tiletype of a given tile.
  *
  * @param tile The tile to get the TileType
@@ -292,7 +280,6 @@ inline std::tuple<Slope, int> GetTilePixelSlope(TileIndex tile)
 	return {s, h * TILE_HEIGHT};
 }
 
-std::tuple<Slope, int> GetTilePixelSlopeOutsideMap(int x, int y);
 
 /**
  * Get bottom height of the tile

@@ -29,6 +29,6 @@ void VpSetPlaceSizingLimit(int limit);
 
 void UpdateTileSelection();
 
-extern TileHighlightData _thd;
+extern "C" TileHighlightData _thd;
 
 #endif /* TILEHIGHLIGHT_FUNC_H */

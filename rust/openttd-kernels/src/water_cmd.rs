@@ -51,6 +51,7 @@ use crate::tile_map::{get_tropic_zone, tile_height_in};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileIterator;
 use crate::town::make_default_name;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
@@ -259,7 +260,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.shared, tile);
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {

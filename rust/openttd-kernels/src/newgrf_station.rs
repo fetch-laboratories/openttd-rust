@@ -56,6 +56,7 @@ use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
 use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
 use crate::strings_type::StringID;
+use crate::viewport::mark_tile_dirty_by_tile;
 
 use crate::station_type::{
     RoadStopType, StationAnimationTrigger, StationRandomTrigger, StationRandomTriggers,
@@ -2126,7 +2127,7 @@ pub(crate) fn trigger_station_randomisation(
                     random_bits |= (random_func::random() & reseed) as u8;
                     world.set_station_tile_random_bits(tile, random_bits);
 
-                    (shared.mark_dirty)(tile.base());
+                    mark_tile_dirty_by_tile(shared, tile);
                 }
             }
         }

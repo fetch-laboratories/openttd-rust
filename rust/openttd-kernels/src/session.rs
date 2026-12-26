@@ -130,8 +130,6 @@ pub struct Services {
     /// The world generation's table.
     pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
 
-    /// `&_display_opt`.
-    pub display_opt: *const u8,
     /// `&_file_to_saveload.ftype.abstract`.
     pub file_to_saveload_abstract: *const AbstractFileType,
     /// `&_is_network_server`.
@@ -279,28 +277,22 @@ impl Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
     }
-    /// `_display_opt`; one field-sized load.
-    #[expect(unsafe_code, reason = "a load through the address C++ binds")]
-    fn display_opt(&self) -> u8 {
-        // SAFETY: The module's contract: the process-lifetime global, serialized.
-        unsafe { self.display_opt.read() }
-    }
     /// `_file_to_saveload.ftype.abstract`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     pub(crate) fn file_to_saveload_abstract(&self) -> AbstractFileType {
-        // SAFETY: As `display_opt`.
+        // SAFETY: The module's contract: the process-lifetime global, serialized.
         unsafe { self.file_to_saveload_abstract.read() }
     }
     /// `_is_network_server`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn is_network_server(&self) -> bool {
-        // SAFETY: As `display_opt`.
+        // SAFETY: As `file_to_saveload_abstract`.
         unsafe { self.is_network_server.read() }
     }
     /// `_is_network_server = value`; one field-sized store.
     #[expect(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_is_network_server(&self, value: bool) {
-        // SAFETY: As `display_opt`.
+        // SAFETY: As `file_to_saveload_abstract`.
         unsafe { self.is_network_server.write(value) }
     }
 }
@@ -1610,10 +1602,7 @@ impl<'a> Session<'a> {
     pub(crate) fn game_loop_end(&self) {
         let s = self.s;
         if pause_mode().none()
-            && crate::bitmath_func::has_bit(
-                s.display_opt(),
-                DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
-            )
+            && crate::transparency::is_displayed(DisplayOptions::DO_FULL_ANIMATION)
         {
             crate::palette::do_palette_animations();
         }
@@ -1710,7 +1699,6 @@ crate::abi::layouts! {
         visits,
         world,
 
-        display_opt,
         file_to_saveload_abstract,
         is_network_server,
 

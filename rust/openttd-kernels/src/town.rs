@@ -109,6 +109,7 @@ use crate::town_type::{
     TownExpandMode, TownExpandModes, TownID, TownLayout,
 };
 use crate::transport_type::TransportType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
@@ -2434,7 +2435,7 @@ impl Engine<'_> {
         if house::building_flags(house).test(BuildingFlag::IsAnimated) {
             crate::animated_tile::add_animated_tile(tile, false);
         }
-        (self.services.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.services, tile);
     }
     /// `MakeTownHouse`: write house information into the map. For multi-tile
     /// houses, all tiles are marked; `tile` is the northern-most tile.
