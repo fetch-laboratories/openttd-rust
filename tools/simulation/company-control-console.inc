@@ -75,6 +75,8 @@ extern "C" void __wrap__Z14SetWindowDirty11WindowClass12WindowNumber(WindowClass
 	CompanyControlEvent("dirty", cls, number);
 	__real__Z14SetWindowDirty11WindowClass12WindowNumber(cls, number);
 }
+#ifndef WITH_RUST
+/* The candidate runs the nested command in Rust. */
 extern "C" CommandCost __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(DoCommandFlags, VehicleID, uint16_t, bool, bool);
 extern "C" CommandCost __wrap__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(DoCommandFlags flags, VehicleID id, uint16_t interval, bool custom, bool percent)
 {
@@ -85,6 +87,7 @@ extern "C" CommandCost __wrap__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFla
 	}
 	return __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(flags, id, interval, custom, percent);
 }
+#endif
 /** The key at `i` of the company's allow list. */
 static std::string_view CompanyControlKey(const Company *c, size_t i)
 {
