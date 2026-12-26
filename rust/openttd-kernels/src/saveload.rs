@@ -92,6 +92,7 @@ use descriptor::{CompatTable, Descriptor, Table, View};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SaveOrLoadResult(u8);
+crate::enum_type::impl_underlying!(SaveOrLoadResult, u8; to_underlying);
 impl SaveOrLoadResult {
     /// Completed successfully.
     pub(crate) const SL_OK: Self = Self(0);

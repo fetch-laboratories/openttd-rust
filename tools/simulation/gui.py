@@ -15,6 +15,7 @@ import array
 import contextlib
 import filecmp
 import json
+import math
 import os
 import shutil
 import sys
@@ -103,6 +104,13 @@ def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Ste
     return with_ctrl(step) if ctrl else step
 
 
+def double_click(label: str, x: int, y: int, wait: int = 10) -> Step:
+    step = click(label, x, y, wait)
+    return replace(
+        step, what=f"double {step.what}", act=(*step.act, "round 2", *step.act)
+    )
+
+
 def drag(
     label: str,
     start: tuple[int, int],
@@ -131,6 +139,29 @@ def drag(
         act,
         wait,
     )
+
+
+def sweep(
+    label: str, start: tuple[int, int], end: tuple[int, int], *widths: int
+) -> Step:
+    """A drag that first goes around its start in ellipses of these half widths, which
+    are circles on the ground: a drag in every direction, for the price of the last."""
+    x, y = start
+    angles = [math.pi * i / 8 for i in range(16)]
+    around = [
+        (x + round(width * math.cos(a)), y + round(width * math.sin(a) / 2))
+        for width in widths
+        for a in angles
+    ]
+    step = drag(label, start, end)
+    act = (*step.act[:2], *motions(around), *step.act[2:])
+    return replace(step, what=f"{step.what} by way of circles {widths}", act=act)
+
+
+def during(step: Step, other: Step) -> Step:
+    """A drag with another input just before its button goes up."""
+    act = (*step.act[:-1], *other.act, "round 2", step.act[-1])
+    return replace(step, what=f"{step.what} with {other.what}", act=act)
 
 
 def wheel(label: str, x: int, y: int, notches: int, wait: int = 10) -> Step:
@@ -513,6 +544,75 @@ SCRIPTS = {
             key("main view: make everything opaque", "x"),
             click("main toolbar: end the pause", 10, 11),
             pause("vehicles and moving tiles are drawn again", 60),
+            # What `viewport/movement.rs` does: following a vehicle and what ends it,
+            # and scrolling and zooming below windows and at the limits.
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first", 400, 282),
+            click("road vehicles: close them", 6, 229),
+            double_click("vehicle window: let the main view follow it", 203, 29, 40),
+            drag(
+                "main view: scroll, which ends the following",
+                (400, 300),
+                (300, 340),
+                button=RIGHT,
+            ),
+            double_click(
+                "vehicle window: let the main view follow it again", 203, 29, 40
+            ),
+            key("main view: scroll by a key, which ends it too", "down", held=15),
+            click(
+                "vehicle window: open a view that follows it", 203, 29, 40, ctrl=True
+            ),
+            drag("vehicle window: move it over the view", (100, 29), (330, 180)),
+            drag(
+                "main view: scroll below both, up and left",
+                (100, 400),
+                (150, 440),
+                button=RIGHT,
+            ),
+            drag(
+                "main view: scroll below both, down and right",
+                (150, 440),
+                (60, 400),
+                button=RIGHT,
+            ),
+            wheel("main view: zoom in at a corner", 60, 420, 1),
+            wheel("main view: zoom out at another", 600, 420, -1),
+            wheel("extra view: zoom out off its centre", 40, 200, -1),
+            wheel("extra view: zoom in off its centre", 200, 330, 1),
+            key("close the windows", "delete"),
+            key("open the town directory", "f5"),
+            click("town directory: show the town of Runtston again", 60, 94, 90),
+            menu("map"),
+            click("map menu: open the small map", 130, 25),
+            drag("small map: scroll it", (400, 250), (330, 200), button=RIGHT),
+            click(
+                "town directory: show the town again, which moves the small map",
+                60,
+                94,
+                30,
+            ),
+            key("close the small map and the directory", "delete"),
+            wheel("main view: zoom out to 8x to reach the corners", 320, 240, -2),
+            key("main view: scroll beyond the north corner", "up", held=90),
+            key("main view: scroll beyond the west corner", "left", held=120),
+            key("main view: scroll beyond the south corner", "down", held=120),
+            key("main view: scroll beyond the east corner", "right", held=120),
+            menu("map"),
+            click("map menu: open an extra viewport", 130, 38),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to advanced", 474, 81),
+            click("game options: open the categories", 300, 113),
+            click("game options: show every setting", 300, 150),
+            click("game options: enter the filter", 300, 141),
+            text("game options: filter", "zoom", 20),
+            click("game options: open the largest zoom", 162, 192),
+            click("game options: allow no more than 2x", 162, 206, 30),
+            wheel("main view: zoom in as far as possible", 60, 420, 4),
+            wheel("extra view: zoom in as far as possible", 60, 150, 4),
+            click("game options: open the smallest zoom", 162, 176),
+            click("game options: allow no less than 1x", 170, 210, 30),
         ),
         settings={"gui": {"newgrf_developer_tools": "true"}},
     ),
@@ -587,6 +687,210 @@ SCRIPTS = {
             click("raise land: fail, for the red square", 387, 373, 30),
         ),
         ("CmdLevelLand", "CmdBuildSingleRail", "CmdBuildRailroadTrack", "CmdClearArea"),
+    ),
+    # Tools that take a click or a drag (`viewport/placing.rs`, `viewport/drag.rs`): every
+    # method of dragging with its measuring tip, what ends a drag, and what else a click in
+    # a view does.
+    "gui-placing": Script(
+        "32bpp-anim",
+        (
+            drag("main view: scroll", (400, 400), (100, 200), button=RIGHT),
+            key("make trees invisible", "ctrl+shift+2"),
+            click("main toolbar: end the pause", 10, 11, 4),
+            key("open the finances", "f8"),
+            click("finances: borrow as much as possible", 70, 337, ctrl=True),
+            key("close the finances", "delete"),
+            wheel("main view: zoom in", 450, 200, 1),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose autoroad", 386, 48),
+            sweep(
+                "autoroad: along the X axis, over a slope",
+                (430, 120),
+                (260, 200),
+                40,
+                150,
+            ),
+            sweep(
+                "autoroad: along the Y axis, over a slope", (450, 290), (590, 352), 100
+            ),
+            click("road toolbar: choose the road along the X axis", 342, 48),
+            sweep("road along X: away from the line", (300, 330), (180, 340), 60, 200),
+            click("road toolbar: choose the road along the Y axis", 364, 48),
+            sweep("road along Y: away from the line", (60, 300), (180, 330), 50, 150),
+            during(
+                drag("road along Y: Escape during the drag", (250, 300), (330, 340)),
+                key("during the drag", "escape"),
+            ),
+            click("road toolbar: choose autoroad again", 386, 48),
+            click("road toolbar: choose the tunnel instead", 585, 48),
+            move("tunnel: over a slope", 175, 222),
+            move("tunnel: over flat land", 300, 260),
+            key("close the road toolbar", "delete"),
+            drag("main view: scroll again", (600, 420), (100, 170), button=RIGHT),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the vertical rail", 296, 49),
+            sweep(
+                "vertical rail: around, then to the right of the line",
+                (200, 300),
+                (270, 400),
+                40,
+                160,
+            ),
+            click("rail toolbar: choose the horizontal rail", 340, 49),
+            sweep(
+                "horizontal rail: around, then on the line, over a slope",
+                (150, 420),
+                (420, 420),
+                40,
+                160,
+            ),
+            click("rail toolbar: choose autorail", 386, 49),
+            sweep(
+                "autorail: from the left of a tile",
+                (350, 266),
+                (290, 296),
+                30,
+                40,
+                50,
+                180,
+            ),
+            sweep(
+                "autorail: from the right of a tile",
+                (460, 220),
+                (540, 220),
+                30,
+                40,
+                50,
+                180,
+            ),
+            sweep(
+                "autorail: from the middle of a tile",
+                (400, 340),
+                (400, 400),
+                30,
+                40,
+                50,
+                180,
+            ),
+            click("rail toolbar: choose the signals", 516, 49),
+            sweep("signals: along the rail", (180, 420), (380, 420), 40, 160),
+            click("rail toolbar: choose the station", 488, 49),
+            sweep(
+                "station: larger than the spread, then a small one",
+                (80, 330),
+                (110, 330),
+                300,
+                560,
+            ),
+            click("rail toolbar: choose the rail along the Y axis", 362, 49),
+            drag("rail along Y: build it", (450, 330), (610, 410)),
+            click("rail toolbar: choose the waypoint", 454, 49),
+            sweep(
+                "waypoint: along the X axis, beyond the limit",
+                (350, 266),
+                (350, 266),
+                100,
+                560,
+            ),
+            sweep(
+                "waypoint: along the Y axis, beyond the limit",
+                (512, 361),
+                (512, 361),
+                100,
+                560,
+            ),
+            key("close the rail toolbar", "delete"),
+            click("main view: open the waypoint", 512, 361),
+            click("waypoint window: show its coverage", 118, 138),
+            click("waypoint window: rename it", 17, 29),
+            click("waypoint name: choose to move it", 417, 254),
+            click("main view: move the waypoint's name", 523, 362),
+            key("close the waypoint", "delete"),
+            click("main view: open the station", 80, 330),
+            click("station window: rename it", 17, 29),
+            click("station name: choose to move it", 417, 254),
+            click("main view: move the station's name", 110, 320),
+            click("station window: show its coverage", 125, 142),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 408, 49),
+            click("demolition: a part of the covered station", 80, 330),
+            drag("demolition: the rest of the covered station", (60, 330), (130, 330)),
+            click("rail toolbar: choose the station again", 488, 49),
+            click("station: ask what to join", 480, 270, ctrl=True),
+            move("join window: the selection is frozen", 520, 420),
+            key("close the windows", "delete"),
+            key("open the rail toolbar for a drag", "shift+f7"),
+            click("rail toolbar: choose autorail to be closed", 386, 49),
+            during(
+                drag(
+                    "autorail: the toolbar closes during the drag",
+                    (480, 270),
+                    (560, 310),
+                ),
+                key("during the drag", "delete"),
+            ),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 560, 28),
+            click("landscaping: choose to level land", 537, 49),
+            sweep("level land: around, over a slope", (500, 180), (530, 200), 60, 200),
+            with_ctrl(
+                sweep(
+                    "level land: a diagonal one around", (200, 180), (230, 230), 60, 200
+                )
+            ),
+            key("close the landscaping toolbar", "delete"),
+            key("open the tree window", "shift+f11"),
+            click("tree window: choose a tree", 90, 100),
+            drag("trees: plant an area", (300, 300), (330, 380)),
+            key("close the tree window", "delete"),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the second", 400, 118),
+            click("vehicle window: open its orders", 240, 317),
+            click("road vehicles: open the first", 400, 82),
+            click("road vehicles: close them", 6, 29),
+            click("vehicle window: let the main view go there", 593, 277),
+            click("orders: choose where to go", 380, 366),
+            click("orders: miss the vehicle", 120, 120),
+            click("orders: pick the vehicle, to share its orders", 348, 243, ctrl=True),
+            key("orders: choose nothing", "escape"),
+            click("main view: click it", 364, 251),
+            click("main view: stop it", 372, 253, ctrl=True),
+            key("close the vehicles' windows", "delete"),
+            menu("waterways"),
+            click("waterways menu: open the toolbar", 520, 28),
+            click("waterways toolbar: choose the dock", 585, 49),
+            move("dock: at the shore", 408, 400),
+            move("dock: at another place of the shore", 380, 440),
+            move("dock: over land", 300, 200),
+            key("close the waterways toolbar", "delete"),
+            wheel("main view: zoom out", 320, 240, -2),
+            key("main view: scroll to the south corner", "down", held=40),
+            key("open the rail toolbar at the edge", "shift+f7"),
+            click("rail toolbar: choose the vertical rail at the edge", 296, 49),
+            sweep(
+                "vertical rail: beyond the map's south corner",
+                (278, 215),
+                (278, 230),
+                60,
+                300,
+            ),
+            click("rail toolbar: choose the horizontal rail at the edge", 340, 49),
+            sweep(
+                "horizontal rail: beyond the map's south corner",
+                (278, 215),
+                (278, 215),
+                60,
+                300,
+            ),
+        ),
+        (
+            *("CmdBuildLongRoad", "CmdBuildRailroadTrack", "CmdBuildSignalTrack"),
+            *("CmdBuildRailStation", "CmdBuildRailWaypoint", "CmdMoveWaypointName"),
+            *("CmdMoveStationName", "CmdClearArea", "CmdLevelLand", "CmdPlantTree"),
+            *("CmdCloneOrder", "CmdStartStopVehicle"),
+        ),
+        settings={"gui": {"smooth_scroll": "false"}},
     ),
     # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
     "gui-config-errors": Script(

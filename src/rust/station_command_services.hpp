@@ -17,7 +17,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 	static const OpenTTDStationCommandServices services{
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
-		.catchment_dirty = []() noexcept { MarkCatchmentTilesDirty(); },
 		.close_station_inspect = RustStationCloseInspect,
 		.close_stop_inspect = RustRoadStopCloseInspect,
 		.command = &GetRustCommandServices(),

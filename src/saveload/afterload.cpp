@@ -57,7 +57,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
 		.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
-		.reset_viewport = []() noexcept { ResetViewportAfterLoadGame(); },
 		.road = &GetRustRoadCommandServices(),
 		.savegame_type = &_savegame_type,
 		.session = &GetRustSessionServices(),

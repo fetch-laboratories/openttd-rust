@@ -1017,14 +1017,14 @@ pub(crate) unsafe fn catchment_is_empty(st: *mut BaseStation) -> bool {
 /// `st` is a live station whose catchment the visits do not reset.
 pub(crate) unsafe fn for_each_catchment_tile(
     st: *mut BaseStation,
-    c: &Ctx<'_>,
+    map: Map,
     mut visit: impl FnMut(TileIndex),
 ) {
     let bitmap = unsafe { &raw const (*catchment(st)).tiles };
-    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
+    let mut it = unsafe { BitmapTileIterator::new(bitmap, map) };
     while it.tile() != TileIndex::INVALID_TILE {
         visit(it.tile());
-        unsafe { it.advance(bitmap, c.map) };
+        unsafe { it.advance(bitmap, map) };
     }
 }
 

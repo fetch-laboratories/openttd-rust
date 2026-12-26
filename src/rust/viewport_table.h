@@ -10,6 +10,8 @@
 #define RUST_VIEWPORT_TABLE_H
 #include "call_ffi.h"
 struct DrawPixelInfo;
+struct OpenTTDVehicle;
+struct OpenTTDWindow;
 struct TileInfo;
 struct ViewportRecord;
 #include "abi-table-viewport.h"

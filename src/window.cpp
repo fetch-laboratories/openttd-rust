@@ -97,7 +97,6 @@ uint8_t _scroller_click_timeout = 0;
 bool _scrolling_viewport;  ///< A viewport is being scrolled with the mouse.
 bool _mouse_hovering;      ///< The mouse is hovering over the same point.
 
-SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse.
 
 /**
  * List of all WindowDescs.
@@ -1835,13 +1834,74 @@ static void UpdateWindowWidgetSize(OpenTTDWindow *w, int32_t widget, OpenTTDWidg
 	static_cast<Window *>(w)->UpdateWidgetSize(widget, size->size, size->padding, size->fill, size->resize);
 }
 
+static void WindowOnPlaceDrag(OpenTTDWindow *w, uint8_t select_method, uint8_t select_proc, Point pt) noexcept
+{
+	static_cast<Window *>(w)->OnPlaceDrag(static_cast<ViewportPlaceMethod>(select_method), static_cast<ViewportDragDropSelectionProcess>(select_proc), pt);
+}
+
+static void WindowOnPlaceMouseUp(OpenTTDWindow *w, uint8_t select_method, uint8_t select_proc, Point pt, uint32_t start_tile, uint32_t end_tile) noexcept
+{
+	static_cast<Window *>(w)->OnPlaceMouseUp(static_cast<ViewportPlaceMethod>(select_method), static_cast<ViewportDragDropSelectionProcess>(select_proc), pt, TileIndex{start_tile}, TileIndex{end_tile});
+}
+
+static void WindowOnPlaceObject(OpenTTDWindow *w, Point pt, uint32_t tile) noexcept
+{
+	static_cast<Window *>(w)->OnPlaceObject(pt, TileIndex{tile});
+}
+
+static void WindowOnPlaceObjectAbort(OpenTTDWindow *w) noexcept
+{
+	static_cast<Window *>(w)->OnPlaceObjectAbort();
+}
+
 static const OpenTTDWindowHandler _window_handler{
 	.get_widget_string = GetWindowWidgetString,
 	.is_newgrf_inspectable = IsWindowNewGRFInspectable,
+	.on_place_drag = WindowOnPlaceDrag,
+	.on_place_mouse_up = WindowOnPlaceMouseUp,
+	.on_place_object = WindowOnPlaceObject,
+	.on_place_object_abort = WindowOnPlaceObjectAbort,
 	.update_widget_size = UpdateWindowWidgetSize,
 };
 #include "abi-visit-OpenTTDWindowHandler.hpp"
 bool CheckAbi_window() { return AbiServicesComplete(_window_handler); }
+
+/**
+ * Initialize viewport of the window for use.
+ * @param w Window to use/display the viewport in
+ * @param x Offset of left edge of viewport with respect to left edge window \a w
+ * @param y Offset of top edge of viewport with respect to top edge window \a w
+ * @param width Width of the viewport
+ * @param height Height of the viewport
+ * @param focus Either the tile index or vehicle ID to focus.
+ * @param zoom Zoomlevel to display
+ */
+void InitializeWindowViewport(Window *w, int x, int y,
+	int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
+{
+	assert(w->viewport == nullptr);
+
+	auto vp = std::make_unique<ViewportData>();
+
+	vp->left = x + w->left;
+	vp->top = y + w->top;
+	vp->width = width;
+	vp->height = height;
+
+	const bool follows_vehicle = std::holds_alternative<VehicleID>(focus);
+	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
+	openttd_rust_initialize_viewport(vp.get(), follows_vehicle, target, to_underlying(zoom));
+
+	w->viewport = std::move(vp);
+}
+
+/**
+ * Draw the viewport of this window.
+ */
+void Window::DrawViewport() const
+{
+	openttd_rust_draw_window_viewport(this->viewport.get(), this->left, this->top);
+}
 
 /**
  * Empty constructor, initialization has been moved to #InitNested() called from the constructor of the derived class.
@@ -1914,7 +1974,7 @@ void ResetWindowSystem()
 {
 	UnInitWindowSystem();
 	InitWindowSystem();
-	_thd.Reset();
+	openttd_rust_tile_highlight_reset();
 }
 
 static void DecreaseWindowCounters()
@@ -2797,8 +2857,6 @@ enum MouseClick : uint8_t {
 static constexpr int MAX_OFFSET_DOUBLE_CLICK = 5; ///< How much the mouse is allowed to move to call it a double click
 static constexpr int MAX_OFFSET_HOVER = 5; ///< Maximum mouse movement before stopping a hover event.
 
-extern EventState VpHandlePlaceSizingDrag();
-
 const std::chrono::milliseconds TIME_BETWEEN_DOUBLE_CLICK(500); ///< Time between 2 left clicks before it becoming a double click.
 
 static void ScrollMainViewport(int x, int y)
@@ -2866,7 +2924,7 @@ static void MouseLoop(MouseClick click, int mousewheel)
 	HandlePlacePresize();
 	UpdateTileSelection();
 
-	if (VpHandlePlaceSizingDrag()  == ES_HANDLED) return;
+	if (openttd_rust_vp_handle_place_sizing_drag() != 0) return;
 	if (HandleMouseDragDrop()      == ES_HANDLED) return;
 	if (HandleWindowDragging()     == ES_HANDLED) return;
 	if (HandleActiveWidget()       == ES_HANDLED) return;

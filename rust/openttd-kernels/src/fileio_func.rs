@@ -375,7 +375,7 @@ fn fio_create_directory(name: &[u8]) {
 
 /// `FioRemove`: remove a file, or as `std::filesystem::remove` an empty directory. Returns
 /// whether the file was removed.
-fn fio_remove(filename: &[u8]) -> bool {
+pub(crate) fn fio_remove(filename: &[u8]) -> bool {
     let path = ottd2fs(filename);
     let removed = std::fs::symlink_metadata(&path).and_then(|metadata| {
         if metadata.is_dir() {

@@ -1,7 +1,5 @@
 add_files(
     airporttile_ids.h
-    animcursors.h
-    autorail.h
     bridge_land.h
     clear_land.h
     control_codes.h

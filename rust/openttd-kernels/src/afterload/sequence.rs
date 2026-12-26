@@ -114,8 +114,6 @@ crate::abi::service_table! {
         pub invalidate_all_picker_windows: extern "C" fn(),
         /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
         pub reset_vehicle_viewport_hash: extern "C" fn(),
-        /// `ResetViewportAfterLoadGame()`.
-        pub reset_viewport: extern "C" fn(),
         /// The road command table, for `UpdateNearestTownForRoadTiles`.
         pub road: *const RoadCommandServices,
         /// `&_savegame_type`.
@@ -374,7 +372,7 @@ fn initialize_windows_and_caches(a: &Services) {
     /* Update coordinates of the signs. */
     clear_all_cached_names(s);
     update_all_virt_coords(s);
-    (a.reset_viewport)();
+    crate::saveload::misc_sl::reset_viewport_after_load_game();
 
     if session.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
         companies::scenario_company_years(s);

@@ -536,6 +536,7 @@ mod widgets;
 mod win32;
 mod window_func;
 mod window_gui;
+mod window_openers;
 mod window_type;
 mod witness;
 mod yapf_base;

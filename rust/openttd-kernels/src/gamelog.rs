@@ -436,7 +436,7 @@ pub(crate) fn print(mut proc: impl FnMut(&[u8])) {
 }
 
 /// `PrintConsole`: print the gamelog data to the console.
-fn print_console() {
+pub(crate) fn print_console() {
     print(|s| iconsole_print(CC_WARNING, s));
 }
 
@@ -865,13 +865,6 @@ pub extern "C" fn openttd_rust_gamelog_stop_any_action() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_gamelog_reset() {
     reset();
-}
-
-/// `_gamelog.PrintConsole()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_print_console() {
-    print_console();
 }
 
 /// `_gamelog.Setting(name, oldval, newval)`.

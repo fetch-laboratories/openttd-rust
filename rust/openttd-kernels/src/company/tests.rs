@@ -827,17 +827,9 @@ mod control_tests {
 mod competitor_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
-    use std::cell::Cell;
 
-    thread_local! {
-        static POSTS: Cell<u32> = const { Cell::new(0) };
-    }
     extern "C" fn no() -> bool {
         false
-    }
-    extern "C" fn post_ai(_: *mut crate::session::Frame) -> bool {
-        POSTS.set(POSTS.get() + 1);
-        POSTS.get() != 1
     }
     use crate::test_kit::leak;
     fn services() -> Services {
@@ -917,34 +909,50 @@ mod competitor_tests {
         }
         crate::session::set_game_mode(saved_mode);
     }
+}
 
-    /// The tick clock posts for the timeout in its session, once: a post that throws leaves the
-    /// timeout due, and one that returns fires it.
-    #[test]
-    fn the_timeout_posts_through_the_session() {
-        crate::session::set_game_mode(GameMode::GM_NORMAL);
-        settings_game().difficulty.max_no_competitors.set(1);
-        settings_game().difficulty.competitors_interval.set(1);
-        let services = crate::session::Services {
-            company: leak(services()),
-            post_ai,
-            ..crate::test_tables::SESSION
-        };
-        let session = crate::session::Session::new(&services, std::ptr::null_mut());
-        NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 2));
-        let steps = [1, 2, 3, 4].map(|_| {
-            let result = crate::timer_game_tick::elapsed(&session, 1, std::ptr::null_mut());
-            (result, POSTS.get(), NEW_COMPETITOR_TIMEOUT.has_fired())
-        });
+/// The callbacks of a command table that posts `CMD_COMPANY_CTRL`.
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+mod control_tables {
+    /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
+    /// `ServerSetting`.
+    pub(super) extern "C" fn control_flags(cmd: u8) -> u16 {
+        use crate::command_type::{CommandFlag, CommandFlags};
         assert_eq!(
-            steps,
-            [
-                (Ok(()), 0, false),
-                (Err(()), 1, false),
-                (Ok(()), 2, true),
-                (Ok(()), 2, true)
-            ]
+            cmd,
+            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
         );
+        CommandFlags::from_element(CommandFlag::Spectator)
+            .with(CommandFlags::from_element(CommandFlag::ClientID))
+            .with(CommandFlags::from_element(CommandFlag::NoEst))
+            .base()
+    }
+    pub(super) extern "C" fn control_type(cmd: u8) -> u8 {
+        assert_eq!(
+            cmd,
+            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
+        );
+        crate::command_type::CommandType::ServerSetting.to_underlying()
+    }
+    pub(super) extern "C" fn control_valid(cmd: u8) -> bool {
+        cmd < crate::command_type::Commands::CMD_END.to_underlying()
+    }
+    /// The owner scratch's tables: no tile changes owner in the fixture's world.
+    pub(super) extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices
+    {
+        const TILES: crate::landscape_cmd::TileServices = crate::landscape_cmd::TileServices {
+            owners: &crate::tile_owner::Services::TEST_TABLE,
+            ..crate::test_tables::LANDSCAPE_TILES
+        };
+        const TABLE: crate::landscape_cmd::LandscapeServices =
+            crate::landscape_cmd::LandscapeServices {
+                tile_procs: &TILES,
+                ..crate::test_tables::LANDSCAPE
+            };
+        &TABLE
+    }
+    pub(super) extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
+        &crate::road_cmd::RoadCommandServices::TEST_TABLE
     }
 }
 
@@ -1418,6 +1426,120 @@ mod startup_tests {
                 .map(str::to_owned),
             );
             assert_eq!(traced(), control_expected);
+            disarm_start(info);
+            finish();
+        });
+    }
+
+    thread_local! {
+        static COMMAND: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
+    }
+    extern "C" fn command() -> &'static crate::services::CommandServices {
+        // SAFETY: Leaked by `posting_services` for the test process.
+        unsafe { &*COMMAND.get() }
+    }
+    /// [`services`] of an offline game whose command table posts `CMD_COMPANY_CTRL` over them.
+    fn posting_services() -> &'static Services {
+        use super::control_tables::{
+            control_flags, control_type, control_valid, landscape_commands, road_commands,
+        };
+        let s = services(false, false);
+        crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |_, _| {});
+        let shared = leak(crate::services::Services {
+            map: crate::map_func::fixture::recording().map,
+            road_commands,
+            ..*s.shared
+        });
+        COMMAND.set(leak(crate::services::CommandServices {
+            command_flags: control_flags,
+            command_type: control_type,
+            command_valid: control_valid,
+            landscape_commands,
+            finance: s.finance,
+            shared,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+            ..*crate::script_instance::tests::command()
+        }));
+        crate::command_post::bind(leak(crate::command_post::Services {
+            command,
+            network: network_command,
+            ..COMMAND_POST
+        }));
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        s
+    }
+
+    /// Undo what a raised start leaves: the company, and the storage mode of the command, which
+    /// the exception skipped the end of.
+    fn after_a_raise(info: *mut crate::script_info::Info) {
+        disarm_start(info);
+        pool().remove(CompanyID::from_base(ID));
+        crate::newgrf_storage::switch_mode(
+            crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_COMMAND,
+            false,
+        );
+    }
+
+    /// The tick clock posts for the timeout in its session, once: a post that throws leaves the
+    /// timeout due, and one that returns fires it.
+    #[test]
+    fn the_timeout_posts_through_the_session() {
+        extern "C" fn script_unwind(_: *mut crate::session::Frame) -> *mut ScriptUnwind {
+            std::ptr::null_mut()
+        }
+        colour_scope(|| {
+            let s = posting_services();
+            settings_game().difficulty.max_no_competitors.set(1);
+            settings_game().difficulty.competitors_interval.set(1);
+            let info = arm_start(s);
+            let services = crate::session::Services {
+                company: s,
+                script_unwind,
+                ..crate::test_tables::SESSION
+            };
+            let session = crate::session::Session::new(&services, std::ptr::null_mut());
+            NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 2));
+            let elapse = || {
+                let result = crate::timer_game_tick::elapsed(&session, 1, std::ptr::null_mut());
+                let started = crate::company_base::is_valid_id(s, CompanyID::from_base(ID));
+                (result, started, NEW_COMPETITOR_TIMEOUT.has_fired())
+            };
+            assert_eq!(elapse(), (Ok(()), false, false));
+            crate::script_instance::tests::raise("ai_initialize");
+            assert_eq!(elapse(), (Err(()), true, false), "the start raises");
+            after_a_raise(info);
+
+            let info = arm_start(s);
+            assert_eq!(elapse(), (Ok(()), true, true));
+            assert_eq!(elapse(), (Ok(()), true, true));
+            disarm_start(info);
+            finish();
+        });
+    }
+
+    /// `start_ai` whose AI raises has thrown: what follows it in its line does not run.
+    #[test]
+    fn a_raised_start_ai_ends_its_line() {
+        colour_scope(|| {
+            let s = posting_services();
+            crate::console_cmds::iconsole_std_lib_register();
+            crate::console::alias_register(b"both", b"start_ai; echo after");
+            crate::news_func::testing::observe(None);
+            let both = || {
+                crate::news_func::testing::take();
+                let result =
+                    crate::console_func::iconsole_cmd_exec(b"both", 0, std::ptr::null_mut());
+                let echoed = crate::news_func::testing::take()
+                    .contains(&Effect::IConsolePrint(1, b"after".to_vec()));
+                (result, echoed)
+            };
+            let info = arm_start(s);
+            crate::script_instance::tests::raise("ai_initialize");
+            assert_eq!(both(), (Err(crate::console::Threw), false));
+            after_a_raise(info);
+
+            let info = arm_start(s);
+            assert_eq!(both(), (Ok(()), true));
             disarm_start(info);
             finish();
         });
@@ -2503,45 +2625,9 @@ mod evidence_tests {
             reason.to_underlying()
         ));
     }
-    /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
-    /// `ServerSetting`.
-    extern "C" fn control_flags(cmd: u8) -> u16 {
-        use crate::command_type::{CommandFlag, CommandFlags};
-        assert_eq!(
-            cmd,
-            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
-        );
-        CommandFlags::from_element(CommandFlag::Spectator)
-            .with(CommandFlags::from_element(CommandFlag::ClientID))
-            .with(CommandFlags::from_element(CommandFlag::NoEst))
-            .base()
-    }
-    extern "C" fn control_type(cmd: u8) -> u8 {
-        assert_eq!(
-            cmd,
-            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
-        );
-        crate::command_type::CommandType::ServerSetting.to_underlying()
-    }
-    extern "C" fn control_valid(cmd: u8) -> bool {
-        cmd < crate::command_type::Commands::CMD_END.to_underlying()
-    }
-    /// The owner scratch's tables: no tile changes owner in the fixture's world.
-    extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
-        const TILES: crate::landscape_cmd::TileServices = crate::landscape_cmd::TileServices {
-            owners: &crate::tile_owner::Services::TEST_TABLE,
-            ..crate::test_tables::LANDSCAPE_TILES
-        };
-        const TABLE: crate::landscape_cmd::LandscapeServices =
-            crate::landscape_cmd::LandscapeServices {
-                tile_procs: &TILES,
-                ..crate::test_tables::LANDSCAPE
-            };
-        &TABLE
-    }
-    extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
-        &crate::road_cmd::RoadCommandServices::TEST_TABLE
-    }
+    use super::control_tables::{
+        control_flags, control_type, control_valid, landscape_commands, road_commands,
+    };
     thread_local! {
         static COMMAND: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
         static POST_COMPANY: Cell<*const Services> = const { Cell::new(std::ptr::null()) };

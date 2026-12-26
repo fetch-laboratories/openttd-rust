@@ -15,8 +15,9 @@ use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
 use crate::services::Cost;
 use crate::tile_type::TileIndex;
+use crate::viewport::movement::scroll_main_window_to_tile;
+use crate::viewport::placing::reset_object_to_place;
 use crate::viewport_type::ViewportScrollTarget;
-use crate::window_func::{reset_object_to_place, scroll_main_window_to_tile};
 
 /// The arguments of `CmdScrollViewport`: scroll players main viewport.
 #[derive(Clone, Copy)]

@@ -372,6 +372,8 @@ def write_config(folder: Path, binary: Path, network: dict[str, str]) -> None:
     settings = {
         "gui": {"threaded_saves": "false"},
         "game_creation": {"map_x": "6", "map_y": "6"},
+        # So that `start_ai` is refused.
+        "ai": {"ai_in_multiplayer": "false"},
         "network": {"participate_survey": "no"} | network,
     }
     core.write_config(
@@ -453,6 +455,8 @@ def start_server(
     shutil.copytree(GAME, folder / "game/admin-protocol-game")
     (folder / "scripts").mkdir()
     (folder / "scripts/game_start.scr").write_text("pause\n")
+    for name, script in SERVER_SCRIPTS.items():
+        (folder / "scripts" / name).write_text(script)
     return launch(binary, folder, ["-D", "-G", str(SEED), "-d", "net=6"], timeout, env)
 
 
@@ -604,6 +608,7 @@ def session_steps(
     client_id = client_join(run, events)
     polls = poll(run, events, client_id)
     rcon_console(run)
+    server_commands(run)
     authorized_keys(run)
     chat(run, events, client_id)
     game_script(run, events)
@@ -702,6 +707,32 @@ def rcon_console(run: Session) -> None:
     run.record("rcon-console")
     run.quit(console)
     run.record("console-quit")
+
+
+# What a server's admin runs by RCON, each of whose lines is a packet. The last five are refused:
+# in multiplayer, by the settings, and on a dedicated server.
+SERVER_COMMANDS = (
+    "companies",
+    "list_cmds",
+    "dump_info railtypes",
+    "exec scripts/outer.scr",
+    "resetengines",
+    "start_ai",
+    "part",
+    "fps_wnd",
+    "reload_newgrfs",
+)
+SERVER_SCRIPTS = {
+    "outer.scr": 'echo "outer begins"\nexec scripts/inner.scr\necho "outer ends"\n',
+    "inner.scr": 'echo "inner returns"\nreturn\necho never\n',
+}
+
+
+def server_commands(run: Session) -> None:
+    """The output of commands that a remote console runs on the server."""
+    for command in SERVER_COMMANDS:
+        run.rcon(command)
+    run.record("server-commands")
 
 
 def authorized_keys(run: Session) -> None:
@@ -986,6 +1017,8 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "ping": ("ping:126*2",),
     "rcon-console": ("monitor:120", "monitor:125", "console:121"),
     "console-quit": ("console:closed",),
+    # The list of the commands, the rail types, and what the others print.
+    "server-commands": ("monitor:120*104", "monitor:125*9"),
     # A reply per add, remove and refusal, two lists' titles and one key.
     "authorized-keys": ("monitor:120*7", "monitor:125*6"),
     "chat": ("events:119",),

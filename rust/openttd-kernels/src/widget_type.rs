@@ -175,10 +175,23 @@ pub struct AspectFlags(u8);
 impl_enum_bitset!(AspectFlags, AspectFlag, u8; from_element, test);
 
 /// `NWidgetDisplayFlags`: nested widget flags that affect display and interaction with 'real'
-/// widgets. Only C++ sets and tests them until drawing and input are ported.
+/// widgets. Only C++ sets and tests the others until drawing and input are ported.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NWidgetDisplayFlags(u16);
+impl_enum_bitset!(NWidgetDisplayFlags, NWidgetDisplayFlag, u16; test, set, reset);
+
+/// `NWidgetDisplayFlag`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NWidgetDisplayFlag(u8);
+
+impl NWidgetDisplayFlag {
+    /// Widget is lowered (pressed down) bit.
+    pub const Lowered: Self = Self(0);
+    /// Widget is disabled (greyed out) bit.
+    pub const Disabled: Self = Self(1);
+}
 
 /// `NWidContainerFlag`: nested widget container flags.
 #[repr(transparent)]
@@ -726,6 +739,7 @@ impl WidgetRef {
         get toolbar_size: u8;
         /// Plane being displayed (for `NWID_SELECTION` only).
         both shown_plane, set_shown_plane: i32;
+        @private both disp_flags, set_disp_flags: NWidgetDisplayFlags;
         /// Data of the widget.
         get widget_data: WidgetData;
         /// Size of text within widget.
@@ -773,6 +787,31 @@ impl WidgetRef {
         /// The number of visible widgets in vertical direction.
         both widgets_y, set_widgets_y: i32;
         @private get sb: *mut WidgetRecord;
+    }
+
+    /// `SetLowered`: lower or raise the widget.
+    pub(crate) fn set_lowered(self, lowered: bool) {
+        let flags = self.disp_flags();
+        self.set_disp_flags(if lowered {
+            flags.set(NWidgetDisplayFlag::Lowered)
+        } else {
+            flags.reset(NWidgetDisplayFlag::Lowered)
+        });
+    }
+
+    /// `IsLowered`: return whether the widget is lowered.
+    pub(crate) fn is_lowered(self) -> bool {
+        self.disp_flags().test(NWidgetDisplayFlag::Lowered)
+    }
+
+    /// `SetDisabled`: disable (grey-out) or enable the widget.
+    pub(crate) fn set_disabled(self, disabled: bool) {
+        let flags = self.disp_flags();
+        self.set_disp_flags(if disabled {
+            flags.set(NWidgetDisplayFlag::Disabled)
+        } else {
+            flags.reset(NWidgetDisplayFlag::Disabled)
+        });
     }
 
     /// The scrollbar of a matrix.

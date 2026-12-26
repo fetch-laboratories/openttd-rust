@@ -577,6 +577,46 @@ RECIPE: dict[str, Recipe] = {
         fixture=None,
         convert=orders,
     ),
+    "viewport_drag": Recipe(
+        oracle="viewport/drag-oracle.txt",
+        fixture=None,
+        convert=orders,
+        extract=(
+            (
+                "map.inc",
+                "src/map.cpp",
+                "extern const TileIndexDiffC _tileoffs_by_dir[] = {",
+                "\n\n/**",
+            ),
+            ("map.inc", "src/map.cpp", "uint DistanceManhattan(", ""),
+            (
+                "autorail.inc",
+                "src/table/autorail.h",
+                "static const HighLightStyle _autorail_piece",
+                "",
+            ),
+            (
+                "drag.inc",
+                "src/viewport.cpp",
+                "static HighLightStyle GetAutorailHT(",
+                "",
+            ),
+            (
+                "drag.inc",
+                "src/viewport.cpp",
+                "bool TileHighlightData::IsDraggingDiagonal(",
+                "",
+            ),
+            (
+                "drag.inc",
+                "src/viewport.cpp",
+                "/**\n * returns information about the 2x1 piece",
+                "/**\n * Handle the mouse while dragging",
+            ),
+            ("drag.inc", "src/viewport.cpp", "static void ClampSmoothScroll(", ""),
+        ),
+        flags=("-DUNIX", "-DFMT_HEADER_ONLY"),
+    ),
     "kdtree": Recipe(
         oracle="kdtree/order-oracle.txt",
         fixture=None,
