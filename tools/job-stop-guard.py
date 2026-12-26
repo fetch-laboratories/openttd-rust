@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook: refuse two kinds of Bash call (#1183, #1231).
+"""Claude Code PreToolUse hook: refuse three kinds of Bash call (#1183, #1231, #1575).
 
 The first stops processes by name. Several agents run the same tools on this host, so a name pattern (`pkill -f`,
 `killall`, `kill $(pgrep ...)`) stops other agents' jobs as well as one's own
@@ -24,6 +24,15 @@ target) is no word of its command, wherever it stands: `pkill<<<x`,
 `>/dev/null pkill x` and `grep -r 2>/dev/null x /` are refused (#1221), and a
 substitution in its target still belongs to the command. Input it cannot read
 passes, so the hook never blocks Bash on its own failure.
+
+The third waits in the foreground: a `sleep` in a loop, or sleeps of more
+than five seconds in all, in a call that does not run in the background. Such
+a call holds the turn while the agent only waits, so the implementer counts as
+active (ADR 0049) and reads the result late; a background job's notification
+wakes the agent the moment it exits (#1575). The scan reaches into
+substitutions and `bash -c` or `sh -c` scripts. A `sleep` sent to the
+background with `&`, and every sleep in a `run_in_background` call, passes;
+so do `time.sleep` in Python and sleeps in the scripts a command runs.
 
 Known limits: a start folder from a variable or substitution, `cd / && find .`,
 a path piped to `xargs`, a command inside `bash -c '...'` or `eval`, and
@@ -58,6 +67,23 @@ SEARCH_REASON = (
     "Search only the folders you need: the checkout, ~/.t3/worktrees or "
     "~/storage; see AGENTS.md."
 )
+WAIT_REASON = (
+    "Refused: this call sleeps in the foreground (in a loop, or more than 5 s "
+    "in all), which holds your turn open while you only wait: an implementer "
+    "then counts as active (ADR 0049) and reads the result late. To wait on a "
+    "background job, pass its task ID to t3_background_wait and end your turn; "
+    "its notification wakes you the moment it exits, a failure included, so "
+    "looking at early output gains nothing. If you need a result before you "
+    "can go on and it takes under 10 minutes, run that command in the "
+    "foreground with `timeout: 600000` instead. A sleep inside a "
+    "run_in_background call passes; see docs/team.md#background-jobs."
+)
+# Sleeps of at most this many seconds in all, outside a loop, pass.
+WAIT_ALLOWED = 5.0
+SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+SLEEP_ARGUMENT = re.compile(r"([0-9]*\.?[0-9]+)([smhd]?)")
+SHELLS = {"bash", "sh", "dash", "zsh"}
+SCRIPT_OPTION = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 # Start folders a search may not use: the old hard disk is /mnt/storage.
 ROOTS = {"/", "/mnt", "/mnt/storage"}
 BY_NAME = {"pkill", "killall"}
@@ -694,12 +720,70 @@ def refusal(commands: list[Command], outer: Set[str] = frozenset()) -> str | Non
     return None
 
 
-def check(command: str) -> str | None:
-    """The refusal reason for a Bash command, or None to let it run."""
+def sleep_seconds(args: list[str]) -> float:
+    """How long `sleep ARGS` waits; infinite if an argument is no literal duration."""
+    total = 0.0
+    for arg in args:
+        if arg == "--":
+            continue
+        match = SLEEP_ARGUMENT.fullmatch(arg)
+        if match is None:
+            return float("inf")
+        total += float(match.group(1)) * SLEEP_UNITS[match.group(2)]
+    return total
+
+
+def shell_script(invocation: Invocation) -> str | None:
+    """The script of `bash -c SCRIPT` or `sh -c SCRIPT`, or None."""
+    if invocation.name not in SHELLS:
+        return None
+    for n, arg in enumerate(invocation.args):
+        if not arg.startswith("-"):
+            return None
+        if SCRIPT_OPTION.fullmatch(arg) and n + 1 < len(invocation.args):
+            return invocation.args[n + 1]
+    return None
+
+
+def waits(commands: list[Command], looped: bool = False) -> tuple[float, bool]:
+    """Seconds the commands sleep outside loops, and whether one sleeps in a loop."""
+    total, in_loop, depth = 0.0, False, 0
+    for n, command in enumerate(commands):
+        word = keyword(command)
+        depth += word in ("while", "until", "for")
+        depth -= word == "done" and depth > 0
+        inside = looped or depth > 0
+        nested = [*command.substitutions]
+        invocation = command_word(command.words)
+        script = shell_script(invocation)
+        if script is not None:
+            try:
+                nested.append(Scanner(script).commands())
+            except Unreadable:
+                pass
+        for inner in nested:
+            seconds, loop = waits(inner, inside)
+            total, in_loop = total + seconds, in_loop or loop
+        detached = n + 1 < len(commands) and commands[n + 1].after == "&"
+        if invocation.name == "sleep" and not detached:
+            if inside:
+                in_loop = True
+            else:
+                total += sleep_seconds(invocation.args)
+    return total, in_loop
+
+
+def check(command: str, background: bool = False) -> str | None:
+    """The refusal reason for a Bash command, or None to let it run.
+    `background` says the call runs with `run_in_background`."""
     try:
-        return refusal(Scanner(command).commands())
+        commands = Scanner(command).commands()
     except Unreadable:
         return None
+    if (reason := refusal(commands)) is not None or background:
+        return reason
+    seconds, in_loop = waits(commands)
+    return WAIT_REASON if in_loop or seconds > WAIT_ALLOWED else None
 
 
 def main() -> int:
@@ -710,8 +794,11 @@ def main() -> int:
     if not isinstance(event, dict) or event.get("tool_name") != "Bash":
         return 0
     tool_input = event.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    reason = check(command) if isinstance(command, str) else None
+    if not isinstance(tool_input, dict):
+        return 0
+    command = tool_input.get("command")
+    background = tool_input.get("run_in_background") is True
+    reason = check(command, background) if isinstance(command, str) else None
     if reason is None:
         return 0
     print(reason, file=sys.stderr)
