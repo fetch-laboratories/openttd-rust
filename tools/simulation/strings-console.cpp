@@ -34,6 +34,7 @@
 #include "vehicle_cmd.h"
 #include "viewport_func.h"
 #include "waypoint_cmd.h"
+#include "command-fixture.hpp"
 #include "clock-fixture.hpp"
 #include "depot-sign-fixture.hpp"
 #include "table/control_codes.h"
@@ -536,37 +537,37 @@ static void Names()
 	AutoRestoreBackup current(_current_company, company->index);
 	TileIndex tile = TileXY(Map::SizeX() / 2, Map::SizeY() / 2);
 	const DoCommandFlags execute = DoCommandFlag::Execute;
-	auto [placed, plain_sign] = CmdPlaceSign(execute, tile, "");
-	auto [placed_named, sign] = CmdPlaceSign(execute, tile, "A sign \xC3\xA9");
+	auto [placed, plain_sign] = CommandProc<CMD_PLACE_SIGN>::Run(execute, tile, "");
+	auto [placed_named, sign] = CommandProc<CMD_PLACE_SIGN>::Run(execute, tile, "A sign \xC3\xA9");
 	need("sign", placed.Succeeded() && placed_named.Succeeded());
-	auto [created, group] = CmdCreateGroup(execute, VEH_TRAIN, GroupID::Invalid());
+	auto [created, group] = CommandProc<CMD_CREATE_GROUP>::Run(execute, VEH_TRAIN, GroupID::Invalid());
 	need("group", created.Succeeded());
 
 	for (bool custom : {false, true}) {
 		if (custom) {
-			need("company", CmdRenameCompany(execute, "Custom & Co").Succeeded());
-			need("president", CmdRenamePresident(execute, "Custom President").Succeeded());
-			need("group-name", CmdAlterGroup(execute, AlterGroupMode::Rename, group, GroupID::Invalid(), "Custom group").Succeeded());
+			need("company", CommandProc<CMD_RENAME_COMPANY>::Run(execute, "Custom & Co").Succeeded());
+			need("president", CommandProc<CMD_RENAME_PRESIDENT>::Run(execute, "Custom President").Succeeded());
+			need("group-name", CommandProc<CMD_ALTER_GROUP>::Run(execute, AlterGroupMode::Rename, group, GroupID::Invalid(), "Custom group").Succeeded());
 			bool vehicle = false, vehicle_in_group = false;
 			for (uint id = 0; id < 8192 && !(vehicle && vehicle_in_group); id++) {
 				if (GetString(STR_VEHICLE_NAME, id).empty()) continue;
 				if (!vehicle) {
-					vehicle = CmdRenameVehicle(execute, VehicleID{id}, "Custom vehicle").Succeeded();
+					vehicle = CommandProc<CMD_RENAME_VEHICLE>::Run(execute, VehicleID{id}, "Custom vehicle").Succeeded();
 				} else {
-					vehicle_in_group = std::get<0>(CmdAddVehicleGroup(execute, group, VehicleID{id}, false, {})).Succeeded();
+					vehicle_in_group = std::get<0>(CommandProc<CMD_ADD_VEHICLE_GROUP>::Run(execute, group, VehicleID{id}, false, {})).Succeeded();
 				}
 			}
 			need("vehicle", vehicle && vehicle_in_group);
 			bool station = false, waypoint = false, depot = false, engine = false;
 			for (uint16_t id = 0; id < 1024; id++) {
-				if (!station && Station::IsValidID(id)) station = CmdRenameStation(execute, StationID{id}, "Custom station").Succeeded();
-				if (!waypoint && !GetString(STR_WAYPOINT_NAME, id).empty()) waypoint = CmdRenameWaypoint(execute, StationID{id}, "Custom waypoint").Succeeded();
+				if (!station && Station::IsValidID(id)) station = CommandProc<CMD_RENAME_STATION>::Run(execute, StationID{id}, "Custom station").Succeeded();
+				if (!waypoint && !GetString(STR_WAYPOINT_NAME, id).empty()) waypoint = CommandProc<CMD_RENAME_WAYPOINT>::Run(execute, StationID{id}, "Custom waypoint").Succeeded();
 			}
-			for (const Depot *d : FixtureDepots()) if (!depot) depot = CmdRenameDepot(execute, d->index, "Custom depot").Succeeded();
+			for (const Depot *d : FixtureDepots()) if (!depot) depot = CommandProc<CMD_RENAME_DEPOT>::Run(execute, d->index, "Custom depot").Succeeded();
 			_current_company = OWNER_DEITY;
-			const bool town = CmdRenameTown(execute, TownID{0}, "Custom town").Succeeded();
+			const bool town = CommandProc<CMD_RENAME_TOWN>::Run(execute, TownID{0}, "Custom town").Succeeded();
 			_current_company = company->index;
-			for (uint16_t id = 0; id < 512; id++) if (!engine) engine = CmdRenameEngine(execute, EngineID{id}, "Custom engine").Succeeded();
+			for (uint16_t id = 0; id < 512; id++) if (!engine) engine = CommandProc<CMD_RENAME_ENGINE>::Run(execute, EngineID{id}, "Custom engine").Succeeded();
 			fmt::print(stderr, "STRINGS made others {} {} {} {} {}\n", station, waypoint, depot, engine, town);
 		}
 		for (std::string_view iso : {"en_GB"sv, "pl_PL"sv}) {

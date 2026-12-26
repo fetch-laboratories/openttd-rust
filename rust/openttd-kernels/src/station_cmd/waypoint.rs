@@ -8,8 +8,8 @@
 //! Complete waypoint command policy; shared station operations are called directly.
 //! Native pointers are opaque, synchronous and serialized by the game-state mutex.
 use super::{
-    BaseStation, CommandCost, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost,
-    SignSearch, TileArea, update_virt_coord,
+    BaseStation, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost, SignSearch,
+    TileArea, update_virt_coord,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
 use crate::command::{PostedCommand, with_costs};
@@ -410,59 +410,6 @@ pub unsafe extern "C" fn openttd_rust_waypoint_road_axis(
     unsafe { Ctx::new(s) }
         .get_axis_for_new_road_waypoint(TileIndex::from_base(tile))
         .to_underlying()
-}
-/// # Safety
-/// Services, native output, pool and borrowed string bytes remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_rename(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    text: *const u8,
-    length: usize,
-) {
-    let c = unsafe { Ctx::new(s) };
-    // Renaming needs no scratch result; `ret` aliases the output.
-    c.cmd_rename_waypoint(
-        WaypointCall {
-            cost: c.c(out),
-            ret: c.c(out),
-            flags: DoCommandFlags::from_base(flags),
-        },
-        CmdRenameWaypoint {
-            waypoint_id: StationID::from_base(id),
-            text: ByteSpan {
-                data: text,
-                size: length,
-            },
-        },
-    );
-}
-/// # Safety
-/// Services, native output and pool remain live for the synchronous entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_move_name(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    tile: u32,
-) -> u16 {
-    let c = unsafe { Ctx::new(s) };
-    // Moving the name needs no scratch result; `ret` aliases the output.
-    c.cmd_move_waypoint_name(
-        WaypointCall {
-            cost: c.c(out),
-            ret: c.c(out),
-            flags: DoCommandFlags::from_base(flags),
-        },
-        CmdMoveWaypointName {
-            waypoint_id: StationID::from_base(id),
-            tile: TileIndex::from_base(tile),
-        },
-    )
-    .base()
 }
 
 impl Ctx<'_> {
@@ -1141,98 +1088,4 @@ impl Ctx<'_> {
             crate::economy_type::Price::PR_CLEAR_WAYPOINT_BUOY,
         ));
     }
-}
-/// # Safety
-/// All native costs remain live; callbacks do not retain them.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_build_rail(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    start: u32,
-    axis: u8,
-    width: u8,
-    height: u8,
-    class: u16,
-    index: u16,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_rail_waypoint(
-        WaypointCall {
-            cost: c.c(cost),
-            ret: c.c(ret),
-            flags: DoCommandFlags::from_base(flags),
-        },
-        CmdBuildRailWaypoint {
-            start_tile: TileIndex::from_base(start),
-            axis: Axis::from_underlying(axis),
-            width,
-            height,
-            spec_class: StationClassID::from_underlying(class),
-            spec_index: index,
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
-}
-/// # Safety
-/// Tables, native costs, serialized map/pool and specs remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_build_road(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    start: u32,
-    axis: u8,
-    width: u8,
-    height: u8,
-    class: u16,
-    index: u16,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_road_waypoint(
-        WaypointCall {
-            cost: c.c(cost),
-            ret: c.c(ret),
-            flags: DoCommandFlags::from_base(flags),
-        },
-        CmdBuildRoadWaypoint {
-            start_tile: TileIndex::from_base(start),
-            axis: Axis::from_underlying(axis),
-            width,
-            height,
-            spec_class: RoadStopClassID::from_underlying(class),
-            spec_index: index,
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
-}
-/// # Safety
-/// Tables, native costs and serialized map/pool remain live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_build_buoy(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_buoy(
-        WaypointCall {
-            cost: c.c(cost),
-            ret: c.c(ret),
-            flags: DoCommandFlags::from_base(flags),
-        },
-        CmdBuildBuoy {
-            tile: TileIndex::from_base(tile),
-        },
-    );
 }

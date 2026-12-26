@@ -7,7 +7,7 @@
 
 //! `string_base.h`: the text cursor of `string.cpp`, over characters and words.
 //!
-//! The C++ base class stays, because Uniscribe and macOS derive from it; one C++ class forwards
+//! The C++ base class stays, because Uniscribe derives from it; one C++ class forwards
 //! to [`StringIterator`]. A C++ caller holds its iterator alone, so no two calls on it overlap.
 
 use crate::services::ByteSpan;

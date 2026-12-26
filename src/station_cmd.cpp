@@ -219,28 +219,6 @@ static std::span<const BridgeableTileInfo> GetStationBridgeableTileInfo(StationT
 
 
 /**
- * Build rail station
- * @param flags operation to perform
- * @param tile_org northern most position of station dragging/placement
- * @param rt railtype
- * @param axis orientation (Axis)
- * @param numtracks number of tracks
- * @param plat_len platform length
- * @param spec_class custom station class
- * @param spec_index custom station id
- * @param station_to_join station ID to join (NEW_STATION if build new one)
- * @param adjacent allow stations directly adjacent to other stations.
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildRailStation(DoCommandFlags flags, TileIndex tile_org, RailType rt, Axis axis, uint8_t numtracks, uint8_t plat_len, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
-{
-	CommandCost cost, ret;
-	openttd_rust_station_build_rail(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile_org.base(), rt, axis, numtracks, plat_len, spec_class, spec_index, station_to_join.base(), adjacent);
-	return cost;
-}
-
-
-/**
  * Remove a number of tiles from any rail station within the area.
  * @param ta the area to clear station tile from.
  * @param affected_stations the stations affected.
@@ -252,39 +230,6 @@ CommandCost CmdBuildRailStation(DoCommandFlags flags, TileIndex tile_org, RailTy
  */
 
 /**
- * Remove a single tile from a rail station.
- * This allows for custom-built station with holes and weird layouts
- * @param flags operation to perform
- * @param start tile of station piece to remove
- * @param end other edge of the rect to remove
- * @param keep_rail if set keep the rail
- * @return the cost of this operation or an error
- */
-CommandCost CmdRemoveFromRailStation(DoCommandFlags flags, TileIndex start, TileIndex end, bool keep_rail)
-{
-	CommandCost cost, ret, error;
-	openttd_rust_station_remove_rail_area(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base(), keep_rail, false);
-	return cost;
-}
-
-/**
- * Remove a single tile from a waypoint.
- * This allows for custom-built waypoint with holes and weird layouts
- * @param flags operation to perform
- * @param start tile of waypoint piece to remove
- * @param end other edge of the rect to remove
- * @param keep_rail if set keep the rail
- * @return the cost of this operation or an error
- */
-CommandCost CmdRemoveFromRailWaypoint(DoCommandFlags flags, TileIndex start, TileIndex end, bool keep_rail)
-{
-	CommandCost cost, ret, error;
-	openttd_rust_station_remove_rail_area(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base(), keep_rail, true);
-	return cost;
-}
-
-
-/**
  * Remove a rail station/waypoint
  * @param st The station/waypoint to remove the rail part from
  * @param flags operation to perform
@@ -294,97 +239,10 @@ CommandCost CmdRemoveFromRailWaypoint(DoCommandFlags flags, TileIndex start, Til
  */
 
 
-/**
- * Build a bus or truck stop.
- * @param flags Operation to perform.
- * @param tile Northernmost tile of the stop.
- * @param width Width of the road stop.
- * @param length Length of the road stop.
- * @param stop_type Type of road stop (bus/truck).
- * @param is_drive_through False for normal stops, true for drive-through.
- * @param ddir Entrance direction (#DiagDirection) for normal stops. Converted to the axis for drive-through stops.
- * @param rt The roadtype.
- * @param spec_class Road stop spec class.
- * @param spec_index Road stop spec index.
- * @param station_to_join Station ID to join (NEW_STATION if build new one).
- * @param adjacent Allow stations directly adjacent to other stations.
- * @return The cost of this operation or an error.
- */
-CommandCost CmdBuildRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t width, uint8_t length, RoadStopType stop_type, bool is_drive_through,
-		DiagDirection ddir, RoadType rt, RoadStopClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
-{
-	CommandCost cost, ret;
-	openttd_rust_station_build_road(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), width, length, to_underlying(stop_type), is_drive_through, ddir, rt, spec_class, spec_index, station_to_join.base(), adjacent);
-	return cost;
-}
-
-
-/**
- * Remove bus or truck stops.
- * @param flags Operation to perform.
- * @param tile Northernmost tile of the removal area.
- * @param width Width of the removal area.
- * @param height Height of the removal area.
- * @param stop_type Type of stop (bus/truck).
- * @param remove_road Remove roads of drive-through stops?
- * @return The cost of this operation or an error.
- */
-CommandCost CmdRemoveRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t width, uint8_t height, RoadStopType stop_type, bool remove_road)
-{
-	CommandCost cost, ret, error;
-	openttd_rust_station_remove_road_stop(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), tile.base(), width, height, to_underlying(stop_type), remove_road);
-	return cost;
-}
-
-/**
- * Remove road waypoints.
- * @param flags operation to perform
- * @param start tile of road waypoint piece to remove
- * @param end other edge of the rect to remove
- * @return the cost of this operation or an error
- */
-CommandCost CmdRemoveFromRoadWaypoint(DoCommandFlags flags, TileIndex start, TileIndex end)
-{
-	CommandCost cost, ret, error;
-	openttd_rust_station_remove_from_road_waypoint(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base());
-	return cost;
-}
-
 /** Recalculate the noise generated by the airports of each town */
 void UpdateAirportsNoise()
 {
 	openttd_rust_station_update_airport_noise(&GetRustStationCommandServices());
-}
-
-/**
- * Place an Airport.
- * @param flags operation to perform
- * @param tile tile where airport will be built
- * @param airport_type airport type, @see airport.h
- * @param layout airport layout
- * @param station_to_join station ID to join (NEW_STATION if build new one)
- * @param allow_adjacent allow airports directly adjacent to other airports.
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildAirport(DoCommandFlags flags, TileIndex tile, uint8_t airport_type, uint8_t layout, StationID station_to_join, bool allow_adjacent)
-{
-	CommandCost cost, ret;
-	openttd_rust_station_build_airport(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), airport_type, layout, station_to_join.base(), allow_adjacent);
-	return cost;
-}
-
-
-/**
- * Open/close an airport to incoming aircraft.
- * @param flags Operation to perform.
- * @param station_id Station ID of the airport.
- * @return the cost of this operation or an error
- */
-CommandCost CmdOpenCloseAirport(DoCommandFlags flags, StationID station_id)
-{
-	CommandCost cost;
-	openttd_rust_station_open_close_airport(&GetRustStationCommandServices(), RustCommandCost(&cost), flags.base(), station_id.base());
-	return cost;
 }
 
 /**
@@ -398,21 +256,6 @@ bool HasStationInUse(StationID station, bool include_company, CompanyID company)
 	return openttd_rust_station_in_orders(&GetRustStationCommandServices(), station.base(), include_company, company.base());
 }
 
-
-/**
- * Build a dock/haven.
- * @param flags operation to perform
- * @param tile tile where dock will be built
- * @param station_to_join station ID to join (NEW_STATION if build new one)
- * @param adjacent allow docks directly adjacent to other docks.
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildDock(DoCommandFlags flags, TileIndex tile, StationID station_to_join, bool adjacent)
-{
-	CommandCost cost, ret;
-	openttd_rust_station_build_dock(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), station_to_join.base(), adjacent);
-	return cost;
-}
 
 /**
  * Get station tile layout for a station type and its station gfx.
@@ -1005,34 +848,6 @@ static bool ClickTile_Station(TileIndex tile)
 /** Economy monthly loop for stations. */
 static const IntervalTimer<TimerGameEconomy> _economy_stations_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::STATION}, RustClockCallback{openttd_rust_clock_station_monthly, &_rust_station_services});
 
-
-/**
- * Rename a station
- * @param flags operation to perform
- * @param station_id station ID that is to be renamed
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenameStation(DoCommandFlags flags, StationID station_id, const std::string &text)
-{
-	CommandCost cost;
-	openttd_rust_station_rename(&GetRustStationCommandServices(), RustCommandCost(&cost), flags.base(), station_id.base(), reinterpret_cast<const uint8_t *>(text.data()), text.size());
-	return cost;
-}
-
-/**
- * Move a station name.
- * @param flags type of operation
- * @param station_id id of the station
- * @param tile to move the station name to
- * @return the cost of this operation or an error and the station ID
- */
-std::tuple<CommandCost, StationID> CmdMoveStationName(DoCommandFlags flags, StationID station_id, TileIndex tile)
-{
-	CommandCost cost;
-	auto id = openttd_rust_station_move_name(&GetRustStationCommandServices(), RustCommandCost(&cost), flags.base(), station_id.base(), tile.base());
-	return {cost, StationID(id)};
-}
 
 /**
 * Callback function that is called after a name is moved

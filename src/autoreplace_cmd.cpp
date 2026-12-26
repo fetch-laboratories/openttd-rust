@@ -53,37 +53,6 @@ bool CheckAutoreplaceValidity(EngineID from, EngineID to, CompanyID company)
 	return openttd_rust_fleet_valid(&_fleet_transaction_services, from.base(), to.base(), company.base());
 }
 
-/**
- * Autoreplaces a vehicle
- * Trains are replaced as a whole chain, free wagons in depot are replaced on their own
- * @param flags type of operation
- * @param veh_id Index of vehicle
- * @return the cost of this operation or an error
- */
-CommandCost CmdAutoreplaceVehicle(DoCommandFlags flags, VehicleID veh_id)
-{
-	CommandCost cost;
-	openttd_rust_fleet_autoreplace(&_fleet_transaction_services, RustCommandCost(&cost), flags.base(), veh_id.base());
-	return cost;
-}
-
-/**
- * Change engine renewal parameters
- * @param flags operation to perform
- * @param id_g engine group
- * @param old_engine_type old engine type
- * @param new_engine_type new engine type
- * @param when_old replace when engine gets old?
- * @return the cost of this operation or an error
- */
-CommandCost CmdSetAutoReplace(DoCommandFlags flags, GroupID id_g, EngineID old_engine_type, EngineID new_engine_type, bool when_old)
-{
-	CommandCost cost;
-	openttd_rust_fleet_set_rule(&_fleet_transaction_services, RustCommandCost(&cost), flags.base(), id_g.base(), old_engine_type.base(), new_engine_type.base(), when_old);
-	return cost;
-}
-
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDFleetTransactionServices.hpp"
 bool CheckAbi_autoreplace_cmd()

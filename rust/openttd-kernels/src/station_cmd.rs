@@ -1486,69 +1486,6 @@ impl SignSearch {
         }
     }
 }
-/// # Safety
-/// Native result, serialized map/pool and borrowed UTF-8 bytes remain live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rename(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    text: *const u8,
-    length: usize,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_rename_station(
-        c.c(out),
-        DoCommandFlags::from_base(flags),
-        CmdRenameStation {
-            station_id: StationID::from_base(id),
-            text: ByteSpan {
-                data: text,
-                size: length,
-            },
-        },
-    );
-}
-/// # Safety
-/// Tables and native result are live for the synchronous serialized entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_move_name(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    tile: u32,
-) -> u16 {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_move_station_name(
-        c.c(out),
-        DoCommandFlags::from_base(flags),
-        CmdMoveStationName {
-            station_id: StationID::from_base(id),
-            tile: TileIndex::from_base(tile),
-        },
-    )
-    .base()
-}
-/// # Safety
-/// Tables and native result are live for the synchronous serialized entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_open_close_airport(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_open_close_airport(
-        c.c(out),
-        DoCommandFlags::from_base(flags),
-        CmdOpenCloseAirport {
-            station_id: StationID::from_base(id),
-        },
-    );
-}
 
 /// `CmdBuildRailStation`'s arguments.
 #[derive(Clone, Copy)]
@@ -2414,42 +2351,7 @@ impl Ctx<'_> {
         self.after_station_tile_set_change(st, true, StationType::Rail);
     }
 }
-/// # Safety
-/// Native tables, cost slots and serialized world remain live for this entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_rail(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    rt: u8,
-    axis: u8,
-    tracks: u8,
-    length: u8,
-    class: u16,
-    index: u16,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_rail_station(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildRailStation {
-            tile_org: TileIndex::from_base(tile),
-            rt: RailType::from_underlying(rt),
-            axis: Axis::from_underlying(axis),
-            numtracks: tracks,
-            plat_len: length,
-            spec_class: StationClassID::from_underlying(class),
-            spec_index: index,
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
-}
+
 /// `SetRailStationTileFlags(tile, statspec)`, whose `spec` is null or live, under the module's
 /// contract.
 #[expect(unsafe_code, reason = "builds the command context over the live table")]
@@ -2826,34 +2728,6 @@ impl Ctx<'_> {
             self.recompute_catchment(st, false);
         }
     }
-}
-/// # Safety
-/// The three distinct native cost slots and all native tables remain live for this entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_rail_area(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
-    flags: u16,
-    start: u32,
-    end: u32,
-    keep: bool,
-    waypoint: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_remove_from_rail_base_station(
-        c.c(cost),
-        c.c(ret),
-        c.c(error),
-        DoCommandFlags::from_base(flags),
-        CmdRemoveFromRailBaseStation {
-            start: TileIndex::from_base(start),
-            end: TileIndex::from_base(end),
-            keep_rail: keep,
-            waypoint,
-        },
-    );
 }
 
 /// `CmdBuildRoadStop`'s arguments.
@@ -4145,105 +4019,6 @@ impl PostedCommand for CmdRemoveFromRoadWaypoint {
     }
 }
 
-/// # Safety
-/// Tables, native cost slots and serialized map/pools remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_road(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    width: u8,
-    length: u8,
-    stop_type: u8,
-    drive: bool,
-    dir: u8,
-    rt: u8,
-    class: u16,
-    index: u16,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_road_stop(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildRoadStop {
-            tile: TileIndex::from_base(tile),
-            width,
-            length,
-            stop_type: RoadStopType::from_underlying(stop_type),
-            is_drive_through: drive,
-            ddir: DiagDirection::from_underlying(dir),
-            rt: RoadType::from_underlying(rt),
-            spec_class: RoadStopClassID::from_underlying(class),
-            spec_index: index,
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
-}
-
-/// `CmdRemoveRoadStop`, for the native facade.
-/// # Safety
-/// Tables and three native cost slots are live for the serialized synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_road_stop(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    width: u8,
-    height: u8,
-    stop_type: u8,
-    remove_road: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_remove_road_stop(
-        c.c(cost),
-        c.c(ret),
-        c.c(error),
-        DoCommandFlags::from_base(flags),
-        CmdRemoveRoadStop {
-            tile: TileIndex::from_base(tile),
-            width,
-            height,
-            stop_type: RoadStopType::from_underlying(stop_type),
-            remove_road,
-        },
-    );
-}
-
-/// `CmdRemoveFromRoadWaypoint`, for the native facade.
-/// # Safety
-/// Tables and three native cost slots are live for the serialized synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_from_road_waypoint(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
-    flags: u16,
-    start: u32,
-    end: u32,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_remove_from_road_waypoint(
-        c.c(cost),
-        c.c(ret),
-        c.c(error),
-        DoCommandFlags::from_base(flags),
-        CmdRemoveFromRoadWaypoint {
-            start: TileIndex::from_base(start),
-            end: TileIndex::from_base(end),
-        },
-    );
-}
-
 /// `CmdBuildAirport`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildAirport {
@@ -4855,34 +4630,6 @@ pub(crate) unsafe fn update_airports_noise(s: *const CommandServicesTable) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_update_airport_noise(s: *const CommandServicesTable) {
     unsafe { update_airports_noise(s) };
-}
-/// # Safety
-/// Native tables and distinct result slots remain live for the serialized command.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_airport(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    airport: u8,
-    layout: u8,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_airport(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildAirport {
-            tile: TileIndex::from_base(tile),
-            airport_type: airport,
-            layout,
-            station_to_join: StationID::from_base(target),
-            allow_adjacent: adjacent,
-        },
-    );
 }
 
 /// `_dock_tileoffs_chkaround`.
@@ -5571,30 +5318,6 @@ impl Ctx<'_> {
         }
         false
     }
-}
-/// # Safety
-/// Tables and distinct native result slots are live for this serialized command.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_dock(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_dock(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildDock {
-            tile: TileIndex::from_base(tile),
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
 }
 
 /// `UpdateStationDockingTiles`: `st` is a live station, under the module's contract.

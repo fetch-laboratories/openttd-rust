@@ -56,20 +56,6 @@ StringID Source::GetFormat() const
 }
 
 
-/**
- * Create a new subsidy.
- * @param flags type of operation
- * @param cargo_type CargoType of subsidy.
- * @param src Source.
- * @param dst Destination.
- * @return the cost of this operation or an error
- */
-CommandCost CmdCreateSubsidy(DoCommandFlags flags, CargoType cargo_type, Source src, Source dst)
-{
-	return openttd_rust_subsidy_command(&GetRustSubsidyServices(), flags.base(), cargo_type, src, dst) ? CommandCost() : CMD_ERROR;
-}
-
-
 /** Perform the economy monthly update of open subsidies, and try to create a new one. */
 
 static const IntervalTimer<TimerGameEconomy> _economy_subsidies_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::SUBSIDY}, RustClockCallback{openttd_rust_clock_subsidy_monthly, &GetRustSubsidyServices()});

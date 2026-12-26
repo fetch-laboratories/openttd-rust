@@ -232,11 +232,6 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 	Win32SetCurrentLocaleName(_current_language->header.isocode);
 #endif
 
-#ifdef WITH_COCOA
-	extern void MacOSSetCurrentLocaleName(std::string_view iso_code);
-	MacOSSetCurrentLocaleName(_current_language->header.isocode);
-#endif
-
 	/* Some lists need to be sorted again after a language change. */
 	openttd_rust_game_text_reconsider_language();
 	InitializeSortedCargoSpecs();
@@ -254,9 +249,8 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 	return true;
 }
 
-/* Win32 implementation in win32.cpp.
- * OS X implementation in os/macosx/macos.mm. */
-#if !(defined(_WIN32) || defined(__APPLE__))
+/* Win32 implementation in win32.cpp. */
+#ifndef _WIN32
 /**
  * Determine the current charset based on the environment
  * First check some default values, after this one we passed ourselves
@@ -274,7 +268,7 @@ std::optional<std::string> GetCurrentLocale(const char *param)
 }
 #else
 std::optional<std::string> GetCurrentLocale(const char *param);
-#endif /* !(defined(_WIN32) || defined(__APPLE__)) */
+#endif /* _WIN32 */
 
 /**
  * Get the language with the given NewGRF language ID.

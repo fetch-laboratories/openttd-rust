@@ -244,24 +244,6 @@ static const IntervalTimer<TimerGameCalendar> _calendar_inflation_monthly({Timer
 static const IntervalTimer<TimerGameEconomy> _economy_companies_monthly({ TimerGameEconomy::MONTH, TimerGameEconomy::Priority::COMPANY }, RustClockCallback{openttd_rust_clock_economy_month, &GetRustClockCompanyServices()});
 
 
-/**
- * Buy up another company.
- * When a competing company is gone bankrupt you get the chance to purchase
- * that company.
- * @todo currently this only works for AI companies
- * @param flags type of operation
- * @param target_company company to buy up
- * @param hostile_takeover whether to buy up the company even if it is not bankrupt
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuyCompany(DoCommandFlags flags, CompanyID target_company, bool hostile_takeover)
-{
-	RustTileOwnerContext ownership;
-	CommandCost result;
-	openttd_rust_company_buy(&GetRustCompanyServices(), &ownership.view, RustCommandCost(&result), flags.base(), target_company.base(), hostile_takeover);
-	return result;
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCargoServices.hpp"
 #include "abi-visit-OpenTTDStationLoading.hpp"

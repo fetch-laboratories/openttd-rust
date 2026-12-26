@@ -64,7 +64,7 @@ fn a_longer_tunnel_costs_a_smaller_share_more_per_tile() {
             }
         });
         let (cost, ret) = (FakeCost::new(), FakeCost::new());
-        crate::command::openttd_rust_command_enter();
+        let nested = crate::command::RecursiveCommandCounter::new();
         Ctx::new(c.tunnel_bridge).cmd_build_tunnel(
             cost.cost(),
             ret.cost(),
@@ -75,7 +75,7 @@ fn a_longer_tunnel_costs_a_smaller_share_more_per_tile() {
                 road_rail_type: RailType::RAILTYPE_RAIL.to_underlying(),
             },
         );
-        crate::command::openttd_rust_command_leave();
+        drop(nested);
         let state = cost.state();
         assert!(state.succeeded(), "{length}: {:?}", state.error);
         assert_eq!(state.cost, price, "{length}");

@@ -112,13 +112,13 @@ public:
 	 */
 	GlyphID MapCharToGlyph(char32_t key, bool fallback = true) const { return openttd_rust_map_char_to_glyph(this->fs, key, fallback); }
 
-#if defined(WITH_UNISCRIBE) || defined(WITH_COCOA)
+#ifdef WITH_UNISCRIBE
 	/**
 	 * Get the native OS font handle, if there is one.
 	 * @return Opaque OS font handle.
 	 */
 	const void *GetOSHandle() const { return openttd_rust_get_font_os_handle(this->fs); }
-#endif /* WITH_UNISCRIBE || WITH_COCOA */
+#endif /* WITH_UNISCRIBE */
 
 	/**
 	 * Get the name of this font.

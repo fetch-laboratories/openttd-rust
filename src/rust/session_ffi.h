@@ -99,12 +99,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept;
 EncodedString RustEncodedString(std::string_view bytes);
 EncodedString RustEncodedString(OpenTTDByteSpan bytes);
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
-/** RustEncodedBytes as a span, which borrows the string. */
-inline OpenTTDByteSpan RustEncodedSpan(const EncodedString &string) noexcept
-{
-	std::string_view bytes = RustEncodedBytes(string);
-	return {reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()};
-}
 void RustAskUnsafeUnpause(OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept;
 void RustSaveDesyncGame();
 OpenTTDWorldFrame *RustWorldFrameBegin(OpenTTDWorldFrameStorage *) noexcept;
@@ -124,7 +118,5 @@ uint8_t openttd_rust_session_game_loop_abi(const OpenTTDSessionServices *, OpenT
 extern "C++" inline bool openttd_rust_session_game_loop(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1) { return openttd_rust_session_game_loop_abi(a0, a1) != 0; }
 uint8_t openttd_rust_session_scan_abi(NewGRFScanCallback *);
 extern "C++" inline bool openttd_rust_session_scan(NewGRFScanCallback *a0) { return openttd_rust_session_scan_abi(a0) != 0; }
-uint8_t openttd_rust_session_pause_abi(const OpenTTDSessionServices *, uint16_t, PauseMode, bool);
-extern "C++" inline bool openttd_rust_session_pause(const OpenTTDSessionServices *a0, uint16_t a1, PauseMode a2, bool a3) { return openttd_rust_session_pause_abi(a0, a1, a2, a3) != 0; }
 }
 #endif

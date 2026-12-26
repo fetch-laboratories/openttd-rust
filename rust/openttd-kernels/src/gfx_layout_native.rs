@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The platform's own text layout, Uniscribe on Windows and `CoreText` on macOS, which stays
-//! native (`gfx_layout_native.cpp`). Nothing binds its table on other systems.
+//! The platform's own text layout, Uniscribe on Windows, which stays native
+//! (`gfx_layout_native.cpp`). Nothing binds its table on other systems.
 //!
 //! Contract: as the text layout's, [`crate::gfx_layout`]. A platform's paragraph views the buffer
 //! it was made of, and is freed before it.
@@ -43,7 +43,7 @@ crate::abi::service_table! {
         ) -> u8,
         /// `Reflow`.
         pub reflow: extern "C" fn(paragraph: *mut c_void),
-        /// `UniscribeResetScriptCache` or `MacOSResetScriptCache`.
+        /// `UniscribeResetScriptCache`.
         pub reset_script_cache: extern "C" fn(size: FontSize),
     }
 }

@@ -33,7 +33,7 @@ public:
 	Font(FontSize size, TextColour colour) : fc(FontCache::Get(size)), colour(colour) {}
 };
 
-#if defined(WITH_UNISCRIBE) || defined(WITH_COCOA)
+#ifdef WITH_UNISCRIBE
 /** Mapping from index to font. The pointer is owned by the paragraph of gfx_layout_native.cpp. */
 using FontMap = std::vector<std::pair<int, Font *>>;
 
@@ -76,7 +76,7 @@ public:
 	virtual void Reflow() = 0;
 	virtual std::unique_ptr<const Line> NextLine(int max_width) = 0;
 };
-#endif /* WITH_UNISCRIBE || WITH_COCOA */
+#endif /* WITH_UNISCRIBE */
 
 /** Visual run contains data about the bit of text with the same font. Rust owns it (`gfx_layout.rs`). */
 class LayoutRun : LayoutRunRecord {

@@ -126,42 +126,6 @@ void UpdateObjectColours(const Company *c)
 	openttd_rust_object_colours(&GetRustObjectServices(), c->record);
 }
 
-/**
- * Build an object object
- * @param flags type of operation
- * @param tile tile where the object will be located
- * @param type the object type to build
- * @param view the view for the object
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildObject(DoCommandFlags flags, TileIndex tile, ObjectType type, uint8_t view)
-{
-	CommandCost out, tmp, aux;
-	const OpenTTDBuildObjectCosts costs{RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux)};
-	const OpenTTDCmdBuildObject args{tile.base(), type, view};
-	openttd_rust_object_build_command(&GetRustObjectServices(), &costs, flags.base(), &args);
-	return out;
-}
-
-/**
- * Construct multiple objects in an area
- * @param flags of operation to conduct
- * @param tile end tile of area dragging
- * @param start_tile start tile of area dragging
- * @param type the object type to build
- * @param view the view for the object
- * @param diagonal Whether to use the Orthogonal (0) or Diagonal (1) iterator.
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildObjectArea(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, ObjectType type, uint8_t view, bool diagonal)
-{
-	CommandCost out, ret, tmp, aux, last;
-	const OpenTTDBuildObjectAreaCosts costs{RustCommandCost(&out), RustCommandCost(&ret), RustCommandCost(&tmp), RustCommandCost(&aux), RustCommandCost(&last)};
-	const OpenTTDCmdBuildObjectArea args{tile.base(), start_tile.base(), type, view, diagonal};
-	openttd_rust_object_build_area(&GetRustObjectServices(), &costs, flags.base(), &args);
-	return out;
-}
-
 static Foundation GetFoundation_Object(TileIndex tile, Slope tileh)
 {
 	return openttd_rust_movement_foundation(&GetRustMovementServices(), tile.base(), tileh);

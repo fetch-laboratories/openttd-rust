@@ -856,27 +856,6 @@ static void SpriteSizes()
 	if (!has_offset) Blind("size");
 }
 
-static void RgbaBuffers()
-{
-	auto print = [](std::string_view name, bool expected, SpriteID id, ZoomLevel zoom) {
-		const std::unique_ptr<uint32_t[]> pixels = DrawSpriteToRgbaBuffer(id, zoom);
-		const Dimension size = GetSpriteSize(id, nullptr, zoom);
-		const size_t count = pixels == nullptr ? 0 : static_cast<size_t>(size.width) * size.height;
-		const size_t drawn = count - std::count(pixels.get(), pixels.get() + count, 0U);
-		fmt::print(stderr, "DRAW rgba/{}/{}/zoom-{} {} {} {:016x} {}\n", name, id, to_underlying(zoom), pixels != nullptr, drawn, Digest({reinterpret_cast<const uint8_t *>(pixels.get()), count * sizeof(uint32_t)}), _screen_disable_anim);
-		if ((drawn != 0) != expected) Blind(fmt::format("rgba/{}/{}", name, id));
-	};
-	Step("rgba/screen", Expect::Nothing, [&]() {
-		for (SpriteID id : SPRITES) {
-			for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::End; zoom++) print("all", true, id, zoom);
-		}
-		print("flagged", true, SPR_IMG_QUERY | 1U << PALETTE_MODIFIER_TRANSPARENT, ZoomLevel::Normal);
-		AutoRestoreBackup zoom_min(_settings_client.gui.zoom_min, ZoomLevel::In2x);
-		AutoRestoreBackup zoom_max(_settings_client.gui.zoom_max, ZoomLevel::Out2x);
-		for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::End; zoom++) print("limited", zoom >= ZoomLevel::In2x && zoom <= ZoomLevel::Out2x, SPR_IMG_QUERY, zoom);
-	});
-}
-
 /** The sprites that the sprite picker finds under a pixel. Each click has a sprite of its own, as nothing here can empty the set. */
 static void Picker()
 {
@@ -1192,9 +1171,6 @@ static void CursorMoves()
 	_cursor.fix_at = true;
 	move("fixed", 20, 9);
 	move("fixed-same", 14, 16);
-	_cursor.dirty = false;
-	_cursor.UpdateCursorPositionRelative(-3, 8);
-	PrintCursor("cursor/move/relative");
 	_cursor.fix_at = false;
 }
 
@@ -1526,7 +1502,6 @@ static bool DrawingPrimitivesScenario(std::span<std::string_view> args)
 	Texts();
 	Strings();
 	SpriteSizes();
-	RgbaBuffers();
 	Picker();
 	DrawPixelInfos();
 	Scrolls();

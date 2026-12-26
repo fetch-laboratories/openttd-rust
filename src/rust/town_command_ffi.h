@@ -12,14 +12,7 @@ struct OpenTTDBaseStation;
  * Save/load decoding stays native and commits partially decoded encoded text. */
 const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept;
 extern "C" {
-void openttd_rust_town_cargo_goal(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, TownAcceptanceEffect, uint32_t);
-void openttd_rust_town_text_command(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, OpenTTDByteSpan);
-void openttd_rust_town_growth_command(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint16_t);
-void openttd_rust_town_rating_command(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint8_t, int16_t);
-void openttd_rust_town_expand_command(const OpenTTDTownCommandServices *, const OpenTTDRoadCommandContext *, OpenTTDCommandCost *, uint16_t, uint16_t, uint32_t, uint8_t);
-void openttd_rust_town_delete_command(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t);
 uint8_t openttd_rust_town_action_cost(uint8_t);
 uint8_t openttd_rust_town_action_mask(const OpenTTDTownCommandServices *, uint8_t, const Town *);
-void openttd_rust_town_action(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint8_t);
 }
 #endif /* RUST_TOWN_COMMAND_FFI_H */

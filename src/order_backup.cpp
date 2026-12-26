@@ -62,18 +62,6 @@ static RustRecordPoolBase _order_backup_pool(PoolType::Normal, openttd_rust_orde
 }
 
 /**
- * Clear an OrderBackup
- * @param flags For command.
- * @param tile  Tile related to the to-be-cleared OrderBackup.
- * @param user_id User that had the OrderBackup.
- * @return The cost of this operation or an error.
- */
-CommandCost CmdClearOrderBackup(DoCommandFlags flags, TileIndex tile, ClientID user_id)
-{
-	CommandCost result; openttd_rust_command_clear_backup(flags.base(), tile.base(), user_id, &result, &GetRustOrdersLeaves()); return result;
-}
-
-/**
  * Reset an user's OrderBackup if needed.
  * @param user The user associated with the OrderBackup.
  * @pre _network_server.

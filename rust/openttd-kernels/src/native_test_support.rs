@@ -313,6 +313,48 @@ pub extern "C" fn openttd_test_network_run_queued_commands() {
     crate::network_command::execute_local_command_queue((tables.session)(), network);
 }
 
+/// `RecursiveCommandCounter` construction for the console fixtures, which hold the counter
+/// until `openttd_test_command_leave`; returns `IsTopLevel()`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_command_enter() -> u8 {
+    std::mem::forget(crate::command::RecursiveCommandCounter::new());
+    u8::from(crate::command::is_top_level())
+}
+
+/// `RecursiveCommandCounter` destruction for the console fixtures.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_command_leave() {
+    crate::command::RecursiveCommandCounter::leave();
+}
+
+/// `_cleared_object_areas.clear()`, as a top-level command begins, for the objects console.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_clear_object_areas() {
+    crate::objects::clear_areas();
+}
+
+/// `CommandTraits<cmd>::proc(flags, args...)` for the console fixtures, whose `CommandCost` is
+/// `out`. No fixture starts an AI with it, so nothing raises.
+/// # Safety
+/// `cmd` is a valid command, `args` its packed arguments and `out` a `CommandCost()`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_command_proc(
+    cmd: crate::command_type::Commands,
+    args: crate::services::ByteSpan,
+    flags: u16,
+    out: *mut crate::services::CommandCost,
+    results: &mut crate::command::PackedResults,
+) {
+    // SAFETY: The caller's contract.
+    let args = unsafe { args.bytes() };
+    let out = crate::services::Cost(out, crate::command_post::command().cost);
+    let flags = crate::command_type::DoCommandFlags::from_base(flags);
+    crate::command_table::entry(cmd).unpack(args, |command| {
+        let _ = command.run_proc(out, flags, std::ptr::null_mut());
+        command.write_results(results);
+    });
+}
+
 /// A deep copy of an engine's bindings, which no pool owns.
 /// # Safety
 /// The fixture owns the result, and `openttd_test_engine_bindings_drop` frees it.
@@ -593,15 +635,6 @@ pub unsafe extern "C" fn openttd_test_industry_new(
     pool.allocate(unsafe { &*shared }, |index| {
         crate::industry::Industry::new(index, TileIndex::from_base(tile))
     })
-}
-/// `new (TownID(index)) Town()`, in the free slot `index` of the production pool.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_town_new_at(index: u16) -> *mut crate::town::Town {
-    crate::town::record::TOWN_POOL
-        .allocate_at(crate::town_type::TownID::from_base(index), |index| {
-            crate::town::Town::new(index, TileIndex::INVALID_TILE)
-        })
-        .expect("a free slot")
 }
 /// `Industry{}` with no index, for a fixture's own storage, which holds no industry yet.
 #[unsafe(no_mangle)]

@@ -19,7 +19,6 @@ use crate::table::strings::{
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleType;
-#[repr(C)]
 pub struct Result {
     pub id: u32,
     pub capacity: refit::Capacity,
@@ -379,42 +378,4 @@ pub(crate) unsafe fn cmd_build_vehicle(
         random_func::restore_random_seeds(&seeds);
     }
     result
-}
-
-/// # Safety
-/// As `cmd_build_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_build(
-    s: &'static Services,
-    out: *mut CommandCost,
-    temporary: *mut CommandCost,
-    refit_temporary: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    engine: u16,
-    use_free: bool,
-    cargo: u8,
-    client: u32,
-) -> Result {
-    unsafe {
-        cmd_build_vehicle(
-            s,
-            out,
-            temporary,
-            refit_temporary,
-            DoCommandFlags::from_base(flags),
-            CmdBuildVehicle {
-                tile: TileIndex::from_base(tile),
-                eid: EngineID::from_base(engine),
-                use_free_vehicles: use_free,
-                cargo: CargoType::from_base(cargo),
-                client_id: ClientID::from_underlying(client),
-            },
-        )
-    }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
 }

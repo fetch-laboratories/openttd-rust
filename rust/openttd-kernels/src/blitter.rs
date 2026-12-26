@@ -179,8 +179,6 @@ crate::abi::service_table! {
         pub has_anim_buffer: extern "C" fn() -> u8,
         /// `VideoDriver::GetInstance()->MakeDirty(left, top, width, height)`.
         pub make_dirty: extern "C" fn(i32, i32, i32, i32),
-        /// `WITH_COCOA`.
-        pub with_cocoa: bool,
         /// `DEDICATED`.
         pub with_dedicated: bool,
         /// `WITH_OPENGL`.
@@ -451,8 +449,6 @@ pub(crate) fn current_blitter() -> &'static dyn Blitter {
 pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> {
     let default_blitter = if services.with_dedicated {
         "null"
-    } else if services.with_cocoa {
-        "32bpp-anim"
     } else {
         "8bpp-optimized"
     };

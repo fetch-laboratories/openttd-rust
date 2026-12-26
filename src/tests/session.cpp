@@ -3,7 +3,9 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/session_ffi.h"
-#include "../command_type.h"
+#include "../command_func.h"
+#include "../misc_cmd.h"
+#include "../rust/command_post_table.h"
 #include "../core/backup_type.hpp"
 #include "../rust/session_native.hpp"
 #include "../rust/framerate_ffi.h"
@@ -11,12 +13,24 @@
 #include "../animated_tile_map.h"
 #include "../rust/clock_ffi.h"
 #include "../rust/shared_services_table.h"
+#include "../../tools/simulation/command-fixture.hpp"
 #include "../../tools/simulation/session-fixture.hpp"
 #include "fixture_map.hpp"
 #include <thread>
 static uint session_queries;
-/** The flags of an executed command, as CmdPause passes their base. */
-static const uint16_t session_execute = DoCommandFlags{DoCommandFlag::Execute}.base();
+static OpenTTDSessionServices session_pause_services;
+/** Binds the command tables with session_pause_services as the session table, for its lifetime. */
+struct SessionPauseServices {
+	OpenTTDCommandPostServices post = GetRustCommandPostServices();
+	SessionPauseServices()
+	{
+		session_pause_services = GetRustSessionServices();
+		this->post.session = []() noexcept -> const OpenTTDSessionServices * { return &session_pause_services; };
+		openttd_rust_command_post_bind(&this->post);
+	}
+	~SessionPauseServices() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
+};
+static bool SessionPause(PauseMode mode, bool pause) { return CommandProc<CMD_PAUSE>::Run(DoCommandFlag::Execute, mode, pause).Succeeded(); }
 TEST_CASE("Session pause - native aliases and serialized commands")
 {
 	AutoRestoreBackup<GameMode> mode(_game_mode, _game_mode);
@@ -32,32 +46,30 @@ TEST_CASE("Session pause - native aliases and serialized commands")
 		CHECK(openttd_rust_session_storage() == &GetRustSessionState());
 		CHECK(_game_mode == GM_EDITOR); CHECK(_switch_mode == SM_RELOADGAME); CHECK(_pause_mode == PauseMode::Normal);
 	}); second.join();
-	auto services = GetRustSessionServices();
+	SessionPauseServices services;
 	session_queries = 0;
-	services.pause_query = [](OpenTTDByteSpan, OpenTTDByteSpan) noexcept { session_queries++; };
-	services.pause_change = [](uint8_t, PauseMode) noexcept {};
+	session_pause_services.pause_query = [](OpenTTDByteSpan, OpenTTDByteSpan) noexcept { session_queries++; };
+	session_pause_services.pause_change = [](uint8_t, PauseMode) noexcept {};
 	_pause_mode = PauseMode::Normal;
-	std::thread command([&] { CHECK(openttd_rust_session_pause(&services, session_execute, PauseMode::GameScript, true)); }); command.join();
+	std::thread command([&] { CHECK(SessionPause(PauseMode::GameScript, true)); }); command.join();
 	CHECK(_pause_mode.base() == 0x21);
 	_pause_mode = PauseMode::Error;
-	CHECK(openttd_rust_session_pause(&services, session_execute, PauseMode::Normal, false));
+	CHECK(SessionPause(PauseMode::Normal, false));
 	CHECK(_pause_mode == PauseMode::Error); CHECK(session_queries == 1);
 }
-static const OpenTTDSessionServices *session_reentry;
 static bool session_nested;
 TEST_CASE("Session pause - native callback sees live state and can reenter")
 {
 	AutoRestoreBackup<PauseModes> paused(_pause_mode, {});
-	auto services = GetRustSessionServices(); session_reentry = &services; session_nested = false;
-	services.pause_change = [](uint8_t previous, PauseMode mode) noexcept {
+	SessionPauseServices services; session_nested = false;
+	session_pause_services.pause_change = [](uint8_t previous, PauseMode mode) noexcept {
 		if (session_nested) { CHECK(previous == 1); CHECK(mode == PauseMode::GameScript); return; }
 		CHECK(previous == 0); CHECK(_pause_mode == PauseMode::Normal);
 		session_nested = true;
-		CHECK(openttd_rust_session_pause(session_reentry, session_execute, PauseMode::GameScript, true));
+		CHECK(SessionPause(PauseMode::GameScript, true));
 	};
-	CHECK(openttd_rust_session_pause(&services, session_execute, PauseMode::Normal, true));
+	CHECK(SessionPause(PauseMode::Normal, true));
 	CHECK(_pause_mode.base() == 0x21); CHECK(session_nested);
-	session_reentry = nullptr;
 }
 static SaveOrLoadResult session_load_result;
 static bool session_dedicated;

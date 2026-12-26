@@ -15,6 +15,7 @@ use crate::random_func::{
     Randomizer,
     testing::{GAME, INTERACTIVE},
 };
+use crate::services::CommandCost;
 use crate::table::strings::STR_ERROR_CLEARING_LIMIT_REACHED;
 use std::cell::{Cell, RefCell};
 

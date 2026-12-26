@@ -42,8 +42,8 @@ BELATED_CASES = {
     "Town growth - command boundaries and callback reentry",  # f360fca7f1
 }
 # Archived targets the project dropped without a replacement. The browser build
-# (ADR 0044, #1346) had this link-only one.
-DROPPED_TARGETS = {"WASM::WASM"}
+# (ADR 0044, #1346) had the first, link-only; the macOS build (#1523) the second.
+DROPPED_TARGETS = {"WASM::WASM", "Iconv::Iconv"}
 CASE_NAME = re.compile(
     r'\bTEST_CASE(?:_METHOD\s*\(\s*[\w:<>]+\s*,|\s*\()\s*"((?:[^"\\\n]|\\.)*)"'
 )

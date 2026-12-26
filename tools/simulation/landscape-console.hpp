@@ -7,6 +7,7 @@
 #include "vehicle_base.h"
 #include "vehicle_func.h"
 #include "tunnelbridge_cmd.h"
+#include "command-fixture.hpp"
 #ifdef WITH_RUST
 #include "object-spec-fixture.hpp"
 #endif
@@ -57,14 +58,14 @@ static bool LandscapeScenario(std::span<std::string_view> args)
 	}
 	{ AutoRestoreBackup<uint32_t> limit(finance.clear_limit, 0); LandscapeResult("clear-limit", Command<CMD_CLEAR_AREA>::Do(DoCommandFlag::Execute, tile, tile, false)); }
 	{ AutoRestoreBackup<Money> money(finance.money, 0); MakeClear(tile, CLEAR_GRASS, 3); ResetScratch(); RecursiveCommandCounter nested;
-		LandscapeResult("clear-cash", CmdClearArea(DoCommandFlag::Execute, tile + 1, tile, false));
-		LandscapeResult("level-cash", CmdLevelLand(DoCommandFlag::Execute, tile + 1, tile, false, LM_RAISE)); }
+		LandscapeResult("clear-cash", CommandProc<CMD_CLEAR_AREA>::Run(DoCommandFlag::Execute, tile + 1, tile, false));
+		LandscapeResult("level-cash", CommandProc<CMD_LEVEL_LAND>::Run(DoCommandFlag::Execute, tile + 1, tile, false, LM_RAISE)); }
 	ObjectSpec *spec = const_cast<ObjectSpec *>(GetObjectSpec(OBJECT_TRANSMITTER)); Backup<ObjectSpec> original(*spec);
 	TileIndex object = tile + TileDiffXY(5, 5); spec->flags = {ObjectFlag::Autoremove}; spec->size = 0x22;
 	FixtureCanAllocateObject(); BuildObject(OBJECT_TRANSMITTER, object, c->index);
 	terraform("object-two-pass", object, SLOPE_ELEVATED, true, DoCommandFlag::Execute);
 	spec->size = OBJECT_SIZE_1X1; spec->flags = {}; FixtureCanAllocateObject(); BuildObject(OBJECT_TRANSMITTER, object, c->index);
-	ResetScratch(); { RecursiveCommandCounter nested; LandscapeResult("partial-clear", CmdClearArea({DoCommandFlag::Execute, DoCommandFlag::Auto}, object, object - 1, false)); }
+	ResetScratch(); { RecursiveCommandCounter nested; LandscapeResult("partial-clear", CommandProc<CMD_CLEAR_AREA>::Run({DoCommandFlag::Execute, DoCommandFlag::Auto}, object, object - 1, false)); }
 	LandscapeResult("object-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, object)); original.Restore();
 	{ AutoRestoreBackup<GameMode> editor(_game_mode, GM_EDITOR); bool before = _generating_world;
 		terraform("editor", tile, SLOPE_N, true, DoCommandFlag::Execute); fmt::print(stderr, "LANDSCAPE editor-restored {}\n", _generating_world == before); }
@@ -82,7 +83,7 @@ static bool LandscapeScenario(std::span<std::string_view> args)
 	terraform("tunnel-damage", tunnel + 2, SLOPE_N, false, {});
 	LandscapeResult("tunnel-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tunnel));
 	for (const Vehicle *v : Vehicle::Iterate()) if ((FIXTURE_GET(v, Type, type) == VEH_ROAD || FIXTURE_GET(v, Type, type) == VEH_TRAIN) && FIXTURE_GET(v, Owner, owner) == c->index && EnsureNoVehicleOnGround(FIXTURE_GET(v, Tile, tile)).Failed()) {
-		ResetScratch(); uint32_t before = finance.clear_limit; LandscapeResult("occupied-clear", CmdLandscapeClear(DoCommandFlag::Execute, FIXTURE_GET(v, Tile, tile)));
+		ResetScratch(); uint32_t before = finance.clear_limit; LandscapeResult("occupied-clear", CommandProc<CMD_LANDSCAPE_CLEAR>::Run(DoCommandFlag::Execute, FIXTURE_GET(v, Tile, tile)));
 		fmt::print(stderr, "LANDSCAPE occupied-limit {}\n", before - finance.clear_limit); break;
 	}
 
