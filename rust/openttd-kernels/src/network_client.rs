@@ -635,7 +635,8 @@ pub(crate) fn receive_server_map_data(
     unsafe {
         (*p).transfer_commit(size as isize);
         // The original stores the size_t in the uint32_t.
-        s.join_bytes.write((total & 0xFFFF_FFFF).try_into().unwrap_or(0));
+        s.join_bytes
+            .write((total & 0xFFFF_FFFF).try_into().unwrap_or(0));
     }
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,
