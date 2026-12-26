@@ -210,11 +210,15 @@ pub(crate) fn get_main_window() -> *mut Window {
     (services().get_main_window)()
 }
 
-/// `w->viewport->zoom`, of a live window that has a viewport.
+/// `w->viewport`, of a live window.
+pub(crate) fn window_viewport(w: *const Window) -> *const Viewport {
+    (services().window_viewport)(w)
+}
+
+/// `viewport->zoom`, of a live window's viewport.
 #[expect(unsafe_code, reason = "a field-sized load of the window's viewport")]
-pub(crate) fn viewport_zoom(w: *const Window) -> crate::zoom_type::ZoomLevel {
-    let viewport = (services().window_viewport)(w);
-    // SAFETY: The caller's live window owns its viewport.
+pub(crate) fn viewport_zoom(viewport: *const Viewport) -> crate::zoom_type::ZoomLevel {
+    // SAFETY: The caller's live window owns the viewport.
     unsafe { (*viewport).zoom }
 }
 

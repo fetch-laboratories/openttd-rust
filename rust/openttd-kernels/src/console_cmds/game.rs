@@ -20,6 +20,7 @@ use crate::debug::Bytes;
 use crate::fileio_type::{AbstractFileType, Subdirectory};
 use crate::integer::parse_integer;
 use crate::local_time::LocalTime;
+use crate::map_func::World;
 use crate::network_command::CommandCallback;
 use crate::openttd::{GameMode, PauseMode, SwitchMode};
 use crate::raw_field::read_field;
@@ -35,7 +36,9 @@ use crate::timer_game_calendar::convert_date_to_ymd;
 use crate::timer_game_common::ConsoleException;
 use crate::vehicle_type::VehicleType;
 use crate::viewport_type::ZoomStateChange;
-use crate::window_func::{get_main_window, scroll_main_window_to_tile, viewport_zoom};
+use crate::window_func::{
+    get_main_window, scroll_main_window_to_tile, viewport_zoom, window_viewport,
+};
 use crate::zoom_type::ZoomLevel;
 
 /// `ParseInteger(arg, base)`, of a `uint32_t`.
@@ -174,13 +177,14 @@ pub(super) fn con_zoom_to_level(argv: &[&[u8]]) -> bool {
                 );
             } else {
                 let w = get_main_window();
+                let vp = window_viewport(w);
                 let zoom = |how: ZoomStateChange| {
                     (services().do_zoom_in_out_window)(how.to_underlying(), w);
                 };
-                while viewport_zoom(w) > zoom_lvl {
+                while viewport_zoom(vp) > zoom_lvl {
                     zoom(ZoomStateChange::ZOOM_IN);
                 }
-                while viewport_zoom(w) < zoom_lvl {
+                while viewport_zoom(vp) < zoom_lvl {
                     zoom(ZoomStateChange::ZOOM_OUT);
                 }
             }
@@ -224,7 +228,7 @@ pub(super) fn con_scroll_to_tile(argv: &[&[u8]]) -> bool {
                 return false;
             };
             let map = shared().map();
-            (x < map.size_x() && y < 1 << shared().map_log_y()).then(|| map.tile_xy(x, y))
+            (x < map.size_x() && y < World::new(shared()).size_y()).then(|| map.tile_xy(x, y))
         }
 
         _ => return false,

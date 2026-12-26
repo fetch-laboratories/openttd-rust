@@ -408,8 +408,8 @@ impl RailTypeInfoRef {
     }
 
     /// `RailTypeInfo::grffile[rtsg]`.
-    pub(crate) fn grffile(self, rtsg: u8) -> *const GRFFile {
-        read_field!(self.0, grffile[usize::from(rtsg)])
+    pub(crate) fn grffile(self, rtsg: RailTypeSpriteGroup) -> *const GRFFile {
+        read_field!(self.0, grffile[usize::from(rtsg.to_underlying())])
     }
 
     /// Store `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.

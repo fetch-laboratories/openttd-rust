@@ -102,7 +102,7 @@ fn con_dump_road_types() {
         if rti.label().base() == 0 {
             continue;
         }
-        let grfid = grfs.add(rti.grffile(RoadTypeSpriteGroup::ROTSG_GROUND.to_underlying()));
+        let grfid = grfs.add(rti.grffile(RoadTypeSpriteGroup::ROTSG_GROUND));
         let flags = rti.flags();
         iconsole_print!(
             CC_DEFAULT,
@@ -148,7 +148,7 @@ fn con_dump_rail_types() {
         if rti.label().base() == 0 {
             continue;
         }
-        let grfid = grfs.add(rti.grffile(RailTypeSpriteGroup::RTSG_GROUND.to_underlying()));
+        let grfid = grfs.add(rti.grffile(RailTypeSpriteGroup::RTSG_GROUND));
         let flags = rti.flags();
         iconsole_print!(
             CC_DEFAULT,
