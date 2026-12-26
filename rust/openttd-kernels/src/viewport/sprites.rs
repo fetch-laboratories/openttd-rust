@@ -13,6 +13,7 @@
 
 use super::sorter::{SortedBox, Sorter};
 use super::{cur_ti, draw_bounding_boxes, with_drawer};
+use crate::bitmath_func::set_bit;
 use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::sprites::draw_sprite_viewport;
 use crate::gfx_type::{PaletteID, SpriteID, SpriteType, SubSprite};
@@ -179,11 +180,9 @@ const fn last_index(size: usize) -> i32 {
 }
 
 /// `SetBit(image, PALETTE_MODIFIER_TRANSPARENT)`, with the palette that goes with it.
-pub(crate) const fn make_transparent(image: SpriteID) -> (SpriteID, PaletteID) {
-    (
-        image | 1 << PALETTE_MODIFIER_TRANSPARENT,
-        PALETTE_TO_TRANSPARENT,
-    )
+pub(crate) fn make_transparent(mut image: SpriteID) -> (SpriteID, PaletteID) {
+    set_bit(&mut image, PALETTE_MODIFIER_TRANSPARENT);
+    (image, PALETTE_TO_TRANSPARENT)
 }
 
 /// The size and offsets of a sprite: `(x_offs, y_offs, width, height)`.

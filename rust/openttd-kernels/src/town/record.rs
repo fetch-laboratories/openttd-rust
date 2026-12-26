@@ -25,6 +25,7 @@ use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::newgrf_storage::PersistentStorage;
 use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::station::StationList;
 use crate::subsidy_type::PartsOfSubsidy;
@@ -231,18 +232,12 @@ pub(crate) fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut Town {
     TOWN_POOL.get(world.get_town_index(tile))
 }
 
-/// `t->show_zone` of the live town `t`: whether the zone of its local authority is shown.
-#[expect(unsafe_code, reason = "one field-sized load of the live town")]
-pub(crate) fn show_zone(t: *const Town) -> bool {
-    // SAFETY: The module's contract.
-    unsafe { (*t).show_zone }
-}
-
-/// `t->index` of the live town `t`.
-#[expect(unsafe_code, reason = "one field-sized load of the live town")]
-pub(crate) fn index(t: *const Town) -> TownID {
-    // SAFETY: The module's contract.
-    unsafe { (*t).index }
+record_accessors! {
+    t: Town => t;
+    /// `t->show_zone`: whether the zone of the live town's local authority is shown.
+    get show_zone: bool;
+    /// `t->index` of the live town `t`.
+    get index: TownID;
 }
 
 /// `delete t`: `~Town`, then the slot is freed, then `Town::PostDestructor`. The slot stays

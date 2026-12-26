@@ -10,7 +10,7 @@
 
 use super::sprites::{FoundationPart, ViewportDrawer};
 use super::with_drawer;
-use crate::base_station_base::BaseStation;
+use crate::base_station_base::{self, BaseStation};
 use crate::company_func::current_company;
 use crate::game_state::GameState;
 use crate::geometry_type::Point;
@@ -416,7 +416,7 @@ fn is_in_catchment(world: &World<'_>, st: *mut BaseStation, tile: TileIndex) -> 
 fn is_in_rect(world: &World<'_>, st: *mut BaseStation, tile: TileIndex) -> bool {
     let map = world.dimensions;
     // SAFETY: The selected records are live, and the borrow ends here.
-    unsafe { &(*st).members.rect }.pt_in_extended_rect(
+    unsafe { &*base_station_base::rect(st) }.pt_in_extended_rect(
         map.tile_x(tile) as i32,
         map.tile_y(tile) as i32,
         0,
@@ -424,11 +424,11 @@ fn is_in_rect(world: &World<'_>, st: *mut BaseStation, tile: TileIndex) -> bool 
 }
 
 /// `GetTileHighlightType`: get tile highlight type of coverage area for a given tile.
-#[expect(unsafe_code, reason = "field-sized loads of live records")]
+#[expect(unsafe_code, reason = "borrows the stations near the live town")]
 fn get_tile_highlight_type(world: &World<'_>, t: TileIndex) -> TileHighlightType {
     let is_tile_of = |st: *mut BaseStation| {
         world.is_tile_type(t, TileType::MP_STATION)
-            && world.get_station_index(t) == read_field!(st, members.index)
+            && world.get_station_index(t) == base_station_base::index(st)
     };
 
     if let Some(st) = selected(&HIGHLIGHT_STATION) {
@@ -470,7 +470,7 @@ fn get_tile_highlight_type(world: &World<'_>, t: TileIndex) -> TileHighlightType
         let mut own = near
             .iter()
             .map(|entry| entry.station)
-            .filter(|&st| read_field!(st, members.owner) == current_company());
+            .filter(|&st| base_station_base::owner(st) == current_company());
         if world.is_tile_type(t, TileType::MP_HOUSE) {
             if world.get_town_index(t) == record::index(town) {
                 if own.any(|st| is_in_catchment(world, st, t)) {
@@ -479,7 +479,7 @@ fn get_tile_highlight_type(world: &World<'_>, t: TileIndex) -> TileHighlightType
                 return TileHighlightType::Red;
             }
         } else if world.is_tile_type(t, TileType::MP_STATION)
-            && own.any(|st| world.get_station_index(t) == read_field!(st, members.index))
+            && own.any(|st| world.get_station_index(t) == base_station_base::index(st))
         {
             return TileHighlightType::White;
         }

@@ -55,7 +55,7 @@
     "reason": "The variables of transparency.h, tilehighlight_func.h and the viewport, which the windows, the settings and viewport.cpp read and write in place under their C++ names; the slope's sprite offsets, which C++ tile procedures read; and the faces through which C++ adds sprites, draws, opens and closes a viewport and marks it dirty. openttd_rust_mark_viewport_dirty serves only the signs. Two exports go: the SSE4.1 test and StationRect::PtInExtendedRect.",
     "existing_alternatives": "An accessor call for each of the C++ lines that use _thd and the display options, and a slot for each search of the local authority tree, which drawing makes for every tile.",
     "retirement_condition": "Each export with its last C++ caller.",
-    "retiring_owner": "#1447 (adding sprites, the slope's sprites, MarkAllViewportsDirty); #1404 PR 1b (openttd_rust_mark_viewport_dirty); #1404 PR 2 (_thd, the highlighted records); #1405 (openttd_rust_viewport_do_draw); #1507 PR 3 (opening, drawing and closing a window's viewport); #1514 (the local authority tree); #1448 (the display options, MarkTileDirtyByTile)"
+    "retiring_owner": "#1447 (adding sprites, the slope's sprites, MarkAllViewportsDirty); #1404 PR 1b (openttd_rust_mark_viewport_dirty); #1404 PR 2 (_thd, the highlighted records); #1405 (openttd_rust_viewport_do_draw); #1507 PR 3 (opening, drawing and closing a window's viewport); #1514 (the local authority tree); #1509 (_draw_bounding_boxes, _draw_dirty_blocks); #1513 (openttd_rust_draw_common_tile_seq_in_gui); openttd_rust_viewport_bind with the table's last slot; #1448 (the display options, MarkTileDirtyByTile)"
   },
   {
     "kind": "growth",
@@ -68,7 +68,7 @@
     "reason": "Viewport, ViewportData and TileHighlightData were C++ structs in viewport_type.h, window_gui.h and tilehighlight_type.h; their members now come from the Rust records. The table is the one recorded under callback_slots.",
     "existing_alternatives": "A second, handwritten C++ declaration of each record.",
     "retirement_condition": "The records with their last C++ user, the table with its last slot.",
-    "retiring_owner": "#1507 PR 3 (the viewport); #1404 PR 2 and #1448 (the tile highlight)"
+    "retiring_owner": "#1507 PR 3 (the viewport); #1404 PR 2 and #1448 (the tile highlight); #1447, #1516 and #1507 PR 3 (the table)"
   },
   {
     "kind": "growth",
