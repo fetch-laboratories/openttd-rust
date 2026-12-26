@@ -4,7 +4,7 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-The counts are merge 394 (`004e89ce44`). Phase 2 is current: its last port has merged and its memory check (#1533) is left; phases 1 and 3 have exited.
+The tip is merge 401 (`c06165c01f`, #1507 PR 4a); the counts are merge 394 (`004e89ce44`). Phase 2 is current: its last port has merged and its memory check (#1533) runs, with no fault of the port found so far; phases 1 and 3 have exited.
 
 | Metric (`port-metrics.py --whole-fork`, v5) | Merge 394 |
 | --- | ---: |
@@ -69,7 +69,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 Root's first actions:
 1. Carry the ports of the [resume checkpoint](#resume-checkpoint) to their merges, and dispatch the [ready queue](#ready-queue) into the slots they free.
-2. Close phase 2: run the memory check of [#1533](https://github.com/fetch-laboratories/openttd-rust/issues/1533) on the tip once its trial has shown what to run, and fix or file what it finds. The user chose it on 2026-12-25 over the all-member deep check, which does not run.
+2. Close phase 2: read the two results of [#1533](https://github.com/fetch-laboratories/openttd-rust/issues/1533) named in the checkpoint, and fix or file what they find. The user chose it on 2026-12-25 over the all-member deep check, which does not run.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
 ## Ready queue
@@ -78,7 +78,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Running beside the ports, without a slot: **#1533** (memory check: root's final run on merge 394 is going, in `.local/worktrees/root-memory-check`, with no fault of ours so far; its Valgrind part merged at m399 and runs on that tip; phase 2 closes after both) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
+Running beside the ports, without a slot: **#1533** (memory check: root's final run on merge 394 and the ten Valgrind games on merge 399; phase 2 closes when both are read and clean) and **#1507 PR 1a** (the layout of every window descriptor compared in both games; #1537), which is ready and waits for the user's answer on a few seconds of paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
 - **First PRs of the window owners** (#1508 to #1519) after #1507 PR 5b, as the table on [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507) says; each needs its plan. Their scenarios can be written at any time.
@@ -117,24 +117,27 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-### Open ports
+### Paused at the user's request
 
-An agent holds each; the PR's status comment has its state. There are six [slots](team.md#slots): five ports and the memory check hold them. The load was 37 on eight cores at merge 396, so nothing new starts until the memory check ends.
+Nothing new starts until the user resumes. Each PR's status comment has its details; states are those of 2026-12-26, 19:35 UTC.
 
-| Port | Waits on |
-| --- | --- |
-| #1507 PR 4a (keys, hotkeys, window timers, `UpdateWindows`; #1562), then PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`; #1567) | Their last checks, then the queue, in this order. Final heads 31f39240cf and dfe21fbc9d, each with the one before; root has approved the merges |
-| #1507 PR 4b (mouse, wheel, input loop; 3,350; ends `window.cpp`), with the ten slots left of 3a | Written on 4a's `ad0b2b15cb`; merges after 5a |
-| #1507 PR 5b (lists, edit boxes, menus, `signs_gui.cpp`; 2,750), which lets the window owners start | Written on 5a's `dfe21fbc9d`; merges after 5a |
-| #1406 PR 2 (save filters, save thread, load and save control; about 6,650, of which 2,050 are plain deletions; #1563) | Nothing: #1559 is on `rust-migration`. It changes two workflow files: root reads them and requests its bootstrap Full. #730 PRs 2 and 3 merge after it |
+| Item | State and head | Next action | Running |
+| --- | --- | --- | --- |
+| #1567, #1507 PR 5a (the trait of a Rust window, descriptors, `viewport_gui.cpp`) | Draft, `c4a6604e44`, stamped (preflight 73 of 73); reviews accepted, merge 6699944a29 and `c4a6604e44` approved by root | `ready`, Quick, `native`, then the queue. Its fixes for Windows line ends and the dedicated build are proven locally only | None |
+| #1563, #1406 PR 2 (save filters, save thread, load and save control) | Draft, `b4e0317e72`, without a stamp: its preflight failed in 2 of 73 steps. Reviews accepted, workflow change read by root | Two small fixes: one `#[allow]` too many in `network_client.rs`, and the features `liblzma` and `lzo` in the fixture crate of `test-cleanup-checks.py`. Then preflight, `ready`, root's bootstrap Full, which also counts as `native`, and the queue. It fits #1567 in any order | None |
+| #1570, #1507 PR 4b (mouse, wheel, input loop; ends `window.cpp`) | Draft, `086ca99435`, on 4a's `ad0b2b15cb`; first reviews are in, all 214 adapters compile | Fix one Major porting finding, the Minor notes, and the speed of `InputLoop` (+6.5% against a limit of 5%). Then planted faults, base update onto #1567, platform run, re-check, preflight, `native`; merges after #1567 | None |
+| #1571, #1507 PR 5b (lists, edit boxes, menus, `signs_gui.cpp`), which lets the window owners start | Draft, `d7bd9e0c37`, on 5a's `dfe21fbc9d`; the scenario `gui-sign-list` is done, the port has not begun | Root settles first four points where the planned interface does not fit the owners' windows, and how the port treats the original's read of a freed sign ([comment](https://github.com/fetch-laboratories/openttd-rust/pull/1571#issuecomment-8101573733)). Then the port; merges after #1567 | None |
+| #1569, race in `test-simulation.py` that threw a port out of the queue once | Ready, `5f49a7b8db`; patch approved by root | Queue it when Quick is green, before other PRs | Quick 51996738747 |
+| #1537, #1507 PR 1a (layout of every window description) | Ready, `ee30da705a`; conflicts with the base | The user's answer on paid CI ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)). Then the base update with 5a's version of its adapter, `e74ad38515` (local branch `t3/widget-layout-adapter-for-rust-windows`) | None |
+| Memory check of #1533, main run on merge 394 | 187 of 188 scenarios done, none with a fault of the port. Seven failed for a missing option and passed again on #1566's branch; `script-host-reload` and `gui-placing` report what the original reports too | Read `community-ai-temperate`, then the threaded and multiplayer steps: logs in `.local/worktrees/root-memory-check/.local/memory-check-steps/`. If the job stopped, repeat the commands of [deep checks](deep-checks.md#memory-check) there; they continue | Root's job |
+| Memory check of #1533, ten Valgrind games on merge 399 | Clean, 10 of 10, by its agent's report ([comment](https://github.com/fetch-laboratories/openttd-rust/issues/1533#issuecomment-8101524697)) | Read the records in `.local/1533/`; phase 2 then waits only for the main run | None |
+| Speed set and stocktake | Counts at merge 394; profile at merge 382 | Profile both halves at merge 394 in `.local/worktrees/root-stocktake-345` (nothing measured yet); next stocktake after merge 406 | None |
+| Platform cadence | Passed at merge 395 ([51974431474](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51974431474)) | Next at merge 405 ([every 10th](root-workflow.md#cadences)) | None |
+| Tools batch | #1553 merged at m397 | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) collects items; pick at the stocktake after merge 406 | None |
 
-| Work | State | Next action |
-| --- | --- | --- |
-| Platform cadence | Passed at merge 395 ([51974431474](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51974431474)) | Next at merge 405 ([every 10th](root-workflow.md#cadences)) |
-| Tools batch | #1553 merged at m397 (#1564): preflight fails on new C++ warnings that MSVC also gives, and `ci.py state` names finished PRs that conflict | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) collects the next items; pick at the stocktake after merge 406 |
-| Speed set & stocktake | Counts at merge 394; profile at merge 382, the next runs on merge 394 after the memory check (`.local/worktrees/root-stocktake-345`) | Next stocktake after merge 406 |
+There are six [slots](team.md#slots). #1567, #1563, #1570 and #1571 hold four. Builds waited up to 15 minutes while the memory check ran.
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
-- Memory check of #1533: `.local/worktrees/root-memory-check`.
+- Memory check of #1533: `.local/worktrees/root-memory-check`, `.local/1533/`.
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
 - Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/steering-47/`.
