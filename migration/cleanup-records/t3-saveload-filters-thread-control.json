@@ -10,5 +10,19 @@
     "kind": "carry",
     "to": "rust/openttd-kernels/src/afterload/sequence.rs | fn convert | allow clippy::too_many_lines",
     "tool": "rust"
+  },
+  {
+    "added": {
+      "abi-record-file_to_saveload.h": 7,
+      "abi-record-load_check_data.h": 13,
+      "abi-table-network_connection.h": 37,
+      "abi-table-network_dispatch.h": 22
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The handwritten C++ copies: the two tables' own headers, which this replaces, and accessors for each member of the two records.",
+    "kind": "growth",
+    "reason": "The save window, the crash log and the survey read the file and the preview in place, so generate-abi.py declares both records from the Rust definitions. A service table a change touches is declared by service_table!.",
+    "retirement_condition": "When the save window (records) and the network's sockets and commands (tables) are Rust.",
+    "retiring_owner": "#1517 for the records, #730 for the tables"
   }
 ]
