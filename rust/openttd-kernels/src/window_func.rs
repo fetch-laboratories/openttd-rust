@@ -327,9 +327,19 @@ pub(crate) mod testing {
             widget_index,
         ));
     }
-    /// No window is open.
-    extern "C" fn is_window_open(_: u16, _: i32) -> u8 {
-        0
+    thread_local! {
+        static OPEN: Cell<Option<(WindowClass, WindowNumber)>> = const { Cell::new(None) };
+    }
+    /// Say that the one window that is open is `window`.
+    pub(crate) fn set_open(window: Option<(WindowClass, WindowNumber)>) {
+        OPEN.set(window);
+    }
+    extern "C" fn is_window_open(cls: u16, number: i32) -> u8 {
+        let asked = (
+            WindowClass::from_underlying(cls),
+            WindowNumber::from_base(number),
+        );
+        u8::from(OPEN.get() == Some(asked))
     }
     extern "C" fn reset_object_to_place() {
         push(Effect::ResetObjectToPlace);

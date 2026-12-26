@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::fileio_func::fixture::TestSearchPaths;
+use crate::gfxinit::testing::{record, take, text as text_of};
 use crate::newgrf_config::tests::LIVE_CONFIGS;
 use crate::rev::RevisionVariables;
 use crate::script_config::tests::registry;
@@ -24,7 +25,7 @@ extern "C" fn revision() -> *const RevisionVariables {
 extern "C" fn session() -> &'static crate::session::Services {
     extern "C" fn world() -> *const crate::genworld::WorldServices {
         std::ptr::from_ref(leak(crate::genworld::WorldServices {
-            show_error: crate::test_tables::noop0,
+            show_error,
             ..crate::test_tables::WORLD
         }))
     }
@@ -35,7 +36,13 @@ extern "C" fn session() -> &'static crate::session::Services {
 }
 extern "C" fn read(_: *const IniLoadFile) {}
 extern "C" fn write(_: *mut IniLoadFile) {}
-extern "C" fn schedule(_: ByteSpan, _: ByteSpan) {}
+/// `ScheduleErrorMessage` and `ShowFirstError` join the calls that `gfxinit::testing` records.
+extern "C" fn schedule(_: ByteSpan, detailed_msg: ByteSpan) {
+    record(format!("schedule {}", text_of(detailed_msg)));
+}
+extern "C" fn show_error() {
+    record("show the first error");
+}
 
 /// Bind what a load and a save reach, and place the four files in `dir`.
 #[expect(unsafe_code, reason = "names the files of the test's process")]
@@ -113,6 +120,35 @@ fn a_save_writes_four_files_that_a_load_reads() {
     load_from_config(false);
     assert_eq!(*name.take(), *b"Somebody");
     assert_eq!(*password.take(), *b"made up");
+}
+
+/// A load queues the errors of the settings in their order, and then shows the first one, unless
+/// an error window is open already.
+#[test]
+fn a_load_shows_the_first_queued_error_unless_one_is_open() {
+    let dir = TestDir::new();
+    install(&dir);
+    let _paths = TestSearchPaths::new(&[&dir]);
+    dir.write(
+        "openttd.cfg",
+        b"[gui]\nautosave_interval = many\n[music]\ncustom_1 = 1,2,3\n",
+    );
+    let name = |name: &str| {
+        let name = StringParameterData::String(name.as_bytes());
+        let list = get_encoded_string(STR_CONFIG_ERROR_ARRAY, &[name]);
+        format!("schedule {}", text_of(list.span()))
+    };
+    let error_window = (WindowClass::WC_ERRMSG, WindowNumber::from_base(0));
+    for (open, shown) in [(None, 1), (Some(error_window), 0)] {
+        crate::window_func::testing::set_open(open);
+        take();
+        load_from_config(false);
+        let calls = take();
+        assert_eq!(calls.len(), 2 + shown, "{calls:?}");
+        assert!(calls[0].contains("autosave_interval"), "{calls:?}");
+        assert_eq!(calls[1], name("music.custom_1"));
+        assert_eq!(calls[2..], ["show the first error"][..shown]);
+    }
 }
 
 /// The names of the presets.

@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import core, files
+from . import base_sets, core, files
 from .console import DATE
 from .newgrf_loading import grf
 
@@ -135,6 +135,8 @@ class Case:
     # What a dedicated server reads from its console, and what the original must log there.
     console: tuple[str, ...] = ()
     logs: tuple[str, ...] = ()
+    # Whether there is a second graphics set: the build's, under another name.
+    second_set: bool = False
     # The second start reads what the first wrote.
     starts: int = 2
 
@@ -509,6 +511,47 @@ DAMAGED = (
 )
 
 
+OGFX = b"OGFX".hex().upper().encode()
+CHOSEN = b"[graphicsset]\nname = OpenGFX\nshortname = " + OGFX + b"\n"
+
+
+def graphics(name: str, contents: bytes, expected: bytes = CHOSEN) -> Case:
+    """A start that finds the build's graphics set through the file, beside a second one."""
+    return Case(
+        f"graphics-{name}",
+        {"openttd.cfg": versioned(contents, "7")},
+        (("openttd.cfg", expected),),
+        second_set=True,
+    )
+
+
+NEITHER = b"[graphicsset]\nname = Neither\nshortname = " + OGFX + b"\n"
+PARAMETERS = b"extra_params = 1, 0\n"
+GRAPHICS = (
+    # Without a choice the game takes the second set, so each case below shows its choice.
+    graphics("none", b"", b"[graphicsset]\nname = Second\n"),
+    graphics("old-name", b"[misc]\ngraphicsset = OpenGFX\n"),
+    graphics("name", b"[graphicsset]\nname = OpenGFX\n"),
+    graphics(
+        "both-names",
+        b"[misc]\ngraphicsset = Second\n[graphicsset]\nname = OpenGFX\n",
+    ),
+    graphics("shortname", NEITHER),
+    graphics("short-shortname", b"[graphicsset]\nname = OpenGFX\nshortname = 1\n"),
+    # The parameters stay only where the extra NewGRF takes those of the version.
+    graphics(
+        "parameters",
+        NEITHER + b"extra_version = 7000\n" + PARAMETERS,
+        b"\nextra_params = 1 0\n",
+    ),
+    graphics(
+        "other-version",
+        NEITHER + b"extra_version = 1\n" + PARAMETERS,
+        CHOSEN + b"[version]\n",
+    ),
+)
+
+
 def made_grf(
     identifier: bytes, name: bytes, *actions: bytes, version: int = 8
 ) -> bytes:
@@ -562,6 +605,7 @@ NEWGRFS = (
     b"unsafe.grf =\nsystem.grf =\ninvalid.grf =\none.grf =\n= 7\n"
     b"[newgrf-static]\nunsafe.grf =\nstill.grf = 6,,7\nabsent-static.grf =\n"
 )
+GAME_SCRIPT = core.ROOT / "tools/simulation/generation-game/Sleep"
 AI_INFO = b"""class Made extends AIInfo {
 	function GetAuthor() { return "Made up"; }
 	function GetName() { return "MadeAI"; }
@@ -581,11 +625,15 @@ RegisterAI(Made());
 AIS = {
     "ai/made/info.nut": AI_INFO,
     "ai/made/main.nut": b"class Made extends AIController { function Start() {} }\n",
+    **{
+        f"game/sleep/{name}": (GAME_SCRIPT / name).read_bytes()
+        for name in ("info.nut", "main.nut")
+    },
 }
 AI_PLAYERS = (
     b"[ai_players]\nnone = b=2\nMadeAI = a=1\nAbsentAI = a=2\nMadeAI = a=3 a=x\nMadeAI =\n"
     + b"".join(b"MadeAI = a=%d\n" % (i % 10) for i in range(4, 18))
-    + b"[game_scripts]\nAbsentGS = b=2\nnone =\n"
+    + b"[game_scripts]\nGenerationSleep = b=2\nnone =\n"
 )
 # A line may be read before there are commands. The second game reads the files that
 # `saveconfig` left.
@@ -652,7 +700,7 @@ SERVERS = (
         logs=("Too many NewGRFs",),
     ),
 )
-CASES += (*VERSIONS, *WORDS, *GAME_OPTIONS, *DAMAGED, *SERVERS)
+CASES += (*VERSIONS, *WORDS, *GAME_OPTIONS, *DAMAGED, *GRAPHICS, *SERVERS)
 
 
 def filler(length: int) -> bytes:
@@ -822,8 +870,13 @@ def compare(where: str, reference: Observation, candidate: Observation) -> list[
     return problems
 
 
-def arrange(case: Case, run: Path) -> None:
+def arrange(case: Case, run: Path, build: Path) -> None:
     """Make the case's files in a game's folder."""
+    if case.second_set:
+        (run / "baseset").mkdir(parents=True)
+        copied = base_sets.copy_graphics(build, "Second", "SGFX")
+        for name, contents in copied.items():
+            (run / "baseset" / name).write_bytes(contents)
     for name, contents in case.files.items():
         (run / name).parent.mkdir(parents=True, exist_ok=True)
         (run / name).write_bytes(contents)
@@ -858,7 +911,7 @@ def run_case(games: Games, case: Case, folder: Path) -> tuple[int, list[str]]:
     """The case's starts of both games: the bytes the original wrote, and every departure."""
     problems: list[str] = []
     for role in core.ROLES:
-        arrange(case, folder / case.name / role)
+        arrange(case, folder / case.name / role, games.builds[role])
     size = 0
     launch = Launch(case.env, SERVE if case.console else OPTIONS, case.console)
     for number in ("first", "second")[: case.starts]:
