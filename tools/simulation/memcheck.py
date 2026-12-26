@@ -19,9 +19,6 @@ OPTIONS = (
     "--num-callers=30",
     "--child-silent-after-fork=yes",
     "--xml=yes",
-    # The game leaves memory to the system at its exit, as the original does, and
-    # `--xml` looks for leaks unless told not to.
-    "--leak-check=no",
 )
 ERROR = re.compile(r"<error>.*?</error>", re.S)
 FRAME = re.compile(r"<frame>(.*?)</frame>", re.S)
@@ -62,4 +59,8 @@ def reports(folder: Path) -> Iterator[tuple[str, str]]:
         game = Path(field(text, "exe")).name
         for error in ERROR.findall(text):
             kind = field(error, "kind")
+            # The game leaves memory to the system at its exit, as the original does.
+            # Valgrind 3.22 lists it with `--xml=yes` whatever `--leak-check` says.
+            if kind.startswith("Leak_"):
+                continue
             yield f"Memcheck {kind} in {site(error, game)}", error
