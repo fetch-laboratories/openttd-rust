@@ -280,10 +280,7 @@ pub(crate) fn new_window<T: WindowHandler>(
 
 /// `AllocateWindowDescFront`: open a new window with a number, by `open`. If the window is open
 /// already, it is raised, and none is returned.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "#1507 PR 5b: the sign list is raised so")
-)]
+#[expect(dead_code, reason = "#1507 PR 5b: the sign list is raised so")]
 pub(crate) fn allocate_window_desc_front(
     desc: &'static RustWindowDesc,
     window_number: WindowNumber,

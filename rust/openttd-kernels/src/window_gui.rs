@@ -1340,7 +1340,7 @@ impl WindowRef {
     }
 
     /// `Window::GetWidgetString`: get the raw string for a widget, to which `stringid` is assigned.
-    pub(crate) fn base_get_widget_string(self, stringid: StringID) -> Vec<u8> {
+    pub(crate) fn base_get_widget_string(stringid: StringID) -> Vec<u8> {
         if stringid == STR_NULL {
             return Vec::new();
         }

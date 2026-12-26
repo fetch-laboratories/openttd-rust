@@ -44,12 +44,13 @@ fn list<const N: usize>(numbers: [i64; N]) -> String {
 
 /// The members that differ from their defaults.
 fn named<const N: usize>(members: [(&str, i64, i64); N]) -> String {
-    let given = members
-        .iter()
-        .filter(|(_, value, default)| value != default);
-    given
-        .map(|(name, value, _)| format!(" {name} {value}"))
-        .collect()
+    let mut text = String::new();
+    for (name, value, default) in members {
+        if value != default {
+            write!(text, " {name} {value}").expect("a string");
+        }
+    }
+    text
 }
 
 /// The text of an attribute, which goes behind that of its widget.
@@ -97,7 +98,8 @@ fn attribute(part: &NWidgetPart) -> String {
         }
         WidgetType::WPT_SCROLLBAR => {
             // SAFETY: As above.
-            return format!(" scrollbar {}", unsafe { part.u.widget }.index);
+            let widget = unsafe { part.u.widget };
+            return format!(" scrollbar {}", widget.index);
         }
         WidgetType::WPT_RESIZE
         | WidgetType::WPT_MINSIZE

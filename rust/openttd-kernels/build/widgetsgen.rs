@@ -38,12 +38,11 @@ fn write_enum(source: &mut String, text: &str, file: &str) -> Result<(), String>
         .map(str::trim)
         .filter(|text| !text.is_empty())
     {
-        let (id, value) = match enumerator.split_once('=') {
-            Some((id, value)) => (id.trim(), value.trim().replace(CAST.0, CAST.1)),
-            None => {
-                let value = previous.map_or("0".to_owned(), |previous| format!("{previous} + 1"));
-                (enumerator, value)
-            }
+        let (id, value) = if let Some((id, value)) = enumerator.split_once('=') {
+            (id.trim(), value.trim().replace(CAST.0, CAST.1))
+        } else {
+            let value = previous.map_or("0".to_owned(), |previous| format!("{previous} + 1"));
+            (enumerator, value)
         };
         if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             return Err(format!("the enumerator {id:?}"));

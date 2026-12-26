@@ -314,12 +314,9 @@ pub const fn ncontainer_id(
 
 /// `NWidgetFunction`: obtain a nested widget (sub)tree from an external source. The caller of the
 /// function owns the widget that it returns.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "#1509: the toolbars, the first windows with such a part"
-    )
+#[expect(
+    dead_code,
+    reason = "#1509: the toolbars, the first windows with such a part"
 )]
 pub(crate) const fn nwidget_function(func_ptr: fn() -> Option<WidgetRef>) -> NWidgetPart {
     let rust_func_ptr = func_ptr;

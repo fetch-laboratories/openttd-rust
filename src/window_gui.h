@@ -1302,13 +1302,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
  */
 inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
 
-inline Point GetTileZoomCenterWindow(bool in, Window *w)
-{
-	Point pt;
-	openttd_rust_get_tile_zoom_center_window(in, w, &pt);
-	return pt;
-}
-
 inline void ZoomInOrOutToCursorWindow(bool in, Window *w) { openttd_rust_zoom_in_or_out_to_cursor_window(in, w); }
 inline void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out) { openttd_rust_handle_zoom_message(w, &vp, widget_zoom_in, widget_zoom_out); }
 

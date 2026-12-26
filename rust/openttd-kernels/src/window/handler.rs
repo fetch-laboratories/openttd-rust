@@ -91,8 +91,8 @@ pub(crate) trait WindowHandler: Sized + 'static {
     /// Calls to this function are also made during initialization to measure the size (that is as
     /// part of `init_nested`), during drawing, and while re-initializing the window. Only for
     /// widgets that render text initializing is requested.
-    fn get_widget_string(&self, w: WindowRef, _widget: WidgetID, stringid: StringID) -> Vec<u8> {
-        w.base_get_widget_string(stringid)
+    fn get_widget_string(&self, _w: WindowRef, _widget: WidgetID, stringid: StringID) -> Vec<u8> {
+        WindowRef::base_get_widget_string(stringid)
     }
 
     /// `OnFocus`: the window has gained focus.

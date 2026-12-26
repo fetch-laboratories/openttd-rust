@@ -606,20 +606,6 @@ pub unsafe extern "C" fn openttd_rust_get_tile_below_cursor(pt: *mut Point) {
     store_place(get_tile_below_cursor(), pt);
 }
 
-/// `GetTileZoomCenterWindow`.
-///
-/// # Safety
-/// `w` is a live window with a viewport, and `pt` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_tile_zoom_center_window(
-    zoom_in: bool,
-    w: *mut WindowRecord,
-    pt: *mut Point,
-) {
-    store_place(get_tile_zoom_center_window(zoom_in, window_ref(w)), pt);
-}
-
 /// `GetViewportStationMiddle`.
 ///
 /// # Safety

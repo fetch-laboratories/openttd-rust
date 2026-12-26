@@ -120,7 +120,7 @@ impl WindowHandler for ExtraViewportWindow {
                 get_string(STR_EXTRA_VIEWPORT_TITLE, [number])
             }
 
-            _ => w.base_get_widget_string(stringid),
+            _ => WindowRef::base_get_widget_string(stringid),
         }
     }
 
