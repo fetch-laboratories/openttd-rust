@@ -1108,7 +1108,7 @@ def residue(path: str, source: str) -> list[Site]:
     """Residue of one non-test Rust file, outside test code.
 
     Calls to a `*_raw` adapter (not the standard library's `into_raw` and
-    `from_raw` of `Box` and `Arc`) or an `openttd_rust_*` export outside export shims,
+    `from_raw` of `Box`, `Rc` and `Arc`) or an `openttd_rust_*` export outside export shims,
     Rust-internal functions taking `execute: bool`, `GameState<Vec<...>>` scratch
     pools and commands over LONG_PARAMETERS parameters.
     """

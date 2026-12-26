@@ -358,25 +358,42 @@ def agent(value: str | None) -> str:
     return re.sub(r"^OpenTTD/\S+$", "OpenTTD/<revision>", value or "-")
 
 
+class Replies(http.server.BaseHTTPRequestHandler):
+    """How the scenario's HTTP server answers."""
+
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
+        pass
+
+    def reply(self, status: int, body: bytes, length: int | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body) if length is None else length))
+        self.end_headers()
+        self.wfile.write(body)
+        self.wfile.flush()
+
+    def fetch(self) -> None:
+        """The transfers of the `fetch` steps."""
+        _, _, kind, *rest = self.path.split("/")
+        if kind == "redirect" and rest[0] != "0":
+            self.send_response(302)
+            self.send_header("Location", f"/fetch/redirect/{int(rest[0]) - 1}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif kind == "short":
+            self.reply(200, b"0123456789", 100)
+        elif kind.isdigit():
+            self.reply(int(kind), b"error")
+        else:
+            self.reply(200, b"arrived")
+
+
 def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
     def line(cid: int, url: str, size: int | str | None = None) -> str:
         return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
 
-    class Mirror(http.server.BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.0"
-
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
-            pass
-
-        def reply(self, status: int, body: bytes, length: int | None = None) -> None:
-            self.send_response(status)
-            self.send_header(
-                "Content-Length", str(len(body) if length is None else length)
-            )
-            self.end_headers()
-            self.wfile.write(body)
-            self.wfile.flush()
-
+    class Mirror(Replies):
         def note(self) -> None:
             """What the server sees of a request."""
             headers = " ".join(
@@ -387,21 +404,6 @@ def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
                 f"request {self.command} {self.path} {self.request_version} "
                 f"{headers} agent={agent(self.headers.get('User-Agent'))}"
             )
-
-        def fetch(self) -> None:
-            """The transfers of the `fetch` steps."""
-            _, _, kind, *rest = self.path.split("/")
-            if kind == "redirect" and rest[0] != "0":
-                self.send_response(302)
-                self.send_header("Location", f"/fetch/redirect/{int(rest[0]) - 1}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-            elif kind == "short":
-                self.reply(200, b"0123456789", 100)
-            elif kind.isdigit():
-                self.reply(int(kind), b"error")
-            else:
-                self.reply(200, b"arrived")
 
         def do_POST(self) -> None:
             self.note()
