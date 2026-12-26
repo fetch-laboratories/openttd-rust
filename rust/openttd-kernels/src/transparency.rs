@@ -15,6 +15,7 @@ use crate::game_state::GameState;
 use crate::openttd::{DisplayOptions, GameMode};
 use crate::session::game_mode;
 use crate::station_type::StationFacilities;
+use openttd_core::base_bitset_type::set_u32;
 
 /// `TransparencyOption`: transparency option bits: which position in `_transparency_opt` stands
 /// for which transparency.
@@ -29,7 +30,7 @@ impl TransparencyOption {
 
     /// `1 << to`: the option's bit.
     pub(crate) const fn bit(self) -> TransparencyOptionBits {
-        1 << self.0
+        set_u32(0, self.0)
     }
 }
 
