@@ -175,9 +175,12 @@ def widgets(role_log: Sequence[str]) -> list[str]:
     return [line for line in role_log if line.startswith(("WIDGET ", "LAYOUT "))]
 
 
-def explain(key: Key, capture: Capture) -> str:
+def explain(key: Key, first: Mapping[core.Role, Layouts], capture: Capture) -> str:
     """The widgets of one layout that differ, from a second run of both games."""
     logs = capture("detail", f"widget_layout_scenario {' '.join(key)}")
+    for role in core.ROLES:
+        if (line := layouts(logs[role]).get(key)) != first[role].get(key):
+            return f"the {role} lays it out otherwise in the second run: {line}"
     reference, candidate = (widgets(logs[role]) for role in core.ROLES)
     lines = [
         f"  original:  {a}\n  candidate: {b}"
@@ -210,7 +213,7 @@ def compare(reference: Layouts, candidate: Layouts, capture: Capture) -> None:
         f"in {len({key[0] for key in differing})} descriptions; {dict(kinds)}\n"
         f"first: {' '.join(first)}\n"
         f"  original:  {reference.get(first)}\n  candidate: {candidate.get(first)}\n"
-        f"{explain(first, capture)}"
+        f"{explain(first, {'reference': reference, 'candidate': candidate}, capture)}"
     )
 
 

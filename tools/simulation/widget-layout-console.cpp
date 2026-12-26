@@ -28,6 +28,8 @@ static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return l
 
 /** The one layout whose widgets are printed instead of the digests of all; empty for the digests. */
 static std::string _detail;
+/** Whether the layout at hand is that one. */
+static bool _is_detailed = false;
 /** The description, scale and language of the layouts that follow. */
 static std::string _context;
 
@@ -55,12 +57,12 @@ static void Note(Digest &digest, const std::string &name, const NWidgetBase *wid
 {
 	if (wid == nullptr) {
 		digest.Add(-1);
-		if (!_detail.empty()) fmt::print(stderr, "WIDGET {} none\n", name);
+		if (_is_detailed) fmt::print(stderr, "WIDGET {} none\n", name);
 		return;
 	}
 	const std::vector<int64_t> n = Numbers(*wid);
 	for (int64_t number : n) digest.Add(number);
-	if (_detail.empty()) return;
+	if (!_is_detailed) return;
 	fmt::print(stderr, "WIDGET {} type {} id {} at {},{} size {}x{} smallest {}x{} fill {},{} resize {},{} padding {},{},{},{}\n",
 		name, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]);
 }
@@ -69,7 +71,8 @@ static void Note(Digest &digest, const std::string &name, const NWidgetBase *wid
 static void Print(Window *w, const std::string &variant, const NWidgetMatrix *matrix = nullptr, const Scrollbar *sb = nullptr)
 {
 	const std::string name = fmt::format("{} {}", _context, variant);
-	if (!_detail.empty() && _detail != name) return;
+	/* The other layouts are searched too, as a search moves the child of a matrix. */
+	_is_detailed = _detail == name;
 	NWidgetBase &root = *w->nested_root;
 
 	Digest widgets;
@@ -93,7 +96,9 @@ static void Print(Window *w, const std::string &variant, const NWidgetMatrix *ma
 			const NWidgetCore *wid = root.GetWidgetFromPos(x, y);
 			if (wid != nullptr) hits++;
 			Note(found, fmt::format("point {},{}", x, y), wid);
-			if (matrix != nullptr) found.Add(matrix->GetCurrentElement());
+			if (matrix == nullptr) continue;
+			found.Add(matrix->GetCurrentElement());
+			if (_is_detailed) fmt::print(stderr, "WIDGET point {},{} element {}\n", x, y, matrix->GetCurrentElement());
 		}
 	}
 	for (WidgetType type : {WWT_PANEL, WWT_CAPTION, WWT_EDITBOX, NWID_VSCROLLBAR, NWID_VIEWPORT}) {
@@ -101,12 +106,13 @@ static void Print(Window *w, const std::string &variant, const NWidgetMatrix *ma
 	}
 
 	std::string rest;
-	if (w->window_class == WC_GAME_OPTIONS && w->window_number == WN_GAME_OPTIONS_NEWGRF_STATE) {
-		/* The lists of the NewGRF window stand side by side only when it is wide. */
+	if (w->window_class == WC_GAME_OPTIONS && w->window_number == WN_GAME_OPTIONS_NEWGRF_STATE && !w->IsWidgetDisabled(WID_NS_FILTER)) {
+		/* The lists of the NewGRF window stand side by side only when it is wide. A window that is read-only hides one of them. */
 		const bool is_beside = w->GetWidget<NWidgetBase>(WID_NS_FILE_LIST)->pos_x != w->GetWidget<NWidgetBase>(WID_NS_AVAIL_LIST)->pos_x;
 		rest = is_beside ? " columns 3" : " columns 2";
 	}
 	if (sb != nullptr) rest = fmt::format(" bar {} {} {}", sb->GetCount(), sb->GetCapacity(), sb->GetPosition());
+	if (!_detail.empty() && !_is_detailed) return;
 	fmt::print(stderr, "LAYOUT {} size {}x{} step {},{} widgets {} sized {} {:016x} hits {} {:016x}{}\n", name,
 		root.current_x, root.current_y, root.resize_x, root.resize_y, count, sized, widgets.value, hits, found.value, rest);
 }
@@ -425,6 +431,7 @@ static bool WidgetLayoutScenario(std::span<std::string_view> args)
 	SetScale(old_scale);
 	_toolbar_width = old_toolbar_width;
 	_detail.clear();
+	_is_detailed = false;
 	fmt::print(stderr, "LAYOUT complete\n");
 	return true;
 }
