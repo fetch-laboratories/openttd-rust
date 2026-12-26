@@ -114,7 +114,7 @@ fn spawn_thread(s: &Services, job: *mut Job) {
         job,
         shared: s.shared,
     };
-    if let Some(thread) = start_new_thread(s.shared, "ottd:linkgraph", move || worker.run()) {
+    if let Some(thread) = start_new_thread("ottd:linkgraph", move || worker.run()) {
         Job::set_thread(job, thread);
     } else {
         /* Of course this will hang a bit.

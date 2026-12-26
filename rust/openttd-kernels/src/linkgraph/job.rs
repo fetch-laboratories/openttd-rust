@@ -900,11 +900,6 @@ mod tests {
     #[expect(unsafe_code, reason = "stores the pooled job's worker and flows")]
     fn cleaning_the_pool_joins_a_running_aborted_job_and_publishes_nothing() {
         static FINISHED: AtomicBool = AtomicBool::new(false);
-        extern "C" fn init_thread(_: crate::services::ByteSpan) {}
-        let shared = crate::services::Services {
-            init_thread,
-            ..crate::test_tables::SHARED
-        };
         let settings = LinkGraphSettings {
             recalc_time: 60,
             recalc_interval: 4,
@@ -927,7 +922,7 @@ mod tests {
         let job = JOB_POOL.get(LinkGraphJobID::from_base(1));
         let (release, released) = std::sync::mpsc::channel::<()>();
         let address = job as usize;
-        let worker = crate::thread::start_new_thread(&shared, "ottd:linkgraph", move || {
+        let worker = crate::thread::start_new_thread("ottd:linkgraph", move || {
             released.recv().expect("the test releases the worker");
             // Time for a clean that does not wait to free the job.
             std::thread::sleep(std::time::Duration::from_millis(50));

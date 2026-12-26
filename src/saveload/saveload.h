@@ -575,7 +575,6 @@ void SlScriptByte(uint8_t script_sl_byte);
 void SlScriptInteger(int64_t value);
 void SlScriptString(std::string_view view);
 
-bool SaveloadCrashWithMissingNewGRFs();
 
 extern "C" RustVector<uint8_t> _savegame_format; ///< How to compress savegames: Rust's static (saveload.rs).
 extern bool _do_autosave;

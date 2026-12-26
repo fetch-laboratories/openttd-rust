@@ -1,0 +1,364 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! Crashes of a child process, whose log and exit code the parent reads. The game's own values
+//! in the log are the scenario `crash-log-survey`'s.
+//!
+//! What the handler prints is not seen here: a pipe loses it when the process ends.
+
+use super::*;
+use crate::fileio_func::fixture::TestSearchPaths;
+use crate::services_assert::test_name;
+use crate::test_kit::{TestDir, leak};
+use std::process::Command;
+
+/// Names the test whose child a process is.
+const CHILD: &str = "OPENTTD_CRASH_LOG_TEST_CHILD";
+/// The folder of the child's log.
+const FOLDER: &str = "OPENTTD_CRASH_LOG_TEST_FOLDER";
+/// What each survey slot fills in, unless a test has it crash.
+const FILLED: &str = "filled";
+/// The exit code when the handler itself crashed outside its sections.
+const SERIOUSLY_WRONG: i32 = if cfg!(windows) { 2 } else { 1 };
+
+/// The cause of a log that no crash made.
+#[cfg(unix)]
+const NO_CAUSE: system::Cause = 0;
+#[cfg(windows)]
+const NO_CAUSE: system::Cause = std::ptr::null();
+
+/// How a child ended, and its log.
+struct End {
+    code: Option<i32>,
+    log: Option<Value>,
+}
+
+/// The value that a slot is to fill.
+#[expect(unsafe_code, reason = "the caller's live value")]
+fn value<'a>(survey: *mut c_void) -> &'a mut Value {
+    // SAFETY: The table's contract.
+    unsafe { &mut *survey.cast() }
+}
+extern "C" fn fill(survey: *mut c_void) {
+    *value(survey) = FILLED.into();
+}
+extern "C" fn survey_openttd(survey: *mut c_void) {
+    let version = member(value(survey), "version");
+    for key in ["revision", "hash", "newgrf", "content"] {
+        version.set(key, FILLED.into());
+    }
+}
+extern "C" fn abort_slot(_: *mut c_void) {
+    abort();
+}
+extern "C" fn panic_slot(_: *mut c_void) {
+    panic!("a panic inside a section");
+}
+extern "C" fn abort_company() -> u8 {
+    abort();
+}
+
+/// Crash by an access that the system forbids, as the system reports it.
+#[expect(unsafe_code, reason = "raises what a bad access raises")]
+fn access_violation() {
+    #[cfg(unix)]
+    // SAFETY: The handler of the signal takes it.
+    unsafe {
+        libc::raise(libc::SIGSEGV)
+    };
+    #[cfg(windows)]
+    // SAFETY: The exception has no arguments.
+    unsafe {
+        windows_sys::Win32::System::Diagnostics::Debug::RaiseException(
+            windows_sys::Win32::Foundation::EXCEPTION_ACCESS_VIOLATION.cast_unsigned(),
+            0,
+            0,
+            std::ptr::null(),
+        );
+    };
+}
+extern "C" fn access_violation_slot(_: *mut c_void) {
+    access_violation();
+}
+
+extern "C" fn no_screenshot(_: ByteSpan, _: *mut c_void) -> u8 {
+    0
+}
+extern "C" fn company() -> u8 {
+    3
+}
+
+const SERVICES: Services = Services {
+    has_gui: crate::test_tables::const_default0,
+    make_screenshot: no_screenshot,
+    save_game: crate::test_tables::const_default1,
+    stop_drivers: crate::test_tables::noop0,
+    survey_compiler: fill,
+    survey_configuration: fill,
+    survey_libraries: fill,
+    survey_openttd,
+    survey_recent_news: fill,
+    survey_session: fill,
+    ..Services::TEST_TABLE
+};
+
+/// The handler's table, over a shared one with `local_company` and no company, and with the
+/// table that the survey of the settings reads.
+fn with_shared(services: &Services, local_company: extern "C" fn() -> u8) -> Services {
+    let shared = leak(Shared {
+        company_identity: crate::test_kit::no_companies,
+        local_company,
+        map: crate::map_func::fixture::statics(),
+        ..crate::test_tables::SHARED
+    });
+    crate::settings_table::SERVICES.exchange(leak(crate::settings_table::Services {
+        shared,
+        ..crate::test_tables::SETTINGS
+    }));
+    Services {
+        shared,
+        ..*services
+    }
+}
+
+/// In the child of the test `name`, install the handler over `services` and run `crash`, which
+/// does not return. In the test itself, run the child and return its end.
+fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn()) -> End {
+    if std::env::var(CHILD).is_ok_and(|child| child == name) {
+        let folder = std::env::var_os(FOLDER).expect("the parent's folder");
+        std::env::set_current_dir(&folder).expect("the parent's folder");
+        // The log's name has no folder, as there is no personal directory; opening a file
+        // needs a search path all the same.
+        std::mem::forget(TestSearchPaths::new(&[&TestDir::new()]));
+        initialise_crash_log(leak(services()));
+        crash();
+        std::process::exit(0);
+    }
+    let folder = TestDir::new();
+    let output = Command::new(std::env::current_exe().expect("this program"))
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, name)
+        .env(FOLDER, folder.path())
+        .output()
+        .expect("the child runs");
+    let logs: Vec<_> = std::fs::read_dir(folder.path())
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").path())
+        .collect();
+    assert!(logs.len() <= 1, "{logs:?}");
+    let log = logs.first().map(|path| {
+        let name = path.file_name().expect("a file").to_string_lossy();
+        let digits = name.strip_prefix("crash").expect("the name of a log");
+        let digits = digits.strip_suffix(".json.log").expect("a log");
+        assert!(digits.len() == 14 && digits.bytes().all(|c| c.is_ascii_digit()));
+        crate::json::parse(&std::fs::read(path).expect("the log")).expect("JSON")
+    });
+    End {
+        code: output.status.code(),
+        log,
+    }
+}
+
+/// The members of the log that say their section crashed.
+fn crashed_sections(log: &Value) -> Vec<String> {
+    let Value::Object(members) = log else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for (key, member) in members {
+        let key = String::from_utf8_lossy(key);
+        if matches!(&**member, Value::String(text) if text == CRASHED.as_bytes()) {
+            found.push(key.to_string());
+        }
+        let inner = crashed_sections(member).into_iter();
+        found.extend(inner.map(|section| format!("{key}.{section}")));
+    }
+    found
+}
+
+/// The keys of an object.
+fn keys(value: &Value) -> Vec<&str> {
+    let Value::Object(members) = value else {
+        return Vec::new();
+    };
+    members
+        .keys()
+        .map(|key| std::str::from_utf8(key).expect("UTF-8"))
+        .collect()
+}
+
+/// The reason of the crash.
+fn reason(log: &Value) -> String {
+    String::from_utf8_lossy(log.at("crash").at("reason").string()).into_owned()
+}
+
+#[test]
+fn a_crash_by_abort_leaves_the_whole_log() {
+    fn item() {}
+    let end = crashed(
+        test_name(item),
+        || with_shared(&SERVICES, company),
+        || abort(),
+    );
+    assert_eq!(end.code, Some(2));
+    let log = end.log.expect("a log");
+    assert_eq!(crashed_sections(&log), [""; 0]);
+    assert_eq!(
+        keys(&log),
+        [
+            "crash",
+            "date",
+            "game",
+            "info",
+            "schema",
+            "session",
+            "stacktrace"
+        ]
+    );
+    let info = [
+        "compiler",
+        "configuration",
+        "font",
+        "libraries",
+        "openttd",
+        "os",
+        "plugins",
+    ];
+    assert_eq!(keys(log.at("info")), info);
+    let game = [
+        "companies",
+        "current_company",
+        "game_script",
+        "gamelog",
+        "grfs",
+        "local_company",
+        "news",
+        "settings_changed",
+        "timers",
+    ];
+    assert_eq!(keys(log.at("game")), game);
+    let expected = if cfg!(windows) {
+        "Unknown exception code"
+    } else {
+        "Aborted"
+    };
+    assert_eq!(reason(&log), expected);
+
+    let trace: Vec<String> = log
+        .at("stacktrace")
+        .iter()
+        .map(|line| String::from_utf8_lossy(line.string()).into_owned())
+        .collect();
+    assert!(trace.iter().any(|line| !line.is_empty()));
+    // A name filled up to 20 characters, and an address.
+    let framed = |line: &String| {
+        let address = line.get(21..).and_then(|rest| rest.split(' ').next());
+        address.is_some_and(|address| u64::from_str_radix(address, 16).is_ok())
+    };
+    // Not `assert_eq`: the lines name folders of this machine.
+    assert!(!cfg!(windows) || trace.iter().any(framed));
+}
+
+#[test]
+fn a_panic_is_a_crash_whose_reason_is_its_text() {
+    fn item() {}
+    let end = crashed(
+        test_name(item),
+        || with_shared(&SERVICES, company),
+        || panic!("the {} of the panic", "text"),
+    );
+    assert_eq!(end.code, Some(2));
+    let reason = reason(&end.log.expect("a log"));
+    let place = reason
+        .strip_prefix("Panic at ")
+        .and_then(|reason| reason.strip_suffix(": the text of the panic"));
+    let place = place.expect("the place and the text").replace('\\', "/");
+    assert!(place.contains("src/crashlog/tests.rs:"), "{place}");
+}
+
+/// The crash itself aborts too: on Windows the runtime then forgets the handler of the signal,
+/// and an abort inside a section would end the process.
+#[test]
+fn a_section_that_crashes_is_marked_and_the_others_follow() {
+    fn item() {}
+    let services = || Services {
+        survey_compiler: panic_slot,
+        survey_configuration: access_violation_slot,
+        survey_session: abort_slot,
+        ..with_shared(&SERVICES, company)
+    };
+    let end = crashed(test_name(item), services, || abort());
+    assert_eq!(end.code, Some(2));
+    let log = end.log.expect("a log");
+    assert_eq!(
+        crashed_sections(&log),
+        ["info.compiler", "info.configuration", "session"]
+    );
+    assert_eq!(log.at("info").at("libraries").string(), FILLED.as_bytes());
+    assert_eq!(log.at("game").at("news").string(), FILLED.as_bytes());
+}
+
+/// The local company is read between two sections.
+#[test]
+fn a_crash_outside_every_section_ends_the_handler() {
+    fn item() {}
+    let end = crashed(
+        test_name(item),
+        || with_shared(&SERVICES, abort_company),
+        || abort(),
+    );
+    assert_eq!(end.code, Some(SERIOUSLY_WRONG));
+    assert!(end.log.is_none());
+}
+
+/// The section of the first thread cannot go on from the stack of the second.
+#[cfg(unix)]
+#[test]
+fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
+    fn item() {}
+    extern "C" fn crash_elsewhere(_: *mut c_void) {
+        let _ = std::thread::spawn(access_violation).join();
+    }
+    let services = || Services {
+        survey_session: crash_elsewhere,
+        ..with_shared(&SERVICES, company)
+    };
+    let end = crashed(test_name(item), services, || abort());
+    assert_eq!(end.code, Some(SERIOUSLY_WRONG));
+    assert!(end.log.is_none());
+}
+
+/// Every member that says so when its section crashed, in the original's order and with the
+/// original's two slips: `timers` marks another section, and `settings` a member of its own.
+#[test]
+fn each_section_marks_the_member_that_the_original_marks() {
+    let expected = [
+        ("stacktrace", "stacktrace"),
+        ("session", "session"),
+        ("os", "info.os"),
+        ("openttd", "info.openttd"),
+        ("configuration", "info.configuration"),
+        ("font", "info.font"),
+        ("compiler", "info.compiler"),
+        ("libraries", "info.libraries"),
+        ("plugins", "info.plugins"),
+        ("timers", "game.libraries"),
+        ("companies", "game.companies"),
+        ("settings", "game.settings"),
+        ("grfs", "game.grfs"),
+        ("game_script", "game.game_script"),
+        ("gamelog", "game.gamelog"),
+        ("news", "game.news"),
+    ];
+    let surveys = STEPS.iter().filter_map(|step| match step {
+        Step::Survey { name, .. } => Some((step, *name)),
+        _ => None,
+    });
+    let marked: Vec<_> = surveys
+        .map(|(step, name)| {
+            let log = CrashLog::start(NO_CAUSE);
+            step.finish(log, false);
+            (name, with(log, |log| crashed_sections(&log.survey)))
+        })
+        .collect();
+    let expected = expected.map(|(name, member)| (name, vec![member.to_owned()]));
+    assert_eq!(marked, expected);
+}

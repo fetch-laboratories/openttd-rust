@@ -112,8 +112,6 @@ crate::abi::service_table! {
         pub delete_invalid_engine_news: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
         pub invalidate_all_picker_windows: extern "C" fn(),
-        /// `ResetSignalHandlers()`.
-        pub reset_signal_handlers: extern "C" fn(),
         /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
         pub reset_vehicle_viewport_hash: extern "C" fn(),
         /// The road command table, for `UpdateNearestTownForRoadTiles`.
@@ -1936,7 +1934,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     initialize_windows_and_caches(a);
     /* Restore the signals */
-    (a.reset_signal_handlers)();
+    super::signals::reset_signal_handlers();
 
     // SAFETY: The module's contract: the process-lifetime station table.
     crate::saveload::linkgraph_sl::after_load_link_graphs(session.schedule(), company, unsafe {
