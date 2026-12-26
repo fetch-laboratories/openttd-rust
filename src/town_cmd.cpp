@@ -279,7 +279,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.command = &GetRustCommandServices(),
 		.commands = []() noexcept { return &GetRustTownCommandServices(); },
 		.cost = &GetRustCommandCostServices(),
-		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.growth = &GetRustTownServices(),
 		.increase_progress = [](void *frame) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
 		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
@@ -336,7 +335,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.assertions = false,
 #endif
 		.founding = &GetRustTownFoundingServices(),
-		.invalidate_view = OpenTTDInvalidateTownView,
 		.objects = &GetRustObjectServices(),
 		.subsidies = &GetRustSubsidyServices(),
 	};

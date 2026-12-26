@@ -122,8 +122,10 @@ use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water_map::{LockPart, WaterClass};
 use crate::widgets::station_widget::StationViewWidgets;
-use crate::window_func::set_window_dirty;
-use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
+use crate::window_func::{
+    close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
+    set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
+};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 pub(crate) mod waypoint;
@@ -291,12 +293,9 @@ crate::abi::service_table! {
         pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
         /// `new_waypoint` at a free index, for loading saves.
         pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
-        pub orders_dirty: extern "C" fn(),
         pub rail: *const RailCommandServices,
         pub shared: *const Services,
         pub station: *const World,
-        pub station_list_classes_invalidate: extern "C" fn(),
-        pub town_view_dirty: extern "C" fn(*const crate::town::Town),
         pub train: *const crate::train::Leaves,
         pub vehicle: *const crate::vehicle::VehicleServices,
     }
@@ -2572,7 +2571,7 @@ impl Ctx<'_> {
                     st,
                     StationFacilities::from_element(StationFacility::Train),
                 );
-                (self.s.orders_dirty)();
+                set_window_classes_dirty(WindowClass::WC_VEHICLE_ORDERS);
                 set_station_widget_dirty(st, StationViewWidgets::WID_SV_TRAINS);
                 crate::viewport::highlight::mark_catchment_tiles_dirty();
                 update_virt_coord(self.shared, st);
@@ -3616,7 +3615,7 @@ impl Ctx<'_> {
                             StationFacility::BusStop
                         }),
                     );
-                    (self.s.orders_dirty)();
+                    set_window_classes_dirty(WindowClass::WC_VEHICLE_ORDERS);
                 }
             } else {
                 /* tell the predecessor in the list to skip this stop */
@@ -4475,7 +4474,10 @@ impl Ctx<'_> {
         self.after_station_tile_set_change(st, true, StationType::Airport);
         station_view_invalidation(st);
         if settings_game().economy.station_noise_level.get() {
-            (self.s.town_view_dirty)(nearest);
+            set_window_dirty(
+                WindowClass::WC_TOWN_VIEW,
+                WindowNumber::from(crate::town::index(nearest)),
+            );
         }
     }
     /// `RemoveAirport`: remove an airport.
@@ -4545,7 +4547,10 @@ impl Ctx<'_> {
                 noise_reached.write(noise_reached.read().wrapping_sub(u16::from(noise)));
             }
             if settings_game().economy.station_noise_level.get() {
-                (self.s.town_view_dirty)(nearest);
+                set_window_dirty(
+                    WindowClass::WC_TOWN_VIEW,
+                    WindowNumber::from(crate::town::index(nearest)),
+                );
             }
         }
         let airport = Airport::area(st);
@@ -4572,7 +4577,7 @@ impl Ctx<'_> {
                 st,
                 StationFacilities::from_element(StationFacility::Airport),
             );
-            (self.s.orders_dirty)();
+            set_window_classes_dirty(WindowClass::WC_VEHICLE_ORDERS);
             station_view_invalidation(st);
             unsafe {
                 CompanyInfrastructure::add_airport(
@@ -5161,7 +5166,7 @@ impl Ctx<'_> {
                     st,
                     StationFacilities::from_element(StationFacility::Dock),
                 );
-                (self.s.orders_dirty)();
+                set_window_classes_dirty(WindowClass::WC_VEHICLE_ORDERS);
             }
             unsafe {
                 CompanyInfrastructure::add_station(
@@ -5798,7 +5803,7 @@ impl Ctx<'_> {
             }
             /* for buoys, owner of tile is owner of water, st->owner == OWNER_NONE */
             world.set_tile_owner(tile, new_owner);
-            (self.s.station_list_classes_invalidate)();
+            invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
         } else if world.is_drive_through_stop_tile(tile) {
             /* Remove the drive-through road stop */
             self.remove_drive_through_stop_for_bankrupt(cost, ret, error, tile);

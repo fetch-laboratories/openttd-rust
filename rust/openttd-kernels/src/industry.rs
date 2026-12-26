@@ -60,7 +60,7 @@ use crate::tilearea::TileArea;
 use crate::timer_game_tick::tick_counter;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::window_func::set_window_dirty;
+use crate::window_func::{invalidate_window_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
 pub(crate) mod definitions;
@@ -245,7 +245,6 @@ crate::abi::service_table! {
     /// Typed `noexcept` C++ services. Each is a world leaf;
     /// construction and commands return values at the original call site.
     "OpenTTDIndustryServices" ["industry"] => pub struct Services {
-        pub directory_dirty: unsafe extern "C" fn(u8),
         pub resolver: *const resolver::ResolverServices,
         pub shared: *const crate::services::Services,
     }
@@ -1574,10 +1573,13 @@ pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
         }
     }
     set_current_company(cur_company);
-    unsafe {
-        // production-change
-        (s.directory_dirty)(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.0);
-    }
+    // production-change
+    invalidate_window_data(
+        WindowClass::WC_INDUSTRY_DIRECTORY,
+        WindowNumber::from_base(0),
+        i32::from(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.to_underlying()),
+        false,
+    );
 }
 /// Every economy month handler for the industries (`_economy_industries_monthly`).
 ///
@@ -1604,10 +1606,13 @@ pub(crate) unsafe fn economy_industries_monthly(services: *const Services) {
         }
     }
     set_current_company(cur_company);
-    unsafe {
-        // production-change
-        (s.directory_dirty)(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.0);
-    }
+    // production-change
+    invalidate_window_data(
+        WindowClass::WC_INDUSTRY_DIRECTORY,
+        WindowNumber::from_base(0),
+        i32::from(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.to_underlying()),
+        false,
+    );
 }
 /// `TrimIndustryAcceptedProduced`.
 ///

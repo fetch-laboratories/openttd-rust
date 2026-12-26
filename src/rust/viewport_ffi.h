@@ -51,7 +51,6 @@ void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, u
 void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_tile_zoom_center_window(bool zoom_in, OpenTTDWindow *w, Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
-uint8_t OPENTTD_RUST_CALL openttd_rust_handle_viewport_clicked(const ViewportRecord *vp, int32_t x, int32_t y);
 /** Update the status of the zoom-buttons according to the zoom-level of the viewport. */
 void OPENTTD_RUST_CALL openttd_rust_handle_zoom_message(OpenTTDWindow *w, const ViewportRecord *vp, int32_t widget_zoom_in, int32_t widget_zoom_out);
 uint8_t OPENTTD_RUST_CALL openttd_rust_is_pt_in_viewport(const ViewportRecord *vp, int32_t x, int32_t y);
@@ -77,7 +76,6 @@ void OPENTTD_RUST_CALL openttd_rust_set_viewport_station_rect(const OpenTTDBaseS
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_waypoint_rect(const OpenTTDBaseStation *st, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
 void OPENTTD_RUST_CALL openttd_rust_update_viewport_position(OpenTTDWindow *w, uint32_t delta_ms);
-uint8_t OPENTTD_RUST_CALL openttd_rust_vp_handle_place_sizing_drag();
 void OPENTTD_RUST_CALL openttd_rust_vp_select_tiles_with_method(int32_t x, int32_t y, uint8_t method);
 void OPENTTD_RUST_CALL openttd_rust_vp_set_place_sizing_limit(int32_t limit);
 void OPENTTD_RUST_CALL openttd_rust_vp_set_presize_range(uint32_t from, uint32_t to);

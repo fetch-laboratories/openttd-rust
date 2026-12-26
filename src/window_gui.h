@@ -254,7 +254,6 @@ enum class WindowFlag : uint8_t {
 using WindowFlags = EnumBitSet<WindowFlag, uint16_t>;
 
 static const int TIMEOUT_DURATION = 7; ///< The initial timeout value for WindowFlag::Timeout.
-static const int WHITE_BORDER_DURATION = 3; ///< The initial timeout value for WindowFlag::WhiteBorder.
 
 /**
  * Data structure for a window viewport.
@@ -411,15 +410,6 @@ public:
 		this->timeout_timer = TIMEOUT_DURATION;
 	}
 
-	/**
-	 * Set the timeout flag of the window and initiate the timer.
-	 */
-	inline void SetWhiteBorder()
-	{
-		this->flags.Set(WindowFlag::WhiteBorder);
-		this->white_border_timer = WHITE_BORDER_DURATION;
-	}
-
 	/** Disable the highlighted status of all widgets. */
 	void DisableAllWidgetHighlight() { openttd_rust_window_disable_all_widget_highlight(this); }
 
@@ -567,7 +557,9 @@ public:
 	EventState HandleEditBoxKey(WidgetID wid, char32_t key, uint16_t keycode);
 	virtual void InsertTextString(WidgetID wid, std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end);
 
-	void HandleButtonClick(WidgetID widget);
+	/** Do all things to make a button look clicked and mark it to be unclicked in a few ticks. */
+	void HandleButtonClick(WidgetID widget) { openttd_rust_window_handle_button_click(this, widget); }
+
 	int GetRowFromWidget(int clickpos, WidgetID widget, int padding, int line_height = -1) const { return openttd_rust_window_get_row_from_widget(this, clickpos, widget, padding, line_height); }
 
 	/**
@@ -808,13 +800,6 @@ public:
 	virtual bool OnRightClick([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) { return false; }
 
 	/**
-	 * The mouse is hovering over a widget in the window, perform an action for it.
-	 * @param pt     The point where the mouse is hovering.
-	 * @param widget The widget where the mouse is hovering.
-	 */
-	virtual void OnHover([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) {}
-
-	/**
 	 * Event to display a custom tooltip.
 	 * @param pt     The point where the mouse is located.
 	 * @param widget The widget where the mouse is located.
@@ -1004,11 +989,7 @@ public:
 	 */
 	virtual void ShowNewGRFInspectWindow() const { NOT_REACHED(); }
 
-	/**
-	 * Iterator to iterate all valid Windows
-	 * @tparam TtoBack whether we iterate towards the back.
-	 */
-	template <bool TtoBack>
+	/** Iterator to iterate all valid Windows, in Z order from back to front. */
 	struct WindowIterator {
 		typedef Window *value_type;
 		typedef value_type *pointer;
@@ -1017,17 +998,10 @@ public:
 		typedef std::forward_iterator_tag iterator_category;
 
 		WindowIterator() = default;
-		/**
-		 * Begin at a window, even a closed one.
-		 * @param w The window, or \c nullptr to begin at the end.
-		 */
-		explicit WindowIterator(const Window *w) : it(const_cast<Window *>(w)) {}
 
 		bool operator==(const WindowIterator &other) const { return this->it == other.it; }
 		Window * operator*() const { return static_cast<Window *>(this->it); }
-		WindowIterator & operator++() { this->Next(); this->Validate(); return *this; }
-
-		bool IsEnd() const { return this->it == nullptr; }
+		WindowIterator & operator++() { this->it = this->it->z_next; this->Validate(); return *this; }
 
 		/**
 		 * Begin where the iteration over all windows does.
@@ -1036,7 +1010,7 @@ public:
 		static WindowIterator Begin()
 		{
 			WindowIterator begin;
-			begin.it = TtoBack ? _window_list.front : _window_list.back;
+			begin.it = _window_list.back;
 			begin.Validate();
 			return begin;
 		}
@@ -1045,26 +1019,15 @@ public:
 		OpenTTDWindow *it = nullptr;
 		void Validate()
 		{
-			while (!this->IsEnd() && this->it->closed) this->Next();
+			while (this->it != nullptr && this->it->closed) this->it = this->it->z_next;
 		}
-		void Next() { this->it = TtoBack ? this->it->z_previous : this->it->z_next; }
 	};
-	using IteratorToFront = WindowIterator<false>; //!< Iterate in Z order towards front.
-	using IteratorToBack = WindowIterator<true>; //!< Iterate in Z order towards back.
 
-	/**
-	 * Iterable ensemble of all valid Windows
-	 * @tparam Tfront Whether we iterate from front
-	 */
-	template <bool Tfront>
-	struct AllWindows {
-		AllWindows() {}
-		WindowIterator<Tfront> begin() { return WindowIterator<Tfront>::Begin(); }
-		WindowIterator<Tfront> end() { return WindowIterator<Tfront>(); }
+	/** Iterable ensemble of all valid Windows. */
+	struct Iterate {
+		WindowIterator begin() { return WindowIterator::Begin(); }
+		WindowIterator end() { return {}; }
 	};
-	using Iterate = AllWindows<false>; //!< Iterate all windows in whatever order is easiest.
-	using IterateFromBack = AllWindows<false>; //!< Iterate all windows in Z order from back to front.
-	using IterateFromFront = AllWindows<true>; //!< Iterate all windows in Z order from front to back.
 };
 
 /**
@@ -1258,17 +1221,7 @@ inline WidgetID GetWidgetFromPos(const Window *w, int x, int y)
 	return (nw != nullptr) ? nw->GetIndex() : INVALID_WIDGET;
 }
 
-extern "C" {
-extern Point _cursorpos_drag_start;
-
-extern int _scrollbar_start_pos;
-extern int _scrollbar_size;
-extern uint8_t _scroller_click_timeout;
-
-extern bool _draw_widget_outlines; ///< Whether to outline all widgets.
-extern bool _window_highlight_colour; ///< If false, highlight is white, otherwise the by the widget defined colour.
-}
-
+extern "C" bool _draw_widget_outlines; ///< Whether to outline all widgets.
 extern "C" bool _scrolling_viewport; ///< A viewport is being scrolled with the mouse.
 extern "C" bool _mouse_hovering;     ///< The mouse is hovering over the same point.
 
@@ -1283,9 +1236,6 @@ enum SpecialMouseMode : uint8_t {
 extern "C" SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse, which Rust stores.
 
 inline void SetFocusedWindow(Window *w) { openttd_rust_set_focused_window(w); }
-
-/** Handle a click at a position of a scrollbar: its buttons and other scrolling. */
-inline void ScrollbarClickHandler(Window *w, NWidgetCore *nw, int x, int y) { openttd_rust_scrollbar_click_handler(w, nw, x, y); }
 
 /**
  * Apply 'scroll' to a rect to be drawn in.

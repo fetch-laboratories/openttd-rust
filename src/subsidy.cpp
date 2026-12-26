@@ -64,7 +64,6 @@ static const IntervalTimer<TimerGameEconomy> _economy_subsidies_monthly({TimerGa
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 {
 	static const OpenTTDSubsidyServices services = {
-		.dirty = []() noexcept { InvalidateWindowData(WC_SUBSIDIES_LIST, 0); },
 		.industry = &GetIndustryRustServices(),
 		.shared = &GetRustSharedServices(),
 		.town = &GetRustTownServices(),

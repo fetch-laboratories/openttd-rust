@@ -510,12 +510,3 @@ const OpenTTDTrainServices &GetTrainServices() noexcept
 	};
 	return services;
 }
-
-
-#include "rust/rail_construction_services.hpp"
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDRailConstructionServices.hpp"
-bool CheckAbi_train_cmd()
-{
-	return AbiServicesComplete(GetRustRailConstructionServices());
-}

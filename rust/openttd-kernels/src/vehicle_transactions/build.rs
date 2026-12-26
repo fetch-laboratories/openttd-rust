@@ -17,8 +17,13 @@ use crate::table::strings::{
     STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE, STR_ERROR_TOO_MANY_VEHICLES_IN_GAME,
 };
 use crate::tile_type::TileIndex;
-use crate::vehicle_base::VehicleRecord;
+use crate::vehicle::maintenance;
+use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleType;
+use crate::window_func::{
+    invalidate_window_classes_data, invalidate_window_data, set_window_dirty,
+};
+use crate::window_type::{WindowClass, WindowNumber};
 pub struct Result {
     pub id: u32,
     pub capacity: refit::Capacity,
@@ -38,10 +43,6 @@ crate::abi::service_table! {
         pub construct: &'static construct::Services = &crate::test_tables::VEHICLE_CONSTRUCT,
         /// The vehicle mass table.
         pub mass: &'static mass::Services = &crate::test_tables::VEHICLE_MASS,
-        /// The depot, company and autoreplace window updates of a built vehicle.
-        pub presentation: extern "C" fn(*mut VehicleRecord, VehicleType),
-        /// The rail construction table.
-        pub rail: &'static rail::Services = &crate::test_tables::RAIL_CONSTRUCTION,
         /// The refit table.
         pub refit: &'static refit::Services = &refit::Services::TEST_TABLE,
     }
@@ -328,7 +329,25 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 // The speculative-build result in `temporary` was consumed above.
                 unsafe { rail::normalize_train_veh_in_depot(s, temporary, record()) };
             }
-            (s.presentation)(record().0.as_ptr(), kind);
+            let v = record();
+            invalidate_window_data(
+                WindowClass::WC_VEHICLE_DEPOT,
+                WindowNumber::from(v.tile()),
+                0,
+                false,
+            );
+            invalidate_window_classes_data(get_window_class_for_vehicle_type(kind), 0, false);
+            set_window_dirty(
+                WindowClass::WC_COMPANY,
+                WindowNumber::from(current_company()),
+            );
+            let transaction = maintenance::Services::of(c.vehicles).transaction();
+            if transaction.is_local_company() {
+                (transaction.invalidate_autoreplace_window)(
+                    v.engine_type().base(),
+                    v.group_id().base(),
+                );
+            }
         }
         if subflags.test(DoCommandFlag::Execute) {
             let record = record();

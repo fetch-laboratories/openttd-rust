@@ -115,7 +115,7 @@ mod scrollbar;
 mod tests;
 
 pub(crate) use parts::make_window_nwidget_tree;
-pub(crate) use scrollbar::setting_button_size;
+pub(crate) use scrollbar::{scrollbar_click_handler, setting_button_size};
 
 /// `GetScaledSpriteSize`: scale sprite size for GUI. Offset is ignored.
 #[expect(

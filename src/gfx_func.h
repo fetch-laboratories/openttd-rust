@@ -61,7 +61,7 @@ void HandleTextInput(std::string_view str, bool marked = false,
 		std::optional<size_t> caret = std::nullopt,
 		std::optional<size_t> insert_location = std::nullopt, std::optional<size_t> replacement_end = std::nullopt);
 inline void HandleCtrlChanged() { openttd_rust_handle_ctrl_changed(); }
-void HandleMouseEvents();
+inline void HandleMouseEvents() { openttd_rust_handle_mouse_events(); }
 inline void UpdateWindows() { openttd_rust_update_windows(); }
 inline void ChangeGameSpeed(bool enable_fast_forward) { openttd_rust_change_game_speed(enable_fast_forward); }
 

@@ -696,10 +696,6 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
 pub(crate) const VISITS: crate::vehicle::visits::Services =
     crate::vehicle::visits::Services::TEST_TABLE;
 
-/// `crate::vehicle_transactions::rail::Services` with every callback unreachable.
-pub(crate) const RAIL_CONSTRUCTION: crate::vehicle_transactions::rail::Services =
-    crate::vehicle_transactions::rail::Services::TEST_TABLE;
-
 /// `crate::vehicle_transactions::construct::Services` naming the refit table.
 pub(crate) const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Services =
     crate::vehicle_transactions::construct::Services {

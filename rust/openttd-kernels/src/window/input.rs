@@ -6,8 +6,8 @@
  */
 
 //! The keyboard (`window.cpp`): which window a key goes to, and the scrolling of the map by the
-//! arrow keys and by the mouse at the edge of a view. The mouse is still C++. So are the text and
-//! the keys of an edit box, `Window::HandleEditBoxKey` and `HandleTextInput` in `misc_gui.cpp`.
+//! arrow keys and by the mouse at the edge of a view. The text and the keys of an edit box are still
+//! C++: `Window::HandleEditBoxKey` and `HandleTextInput` in `misc_gui.cpp`.
 //!
 //! The safety contract is that of `window_gui.rs`.
 

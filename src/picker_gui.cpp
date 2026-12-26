@@ -40,6 +40,16 @@
 
 #include "safeguards.h"
 
+/**
+ * Hide the window and all its child windows, and mark them for a later deletion.
+ * Always call ResetObjectToPlace() when closing a PickerWindow.
+ */
+void PickerWindowBase::Close([[maybe_unused]] int data)
+{
+	ResetObjectToPlace();
+	this->Window::Close();
+}
+
 static std::vector<PickerCallbacks *> &GetPickerCallbacks()
 {
 	static std::vector<PickerCallbacks *> callbacks;

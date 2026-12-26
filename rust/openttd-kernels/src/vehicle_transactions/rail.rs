@@ -39,7 +39,8 @@ use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
-    close_window_by_id, invalidate_window_data, set_window_dirty, set_window_widget_dirty,
+    close_window_by_id, invalidate_window_classes_data, invalidate_window_data, set_window_dirty,
+    set_window_widget_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
@@ -47,16 +48,6 @@ use std::ptr;
 
 /// A nullable canonical record.
 type R = *mut VehicleRecord;
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The native window calls of the rail vehicle commands.
-    "OpenTTDRailConstructionServices" ["rail_construction"] => pub struct Services {
-        /// `InvalidateWindowData(WC_VEHICLE_DEPOT, tile)` and
-        /// `InvalidateWindowClassesData(WC_TRAINS_LIST, 0)`.
-        pub depot_changed: extern "C" fn(u32),
-    }
-}
 
 use crate::economy_type::ExpensesType;
 use crate::random_func;
@@ -67,10 +58,20 @@ use crate::table::strings::{
 };
 use crate::train::CCF_ARRANGE;
 
+/// Tell the windows of a depot and of trains that vehicles have changed.
+fn depot_changed(tile: TileIndex) {
+    invalidate_window_data(
+        WindowClass::WC_VEHICLE_DEPOT,
+        WindowNumber::from(tile),
+        0,
+        false,
+    );
+    invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, 0, false);
+}
+
 /// Resolved immutable service tables; holds no world or owner borrow.
 #[derive(Clone, Copy)]
 struct Ctx {
-    s: &'static Services,
     b: &'static build::Services,
     r: &'static refit::Services,
     c: &'static CommonServices,
@@ -81,11 +82,9 @@ struct Ctx {
 #[allow(clippy::unused_self)]
 impl Ctx {
     fn new(b: &'static build::Services) -> Self {
-        let s = b.rail;
         let r = b.refit;
         let c = r.common;
         Self {
-            s,
             b,
             r,
             c,
@@ -1035,7 +1034,6 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         move_chain,
     } = cmd;
     let x = Ctx::new(b);
-    let s = x.s;
     let cost = x.t.cost;
     let mut src = x.train(src_veh);
     if src.is_null() {
@@ -1284,7 +1282,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         mark_dirty(x, x.first(dst_head));
     }
     /* We are undoubtedly changing something in the depot and train list. */
-    (s.depot_changed)(x.tile(src).base());
+    depot_changed(x.tile(src));
     (cost.zero)(out);
 }
 
@@ -1319,7 +1317,6 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         user,
     } = cmd;
     let x = Ctx::new(b);
-    let s = x.s;
     let cost = x.t.cost;
     let v = x.first_engine_part(t.0.as_ptr());
     let first = x.first(v);
@@ -1396,7 +1393,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
     /* We need to update the information about the train. */
     normalise_train_head(x, new_head);
     /* We are undoubtedly changing something in the depot and train list. */
-    (s.depot_changed)(x.tile(v).base());
+    depot_changed(x.tile(v));
     /* Actually delete the sold 'goods' */
     crate::vehicle::lifecycle::delete_vehicle(Ctx::vref(sell_head), x.c.vehicles);
 }

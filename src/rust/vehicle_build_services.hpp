@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file vehicle_build_services.hpp Native pools, specification helpers and presentation leaves. */
+/** @file vehicle_build_services.hpp Native pools, and specification helpers. */
 static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noexcept
 {
 	static const OpenTTDVehicleConstructServices services{
@@ -7,21 +7,11 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 	};
 	return services;
 }
-static void VehicleBuildPresentation(OpenTTDVehicle *record, uint8_t type) noexcept
-{
-	Vehicle *v = VehicleOf(record);
-	RustVehicleInvalidateDepot(v);
-	InvalidateWindowClassesData(GetWindowClassForVehicleType(VehicleType(type)), 0);
-	SetWindowDirty(WC_COMPANY, OpenTTDCurrentCompany());
-	if (RustIsLocalCompany()) InvalidateAutoreplaceWindow(v->GetEngineType(), v->GetGroupID());
-}
 const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 {
 	static const OpenTTDVehicleBuildServices services{
 		.construct = &GetVehicleConstructServices(),
 		.mass = &GetVehicleMassServices(),
-		.presentation = VehicleBuildPresentation,
-		.rail = &GetRustRailConstructionServices(),
 		.refit = &GetRustVehicleRefitServices(),
 	};
 	return services;

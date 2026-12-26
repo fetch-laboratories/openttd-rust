@@ -514,7 +514,7 @@ fn corner_of(tile: TileIndex) -> Point {
 
 /// `ScrollMainWindowTo` (`smallmap_gui.cpp`): scrolls the main window to given coordinates. Use
 /// -1 for `z` to scroll to terrain height. Returns whether the viewport position changed.
-fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
+pub(crate) fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
     let res = scroll_window_to(x, y, z, get_main_window(), instant);
 
     // If a user scrolls to a tile (via what way what so ever) and already is on that tile (e.g.:

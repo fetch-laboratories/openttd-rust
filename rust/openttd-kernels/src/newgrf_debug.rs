@@ -9,11 +9,13 @@
 //! the window table of `window_func.rs`.
 //!
 //! Contract of the sprite picker: the main thread draws and handles its clicks, under the
-//! game-state mutex. C++ writes its mode and its pixel in place and reads its sprites.
+//! game-state mutex. C++ stores and reads its mode and reads its sprites, in place.
 
 use crate::blitter::{BlitterParams, current_blitter};
 use crate::flatset_type;
 use crate::game_state::GameState;
+use crate::geometry_type::Point;
+use crate::gfx_func::screen::{mark_whole_screen_dirty, screen};
 use crate::gfx_type::SpriteID;
 use crate::industrytype::NativeVec;
 use crate::newgrf::GrfSpecFeature;
@@ -28,6 +30,8 @@ pub struct NewGrfDebugSpritePickerMode(u8);
 impl NewGrfDebugSpritePickerMode {
     /// `SPM_NONE`.
     pub const SPM_NONE: Self = Self(0);
+    /// `SPM_WAIT_CLICK`.
+    pub const SPM_WAIT_CLICK: Self = Self(1);
     /// `SPM_REDRAW`.
     pub const SPM_REDRAW: Self = Self(2);
 }
@@ -102,15 +106,28 @@ pub(crate) fn pick_sprite(sprite_id: SpriteID, bp: &BlitterParams) {
     }
 }
 
-/// `_newgrf_debug_sprite_picker.sprites.clear()`.
+/// Begin to collect the sprites at a clicked place of the screen, if the picker waits for a click.
+/// Returns whether it did.
 #[expect(
     unsafe_code,
-    reason = "a C ABI export that changes the module's static"
+    reason = "field-sized accesses to the module's static, and a borrow of its set"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sprite_picker_clear() {
+pub(crate) fn start_sprite_picking(pos: Point) -> bool {
+    if read_field!(SPRITE_PICKER.get(), mode) != NewGrfDebugSpritePickerMode::SPM_WAIT_CLICK {
+        return false;
+    }
+    // Mark whole screen dirty, and wait for the next realtime tick, when drawing is finished.
+    let clicked_pixel = current_blitter().move_to(screen().dst_ptr, pos.x, pos.y);
+    write_field!(SPRITE_PICKER.get(), clicked_pixel, clicked_pixel);
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { &mut (*SPRITE_PICKER.get()).sprites }.clear();
+    write_field!(
+        SPRITE_PICKER.get(),
+        mode,
+        NewGrfDebugSpritePickerMode::SPM_REDRAW
+    );
+    mark_whole_screen_dirty();
+    true
 }
 
 /// `GetGrfSpecFeature(VehicleType)`: get the `GrfSpecFeature` associated with a `VehicleType`,

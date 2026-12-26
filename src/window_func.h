@@ -26,7 +26,7 @@ inline int GetMainViewBottom() { return openttd_rust_get_main_view_bottom(); }
 inline void InitWindowSystem() { openttd_rust_init_window_system(); }
 inline void UnInitWindowSystem() { openttd_rust_uninit_window_system(); }
 void SetupColoursAndInitialWindow();
-void InputLoop();
+inline void InputLoop() { openttd_rust_input_loop(); }
 
 inline void InvalidateWindowData(WindowClass cls, WindowNumber number, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_data(cls, number, data, gui_scope); }
 void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowData(cls, number, data.base(), gui_scope); }

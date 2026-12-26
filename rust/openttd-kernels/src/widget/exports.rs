@@ -645,21 +645,6 @@ pub unsafe extern "C" fn openttd_rust_window_draw_sort_button_state(
     WindowRef::new(w.cast_mut()).draw_sort_button_state(widget, state);
 }
 
-/// `ScrollbarClickHandler`.
-///
-/// # Safety
-/// `w` is a live window, and `nw` a live scrollbar widget of it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_scrollbar_click_handler(
-    w: *mut WindowRecord,
-    nw: *mut WidgetRecord,
-    x: i32,
-    y: i32,
-) {
-    scrollbar::scrollbar_click_handler(WindowRef::new(w), live(nw), x, y);
-}
-
 /// `Scrollbar::SetStepSize`.
 ///
 /// # Safety

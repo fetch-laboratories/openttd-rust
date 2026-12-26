@@ -483,6 +483,8 @@ unsafe fn update_town_radius(state: *mut Town) {
 pub struct TownDirectoryInvalidateWindowData(i32);
 crate::enum_type::impl_underlying!(TownDirectoryInvalidateWindowData, i32; to_underlying);
 impl TownDirectoryInvalidateWindowData {
+    /// The town directory is made anew.
+    pub const TDIWD_FORCE_REBUILD: Self = Self(0);
     /// The population of a town changed.
     pub const TDIWD_POPULATION_CHANGE: Self = Self(1);
     /// The town directory is resorted.

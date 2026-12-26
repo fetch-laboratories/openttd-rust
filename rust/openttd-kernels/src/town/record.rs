@@ -455,12 +455,8 @@ mod tests {
         fn record(call: &'static str) {
             LIVE.with_borrow_mut(|l| l.push((call, is_valid_id(1))));
         }
-        extern "C" fn directory_rebuild() {
-            record("PostDestructor");
-        }
         let map = crate::map_func::fixture::TestMap::new(6, 6);
-        let commands =
-            crate::town::commands::fixture::deletion_commands(map.shared(), directory_rebuild);
+        let commands = crate::town::commands::fixture::deletion_commands(map.shared());
         let towns = TestTowns::new();
         let storages = TestStorages::new();
         for index in 0..3 {
@@ -472,7 +468,10 @@ mod tests {
             });
         }
         windows::take();
-        windows::observe(Some(|_| record("~Town")));
+        windows::observe(Some(|effect| {
+            let directory = matches!(effect, windows::Effect::InvalidateWindowData(..));
+            record(if directory { "PostDestructor" } else { "~Town" });
+        }));
         // SAFETY: A live town, not read after.
         unsafe { delete_town(TOWN_POOL.get(TownID::from_base(1)), commands) };
         windows::observe(None);
@@ -496,6 +495,12 @@ mod tests {
                 windows::Effect::DeleteNewGRFInspectWindow(
                     crate::newgrf::GrfSpecFeature::GSF_FAKE_TOWNS,
                     1
+                ),
+                windows::Effect::InvalidateWindowData(
+                    WindowClass::WC_TOWN_DIRECTORY,
+                    WindowNumber::from_base(0),
+                    0,
+                    false
                 ),
             ]
         );

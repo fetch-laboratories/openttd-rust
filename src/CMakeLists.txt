@@ -232,6 +232,7 @@ add_files(
     rust/viewport_ffi.h
     rust/viewport_services.cpp
     rust/viewport_table.h
+    rust/window_adapter.cpp
     rust/window_openers.cpp
     rust/window_openers_table.h
     rust/clock_ffi.h
@@ -564,7 +565,6 @@ add_files(
     waypoint_gui.cpp
     widget.cpp
     widget_type.h
-    window.cpp
     window_func.h
     window_gui.h
     window_type.h

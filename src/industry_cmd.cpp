@@ -430,7 +430,6 @@ extern const TileTypeProcs _tile_type_industry_procs = {
 
 /** One typed noexcept slot per original operation, in sorted abi-table-industry.h order. */
 static const OpenTTDIndustryServices _industry_services = {
-	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
 	.resolver = &GetIndustryResolverServices(),
 	.shared = &GetRustSharedServices(),
 };

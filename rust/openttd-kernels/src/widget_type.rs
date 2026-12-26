@@ -276,6 +276,8 @@ impl NWidgetDisplayFlag {
     pub const ScrollbarDown: Self = Self(7);
     /// Highlight of widget is on.
     pub const Highlight: Self = Self(8);
+    /// Dropdown menu of the dropdown widget has closed.
+    pub const DropdownClosed: Self = Self(9);
 }
 
 /// `NWidContainerFlag`: nested widget container flags.
@@ -970,9 +972,9 @@ impl WidgetRef {
         /// Data of the widget.
         both widget_data, set_widget_data: WidgetData;
         /// Tooltip of the widget.
-        set tool_tip, set_tool_tip: StringID;
+        both tool_tip, set_tool_tip: StringID;
         /// Index of an attached scrollbar.
-        set scrollbar_index, set_scrollbar_index: WidgetID;
+        both scrollbar_index, set_scrollbar_index: WidgetID;
         /// Colour of this widget.
         get colour: Colours;
         /// Colour of highlight.

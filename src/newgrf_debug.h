@@ -27,10 +27,7 @@ enum NewGrfDebugSpritePickerMode : uint8_t {
 /* NewGrfDebugSpritePicker, the spritepicker of SpriteAligner. */
 #include "abi-record-newgrf_debug.h"
 
-extern "C" {
-extern NewGrfDebugSpritePicker _newgrf_debug_sprite_picker; ///< Rust defines it (`newgrf_debug.rs`).
-void OPENTTD_RUST_CALL openttd_rust_sprite_picker_clear();
-}
+extern "C" NewGrfDebugSpritePicker _newgrf_debug_sprite_picker; ///< Rust defines it (`newgrf_debug.rs`).
 
 bool IsNewGRFInspectable(GrfSpecFeature feature, uint index);
 void ShowNewGRFInspectWindow(GrfSpecFeature feature, uint index, const uint32_t grfid = 0);

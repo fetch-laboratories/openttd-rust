@@ -86,8 +86,6 @@ inline void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bo
 inline void StartSpriteCombine() { openttd_rust_start_sprite_combine(); }
 inline void EndSpriteCombine() { openttd_rust_end_sprite_combine(); }
 
-inline bool HandleViewportClicked(const Viewport &vp, int x, int y) { return openttd_rust_handle_viewport_clicked(&vp, x, y) != 0; }
-
 /**
  * Set a tile to display a red error square.
  * @param tile Tile that should show the red error square.

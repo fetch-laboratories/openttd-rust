@@ -7,7 +7,7 @@
 
 //! What the window system does with windows (`window.cpp`): closing, focus, highlights, news for
 //! windows and repainting. Their list is in [`list`], the keyboard in `input`, what happens in each
-//! frame in [`update`], and what other modules call in `window_func.rs`. The mouse is still C++.
+//! frame in [`update`], the mouse in `mouse`, and what other modules call in `window_func.rs`.
 //!
 //! Every call of a handler can close, open, raise or resize any window, also its own. So no
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
@@ -17,6 +17,7 @@ pub(crate) mod desc;
 mod exports;
 mod input;
 pub(crate) mod list;
+mod mouse;
 pub(crate) mod opening;
 pub(crate) mod placing;
 pub(crate) mod update;
@@ -43,13 +44,9 @@ use list::{window_in_front_of, windows_from_back, windows_from_front};
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_focused_window")]
 static FOCUSED_WINDOW: GameState<NativeWindow> = GameState::new(NativeWindow::NULL);
-/// `_mouseover_last_w`: window of the last `OnMouseOver` event, which C++ stores.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_mouseover_last_w")]
+/// `_mouseover_last_w`: window of the last `OnMouseOver` event.
 static MOUSEOVER_LAST_W: GameState<NativeWindow> = GameState::new(NativeWindow::NULL);
-/// `_last_scroll_window`: window of the last scroll event, which C++ stores.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_last_scroll_window")]
+/// `_last_scroll_window`: window of the last scroll event.
 static LAST_SCROLL_WINDOW: GameState<NativeWindow> = GameState::new(NativeWindow::NULL);
 
 /// The window that one of these variables names, if it names one.
@@ -232,9 +229,7 @@ impl WindowRef {
         {
             // Send event for selected option if we're still on the parent button of the dropdown
             // (behaviour of the dropdowns in the main toolbar).
-            let under_mouse = self
-                .root()
-                .and_then(|root| root.get_widget_from_pos(pt.x, pt.y));
+            let under_mouse = self.widget_from_pos(pt);
             if under_mouse.is_some_and(|under_mouse| under_mouse.index() == widget) {
                 self.on_dropdown_select(widget, index, click_result);
             }

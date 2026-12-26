@@ -37,6 +37,8 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::town::Town;
 use crate::town::record::fixture::TestTowns;
 use crate::town_type::TownID;
+use crate::window_func::testing as windows;
+use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::Cell;
 use std::ptr;
 
@@ -48,7 +50,6 @@ const RIVAL: CompanyID = CompanyID::from_base(4);
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static DIRTY: Cell<u32> = const { Cell::new(0) };
     static SUBSIDIES: Cell<*const Services> = const { Cell::new(ptr::null()) };
     static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
@@ -58,8 +59,18 @@ thread_local! {
 extern "C" fn local_company() -> u8 {
     COMPANY.base()
 }
-extern "C" fn dirty() {
-    DIRTY.set(DIRTY.get() + 1);
+/// How often the list of subsidies was invalidated since the last call, and nothing else was done
+/// to a window.
+fn take_dirty() -> usize {
+    let effects = windows::take();
+    let list = windows::Effect::InvalidateWindowData(
+        WindowClass::WC_SUBSIDIES_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
+    assert!(effects.iter().all(|&effect| effect == list), "{effects:?}");
+    effects.len()
 }
 extern "C" fn subsidies() -> *const Services {
     SUBSIDIES.get()
@@ -211,7 +222,6 @@ impl World {
                 shared,
                 ..crate::industry::Services::TEST_TABLE
             }),
-            dirty,
         });
         SUBSIDIES.set(s);
         news::take();
@@ -264,7 +274,7 @@ impl World {
         }
         Services::rebuild_subsidised_source_and_destination_cache();
         news::take();
-        DIRTY.set(0);
+        windows::take();
     }
     /// Every live subsidy, as [`Self::offers`] takes it.
     #[expect(unsafe_code, reason = "copies the pool's live subsidies")]
@@ -494,18 +504,18 @@ fn a_month_expires_subsidies_before_it_draws() {
         unused();
         assert_eq!(world.month(), 0);
         let left = [route(0, u16::MAX, nobody), route(2, 1, COMPANY)];
-        assert_eq!((World::live(), DIRTY.get()), (left.to_vec(), 0));
+        assert_eq!((World::live(), take_dirty()), (left.to_vec(), 0));
         assert_eq!(news::take(), []);
 
         unused();
         assert_eq!(world.month(), 1);
         assert_eq!(World::live(), [route(0, u16::MAX - 1, nobody)]);
-        assert_eq!(DIRTY.get(), 1);
+        assert_eq!(take_dirty(), 1);
         assert!(world.parts()[0].0 && world.parts()[1].1);
         world.offers(&[route(1, 1, nobody)]);
         unused();
         assert_eq!(world.month(), 1);
-        assert_eq!((World::live(), DIRTY.get()), (vec![], 1));
+        assert_eq!((World::live(), take_dirty()), (vec![], 1));
         assert_eq!(world.parts(), [(false, false); 4]);
     }
     // The withdrawal of a won subsidy is news for the local company alone; an expired offer
@@ -555,13 +565,13 @@ fn a_month_searches_the_route_of_its_chance() {
         world.offers(&[]);
         GAME.store(Randomizer { state });
         assert_eq!(world.month(), draws);
-        assert_eq!((World::live(), DIRTY.get()), (vec![made], 2));
+        assert_eq!((World::live(), take_dirty()), (vec![made], 2));
     }
     for unused in 4..16 {
         world.offers(&[]);
         GAME.set(chance(unused), 0);
         assert_eq!(world.month(), 1);
-        assert_eq!((World::live(), DIRTY.get()), (vec![], 0));
+        assert_eq!((World::live(), take_dirty()), (vec![], 0));
     }
     // Passengers distributed automatically: no search for them.
     settings_game().linkgraph.set(LinkGraphSettings {
@@ -623,10 +633,10 @@ fn subsidies_end_with_their_company_and_their_ends() {
 
     world.offers(&all);
     world.s.delete_with(town(3));
-    assert_eq!((World::live(), DIRTY.get()), (all.to_vec(), 0));
+    assert_eq!((World::live(), take_dirty()), (all.to_vec(), 0));
     // The same number as an industry's is not the town's.
     world.s.delete_with(industry(0));
-    assert_eq!((World::live(), DIRTY.get()), (all[1..2].to_vec(), 1));
+    assert_eq!((World::live(), take_dirty()), (all[1..2].to_vec(), 1));
     assert_eq!(
         world.parts(),
         [(true, false), (false, false), (false, false), (false, true)]
