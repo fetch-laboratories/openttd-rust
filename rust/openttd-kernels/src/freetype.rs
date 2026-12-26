@@ -287,7 +287,22 @@ impl Glyph {
     }
 }
 
+/// The `FT_LOAD_TARGET_*` flags a glyph is loaded with, with 256 levels of gray if `aa`.
+pub(crate) const fn load_target(aa: bool) -> i32 {
+    if aa {
+        FT_LOAD_TARGET_NORMAL
+    } else {
+        FT_LOAD_TARGET_MONO
+    }
+}
+
 impl Face {
+    /// The `FT_Face` itself, for `HarfBuzz`.
+    #[cfg(feature = "harfbuzz")]
+    pub(crate) const fn as_ptr(self) -> *mut c_void {
+        self.0.cast()
+    }
+
     /// `FT_New_Face`, of the initialized library.
     #[expect(unsafe_code, reason = "a FreeType call on a terminated name")]
     pub(crate) fn new(filepathname: &CStr, face_index: i32) -> Result<Self, Error> {
@@ -405,14 +420,14 @@ impl Face {
     /// are ignored: the glyph is what the slot then holds.
     #[expect(unsafe_code, reason = "FreeType calls on an open face and its slot")]
     pub(crate) fn render_glyph(self, glyph_index: u32, aa: bool) -> Glyph {
-        let (load_flags, render_mode) = if aa {
-            (FT_LOAD_TARGET_NORMAL, FT_RENDER_MODE_NORMAL)
+        let render_mode = if aa {
+            FT_RENDER_MODE_NORMAL
         } else {
-            (FT_LOAD_TARGET_MONO, FT_RENDER_MODE_MONO)
+            FT_RENDER_MODE_MONO
         };
         // SAFETY: The module's contract; `FT_New_Face` makes the slot, which stays the face's.
         unsafe {
-            FT_Load_Glyph(self.0, glyph_index, load_flags);
+            FT_Load_Glyph(self.0, glyph_index, load_target(aa));
             let slot = (*self.0).glyph;
             FT_Render_Glyph(slot, render_mode);
             let bitmap = &raw const (*slot).bitmap;

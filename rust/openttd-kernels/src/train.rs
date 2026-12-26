@@ -55,7 +55,8 @@ use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::signal_func::SigSegState;
 use crate::signal_type::SignalType;
-use crate::sound_type::{SoundFx, SoundID};
+use crate::sound::{snd_play_tile_fx, snd_play_vehicle_fx};
+use crate::sound_type::SoundFx;
 use crate::sprites::PAL_NONE;
 use crate::station_type::{StationHadVehicleOfType, StationID};
 use crate::strings_func::get_encoded_string;
@@ -690,10 +691,6 @@ impl<'a> Game<'a> {
     /// `MarkTileDirtyByTile(tile)`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.services.mark_dirty)(tile.base());
-    }
-    /// `SndPlayTileFx(sound, tile)`.
-    fn snd_play_tile_fx(&self, sound: SoundFx, tile: TileIndex) {
-        (self.services.play_sound)(tile.base(), SoundID::from(sound).base());
     }
     /// `UpdateSignalsOnSegment(tile, side, owner)`.
     fn update_signals_on_segment(
@@ -1421,7 +1418,7 @@ impl Game<'_> {
                 crate::witness::TRAIN_CROSS_UNBAR
             });
             if set_barred && sound && settings_client().sound.ambient.get() {
-                self.snd_play_tile_fx(SoundFx::SND_0E_LEVEL_CROSSING, tile);
+                snd_play_tile_fx(self.services, SoundFx::SND_0E_LEVEL_CROSSING.into(), tile);
             }
             self.world().set_crossing_barred(tile, set_barred);
             self.mark_tile_dirty_by_tile(tile);
@@ -2241,7 +2238,7 @@ impl Game<'_> {
         crate::witness::hit(crate::witness::TRAIN_DEPOT_START);
         maintenance::vehicle_service_in_depot(v.vehicle(), self.vs);
         crate::orders::leave_unbunching_depot(v.vehicle());
-        (self.vs.play_leave_station_sound)(v.vehicle());
+        crate::sound::play_leave_station_sound(self.vs, v.vehicle(), false);
         set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
 
         v.set_track(TrackBits::TRACK_BIT_X);
@@ -2641,10 +2638,7 @@ impl Game<'_> {
             30,
         );
         if settings_client().sound.disaster.get() {
-            (self.vs.play_sound)(
-                v.vehicle(),
-                SoundID::from(SoundFx::SND_13_TRAIN_COLLISION).base(),
-            );
+            snd_play_vehicle_fx(SoundFx::SND_13_TRAIN_COLLISION.into(), v.vehicle());
         }
         true
     }
@@ -3079,7 +3073,8 @@ impl Game<'_> {
                                     && self.world().has_crossing_reservation(crossing)
                                     && settings_client().sound.ambient.get()
                                 {
-                                    self.snd_play_tile_fx(SoundFx::SND_0E_LEVEL_CROSSING, crossing);
+                                    let sound = SoundFx::SND_0E_LEVEL_CROSSING.into();
+                                    snd_play_tile_fx(self.services, sound, crossing);
                                 }
 
                                 /* Always try to extend the reservation when entering a tile. */

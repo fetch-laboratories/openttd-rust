@@ -13,6 +13,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# What a failed `-Zub-checks` precondition prints before the process aborts.
+RUST_CHECK = "unsafe precondition(s) violated"
 SUPPRESSIONS = Path(__file__).with_name("ubsan-suppressions.txt")
 REPORTS = "sanitizer"
 # The game launcher's RLIMIT_NPROC=0 leaves LeakSanitizer no thread to stop the world.

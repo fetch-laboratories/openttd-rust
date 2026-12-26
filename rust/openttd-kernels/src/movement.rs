@@ -1464,18 +1464,17 @@ impl MovementServices {
                 if t.track() != TrackBits::TRACK_BIT_WORMHOLE && dir == vdir {
                     if v.is_front_engine() && frame == TUNNEL_SOUND_FRAME {
                         w::hit(w::MOVE_TRAIN_TUNNEL_SOUND);
-                        if !(self.vehicle().play_vehicle_sound)(
+                        if !crate::newgrf_sound::play_vehicle_sound(
+                            self.vehicle(),
                             v,
                             crate::newgrf_sound::VehicleSoundEvent::VSE_TUNNEL,
+                            false,
                         ) && v.get_engine(self.vehicle()).rail_veh_info().engclass()
                             == crate::engine_type::EngineClass::EC_STEAM
                         {
-                            (self.vehicle().play_sound)(
+                            crate::sound::snd_play_vehicle_fx(
+                                crate::sound_type::SoundFx::SND_05_TRAIN_THROUGH_TUNNEL.into(),
                                 v,
-                                u16::from(
-                                    crate::sound_type::SoundFx::SND_05_TRAIN_THROUGH_TUNNEL
-                                        .to_underlying(),
-                                ),
                             );
                         }
                         return VehicleEnterTileStates::from_base(0);

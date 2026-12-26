@@ -20,7 +20,6 @@
 #include "../rail.h"
 #include "../road_func.h"
 #include "../settings_func.h"
-#include "../sound_func.h"
 #include "../table/strings.h"
 #include "../timer/timer_game_tick.h"
 #include "../vehicle_base.h"
@@ -106,7 +105,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
-		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
 		.station_lifecycle = RustStationLifecycleServices,
 		.sync_company_settings = [](const CompanySettings *settings) noexcept { SyncCompanySettings(settings); },
 	};

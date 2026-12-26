@@ -67,7 +67,6 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "table/strings.h"
 /* Actions 1, 5, 0A, 0B, 11 and 12. */
 #include "fontcache/spritefontcache.h"
-#include "newgrf_sound.h"
 #include "spritecache.h"
 #include "spriteloader/sprite_file_type.hpp"
 #include "table/sprites.h"
@@ -79,6 +78,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "grf-file-fixture.hpp"
 #include "object-spec-fixture.hpp"
 #include "grf-config-fixture.hpp"
+#include "sound-pool-fixture.hpp"
 
 static uint32_t ID(const char *text)
 {
@@ -771,27 +771,6 @@ static void SeasonalSnow(const char *phase, bool loaded)
 		}
 	}
 }
-/**
- * A live sample through the sound pool's growth and through property 0A's copy of an entry, which no scenario loads: a
- * std::vector moves it and SoundEntry's assignment shares it. The caller keeps the returned owner past the pool's clear.
- */
-static std::shared_ptr<std::vector<std::byte>> SoundPoolSample()
-{
-	GRFFile *file = GetFileByGRFID(ID("SA52"));
-	Require(file != nullptr, "sound-pool-file");
-	const SoundID id = file->sound_offset + 1;
-	const std::vector<std::byte> bytes{std::byte{0x12}, std::byte{0x34}, std::byte{0x56}};
-	auto sample = std::make_shared<std::vector<std::byte>>(bytes);
-	const SoundEntry *before = GetSound(id);
-	GetSound(id)->data = sample;
-	AllocateSound(GetNumSounds() * 4);
-	Require(GetSound(id) != before && GetSound(id)->data == sample && *sample == bytes && sample.use_count() == 2, "sound-pool-growth");
-	AutoRestoreBackup current(_cur_gps.grffile, file);
-	const uint8_t target = 5;
-	auto result = ChangeInfoFixture<GSF_SOUNDFX>(GLS_ACTIVATION, 74, 75, 0x0A, {&target, 1});
-	Require(result.result == CIR_SUCCESS && GetSound(target)->data == sample && sample.use_count() == 3, "sound-pool-assign");
-	return sample;
-}
 static bool LoadingScenario(std::span<std::string_view> args)
 {
 	if (args.size() < 2) return false;
@@ -848,9 +827,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfSpriteActions("first");
 	Action0Records("first");
 	PriceRecords("first");
-	auto sample = SoundPoolSample();
 	ReloadNewGRFData();
-	Require(sample.use_count() == 1, "sound-pool-clear");
 	Inspect(false);
 	ConfigLists("reload");
 	ChangeInfoCases("reload");

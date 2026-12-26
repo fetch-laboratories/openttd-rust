@@ -84,29 +84,6 @@ inline char32_t Utf16DecodeSurrogate(uint lead, uint trail)
 	return 0x10000 + (((lead - 0xD800) << 10) | (trail - 0xDC00));
 }
 
-/**
- * Is the given character a text direction character.
- * @param c The character to test.
- * @return true iff the character is used to influence
- *         the text direction.
- */
-inline bool IsTextDirectionChar(char32_t c)
-{
-	switch (c) {
-		case CHAR_TD_LRM:
-		case CHAR_TD_RLM:
-		case CHAR_TD_LRE:
-		case CHAR_TD_RLE:
-		case CHAR_TD_LRO:
-		case CHAR_TD_RLO:
-		case CHAR_TD_PDF:
-			return true;
-
-		default:
-			return false;
-	}
-}
-
 inline bool IsPrintable(char32_t c)
 {
 	if (c < 0x20)   return false;
