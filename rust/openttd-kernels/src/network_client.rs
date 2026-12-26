@@ -665,7 +665,7 @@ pub(crate) fn map_loaded(
     send_map_ok(f);
 
     /* As we skipped switch-mode, update the time we "switched". */
-    (session.reset_session_stats)();
+    crate::session::reset_session_stats(session);
 
     (s.show_client_list)();
 

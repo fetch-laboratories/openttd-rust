@@ -102,7 +102,7 @@ jobs:
         # Git Bash prepends its unrelated link.exe; use the configured MSVC tools.
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
         cargo fmt --all -- --check
-        cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support,openttd-kernels/icu-i18n,openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/opusfile,openttd-kernels/curl --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
+        cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support,openttd-kernels/icu-i18n,openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/opusfile,openttd-kernels/curl,openttd-kernels/liblzma,openttd-kernels/lzo --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
         cargo test --workspace --locked --target "$RUST_TARGET"
 
     - name: Identify runner image

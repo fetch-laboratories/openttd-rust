@@ -24,6 +24,10 @@ harfbuzz = ["freetype", "icu-i18n"]
 opusfile = []
 # Native `WITH_CURL` (CMake `CURL_FOUND`): `http_curl.rs` calls the installed libcurl, but on Windows.
 curl = []
+# Native `WITH_LIBLZMA` (CMake `LIBLZMA_FOUND`): `lzma.rs` calls the installed liblzma.
+liblzma = []
+# Native `WITH_LZO` (CMake `LZO_FOUND`): `lzo.rs` calls the installed LZO library.
+lzo = []
 
 [lib]
 crate-type = ["staticlib"]

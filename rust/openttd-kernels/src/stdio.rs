@@ -353,6 +353,16 @@ impl FileHandle {
         write_file(self.as_ptr(), buffer)
     }
 
+    /// `clearerr(file)`: forget that a read met the end of the file or failed.
+    #[expect(unsafe_code, reason = "a C runtime call on the open file")]
+    pub(crate) fn clear_error(&mut self) {
+        unsafe extern "C" {
+            fn clearerr(file: *mut c_void);
+        }
+        // SAFETY: The handle owns its open file.
+        unsafe { clearerr(self.as_ptr()) };
+    }
+
     /// `ftell(file)`.
     pub(crate) fn tell(&self) -> c_long {
         tell_file(self.as_ptr())

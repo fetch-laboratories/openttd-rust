@@ -54,6 +54,7 @@ use crate::table::strings::{
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// The native exception and resource frame of one session entry. It lives on its native
@@ -174,8 +175,7 @@ pub struct Services {
     pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
     /// `_file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID)`.
     pub reset_file_mode: extern "C" fn(),
-    /// `_game_session_stats.start_time = std::chrono::steady_clock::now()` and
-    /// `_game_session_stats.savegame_size = std::nullopt`.
+    /// `_game_session_stats.start_time = std::chrono::steady_clock::now()`.
     pub reset_session_stats: extern "C" fn(),
     /// `InitializeRoadGUI()`.
     pub road_gui: extern "C" fn(),
@@ -327,6 +327,48 @@ struct GameSessionStats {
 static GAME_SESSION_STATS: GameState<GameSessionStats> = GameState::new(GameSessionStats {
     savegame_id: Vec::new(),
 });
+
+/// `_game_session_stats.savegame_size`: the size of the last saved savegame in bytes. The thread
+/// `ottd:savegame` writes it too.
+static SAVEGAME_SIZE: AtomicUsize = AtomicUsize::new(0);
+/// Whether [`SAVEGAME_SIZE`] has a value: every `usize` can be one.
+static HAS_SAVEGAME_SIZE: AtomicBool = AtomicBool::new(false);
+
+/// `_game_session_stats.savegame_size = size`.
+pub(crate) fn set_savegame_size(size: usize) {
+    SAVEGAME_SIZE.store(size, Ordering::Relaxed);
+    HAS_SAVEGAME_SIZE.store(true, Ordering::Release);
+}
+
+/// `_game_session_stats.savegame_size`, or `None` if not saved yet.
+pub(crate) fn savegame_size() -> Option<usize> {
+    HAS_SAVEGAME_SIZE
+        .load(Ordering::Acquire)
+        .then(|| SAVEGAME_SIZE.load(Ordering::Relaxed))
+}
+
+/// `_game_session_stats.savegame_size`, written to `size`: 0 if not saved yet, which writes
+/// nothing.
+///
+/// # Safety
+/// `size` is writable.
+#[expect(unsafe_code, reason = "the caller's output")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_savegame_size(size: *mut usize) -> u8 {
+    let Some(value) = savegame_size() else {
+        return 0;
+    };
+    // SAFETY: This function's contract.
+    unsafe { *size = value };
+    1
+}
+
+/// Start the statistics of a session: `_game_session_stats.start_time =
+/// std::chrono::steady_clock::now()` and `_game_session_stats.savegame_size = std::nullopt`.
+pub(crate) fn reset_session_stats(s: &Services) {
+    (s.reset_session_stats)();
+    HAS_SAVEGAME_SIZE.store(false, Ordering::Release);
+}
 
 /// The address of `_game_session_stats.savegame_id`, which the `DATE` table addresses.
 pub(crate) fn savegame_id() -> *mut Vec<u8> {
@@ -1086,7 +1128,7 @@ impl<'a> Session<'a> {
 
         /* Keep track when we last switch mode. Used for survey, to know how long someone was in a game. */
         if new_mode != SwitchMode::SM_SAVE_GAME {
-            (s.reset_session_stats)();
+            reset_session_stats(s);
         }
 
         let settings = settings_client();

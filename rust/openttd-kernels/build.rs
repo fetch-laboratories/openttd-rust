@@ -128,6 +128,15 @@ fn main() -> io::Result<()> {
     if env::var_os("CARGO_FEATURE_CURL").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {
         println!("cargo:rustc-link-lib=curl");
     }
+    // lzma.rs and lzo.rs bind the installed libraries, which Rust.cmake links on Windows likewise.
+    for (feature, library) in [
+        ("CARGO_FEATURE_LIBLZMA", "lzma"),
+        ("CARGO_FEATURE_LZO", "lzo2"),
+    ] {
+        if env::var_os(feature).is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {
+            println!("cargo:rustc-link-lib={library}");
+        }
+    }
     let mut found = Vec::new();
     collect(Path::new("src"), "", &mut found)?;
     found.sort();

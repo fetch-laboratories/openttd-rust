@@ -115,6 +115,11 @@ endif()
 if(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
     find_package(CURL)
 endif()
+# And those of the savegame formats.
+if(NOT OPTION_TOOLS_ONLY)
+    find_package(LibLZMA)
+    find_package(LZO)
+endif()
 
 include(Rust)
 
@@ -132,8 +137,6 @@ set(CMAKE_THREAD_PREFER_PTHREAD YES)
 find_package(Threads REQUIRED)
 
 find_package(ZLIB)
-find_package(LibLZMA)
-find_package(LZO)
 find_package(PNG)
 
 find_package(unofficial-breakpad NO_MODULE)

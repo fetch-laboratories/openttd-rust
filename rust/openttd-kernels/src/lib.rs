@@ -192,6 +192,10 @@ pub mod linkgraph_type;
 mod livery;
 mod local_time;
 mod lrucache;
+#[cfg(feature = "liblzma")]
+mod lzma;
+#[cfg(feature = "lzo")]
+mod lzo;
 mod map;
 mod map_func;
 mod map_type;

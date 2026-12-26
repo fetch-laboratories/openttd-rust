@@ -70,6 +70,7 @@ pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
+pub(crate) mod saveload_filter;
 pub(crate) mod settings_sl;
 pub(crate) mod signs_sl;
 mod staged_texts;

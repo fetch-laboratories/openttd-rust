@@ -178,6 +178,14 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #	error "The Rust archive's curl feature must match this game's WITH_CURL"
 #endif
 
+/* And the libraries of the savegame formats (cargo features liblzma and lzo). */
+#if defined(WITH_LIBLZMA) != defined(OPENTTD_RUST_LIBLZMA)
+#	error "The Rust archive's liblzma feature must match this game's WITH_LIBLZMA"
+#endif
+#if defined(WITH_LZO) != defined(OPENTTD_RUST_LZO)
+#	error "The Rust archive's lzo feature must match this game's WITH_LZO"
+#endif
+
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
 [[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertFailed, &_rust_shared_services), true);
 
