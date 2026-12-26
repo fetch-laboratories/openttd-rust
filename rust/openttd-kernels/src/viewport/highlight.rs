@@ -328,12 +328,12 @@ impl ViewportDrawer {
 
         // Inside the inner area?
         let diagonal = read_field!(thd, diagonal);
-        let (pos, size): (Point, Point) = (read_field!(thd, pos), read_field!(thd, size));
+        let (pos, extent): (Point, Point) = (read_field!(thd, pos), read_field!(thd, size));
         let inside = if diagonal {
             // We're drawing a 45 degrees rotated (diagonal) rectangle
             is_inside_rotated_rectangle(ti.x, ti.y)
         } else {
-            is_inside(ti.x, pos.x, size.x) && is_inside(ti.y, pos.y, size.y)
+            is_inside(ti.x, pos.x, extent.x) && is_inside(ti.y, pos.y, extent.y)
         };
         if inside {
             if drawstyle.any(HighLightStyle::HT_RECT) {
@@ -387,11 +387,11 @@ impl ViewportDrawer {
             if is_inside(
                 ti.x,
                 pos.x.wrapping_add(offs.x),
-                size.x.wrapping_add(outersize.x),
+                extent.x.wrapping_add(outersize.x),
             ) && is_inside(
                 ti.y,
                 pos.y.wrapping_add(offs.y),
-                size.y.wrapping_add(outersize.y),
+                extent.y.wrapping_add(outersize.y),
             ) {
                 // Draw a blue rect.
                 self.draw_tile_selection_rect(world, ti, PALETTE_SEL_TILE_BLUE);
