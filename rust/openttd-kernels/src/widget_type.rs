@@ -47,6 +47,8 @@ impl ScrollbarStepping {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArrowWidgetValues(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(ArrowWidgetValues, u8; to_underlying);
 
 impl ArrowWidgetValues {
     /// Arrow to the left or in case of RTL to the right
@@ -63,6 +65,8 @@ impl ArrowWidgetValues {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResizeWidgetValues(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(ResizeWidgetValues, u8; to_underlying);
 
 impl ResizeWidgetValues {
     /// Bevel of resize box is shown.
@@ -183,6 +187,8 @@ impl WidgetType {
     pub const WPT_FUNCTION: Self = Self(51);
     /// Widget part to denote end of a container.
     pub const WPT_ENDCONTAINER: Self = Self(52);
+    /// Widget part for calling a function of Rust, which C++ makes no part of.
+    pub const WPT_FUNCTION_RUST: Self = Self(53);
 
     /// The type without the bit of a pushable widget.
     const WWT_MASK: u8 = 0x7F;
@@ -243,6 +249,8 @@ impl AspectFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AspectFlags(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(AspectFlags, u8; to_underlying);
 impl_enum_bitset!(AspectFlags, AspectFlag, u8; from_element, test);
 
 /// `NWidgetDisplayFlags`: nested widget flags that affect display and interaction with 'real'
@@ -535,6 +543,8 @@ pub union NWidgetPartUnion {
     pub align: StringAlignment,
     /// Part with a function call, which only C++ makes: the function returns a class.
     pub func_ptr: *const c_void,
+    /// Part with a call of a Rust function.
+    pub(crate) rust_func_ptr: fn() -> Option<WidgetRef>,
     /// Part with container flags.
     pub container: NWidgetPartContainer,
     /// Part to set aspect ratio.
@@ -549,6 +559,20 @@ pub struct NWidgetPart {
     pub r#type: WidgetType,
     /// The data that goes with the type.
     pub u: NWidgetPartUnion,
+}
+
+impl std::fmt::Debug for NWidgetPartUnion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NWidgetPartUnion").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for NWidgetPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NWidgetPart")
+            .field("type", &self.r#type)
+            .finish_non_exhaustive()
+    }
 }
 
 crate::abi::layouts! {
@@ -1036,6 +1060,11 @@ impl WidgetRef {
     /// `disp_flags.Set`: set a flag.
     pub(crate) fn set_disp_flag(self, flag: NWidgetDisplayFlag) {
         self.set_disp_flags(self.disp_flags().set(flag));
+    }
+
+    /// `disp_flags.Reset`: reset a flag.
+    pub(crate) fn reset_disp_flag(self, flag: NWidgetDisplayFlag) {
+        self.set_disp_flags(self.disp_flags().reset(flag));
     }
 
     /// `GetCurrentRect`: the place of the widget in its window.

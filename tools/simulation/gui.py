@@ -9,14 +9,19 @@ To write a scenario, read positions from the images of the original that this ma
 for each step:
 
     python3 -m tools.simulation.gui gui-toolbar
+
+With `--where` it prints instead every window that is open after each step, with the ID,
+the type and the place of each widget, as gdb reads them from the original.
 """
 
+import argparse
 import array
 import contextlib
 import filecmp
 import json
 import math
 import os
+import re
 import shutil
 import sys
 from collections.abc import Generator, Iterator, Mapping
@@ -33,7 +38,7 @@ if __name__ == "__main__":
 from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
-from .game import EXIT_STATUS, command_lines
+from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
 from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
 from .registry import sanitized
@@ -57,6 +62,7 @@ KEYS = {
     **{str((i + 1) % 10): (30 + i, ord(str((i + 1) % 10))) for i in range(10)},
     **{f"f{i + 1}": (58 + i, 0x4000003A + i) for i in range(12)},
     **{"return": (40, 13), "escape": (41, 27), "backspace": (42, 8), "space": (44, 32)},
+    **{"backquote": (53, 96), "pause": (72, 0x40000048)},
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
@@ -214,6 +220,14 @@ def pause(label: str, rounds: int) -> Step:
     return Step(label, f"wait {rounds}", (), (), rounds)
 
 
+def together(label: str, *steps: Step) -> Step:
+    """Several inputs as one step, for what a script only prepares."""
+    act = tuple(
+        line for s in steps for line in (*s.approach, *s.act, f"round {s.wait}")
+    )
+    return Step(label, ", ".join(s.what for s in steps), (), act, 1)
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -305,6 +319,21 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
         click(f"main view: place the sign {name!r}", x, y),
         text(f"sign window: type {name!r}", name),
         key(f"sign window: accept {name!r}", "return"),
+    )
+
+
+def quick_sign(name: str, x: int, y: int) -> Step:
+    """Place a sign by the key of the landscaping toolbar, which is open. One without a name
+    is only closed: an empty name would delete it."""
+    return together(
+        f"main view: place the sign {name!r}" if name else "main view: place a sign",
+        key("", "o", 2),
+        click("", x, y, 4),
+        *(
+            (text("", name, 1), key("", "return", 4))
+            if name
+            else (key("", "escape", 4),)
+        ),
     )
 
 
@@ -634,6 +663,46 @@ SCRIPTS = {
             click("game options: allow no less than 1x", 170, 210, 30),
         ),
         settings={"gui": {"newgrf_developer_tools": "true"}},
+    ),
+    # What an extra viewport does itself (`viewport_gui.cpp`): its zoom buttons at the two
+    # limits, its other buttons, its number, and what `windows.cfg` keeps of it. The main
+    # view follows a vehicle, which moving the view away must end.
+    "gui-extra-viewport": Script(
+        "32bpp-anim",
+        (
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first shown", 400, 80),
+            click("road vehicles: close them", 6, 30),
+            double_click("vehicle window: let the main view follow it", 203, 264, 30),
+            key("close the vehicle window", "delete"),
+            menu("map"),
+            click("map menu: open an extra viewport, which cannot zoom in", 130, 38),
+            click("extra viewport: zoom out by the button", 33, 265),
+            click("extra viewport: zoom in by the button", 11, 265),
+            wheel("extra viewport: zoom out by the wheel to the limit", 60, 150, -3),
+            wheel("extra viewport: zoom in by the wheel to the limit", 60, 150, 3),
+            drag("extra viewport: scroll it", (120, 150), (60, 100), button=RIGHT),
+            click("extra viewport: move the main view to its place", 90, 265, 60),
+            drag("main view: scroll away", (400, 300), (330, 210), button=RIGHT),
+            click("extra viewport: move it to the main view's place", 190, 265, 60),
+            wheel("extra viewport: zoom out", 60, 150, -1),
+            click("extra viewport: move the main view, which is closer", 90, 265, 60),
+            drag("extra viewport: scroll it back", (60, 100), (120, 150), button=RIGHT),
+            click("extra viewport: move it, which is farther", 190, 265, 60),
+            drag("extra viewport: make it larger", (294, 284), (380, 340)),
+            click("extra viewport: keep it open", 379, 30, ctrl=True),
+            click("extra viewport: keep its size for others", 366, 30, ctrl=True),
+            menu("map"),
+            click("map menu: open a second one", 130, 38),
+            unseen(move("main view: point at a tile", 60, 420)),
+            key("open a third at the tile below the mouse", "v"),
+            unseen(move("main toolbar: point at no tile", 300, 11)),
+            key("open a fourth at the main view's place", "v"),
+            click("first extra viewport: close it", 6, 30),
+            key("open another, which takes its number", "v"),
+        ),
+        # `ZoomLevel::Normal` and `ZoomLevel::Out2x`.
+        settings={"gui": {"zoom_min": 2, "zoom_max": 3}},
     ),
     # What `viewport.cpp` draws over the tiles that a tool, a station or a town selects.
     # Trees are invisible, as they would hide it.
@@ -1046,6 +1115,113 @@ pref_width = 100
 """
         },
     ),
+    # Keys: which window, list or edit box gets each, what `hotkeys.cfg` makes of them, and what
+    # the timers of windows do.
+    "gui-keys": Script(
+        "32bpp-optimized",
+        (
+            key("a key of two global lists: the first opens the sign list", "k"),
+            key("the same key again", "k"),
+            text("sign list: a letter that is a hotkey goes to the filter", "k"),
+            key("sign list: clear the filter", "escape"),
+            key("sign list: leave the empty filter", "escape"),
+            key("close the sign list", "delete"),
+            key("a global key opens the landscaping toolbar", "w"),
+            key("landscaping toolbar: its global key as its own", "q"),
+            key("landscaping toolbar: a key of its own", "u"),
+            key("stop placing", "escape"),
+            key("close the landscaping toolbar", "delete"),
+            key("a key of the main window goes before the toolbar's", "f5"),
+            key("the same key takes it back", "f5"),
+            key("a key that the main window refuses reaches the toolbar", "f8"),
+            key("close the finances", "delete"),
+            unseen(key("a key of an item without a value", "f6")),
+            unseen(key("a key of an item with an empty value", "f7")),
+            unseen(key("the default key of a changed item", "f12")),
+            key("the new key of that item opens the industry funding", "ctrl+shift+j"),
+            key("open the town directory", "n"),
+            unseen(key("town directory: focus the filter", "f")),
+            text("town directory: filter", "fun"),
+            unseen(key("town directory: an arrow moves the caret alone", "left", 4)),
+            key("town directory: a key the filter does not take", "f9"),
+            key(
+                "town directory: delete goes to the filter, which keeps the focus",
+                "delete",
+            ),
+            key("town directory: clear the filter", "escape"),
+            unseen(key("town directory: leave the empty filter", "escape")),
+            key("close all", "delete"),
+            with_ctrl(unseen(pause("Ctrl alone, whose key nothing has", 10))),
+            key("a global key opens the rail toolbar", "a"),
+            with_ctrl(pause("rail toolbar: Ctrl alone turns to removing", 10)),
+            click("main view: remove a rail where there is none", 120, 400),
+            pause("the error closes itself", 420),
+            key("rail toolbar: a second key of an item", "5"),
+            key("close the rail toolbar", "delete"),
+            key("scroll to the right", "right", held=15),
+            key("scroll faster to the right", "shift+right", held=15),
+            key("scroll up", "up", held=15),
+            key("scroll faster down", "shift+down", held=15),
+            key("scroll to the left", "left", held=15),
+            key("open the console", "backquote", 20),
+            text("console: type a command", "echo f5"),
+            key("console: delete a letter", "backspace"),
+            key("console: accept", "return"),
+            text("console: the typed key closes it", "`", 20),
+            key("open the town directory again", "n"),
+            unseen(click("town directory: enter the filter by a click", 180, 43)),
+            click("town directory: open the keyboard on the screen", 180, 43),
+            text("keyboard on the screen: type", "dun"),
+            key("keyboard on the screen: accept", "return"),
+            key("close all", "delete"),
+            click("main toolbar: zoom out", 430, 11, 2),
+            pause("main toolbar: the button rises after its timeout", 40),
+        ),
+        settings={"gui": {"auto_scrolling": 0}},
+        # The console's first lines, which are cleared, name the build. The keys are names that the
+        # original knows, in both spellings, and does not know, and keys that several lists claim.
+        files={
+            "scripts/autoexec.scr": "clear\n",
+            "hotkeys.cfg": """\
+[scenedit_maintoolbar]
+pause = SHIFT+A,CTRL+A,ALT+A,META+A,GLOBAL+A,GLOBAL+SHIFT+CTRL+ALT+META+Z
+fastforward = ESC,BACKSPACE,INS,DEL,PAGEUP,PAGEDOWN,END,HOME,RETURN,SPACE
+settings = F12,F11,F10,F9,F8,F7,F6,F5,F4,F3,F2,F1,BACKQUOTE,PAUSE
+saveload = NUM_DIV,NUM_MUL,NUM_MINUS,NUM_PLUS,NUM_ENTER,NUM_DOT
+gen_land = SLASH,SEMICOLON,EQUALS,L_BRACKET,BACKSLASH,R_BRACKET,SINGLEQUOTE,COMMA,PERIOD,MINUS
+gen_town = /,;,=,[,\\,],',.,-
+gen_industry = shift+f1, Ctrl + a ,\tz,0,9,!,~
+build_road = NOPE,A+B,AB,F13,,+,SHIFT+NOPE,Q
+build_tram = A,A,a
+build_docks = SHIFT+
+build_trees = SHIFT+CTRL
+build_sign = \u00e9,A\u00e9
+music
+land_info =
+terraform = "CTRL+L"
+
+[no_such_list]
+pause = F1
+
+[global]
+no_such_item = F1
+toggle_transparency = F5
+close_news = F8
+
+[signlist]
+focus_filter_box = GLOBAL+K
+
+[terraform]
+lower = GLOBAL+K,GLOBAL+Q
+
+[maintoolbar]
+town_list = N,F5
+subsidies
+station_list =
+industry_list = CTRL+SHIFT+J
+""",
+        },
+    ),
     # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
     "gui-config-errors": Script(
         "8bpp-optimized",
@@ -1123,6 +1299,80 @@ pref_width = 100
         ),
         save=LATER_SAVE,
     ),
+    # The sign list with its filter, and the sign window.
+    "gui-sign-list": Script(
+        "32bpp-optimized",
+        (
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            quick_sign("sign 10", 120, 300),
+            quick_sign("Beta", 200, 340),
+            quick_sign("sign 9", 280, 300),
+            quick_sign("", 360, 340),
+            quick_sign("alpha", 440, 300),
+            quick_sign("", 120, 380),
+            quick_sign("Sign 2", 200, 420),
+            quick_sign("Zeta", 280, 380),
+            menu("map"),
+            click("map menu: open the sign list", 130, 58),
+            drag("sign list: make it as small as it gets", (351, 149), (300, 60)),
+            wheel("sign list: scroll by the wheel", 100, 70, -1),
+            click("sign list: scroll by the arrow", 300, 84),
+            drag("sign list: scroll by the bar", (300, 68), (300, 50)),
+            drag("sign list: make it larger", (300, 99), (340, 139)),
+            unseen(key("sign list: enter the filter by its key", "f")),
+            text("sign list: filter", "sIgn"),
+            click("sign list: match the case", 302, 138),
+            text("sign list: a filter that nothing matches", "x"),
+            click("sign list: ignore the case, and still nothing matches", 302, 138),
+            click("sign list: clear the filter by its button", 262, 138),
+            unseen(click("sign list: enter the filter by a click", 100, 138)),
+            click("sign list: open the keyboard on the screen", 100, 138),
+            text("keyboard on the screen: type", "eta"),
+            key("keyboard on the screen: accept", "return"),
+            click("sign list: shade it", 313, 30),
+            click("sign list: unshade it", 313, 30),
+            click("sign list: clear the filter by its button again", 262, 138),
+            click("sign list: shade it again", 313, 30),
+            quick_sign("Newer", 120, 220),
+            click("sign list: unshade it, with a sign more", 313, 30),
+            click("main view: delete a sign by Ctrl", 285, 381, ctrl=True),
+            click("sign list: show the sign of a row", 60, 64),
+            click("main view: open that sign", 320, 236),
+            click("sign window: go to the sign before", 434, 255),
+            click("sign window: go to the first sign", 434, 255),
+            click("sign window: go back, to the last sign", 434, 255),
+            click("sign window: go on, to the first sign", 445, 255),
+            click("sign window: open an extra viewport", 444, 226, ctrl=True),
+            drag("main view: scroll away", (560, 300), (500, 330), button=RIGHT),
+            click("sign window: show the sign", 444, 226),
+            click("sign window: go to the last sign again", 434, 255),
+            click("sign window: go to the last sign but one", 434, 255),
+            text("sign window: type more", "9"),
+            click("sign window: accept, and the list keeps its order", 218, 255),
+            pause("sign list: the timer sorts the renamed sign", 200),
+            click("main view: open the renamed sign", 320, 236),
+            click("sign window: choose to move it", 399, 255),
+            click("sign window: choose not to", 399, 255),
+            click("sign window: choose to move it again", 399, 255),
+            unseen(click("sign window: enter the name", 300, 241)),
+            text("sign window: type more before the move", "th"),
+            click("main view: move the sign there", 500, 400),
+            click("main view: open the moved sign", 500, 400),
+            click("sign window: cancel", 279, 255),
+            click("main view: open the moved sign again", 500, 400),
+            click("sign window: delete it", 339, 255),
+            click("sign list: close it", 6, 30),
+            key("open the sign list by its global key, with the filter", "k"),
+            text("sign list: filter again", "sign"),
+            key("sign list: clear the filter", "escape"),
+            menu("settings"),
+            # Only the player has signs here, which stay in the list.
+            click("settings menu: hide the competitors' signs", 120, 198),
+        ),
+        ("CmdPlaceSign", "CmdRenameSign", "CmdMoveSign"),
+        files={"hotkeys.cfg": "[signlist]\nfocus_filter_box = F,GLOBAL+K\n"},
+    ),
     # The widgets in a language written from right to left. Without NewGRFs only the house
     # picker shows a matrix, and it opens only once a game setting allows it.
     "gui-right-to-left": Script(
@@ -1174,6 +1424,13 @@ pref_width = 100
             click("house picker: choose another house", 388, 147),
             *(click("house picker: make the pictures larger", 275, 59),) * 5,
             wheel("house picker: scroll its matrix", 388, 122, -1),
+            key("close the house picker", "delete"),
+            click("main toolbar: open the landscaping menu", 68, 11, 4),
+            click("landscaping menu: open the toolbar", 55, 33),
+            quick_sign("Alpha", 320, 300),
+            quick_sign("Beta", 320, 380),
+            click("main toolbar: open the map menu", 546, 11, 4),
+            click("map menu: open the sign list", 520, 58),
         ),
         ("CmdChangeSetting",),
         settings={
@@ -1332,6 +1589,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if script.newgrf_lookups:
         newgrf_drawing.install_lookups(run_dir)
     for file, contents in script.files.items():
+        (run_dir / file).parent.mkdir(exist_ok=True)
         (run_dir / file).write_text(contents)
 
 
@@ -1520,12 +1778,12 @@ def first_change(reference: list[str], candidate: list[str]) -> str | None:
 
 
 def configuration_lines(run_dir: Path) -> list[str]:
-    """Every line of the configuration files the game wrote, but for the two that name
-    the build."""
+    """Every line of the configuration files the game wrote, byte for byte, but for the two
+    that name the build."""
     return [
         f"{path.name}: {line}"
         for path in sorted(run_dir.glob("*.cfg"))
-        for line in path.read_text().splitlines()
+        for line in path.read_bytes().decode("latin-1").split("\n")
         if not line.startswith(("version_string = ", "version_number = "))
     ]
 
@@ -1636,19 +1894,62 @@ def _original() -> Generator[tuple[Path, Path, dict[str, str]]]:
         yield build / "openttd", build, migration.environment()
 
 
+def print_places(name: str, job: core.Job, scenario: Scenario) -> int:
+    """Run the original below gdb and print where its windows are after each step."""
+    run_dir = job.out / "run"
+    plan = prepare_game(
+        scenario, job.binaries["reference"], job.builds["reference"], run_dir, 900
+    )
+    places = run_dir / "places.txt"
+    plan["env"]["OPENTTD_GUI_WHERE"] = str(places)
+    # gdb starts the launcher, so that the limit on threads and the preloaded library
+    # reach the game alone.
+    plan["command"] = [
+        *("gdb", "-batch", "-nx", "-x", str(ROOT / "tools/simulation/gui_where.py")),
+        *("--args", sys.executable, str(ROOT / "tools/simulation/game_launcher.py")),
+        *plan["command"],
+    ]
+    plan["native_threads"] = True
+    done = execute_game(plan)
+    lines = places.read_text().splitlines() if places.is_file() else []
+    if done["exit"] != 0 or f"mark {2 * len(steps(name)) - 1}" not in lines:
+        print((run_dir / "stderr.log").read_text()[-2000:])
+        return 1
+    before: list[str] = []
+    for part in "\n".join(lines).split("mark ")[1:]:
+        mark, _, shown = part.partition("\n")
+        index, is_input = divmod(int(mark), 2)
+        # The windows at the first mark of a step are those that the one before left.
+        if index == 0 or (is_input and steps(name)[index].approach):
+            continue
+        print(f"after {described(name, 2 * index - 1)}:")
+        # A window's widgets are indented below its own line.
+        windows = re.split(r"\n(?=  \S)", shown.rstrip("\n"))
+        for window in windows:
+            title = window.partition("\n")[0]
+            print(f"{title}, all as before" if window in before else window)
+        before = windows
+    return os.EX_OK
+
+
 def main() -> int:
     """Run the original on one scenario and write its screen after each step."""
-    if len(sys.argv) != 2 or sys.argv[1] not in SCRIPTS:
-        print(f"usage: python3 -m tools.simulation.gui {{{','.join(SCRIPTS)}}}")
-        return 2
-    name = sys.argv[1]
-    out = ROOT / ".local/gui" / name
+    arguments = argparse.ArgumentParser(prog="python3 -m tools.simulation.gui")
+    arguments.add_argument("name", choices=SCRIPTS)
+    arguments.add_argument(
+        "--where", action="store_true", help="print the places of windows and widgets"
+    )
+    parsed = arguments.parse_args()
+    name = parsed.name
+    out = ROOT / ".local/gui" / (f"{name}-where" if parsed.where else name)
     # A library built before an edit of its source must not be used again.
     shutil.rmtree(out, ignore_errors=True)
     with _original() as (binary, build, env):
         job = core.Job({"reference": binary}, {"reference": build}, out, 300, env)
         found = next(s for s in scenarios(False) if s["name"] == name)
         scenario = prepare(found, job, cast(Result, {}))
+        if parsed.where:
+            return print_places(name, job, scenario)
         run = job.reference(scenario, out / "run")
     print(f"exit {run['exit']} after {run['seconds']} s")
     if run["exit"] != 0:

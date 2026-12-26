@@ -37,7 +37,7 @@ use crate::vehicle_func::get_free_unit_number;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_REFIT;
 use crate::window_func::{
     close_window_by_id, invalidate_window_data, set_window_dirty, set_window_widget_dirty,
 };
@@ -945,11 +945,7 @@ fn normalise_train_head(x: Ctx, head: R) {
         VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.to_underlying(),
         false,
     );
-    set_window_widget_dirty(
-        WindowClass::WC_VEHICLE_VIEW,
-        id,
-        VehicleViewWidgets::WID_VV_REFIT.to_underlying(),
-    );
+    set_window_widget_dirty(WindowClass::WC_VEHICLE_VIEW, id, WID_VV_REFIT);
     /* If we don't have a unit number yet, set one. */
     let head = Ctx::vref(head);
     if head.unitnumber() != 0 {

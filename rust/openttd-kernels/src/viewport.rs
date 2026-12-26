@@ -101,8 +101,9 @@ use crate::vehicle_base;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
+use crate::window::rust_window;
 use crate::window_func::get_main_window;
-use crate::window_gui::WindowRecord;
+use crate::window_gui::{WindowRecord, WindowRef};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
@@ -239,16 +240,16 @@ fn vehicle_place(vp: &Viewport, vehicle: VehicleID) -> Point {
 
 /// What a new viewport shows.
 #[derive(Clone, Copy, Debug)]
-enum Focus {
+pub(crate) enum ViewportFocus {
     /// The tile, or the centre of the main view for `INVALID_TILE`.
     Tile(TileIndex),
     /// The vehicle, which the view follows.
     Vehicle(VehicleID),
 }
 
-/// `InitializeWindowViewport`: initialize viewport of the window for use. `vp` has its place on
-/// the screen and its size already, and is otherwise zero.
-fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewport {
+/// What `InitializeWindowViewport` gives a viewport that has its place on the screen and its size
+/// already, and is otherwise zero.
+fn initialized_viewport(mut vp: Viewport, focus: ViewportFocus, zoom: ZoomLevel) -> Viewport {
     let gui = &settings_client().gui;
     vp.zoom = clamp(zoom, gui.zoom_min.get(), gui.zoom_max.get());
 
@@ -257,12 +258,12 @@ fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewp
 
     vp.follow_vehicle = VehicleID::Invalid;
     let pt = match focus {
-        Focus::Vehicle(vehicle) => {
+        ViewportFocus::Vehicle(vehicle) => {
             vp.follow_vehicle = vehicle;
             vehicle_place(&vp, vehicle)
         }
         // No tile? Use center of main viewport.
-        Focus::Tile(TileIndex::INVALID_TILE) => {
+        ViewportFocus::Tile(TileIndex::INVALID_TILE) => {
             let main = get_main_window().viewport();
             let main = main.expect("the main window has a viewport").get();
 
@@ -278,7 +279,7 @@ fn initialize_viewport(mut vp: Viewport, focus: Focus, zoom: ZoomLevel) -> Viewp
                     .wrapping_sub(vp.virtual_height / 2),
             }
         }
-        Focus::Tile(tile) => {
+        ViewportFocus::Tile(tile) => {
             let shared = crate::services_assert::shared();
             let map = shared.map();
             let x = map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed();
@@ -945,31 +946,34 @@ pub extern "C" fn openttd_rust_end_sprite_combine() {
     sprites::end_sprite_combine();
 }
 
-/// `InitializeWindowViewport` of the viewport `vp`, which has its place on the screen and its
-/// size, and is otherwise zero. `focus` is the vehicle to follow, or the tile to show. The
-/// viewport is an open one from then on.
+/// `InitializeWindowViewport`: initialize viewport of the window for use.
 ///
-/// # Safety
-/// `vp` has no borrow, and lives until [`close_viewport`].
-#[expect(
-    unsafe_code,
-    reason = "a C ABI export that fills the window's viewport"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_initialize_viewport(
-    vp: *mut Viewport,
-    follows_vehicle: bool,
-    focus: u32,
+/// `place` is the place of the viewport with respect to the window, `focus` the tile or the vehicle
+/// to focus, and `zoom` the zoom level to display. C++ makes the viewport, for its member `overlay`,
+/// and it is an open one until [`close_viewport`].
+#[expect(unsafe_code, reason = "fills the viewport that this function made")]
+pub(crate) fn initialize_window_viewport(
+    w: WindowRef,
+    place: Rect,
+    focus: ViewportFocus,
     zoom: ZoomLevel,
 ) {
-    let focus = if follows_vehicle {
-        Focus::Vehicle(VehicleID::from_base(focus))
-    } else {
-        Focus::Tile(TileIndex::from_base(focus))
-    };
-    // SAFETY: This function's contract.
-    unsafe { vp.write(initialize_viewport(vp.read(), focus, zoom)) };
-    with_open_viewports(|open| open.viewports.push(vp));
+    native_assert!(w.viewport().is_none());
+
+    let vp = ViewportRef::from_ptr((rust_window::services().new_viewport_data)());
+    let vp = vp.expect("`new` throws if it fails");
+
+    vp.set_left(place.left.wrapping_add(w.left()));
+    vp.set_top(place.top.wrapping_add(w.top()));
+    vp.set_width(place.right.wrapping_sub(place.left));
+    vp.set_height(place.bottom.wrapping_sub(place.top));
+
+    let filled = initialized_viewport(vp.get(), focus, zoom);
+    // SAFETY: The viewport is new, and only this function knows its address.
+    unsafe { vp.as_ptr().write(filled) };
+    with_open_viewports(|open| open.viewports.push(vp.as_ptr()));
+
+    w.set_viewport(vp);
 }
 
 /// Forget the viewport of a window that closes, if it has one.
