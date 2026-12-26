@@ -170,26 +170,18 @@ class MainTests(unittest.TestCase):
 
 
 class FreshnessTests(unittest.TestCase):
-    def test_deployment_and_profile_invalidation(self) -> None:
-        for system, minimum in (
-            ("Darwin", "11.0"),
-            ("Darwin", "12.0"),
-            ("Windows", ""),
-        ):
-            for invalidates in (True, False):
-                with self.subTest(
-                    system=system, minimum=minimum, invalidates=invalidates
-                ):
-                    self.trial(system, minimum, invalidates)
+    def test_profile_invalidation(self) -> None:
+        for invalidates in (True, False):
+            with self.subTest(invalidates=invalidates):
+                self.trial(invalidates)
 
-    def trial(self, system: str, minimum: str, invalidates: bool) -> None:
+    def trial(self, invalidates: bool) -> None:
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)
             archive = build / "archive"
             stamp = build / "rust-build-configuration.txt"
             successful = build / "rust-build-configuration.txt.successful"
-            configuration = {"platform": system, "deployment_target": minimum}
-            current = configuration.copy()
+            configuration = {"platform": "Windows"}
             original = json.dumps(configuration).encode()
             stamp.write_bytes(original)
             archive.touch()
@@ -202,23 +194,11 @@ class FreshnessTests(unittest.TestCase):
             ) -> SimpleNamespace:
                 nonlocal previous
                 if "-S" in argv:
-                    if system == "Darwin":
-                        target = next(
-                            arg.split("=", 1)[1]
-                            for arg in argv
-                            if str(arg).startswith("-DCMAKE_OSX_DEPLOYMENT_TARGET=")
-                        )
-                        trials.append(target)
-                        current["deployment_target"] = target
-                        effective = json.dumps(current).encode()
-                    else:
-                        units = (env or os.environ).get(
-                            "CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
-                        )
-                        trials.append(units)
-                        effective = (
-                            original if units is None else original + units.encode()
-                        )
+                    units = (env or os.environ).get(
+                        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
+                    )
+                    trials.append(units)
+                    effective = original if units is None else original + units.encode()
                     if invalidates:
                         stamp.write_bytes(effective)
                 elif stamp.read_bytes() != previous:
@@ -233,18 +213,12 @@ class FreshnessTests(unittest.TestCase):
                 patch.dict(freshness.__globals__, run=run),
                 patch.object(migration, "rust_archive", return_value=archive),
                 patch.object(
-                    migration, "rust_configuration", side_effect=lambda _: current
+                    migration, "rust_configuration", return_value=configuration
                 ),
             ):
                 if invalidates:
                     freshness(build, build, configuration)
-                    changed = "11.0" if minimum == "12.0" else "12.0"
-                    expected = (
-                        [minimum, changed, minimum, minimum]
-                        if system == "Darwin"
-                        else [None, "2", None, None]
-                    )
-                    self.assertEqual(trials, expected)
+                    self.assertEqual(trials, [None, "2", None, None])
                     self.assertEqual(stamp.read_bytes(), original)
                 else:
                     with self.assertRaises(RuntimeError):

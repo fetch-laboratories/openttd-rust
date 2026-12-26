@@ -8,7 +8,7 @@
 //! The fonts above the sprite font (`fontcache/truetypefontcache.cpp`): their loading, and the
 //! glyph cache that `FreeType` and the platform's fonts share.
 //!
-//! On Windows and macOS a font is a C++ object (`fontcache/native_fontcache.cpp`), which this
+//! On Windows a font is a C++ object (`fontcache/native_fontcache.cpp`), which this
 //! module calls through [`Services`]. Nothing binds that table on other systems.
 //!
 //! Contract: as the font caches', [`crate::fontcache`]. A font is unloaded once, and nothing uses
@@ -33,8 +33,8 @@ use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The platform's fonts, which stay native: the GDI and `CoreText` classes over
-    /// `TrueTypeFontCache` and their factory. `font` is one that `load_font` returned.
+    /// The platform's fonts, which stay native: the GDI class over
+    /// `TrueTypeFontCache` and its factory. `font` is one that `load_font` returned.
     "OpenTTDFontServices" ["fontcache"] => pub struct Services {
         /// `ClearFontCache` of the font, which can change its measures.
         pub clear_font: extern "C" fn(font: *mut c_void, metrics: *mut FontMetrics),
@@ -86,7 +86,7 @@ pub(crate) fn is_supported() -> bool {
     cfg!(feature = "freetype") || native_services().is_some()
 }
 
-/// Whether the text layout is the platform's own, `WITH_UNISCRIBE` or `WITH_COCOA`.
+/// Whether the text layout is the platform's own, `WITH_UNISCRIBE`.
 pub(crate) fn has_native_layout() -> bool {
     native_services().is_some()
 }

@@ -241,7 +241,6 @@ def rust_configuration(build: Path) -> dict[str, Any]:
     supported = {
         "x86_64-unknown-linux-gnu": ("Linux", 8),
         "aarch64-unknown-linux-gnu": ("Linux", 8),
-        "aarch64-apple-darwin": ("Darwin", 8),
         "x86_64-pc-windows-msvc": ("Windows", 8),
     }
     if target not in supported:
@@ -285,8 +284,6 @@ def rust_configuration(build: Path) -> dict[str, Any]:
         "effective_flags": cache.get("RUST_EFFECTIVE_FLAGS", "").split(";")
         if cache.get("RUST_EFFECTIVE_FLAGS")
         else [],
-        "deployment_target": cache.get("CMAKE_OSX_DEPLOYMENT_TARGET", ""),
-        "sdk": cache.get("CMAKE_OSX_SYSROOT", ""),
         "native_libraries": cache.get("RUST_NATIVE_LIBS", "").split(";"),
         "build_type": cache.get("CMAKE_BUILD_TYPE", ""),
         "assertions": cache.get("OPTION_USE_ASSERTS", ""),

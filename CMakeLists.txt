@@ -34,14 +34,6 @@ include(Options)
 set_options()
 set_directory_options()
 
-if(APPLE)
-    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-        set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "macOS deployment minimum" FORCE)
-    endif()
-else()
-    set(CMAKE_OSX_DEPLOYMENT_TARGET 10.15)
-endif()
-
 include(Static)
 set_static_if_needed()
 
@@ -61,7 +53,7 @@ add_custom_target(tools)
 include(CompileFlags)
 compile_flags()
 
-if(APPLE OR UNIX)
+if(UNIX)
     add_definitions(-DUNIX)
 endif()
 
@@ -107,7 +99,7 @@ endif()
 include(AddCustomXXXTimestamp)
 
 # The Rust archive calls these libraries' functions where the game does, so they are found first.
-if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32 AND NOT APPLE)
+if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32)
     find_package(Freetype)
     if(Freetype_FOUND)
         find_package(Fontconfig)
@@ -134,11 +126,6 @@ if(OPTION_TOOLS_ONLY)
     return()
 endif()
 
-if(APPLE)
-	# Avoid searching for headers in Frameworks, and libraries in LIBDIR.
-	set(CMAKE_FIND_FRAMEWORK LAST)
-endif()
-
 # Prefer -pthread over -lpthread, which is often the better option of the two.
 set(CMAKE_THREAD_PREFER_PTHREAD YES)
 # Make sure we have Threads available.
@@ -156,21 +143,9 @@ if(NOT OPTION_DEDICATED)
         find_package(Xaudio2)
     else()
         find_package(Allegro)
-        if(NOT APPLE)
-            find_package(SDL2)
-            find_package(Fluidsynth)
-        endif()
+        find_package(SDL2)
+        find_package(Fluidsynth)
     endif()
-endif()
-if(APPLE)
-    enable_language(OBJCXX)
-
-    find_package(Iconv)
-
-    find_library(AUDIOTOOLBOX_LIBRARY AudioToolbox)
-    find_library(AUDIOUNIT_LIBRARY AudioUnit)
-    find_library(COCOA_LIBRARY Cocoa)
-    find_library(QUARTZCORE_LIBRARY QuartzCore)
 endif()
 
 if(NOT OPTION_DEDICATED)
@@ -190,7 +165,7 @@ check_ipo_supported(RESULT IPO_FOUND)
 
 show_options()
 
-if(UNIX AND NOT APPLE AND NOT OPTION_DEDICATED)
+if(UNIX AND NOT OPTION_DEDICATED)
     if(NOT SDL2_FOUND AND NOT ALLEGRO_FOUND)
         message(FATAL_ERROR "SDL2 or Allegro is required for this platform")
     endif()
@@ -199,20 +174,6 @@ if(UNIX AND NOT APPLE AND NOT OPTION_DEDICATED)
     endif()
     if(NOT HARFBUZZ_FOUND)
         message(WARNING "Without HarfBuzz and ICU i18n the game will not be able to render right-to-left languages correctly")
-    endif()
-endif()
-if(APPLE)
-    if(NOT AUDIOTOOLBOX_LIBRARY)
-        message(FATAL_ERROR "AudioToolbox is required for this platform")
-    endif()
-    if(NOT AUDIOUNIT_LIBRARY)
-        message(FATAL_ERROR "AudioUnit is required for this platform")
-    endif()
-    if(NOT COCOA_LIBRARY)
-        message(FATAL_ERROR "Cocoa is required for this platform")
-    endif()
-    if(NOT QUARTZCORE_LIBRARY)
-        message(FATAL_ERROR "QuartzCore is required for this platform")
     endif()
 endif()
 
@@ -310,10 +271,6 @@ endif()
 include(Catch)
 catch_discover_tests(openttd_test)
 
-if(HAIKU)
-    target_link_libraries(openttd_lib "be" "network" "midi")
-endif()
-
 # Skip IPO on openttd: it only compiles the launcher TU (not openttd_lib or Rust) while
 # forcing lto-wrapper/lto1 on every link. check_ipo_supported stays above for cache invariance.
 set_target_properties(openttd PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -354,21 +311,6 @@ endif()
 
 include(3rdparty/llvm/CheckAtomic)
 
-if(APPLE)
-    link_package(Iconv TARGET Iconv::Iconv)
-
-    target_link_libraries(openttd_lib
-        ${AUDIOTOOLBOX_LIBRARY}
-        ${AUDIOUNIT_LIBRARY}
-        ${COCOA_LIBRARY}
-        ${QUARTZCORE_LIBRARY}
-    )
-
-    add_definitions(
-        -DWITH_COCOA
-    )
-endif()
-
 if(NOT PERSONAL_DIR STREQUAL "(not set)")
     add_definitions(
         -DWITH_PERSONAL_DIR
@@ -398,7 +340,7 @@ if(BUILD_TESTING)
     target_include_directories(openttd_rust_abi PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/tools/migration" "${CMAKE_BINARY_DIR}/generated")
     target_link_libraries(openttd_rust_abi PRIVATE openttd_rust_native_test_support)
     add_dependencies(openttd_rust_abi table_strings openttd_rust_abi_gen)
-    if(NOT MSVC AND NOT APPLE)
+    if(NOT MSVC)
         # GCC emits the original headers' unused non-inline static helpers at -O0, which can
         # read globals such as _settings_game that this probe does not link.
         target_compile_options(openttd_rust_abi PRIVATE -ffunction-sections)
@@ -433,7 +375,7 @@ enable_testing()
 
 add_subdirectory(regression)
 
-if(APPLE OR WIN32)
+if(WIN32)
     find_package(Pandoc)
 endif()
 

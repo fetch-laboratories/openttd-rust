@@ -68,7 +68,6 @@ OpenTTD has been ported to several platforms and operating systems.
 The currently supported platforms are:
 
 - Linux (SDL (OpenGL and non-OpenGL))
-- macOS (universal) (Cocoa)
 - Windows (Win32 GDI / OpenGL)
 
 Other platforms may also work (in particular various BSD systems), but we don't actively test or maintain these.

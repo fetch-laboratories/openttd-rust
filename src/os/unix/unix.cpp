@@ -26,13 +26,7 @@
 #include <SDL.h>
 #endif
 
-#ifdef WITH_ICONV
-#include <iconv.h>
-#endif /* WITH_ICONV */
-
-#ifdef __APPLE__
-#	include <sys/mount.h>
-#elif (defined(_POSIX_VERSION) && _POSIX_VERSION >= 200112L) || defined(__GLIBC__)
+#if (defined(_POSIX_VERSION) && _POSIX_VERSION >= 200112L) || defined(__GLIBC__)
 #	define HAS_STATVFS
 #endif
 
@@ -46,10 +40,6 @@
 
 #ifdef HAS_SYSCTL
 #include <sys/sysctl.h>
-#endif
-
-#if defined(__APPLE__)
-#	include "../macosx/macos.h"
 #endif
 
 #include "../../safeguards.h"
@@ -66,11 +56,7 @@ void FiosGetDrives(FileList &)
 
 std::optional<uint64_t> FiosGetDiskFreeSpace(const std::string &path)
 {
-#ifdef __APPLE__
-	struct statfs s;
-
-	if (statfs(path.c_str(), &s) == 0) return static_cast<uint64_t>(s.f_bsize) * s.f_bavail;
-#elif defined(HAS_STATVFS)
+#ifdef HAS_STATVFS
 	struct statvfs s;
 
 	if (statvfs(path.c_str(), &s) == 0) return static_cast<uint64_t>(s.f_frsize) * s.f_bavail;
@@ -83,122 +69,21 @@ bool FiosIsHiddenFile(const std::filesystem::path &path)
 	return path.filename().string().starts_with(".");
 }
 
-#ifdef WITH_ICONV
-
-std::optional<std::string> GetCurrentLocale(const char *param);
-
-#define INTERNALCODE "UTF-8"
-
-/**
- * Try and try to decipher the current locale from environmental
- * variables. MacOSX is hardcoded, other OS's are dynamic. If no suitable
- * locale can be found, don't do any conversion ""
- */
-static std::string GetLocalCode()
-{
-#if defined(__APPLE__)
-	return "UTF-8-MAC";
-#else
-	/* Strip locale (eg en_US.UTF-8) to only have UTF-8 */
-	auto locale = GetCurrentLocale("LC_CTYPE");
-	if (!locale.has_value()) return "";
-	auto pos = locale->find('.');
-	if (pos == std::string_view::npos) return "";
-	locale.erase(0, pos + 1);
-	return locale;
-#endif
-}
-
-/**
- * Convert between locales, which from and which to is set in the calling
- * functions OTTD2FS() and FS2OTTD().
- */
-static std::string convert_tofrom_fs(iconv_t convd, std::string_view name)
-{
-	/* There are different implementations of iconv. The older ones,
-	 * e.g. SUSv2, pass a const pointer, whereas the newer ones, e.g.
-	 * IEEE 1003.1 (2004), pass a non-const pointer. */
-#ifdef HAVE_NON_CONST_ICONV
-	char *inbuf = const_cast<char *>(name.data());
-#else
-	const char *inbuf = name.data();
-#endif
-
-	/* If the output is UTF-32, then 1 ASCII character becomes 4 bytes. */
-	size_t inlen = name.size();
-	std::string buf(inlen * 4, '\0');
-
-	size_t outlen = buf.size();
-	char *outbuf = buf.data();
-	iconv(convd, nullptr, nullptr, nullptr, nullptr);
-	if (iconv(convd, &inbuf, &inlen, &outbuf, &outlen) == SIZE_MAX) {
-		Debug(misc, 0, "[iconv] error converting '{}'. Errno {}", name, errno);
-		return std::string{name};
-	}
-
-	buf.resize(outbuf - buf.data());
-	return buf;
-}
-
-/**
- * Open iconv converter.
- */
-static std::optional<iconv_t> OpenIconv(std::string from, std::string to)
-{
-	iconv_t convd = iconv_open(from.c_str(), to.c_str());
-	if (convd == reinterpret_cast<iconv_t>(-1)) {
-		Debug(misc, 0, "[iconv] conversion from codeset '{}' to '{}' unsupported", from, to);
-		return std::nullopt;
-	}
-	return convd;
-}
-
-/**
- * Convert from OpenTTD's encoding to that of the local environment
- * @param name pointer to a valid string that will be converted
- * @return pointer to a new stringbuffer that contains the converted string
- */
-std::string OTTD2FS(std::string_view name)
-{
-	static const auto convd = OpenIconv(GetLocalCode(), INTERNALCODE);
-	if (!convd.has_value()) return std::string{name};
-
-	return convert_tofrom_fs(*convd, name);
-}
-
-/**
- * Convert to OpenTTD's encoding from that of the local environment
- * @param name valid string that will be converted
- * @return pointer to a new stringbuffer that contains the converted string
- */
-std::string FS2OTTD(std::string_view name)
-{
-	static const auto convd = OpenIconv(INTERNALCODE, GetLocalCode());
-	if (!convd.has_value()) return std::string{name};
-
-	return convert_tofrom_fs(*convd, name);
-}
-
-#endif /* WITH_ICONV */
-
 void ShowInfoI(std::string_view str)
 {
 	fmt::print(stderr, "{}\n", str);
 }
 
-#if !defined(__APPLE__)
 void ShowOSErrorBox(std::string_view buf, bool)
 {
-	/* All unix systems, except OSX. Only use escape codes on a TTY. */
+	/* All unix systems. Only use escape codes on a TTY. */
 	if (isatty(fileno(stderr))) {
 		fmt::print(stderr, "\033[1;31mError: {}\033[0;39m\n", buf);
 	} else {
 		fmt::print(stderr, "Error: {}\n", buf);
 	}
 }
-#endif
 
-#ifndef WITH_COCOA
 std::optional<std::string> GetClipboardContents()
 {
 #ifdef WITH_SDL2
@@ -214,10 +99,7 @@ std::optional<std::string> GetClipboardContents()
 
 	return std::nullopt;
 }
-#endif
 
-
-#if !defined(__APPLE__)
 void OSOpenBrowser(const std::string &url)
 {
 	pid_t child_pid = fork();
@@ -231,14 +113,10 @@ void OSOpenBrowser(const std::string &url)
 	Debug(misc, 0, "Failed to open url: {}", url);
 	exit(0);
 }
-#endif /* __APPLE__ */
 
 void SetCurrentThreadName([[maybe_unused]] const std::string &thread_name)
 {
 #if defined(__GLIBC__)
 	pthread_setname_np(pthread_self(), thread_name.c_str());
 #endif /* defined(__GLIBC__) */
-#if defined(__APPLE__)
-	MacOSSetThreadName(thread_name);
-#endif /* defined(__APPLE__) */
 }

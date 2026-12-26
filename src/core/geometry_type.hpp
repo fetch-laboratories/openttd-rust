@@ -10,12 +10,6 @@
 #ifndef GEOMETRY_TYPE_HPP
 #define GEOMETRY_TYPE_HPP
 
-#if defined(__APPLE__)
-	/* Mac OS X already has both Rect and Point declared */
-#	define Rect OTTD_Rect
-#	define Point OTTD_Point
-#endif /* __APPLE__ */
-
 /**
  * Determine where to position a centred object.
  * @param min The top or left coordinate.

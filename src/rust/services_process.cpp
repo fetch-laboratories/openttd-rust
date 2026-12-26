@@ -43,9 +43,6 @@
 #ifdef _WIN32
 #	include "../os/windows/win32.h"
 #endif
-#ifdef WITH_COCOA
-#	include "../os/macosx/string_osx.h"
-#endif
 #include "../safeguards.h"
 
 /** An EncodedString that Rust encoded with GetEncodedStringWithArgs's encoding. */
@@ -204,8 +201,6 @@ static const OpenTTDStringServices _rust_string_services{
 	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
 #if defined(_WIN32)
 		return OTTDStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
-#elif defined(WITH_COCOA)
-		return MacOSStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
 #else
 		return 0;
 #endif
@@ -213,8 +208,6 @@ static const OpenTTDStringServices _rust_string_services{
 	.os_string_contains = []([[maybe_unused]] OpenTTDByteSpan str, [[maybe_unused]] OpenTTDByteSpan value, [[maybe_unused]] bool case_insensitive) noexcept -> int32_t {
 #if defined(_WIN32)
 		return Win32StringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
-#elif defined(WITH_COCOA)
-		return MacOSStringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
 #else
 		return -1;
 #endif

@@ -1090,10 +1090,6 @@ fn each_build_registers_its_own_blitters() {
 
 #[test]
 fn a_blitter_is_found_by_its_name_in_any_case() {
-    let cocoa = Services {
-        with_cocoa: true,
-        ..EVERYTHING
-    };
     let dedicated = Services {
         with_dedicated: true,
         ..EVERYTHING
@@ -1104,7 +1100,6 @@ fn a_blitter_is_found_by_its_name_in_any_case() {
     };
     for (services, name, kind) in [
         (&EVERYTHING, "", Some(BlitterKind::BPP8_OPTIMIZED)),
-        (&cocoa, "", Some(BlitterKind::BPP32_ANIM)),
         (&dedicated, "", Some(BlitterKind::NULL)),
         (&EVERYTHING, "8BPP-Simple", Some(BlitterKind::BPP8_SIMPLE)),
         (&EVERYTHING, "8bpp", None),

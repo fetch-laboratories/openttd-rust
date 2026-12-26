@@ -31,7 +31,7 @@ add_subdirectory(widgets)
 
 add_files(
     gfx_layout_native.cpp
-    CONDITION WIN32 OR APPLE
+    CONDITION WIN32
 )
 
 add_files(
