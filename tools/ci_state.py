@@ -168,8 +168,8 @@ def clash_lines(clashes: list[Clash]) -> list[str]:
             f"{', '.join(clash.files)}"
             for clash in clashes
         ),
-        "  Ask root for the merge order before your last preflight "
-        "(docs/workflow.md, Integration, step 1)",
+        "  It lands first unless root orders otherwise: take the base once it has "
+        "queued or landed (docs/workflow.md, Integration, step 1)",
     ]
 
 
