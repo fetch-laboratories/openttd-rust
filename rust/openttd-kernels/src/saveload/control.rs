@@ -45,7 +45,7 @@ use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::Session;
 use crate::settings_type::settings_client;
-use crate::statusbar_gui::{SBI_SAVELOAD_FINISH, SBI_SAVELOAD_START};
+use crate::statusbar_gui::StatusBarInvalidate;
 use crate::strings::get_string_with_params;
 use crate::strings_func::get_encoded_string;
 use crate::strings_internal::StringParameter;
@@ -321,7 +321,7 @@ fn reset_saveload_data() {
 fn save_file_start() {
     set_mouse_cursor_busy(true);
 
-    invalidate_status_bar(SBI_SAVELOAD_START);
+    invalidate_status_bar(StatusBarInvalidate::SBI_SAVELOAD_START);
     set_save_in_progress(true);
 }
 
@@ -329,16 +329,16 @@ fn save_file_start() {
 fn save_file_done() {
     set_mouse_cursor_busy(false);
 
-    invalidate_status_bar(SBI_SAVELOAD_FINISH);
+    invalidate_status_bar(StatusBarInvalidate::SBI_SAVELOAD_FINISH);
     set_save_in_progress(false);
 }
 
 /// `InvalidateWindowData(WC_STATUS_BAR, 0, data)`.
-fn invalidate_status_bar(data: i32) {
+fn invalidate_status_bar(data: StatusBarInvalidate) {
     invalidate_window_data(
         WindowClass::WC_STATUS_BAR,
         WindowNumber::from_base(0),
-        data,
+        i32::from(data.to_underlying()),
         false,
     );
 }
@@ -1010,10 +1010,15 @@ pub extern "C" fn openttd_rust_do_auto_or_netsave(counter: &mut FiosNumberedSave
 }
 
 /// `DoExitSave`: do a save when exiting the game (`_settings_client.gui.autosave_on_exit`).
+pub(crate) fn do_exit_save() {
+    save_game(b"exit.sav", Subdirectory::AUTOSAVE_DIR, true);
+}
+
+/// [`do_exit_save`] for its C++ callers.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_do_exit_save() {
-    save_game(b"exit.sav", Subdirectory::AUTOSAVE_DIR, true);
+    do_exit_save();
 }
 
 /// `GenerateDefaultSaveName`: get the default name for a savegame *or* screenshot.

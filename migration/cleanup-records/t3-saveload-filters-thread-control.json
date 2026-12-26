@@ -21,7 +21,7 @@
     "counter": "generated_records",
     "existing_alternatives": "The handwritten C++ copies: the two tables' own headers, which this replaces, and accessors for each member of the two records.",
     "kind": "growth",
-    "reason": "The save window, the crash log and the survey read the file and the preview in place, so generate-abi.py declares both records from the Rust definitions. A service table a change touches is declared by service_table!.",
+    "reason": "The save window, the network server, the world generation and the start of the game read the file or the preview in place, so generate-abi.py declares both records from the Rust definitions. A service table a change touches is declared by service_table!.",
     "retirement_condition": "When the save window (records) and the network's sockets and commands (tables) are Rust.",
     "retiring_owner": "#1517 for the records, #730 for the tables"
   }

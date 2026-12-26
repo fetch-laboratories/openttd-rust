@@ -16,13 +16,14 @@
 //!
 //! `Services` (`OpenTTDNetworkConnectionServices`, declared by `crate::abi::service_table!`) wraps
 //! admin callbacks, client-info lookup/allocation/field readers, native socket encryption
-//! installation (`enable_encryption`), opaque `PacketWriter` map-streaming hooks,
+//! installation (`enable_encryption`), the hooks of the native `PacketWriter`, into which the save
+//! filter `MapWriter` writes the map,
 //! `clients_connected`/`clients_on` counters, and packet senders; exports are
 //! `openttd_rust_network_next_client_id`, `openttd_rust_network_send_error`, and
 //! `openttd_rust_network_server_close`. Authentication handler state and encryption stream
 //! creation live in Rust (`crate::auth`, invoked from `crate::network_auth`); native C++ retains
-//! socket and `NetworkClientInfo` pools, `PacketWriter` map-save pipelines, native socket
-//! encryption installation hooks, and save filters.
+//! socket and `NetworkClientInfo` pools, `PacketWriter`'s packets and queue, and native socket
+//! encryption installation hooks.
 //!
 //! Calls are serialized by the game-state mutex. `ClientInfo` readers require a non-null live
 //! record; borrowed `ByteSpan` views (`client_name`, `client_public_key`, `get_client_ip`) are
@@ -117,6 +118,7 @@ crate::abi::service_table! {
         /// `PacketWriter::Finish()` of a counted reference to a `savegame`: 0 where the socket is
         /// closed. It runs on the thread `ottd:savegame`, like the other two that take one.
         pub map_finish: extern "C" fn(*mut c_void) -> u8,
+        /// The first packet of the queue, which stays in it; null for an empty queue.
         pub map_front: extern "C" fn(*mut PacketWriter) -> *mut crate::network_tcp::Packet,
         /// Drop a counted reference to a `savegame`. The last one waits for `Destroy()`.
         pub map_release: extern "C" fn(*mut c_void),

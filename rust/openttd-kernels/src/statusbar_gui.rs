@@ -7,9 +7,14 @@
 
 //! Functions, definitions and such used only by the GUI (`statusbar_gui.h`).
 
-/* StatusBarInvalidate: data for the invalidation of the status bar. */
-
-/// `SBI_SAVELOAD_START`: started saving.
-pub(crate) const SBI_SAVELOAD_START: i32 = 0;
-/// `SBI_SAVELOAD_FINISH`: finished saving.
-pub(crate) const SBI_SAVELOAD_FINISH: i32 = 1;
+/// `StatusBarInvalidate`: what of the statusbar must be invalidated?
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StatusBarInvalidate(u8);
+crate::enum_type::impl_underlying!(StatusBarInvalidate, u8; to_underlying);
+impl StatusBarInvalidate {
+    /// Started saving.
+    pub(crate) const SBI_SAVELOAD_START: Self = Self(0);
+    /// Finished saving.
+    pub(crate) const SBI_SAVELOAD_FINISH: Self = Self(1);
+}

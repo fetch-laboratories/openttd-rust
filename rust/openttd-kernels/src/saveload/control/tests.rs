@@ -108,7 +108,7 @@ fn finished() -> Effect {
     Effect::InvalidateWindowData(
         WindowClass::WC_STATUS_BAR,
         WindowNumber::from_base(0),
-        SBI_SAVELOAD_FINISH,
+        i32::from(StatusBarInvalidate::SBI_SAVELOAD_FINISH.to_underlying()),
         false,
     )
 }

@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Client admission, map transfer and disconnect decisions. Save filters, presentation and
-//! socket transport stay native. Raw field accesses end before callbacks, including map loads.
+//! Client admission, map transfer and disconnect decisions, and the filter that loads the received
+//! map. Presentation and socket transport stay native. Raw field accesses end before callbacks, including map loads.
 #![allow(unsafe_code, missing_docs)]
 use crate::command::PostedCommand;
 use crate::company_type::CompanyID;

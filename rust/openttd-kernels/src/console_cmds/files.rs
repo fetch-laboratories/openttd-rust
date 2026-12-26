@@ -93,7 +93,7 @@ fn with_list<R>(
 }
 
 /// `SaveOrLoad(filename, SLO_SAVE, DFT_GAME_FILE, sb)`: whether it returns `SL_OK`.
-pub(super) fn save_game_file(filename: &[u8], sb: Subdirectory) -> bool {
+fn save_game_file(filename: &[u8], sb: Subdirectory) -> bool {
     save_game(filename, sb, true) == SaveOrLoadResult::SL_OK
 }
 
