@@ -168,6 +168,7 @@ class FrozenRuntimeTests(unittest.TestCase):
                 "timeout": 10,
                 "benchmark": None,
                 "instructions": False,
+                "candidate_alone": False,
             }
             args = cast(argparse.Namespace, SimpleNamespace(**values))
             scenario = next(
