@@ -165,6 +165,9 @@ from ci_state import (
     Cadence as Cadence,
 )
 from ci_state import (
+    Clash as Clash,
+)
+from ci_state import (
     LogTarget as LogTarget,
 )
 from ci_state import (
@@ -184,6 +187,9 @@ from ci_state import (
 )
 from ci_state import (
     TestedRun as TestedRun,
+)
+from ci_state import (
+    clash_lines as clash_lines,
 )
 from ci_state import (
     mergeable_word as mergeable_word,
@@ -740,6 +746,8 @@ def ready(args: argparse.Namespace) -> str:
 
 def ready_command(args: argparse.Namespace) -> None:
     head = ready(args)
+    for line in clash_lines(finished_clashes(repository_of(args.repo), args.pr, head)):
+        print(line, flush=True)
     if args.wait:
         quick_wait(repository_of(args.repo), args.pr, args.timeout, args.interval, head)
 
@@ -1684,6 +1692,35 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
         "branch (docs/workflow.md, Integration, step 1), push, wait for Quick and "
         "run enqueue again"
     )
+
+
+def finished_clashes(repository: str, pr: int, head: str) -> list[Clash]:
+    """The other open PRs, ready or with a preflight stamp, that the head conflicts
+    with (#1553): `queue_clash` sees one only once it is queued. Advice, so a failed
+    read is named and stops nothing."""
+    run = partial(vcs.git, cwd=CHECKOUT)
+    try:
+        listed = json.loads(
+            gh("api", f"repos/{repository}/pulls?state=open&per_page=100")
+        )
+        others = {row["number"]: row for row in listed if row["number"] != pr}
+        heads = [(number, row["head"]["sha"]) for number, row in others.items()]
+        # A draft's stamp is the slow read, so only a conflicting draft's is sought.
+        return [
+            Clash(number, files)
+            for number, files in stacked_base.clashes(run, head, heads).items()
+            if not others[number]["draft"]
+            or stamped(run, others[number]["head"]["sha"])
+        ]
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"open PRs not compared for conflicts: {error}", file=sys.stderr)
+        return []
+
+
+def stamped(run: stacked_base.Git, head: str) -> bool:
+    """Whether a PR's head has a preflight stamp of its own branch."""
+    mine = stacked_base.commits(run, head, f"^origin/{PROTECTED_REF}")
+    return preflight_stamp.stamp_for(head, mine) is not None
 
 
 def clone_local() -> Path:
@@ -3202,6 +3239,9 @@ def pull_state(repository: str, pr: int) -> PullState:
         enqueue_checks=enqueue_assessment(
             repository, pr, pull, read, discussion=(comments, reviews)
         ),
+        clashes=[]
+        if pull["state"] != "open"
+        else finished_clashes(repository, pr, head),
     )
     end = api(repository, f"pulls/{pr}")["head"]["sha"]
     if end != head:

@@ -149,6 +149,25 @@ def queue_clash(
     return None
 
 
+def clashes(
+    run: Git, head: str, others: Iterable[tuple[int, str]]
+) -> dict[int, list[str]]:
+    """Those of the PRs `others`, given with their heads, that `head` cannot merge
+    with, each compared alone, and the files that conflict."""
+    others = list(others)
+    fetch(run, [head, *(sha for _, sha in others)])
+    found = {}
+    for number, sha in others:
+        try:
+            run("merge-tree", "--write-tree", head, sha)
+        except subprocess.CalledProcessError as error:
+            # `git merge-tree` exits 1 on a conflict.
+            if error.returncode != 1:
+                raise
+            found[number] = sorted(set(CONFLICTED.findall(error.output)))
+    return found
+
+
 def payload() -> dict[str, Any]:
     path = os.getenv("GITHUB_EVENT_PATH")
     return json.loads(Path(path).read_text()) if path else {}
