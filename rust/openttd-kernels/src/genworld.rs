@@ -216,14 +216,6 @@ pub struct SetupFrame {
     _private: [u8; 0],
 }
 
-/// The native storage of `GenerateLandscape`.
-#[repr(C)]
-pub struct LandscapeCall {
-    /// The generation's frame.
-    pub frame: *mut landscape_generation::OpenTTDGenerationFrame,
-    /// The heightmap reader.
-    pub decoder: *const crate::heightmap::Input,
-}
 /// The native storage of `GenerateTowns`.
 #[repr(C)]
 pub struct TownCall {
@@ -265,10 +257,6 @@ pub struct WorldServices {
     pub dedicated: extern "C" fn() -> bool,
     /// `_exit_game`.
     pub exit_game: extern "C" fn() -> bool,
-    /// `HideVitalWindows`.
-    pub hide_windows: extern "C" fn(),
-    /// `HasModalProgress`.
-    pub modal: extern "C" fn() -> bool,
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
@@ -305,7 +293,8 @@ pub struct WorldServices {
     /// `InitializeGame(size_x, size_y, true, reset_settings)`, in the setup frame.
     pub initialize: extern "C" fn(*mut SetupFrame, u32, u32, bool) -> bool,
     /// Build `GenerateLandscape`'s native storage in the frame.
-    pub landscape_begin: extern "C" fn(*mut Frame) -> LandscapeCall,
+    pub landscape_begin:
+        extern "C" fn(*mut Frame) -> *mut landscape_generation::OpenTTDGenerationFrame,
     /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
     pub landscape_end: extern "C" fn(*mut Frame) -> bool,
     /// Build `GenerateObjects`' results in the frame.
@@ -474,15 +463,10 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         /* Don't generate landscape items when in the scenario editor. */
         if info.mode.get() != GenWorldMode::GWM_EMPTY {
-            let call = (s.landscape_begin)(frame);
+            let generation = (s.landscape_begin)(frame);
             // SAFETY: The module's contract; the call's storage lives until `landscape_end`.
             landscape_generated = unsafe {
-                landscape_generation::generate_landscape(
-                    s.landscape,
-                    call.frame,
-                    call.decoder,
-                    info.mode.get(),
-                )
+                landscape_generation::generate_landscape(s.landscape, generation, info.mode.get())
             };
             native((s.landscape_end)(frame))?;
         }
@@ -834,7 +818,7 @@ pub(crate) fn generate_world(
     let info = GenWorldInfo::get();
     let setup = (parent.world_setup_begin)(session.frame());
     let ready = 'setup: {
-        if (s.modal)() {
+        if crate::progress::has_modal_progress() {
             break 'setup false;
         }
         info.mode.set(mode);
@@ -878,7 +862,7 @@ pub(crate) fn generate_world(
 
         (s.unshow_error)();
         (s.close_windows)();
-        (s.hide_windows)();
+        crate::window_func::hide_vital_windows();
 
         (s.show_progress)();
 
@@ -1011,7 +995,6 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDWorldLandscape" ["genworld"] => LandscapeCall { frame, decoder, };
     "OpenTTDWorldTown" ["genworld"] => TownCall { frame, road, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { out, tmp, aux, };
     "OpenTTDWorldServices" ["genworld"] => WorldServices {
@@ -1025,8 +1008,6 @@ crate::abi::layouts! {
         close_windows,
         dedicated,
         exit_game,
-        hide_windows,
-        modal,
         prepare_progress,
         reset_windows,
         set_exit,
@@ -1102,7 +1083,6 @@ mod tests {
         true
     }
     const WORLD: WorldServices = WorldServices {
-        modal: no,
         set_modal,
         initialize,
         ..crate::test_tables::WORLD

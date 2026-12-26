@@ -186,6 +186,7 @@ impl WidgetType {
 
     /// The type without the bit of a pushable widget.
     const WWT_MASK: u8 = 0x7F;
+
     /// The bit of a pushable widget type.
     const WWB_PUSHBUTTON: u8 = 1 << 7;
     /// Normal push-button (no toggle button) with custom drawing
@@ -201,6 +202,11 @@ impl WidgetType {
     /// Button with a drop-down, which does not stay pressed.
     pub const NWID_PUSHBUTTON_DROPDOWN: Self =
         Self(Self::NWID_BUTTON_DROPDOWN.0 | Self::WWB_PUSHBUTTON);
+
+    /// `type & WWB_PUSHBUTTON`: whether the widget is a push-button.
+    pub(crate) const fn is_push_button(self) -> bool {
+        self.0 & Self::WWB_PUSHBUTTON != 0
+    }
 
     /// `self & WWT_MASK`: the type that a pushable widget type is made from.
     pub(crate) const fn masked(self) -> Self {
@@ -959,6 +965,7 @@ impl WidgetRef {
         both toolbar_size, set_toolbar_size: u8;
         /// Plane being displayed (for `NWID_SELECTION` only).
         both shown_plane, set_shown_plane: i32;
+        @private set highlight_colour, set_highlight_colour: TextColour;
         @private both disp_flags, set_disp_flags: NWidgetDisplayFlags;
         /// Data of the widget.
         both widget_data, set_widget_data: WidgetData;
@@ -1060,6 +1067,21 @@ impl WidgetRef {
     /// `IsHighlighted`: return whether the widget is highlighted.
     pub(crate) fn is_highlighted(self) -> bool {
         self.disp_flags().test(NWidgetDisplayFlag::Highlight)
+    }
+
+    /// `SetHighlighted`: highlight the widget (blink) in a colour, or not for `TC_INVALID`. Only a
+    /// 'real' widget can be highlighted.
+    pub(crate) fn set_highlighted(self, highlight_colour: TextColour) {
+        if !self.widget_class().is_core() {
+            return;
+        }
+        let flags = self.disp_flags();
+        self.set_disp_flags(if highlight_colour == TextColour::TC_INVALID {
+            flags.reset(NWidgetDisplayFlag::Highlight)
+        } else {
+            flags.set(NWidgetDisplayFlag::Highlight)
+        });
+        self.set_highlight_colour(highlight_colour);
     }
 
     /// `IsDisabled`: return whether the widget is disabled.

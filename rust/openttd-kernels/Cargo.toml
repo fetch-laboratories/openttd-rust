@@ -28,6 +28,8 @@ curl = []
 liblzma = []
 # Native `WITH_LZO` (CMake `LZO_FOUND`): `lzo.rs` calls the installed LZO library.
 lzo = []
+# Native `WITH_ZLIB` (CMake `ZLIB_FOUND`): `zlib.rs` calls the installed zlib, over which `png.rs` reads and writes.
+zlib = []
 
 [lib]
 crate-type = ["staticlib"]

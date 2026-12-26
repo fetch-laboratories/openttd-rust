@@ -5,7 +5,6 @@
 #include "ground_ffi.h"
 #include "landscape_loop_ffi.h"
 #include "landscape_command_ffi.h"
-#include "heightmap_ffi.h"
 #include "../genworld.h"
 #include "../fileio_type.h"
 struct OpenTTDGenerationFrame;

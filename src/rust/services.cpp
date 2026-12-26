@@ -185,6 +185,10 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #if defined(WITH_LZO) != defined(OPENTTD_RUST_LZO)
 #	error "The Rust archive's lzo feature must match this game's WITH_LZO"
 #endif
+/* And zlib (cargo feature zlib). */
+#if defined(WITH_ZLIB) != defined(OPENTTD_RUST_ZLIB)
+#	error "The Rust archive's zlib feature must match this game's WITH_ZLIB"
+#endif
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
 [[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertFailed, &_rust_shared_services), true);

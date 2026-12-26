@@ -5,6 +5,7 @@
 #include "console_internal.h"
 #include "console_func.h"
 #include "openttd.h"
+#include "progress.h"
 #include "company_base.h"
 #include "company_func.h"
 #include "core/backup_type.hpp"

@@ -101,6 +101,8 @@ fn link_icu() {
 
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
+    // Set by tools/migration.py (RUST_SANITIZER_FLAGS) for the AddressSanitizer builds.
+    println!("cargo:rustc-check-cfg=cfg(openttd_sanitized)");
     let out_dir = env::var("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     write_strings(Path::new(&out_dir))?;
     write_settings(Path::new(&out_dir))?;
@@ -123,6 +125,10 @@ fn main() -> io::Result<()> {
         if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
             println!("cargo:rustc-link-lib=opusfile");
         }
+    }
+    // zlib.rs binds the installed library, which Rust.cmake links on Windows likewise.
+    if env::var_os("CARGO_FEATURE_ZLIB").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {
+        println!("cargo:rustc-link-lib=z");
     }
     // Windows has a client of its own, whatever features its checks set.
     if env::var_os("CARGO_FEATURE_CURL").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {

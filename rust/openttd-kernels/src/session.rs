@@ -75,7 +75,7 @@ pub struct FrameStorage {
     /// The frame's bytes, which only C++ interprets.
     pub storage: [MaybeUninit<u8>; 4096],
 }
-/// Native world-generation frame capacity, including inline heightmap codec scratch.
+/// Native world-generation frame capacity, which each phase uses in turn.
 #[repr(C, align(16))]
 pub struct WorldFrameStorage {
     /// The frame's bytes, which only C++ interprets.
@@ -189,16 +189,12 @@ pub struct Services {
     pub sound_has_output: extern "C" fn() -> bool,
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
     pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
-    /// `CallWindowGameTickEvent()`.
-    pub window_tick: extern "C" fn(),
 
     /// The frame's exception slot, which the clocks' callbacks fill.
     pub console_exception:
         extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
     /// Whether the frame holds an exception.
     pub failed: extern "C" fn(*mut Frame) -> bool,
-    /// `MakeHeightmapScreenshot(_file_to_saveload.name)` in the frame.
-    pub heightmap_screenshot: extern "C" fn(*mut Frame) -> bool,
     /// The frame's network continuation storage.
     pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
     /// `callback->OnNewGRFsScanned()` in the frame.
@@ -1333,7 +1329,10 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_SAVE_HEIGHTMAP => {
                 // Save heightmap.
-                complete((s.heightmap_screenshot)(self.frame))?;
+                let name = crate::saveload::control::file_to_saveload(|file| {
+                    file.name.as_slice().to_vec()
+                });
+                crate::screenshot::make_heightmap_screenshot(&name);
                 crate::window_func::close_window_by_id(
                     WindowClass::WC_SAVELOAD,
                     WindowNumber::from_base(0),
@@ -1418,7 +1417,7 @@ impl<'a> Session<'a> {
         }
 
         /* Don't execute the state loop during pause or when modal windows are open. */
-        if pause_mode().any() || (self.world().modal)() {
+        if pause_mode().any() || crate::progress::has_modal_progress() {
             // SAFETY: `StateGameLoop` runs serialized by the game-state mutex on the game
             // loop's thread, as do the measurements below.
             unsafe {
@@ -1431,7 +1430,7 @@ impl<'a> Session<'a> {
                 PerformanceMeasurer::paused(PerformanceElement::PFE_GL_LANDSCAPE);
             }
 
-            if !(self.world().modal)() {
+            if !crate::progress::has_modal_progress() {
                 crate::company::update_landscaping_limits(s.company());
             }
             if (s.scripts_enabled)() && game_mode() == GameMode::GM_NORMAL {
@@ -1463,7 +1462,7 @@ impl<'a> Session<'a> {
             );
             crate::company::update_landscaping_limits(s.company());
 
-            (s.window_tick)();
+            crate::window_func::call_window_game_tick_event();
             (s.news)();
         } else {
             if crate::debug::level(|l| l.desync) > 2
@@ -1513,7 +1512,7 @@ impl<'a> Session<'a> {
             }
             crate::company::update_landscaping_limits(s.company());
 
-            (s.window_tick)();
+            crate::window_func::call_window_game_tick_event();
             (s.news)();
             cur_company.restore();
         }
@@ -1581,7 +1580,7 @@ impl<'a> Session<'a> {
         }
 
         /* switch game mode? */
-        if switch_mode() != SwitchMode::SM_NONE && !(self.world().modal)() {
+        if switch_mode() != SwitchMode::SM_NONE && !crate::progress::has_modal_progress() {
             if self.switch_to_mode(switch_mode()).is_err() {
                 self.actions().push(Resume::LoopSwitch);
                 return Err(());
@@ -1613,7 +1612,7 @@ impl<'a> Session<'a> {
 
         crate::debug::debug_send_remote_messages();
 
-        if (s.company().finance.networking)() && !(self.world().modal)() {
+        if (s.company().finance.networking)() && !crate::progress::has_modal_progress() {
             /* Multiplayer */
             if crate::network_frame::game_loop(s, s.network(), self.frame, work).is_err() {
                 work.push(Resume::LoopEnd);
@@ -1756,11 +1755,9 @@ crate::abi::layouts! {
         sound,
         sound_has_output,
         vehicle_calendar_tables,
-        window_tick,
 
         console_exception,
         failed,
-        heightmap_screenshot,
         network_actions,
         newgrfs_scanned,
         road_begin,

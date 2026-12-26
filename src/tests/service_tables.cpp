@@ -85,6 +85,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(console) \
 	X(process) \
 	X(grf_loading) \
+	X(screenshot) \
 	X(settings) \
 	X(script_instance) \
 	X(script_scanner)

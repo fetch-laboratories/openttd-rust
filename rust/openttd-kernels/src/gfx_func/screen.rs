@@ -10,6 +10,7 @@
 
 use super::cursor::{cursor, undraw_mouse_cursor, update_cursor_size};
 use super::load_string_width_table;
+use crate::backup_type::CurDpiBackup;
 use crate::blitter::{ScrollArea, current_blitter};
 use crate::fontcache::clear_font_caches;
 use crate::game_state::GameState;
@@ -21,6 +22,7 @@ use crate::raw_field::read_field;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
+use crate::window::draw_overlapped_window_for_all;
 use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::{MAX_INTERFACE_SCALE, MIN_INTERFACE_SCALE, ZoomLevel};
@@ -164,6 +166,14 @@ pub(crate) fn cur_dpi_address() -> *mut DrawPixelInfo {
     unsafe { CUR_DPI.get().read() }
 }
 
+/// `*_cur_dpi = dpi`: change where the drawing goes, in the record that a caller made for it.
+#[expect(unsafe_code, reason = "writes the record the drawing goes to")]
+pub(crate) fn set_cur_dpi(dpi: DrawPixelInfo) {
+    // SAFETY: The contract of `gfx_func`: `_cur_dpi` points at a live record; the store takes no
+    // reference.
+    unsafe { CUR_DPI.get().read().write(dpi) };
+}
+
 /// Point `_cur_dpi` at a record that lives until it points elsewhere, and return the old one.
 #[expect(unsafe_code, reason = "a store to this module's variable")]
 pub(crate) fn replace_cur_dpi(dpi: *mut DrawPixelInfo) -> *mut DrawPixelInfo {
@@ -176,6 +186,42 @@ pub(crate) fn replace_cur_dpi(dpi: *mut DrawPixelInfo) -> *mut DrawPixelInfo {
 pub(super) fn draw_to_screen() {
     // SAFETY: The contract of `gfx_func`.
     unsafe { CUR_DPI.get().write(SCREEN.get()) };
+}
+
+/// The `AutoRestoreBackup`s with which a screenshot draws elsewhere than on the screen: of
+/// `_screen`, `_screen_disable_anim` and `_cur_dpi`. All three are restored when it goes out of
+/// scope.
+#[must_use]
+pub(crate) struct ScreenBackup {
+    screen: DrawPixelInfo,
+    disable_anim: bool,
+    _dpi: CurDpiBackup,
+}
+
+impl ScreenBackup {
+    /// Draw to `screen`, without palette animation, through the record `dpi`, which outlives this.
+    #[expect(unsafe_code, reason = "stores to this module's variables")]
+    pub(crate) fn draw_without_animation(screen: DrawPixelInfo, dpi: *mut DrawPixelInfo) -> Self {
+        // SAFETY: The contract of `gfx_func`; the stores take no reference.
+        unsafe {
+            Self {
+                screen: SCREEN.get().replace(screen),
+                disable_anim: SCREEN_DISABLE_ANIM.get().replace(true),
+                _dpi: CurDpiBackup::with(dpi),
+            }
+        }
+    }
+}
+
+impl Drop for ScreenBackup {
+    #[expect(unsafe_code, reason = "stores to this module's variables")]
+    fn drop(&mut self) {
+        // SAFETY: As above.
+        unsafe {
+            SCREEN_DISABLE_ANIM.get().write(self.disable_anim);
+            SCREEN.get().write(self.screen);
+        }
+    }
 }
 
 /// Set `_support8bpp`, as the settings do.
@@ -412,7 +458,12 @@ pub(crate) fn redraw_screen_rect(left: i32, top: i32, right: i32, bottom: i32) {
 
     (gfxinit::services().undraw_chat_message)();
 
-    (gfxinit::services().draw_overlapped_window_for_all)(left, top, right, bottom);
+    draw_overlapped_window_for_all(Rect {
+        left,
+        top,
+        right,
+        bottom,
+    });
 
     (crate::blitter::services().make_dirty)(
         left,

@@ -13,7 +13,6 @@ struct ScriptUnwind;
 struct OpenTTDWorldSetupFrame;
 struct OpenTTDSessionServices;
 struct OpenTTDSessionFrame;
-struct OpenTTDWorldLandscape { OpenTTDGenerationFrame *frame; const OpenTTDHeightmapInput *decoder; };
 struct OpenTTDWorldTown { OpenTTDTownFoundingFrame *frame; const OpenTTDRoadCommandContext *road; };
 struct OpenTTDWorldObject { OpenTTDCommandCost *out, *tmp, *aux; };
 /* All calls are serialized by the game-state mutex. Progress may yield; no map
@@ -32,8 +31,6 @@ struct OpenTTDWorldServices {
 	void (*close_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_windows);
 	bool (*dedicated)() noexcept OPENTTD_SERVICE_DEFAULT(dedicated);
 	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);
-	void (*hide_windows)() noexcept OPENTTD_SERVICE_DEFAULT(hide_windows);
-	bool (*modal)() noexcept OPENTTD_SERVICE_DEFAULT(modal);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
 	void (*reset_windows)() noexcept OPENTTD_SERVICE_DEFAULT(reset_windows);
 	void (*set_exit)() noexcept OPENTTD_SERVICE_DEFAULT(set_exit);
@@ -52,7 +49,7 @@ struct OpenTTDWorldServices {
 	OpenTTDIndustryGenerationContext * (*industry_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(industry_begin);
 	void (*industry_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(industry_end);
 	bool (*initialize)(OpenTTDWorldSetupFrame *, uint32_t, uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(initialize);
-	OpenTTDWorldLandscape (*landscape_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_begin);
+	OpenTTDGenerationFrame *(*landscape_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_begin);
 	bool (*landscape_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_end);
 	OpenTTDWorldObject (*object_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_begin);
 	void (*object_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_end);

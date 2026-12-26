@@ -56,11 +56,9 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.sound = []() noexcept { SoundDriver::GetInstance()->MainLoop(); },
 		.sound_has_output = []() noexcept { return SoundDriver::GetInstance()->HasOutput(); },
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
-		.window_tick = []() noexcept { CallWindowGameTickEvent(); },
 
 		.console_exception = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<OpenTTDConsoleException *>(&f->exception); },
 		.failed = [](OpenTTDSessionFrame *f) noexcept { return f->exception != nullptr; },
-		.heightmap_screenshot = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [=] { MakeHeightmapScreenshot(_file_to_saveload.name); }); },
 		.network_actions = [](OpenTTDSessionFrame *f) noexcept { return &f->network_actions; },
 		.newgrfs_scanned = [](OpenTTDSessionFrame *f, NewGRFScanCallback *callback) noexcept { return SessionException(f, [=] { callback->OnNewGRFsScanned(); }); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },

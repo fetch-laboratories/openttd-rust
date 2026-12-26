@@ -89,7 +89,6 @@
 #include "safeguards.h"
 
 void MusicLoop();
-void CallWindowGameTickEvent();
 bool HandleBootstrap();
 
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());

@@ -115,10 +115,11 @@ endif()
 if(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
     find_package(CURL)
 endif()
-# And those of the savegame formats.
+# And zlib's, for PNG files, and those of the savegame formats.
 if(NOT OPTION_TOOLS_ONLY)
     find_package(LibLZMA)
     find_package(LZO)
+    find_package(ZLIB)
 endif()
 
 include(Rust)
@@ -135,9 +136,6 @@ endif()
 set(CMAKE_THREAD_PREFER_PTHREAD YES)
 # Make sure we have Threads available.
 find_package(Threads REQUIRED)
-
-find_package(ZLIB)
-find_package(PNG)
 
 find_package(unofficial-breakpad NO_MODULE)
 
@@ -278,7 +276,6 @@ catch_discover_tests(openttd_test)
 set_target_properties(openttd PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 include(LinkPackage)
-link_package(PNG TARGET PNG::PNG ENCOURAGED)
 link_package(ZLIB TARGET ZLIB::ZLIB ENCOURAGED)
 link_package(LIBLZMA TARGET LibLZMA::LibLZMA ENCOURAGED)
 link_package(LZO)

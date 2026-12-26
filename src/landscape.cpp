@@ -19,7 +19,6 @@
 #include "landscape.h"
 #include "void_map.h"
 #include "genworld.h"
-#include "fios.h"
 #include "error_func.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_tick.h"
@@ -507,7 +506,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 #include "rust/presentation_services.h"
 
 #include "rust/generation_services.hpp"
-#include "rust/heightmap_services.hpp"
 
 #include "rust/landscape_generation_frame.hpp"
 
@@ -516,7 +514,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 	static const OpenTTDLandscapeGenerationServices services{
 		.begin_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept -> const OpenTTDGenerationLoop * { return &(new (storage) RustGenerationLoop)->view; },
 		.end_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept { reinterpret_cast<RustGenerationLoop *>(storage)->~RustGenerationLoop(); },
-		.file_to_saveload_detailed = reinterpret_cast<const uint8_t *>(&_file_to_saveload.ftype.detailed),
 		.increase_progress = [](OpenTTDGenerationFrame *f, uint8_t stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(static_cast<GenWorldProgress>(stage)); }); },
 		.landscape_commands = &GetRustLandscapeCommandServices(),
 		.set_progress = [](OpenTTDGenerationFrame *f, uint8_t stage, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(static_cast<GenWorldProgress>(stage), total); }); },
@@ -538,13 +535,11 @@ static_assert(SPR_MAPGEN_BEGIN == 4845);
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDLandscapeGenerationServices.hpp"
-#include "abi-visit-OpenTTDHeightmapInput.hpp"
 #include "abi-visit-OpenTTDMovementServices.hpp"
 #include "abi-visit-OpenTTDWaterGroundServices.hpp"
 bool CheckAbi_landscape()
 {
-	RustHeightmapInput heightmap;
-	return AbiServicesComplete(GetRustLandscapeGenerationServices()) && AbiServicesComplete(heightmap.view) &&
+	return AbiServicesComplete(GetRustLandscapeGenerationServices()) &&
 		AbiServicesComplete(GetRustWaterGroundServices()) &&
 		AbiServicesComplete(GetRustMovementServices());
 }

@@ -85,8 +85,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 	(void)GetRustEconomy(); (void)GetRustPrices(); (void)GetRustCompanyScores();
 	static const OpenTTDCompanyServices services{
 		.allocate_company = Co_allocate_company,
-		.change_window_owner = [](uint8_t old_owner, uint8_t new_owner) noexcept { ChangeWindowOwner(CompanyID(old_owner), CompanyID(new_owner)); },
-		.close_company_windows = [](uint8_t company) noexcept { CloseCompanyWindows(CompanyID(company)); },
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
 		.cost = &GetRustCommandCostServices(),

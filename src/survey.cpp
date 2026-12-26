@@ -38,11 +38,6 @@
 #ifdef WITH_FONTCONFIG
 #	include <fontconfig/fontconfig.h>
 #endif /* WITH_FONTCONFIG */
-#ifdef WITH_PNG
-	/* pngconf.h, included by png.h doesn't like something in the
-	 * freetype headers. As such it's not alphabetically sorted. */
-#	include <png.h>
-#endif /* WITH_PNG */
 #ifdef WITH_FREETYPE
 #	include <ft2build.h>
 #	include FT_FREETYPE_H
@@ -287,10 +282,6 @@ void SurveyLibraries(JsonRef survey)
 #ifdef WITH_LZO
 	survey["lzo"] = lzo_version_string();
 #endif
-
-#ifdef WITH_PNG
-	survey["png"] = png_get_libpng_ver(nullptr);
-#endif /* WITH_PNG */
 
 #ifdef WITH_SDL2
 	SDL_version sdl2_v;

@@ -30,7 +30,6 @@ extern const Town *_viewport_highlight_town; ///< Currently selected town for co
 void OPENTTD_RUST_CALL openttd_rust_add_child_sprite(uint32_t image, uint32_t pal, int32_t x, int32_t y, bool transparent);
 void OPENTTD_RUST_CALL openttd_rust_add_sortable_sprite(uint32_t image, uint32_t pal, const Coord3D<int32_t> *world, const SpriteBounds *bounds, bool transparent, const SubSprite *sub);
 /** The viewport of a window that closes, or null: it is marked dirty no more. */
-void OPENTTD_RUST_CALL openttd_rust_close_viewport(const ViewportRecord *vp);
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq(const Coord3D<int32_t> *ti, const std::span<const DrawTileSeqStruct> *seq, uint8_t to, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq_in_gui(int32_t x, int32_t y, const std::span<const DrawTileSeqStruct> *seq, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_ground_sprite_at(uint32_t image, uint32_t pal, const Coord3D<int32_t> *offset, const SubSprite *sub, int32_t extra_offs_x, int32_t extra_offs_y);
@@ -44,7 +43,6 @@ void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 void OPENTTD_RUST_CALL openttd_rust_start_sprite_combine();
 /** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
 void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
-void OPENTTD_RUST_CALL openttd_rust_viewport_do_draw(const ViewportRecord *vp, int32_t left, int32_t top, int32_t right, int32_t bottom);
 
 /** Cancel viewport vehicle following, and raise follow location widget if needed. */
 void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, uint16_t window_class);

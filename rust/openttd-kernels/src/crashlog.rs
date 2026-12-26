@@ -56,11 +56,11 @@ use crate::error_func::{abort, terminate};
 use crate::fileio_func::{fio_fopen_file, personal_dir};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::{GameState, ServiceSlot};
-use crate::industrytype::NativeVec;
 use crate::json::Value;
 use crate::local_time::DateTime;
 use crate::map_func::Map;
 use crate::openttd::GameMode;
+use crate::screenshot::{ScreenshotType, full_screenshot_path, make_screenshot};
 use crate::services::{ByteSpan, Services as Shared};
 use crate::{gamelog, stdio, survey};
 use std::ffi::c_void;
@@ -75,9 +75,6 @@ crate::abi::service_table! {
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// `VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI()`.
         pub has_gui: extern "C" fn() -> u8,
-        /// `MakeScreenshot(SC_CRASHLOG, name)`: whether it was made; assigns
-        /// `_full_screenshot_path` to the last argument, a `RustVector<uint8_t>`, on success.
-        pub make_screenshot: extern "C" fn(ByteSpan, *mut c_void) -> u8,
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
         /// `CrashLog::AfterCrashLogCleanup`: stop the music, sound and video drivers.
@@ -595,10 +592,9 @@ fn write_screenshot(log: *mut CrashLog) -> bool {
     }
 
     let filename = create_file_name("", false);
-    let mut path = NativeVec::<u8>::new();
-    let res = (services().make_screenshot)(ByteSpan::of(&filename), (&raw mut path).cast()) != 0;
+    let res = make_screenshot(ScreenshotType::SC_CRASHLOG, &filename, 0, 0);
     if res {
-        with(log, |log| log.screenshot_filename = path.to_vec());
+        with(log, |log| log.screenshot_filename = full_screenshot_path());
     }
     res
 }

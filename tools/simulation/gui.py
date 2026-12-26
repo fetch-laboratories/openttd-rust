@@ -34,7 +34,7 @@ from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
-from .landscape import png_file
+from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
 from .registry import sanitized
 
@@ -235,6 +235,8 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # The files of screenshots that the original must write.
+    screenshots: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -907,6 +909,62 @@ SCRIPTS = {
         ),
         settings={"gui": {"smooth_scroll": "false"}},
     ),
+    # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
+    # window, where the focus goes, and the news that waits for a frame.
+    "gui-windows": Script(
+        "32bpp-optimized",
+        (
+            key("open the small map", "f4", 4),
+            key("open the town directory", "f5", 4),
+            key("open the subsidies", "f6", 4),
+            key("open the stations", "f7", 4),
+            key("open the finances", "f8", 4),
+            key("open the operating profit graph", "f10", 4),
+            key("open the company league", "f11", 4),
+            key("open the industry directory", "f12", 4),
+            key("open the trains", "shift+f1", 4),
+            key("open the road vehicles", "shift+f2", 4),
+            click("operating profit graph: raise it", 300, 71),
+            click("subsidies: raise them", 30, 440),
+            click("stations: raise them", 200, 43),
+            click("operating profit graph: raise it again", 500, 71),
+            click("subsidies: close them, in the middle", 6, 343),
+            key("industry funding: raise it, as it is open", "f12"),
+            click("main toolbar: end the pause", 10, 11),
+            click("industry funding: fund a bank", 187, 285),
+            click("main view: fail to fund it", 560, 420),
+            click("town directory: open the sort orders beside the message", 520, 43),
+            click("stations: raise them, which closes the sort orders", 200, 43),
+            click("error message: close it", 370, 160),
+            key("industry funding: raise it, whose tool is active", "f12"),
+            click("industry funding: close it with its tool", 71, 99),
+            click("town directory: raise it", 500, 29),
+            double_click("town directory: open the keyboard for its filter", 580, 43),
+            click("keyboard: type a letter into the filter", 300, 260),
+            click("town directory: show the town, so the keyboard closes", 440, 56, 60),
+            click("town directory: make it sticky", 632, 29),
+            key("close the windows that are not sticky", "delete"),
+            click("town directory: close it", 416, 29),
+            click("main view: open the town", 320, 226),
+            click("town window: open the local authority", 37, 178),
+            click("town window: rename the town", 17, 29),
+            click("town window: close it with the question", 6, 29),
+            key("close the local authority", "delete"),
+            menu("industries"),
+            click("industries menu: open the industry directory", 360, 28),
+            click("industry directory: show an industry", 60, 80, 60),
+            key("close the industry directory", "delete"),
+            click("main view: open the industry", 320, 255),
+            click("industry window: open its cargo graph", 185, 168),
+            click("industry window: close it with the graph", 6, 29),
+            pause("the game goes on without the closed windows", 90),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: open the station picker", 488, 49),
+            move("station picker: a station under the mouse", 300, 300),
+            click("rail toolbar: close it with the picker and the tool", 291, 29),
+        ),
+        settings={"gui": {"smooth_scroll": "false"}},
+    ),
     # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
     "gui-config-errors": Script(
         "8bpp-optimized",
@@ -1094,6 +1152,31 @@ SCRIPTS = {
         ("CmdBuildRailStation",),
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
+    ),
+    # Every picture the window takes. The game asks before it takes the whole world of this
+    # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.
+    "gui-screenshot": Script(
+        "8bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            menu("help"),
+            click("help menu: open the screenshot window", 560, 78),
+            click("screenshot window: take the screen", 70, 47),
+            click("screenshot window: take the view as it is", 70, 87),
+            click("screenshot window: take a heightmap", 70, 127),
+            click("screenshot window: take a map", 70, 147),
+            click("screenshot window: ask for the whole world", 70, 107),
+            click("the question: answer no", 270, 271),
+            click("screenshot window: ask for the view zoomed in", 70, 67),
+            click("the question: answer yes", 367, 271),
+        ),
+        settings={"misc": {"screenshot_format": "bmp"}},
+        save=ROOT / "migration/saves/road-flooding.sav",
+        screenshots=(
+            "Unnamed, 1955-06-08.bmp",
+            *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
+        ),
     ),
 }
 
@@ -1363,6 +1446,22 @@ def configuration_lines(run_dir: Path) -> list[str]:
     ]
 
 
+def screenshots(run_dir: Path) -> list[Path]:
+    return sorted((run_dir / "screenshot").glob("*"))
+
+
+def screenshot_problem(reference: Path, candidate: Path) -> str | None:
+    """The first file that one game did not write, or not with the same bytes."""
+    folders = (reference, candidate)
+    names = [[path.name for path in screenshots(folder)] for folder in folders]
+    if names[0] != names[1]:
+        return f"{names[0]} -> {names[1]}"
+    for a, b in zip(*map(screenshots, folders), strict=True):
+        if not filecmp.cmp(a, b, shallow=False):
+            return f"{a.name}: {a.stat().st_size} -> {b.stat().st_size} bytes differ"
+    return None
+
+
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     """Inputs that reached nothing, which equal games would not show."""
     record = Record(run_dir)
@@ -1375,6 +1474,9 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     last = record.entries[-1].mark if record.entries else 0
     if last != 2 * len(steps(name)) - 1:
         problems.append(f"it ended in {described(name, last)}")
+    written = tuple(path.name for path in screenshots(run_dir))
+    if set(written) != set(SCRIPTS[name].screenshots):
+        problems.append(f"the original wrote the screenshots {written}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -1408,6 +1510,8 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     parts["configuration"] = first_change(
         configuration_lines(reference), configuration_lines(candidate)
     )
+    if SCRIPTS[name].screenshots:
+        parts["screenshots"] = screenshot_problem(reference, candidate)
     if differing := {part: found for part, found in parts.items() if found}:
         equal = [part for part in parts if part not in differing]
         result["problems"] += [

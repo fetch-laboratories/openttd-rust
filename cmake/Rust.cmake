@@ -151,6 +151,11 @@ if(LZO_FOUND)
     list(APPEND RUST_FEATURES "lzo")
     add_compile_definitions(OPENTTD_RUST_LZO)
 endif()
+# And whether it has zlib (WITH_ZLIB), which zlib.rs calls. services.cpp rejects a game that differs.
+if(ZLIB_FOUND)
+    list(APPEND RUST_FEATURES "zlib")
+    add_compile_definitions(OPENTTD_RUST_ZLIB)
+endif()
 # Local builds compile the crate once: the game links the archive that also holds the native
 # oracles, which add code only. CI and instruction builds keep a game archive without them.
 set(RUST_SHARED_TEST_ARCHIVE OFF)
@@ -310,6 +315,10 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND LZO_FOUND)
     # Likewise; its find module defines no target.
     target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND ZLIB_FOUND)
+    # Likewise.
+    target_link_libraries(openttd_rust INTERFACE ZLIB::ZLIB)
 endif()
 target_compile_definitions(openttd_rust INTERFACE WITH_RUST)
 

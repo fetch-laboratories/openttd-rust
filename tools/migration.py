@@ -100,7 +100,11 @@ CLIPPY_CONFIGURATION = "migration/lints"
 # stop the sanitized candidate being the production body.
 SANITIZER_FLAGS = "-fsanitize=address,undefined -fno-omit-frame-pointer"
 TSAN_FLAGS = "-fsanitize=thread -fno-omit-frame-pointer"
-RUST_SANITIZER_FLAGS = "-Zsanitizer=address -Zub-checks=yes -Cforce-frame-pointers=yes"
+# --cfg openttd_sanitized makes the caching pool free its items (pool.rs, #1533).
+RUST_SANITIZER_FLAGS = (
+    "-Zsanitizer=address -Zub-checks=yes -Cforce-frame-pointers=yes"
+    " --cfg openttd_sanitized"
+)
 BASELINE = json.loads((ROOT / "migration/baseline.json").read_text())
 SCENARIO_COVERAGE_PREFIX: ContextVar[str | None] = ContextVar(
     "scenario_coverage_prefix", default=None
@@ -137,7 +141,7 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,"
         "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,"
         "openttd-kernels/opusfile,openttd-kernels/curl,"
-        "openttd-kernels/liblzma,openttd-kernels/lzo",
+        "openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib",
         *options,
         "--",
         "-D",

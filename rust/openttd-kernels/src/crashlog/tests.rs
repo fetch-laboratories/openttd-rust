@@ -79,16 +79,12 @@ extern "C" fn access_violation_slot(_: *mut c_void) {
     access_violation();
 }
 
-extern "C" fn no_screenshot(_: ByteSpan, _: *mut c_void) -> u8 {
-    0
-}
 extern "C" fn company() -> u8 {
     3
 }
 
 const SERVICES: Services = Services {
     has_gui: crate::test_tables::const_default0,
-    make_screenshot: no_screenshot,
     stop_drivers: crate::test_tables::noop0,
     survey_compiler: fill,
     survey_configuration: fill,

@@ -7,8 +7,7 @@
 //! Entry contract: the game-state mutex is held, except inside a progress call, which
 //! may yield it; the tables a [`GenerationServices`] names are live for the call; `frame`
 //! is the native frame of this call; a [`Template`]'s `data` holds `width * height` bytes
-//! for the life of its sprite cache entry, which no call in `generate_terrain` evicts; and
-//! `file_to_saveload_detailed` addresses the live `_file_to_saveload.ftype.detailed`. Each
+//! for the life of its sprite cache entry, which no call in `generate_terrain` evicts. Each
 //! body takes the map view once, and again after every progress call.
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -20,7 +19,7 @@ use crate::genworld::{
 };
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::SpriteType;
-use crate::heightmap::{HeightmapRotation, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
+use crate::heightmap::{HeightmapRotation, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
 use crate::landscape::TILE_UPDATE_FREQUENCY;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, tile_index_diff_c_by_diag_dir};
@@ -71,8 +70,6 @@ crate::abi::service_table! {
         pub begin_loop: extern "C" fn(*mut LoopStorage) -> *const Loop,
         /// Destroy the storage's native tile loop.
         pub end_loop: extern "C" fn(*mut LoopStorage),
-        /// `&_file_to_saveload.ftype.detailed`.
-        pub file_to_saveload_detailed: *const DetailedFileType,
         /// `IncreaseGeneratingWorldProgress`; false when the progress call aborted generation.
         pub increase_progress: extern "C" fn(*mut OpenTTDGenerationFrame, GenWorldProgress) -> bool,
         /// `CMD_TERRAFORM_LAND`'s tables.
@@ -1340,12 +1337,7 @@ impl World<'_> {
         clippy::too_many_lines,
         reason = "the original's body, with its comments"
     )]
-    fn generate_landscape(
-        &self,
-        frame: *mut OpenTTDGenerationFrame,
-        input: &Input,
-        mode: GenWorldMode,
-    ) -> bool {
+    fn generate_landscape(&self, frame: *mut OpenTTDGenerationFrame, mode: GenWorldMode) -> bool {
         /* Number of steps of landscape generation */
         /// Loading a heightmap
         const GLS_HEIGHTMAP: u32 = 3;
@@ -1372,9 +1364,10 @@ impl World<'_> {
                 return false;
             }
             // `LoadHeightmap`'s first argument, read after the progress call returns.
-            // SAFETY: The module's entry contract.
-            let dft = unsafe { self.a.file_to_saveload_detailed.read() };
-            if !self.load_heightmap(input, dft) {
+            let (dft, filename) = crate::saveload::control::file_to_saveload(|file| {
+                (file.ftype.detailed, file.name.as_slice().to_vec())
+            });
+            if !self.load_heightmap(dft, &filename) {
                 return false;
             }
             if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
@@ -1700,10 +1693,10 @@ impl World<'_> {
 
     /// `LoadHeightmap`: load a heightmap from file and change the map in its current
     /// dimensions to a landscape representing the heightmap. It converts pixels to height.
-    /// The brighter, the higher. `dft` is the type of image file; `input` reads the file
-    /// of the heightmap to be imported.
-    fn load_heightmap(&self, input: &Input, dft: DetailedFileType) -> bool {
-        let Some(image) = crate::heightmap::read_height_map(input, dft, true) else {
+    /// The brighter, the higher. `dft` is the type of image file, and `filename` of the
+    /// heightmap file to be imported.
+    fn load_heightmap(&self, dft: DetailedFileType, filename: &[u8]) -> bool {
+        let Some(image) = crate::heightmap::read_height_map(dft, filename, true) else {
             w::hit(w::GENERATION_LOAD_FAILURE);
             return false;
         };
@@ -2059,19 +2052,18 @@ pub(crate) fn run_tile_loop(a: &GenerationServices) {
     unsafe { crate::tile_loop::run(input.settings, input.services) };
     (a.end_loop)(storage.as_mut_ptr());
 }
-/// `GenerateLandscape(mode)`, with the native heightmap reader `input`; false when the
-/// original returns false or a progress call aborted generation.
+/// `GenerateLandscape(mode)`; false when the original returns false or a progress call aborted
+/// generation.
 /// # Safety
-/// The module's entry contract; `input` is live for the call.
+/// The module's entry contract.
 #[allow(unsafe_code, reason = "the module's entry contract")]
 pub(crate) unsafe fn generate_landscape(
     a: *const GenerationServices,
     frame: *mut OpenTTDGenerationFrame,
-    input: *const Input,
     mode: GenWorldMode,
 ) -> bool {
     // SAFETY: The module's entry contract.
-    unsafe { World::new(&*a) }.generate_landscape(frame, unsafe { &*input }, mode)
+    unsafe { World::new(&*a) }.generate_landscape(frame, mode)
 }
 /// `FlatEmptyWorld(tile_height)`.
 /// # Safety
@@ -2089,19 +2081,19 @@ pub(crate) unsafe fn convert_ground_tiles_into_water_tiles(a: *const GenerationS
     // SAFETY: The module's entry contract.
     unsafe { World::new(&*a) }.convert_ground_tiles_into_water_tiles();
 }
-/// `LoadHeightmap(dft, filename)`, with the native reader `input` of the file; fixtures
-/// call it, and generation through `generate_landscape`.
+/// `LoadHeightmap(dft, filename)`; fixtures call it, and generation through
+/// `generate_landscape`.
 /// # Safety
-/// The module's entry contract; `input` is live for the call.
+/// The module's entry contract.
 #[cfg(feature = "native-test-support")]
 #[allow(unsafe_code, reason = "the module's entry contract")]
 pub(crate) unsafe fn load_heightmap(
     a: *const GenerationServices,
-    input: *const Input,
     dft: DetailedFileType,
+    filename: &[u8],
 ) -> bool {
     // SAFETY: The module's entry contract.
-    unsafe { World::new(&*a) }.load_heightmap(unsafe { &*input }, dft)
+    unsafe { World::new(&*a) }.load_heightmap(dft, filename)
 }
 
 crate::abi::layouts! {

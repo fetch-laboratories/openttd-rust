@@ -76,7 +76,7 @@ struct RustWorldTownScratch { OpenTTDTownFoundingFrame frame; RustRoadCommandCon
 struct RustWorldObjectScratch { CommandCost out, tmp, aux; };
 struct OpenTTDWorldFrame {
 	std::exception_ptr cancellation;
-	std::optional<OpenTTDLandscapeGenerationCall> landscape;
+	std::optional<OpenTTDGenerationFrame> landscape;
 	std::optional<RustWorldTownScratch> town;
 	std::optional<OpenTTDIndustryGenerationContext> industry;
 	std::optional<RustWorldObjectScratch> objects;
@@ -111,8 +111,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.close_windows = []() noexcept { CloseAllNonVitalWindows(); },
 		.dedicated = RustNetworkDedicated,
 		.exit_game = RustExitGame,
-		.hide_windows = []() noexcept { HideVitalWindows(); },
-		.modal = RustHasModalProgress,
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
 		.reset_windows = RustResetWindowSystem,
 		.set_exit = RustSetExitGame,
@@ -130,8 +128,8 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.industry_begin = [](OpenTTDWorldFrame *f) noexcept { return &f->industry.emplace(); },
 		.industry_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->industry->cancellation; f->industry.reset(); },
 		.initialize = [](OpenTTDWorldSetupFrame *f, uint32_t x, uint32_t y, bool reset) noexcept { try { InitializeGame(x, y, true, reset); } catch (...) { f->cancellation = std::current_exception(); return false; } return true; },
-		.landscape_begin = [](OpenTTDWorldFrame *f) noexcept { auto &c = f->landscape.emplace(); return OpenTTDWorldLandscape{&c.frame, &c.heightmap.view}; },
-		.landscape_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->landscape->frame.cancellation; f->landscape.reset(); return !f->cancellation; },
+		.landscape_begin = [](OpenTTDWorldFrame *f) noexcept { return &f->landscape.emplace(); },
+		.landscape_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->landscape->cancellation; f->landscape.reset(); return !f->cancellation; },
 		.object_begin = [](OpenTTDWorldFrame *f) noexcept { auto &o = f->objects.emplace(); return OpenTTDWorldObject{RustCommandCost(&o.out), RustCommandCost(&o.tmp), RustCommandCost(&o.aux)}; },
 		.object_end = [](OpenTTDWorldFrame *f) noexcept { f->objects.reset(); },
 		.script_unwind = [](OpenTTDWorldFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->cancellation); },

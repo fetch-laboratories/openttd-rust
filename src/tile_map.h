@@ -50,19 +50,6 @@ inline void SetTileHeight(Tile tile, uint height)
 }
 
 /**
- * Returns the height of a tile in pixels.
- *
- * This function returns the height of the northern corner of a tile in pixels.
- *
- * @param tile The tile to get the height
- * @return The height of the tile in pixel
- */
-inline uint TilePixelHeight(Tile tile)
-{
-	return TileHeight(tile) * TILE_HEIGHT;
-}
-
-/**
  * Get the tiletype of a given tile.
  *
  * @param tile The tile to get the TileType
