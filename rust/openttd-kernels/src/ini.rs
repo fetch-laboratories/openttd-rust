@@ -11,7 +11,6 @@ use crate::debug::{Bytes, debug};
 use crate::fileio_func::error_message;
 use crate::ini_type::IniLoadFile;
 use crate::owned_record::Owned;
-use crate::services::ByteSpan;
 use crate::stdio::{FileHandle, ottd2fs};
 
 /// The text `IniFile::SaveToDisk` writes, before the runtime translates its line ends.
@@ -88,20 +87,6 @@ pub(crate) fn save_to_disk(ini: &IniLoadFile, filename: &[u8]) -> bool {
     }
 
     true
-}
-
-/// `IniFile::SaveToDisk`.
-///
-/// # Safety
-/// `ini` is live, and `filename` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_file_save_to_disk(
-    ini: &IniLoadFile,
-    filename: ByteSpan,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(save_to_disk(ini, unsafe { filename.bytes() }))
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ use super::{
 };
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::{Searchpath, Subdirectory};
+use crate::hotkeys::set_hotkeys_file;
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
 use crate::settings::config::{CONFIG_FILE, FAVS_FILE, PRIVATE_FILE, SECRETS_FILE, file_name};
@@ -31,9 +32,6 @@ crate::abi::shared_records! {
         /// The `DetermineBasePaths` of `win32.cpp`, which stores its paths through
         /// `openttd_rust_set_searchpath`; unused where Rust has the body.
         pub determine_base_paths: PathCallback => "OpenTTDPathCallback",
-        /// Set `_hotkeys_file` from the directory of the configuration, which
-        /// ends in a separator unless it is empty.
-        pub set_config_dir: PathCallback => "OpenTTDPathCallback",
     }
 }
 
@@ -51,7 +49,6 @@ struct Setup<'a> {
     /// Rust has the Unix body.
     #[cfg(windows)]
     determine_base_paths: PathCallback,
-    set_config_dir: PathCallback,
 }
 
 /// `IsValidSearchPath`: whether the given search path is a valid search path.
@@ -437,6 +434,7 @@ fn set_config_files(config_dir: &[u8], without_config_file: bool) {
             unsafe { *file.get() = NativeVec::from_vec([config_dir, name].concat()) };
         }
     }
+    set_hotkeys_file([config_dir, b"hotkeys.cfg"].concat());
     set_windows_file([config_dir, b"windows.cfg"].concat());
 }
 
@@ -493,7 +491,6 @@ fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
     debug!(misc, 1, "{} found as config directory", Bytes(&config_dir));
 
     set_config_files(&config_dir, setup.config_file.is_empty());
-    (setup.set_config_dir)(ByteSpan::of(&config_dir));
     crate::highscore::set_highscore_file([&*config_dir, b"hs.dat"].concat());
 
     let personal_dir = if config_home.as_ref() == Some(&config_dir) {
@@ -594,7 +591,6 @@ pub unsafe extern "C" fn openttd_rust_determine_paths(
         config_file: file_name(&CONFIG_FILE),
         #[cfg(windows)]
         determine_base_paths: setup.determine_base_paths,
-        set_config_dir: setup.set_config_dir,
     };
     // SAFETY: This function's contract.
     determine_paths(unsafe { exe.bytes() }, only_local_path, &setup);

@@ -6,8 +6,8 @@
  */
 
 //! What the window system does with windows (`window.cpp`): closing, focus, highlights, news for
-//! windows and repainting. Their list is in [`list`], what other modules call in `window_func.rs`.
-//! Opening, placing and input are still C++.
+//! windows and repainting. Their list is in [`list`], the keyboard in `input`, what happens in each
+//! frame in [`update`], and what other modules call in `window_func.rs`. The mouse is still C++.
 //!
 //! Every call of a handler can close, open, raise or resize any window, also its own. So no
 //! reference to a record or a member spans one: each member is loaded where the original reads it.
@@ -15,9 +15,11 @@
 
 pub(crate) mod desc;
 mod exports;
+mod input;
 pub(crate) mod list;
 pub(crate) mod opening;
 pub(crate) mod placing;
+pub(crate) mod update;
 
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;

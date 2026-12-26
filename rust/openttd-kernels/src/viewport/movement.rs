@@ -177,7 +177,7 @@ fn set_viewport_position(w: WindowRef, vp: ViewportRef, x: i32, y: i32) {
 
 /// `IsPtInWindowViewport`: whether a place on the screen is inside the viewport.
 #[expect(clippy::cast_sign_loss, reason = "IsInsideMM compares `size_t`s")]
-fn is_pt_in_viewport(vp: ViewportRef, x: i32, y: i32) -> bool {
+pub(crate) fn is_pt_in_viewport(vp: ViewportRef, x: i32, y: i32) -> bool {
     let inside = |at: i32, start: i32, size: i32| {
         is_inside_mm(
             at as usize,
@@ -447,7 +447,7 @@ pub(crate) fn constrain_all_viewports_zoom() {
 
 /// `ViewportData::CancelFollow`: cancel viewport vehicle following, and raise follow location
 /// widget if needed. `window_class` is that of the window of this viewport.
-fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
+pub(crate) fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
     if vp.follow_vehicle() == VehicleID::Invalid {
         return;
     }

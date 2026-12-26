@@ -54,7 +54,8 @@ inline void CloseWindowById(WindowClass cls, WindowNumber number, bool force = t
 inline void CloseWindowByClass(WindowClass cls, int data = 0) { openttd_rust_close_window_by_class(cls, data); }
 
 inline bool EditBoxInGlobalFocus() { return openttd_rust_edit_box_in_global_focus() != 0; }
-bool FocusedWindowIsConsole();
+inline bool FocusedWindowIsConsole() { return openttd_rust_focused_window_is_console() != 0; }
+inline bool CanContinueRealtimeTick() { return openttd_rust_can_continue_realtime_tick() != 0; }
 Point GetCaretPosition();
 
 #endif /* WINDOW_FUNC_H */

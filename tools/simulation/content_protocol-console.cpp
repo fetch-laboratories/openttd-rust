@@ -103,7 +103,11 @@ static void Pump()
 		_pumps++;
 	}
 	_pump_ended.notify_all();
+#ifdef WITH_RUST
+	openttd_rust_window_elapsed(10);
+#else
 	TimerManager<TimerWindow>::Elapsed(std::chrono::milliseconds(10));
+#endif
 	std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 

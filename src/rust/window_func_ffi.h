@@ -22,6 +22,7 @@ extern Window *_mouseover_last_w;   ///< Window of the last OnMouseOver event.
 void OPENTTD_RUST_CALL openttd_rust_align_initial_construction_toolbar(int32_t window_width, Point &pt);
 void OPENTTD_RUST_CALL openttd_rust_bring_window_to_front(OpenTTDWindow *w, bool dirty);
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
+uint8_t OPENTTD_RUST_CALL openttd_rust_can_continue_realtime_tick();
 void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_company_windows(uint8_t id);
 void OPENTTD_RUST_CALL openttd_rust_close_non_vital_windows();
@@ -33,6 +34,7 @@ void OPENTTD_RUST_CALL openttd_rust_ensure_visible_caption(OpenTTDWindow *w, int
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_class(WindowClass cls);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_id(WindowClass cls, int32_t number);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_from_pt(int32_t x, int32_t y);
+uint8_t OPENTTD_RUST_CALL openttd_rust_focused_window_is_console();
 int32_t OPENTTD_RUST_CALL openttd_rust_get_main_view_bottom();
 int32_t OPENTTD_RUST_CALL openttd_rust_get_main_view_top();
 Window *OPENTTD_RUST_CALL openttd_rust_get_main_window();
@@ -41,7 +43,6 @@ void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_init_window_system();
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass cls, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
-void OPENTTD_RUST_CALL openttd_rust_process_scheduled_window_events();
 void OPENTTD_RUST_CALL openttd_rust_position_main_toolbar(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_network_chat_window(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_news_message(OpenTTDWindow *w);
