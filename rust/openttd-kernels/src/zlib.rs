@@ -7,7 +7,7 @@
 //! either of them between calls.
 
 use std::ffi::{CStr, c_char, c_int, c_uint, c_ulong, c_void};
-use std::ptr::null_mut;
+use std::ptr::{NonNull, null_mut};
 
 /// `z_stream`.
 #[repr(C)]
@@ -98,10 +98,14 @@ fn bounded(length: usize) -> c_uint {
     c_uint::try_from(length).unwrap_or(c_uint::MAX)
 }
 
-impl Stream {
+/// The library's record in memory of its own. The library's state points back at the record, so
+/// it is read and written only through the pointer that the library got.
+struct Record(NonNull<Stream>);
+
+impl Record {
     /// A stream without buffers, which uses the library's own allocator.
-    const fn new() -> Self {
-        Self {
+    fn new() -> Self {
+        let stream = Box::new(Stream {
             next_in: std::ptr::null(),
             avail_in: 0,
             total_in: 0,
@@ -116,45 +120,65 @@ impl Stream {
             data_type: 0,
             adler: 0,
             reserved: 0,
-        }
+        });
+        Self(NonNull::from(Box::leak(stream)))
     }
 
     /// Run one call of the library on `input` and `output`.
+    #[expect(unsafe_code, reason = "fields of the record this value owns")]
     fn step(
         &mut self,
         input: &[u8],
         output: &mut [u8],
-        call: impl FnOnce(&mut Self) -> c_int,
+        call: impl FnOnce(*mut Stream) -> c_int,
     ) -> Step {
+        let stream = self.0.as_ptr();
         let (avail_in, avail_out) = (bounded(input.len()), bounded(output.len()));
-        self.next_in = input.as_ptr();
-        self.avail_in = avail_in;
-        self.next_out = output.as_mut_ptr();
-        self.avail_out = avail_out;
-        let status = Status(call(self));
-        let step = Step {
-            status,
-            read: (avail_in - self.avail_in) as usize,
-            written: (avail_out - self.avail_out) as usize,
-        };
-        // The buffers end with this call.
-        self.next_in = std::ptr::null();
-        self.avail_in = 0;
-        self.next_out = null_mut();
-        self.avail_out = 0;
-        step
+        // SAFETY: The record is live and only this value reaches it. No reference to it is held
+        // over the call, in which the library uses it.
+        unsafe {
+            (*stream).next_in = input.as_ptr();
+            (*stream).avail_in = avail_in;
+            (*stream).next_out = output.as_mut_ptr();
+            (*stream).avail_out = avail_out;
+            let status = Status(call(stream));
+            let step = Step {
+                status,
+                read: (avail_in - (*stream).avail_in) as usize,
+                written: (avail_out - (*stream).avail_out) as usize,
+            };
+            // The buffers end with this call.
+            (*stream).next_in = std::ptr::null();
+            (*stream).avail_in = 0;
+            (*stream).next_out = null_mut();
+            (*stream).avail_out = 0;
+            step
+        }
     }
 
     /// `msg`: the library's text for its last error.
     #[expect(unsafe_code, reason = "a view of the library's constant text")]
     fn message(&self) -> Option<&'static CStr> {
-        // SAFETY: The library points `msg` at nothing or at one of its string constants.
-        (!self.msg.is_null()).then(|| unsafe { CStr::from_ptr(self.msg) })
+        // SAFETY: The record is live, and the library points `msg` at nothing or at one of its
+        // string constants.
+        unsafe {
+            let msg = (*self.0.as_ptr()).msg;
+            (!msg.is_null()).then(|| CStr::from_ptr(msg))
+        }
     }
 }
 
-/// A stream that compresses. Its record is boxed because the library's state points back at it.
-pub(crate) struct Deflate(Box<Stream>);
+impl Drop for Record {
+    #[expect(unsafe_code, reason = "frees the record this value owns")]
+    fn drop(&mut self) {
+        // SAFETY: `new` made the record from a box. Its stream has ended or was never opened, so
+        // the library no longer points at it.
+        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
+    }
+}
+
+/// A stream that compresses.
+pub(crate) struct Deflate(Record);
 
 impl Deflate {
     /// `deflateInit2` with the default level, memory and strategy, and a window of
@@ -173,11 +197,11 @@ impl Deflate {
                 stream_size: c_int,
             ) -> c_int;
         }
-        let mut stream = Box::new(Stream::new());
-        // SAFETY: The stream is the library's record, which stays in its box until it is ended.
+        let stream = Record::new();
+        // SAFETY: The stream is the library's record, which stays in its place until it is ended.
         let status = Status(unsafe {
             deflateInit2_(
-                &raw mut *stream,
+                stream.0.as_ptr(),
                 DEFAULT_COMPRESSION,
                 DEFLATED,
                 window_bits,
@@ -218,12 +242,12 @@ impl Drop for Deflate {
             fn deflateEnd(strm: *mut Stream) -> c_int;
         }
         // SAFETY: The value owns the open stream and ends it once.
-        unsafe { deflateEnd(&raw mut *self.0) };
+        unsafe { deflateEnd(self.0.0.as_ptr()) };
     }
 }
 
-/// A stream that decompresses, boxed likewise.
-pub(crate) struct Inflate(Box<Stream>);
+/// A stream that decompresses.
+pub(crate) struct Inflate(Record);
 
 impl Inflate {
     /// `inflateInit2` with a window of `1 << window_bits` bytes, or with 0 of the size that the
@@ -238,10 +262,15 @@ impl Inflate {
                 stream_size: c_int,
             ) -> c_int;
         }
-        let mut stream = Box::new(Stream::new());
+        let stream = Record::new();
         // SAFETY: As in `Deflate::new`.
         let status = Status(unsafe {
-            inflateInit2_(&raw mut *stream, window_bits, VERSION.as_ptr(), STREAM_SIZE)
+            inflateInit2_(
+                stream.0.as_ptr(),
+                window_bits,
+                VERSION.as_ptr(),
+                STREAM_SIZE,
+            )
         });
         if status == Status::OK {
             Ok(Self(stream))
@@ -275,7 +304,7 @@ impl Drop for Inflate {
             fn inflateEnd(strm: *mut Stream) -> c_int;
         }
         // SAFETY: The value owns the open stream and ends it once.
-        unsafe { inflateEnd(&raw mut *self.0) };
+        unsafe { inflateEnd(self.0.0.as_ptr()) };
     }
 }
 
