@@ -59,6 +59,7 @@ KEYS = {
     **{str((i + 1) % 10): (30 + i, ord(str((i + 1) % 10))) for i in range(10)},
     **{f"f{i + 1}": (58 + i, 0x4000003A + i) for i in range(12)},
     **{"return": (40, 13), "escape": (41, 27), "backspace": (42, 8), "space": (44, 32)},
+    **{"backquote": (53, 96), "pause": (72, 0x40000048)},
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
@@ -1043,6 +1044,113 @@ pref_width = 100
 """
         },
     ),
+    # Keys: which window, list or edit box gets each, what `hotkeys.cfg` makes of them, and what
+    # the timers of windows do.
+    "gui-keys": Script(
+        "32bpp-optimized",
+        (
+            key("a key of two global lists: the first opens the sign list", "k"),
+            key("the same key again", "k"),
+            text("sign list: a letter that is a hotkey goes to the filter", "k"),
+            key("sign list: clear the filter", "escape"),
+            key("sign list: leave the empty filter", "escape"),
+            key("close the sign list", "delete"),
+            key("a global key opens the landscaping toolbar", "w"),
+            key("landscaping toolbar: its global key as its own", "q"),
+            key("landscaping toolbar: a key of its own", "u"),
+            key("stop placing", "escape"),
+            key("close the landscaping toolbar", "delete"),
+            key("a key of the main window goes before the toolbar's", "f5"),
+            key("the same key takes it back", "f5"),
+            key("a key that the main window refuses reaches the toolbar", "f8"),
+            key("close the finances", "delete"),
+            unseen(key("a key of an item without a value", "f6")),
+            unseen(key("a key of an item with an empty value", "f7")),
+            unseen(key("the default key of a changed item", "f12")),
+            key("the new key of that item opens the industry funding", "ctrl+shift+j"),
+            key("open the town directory", "n"),
+            unseen(key("town directory: focus the filter", "f")),
+            text("town directory: filter", "fun"),
+            unseen(key("town directory: an arrow moves the caret alone", "left", 4)),
+            key("town directory: a key the filter does not take", "f9"),
+            key(
+                "town directory: delete goes to the filter, which keeps the focus",
+                "delete",
+            ),
+            key("town directory: clear the filter", "escape"),
+            unseen(key("town directory: leave the empty filter", "escape")),
+            key("close all", "delete"),
+            with_ctrl(unseen(pause("Ctrl alone, whose key nothing has", 10))),
+            key("a global key opens the rail toolbar", "a"),
+            with_ctrl(pause("rail toolbar: Ctrl alone turns to removing", 10)),
+            click("main view: remove a rail where there is none", 120, 400),
+            pause("the error closes itself", 420),
+            key("rail toolbar: a second key of an item", "5"),
+            key("close the rail toolbar", "delete"),
+            key("scroll to the right", "right", held=15),
+            key("scroll faster to the right", "shift+right", held=15),
+            key("scroll up", "up", held=15),
+            key("scroll faster down", "shift+down", held=15),
+            key("scroll to the left", "left", held=15),
+            key("open the console", "backquote", 20),
+            text("console: type a command", "echo f5"),
+            key("console: delete a letter", "backspace"),
+            key("console: accept", "return"),
+            text("console: the typed key closes it", "`", 20),
+            key("open the town directory again", "n"),
+            unseen(click("town directory: enter the filter by a click", 180, 43)),
+            click("town directory: open the keyboard on the screen", 180, 43),
+            text("keyboard on the screen: type", "dun"),
+            key("keyboard on the screen: accept", "return"),
+            key("close all", "delete"),
+            click("main toolbar: zoom out", 430, 11, 2),
+            pause("main toolbar: the button rises after its timeout", 40),
+        ),
+        settings={"gui": {"auto_scrolling": 0}},
+        # The console's first lines, which are cleared, name the build. The keys are names that the
+        # original knows, in both spellings, and does not know, and keys that several lists claim.
+        files={
+            "scripts/autoexec.scr": "clear\n",
+            "hotkeys.cfg": """\
+[scenedit_maintoolbar]
+pause = SHIFT+A,CTRL+A,ALT+A,META+A,GLOBAL+A,GLOBAL+SHIFT+CTRL+ALT+META+Z
+fastforward = ESC,BACKSPACE,INS,DEL,PAGEUP,PAGEDOWN,END,HOME,RETURN,SPACE
+settings = F12,F11,F10,F9,F8,F7,F6,F5,F4,F3,F2,F1,BACKQUOTE,PAUSE
+saveload = NUM_DIV,NUM_MUL,NUM_MINUS,NUM_PLUS,NUM_ENTER,NUM_DOT
+gen_land = SLASH,SEMICOLON,EQUALS,L_BRACKET,BACKSLASH,R_BRACKET,SINGLEQUOTE,COMMA,PERIOD,MINUS
+gen_town = /,;,=,[,\\,],',.,-
+gen_industry = shift+f1, Ctrl + a ,\tz,0,9,!,~
+build_road = NOPE,A+B,AB,F13,,+,SHIFT+NOPE,Q
+build_tram = A,A,a
+build_docks = SHIFT+
+build_trees = SHIFT+CTRL
+build_sign = \u00e9,A\u00e9
+music
+land_info =
+terraform = "CTRL+L"
+
+[no_such_list]
+pause = F1
+
+[global]
+no_such_item = F1
+toggle_transparency = F5
+close_news = F8
+
+[signlist]
+focus_filter_box = GLOBAL+K
+
+[terraform]
+lower = GLOBAL+K,GLOBAL+Q
+
+[maintoolbar]
+town_list = N,F5
+subsidies
+station_list =
+industry_list = CTRL+SHIFT+J
+""",
+        },
+    ),
     # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
     "gui-config-errors": Script(
         "8bpp-optimized",
@@ -1339,6 +1447,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if script.newgrf_lookups:
         newgrf_drawing.install_lookups(run_dir)
     for file, contents in script.files.items():
+        (run_dir / file).parent.mkdir(exist_ok=True)
         (run_dir / file).write_text(contents)
 
 
@@ -1527,12 +1636,12 @@ def first_change(reference: list[str], candidate: list[str]) -> str | None:
 
 
 def configuration_lines(run_dir: Path) -> list[str]:
-    """Every line of the configuration files the game wrote, but for the two that name
-    the build."""
+    """Every line of the configuration files the game wrote, byte for byte, but for the two
+    that name the build."""
     return [
         f"{path.name}: {line}"
         for path in sorted(run_dir.glob("*.cfg"))
-        for line in path.read_text().splitlines()
+        for line in path.read_bytes().decode("latin-1").split("\n")
         if not line.startswith(("version_string = ", "version_number = "))
     ]
 
