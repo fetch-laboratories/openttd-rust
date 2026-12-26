@@ -99,11 +99,12 @@ def open_own_game(
     folder: Path,
     env: Mapping[str, str],
     output: int = subprocess.PIPE,
+    cwd: Path | None = None,
 ) -> subprocess.Popen[str]:
-    """Start a game that a module talks to, in its own `folder`."""
+    """Start a game that a module talks to, in its own `folder` or in `cwd`."""
     return subprocess.Popen(
         command,
-        cwd=folder,
+        cwd=cwd or folder,
         env={**env, **sanitizer_environment(folder)},
         stdin=subprocess.PIPE,
         stdout=output,
