@@ -407,12 +407,8 @@ impl MovementServices {
     ) -> i32 {
         Context { s: self, world }.get_slope_pixel_z(x, y, ground_vehicle)
     }
-    /// `GetSlopePixelZOutsideMap`: return the world Z coordinate at a point,
-    /// which may lie outside the map.
-    pub(crate) fn get_slope_pixel_z_outside_map(&self, x: i32, y: i32) -> i32 {
-        self.get_slope_pixel_z_outside_map_in(&World::new(self.shared()), x, y)
-    }
-    /// `GetSlopePixelZOutsideMap` for a caller that already holds the map view.
+    /// `GetSlopePixelZOutsideMap`: return the world Z coordinate at a point, which may lie outside
+    /// the map, for a caller that already holds the map view.
     pub(crate) fn get_slope_pixel_z_outside_map_in(
         &self,
         world: &World<'_>,
@@ -485,16 +481,6 @@ pub unsafe extern "C" fn openttd_rust_movement_pixel_z(
     ground_vehicle: bool,
 ) -> i32 {
     unsafe { &*s }.get_slope_pixel_z(x, y, ground_vehicle)
-}
-/// # Safety
-/// Same as the in-map entry; outside coordinates never access an invalid tile.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_outside_z(
-    s: *const MovementServices,
-    x: i32,
-    y: i32,
-) -> i32 {
-    unsafe { &*s }.get_slope_pixel_z_outside_map(x, y)
 }
 /// # Safety
 /// Immutable table, live tile; callbacks may reenter without a world borrow.

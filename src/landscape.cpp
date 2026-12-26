@@ -220,19 +220,6 @@ int GetSlopePixelZ(int x, int y, bool ground_vehicle)
 }
 
 /**
- * Return world \c z coordinate of a given point of a tile,
- * also for tiles outside the map (virtual "black" tiles).
- *
- * @param x World X coordinate in tile "units", may be outside the map.
- * @param y World Y coordinate in tile "units", may be outside the map.
- * @return World Z coordinate at tile ground level, including slopes and foundations.
- */
-int GetSlopePixelZOutsideMap(int x, int y)
-{
-	return openttd_rust_movement_outside_z(&GetRustMovementServices(), x, y);
-}
-
-/**
  * Determine the Z height of a corner relative to TileZ.
  *
  * @pre The slope must not be a halftile slope.

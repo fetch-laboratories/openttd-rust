@@ -312,15 +312,14 @@ fn clamp_viewport_to_map(world: &World<'_>, vp: ViewportRef, scroll: Point) -> P
 /// the clamped distances to move in the highest and in the lowest dimension.
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
     reason = "the original's conversions: the product with a `double` to `int64_t`, and the operands of `Clamp` and the results to `int`"
 )]
 fn clamp_smooth_scroll(
     map: Map,
     size_y: u32,
     delta_ms: u32,
-    delta_hi: i64,
-    delta_lo: i64,
+    delta_hi: i32,
+    delta_lo: i32,
 ) -> (i32, i32) {
     /// A tile is 64 pixels in width at 1x zoom; viewport coordinates are in 4x zoom.
     const PIXELS_PER_TILE: i32 = TILE_PIXELS * 2 * ZOOM_BASE;
@@ -328,7 +327,7 @@ fn clamp_smooth_scroll(
     native_assert!(delta_hi != 0);
 
     // Move at most 75% of the distance every 30ms, for a smooth experience
-    let delta_left = (delta_hi as f64 * 0.75_f64.powf(f64::from(delta_ms) / 30.0)) as i64;
+    let delta_left = (f64::from(delta_hi) * 0.75_f64.powf(f64::from(delta_ms) / 30.0)) as i64;
     // Move never more than 16 tiles per 30ms.
     let distance = (16 * PIXELS_PER_TILE)
         .cast_unsigned()
@@ -338,13 +337,14 @@ fn clamp_smooth_scroll(
 
     // We never go over the max_scroll speed.
     let delta_hi_clamped = clamp(
-        delta_hi.wrapping_sub(delta_left) as i32,
+        (i64::from(delta_hi) - delta_left) as i32,
         max_scroll.wrapping_neg(),
         max_scroll,
     );
     // The lower delta is in ratio of the higher delta, so we keep going straight at the
     // destination.
-    let delta_lo_clamped = (delta_lo.wrapping_mul(i64::from(delta_hi_clamped)) / delta_hi) as i32;
+    let delta_lo_clamped =
+        (i64::from(delta_lo) * i64::from(delta_hi_clamped) / i64::from(delta_hi)) as i32;
 
     // Ensure we always move (delta_hi can't be zero).
     if delta_hi_clamped == 0 {
@@ -395,7 +395,7 @@ pub(crate) fn update_viewport_position(w: WindowRef, delta_ms: u32) {
         if settings_client().gui.smooth_scroll.get() {
             let clamped = |hi: i32, lo: i32| {
                 let (map, size_y) = (world.dimensions, world.size_y());
-                clamp_smooth_scroll(map, size_y, delta_ms, hi.into(), lo.into())
+                clamp_smooth_scroll(map, size_y, delta_ms, hi, lo)
             };
             let (x, y) = if delta.x.wrapping_abs() > delta.y.wrapping_abs() {
                 clamped(delta.x, delta.y)
@@ -795,13 +795,13 @@ mod tests {
                 },
             );
             // Along that border, whose places are 8 and 4 apart. A step of 1 is beyond it.
-            for (dx, dy) in [(8, 4), (16, 8), (-8, -4), (24, 12)] {
+            for (dx, dy) in [(-8, 4), (-16, 8), (-24, 12), (8, -4)] {
                 let to = Point {
                     x: start.x + dx,
                     y: start.y + dy,
                 };
                 let dest = clamp_viewport_to_map(&world, vp, to);
-                let delta = (i64::from(dest.x - start.x), i64::from(dest.y - start.y));
+                let delta = (dest.x - start.x, dest.y - start.y);
                 if delta == (0, 0) || start != clamp_viewport_to_map(&world, vp, start) {
                     continue;
                 }

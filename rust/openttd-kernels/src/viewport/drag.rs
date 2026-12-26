@@ -233,7 +233,7 @@ fn calc_heightdiff(
         }
         _ => {
             // All other types, this is mostly only line/autorail
-            let odd = distance % 2 != 0; // we're only interested if the distance is even or uneven
+            let odd = !distance.is_multiple_of(2); // we're only interested if the distance is even or uneven
             let mut style = style & Style::HT_DIR_MASK;
             native_assert!(style.to_underlying() < Style::HT_DIR_END.to_underlying());
 

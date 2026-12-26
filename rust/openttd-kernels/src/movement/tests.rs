@@ -8,7 +8,7 @@
 //! no candidate function or output contributed an expected value.
 
 use super::MovementServices;
-use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
+use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World, fixture};
 use crate::road_type::RoadBits;
 use crate::services::Services;
 use crate::slope_type::Slope;
@@ -170,7 +170,11 @@ fn extreme_coordinates_match_original() {
                 {
                     // Initialized tables and allocation remain live for this
                     // entry; callbacks neither reset nor yield the map.
-                    let actual = movement.get_slope_pixel_z_outside_map(x, y);
+                    let actual = movement.get_slope_pixel_z_outside_map_in(
+                        &World::new(movement.shared()),
+                        x,
+                        y,
+                    );
                     assert_eq!(
                         actual,
                         expected[3 + index],
