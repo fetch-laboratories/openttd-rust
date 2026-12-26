@@ -3121,6 +3121,15 @@ static const IntervalTimer<TimerWindow> white_border_interval(std::chrono::milli
 	}
 });
 
+/** Rust runs the timers of the windows (timer_window.rs) and relays an exception of a callback. */
+template <>
+bool TimerManager<TimerWindow>::Elapsed(TimerWindow::TElapsed delta)
+{
+	std::exception_ptr exception;
+	if (openttd_rust_window_elapsed(delta.count(), &exception) == 0) std::rethrow_exception(exception);
+	return true;
+}
+
 /**
  * Update the continuously changing contents of the windows, such as the viewports
  */

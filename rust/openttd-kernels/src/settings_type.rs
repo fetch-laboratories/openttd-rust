@@ -44,6 +44,12 @@ impl SettingsProfile {
     pub const SP_EASY: Self = Self(0);
     /// No profile, special "custom" highscore.
     pub const SP_CUSTOM: Self = Self(3);
+    /// End of saved highscore tables.
+    pub const SP_SAVED_HIGHSCORE_END: Self = Self(4);
+    /// Special "multiplayer" highscore. Not saved, always specific to the current game.
+    pub const SP_MULTIPLAYER: Self = Self::SP_SAVED_HIGHSCORE_END;
+    /// End of highscore tables.
+    pub const SP_HIGHSCORE_END: Self = Self(5);
 }
 
 crate::abi::shared_records! {

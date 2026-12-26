@@ -16,13 +16,11 @@
 #include "depot_base.h"
 #include "station_base.h"
 #include "newgrf_engine.h"
-#include "newgrf_sound.h"
 #include "strings_func.h"
 #include "window_func.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 #include "vehicle_func.h"
-#include "sound_func.h"
 #include "ai/ai.hpp"
 #include "game/game.hpp"
 #include "engine_base.h"
@@ -119,21 +117,6 @@ void Ship::GetImage(Direction direction, EngineImageType image_type, VehicleSpri
 
 	assert(IsValidImageIndex<VEH_SHIP>(spritenum));
 	result->Set(_ship_sprites[spritenum] + direction);
-}
-
-
-/**
- * Update the caches of this ship.
- */
-void Ship::UpdateCache()
-{
-	openttd_rust_ship_cache(RustVehicle(this), &GetRustShipServices(), &GetRustSharedServices());
-}
-
-void Ship::PlayLeaveStationSound(bool force) const
-{
-	if (PlayVehicleSound(this, VSE_START, force)) return;
-	SndPlayVehicleFx(ShipVehInfo(this->GetEngineType())->sfx, this);
 }
 
 void Ship::UpdateDeltaXY()

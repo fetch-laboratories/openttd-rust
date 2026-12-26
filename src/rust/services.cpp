@@ -153,10 +153,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_pool = &_station_pool.descriptor,
 	.vehicle_pool = &_vehicle_pool.descriptor,
 	/* NewGRF files and callbacks. */
-	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
-	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
-	.sound_entries_destroy = [](SoundEntry *first, size_t count) noexcept { std::destroy_n(first, count); },
-	.sound_entries_relocate = [](SoundEntry *target, SoundEntry *source, size_t count) noexcept { std::uninitialized_move_n(source, count, target); std::destroy_n(source, count); },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
 	.init_thread = [](OpenTTDByteSpan name) noexcept {
@@ -171,12 +167,10 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		return reinterpret_cast<const uint8_t *>(str.data());
 	},
 	.utf8_length = RustUtf8Length,
-	/* Presentation: sound, dirty marks and cost animation. */
+	/* Presentation: dirty marks and cost animation. */
 	.cost_animation = RustCostOrIncomeAnimation,
 	.mark_dirty = RustMarkTileDirty,
 	.mark_dirty_height = RustMarkTileDirtyHeight,
-	.play_sound = RustPlayTileSound,
-	.play_tile_sound = RustGRFPlayTileSound,
 	.screen_dirty = RustScreenDirty,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,

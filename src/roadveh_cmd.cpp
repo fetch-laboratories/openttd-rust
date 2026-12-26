@@ -15,7 +15,6 @@
 #include "station_base.h"
 #include "company_func.h"
 #include "articulated_vehicles.h"
-#include "newgrf_sound.h"
 #include "strings_func.h"
 #include "tunnelbridge_map.h"
 #include "timer/timer_game_calendar.h"
@@ -191,17 +190,6 @@ void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs
  * @return Length of the given road vehicle.
  */
 
-
-/**
- * Update the cache of a road vehicle.
- * @param v Road vehicle needing an update of its cache.
- * @param same_length should length of vehicles stay the same?
- * @pre \a v must be first road vehicle.
- */
-void RoadVehUpdateCache(RoadVehicle *v, bool same_length)
-{
-	openttd_rust_road_update_cache(RustVehicle(v), v->GetRustState(), same_length, &GetRoadLeaves());
-}
 
 
 /**

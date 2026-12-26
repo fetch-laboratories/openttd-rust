@@ -247,10 +247,15 @@ static const OpenTTDWindowServices _rust_window_services{
 	.set_window_classes_dirty = [](uint16_t cls) noexcept { SetWindowClassesDirty(static_cast<WindowClass>(cls)); },
 	.set_window_dirty = [](uint16_t cls, int32_t number) noexcept { SetWindowDirty(static_cast<WindowClass>(cls), number); },
 	.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget_index) noexcept { SetWindowWidgetDirty(static_cast<WindowClass>(cls), number, widget_index); },
+	.window_from_back = [](const Window *previous) noexcept -> const Window * {
+		Window::IteratorToFront it = previous == nullptr ? Window::IterateFromBack{}.begin() : ++Window::IteratorToFront(previous);
+		return it.IsEnd() ? nullptr : *it;
+	},
+	.window_viewport = [](const Window *w) noexcept -> const Viewport * { return w->viewport.get(); },
 };
 [[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
 #include "abi-visit-OpenTTDWindowServices.hpp"
-static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
+static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
 static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
 static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
 
@@ -261,6 +266,7 @@ static const OpenTTDFramerateServices _rust_framerate_services{
 	.measurer_begin = [](OpenTTDPerformanceMeasurer *storage, uint8_t elem) noexcept { new (storage) PerformanceMeasurer(static_cast<PerformanceElement>(elem)); },
 	.measurer_end = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->~PerformanceMeasurer(); },
 	.measurer_paused = [](uint8_t elem) noexcept { PerformanceMeasurer::Paused(static_cast<PerformanceElement>(elem)); },
+	.measurer_set_expected_rate = [](OpenTTDPerformanceMeasurer *storage, double rate) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->SetExpectedRate(rate); },
 	.measurer_set_inactive = [](uint8_t elem) noexcept { PerformanceMeasurer::SetInactive(static_cast<PerformanceElement>(elem)); },
 };
 const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _rust_framerate_services; }

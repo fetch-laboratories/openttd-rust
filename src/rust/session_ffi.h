@@ -47,7 +47,6 @@ struct OpenTTDSessionServices {
 
 	void (*ask_survey)() noexcept OPENTTD_SERVICE_DEFAULT(ask_survey);
 	void (*autosave_frequency)(bool) noexcept OPENTTD_SERVICE_DEFAULT(autosave_frequency);
-	void (*check_caches)() noexcept OPENTTD_SERVICE_DEFAULT(check_caches);
 	void (*fix_title_zoom)() noexcept OPENTTD_SERVICE_DEFAULT(fix_title_zoom);
 	void (*generate_id)() noexcept OPENTTD_SERVICE_DEFAULT(generate_id);
 	void (*get_save_load_error_message)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_message);
@@ -83,14 +82,12 @@ struct OpenTTDSessionServices {
 	OpenTTDNetworkActionsStorage *(*network_actions)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(network_actions);
 	bool (*newgrfs_scanned)(OpenTTDSessionFrame *, NewGRFScanCallback *) noexcept OPENTTD_SERVICE_DEFAULT(newgrfs_scanned);
 	bool (*post_ai)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(post_ai);
-	bool (*real_time)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(real_time);
 	const OpenTTDRoadCommandContext *(*road_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_begin);
 	void (*road_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_end);
 	SaveOrLoadResult (*save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);
 	ScriptUnwind *(*script_unwind)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_unwind);
 	OpenTTDSessionFrame *(*state_frame_begin)(OpenTTDSessionFrameStorage *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_begin);
 	bool (*state_frame_end)(OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_end);
-	bool (*tick_timer)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(tick_timer);
 	void (*vehicle_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_end);
 	OpenTTDVehicleSchedulerTables (*vehicle_tick_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_tick_begin);
 	OpenTTDWorldFrame *(*world_frame_begin)(OpenTTDWorldFrameStorage *) noexcept OPENTTD_SERVICE_DEFAULT(world_frame_begin);

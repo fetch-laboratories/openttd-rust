@@ -324,10 +324,7 @@ mod controller {
     }
 
     /// `SndPlayVehicleFx(SND_12_EXPLOSION, v)` of a crash, which finds the rating lowered.
-    extern "C" fn explode_after_the_ratings(v: VehicleRef, sound: u16) {
-        let explosion =
-            crate::sound_type::SoundID::from(crate::sound_type::SoundFx::SND_12_EXPLOSION);
-        assert_eq!((v.index(), sound), (VEHICLE_ID, explosion.base()));
+    fn explode_after_the_ratings() {
         let rating = crate::station_service::fixture::rating(RATED_STATION.get());
         assert_eq!(rating, 200 - 160);
         EXPLOSIONS.set(EXPLOSIONS.get() + 1);
@@ -392,16 +389,19 @@ mod controller {
         // SAFETY: The fixture's shared table; the child's station index is its own.
         unsafe { crate::station::spatial::openttd_rust_station_rebuild_index(f.leaves.shared) };
         let ground = Box::leak(Box::new(GroundServices { physics }));
-        let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
-            play_sound: explode_after_the_ratings,
-            // SAFETY: The fixture's leaked table.
-            ..unsafe { std::ptr::read(f.leaves.vehicle) }
-        }));
         let leaves = Leaves {
             ground,
-            vehicle,
             ..*f.leaves
         };
+        // Only a sound at the bus is heard.
+        let place = crate::geometry_type::Rect {
+            left: 100,
+            top: 200,
+            right: 140,
+            bottom: 220,
+        };
+        f.part().v.set_coord(place);
+        crate::sound::testing::listen_at(place, Some(explode_after_the_ratings));
         f.leaves = Box::leak(Box::new(leaves));
         let victims = base_victims + 1; // the driver
         // `new ScriptEventVehicleCrashed(v->index, v->tile, CRASH_RV_LEVEL_CROSSING,
@@ -469,6 +469,11 @@ mod controller {
         assert_eq!(take(), expected);
         assert_eq!(crate::station_service::fixture::rating(st), 200 - 160);
         assert_eq!(EXPLOSIONS.get(), 1);
+        let explosion = crate::sound_type::SoundFx::SND_12_EXPLOSION;
+        assert_eq!(
+            crate::sound::testing::heard(),
+            [crate::sound::testing::id(explosion)]
+        );
     }
 
     /// `RoadVehicle::UpdateSpeed`: an acceleration model other than `AM_ORIGINAL` and
@@ -928,14 +933,6 @@ mod controller {
     )]
     fn a_bay_s_stopping_frame_without_a_station_order_starts_no_loading() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        thread_local! {
-            static SOUNDS: Cell<u32> = const { Cell::new(0) };
-        }
-        extern "C" fn sound(_: VehicleRef, event: VehicleSoundEvent) -> bool {
-            assert!(event == VehicleSoundEvent::VSE_START);
-            SOUNDS.set(SOUNDS.get() + 1);
-            true
-        }
         extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
         let _types = DefaultRoadTypes::new();
         bay_map();
@@ -952,10 +949,12 @@ mod controller {
         BUS.set(true);
         let mut f = Fixture::new(LOCAL, &world);
         f.leaves = Box::leak(Box::new(Leaves {
-            vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
-                play_vehicle_sound: sound,
-                ..*f.game().vs
-            })),
+            vehicle: crate::sound::testing::with_event_sounds(
+                f.game().vs,
+                Box::leak(Box::new(world)),
+                f.part().v.engine_type(),
+                VehicleType::VEH_ROAD,
+            ),
             ground: Box::leak(Box::new(GroundServices {
                 physics: Box::leak(Box::new(crate::ground_vehicle::Services {
                     viewport,
@@ -965,6 +964,7 @@ mod controller {
             ..*f.leaves
         }));
         enter_bay(&mut f);
+        crate::sound::testing::listen(None);
         take();
         crate::window_func::testing::take();
 
@@ -974,7 +974,8 @@ mod controller {
 
         assert!(moved, "the bus moves on");
         assert_eq!((f.state().state, f.state().frame), (32 | 1 << 2, 21));
-        assert_eq!(SOUNDS.get(), 1);
+        // `VSE_START`.
+        assert_eq!(crate::sound::testing::heard(), [1]);
         assert_eq!(
             crate::window_func::testing::take(),
             [crate::window_func::testing::Effect::SetWindowWidgetDirty(

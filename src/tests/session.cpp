@@ -133,11 +133,9 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	auto clock = GetRustClockServices();
 	clock.shared = &fixture.shared;
 	fixture.services.clock = &clock;
-	fixture.services.check_caches = SessionFixture::Nothing;
 	fixture.services.console_exception = [](OpenTTDSessionFrame *) noexcept -> OpenTTDConsoleException * { return nullptr; };
-	fixture.services.failed = [](OpenTTDSessionFrame *) noexcept { return false; };
-	fixture.services.tick_timer = [](OpenTTDSessionFrame *) noexcept { return false; };
-	// Stop at the real tick-timer exception boundary after processing animation.
+	fixture.services.failed = [](OpenTTDSessionFrame *) noexcept { return true; };
+	// Stop at the calendar's exception boundary after processing animation.
 	CHECK_FALSE(fixture.Run(GM_NORMAL));
 	CHECK(openttd_rust_animation_count() == 0);
 	{

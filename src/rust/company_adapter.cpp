@@ -20,9 +20,7 @@
 #include "../rail.h"
 #include "../road_func.h"
 #include "../settings_func.h"
-#include "../sound_func.h"
 #include "../table/strings.h"
-#include "../timer/timer.h"
 #include "../timer/timer_game_tick.h"
 #include "../vehicle_base.h"
 #include "../waypoint_base.h"
@@ -44,7 +42,6 @@
 #include "../safeguards.h"
 
 extern void CompanyAdminRemove(CompanyID, CompanyRemoveReason);
-extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 
 /* Constants Rust names as its own definitions. */
 static_assert(Ticks::DAY_TICKS == 74 && Ticks::TICKS_PER_SECOND == 37);
@@ -87,28 +84,25 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 	/* Construct process-lifetime C++ views before Rust accesses their storage. */
 	(void)GetRustEconomy(); (void)GetRustPrices(); (void)GetRustCompanyScores();
 	static const OpenTTDCompanyServices services{
-		.cost = &GetRustCommandCostServices(),
-		.finance = &GetRustCompanyFinanceServices(),
-		.identity = &GetRustCompanyIdentityServices(),
-		.shared = &GetRustSharedServices(),
-		.engines = []() noexcept { return &EngineServices(); },
-		.objectives = GetRustObjectivesServices,
-		.station_lifecycle = RustStationLifecycleServices,
 		.allocate_company = Co_allocate_company,
 		.change_window_owner = [](uint8_t old_owner, uint8_t new_owner) noexcept { ChangeWindowOwner(CompanyID(old_owner), CompanyID(new_owner)); },
 		.close_company_windows = [](uint8_t company) noexcept { CloseCompanyWindows(CompanyID(company)); },
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
-		.delete_company = [](Company *c) noexcept { delete c; },
+		.cost = &GetRustCommandCostServices(),
+		.delete_company = [](OpenTTDCompany *c) noexcept { delete reinterpret_cast<Company *>(c); },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
-		.network_admin_company_new = [](Company *c) noexcept { NetworkAdminCompanyNew(c); },
+		.engines = []() noexcept { return &EngineServices(); },
+		.finance = &GetRustCompanyFinanceServices(),
+		.identity = &GetRustCompanyIdentityServices(),
+		.network_admin_company_new = [](OpenTTDCompany *c) noexcept { NetworkAdminCompanyNew(reinterpret_cast<const Company *>(c)); },
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
-		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
-		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
+		.objectives = RustObjectivesServices,
+		.shared = &GetRustSharedServices(),
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
-		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
+		.station_lifecycle = RustStationLifecycleServices,
 	};
 	return services;
 }

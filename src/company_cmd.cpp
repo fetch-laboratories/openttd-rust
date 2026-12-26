@@ -275,19 +275,6 @@ Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid(
 	return c;
 }
 
-/** Start a new competitor company if possible. */
-TimeoutTimer<TimerGameTick> _new_competitor_timeout({ TimerGameTick::Priority::COMPETITOR_TIMEOUT, 0 }, []() {
-	/* The Post can start an AI synchronously; Rust has returned before it. */
-	if (openttd_rust_company_competitor_timeout(&GetRustCompanyServices())) Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, CompanyID::Invalid(), CRR_NONE, INVALID_CLIENT_ID);
-});
-
-/** Start of a new game. */
-void StartupCompanies()
-{
-	/* Ensure the timeout is aborted, so it doesn't fire based on information of the last game. */
-	_new_competitor_timeout.Abort();
-}
-
 /** Initialize the pool of companies. */
 void InitializeCompanies()
 {

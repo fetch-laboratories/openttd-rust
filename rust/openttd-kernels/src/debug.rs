@@ -551,6 +551,11 @@ pub(crate) mod tests {
         LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
     }
 
+    /// `_debug_desync_level = level`, after the first [`take`].
+    pub(crate) fn set_desync_level(level: c_int) {
+        DEBUG_DESYNC_LEVEL.store(level, Ordering::Relaxed);
+    }
+
     #[test]
     fn level_gate_matches_debug_and_grf_msg_macros() {
         take();

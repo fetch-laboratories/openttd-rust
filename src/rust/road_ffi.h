@@ -28,7 +28,6 @@ struct OpenTTDRoadLeaves {
 };
 const OpenTTDRoadLeaves &GetRustRoadLeaves() noexcept;
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_road_update_cache(OpenTTDVehicle *, OpenTTDRoadState *, bool, const OpenTTDRoadLeaves *);
 void OPENTTD_RUST_CALL openttd_rust_road_set_dest(OpenTTDVehicle *, OpenTTDRoadState *, uint32_t);
 void openttd_rust_road_turn(OpenTTDCommandCost *, uint16_t, uint32_t, const OpenTTDRoadLeaves *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_road_trackdir(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *);

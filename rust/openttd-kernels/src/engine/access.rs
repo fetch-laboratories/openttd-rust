@@ -443,7 +443,7 @@ impl ShipVehicleInfoRef {
         /// `ShipVehicleInfo::old_refittable`: is ship refittable; only used during initialisation.
         /// Later use `EngineInfo::refit_mask`.
         both old_refittable, set_old_refittable: bool;
-        set sfx, set_sfx: SoundID as base;
+        both sfx, set_sfx: SoundID as base;
     }
 }
 

@@ -1075,11 +1075,11 @@ fn each_build_registers_its_own_blitters() {
     let mut expected = plain.to_vec();
     expected.push("40bpp-anim");
     for (usable, name) in [
-        (cpu::has_sse2(), "32bpp-sse2"),
-        (cpu::has_sse2(), "32bpp-sse2-anim"),
-        (cpu::has_ssse3(), "32bpp-ssse3"),
-        (cpu::has_sse4_1(), "32bpp-sse4"),
-        (cpu::has_sse4_1(), "32bpp-sse4-anim"),
+        (crate::cpu::has_sse2(), "32bpp-sse2"),
+        (crate::cpu::has_sse2(), "32bpp-sse2-anim"),
+        (crate::cpu::has_ssse3(), "32bpp-ssse3"),
+        (crate::cpu::has_sse4_1(), "32bpp-sse4"),
+        (crate::cpu::has_sse4_1(), "32bpp-sse4-anim"),
     ] {
         if usable {
             expected.push(name);

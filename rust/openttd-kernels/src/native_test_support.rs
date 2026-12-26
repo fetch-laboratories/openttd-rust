@@ -713,3 +713,10 @@ pub extern "C" fn openttd_test_debug_print_exchange(
 ) -> crate::debug::DebugPrint {
     crate::debug::exchange_debug_print(print)
 }
+
+/// `_sounds`, for `tools/simulation/sound-pool-fixture.hpp`.
+#[unsafe(no_mangle)]
+extern "C" fn openttd_test_sounds()
+-> *mut crate::industrytype::NativeVec<crate::sound_type::SoundEntry> {
+    crate::newgrf_sound::sounds()
+}

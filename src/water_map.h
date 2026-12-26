@@ -311,15 +311,6 @@ inline void SetDockingTile(Tile t, bool b)
 	AssignBit(t.m1(), 7, b);
 }
 
-/**
- * Checks whether the tile is marked as a dockling tile.
- * @return true iff the tile is marked as a docking tile.
- */
-inline bool IsDockingTile(Tile t)
-{
-	return (IsTileType(t, MP_WATER) || IsTileType(t, MP_RAILWAY) || IsTileType(t, MP_STATION) || IsTileType(t, MP_TUNNELBRIDGE)) && HasBit(t.m1(), 7);
-}
-
 
 /**
  * Helper function to make a coast tile.

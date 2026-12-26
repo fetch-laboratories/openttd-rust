@@ -46,7 +46,22 @@ pub struct Dimension {
     pub height: u32,
 }
 
+/// `Rect`: specification of a rectangle with absolute coordinates of all edges
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rect {
+    /// Left edge.
+    pub left: i32,
+    /// Top edge.
+    pub top: i32,
+    /// Right edge.
+    pub right: i32,
+    /// Bottom edge.
+    pub bottom: i32,
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "Dimension" ["settings"] => Dimension { width, height };
+    "Rect" ["scheduler"] => Rect { left, top, right, bottom };
 }

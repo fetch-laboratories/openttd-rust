@@ -226,31 +226,27 @@ fn an_old_bridge_leaves_what_was_under_it() {
 /// `SLV_AI_START_DATE` takes the interval of a new game, and a timeout without a period has
 /// fired.
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "the test reads and writes the process's timeout"
+)]
 fn an_older_save_deduces_the_competitor_timeout() {
     let interval = &settings_game().difficulty.competitors_interval;
     settings_newgame().difficulty.competitors_interval.set(7);
-    let shared = crate::test_tables::SHARED;
-    let session = session::Services {
-        shared: &raw const shared,
-        ..crate::test_tables::SESSION
-    };
     for (period, has_fired) in [(0, true), (74, false)] {
-        let (elapsed, fired, period) = (Cell::new(9), Cell::new(!has_fired), Cell::new(period));
+        let timeout = &crate::company::NEW_COMPETITOR_TIMEOUT;
+        // SAFETY: The process's one test reaches the timeout.
+        unsafe {
+            timeout.elapsed().write(Wrapping(9));
+            timeout.fired().write(!has_fired);
+            timeout.period_value().write(period);
+        }
         interval.set(1);
-        deduce_competitor_timeout(&Services {
-            date_addresses: &DateAddresses {
-                competitor_elapsed: elapsed.as_ptr(),
-                competitor_fired: fired.as_ptr(),
-                competitor_period: period.as_ptr(),
-                load_check_current_date: std::ptr::null_mut(),
-                load_check_landscape: std::ptr::null_mut(),
-                load_check_starting_year: std::ptr::null_mut(),
-            },
-            session: &raw const session,
-            ..Services::TEST_TABLE
-        });
+        deduce_competitor_timeout();
+        // SAFETY: As above.
+        let elapsed = unsafe { timeout.elapsed().read() };
         assert_eq!(
-            (interval.get(), elapsed.get(), fired.get()),
+            (interval.get(), elapsed.0, timeout.has_fired()),
             (7, 0, has_fired)
         );
     }
