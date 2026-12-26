@@ -1859,9 +1859,6 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
             "LOADING case action2-production-v0 true",
             "LOADING case action2-production-v1 true",
             "LOADING case action2-production-v2 true",
-            "LOADING case sound-pool-growth true",
-            "LOADING case sound-pool-assign true",
-            "LOADING case sound-pool-clear true",
         )
     else:
         expected += ("LOADING case action2-industry-reload true",)

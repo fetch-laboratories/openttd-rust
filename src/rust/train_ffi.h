@@ -32,7 +32,6 @@ struct OpenTTDTrainServices {
 	const OpenTTDVehicleServices *vehicle; ///< Base vehicle table, immutable for the process.
 };
 
-void openttd_rust_train_consist_changed(OpenTTDTrainHandle, uint8_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 uint8_t openttd_rust_train_trackdir(OpenTTDTrainHandle, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 void openttd_rust_train_reverse_direction(const OpenTTDVehicleBuildServices *, OpenTTDCommandCost *, uint16_t, uint32_t, bool, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 void openttd_rust_train_force_proceed(const OpenTTDVehicleBuildServices *, OpenTTDCommandCost *, uint16_t, uint32_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);

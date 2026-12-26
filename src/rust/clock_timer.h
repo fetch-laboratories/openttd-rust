@@ -1,9 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file clock_timer.h Specialized calendar/economy registration and callback binding. */
+/** @file clock_timer.h The binding of each clock's timers, and the calendar's and economy's registration. */
 #ifndef RUST_CLOCK_TIMER_H
 #define RUST_CLOCK_TIMER_H
+#include <exception>
 class TimerGameCalendar;
 class TimerGameEconomy;
+class TimerGameRealtime;
 template <typename T> class BaseTimer;
 template <typename T> class IntervalTimer;
 template <typename T> class TimeoutTimer;
@@ -16,13 +18,26 @@ struct RustClockBinding {
 	RustClockCallback callback{};
 	bool *fired = nullptr;
 };
-struct RustEmptyClockBinding {};
+/** What a timer of a clock that counts elapsed time binds: its callback, called with the timer and the count of an interval, which returns 0 with an exception in the slot; and a timeout's fired. */
+struct RustTimerBinding {
+	uint8_t (*invoke)(const void *timer, uint32_t count, void *exception) noexcept;
+	bool *fired;
+};
+/** Run a timer's callback, whose exception Rust relays to the caller of Elapsed. */
+template <typename F> inline uint8_t RustTimerCallback(void *exception, F &&callback) noexcept
+{
+	try {
+		callback();
+		return 1;
+	} catch (...) {
+		*static_cast<std::exception_ptr *>(exception) = std::current_exception();
+		return 0;
+	}
+}
 void RustClockRegister(BaseTimer<TimerGameCalendar> &timer) noexcept;
 void RustClockRegister(BaseTimer<TimerGameEconomy> &timer) noexcept;
 void RustClockUnregister(BaseTimer<TimerGameCalendar> &timer) noexcept;
 void RustClockUnregister(BaseTimer<TimerGameEconomy> &timer) noexcept;
-void RustClockChangePeriod(BaseTimer<TimerGameCalendar> &timer, uint8_t trigger, uint8_t priority) noexcept;
-void RustClockChangePeriod(BaseTimer<TimerGameEconomy> &timer, uint8_t trigger, uint8_t priority) noexcept;
 void RustClockBind(BaseTimer<TimerGameCalendar> &timer, RustClockCallback callback, bool *fired) noexcept;
 void RustClockBind(BaseTimer<TimerGameEconomy> &timer, RustClockCallback callback, bool *fired) noexcept;
 #endif

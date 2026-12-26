@@ -40,7 +40,6 @@ thread_local! {
         rail_commands: ptr::null(),
         road: ptr::null(),
         train: ptr::null(),
-        vehicles: ptr::null(),
         water_regions,
     });
     static STATIONS: &'static crate::station_cmd::CommandServicesTable =
@@ -81,8 +80,8 @@ fn is_clear_grass(shared: *const crate::services::Services, tile: TileIndex) -> 
     map.is_tile_type(tile, TileType::MP_CLEAR)
         && crate::clear_map::ClearTile::new(&map, tile).is_clear_ground(ClearGround::CLEAR_GRASS)
 }
-extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-    REGIONS.with(RefCell::as_ptr)
+extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+    REGIONS.with(RefCell::as_ptr).cast()
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER.with(|t| ptr::from_ref(*t))

@@ -15,12 +15,9 @@
 struct OpenTTDAircraftLeaves;
 struct OpenTTDAircraftVehicle;
 const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept;
-struct Vehicle;
-OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *) noexcept;
 
 extern "C" {
 struct OpenTTDAircraftVehicle { OpenTTDVehicle *handle; OpenTTDAircraftState *state; };
 struct OpenTTDVehicleMassServices;
-void OPENTTD_RUST_CALL openttd_rust_aircraft_cache(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
 }
 #endif /* OPENTTD_RUST_AIRCRAFT_FFI_H */

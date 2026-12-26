@@ -430,13 +430,6 @@ pub(crate) fn after_load_company_stats(s: &Services) {
     }
 }
 
-/// [`after_load_company_stats`] for `AfterLoadGame` and the cache check.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_after_load_company_stats(s: &Services) {
-    after_load_company_stats(s);
-}
-
 /// `CompanyOldAI`: we do need to read this single value, as the bigger it gets, the more data
 /// is stored.
 #[derive(Default)]

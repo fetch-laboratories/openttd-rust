@@ -9,9 +9,8 @@
 //! economy timers. [`timer_game!`] instantiates `TimerGame<T>` and `TimerGameConst<T>` in
 //! `timer_game_calendar` and `timer_game_economy`, whose modules stand for the classes. This
 //! module also holds the storage of both clocks ([`ClockState`]), which C++ reads in place; the
-//! timer set of each clock's `TimerManager` with its `RegisterTimer`, `UnregisterTimer`,
-//! `ChangeRegisteredTimerPeriod` and `Validate`; `IntervalTimer::Elapsed` and
-//! `TimeoutTimer::Elapsed` ([`dispatch`]); and the bodies of the timers the owners' C++ files
+//! timer set of each clock's `TimerManager` with its `RegisterTimer`, `UnregisterTimer` and
+//! `Validate`; `IntervalTimer::Elapsed` and `TimeoutTimer::Elapsed` ([`dispatch`]); and the bodies of the timers the owners' C++ files
 //! register.
 //!
 //! Safety contract: the clock storage and both timer sets are process-wide statics serialised by
@@ -27,7 +26,7 @@
 
 use crate::game_state::GameState;
 use crate::services_assert::native_assert;
-use std::collections::BTreeMap;
+use crate::timer_manager::{Period, Timers};
 use std::ffi::c_void;
 
 /// `TimerGame<T>::Month`: note, 0 based, i.e. 0 = January, 11 = December.
@@ -624,16 +623,21 @@ pub(crate) struct Subscription {
     period: *const TPeriod,
     binding: *const Binding,
 }
-/// `TimerManager<T>::GetTimers()`'s set, ordered as `base_timer_sorter` orders it: by period,
-/// then by the timer's address.
-pub(crate) type Registry = BTreeMap<(TPeriod, usize), Subscription>;
+impl Period for TPeriod {
+    type Key = Self;
+    fn key(self) -> Self {
+        self
+    }
+}
+/// The timer set of the calendar or the economy.
+pub(crate) type Registry = Timers<TPeriod, Subscription>;
 /// `TimerManager<TimerGameCalendar>::GetTimers()`.
-pub(crate) static CALENDAR: GameState<Registry> = GameState::new(BTreeMap::new());
+pub(crate) static CALENDAR: GameState<Registry> = GameState::new(Timers::new());
 /// `TimerManager<TimerGameEconomy>::GetTimers()`.
-pub(crate) static ECONOMY: GameState<Registry> = GameState::new(BTreeMap::new());
+pub(crate) static ECONOMY: GameState<Registry> = GameState::new(Timers::new());
 
-/// `TimerManager<T>::Validate`: whether `period` may register. The native registration asserts
-/// the result, where the original's `RegisterTimer` validates under `WITH_ASSERT`.
+/// `TimerManager<T>::Validate`: whether `period` may register. [`register_timer`] asserts the
+/// result.
 #[allow(unsafe_code, reason = "reads each registered timer's live period")]
 fn validate(registry: &Registry, period: TPeriod) -> bool {
     if period.priority == Priority::NONE {
@@ -643,7 +647,7 @@ fn validate(registry: &Registry, period: TPeriod) -> bool {
     // Validate we didn't make a developer error and scheduled more than one entry on the same
     // priority/trigger. There can only be one timer on a specific trigger/priority, to ensure we
     // are deterministic.
-    for timer in registry.values() {
+    for timer in registry.iter() {
         // SAFETY: The module's contract: a registered timer's period lives.
         if unsafe { std::ptr::addr_of!((*timer.period).trigger).read() } != period.trigger {
             continue;
@@ -658,143 +662,63 @@ fn validate(registry: &Registry, period: TPeriod) -> bool {
     true
 }
 
-/// `TimerManager<T>::RegisterTimer`: register a timer, inserting it after the native
-/// registration validated its period.
+/// `TimerManager<T>::RegisterTimer`: register a timer. `Validate` runs only in an asserting
+/// build, as its `#ifdef WITH_ASSERT` does.
+#[expect(unsafe_code, reason = "reads the timer's live period")]
 fn register_timer(
     registry: &mut Registry,
     timer: *const NativeClockTimer,
     period: *const TPeriod,
     binding: *const Binding,
-    current: TPeriod,
 ) {
-    // `#ifdef WITH_ASSERT`: `Validate(timer.period)` runs in the native registration, before
-    // this insertion.
-    registry
-        .entry((current, timer as usize))
-        .or_insert(Subscription { period, binding });
+    // SAFETY: The module's contract: a registering timer's period lives.
+    let current = unsafe { period.read() };
+    native_assert!(validate(registry, current));
+    registry.insert(timer as usize, current, Subscription { period, binding });
 }
 
-/// `TimerManager<T>::UnregisterTimer`: unregister a timer.
-fn unregister_timer(registry: &mut Registry, timer: *const NativeClockTimer, period: TPeriod) {
-    registry.remove(&(period, timer as usize));
-}
-
-/// `TimerManager<T>::ChangeRegisteredTimerPeriod`: change the period of a registered timer.
-/// `RegisterTimer`'s `Validate` runs only in an asserting build, as its `#ifdef WITH_ASSERT` does.
-#[allow(unsafe_code, reason = "writes the timer's live period")]
-fn change_registered_timer_period(
-    registry: &mut Registry,
-    timer: *const NativeClockTimer,
-    period: *mut TPeriod,
-    binding: *const Binding,
-    new_period: TPeriod,
-) {
-    // Unregistration and re-registration is necessary because the period is used as the sort key
-    // in base_timer_sorter
-    // SAFETY: The module's contract: a registered timer's period lives.
-    unregister_timer(registry, timer, unsafe { period.read() });
-    // SAFETY: As above.
-    unsafe { period.write(new_period) };
-    native_assert!(validate(registry, new_period));
-    register_timer(registry, timer, period, binding, new_period);
-}
-
-/// `TimerManager<TimerGameCalendar>::Validate`, returning 1 where the period is valid.
+/// `TimerManager<TimerGameCalendar>::RegisterTimer`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
-pub extern "C" fn openttd_rust_calendar_validate(period: TPeriod) -> u8 {
-    // SAFETY: The module's contract: the timer set is serialised.
-    u8::from(validate(unsafe { &*CALENDAR.get() }, period))
-}
-/// `TimerManager<TimerGameCalendar>::RegisterTimer`'s insertion.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
+#[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
 pub unsafe extern "C" fn openttd_rust_calendar_register(
     timer: *const NativeClockTimer,
     period: *const TPeriod,
     binding: *const Binding,
 ) {
-    // SAFETY: The module's contract: the timer set is serialised and the registering timer's
-    // period lives.
-    let (registry, current) = unsafe { (&mut *CALENDAR.get(), period.read()) };
-    register_timer(registry, timer, period, binding, current);
+    // SAFETY: The module's contract: the timer set is serialised.
+    register_timer(unsafe { &mut *CALENDAR.get() }, timer, period, binding);
 }
 /// `TimerManager<TimerGameCalendar>::UnregisterTimer`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
+#[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
 pub unsafe extern "C" fn openttd_rust_calendar_unregister(
     timer: *const NativeClockTimer,
     period: TPeriod,
 ) {
     // SAFETY: The module's contract: the timer set is serialised.
-    unregister_timer(unsafe { &mut *CALENDAR.get() }, timer, period);
-}
-/// `TimerManager<TimerGameCalendar>::ChangeRegisteredTimerPeriod`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
-pub unsafe extern "C" fn openttd_rust_calendar_change(
-    timer: *const NativeClockTimer,
-    period: *mut TPeriod,
-    binding: *const Binding,
-    new_period: TPeriod,
-) {
-    change_registered_timer_period(
-        // SAFETY: The module's contract: the timer set is serialised.
-        unsafe { &mut *CALENDAR.get() },
-        timer,
-        period,
-        binding,
-        new_period,
-    );
+    unsafe { &mut *CALENDAR.get() }.erase(timer as usize, period);
 }
 
-/// `TimerManager<TimerGameEconomy>::Validate`, returning 1 where the period is valid.
+/// `TimerManager<TimerGameEconomy>::RegisterTimer`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
-pub extern "C" fn openttd_rust_economy_validate(period: TPeriod) -> u8 {
-    // SAFETY: The module's contract: the timer set is serialised.
-    u8::from(validate(unsafe { &*ECONOMY.get() }, period))
-}
-/// `TimerManager<TimerGameEconomy>::RegisterTimer`'s insertion.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
+#[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
 pub unsafe extern "C" fn openttd_rust_economy_register(
     timer: *const NativeClockTimer,
     period: *const TPeriod,
     binding: *const Binding,
 ) {
-    // SAFETY: The module's contract: the timer set is serialised and the registering timer's
-    // period lives.
-    let (registry, current) = unsafe { (&mut *ECONOMY.get(), period.read()) };
-    register_timer(registry, timer, period, binding, current);
+    // SAFETY: The module's contract: the timer set is serialised.
+    register_timer(unsafe { &mut *ECONOMY.get() }, timer, period, binding);
 }
 /// `TimerManager<TimerGameEconomy>::UnregisterTimer`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
+#[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
 pub unsafe extern "C" fn openttd_rust_economy_unregister(
     timer: *const NativeClockTimer,
     period: TPeriod,
 ) {
     // SAFETY: The module's contract: the timer set is serialised.
-    unregister_timer(unsafe { &mut *ECONOMY.get() }, timer, period);
-}
-/// `TimerManager<TimerGameEconomy>::ChangeRegisteredTimerPeriod`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "borrows the serialised timer set for the call")]
-pub unsafe extern "C" fn openttd_rust_economy_change(
-    timer: *const NativeClockTimer,
-    period: *mut TPeriod,
-    binding: *const Binding,
-    new_period: TPeriod,
-) {
-    change_registered_timer_period(
-        // SAFETY: The module's contract: the timer set is serialised.
-        unsafe { &mut *ECONOMY.get() },
-        timer,
-        period,
-        binding,
-        new_period,
-    );
+    unsafe { &mut *ECONOMY.get() }.erase(timer as usize, period);
 }
 
 /// `IntervalTimer<T>::Elapsed` and `TimeoutTimer<T>::Elapsed` of each timer of `timers`, the
@@ -1111,7 +1035,6 @@ mod tests {
                 std::ptr::without_provenance(timer + 1),
                 period,
                 binding,
-                *period,
             );
         }
         registry

@@ -6,7 +6,6 @@
 #include "../newgrf_config.h"
 #include "../saveload/saveload.h"
 #include "../settings_type.h"
-struct OpenTTDDateAddresses;
 struct OpenTTDRoadCommandServices;
 struct OpenTTDSessionServices;
 struct OpenTTDVehicleServices;

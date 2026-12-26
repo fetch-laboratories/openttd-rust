@@ -25,6 +25,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::random_func::testing::GAME;
 use crate::settings_type::settings_game;
+use crate::sound::testing::{heard, listen_at, tile_box};
 use crate::test_kit::leak;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tree_map::{TreeGround, TreeGrowthStage, TreeType};
@@ -53,7 +54,6 @@ thread_local! {
         const { Cell::new(std::ptr::null()) };
     /// The tree the next callback changes.
     static MUTATE: Cell<Option<&'static TestMap>> = const { Cell::new(None) };
-    static SOUNDS: RefCell<Vec<(u32, u16, u32)>> = const { RefCell::new(Vec::new()) };
 }
 const TILE: TileIndex = TileIndex::from_base(4 * 64 + 4);
 
@@ -102,12 +102,9 @@ unsafe extern "C" fn answer(group: *const SpriteGroup, ro: *mut ResolverObject) 
 extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
     GROUPS.get()
 }
-#[expect(unsafe_code, reason = "reads the answering file")]
-extern "C" fn play_tile_sound(file: *const GRFFile, sound: u16, tile: u32) {
-    // SAFETY: The answering file is one of the test's leaked records.
-    let grfid = unsafe { (*file).grfid };
-    SOUNDS.with_borrow_mut(|sounds| sounds.push((grfid, sound, tile)));
-}
+/// The callback's answer, a file's own second sound, and the sound of file 1 it stands for.
+const LOCAL_SOUND: u16 = 74;
+const SOUND_OF_FILE_1: u16 = 111;
 
 /// A file of `version`, whose local ID for [`CARGO`] is `cargo`.
 fn file(grfid: u32, version: u8, cargo: u8) -> &'static GRFFile {
@@ -115,6 +112,8 @@ fn file(grfid: u32, version: u8, cargo: u8) -> &'static GRFFile {
     file.grfid = grfid;
     file.grf_version = version;
     file.cargo_map[usize::from(CARGO.base())] = cargo;
+    file.sound_offset = 100 + 10 * grfid;
+    file.num_sounds = 2;
     leak(file)
 }
 /// `ResetGenericCallbacks` over `map`'s shared table.
@@ -291,7 +290,6 @@ fn ambient_map() -> TestMap {
     let map = TestMap::new(6, 6)
         .with_shared(|s| {
             s.sprite_groups = sprite_groups;
-            s.play_tile_sound = play_tile_sound;
             s.mark_dirty = crate::test_tables::noop1;
         })
         .with_movement();
@@ -301,6 +299,8 @@ fn ambient_map() -> TestMap {
         }
         w.set_tropic_zone(TILE, TropicZone::TROPICZONE_DESERT);
     });
+    // Height 19 is 152 pixels.
+    listen_at(tile_box(4, 4, 152), None);
     map
 }
 
@@ -329,7 +329,11 @@ fn tile_loops_ask_for_an_ambient_sound() {
         (TileType::MP_WATER, 8, 0x0613_AB09),
     ] {
         reset(&map);
-        add_generic_callback(GrfSpecFeature::GSF_SOUNDFX, file(1, version, 0), group(4));
+        add_generic_callback(
+            GrfSpecFeature::GSF_SOUNDFX,
+            file(1, version, 0),
+            group(LOCAL_SOUND),
+        );
         // Version 8 of another file fails first, asked with its own parameter.
         add_generic_callback(
             GrfSpecFeature::GSF_SOUNDFX,
@@ -367,7 +371,10 @@ fn tile_loops_ask_for_an_ambient_sound() {
         assert_eq!(GAME.taken(), 1, "{kind:?}");
         let questions = asked();
         assert_eq!(questions.len(), 2);
-        assert_eq!((questions[0].0, questions[1].0), (failed, 4));
+        assert_eq!(
+            (questions[0].0, questions[1].0),
+            (failed, LOCAL_SOUND.into())
+        );
         let wanted = Asked {
             callback: CallbackID::CBID_SOUNDS_AMBIENT_EFFECT,
             params: (packed, 0),
@@ -376,7 +383,7 @@ fn tile_loops_ask_for_an_ambient_sound() {
             variables: [None; VARIABLES.len()],
         };
         assert_eq!(questions[1].1, wanted, "{kind:?} {version}");
-        assert_eq!(SOUNDS.take(), [(1, 4, TILE.base())], "{kind:?} {version}");
+        assert_eq!(heard(), [SOUND_OF_FILE_1], "{kind:?} {version}");
     }
     // Every callback fails: no sound.
     reset(&map);
@@ -386,7 +393,7 @@ fn tile_loops_ask_for_an_ambient_sound() {
         group(CALLBACK_FAILED),
     );
     visit(&map, true, 0);
-    assert_eq!((lines(), SOUNDS.take()), (vec![failed], vec![]));
+    assert_eq!((lines(), heard()), (vec![failed], vec![]));
     assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
@@ -398,7 +405,11 @@ fn the_tree_loop_reads_the_tree_after_its_ambient_sound() {
     crate::services_assert::isolate_test!(isolate_test_record);
     let map: &'static TestMap = leak(ambient_map());
     reset(map);
-    add_generic_callback(GrfSpecFeature::GSF_SOUNDFX, file(1, 8, 0), group(4));
+    add_generic_callback(
+        GrfSpecFeature::GSF_SOUNDFX,
+        file(1, 8, 0),
+        group(LOCAL_SOUND),
+    );
     map.with_world(|w| {
         w.make_tree(
             TILE,
@@ -414,8 +425,8 @@ fn the_tree_loop_reads_the_tree_after_its_ambient_sound() {
     // 11 * 4 + 9 * 4 + 15 is 95: this visit grows both the grass and the trees.
     visit(map, true, 15 << 8);
     assert_eq!(
-        (GAME.taken(), lines(), SOUNDS.take().len()),
-        (1, vec![4], 1)
+        (GAME.taken(), lines(), heard()),
+        (1, vec![LOCAL_SOUND.into()], vec![SOUND_OF_FILE_1])
     );
     let tree = map.with_world(|w| {
         w.asserted(|m| {
