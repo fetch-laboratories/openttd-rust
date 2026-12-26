@@ -646,12 +646,10 @@ def again(
         else recheck_open(kind, earlier)
     )
     # A start reserved past the third round, as an older CLI allowed, is
-    # printed again by no override either (ADR 0059).
-    before = next(
-        (i for i, r in enumerate(earlier) if r.name == waiting[0]["name"]),
-        len(earlier),
-    )
-    if late := round_refusal(kind, earlier[:before], facts.required):
+    # printed again by no override either (ADR 0059). Every other review and
+    # start counts, whatever order a report's posting time gives it.
+    others = [r for r in earlier if r.name != waiting[0]["name"]]
+    if late := round_refusal(kind, others, facts.required):
         pass_limit(pr, waiting[0]["name"], facts.head, late, None)
     pass_limit(pr, waiting[0]["name"], facts.head, found, override)
     print(json.dumps(waiting[0]["call"], indent=1))

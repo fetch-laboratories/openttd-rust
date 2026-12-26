@@ -3033,27 +3033,40 @@ class ReviewerTests(unittest.TestCase):
                     self.assertIn("a review after its 3 rounds", err)
             logged.assert_not_called()
             self.assertFalse((ledger / "170.json").exists())
-            # A start an older CLI reserved past the cap is not printed again.
-            late = ledger / "late"
-            late.mkdir()
-            (late / "170.json").write_text(
-                json.dumps(
-                    [
-                        {
-                            "name": "review-170-records-porting",
-                            "kind": "records",
-                            "at": "2099-01-01T00:00:00Z",
-                            "call": {"task": "Review PR 170", "target": {}},
-                        }
-                    ]
+
+            # A start an older CLI reserved past the cap is not printed again,
+            # even when the reports that fill the rounds were posted after it.
+            def reserve(at: str) -> Path:
+                where = ledger / f"late-{at[:4]}"
+                where.mkdir()
+                (where / "170.json").write_text(
+                    json.dumps(
+                        [
+                            {
+                                "name": "review-170-records-porting",
+                                "kind": "records",
+                                "at": at,
+                                "call": {"task": "Review PR 170", "target": {}},
+                            }
+                        ]
+                    )
                 )
-            )
-            for extra in ((), ("--override", "a late fix")):
+                return where
+
+            for at in ("2099-01-01T00:00:00Z", "2000-01-01T00:00:00Z"):
+                late = reserve(at)
+                for extra in ((), ("--override", "a late fix")):
+                    with self.subTest(at=at, extra=extra):
+                        code, out, err = self.run_reviewer(
+                            rounds, "records", "--again", *extra, ledger=late
+                        )
+                        self.assertEqual((code, out), (1, ""))
+                        self.assertIn("a review after its 3 rounds", err)
+                # Within the cap the same retry prints the call.
                 code, out, err = self.run_reviewer(
-                    rounds, "records", "--again", *extra, ledger=late
+                    rounds[:3], "records", "--again", ledger=late
                 )
-                self.assertEqual((code, out), (1, ""), extra)
-                self.assertIn("a review after its 3 rounds", err)
+                self.assertEqual(code, 0, err)
             logged.assert_not_called()
             # Below the cap an override still passes a stage limit, such as a
             # second whole-PR review.
