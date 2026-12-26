@@ -62,7 +62,6 @@ KEYS = {
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
-    "backquote": (53, 96),
 }
 
 # Rounds from the start until the save is loaded and drawn, until a mouse that moved
@@ -1009,19 +1008,24 @@ SCRIPTS = {
             hold("game options: scroll down by the held arrow", 84, 308, 40),
             click("game options: scroll down by a page", 84, 290),
             drag("game options: scroll by the bar", (84, 185), (84, 250)),
+            # The caret may be in the dark half of its blinking.
+            unseen(click("game options: enter the filter", 300, 141)),
+            text("game options: filter", "placing", 20),
+            click("game options: open the choices for houses", 505, 192),
+            click("game options: allow the placing of houses", 480, 217),
             key("close the game options", "delete"),
-            key("open the console", "backquote"),
-            text("console: allow the placing of houses", "set economy.place_houses 1"),
-            key("console: accept", "return"),
             click("main toolbar: open the towns menu", 509, 11, 4),
             click("towns menu: open the house picker", 480, 38),
-            click("house picker: choose the town centre", 300, 257),
-            click("house picker: choose another house", 118, 285),
-            *(click("house picker: make the pictures larger", 5, 197),) * 5,
-            wheel("house picker: scroll its matrix", 118, 260, -1),
+            click("house picker: choose the town centre", 570, 119),
+            click("house picker: choose another house", 388, 147),
+            *(click("house picker: make the pictures larger", 275, 59),) * 5,
+            wheel("house picker: scroll its matrix", 388, 122, -1),
         ),
         ("CmdChangeSetting",),
-        settings={"misc": {"language": "hebrew.lng"}},
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"settings_restriction_mode": 2},
+        },
     ),
 }
 
