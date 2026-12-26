@@ -53,8 +53,6 @@ pub(crate) mod tables {
         pub(crate) groups: &'static crate::fleet::GroupServices,
         pub(crate) identity: &'static crate::company_identity::Services,
         pub(crate) scheduler: crate::vehicle::scheduler::SchedulerServices,
-        /// `RemoveTextEffect`.
-        pub(crate) remove_text_effect: extern "C" fn(crate::texteff::TextEffectID),
         /// Receives the name and the vehicle of each native call.
         pub(crate) slot: fn(&str, VehicleRef),
     }
@@ -67,7 +65,6 @@ pub(crate) mod tables {
                 groups: &tt::FLEET_GROUPS,
                 identity: &tt::COMPANY_IDENTITY,
                 scheduler: crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
-                remove_text_effect: tt::unreachable1,
                 slot,
             }
         }
@@ -85,7 +82,6 @@ pub(crate) mod tables {
                 }),
                 ..tt::STATION_LOADING
             }),
-            remove_text_effect: parts.remove_text_effect,
             shared: parts.shared,
             ..tt::VISITS
         }));
@@ -419,9 +415,6 @@ fn log_slot(name: &str, v: VehicleRef) {
         tables::set_index(v, VehicleID::Invalid);
     }
 }
-extern "C" fn remove_text_effect(effect_id: crate::texteff::TextEffectID) {
-    log(format!("remove_text_effect {effect_id}"));
-}
 fn log_window(effect: &crate::window_func::testing::Effect) {
     use crate::window_func::testing::Effect as W;
     log(match *effect {
@@ -522,7 +515,7 @@ fn load_at_stop(
         );
         crate::road::set_disaster_vehicle(front.road(), DISASTER);
         crate::station_service::loading_vehicles_push_back(station, front.0.as_ptr());
-        front.fill_percent_te_id_address().write(77);
+        front.fill_percent_te_id_address().write(show_loading());
     }
     assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
     front.set_cargo_payment(CargoPayment::create(shared, front));
@@ -533,6 +526,16 @@ fn load_at_stop(
     c.group_all(road).add_num_engines(front.engine_type(), 1);
     c.group_default(road)
         .add_num_engines(front.engine_type(), 1);
+}
+/// A loading indicator, the one text effect.
+fn show_loading() -> crate::texteff::TextEffectID {
+    crate::viewport::testing::bind();
+    let mode = crate::session::game_mode();
+    crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+    let string = crate::table::strings::STR_PERCENT_UP;
+    let id = crate::texteff::show_filling_percent(1, 2, 3, 40, string);
+    crate::session::set_game_mode(mode);
+    id
 }
 /// The steps of the deletion test, in the original's order.
 fn deletion_steps() -> Vec<String> {
@@ -545,7 +548,6 @@ fn deletion_steps() -> Vec<String> {
     [
         // PreDestructor of the front.
         "= dequeued".into(),
-        "remove_text_effect 77".into(),
         "= indicator hidden".into(),
         "= unpaid".into(),
         "= engine uncounted".into(),
@@ -655,7 +657,6 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
             ..tt::FLEET_GROUPS
         }),
         scheduler,
-        remove_text_effect,
         ..tables::Parts::new(shared, log_slot)
     });
 
@@ -691,6 +692,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     drop(recording);
 
     assert_eq!(drain(), deletion_steps());
+    assert_eq!(crate::texteff::testing::shown(), []);
     assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
@@ -810,7 +812,6 @@ fn depot_tables() -> &'static VehicleServices {
             train: &tt::TRAIN_LEAVES,
             ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
         },
-        remove_text_effect,
         ..tables::Parts::new(shared, log_slot)
     })
 }
@@ -1006,7 +1007,6 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
             shared,
             ..tt::FLEET_GROUPS
         }),
-        remove_text_effect,
         ..tables::Parts::new(shared, log_slot)
     });
     let two_years = VEHICLE_PROFIT_MIN_AGE.base();

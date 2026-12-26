@@ -79,6 +79,7 @@ use crate::table::strings::{
     STR_NEWS_STATION_NO_LONGER_ACCEPTS_CARGO_LIST, STR_NEWS_STATION_NOW_ACCEPTS_CARGO_LIST,
     STR_NULL,
 };
+use crate::texteff::{show_filling_percent, update_filling_percent};
 use crate::tile_type::TILE_SIZE;
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use crate::timer_game_tick::tick_counter;
@@ -274,11 +275,6 @@ crate::abi::service_table! {
     "OpenTTDStationLoading" ["station_loading"] => pub struct Loading {
         /// The canonical cargo-list services for in-place vehicle list operations.
         pub cargo: *const crate::cargo_storage::Services,
-        /// `ShowFillingPercent(x, y, z, percent, colour)`.
-        pub show_filling_percent:
-            extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
-        /// `UpdateFillingPercent(te_id, percent, colour)`.
-        pub update_filling_percent: extern "C" fn(crate::texteff::TextEffectID, u8, u32),
         pub vehicle: *const crate::vehicle::VehicleServices,
     }
 }
@@ -1758,24 +1754,23 @@ fn show_or_update_filling_percent(
     front: VehicleRef,
     percent: u8,
     colour: crate::strings_type::StringID,
-    l: &Loading,
 ) {
     let te_id = front.fill_percent_te_id_address();
     // SAFETY: The live front's field, read and written with no call between the access and
-    // the native leaf that reads or replaces it.
+    // the one that shows or updates the effect.
     if unsafe { te_id.read() } == crate::texteff::INVALID_TE_ID {
-        let id = (l.show_filling_percent)(
+        let id = show_filling_percent(
             front.x_pos(),
             front.y_pos(),
             front.z_pos() + 20,
             percent,
-            colour.base(),
+            colour,
         );
-        // SAFETY: As above; the leaf does not move the vehicle.
+        // SAFETY: As above; the effect does not move the vehicle.
         unsafe { te_id.write(id) };
     } else {
         // SAFETY: As above.
-        (l.update_filling_percent)(unsafe { te_id.read() }, percent, colour.base());
+        update_filling_percent(unsafe { te_id.read() }, percent, colour);
     }
 }
 /// `PrepareUnload`: prepare the vehicle to be unloaded.
@@ -2318,7 +2313,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let mut percent_up_down = STR_NULL;
         let percent =
             crate::vehicle::visits::percent_filled(front, Some(&mut percent_up_down), c.visits);
-        show_or_update_filling_percent(front, percent, percent_up_down, l);
+        show_or_update_filling_percent(front, percent, percent_up_down);
     }
     if completely_emptied {
         /* Make sure the vehicle is marked dirty, since we need to update the NewGRF
@@ -2595,47 +2590,21 @@ mod tests {
     use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
     use crate::station_base::GoodsEntry;
     use crate::station_type::StationID;
-    use crate::texteff::TextEffectID;
     use crate::vehicle::VehicleRef;
     use crate::vehicle_base::VehicleRecord;
     use crate::vehicle_type::VehicleType;
-    use std::cell::RefCell;
     use std::ptr::{null, null_mut};
-
-    /// One indicator leaf call: `Show(x, y, z, percent, colour)` or
-    /// `Update(te_id, percent, colour)`.
-    #[derive(Debug, PartialEq)]
-    enum Indicator {
-        Show(i32, i32, i32, u8, u32),
-        Update(TextEffectID, u8, u32),
-    }
-    thread_local! {
-        static CALLS: RefCell<Vec<Indicator>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn show_filling_percent(x: i32, y: i32, z: i32, percent: u8, colour: u32) -> u16 {
-        CALLS.with(|c| {
-            c.borrow_mut()
-                .push(Indicator::Show(x, y, z, percent, colour));
-        });
-        77
-    }
-    extern "C" fn update_filling_percent(te_id: TextEffectID, percent: u8, colour: u32) {
-        CALLS.with(|c| {
-            c.borrow_mut()
-                .push(Indicator::Update(te_id, percent, colour));
-        });
-    }
 
     /// `LoadUnloadVehicle`'s indicator: a front with no text effect shows one 20 units above
     /// its position and stores the returned ID in `fill_percent_te_id`; the next call updates
     /// that ID instead of showing another.
     #[test]
     fn loading_indicator_shows_once_then_updates() {
-        let l = super::Loading {
-            show_filling_percent,
-            update_filling_percent,
-            ..crate::test_tables::STATION_LOADING
-        };
+        crate::viewport::testing::bind();
+        crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+        // Another effect, so that the shown one has an ID of its own.
+        let string = crate::table::strings::STR_PERCENT_UP;
+        assert_eq!(super::show_filling_percent(0, 0, 0, 1, string), 0);
         let record = crate::vehicle_base::VehicleRecord::new(
             null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
@@ -2644,17 +2613,18 @@ mod tests {
         unsafe { ((*record).x_pos, (*record).y_pos, (*record).z_pos) = (11, 22, 33) };
         let front = VehicleRef::of(record);
         let colour = crate::table::strings::STR_PERCENT_UP;
-        super::show_or_update_filling_percent(front, 40, colour, &l);
-        // SAFETY: The live record's field.
-        assert_eq!(unsafe { front.fill_percent_te_id_address().read() }, 77);
-        super::show_or_update_filling_percent(front, 60, colour, &l);
-        assert_eq!(
-            CALLS.with(RefCell::take),
-            [
-                Indicator::Show(11, 22, 53, 40, colour.base()),
-                Indicator::Update(77, 60, colour.base()),
-            ]
-        );
+        for percent in [40, 60] {
+            super::show_or_update_filling_percent(front, percent, colour);
+            // SAFETY: The live record's field.
+            assert_eq!(unsafe { front.fill_percent_te_id_address().read() }, 1);
+            let shown = crate::texteff::testing::shown();
+            assert_eq!(shown.len(), 2);
+            let pt = crate::landscape::remap_coords(11, 22, 53);
+            let percent = crate::strings_type::StringParameterData::Integer(percent.into());
+            let msg = crate::strings_func::get_encoded_string(colour, &[percent]);
+            let te = &shown[1];
+            assert_eq!((te.id, te.position, &te.msg), (1, (pt.x, pt.y), &msg));
+        }
         // SAFETY: Released once.
         unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
     }

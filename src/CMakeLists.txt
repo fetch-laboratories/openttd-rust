@@ -220,6 +220,7 @@ add_files(
     rust/highscore_ffi.h
     rust/news_table.h
     rust/string_sink_ffi.h
+    rust/texteff_ffi.h
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp
@@ -486,7 +487,6 @@ add_files(
     textbuf.cpp
     textbuf_gui.h
     textbuf_type.h
-    texteff.cpp
     texteff.hpp
     textfile_gui.cpp
     textfile_gui.h
@@ -551,7 +551,6 @@ add_files(
     viewport_cmd.h
     viewport_func.h
     viewport_gui.cpp
-    viewport_kdtree.h
     viewport_type.h
     void_cmd.cpp
     void_map.h

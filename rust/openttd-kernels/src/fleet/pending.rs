@@ -190,7 +190,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                 }
 
                 if res.succeeded() {
-                    (base.shared.cost_animation)(x, y, z, res.get_cost());
+                    crate::texteff::show_cost_or_income_animation(x, y, z, res.get_cost());
                     return;
                 }
 

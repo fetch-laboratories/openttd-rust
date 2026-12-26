@@ -11,6 +11,7 @@
 //! The tile procedures and the vehicles call these through [`super`]'s exports, one at a time.
 //! The functions of this module borrow the drawer for one sprite each.
 
+use super::signs::StringSpriteToDraw;
 use super::sorter::{SortedBox, Sorter};
 use super::{cur_ti, draw_bounding_boxes, with_drawer};
 use crate::bitmath_func::set_bit;
@@ -131,6 +132,8 @@ pub(super) struct ViewportDrawer {
     /// The edges of the area; the right and the bottom one are just outside.
     area: Rect,
 
+    /// The strings of the signs and the text effects.
+    pub(super) string_sprites_to_draw: Vec<StringSpriteToDraw>,
     /// The sprites on the ground.
     tile_sprites: Vec<TileSpriteToDraw>,
     /// The sprites with a bounding box.
@@ -209,6 +212,7 @@ impl ViewportDrawer {
                 right: 0,
                 bottom: 0,
             },
+            string_sprites_to_draw: Vec::new(),
             tile_sprites: Vec::new(),
             parent_sprites: Vec::new(),
             parent_boxes: Vec::new(),

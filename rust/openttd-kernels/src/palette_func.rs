@@ -46,6 +46,8 @@ pub(crate) fn is_valid_colours(colours: Colours) -> bool {
 pub struct ColourShade(u8);
 crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying);
 impl ColourShade {
+    /// `SHADE_LIGHTER`.
+    pub const SHADE_LIGHTER: Self = Self(5);
     /// One past `SHADE_LIGHTEREST`.
     pub const SHADE_END: Self = Self(8);
 }
