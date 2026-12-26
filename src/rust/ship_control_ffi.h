@@ -23,7 +23,6 @@ extern "C" {
 /* Plain synchronous calls over a live ship record. No entry task allocation or retained
  * world/owner borrow. Every service is noexcept; unexpected environmental exceptions terminate.
  * The selected services do not unwind through script VMs or save/load during play. */
-void openttd_rust_ship_cache(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
 void openttd_rust_ship_destination(OpenTTDVehicle *, uint32_t);
 }
 #endif

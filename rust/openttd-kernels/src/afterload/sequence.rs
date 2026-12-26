@@ -19,6 +19,7 @@
 //! again to null the pointers. What was converted before it stays converted.
 
 use std::ffi::{CStr, c_char};
+use std::num::Wrapping;
 
 use super::{companies, vehicles};
 use crate::bitmath_func::{gb_u8, has_bit, sb_u8, sb_u16};
@@ -55,7 +56,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::road_cmd::{CommandSlot, RoadCommandServices};
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadBits, RoadTramType};
-use crate::saveload::misc_sl::{DateAddresses, saved_scrollpos};
+use crate::saveload::misc_sl::saved_scrollpos;
 use crate::saveload::station_sl::{after_load_stations, move_buoys_to_waypoints};
 use crate::saveload::vehicle_sl::afterload as vehicle_sl;
 use crate::saveload::{
@@ -101,8 +102,6 @@ crate::abi::service_table! {
     /// The tables, addresses and leaves of `AfterLoadGame` and `ReloadNewGRFData`. A leaf runs
     /// the one original call it names, into C++ that a later phase ports.
     "OpenTTDAfterLoadServices" ["afterload"] => pub struct Services {
-        /// The addresses of the competitor timeout, with the other globals of the `DATE` chunk.
-        pub date_addresses: *const DateAddresses,
         /// `DeleteInvalidEngineNews()`.
         pub delete_invalid_engine_news: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
@@ -785,11 +784,8 @@ fn refresh_level_crossings(a: &Services) {
 }
 
 /// `SLV_AI_START_DATE`: the competitors' interval and the state of their timeout.
-#[expect(
-    unsafe_code,
-    reason = "field-sized accesses through the addresses C++ binds"
-)]
-fn deduce_competitor_timeout(a: &Services) {
+#[expect(unsafe_code, reason = "field-sized accesses of the serialized timeout")]
+fn deduce_competitor_timeout() {
     /* For older savegames, we don't now the actual interval; so set it to the newgame value. */
     let interval = settings_newgame().difficulty.competitors_interval.get();
     settings_game()
@@ -798,12 +794,11 @@ fn deduce_competitor_timeout(a: &Services) {
         .set(interval);
 
     /* We did load the "period" of the timer, but not the fired/elapsed. We can deduce that here. */
-    // SAFETY: The module's contract: the process-lifetime addresses of the serialized timeout.
+    // SAFETY: The module's contract: the serialized timeout.
     unsafe {
-        let date = &*a.date_addresses;
-        date.competitor_elapsed.write(0);
-        date.competitor_fired
-            .write(date.competitor_period.read() == 0);
+        let timeout = &crate::company::NEW_COMPETITOR_TIMEOUT;
+        timeout.elapsed().write(Wrapping(0));
+        timeout.fired().write(timeout.period_value().read() == 0);
     }
 }
 
@@ -1881,7 +1876,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_AI_START_DATE) {
-        deduce_competitor_timeout(a);
+        deduce_competitor_timeout();
     }
 
     if version_before(SaveLoadVersion::SLV_NEWGRF_LAST_SERVICE) {

@@ -122,14 +122,6 @@ void Ship::GetImage(Direction direction, EngineImageType image_type, VehicleSpri
 }
 
 
-/**
- * Update the caches of this ship.
- */
-void Ship::UpdateCache()
-{
-	openttd_rust_ship_cache(RustVehicle(this), &GetRustShipServices(), &GetRustSharedServices());
-}
-
 void Ship::PlayLeaveStationSound(bool force) const
 {
 	if (PlayVehicleSound(this, VSE_START, force)) return;

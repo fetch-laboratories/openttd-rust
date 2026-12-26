@@ -266,8 +266,6 @@ pub struct WorldServices {
     pub show_progress: extern "C" fn(),
     /// `ShowVitalWindows`.
     pub show_windows: extern "C" fn(),
-    /// `StartupCompanies`.
-    pub startup_companies: extern "C" fn(),
     /// `UnshowCriticalError`.
     pub unshow_error: extern "C" fn(),
 
@@ -558,7 +556,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         /* These are probably pointless when inside the scenario editor. */
         world.set_generating_world_progress(GenWorldProgress::GWP_GAME_INIT, 3)?;
-        (s.startup_companies)();
+        crate::company::startup_companies();
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_INIT)?;
         // SAFETY: The module's contract.
         crate::engine::startup_engines(unsafe { &*s.engines });
@@ -1012,7 +1010,6 @@ crate::abi::layouts! {
         show_grf_error,
         show_progress,
         show_windows,
-        startup_companies,
         unshow_error,
 
         callback,

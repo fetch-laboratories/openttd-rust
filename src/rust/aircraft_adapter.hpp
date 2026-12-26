@@ -51,5 +51,3 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.viewport = Aircraft_viewport,
 };
 const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept { return _aircraft_leaves; }
-
-void UpdateAircraftCache(Aircraft *v, bool update_range) { openttd_rust_aircraft_cache(&_aircraft_leaves, RustAircraftVehicle(v), update_range); }

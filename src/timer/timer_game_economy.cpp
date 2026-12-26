@@ -53,13 +53,3 @@ bool TimerGameEconomy::UsingWallclockUnits(bool newgame)
 {
 	return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK;
 }
-template <>
-void IntervalTimer<TimerGameEconomy>::Elapsed([[maybe_unused]] TimerGameEconomy::TElapsed trigger)
-{
-	this->callback(1);
-}
-template <>
-void TimeoutTimer<TimerGameEconomy>::Elapsed([[maybe_unused]] TimerGameEconomy::TElapsed trigger)
-{
-	this->callback();
-}

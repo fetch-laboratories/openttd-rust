@@ -111,7 +111,6 @@ static uint32_t FixtureIndex(const Company *c) noexcept
 	NOT_REACHED();
 }
 static void FixtureAdminUpdate(OpenTTDCompany *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(reinterpret_cast<const Company *>(c)))); }
-static void FixtureTimeout(uint32_t ticks) noexcept { fixture_trace.push_back(fmt::format("timeout {}", ticks)); }
 /** Binds the game's own command tables again when a test ends. */
 struct FixtureCommandPost {
 	~FixtureCommandPost() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
@@ -155,7 +154,6 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_frame.tcp = &fixture_network_tcp;
 	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices * { return &fixture_network_frame; };
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices * { return &fixture_network_command; };
-	fixture_services.new_competitor_timeout_reset = FixtureTimeout;
 	fixture_identity = GetRustCompanyIdentityServices();
 	fixture_identity.admin_update = FixtureAdminUpdate;
 	fixture_services.identity = &fixture_identity;
@@ -176,41 +174,6 @@ TEST_CASE("Commands - local cash error encoding")
 	CHECK(result.Failed());
 	CHECK(result.GetErrorMessage() == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
 	CHECK(result.GetEncodedMessage() == expected);
-}
-
-/* The production session loop reaches OnTick_Companies' port, whose competitor loop rereads
- * max_no_competitors before each CCA_NEW_AI post and returns to the session caller for each
- * Post. Expected counts follow
- * the original OnTick_Companies with competitors_interval 0 and no companies. Retires with the
- * native session services. */
-TEST_CASE("Company economy - session loop posts each competitor through its caller")
-{
-	FixtureCommandPost restore;
-	FixtureReset(false, false);
-	for (bool change_limit : {false, true}) {
-		fixture_trace.clear();
-		uint32_t cursor = *openttd_rust_company_tick();
-		static int posts;
-		posts = 0;
-		SessionFixture fixture;
-		auto companies = fixture_services;
-		companies.shared = &fixture.shared;
-		fixture.finance.networking = FixtureNetworking;
-		companies.network_server = FixtureServer;
-		companies.new_competitor_timeout_has_fired = []() noexcept { return true; };
-		REQUIRE(Company::GetNumItems() == 0);
-		_settings_game.difficulty.max_no_competitors = 2;
-		fixture.services.company = &companies;
-		fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; return true; };
-		if (change_limit) fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; _settings_game.difficulty.max_no_competitors = 1; return true; };
-		/* After the posts the timeout draws once from OWNER_NONE: Next gives 0xE02468AB, 4859 of 5550, so 22200 + 4859 - 2775. */
-		Randomizer &state = ScriptObject::GetRandomizer(OWNER_NONE), saved = std::exchange(state, Randomizer{{0x01234567, 0x89ABCDEF}});
-		CHECK(fixture.Run(GM_NORMAL));
-		CHECK(posts == (change_limit ? 1 : 2));
-		const Randomizer drawn = std::exchange(state, saved);
-		CHECK((fixture_trace == std::vector<std::string>{"timeout 24284"} && drawn.state[0] == 0x225A849F));
-		CHECK(*openttd_rust_company_tick() == (cursor + 1) % MAX_COMPANIES);
-	}
 }
 
 /* A server's bankrupt deletions post through the native command and network service tables

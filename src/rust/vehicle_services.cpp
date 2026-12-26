@@ -63,13 +63,6 @@
 #include "../vehicle_gui.h"
 #include "../table/strings.h"
 
-OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
-{
-	if (v == nullptr) return {nullptr, nullptr};
-	return {RustVehicle(v), v->Record().aircraft};
-}
-
-
 #include "../safeguards.h"
 
 

@@ -1758,6 +1758,10 @@ pub unsafe extern "C" fn openttd_rust_house_rebuild_caches(
 ) {
     house(leaves, services).rebuild_town_caches();
 }
+/// `RebuildTownCaches`.
+pub(crate) fn rebuild_town_caches(leaves: &Leaves, services: &Services) {
+    house(leaves, services).rebuild_town_caches();
+}
 /// `UpdateHousesAndTowns`, for a load and a `NewGRF` reload.
 pub(crate) fn update_houses_and_towns(leaves: &Leaves, services: &Services) {
     house(leaves, services).update_houses_and_towns();
