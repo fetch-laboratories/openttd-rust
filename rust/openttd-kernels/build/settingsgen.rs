@@ -124,7 +124,7 @@ const LAMBDAS: [(&str, &str); 36] = [
     ),
     (
         "[](auto) { UpdateAllTownVirtCoords(); }",
-        "|_| update_all_town_virt_coords()",
+        "|_| update_all_town_virt_coords(shared())",
     ),
     (
         "[](auto) { UpdateClientConfigValues(); }",

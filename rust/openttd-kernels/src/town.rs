@@ -557,13 +557,6 @@ pub(crate) fn update_all_town_virt_coords(s: &Services) {
     }
 }
 
-/// `UpdateAllTownVirtCoords`, for a setting's callback.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_all_town_virt_coords() {
-    update_all_town_virt_coords(crate::services_assert::shared());
-}
-
 /// `GetWorldPopulation`: the total population of the world.
 pub(crate) fn get_world_population() -> u32 {
     TOWN_POOL.iter().fold(0, |total: u32, t| {

@@ -863,7 +863,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),
 		.transactions = &GetRustVehicleTransactionServices(),
-		.update_all_town_virt_coords = []() noexcept { UpdateAllTownVirtCoords(); },
 	};
 	return services;
 }

@@ -37,6 +37,7 @@ use crate::saveload::descriptor::{SaveLoad, member_address, setting_save, var_si
 use crate::saveload::settings_sl::OLD_DIFF_CUSTOM;
 use crate::saveload::{SAVEGAME_FORMAT, SaveLoadType, SaveLoadVersion, VarTypes};
 use crate::screenshot::SCREENSHOT_FORMAT_NAME;
+use crate::services_assert::shared;
 use crate::session::game_mode;
 use crate::settings_internal::{
     Body, IntSettingDesc, Limits, SettingCategory, SettingDesc, SettingFlag, SettingFlags,
@@ -57,10 +58,9 @@ use crate::settings_table::{
     settings_disable_elrail, settings_value_absolute, settings_value_velocity_unit,
     setup_widget_dimensions, sprite_zoom_min_changed, station_catchment_changed,
     station_spread_changed, town_founding_changed, train_acceleration_model_changed,
-    train_slope_steepness_changed, update_all_service_interval, update_all_town_virt_coords,
-    update_client_config_values, update_consists, update_freeform_edges, update_linkgraph_colours,
-    update_newgrf_config_palette, update_service_interval, v_position_main_toolbar,
-    v_position_statusbar, zoom_min_max_changed,
+    train_slope_steepness_changed, update_all_service_interval, update_client_config_values,
+    update_consists, update_freeform_edges, update_linkgraph_colours, update_newgrf_config_palette,
+    update_service_interval, v_position_main_toolbar, v_position_statusbar, zoom_min_max_changed,
 };
 use crate::settings_type::{
     BorderFlagPresets, ClientSettings, CompanySettings, GameSettings, IndustryDensity,
@@ -73,6 +73,7 @@ use crate::station_type::StationFacility;
 use crate::strings::CONFIG_LANGUAGE_FILE;
 use crate::textbuf_gui::KEYBOARD_OPT;
 use crate::timer_game_calendar::CalendarTime;
+use crate::town::update_all_town_virt_coords;
 use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
 use crate::transparency::{
     DISPLAY_OPT, FACILITY_DISPLAY_OPT, INVISIBILITY_OPT, TRANSPARENCY_LOCK, TRANSPARENCY_OPT,
