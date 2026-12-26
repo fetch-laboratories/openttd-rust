@@ -49,17 +49,6 @@ VehicleScopeResolver::VehicleScopeResolver(ResolverObject &ro, EngineID engine_t
 {
 }
 
-/* virtual */ uint32_t VehicleScopeResolver::GetRandomBits() const
-{
-	return this->state.v == nullptr ? 0 : this->state.v->random_bits;
-}
-
-/* virtual */ uint32_t VehicleScopeResolver::GetRandomTriggers() const
-{
-	return this->state.v == nullptr ? 0 : this->state.v->waiting_random_triggers;
-}
-
-
 /* virtual */ ScopeResolver *VehicleResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative)
 {
 	switch (openttd_rust_vehicle_resolver_scope(&this->self_scope.state, &this->parent_scope.state, &this->relative_scope.state, &this->cached_relative_count, scope, relative)) {

@@ -131,7 +131,6 @@ using TownActions = EnumBitSet<TownAction, uint8_t>;
 DECLARE_INCREMENT_DECREMENT_OPERATORS(TownAction);
 
 Town *ClosestTownFromTile(TileIndex tile, uint threshold);
-HouseZone GetTownRadiusGroup(const Town *t, TileIndex tile);
 TownActions GetMaskOfTownActions(CompanyID cid, const Town *t);
 uint GetDefaultTownsForMapSize();
 bool GenerateTowns(TownLayout layout, std::optional<uint> number = std::nullopt);

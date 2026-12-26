@@ -290,14 +290,14 @@ pub(crate) fn get_custom_signal_sprite(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_custom_rail_sprite(
     rti: *const RailTypeInfo,
-    tile: u32,
+    tile: TileIndex,
     rtsg: u8,
     context: u8,
     num_results: *mut u32,
 ) -> SpriteID {
     get_custom_rail_sprite(
         RailTypeInfoRef(rti.cast_mut()),
-        TileIndex::from_base(tile),
+        tile,
         RailTypeSpriteGroup::from_underlying(rtsg),
         TileContext::from_underlying(context),
         // SAFETY: The caller's contract.
@@ -313,14 +313,14 @@ pub unsafe extern "C" fn openttd_rust_custom_rail_sprite(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_custom_signal_sprite(
     rti: *const RailTypeInfo,
-    tile: u32,
+    tile: TileIndex,
     r#type: u8,
     var: u8,
     state: u8,
 ) -> SpriteID {
     get_custom_signal_sprite(
         RailTypeInfoRef(rti.cast_mut()),
-        TileIndex::from_base(tile),
+        tile,
         SignalType::from_underlying(r#type),
         SignalVariant::from_underlying(var),
         SignalState::from_underlying(state),
@@ -336,12 +336,12 @@ pub unsafe extern "C" fn openttd_rust_custom_signal_sprite(
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_inspect_rail_type(
-    tile: u32,
+    tile: TileIndex,
     variable: u8,
     available: NonNull<bool>,
 ) -> u32 {
     let scope = RailTypeScopeResolver {
-        tile: TileIndex::from_base(tile),
+        tile,
         context: TileContext::TCX_NORMAL,
         rti: None,
     };

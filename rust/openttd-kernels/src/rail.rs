@@ -329,6 +329,17 @@ impl RailTypeInfoRef {
     }
 }
 
+impl RailTypeInfoRef {
+    /// `RailTypeInfo::Index`: get the `RailType` for this `RailTypeInfo`: the `RailType` in static
+    /// `RailTypeInfo` definitions.
+    pub(crate) fn index(self) -> RailType {
+        let index = (self.0.addr() - railtypes(RailType::RAILTYPE_BEGIN).0.addr())
+            / size_of::<RailTypeInfo>();
+        native_assert!(index < usize::from(RailType::RAILTYPE_END.to_underlying()));
+        RailType::from_underlying(u8::try_from(index).expect("an element of the array"))
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "places in a live element, and the reference to its vectors (the module contract)"
@@ -407,19 +418,6 @@ impl RailTypeInfoRef {
                 .alternate_labels
                 .edit(|data| flatset_type::insert(data, label));
         }
-    }
-
-    /// `RailTypeInfo::Index`: get the `RailType` for this `RailTypeInfo`: the RailType in static
-    /// `RailTypeInfo` definitions.
-    pub(crate) fn index(self) -> RailType {
-        let index = (self.0.addr() - railtypes(RailType::RAILTYPE_BEGIN).0.addr())
-            / size_of::<RailTypeInfo>();
-        native_assert!(index < usize::from(RailType::RAILTYPE_END.to_underlying()));
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "static_cast<RailType>(index)"
-        )]
-        RailType::from_underlying(index as u8)
     }
 
     /// `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.
@@ -527,6 +525,26 @@ impl RailTypeSpriteGroup {
 /// side it is representing.
 const SIGNAL_TO_SOUTH: SpriteID = 6;
 
+/// `_signal_lookup`: array of default GUI signal sprite numbers.
+const SIGNAL_LOOKUP: [[SpriteID; SIGTYPE_END]; 2] = [
+    [
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_NORM,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_ENTRY,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_EXIT,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_COMBO,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_PBS,
+        crate::sprites::SPR_IMG_SIGNAL_ELECTRIC_PBS_OWAY,
+    ],
+    [
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_NORM,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_ENTRY,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_EXIT,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_COMBO,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_PBS,
+        crate::sprites::SPR_IMG_SIGNAL_SEMAPHORE_PBS_OWAY,
+    ],
+];
+
 /// `ResolveRailTypeGUISprites` (`rail_cmd.cpp`): the sprites and cursors of the rail GUI of the
 /// rail type `rti`, where its `NewGRF` gives any, and its GUI signal sprites.
 #[expect(
@@ -534,8 +552,6 @@ const SIGNAL_TO_SOUTH: SpriteID = 6;
     reason = "field-sized stores to a live element (the module contract)"
 )]
 pub(crate) fn resolve_rail_type_gui_sprites(rti: RailTypeInfoRef) {
-    use crate::sprites as spr;
-
     let cursors_base = get_custom_rail_sprite(
         rti,
         TileIndex::INVALID_TILE,
@@ -564,26 +580,6 @@ pub(crate) fn resolve_rail_type_gui_sprites(rti: RailTypeInfoRef) {
             (*rti.0).cursor.convert = cursors_base + 15;
         }
     }
-
-    /* Array of default GUI signal sprite numbers. */
-    const SIGNAL_LOOKUP: [[SpriteID; SIGTYPE_END]; 2] = [
-        [
-            spr::SPR_IMG_SIGNAL_ELECTRIC_NORM,
-            spr::SPR_IMG_SIGNAL_ELECTRIC_ENTRY,
-            spr::SPR_IMG_SIGNAL_ELECTRIC_EXIT,
-            spr::SPR_IMG_SIGNAL_ELECTRIC_COMBO,
-            spr::SPR_IMG_SIGNAL_ELECTRIC_PBS,
-            spr::SPR_IMG_SIGNAL_ELECTRIC_PBS_OWAY,
-        ],
-        [
-            spr::SPR_IMG_SIGNAL_SEMAPHORE_NORM,
-            spr::SPR_IMG_SIGNAL_SEMAPHORE_ENTRY,
-            spr::SPR_IMG_SIGNAL_SEMAPHORE_EXIT,
-            spr::SPR_IMG_SIGNAL_SEMAPHORE_COMBO,
-            spr::SPR_IMG_SIGNAL_SEMAPHORE_PBS,
-            spr::SPR_IMG_SIGNAL_SEMAPHORE_PBS_OWAY,
-        ],
-    ];
 
     for r#type in 0..SignalType::SIGTYPE_END.to_underlying() {
         for var in [SignalVariant::SIG_ELECTRIC, SignalVariant::SIG_SEMAPHORE] {

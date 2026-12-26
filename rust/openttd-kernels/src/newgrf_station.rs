@@ -703,19 +703,6 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     }
 }
 
-/// `StationScopeResolver::GetRandomBits`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_bits`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_random_bits(
-    scope: *const StationScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_bits(scope) }
-}
-
 /// `StationScopeResolver::GetRandomTriggers`.
 ///
 /// # Safety
@@ -729,19 +716,6 @@ pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> 
     } else {
         u32::from(base_station_base::waiting_random_triggers(st).base())
     }
-}
-
-/// `StationScopeResolver::GetRandomTriggers`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_triggers`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_random_triggers(
-    scope: *const StationScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_triggers(scope) }
 }
 
 /// `ClampTo<uint16_t>(date - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)`: a build date,
@@ -1776,10 +1750,10 @@ pub(crate) fn get_custom_station_foundation_relocation(
 pub unsafe extern "C" fn openttd_rust_custom_station_relocation(
     statspec: *const StationSpec,
     st: *mut BaseStation,
-    tile: u32,
+    tile: TileIndex,
     var10: u32,
 ) -> SpriteID {
-    get_custom_station_relocation(statspec, st, TileIndex::from_base(tile), var10)
+    get_custom_station_relocation(statspec, st, tile, var10)
 }
 
 /// `GetCustomStationFoundationRelocation`, for the C++ drawing.
@@ -1791,11 +1765,10 @@ pub unsafe extern "C" fn openttd_rust_custom_station_relocation(
 pub unsafe extern "C" fn openttd_rust_custom_station_foundation_relocation(
     statspec: *const StationSpec,
     st: *mut BaseStation,
-    tile: u32,
+    tile: TileIndex,
     layout: u32,
     edge_info: u32,
 ) -> SpriteID {
-    let tile = TileIndex::from_base(tile);
     get_custom_station_foundation_relocation(statspec, st, tile, layout, edge_info)
 }
 

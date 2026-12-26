@@ -351,17 +351,6 @@ HouseZones GetClimateMaskForLandscape()
 }
 
 
-/**
- * Returns the bit corresponding to the town zone of the specified tile.
- * @param t Town on which town zone is to be found.
- * @param tile TileIndex where town zone needs to be found.
- * @return the bit position of the given zone, as defined in HouseZones.
- */
-HouseZone GetTownRadiusGroup(const Town *t, TileIndex tile)
-{
-	return static_cast<HouseZone>(openttd_rust_town_radius_group(t, &GetRustSharedServices(), tile.base()));
-}
-
 
 /**
  * Place an individual house.

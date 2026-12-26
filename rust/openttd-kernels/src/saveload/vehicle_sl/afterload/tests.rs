@@ -363,15 +363,16 @@ fn an_aircraft_without_its_parts_ends_phase_2() {
             .collect();
         chain(&helicopter);
         let after = made(5, VehicleType::VEH_EFFECT, 0);
+        helicopter[0].set_direction(Direction::DIR_E);
         drain();
 
         let returned = after_load_vehicles_phase2(vs, false);
 
         assert_eq!(returned, Err(message));
         assert_eq!(drain(), ["delta 0", "viewport 0"]);
-        // The first aircraft sprite, facing north.
+        // The first aircraft sprite, facing east.
         let mut image = VehicleSpriteSeq::EMPTY;
-        image.set(0x0EB5);
+        image.set(0x0EB5 + 2);
         assert_eq!(helicopter[0].sprite_seq(), image);
         for v in [before, helicopter[0], after] {
             // `CalcPercentVehicleFilled` of a vehicle without capacity.

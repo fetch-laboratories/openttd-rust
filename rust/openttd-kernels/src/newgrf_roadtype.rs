@@ -271,14 +271,14 @@ pub(crate) fn get_custom_road_sprite(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_custom_road_sprite(
     rti: *const RoadTypeInfo,
-    tile: u32,
+    tile: TileIndex,
     rtsg: u8,
     context: u8,
     num_results: *mut u32,
 ) -> SpriteID {
     get_custom_road_sprite(
         RoadTypeInfoRef(rti.cast_mut()),
-        TileIndex::from_base(tile),
+        tile,
         RoadTypeSpriteGroup::from_underlying(rtsg),
         TileContext::from_underlying(context),
         // SAFETY: The caller's contract.
@@ -294,12 +294,12 @@ pub unsafe extern "C" fn openttd_rust_custom_road_sprite(
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_inspect_road_type(
-    tile: u32,
+    tile: TileIndex,
     variable: u8,
     available: NonNull<bool>,
 ) -> u32 {
     let scope = RoadTypeScopeResolver {
-        tile: TileIndex::from_base(tile),
+        tile,
         context: TileContext::TCX_NORMAL,
         rti: None,
     };

@@ -68,21 +68,6 @@ AirportScopeResolver::AirportScopeResolver(ResolverObject &ro, TileIndex tile, S
 	openttd_rust_airport_scope_new(&this->state, tile.base(), StationRecordOrNull(st), spec, layout);
 }
 
-/* virtual */ uint32_t AirportScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_airport_random_bits(&this->state);
-}
-
-/**
- * Store a value into the object's persistent storage.
- * @param pos Position in the persistent storage to use.
- * @param value Value to store.
- */
-/* virtual */ void AirportScopeResolver::StorePSA(uint pos, int32_t value)
-{
-	openttd_rust_storage_airport(&this->state, this->ro.CommonState(), pos, value);
-}
-
 /**
  * Get the town scope associated with a station, if it exists.
  * On the first call, the town scope is created (if possible).

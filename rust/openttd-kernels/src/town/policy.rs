@@ -110,15 +110,6 @@ pub(crate) fn get_removal_cost(factor: u8) -> i64 {
         >> 8
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_radius_group(
-    owner: *const Town,
-    s: *const Services,
-    tile: u32,
-) -> u8 {
-    unsafe { super::get_town_radius_group(owner, TileIndex::from_base(tile), (&*s).map()) }
-        .to_underlying()
-}
-#[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_first_cargo(effect: u8) -> *const CargoSpec {
     cargo_registry::find_first_cargo_with_town_acceptance_effect(
         TownAcceptanceEffect::from_underlying(effect),

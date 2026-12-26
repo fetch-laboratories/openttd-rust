@@ -152,14 +152,14 @@ pub struct CanalScopeResolver {
 
 impl CanalScopeResolver {
     /// `CanalScopeResolver::GetRandomBits`.
-    pub(crate) fn get_random_bits(&self) -> u32 {
+    pub(crate) fn get_random_bits(self) -> u32 {
         /* Return random bits only for water tiles, not station tiles */
         random_bits(&World::new(shared()), self.tile)
     }
 
     /// `CanalScopeResolver::GetVariable`; `available` is set to false where the variable does
     /// not exist.
-    pub(crate) fn get_variable(&self, variable: u8, available: &mut bool) -> u32 {
+    pub(crate) fn get_variable(self, variable: u8, available: &mut bool) -> u32 {
         let world = World::new(shared());
         match variable {
             /* Height of tile */
@@ -350,22 +350,19 @@ pub(crate) fn get_canal_sprite_offset(
 /// `GetCanalSprite`, for the C++ drawing.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_canal_sprite(feature: u8, tile: u32) -> SpriteID {
-    get_canal_sprite(
-        CanalFeature::from_underlying(feature),
-        TileIndex::from_base(tile),
-    )
+pub extern "C" fn openttd_rust_canal_sprite(feature: u8, tile: TileIndex) -> SpriteID {
+    get_canal_sprite(CanalFeature::from_underlying(feature), tile)
 }
 
 /// `GetCanalSpriteOffset`, for the C++ drawing.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_canal_sprite_offset(feature: u8, tile: u32, cur_offset: u32) -> u32 {
-    get_canal_sprite_offset(
-        CanalFeature::from_underlying(feature),
-        TileIndex::from_base(tile),
-        cur_offset,
-    )
+pub extern "C" fn openttd_rust_canal_sprite_offset(
+    feature: u8,
+    tile: TileIndex,
+    cur_offset: u32,
+) -> u32 {
+    get_canal_sprite_offset(CanalFeature::from_underlying(feature), tile, cur_offset)
 }
 
 #[cfg(test)]

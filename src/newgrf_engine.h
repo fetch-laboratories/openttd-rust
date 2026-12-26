@@ -27,9 +27,7 @@ struct VehicleScopeResolver : public ScopeResolver {
 	VehicleScopeResolver(ResolverObject &ro, EngineID engine_type, const Vehicle *v, bool rotor_in_gui);
 
 
-	uint32_t GetRandomBits() const override;
 	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
-	uint32_t GetRandomTriggers() const override;
 };
 
 /** Resolver for a vehicle (chain) */

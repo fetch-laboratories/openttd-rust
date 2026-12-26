@@ -47,8 +47,6 @@ ScopeResolver *openttd_rust_town_scope(ScopeResolver *, ScopeResolver *, uint8_t
 void openttd_rust_house_classes_reset();
 uint16_t openttd_rust_house_class_allocate(uint8_t, uint32_t);
 uint32_t openttd_rust_house_variable(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
-uint32_t openttd_rust_house_random_bits(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *);
-uint32_t openttd_rust_house_random_triggers(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *);
 uint32_t openttd_rust_town_variable(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
 void openttd_rust_town_scope_store(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const OpenTTDResolverObject *, uint32_t, int32_t);
 }

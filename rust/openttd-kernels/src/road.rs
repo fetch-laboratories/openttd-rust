@@ -312,17 +312,13 @@ impl RoadTypeInfoRef {
         }
     }
 
-    /// `RoadTypeInfo::Index`: get the `RoadType` for this `RoadTypeInfo`: the RoadType in static
+    /// `RoadTypeInfo::Index`: get the `RoadType` for this `RoadTypeInfo`: the `RoadType` in static
     /// `RoadTypeInfo` definitions.
     pub(crate) fn index(self) -> RoadType {
         let index = (self.0.addr() - roadtypes(RoadType::ROADTYPE_BEGIN).0.addr())
             / size_of::<RoadTypeInfo>();
         native_assert!(index < usize::from(RoadType::ROADTYPE_END.to_underlying()));
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "static_cast<RoadType>(index)"
-        )]
-        RoadType::from_underlying(index as u8)
+        RoadType::from_underlying(u8::try_from(index).expect("an element of the array"))
     }
 
     /// `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.

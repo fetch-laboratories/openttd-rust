@@ -123,9 +123,7 @@ struct AirportScopeResolver : public ScopeResolver {
 	 */
 	AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout);
 
-	uint32_t GetRandomBits() const override;
 	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
-	void StorePSA(uint pos, int32_t value) override;
 };
 
 

@@ -637,6 +637,9 @@ mod partial_pixel_z_tests {
 mod foundation_tests {
     use super::*;
 
+    /// A slope, the height and the new slope, for each slope of a foundation.
+    type Rows = &'static [(u8, i32, u8)];
+
     /// The slopes of a tile: flat, those with raised corners and the four steep ones.
     fn slopes() -> impl Iterator<Item = u8> {
         (0..16).chain([23, 27, 29, 30])
@@ -654,11 +657,11 @@ mod foundation_tests {
     #[test]
     fn every_foundation_changes_its_slopes_as_the_original_does() {
         #[rustfmt::skip]
-        const ONE_CORNER: [(u8, &[(u8, i32, u8)]); 4] = [
-        (2, &[(1, 0, 3), (2, 0, 3), (4, 0, 12), (8, 0, 12), (23, 1, 3), (27, 1, 3), (29, 1, 12), (30, 1, 12)]),
-        (3, &[(1, 0, 9), (2, 0, 6), (4, 0, 6), (8, 0, 9), (23, 1, 6), (27, 1, 9), (29, 1, 9), (30, 1, 6)]),
-        (4, &[(1, 0, 1), (2, 0, 2), (4, 0, 4), (8, 0, 8), (23, 1, 2), (27, 1, 1), (29, 1, 8), (30, 1, 4)]),
-        (5, &[(1, 0, 33), (2, 0, 98), (4, 0, 164), (8, 0, 232), (23, 1, 98), (27, 1, 33), (29, 1, 232), (30, 1, 164)]),
+        const ONE_CORNER: [(u8, Rows); 4] = [
+            (2, &[(1, 0, 3), (2, 0, 3), (4, 0, 12), (8, 0, 12), (23, 1, 3), (27, 1, 3), (29, 1, 12), (30, 1, 12)]),
+            (3, &[(1, 0, 9), (2, 0, 6), (4, 0, 6), (8, 0, 9), (23, 1, 6), (27, 1, 9), (29, 1, 9), (30, 1, 6)]),
+            (4, &[(1, 0, 1), (2, 0, 2), (4, 0, 4), (8, 0, 8), (23, 1, 2), (27, 1, 1), (29, 1, 8), (30, 1, 4)]),
+            (5, &[(1, 0, 33), (2, 0, 98), (4, 0, 164), (8, 0, 232), (23, 1, 98), (27, 1, 33), (29, 1, 232), (30, 1, 164)]),
         ];
         for (f, rows) in ONE_CORNER {
             for &(slope, z, new) in rows {

@@ -77,18 +77,6 @@ StationScopeResolver::StationScopeResolver(ResolverObject &ro, const StationSpec
 	openttd_rust_station_scope_new(&this->state, statspec, StationRecordOrNull(st), tile.base());
 }
 
-/* virtual */ uint32_t StationScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_station_random_bits(&this->state);
-}
-
-
-/* virtual */ uint32_t StationScopeResolver::GetRandomTriggers() const
-{
-	return openttd_rust_station_random_triggers(&this->state);
-}
-
-
 /**
  * Get the town scope associated with a station, if it exists.
  * On the first call, the town scope is created (if possible).

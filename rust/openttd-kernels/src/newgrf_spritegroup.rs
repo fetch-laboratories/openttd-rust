@@ -805,6 +805,7 @@ impl ScopeResolver {
     ) -> u32 {
         // SAFETY: The module's contract.
         unsafe {
+            let grffile = || GRFFileRef::new(s.shared(), (*ro).grffile);
             match self.scope_class {
                 ScopeClass::VEHICLE => crate::newgrf_vehicle::get_variable(
                     &*s.vehicle,
@@ -896,16 +897,12 @@ impl ScopeResolver {
                     crate::newgrf_badge::get_variable(self.data.badge, variable, available)
                 }
                 ScopeClass::CANAL => (*self.data.canal).get_variable(variable, &mut *available),
-                ScopeClass::RAIL_TYPE => (*self.data.rail_type).get_variable(
-                    GRFFileRef::new(s.shared(), (*ro).grffile),
-                    variable,
-                    &mut *available,
-                ),
-                ScopeClass::ROAD_TYPE => (*self.data.road_type).get_variable(
-                    GRFFileRef::new(s.shared(), (*ro).grffile),
-                    variable,
-                    &mut *available,
-                ),
+                ScopeClass::RAIL_TYPE => {
+                    (*self.data.rail_type).get_variable(grffile(), variable, &mut *available)
+                }
+                ScopeClass::ROAD_TYPE => {
+                    (*self.data.road_type).get_variable(grffile(), variable, &mut *available)
+                }
                 // Default implementation has no available variables.
                 _ => scope_default_variable(variable, available),
             }
@@ -1163,10 +1160,6 @@ impl ResolverObject {
     /// # Safety
     /// The module's contract.
     #[expect(unsafe_code, reason = "the module's contract")]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm for each original subclass, as one virtual has one override each"
-    )]
     unsafe fn get_scope(
         s: &Services,
         ro: *mut Self,
@@ -2893,13 +2886,6 @@ impl ProductionGroup {
         // SAFETY: As above.
         unsafe { (*self.group).again = again };
     }
-}
-
-/// `ScopeResolver::GetRandomBits` and `GetRandomTriggers` of the C++ base class.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_scope_default_random() -> u32 {
-    0
 }
 
 /// `ScopeResolver::GetVariable` of the C++ base class.

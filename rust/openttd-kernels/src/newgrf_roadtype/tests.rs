@@ -114,7 +114,7 @@ fn the_inspect_window_reads_a_tile_without_a_road_type() {
         let mut available = true;
         // SAFETY: The test's own flag.
         let answer = unsafe {
-            openttd_rust_inspect_road_type(TILE.base(), variable, NonNull::from(&mut available))
+            openttd_rust_inspect_road_type(TILE, variable, NonNull::from(&mut available))
         };
         assert_eq!((answer, available), (value, exists), "{variable:#x}");
     }

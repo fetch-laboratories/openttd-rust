@@ -1983,8 +1983,8 @@ impl VehicleResolverObject {
         result: &mut VehicleSpriteSeq,
     ) {
         let max_stack = if sprite_stack { result.seq.len() } else { 1 };
-        for stack in (0..max_stack as u32).map(|stack| stack << 8) {
-            self.base.base.callback_param1 = u32::from(image_type.to_underlying()) | stack;
+        for stack in (0_u32..).take(max_stack) {
+            self.base.base.callback_param1 = u32::from(image_type.to_underlying()) | (stack << 8);
             let group = self.resolve_result_sprite_group(s);
             let reg100 = if sprite_stack {
                 get_register(0x100).cast_unsigned()

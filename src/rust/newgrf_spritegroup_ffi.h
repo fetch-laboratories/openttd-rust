@@ -34,7 +34,6 @@ struct OpenTTDSpriteGroupServices;
 const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept;
 extern "C" {
 uint32_t openttd_rust_resolver_reseed_sum(const OpenTTDResolverObject *);
-uint32_t openttd_rust_scope_default_random();
 uint32_t openttd_rust_scope_default_variable(uint8_t, bool *);
 void openttd_rust_resolver_init(OpenTTDResolverObject *, ResolverObject *, const GRFFile *, CallbackID, uint32_t, uint32_t);
 OpenTTDResolverResult openttd_rust_spritegroup_resolve(const OpenTTDSpriteGroupServices *, const SpriteGroup *, OpenTTDResolverObject *, bool);

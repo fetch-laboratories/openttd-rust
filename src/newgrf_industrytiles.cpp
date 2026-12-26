@@ -30,16 +30,6 @@
 	return openttd_rust_industry_tile_variable(&this->context, this->ro.CommonState(), variable, parameter, &available, &GetIndustryResolverServices());
 }
 
-/* virtual */ uint32_t IndustryTileScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_industry_tile_random(&this->context, &GetIndustryResolverServices());
-}
-
-/* virtual */ uint32_t IndustryTileScopeResolver::GetRandomTriggers() const
-{
-	return openttd_rust_industry_tile_triggers(&this->context, &GetIndustryResolverServices());
-}
-
 /**
  * Constructor of the industry tiles scope resolver.
  * @param gfx Graphics of the industry.
