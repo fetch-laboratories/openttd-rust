@@ -23,7 +23,6 @@ records that open-ended mutation can reach undefined behaviour in the original.
 import re
 import shutil
 import struct
-import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -512,13 +511,12 @@ def load_check(game: Game, stream: Path, run_dir: Path) -> tuple[str, bytes]:
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     core.write_config(cast(core.Scenario, {"kind": "save"}), game.build, run_dir)
-    result = subprocess.run(
+    result = core.run_own_game(
         [str(game.binary), "-x", "-c", str(run_dir / "openttd.cfg"), "-q", str(stream)],
+        run_dir,
         cwd=game.build,
         env=dict(game.env, HOME=str(run_dir), XDG_DATA_HOME=str(run_dir / "xdg-data")),
-        capture_output=True,
         timeout=game.timeout,
-        check=False,
     )
     stderr = result.stderr.decode(errors="surrogateescape")
     outcome = check_outcome(run_dir, result.returncode, stderr)

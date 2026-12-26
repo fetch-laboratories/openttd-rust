@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer
-from .network_protocol import Peer, StepExpired, clean_up, sanitizer_environment
+from .network_protocol import Peer, StepExpired, clean_up
 
 NAME = "admin-protocol"
 HOST = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
@@ -394,23 +394,18 @@ def start(
     command = [str(binary), "-X", "-x", "-c", str(folder / "openttd.cfg"), "-snull"]
     command += ["-mnull", *arguments]
     (folder / "command.json").write_text(json.dumps(command))
-    return subprocess.Popen(
+    return core.open_own_game(
         command,
-        cwd=folder,
-        env=env
+        folder,
+        env
         | {
             "HOME": str(folder),
             "XDG_DATA_HOME": str(folder / "data"),
             "XDG_CONFIG_HOME": str(folder / "config"),
             "XDG_CACHE_HOME": str(folder / "cache"),
             "SDL_VIDEODRIVER": "offscreen",
-        }
-        | sanitizer_environment(folder),
-        stdin=subprocess.PIPE,
-        stdout=output,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
+        },
+        output,
     )
 
 

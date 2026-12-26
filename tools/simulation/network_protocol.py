@@ -16,7 +16,6 @@ from typing import TypedDict, cast
 
 from . import core, multiplayer
 from .console_adapter import console_adapter
-from .registry import sanitized
 
 NAME = "network-protocol-loopback"
 # A rejected or dropped client leaves both processes running; without this the
@@ -301,17 +300,6 @@ class Peer:
             release.write("release\n")
 
 
-def sanitizer_environment(folder: Path) -> dict[str, str]:
-    """A sanitized run's options for a game the module starts itself, as
-    `prepare_game` gives every other game: leak detection off, reports in
-    the game's folder."""
-    if not sanitized():
-        return {}
-    from . import sanitizers
-
-    return sanitizers.environment(folder)
-
-
 def start(
     binary: Path,
     folder: Path,
@@ -381,10 +369,10 @@ def start(
         "net=9,desync=1",
     ]
     (folder / "command.json").write_text(json.dumps(command))
-    process = subprocess.Popen(
+    process = core.open_own_game(
         command,
-        cwd=folder,
-        env=env
+        folder,
+        env
         | {
             "HOME": str(folder),
             "XDG_DATA_HOME": str(folder / "data"),
@@ -395,13 +383,7 @@ def start(
             "OPENTTD_PROTOCOL_STOP": str(
                 core.rows(source, "DATE")[0]["tick_counter"] + 20
             ),
-        }
-        | sanitizer_environment(folder),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
+        },
     )
     return Peer(process, folder, timeout)
 

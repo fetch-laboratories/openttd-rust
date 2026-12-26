@@ -17,11 +17,13 @@ from .game import execute_game as execute_game
 from .game import game_slot as game_slot
 from .game import install_ai as install_ai
 from .game import log_lines as log_lines
+from .game import open_own_game as open_own_game
 from .game import prepare_game as prepare_game
 from .game import prepare_run_dir as prepare_run_dir
 from .game import prepare_scenario as prepare_scenario
 from .game import read_game as read_game
 from .game import run_game as run_game
+from .game import run_own_game as run_own_game
 from .game import set_option as set_option
 from .game import witness_counts as witness_counts
 from .game import write_config as write_config

@@ -17,7 +17,6 @@ writes there.
 import os
 import re
 import shutil
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -304,7 +303,7 @@ def start(
     unset = ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME")
     environment = {key: value for key, value in env.items() if key not in unset}
     environment |= {key: value.format(run=run) for key, value in case.env.items()}
-    completed = subprocess.run(
+    completed = core.run_own_game(
         [
             str(run / "bin/openttd"),
             "-d",
@@ -312,11 +311,10 @@ def start(
             *(arg.format(run=run) for arg in case.args),
             *case.action,
         ],
+        run,
         cwd=run / case.cwd,
         env=environment,
-        capture_output=True,
         timeout=timeout,
-        check=False,
     )
     text = (completed.stderr + completed.stdout).decode(errors="surrogateescape")
     return completed.returncode, text.splitlines()

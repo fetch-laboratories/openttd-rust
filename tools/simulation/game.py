@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
@@ -42,6 +43,69 @@ from .savegame import viewport_input
 EXIT_STATUS = "exit-status.json"
 # The game's screen when neither its configuration nor `-r` sets one.
 DEFAULT_SCREEN = (640, 480)
+
+
+def sanitizer_environment(folder: Path) -> dict[str, str]:
+    """A sanitized game's options: leak detection off, reports in `folder`."""
+    if not sanitized():
+        return {}
+    from . import sanitizers
+
+    return sanitizers.environment(folder)
+
+
+def run_own_game(
+    command: list[str],
+    run: Path,
+    *,
+    cwd: Path,
+    env: Mapping[str, str],
+    timeout: float,
+    input: bytes | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run a game that a module starts itself in its tree `run`, and capture its output.
+
+    A sanitized game's reports and stderr go to a new folder beside `run`, whose tree the
+    modules compare and lay out again; the stderr returned has no reports in it (#1533)."""
+    folder = run
+    if sanitized():
+        folder = Path(tempfile.mkdtemp(prefix=f"{run.name}-game-", dir=run.parent))
+    completed = subprocess.run(
+        command,
+        cwd=cwd,
+        env={**env, **sanitizer_environment(folder)},
+        input=input,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+    if sanitized():
+        from . import sanitizers
+
+        (folder / "stderr.log").write_bytes(completed.stderr)
+        lines = completed.stderr.decode(errors="surrogateescape").split("\n")
+        kept = "\n".join(sanitizers.split_log(lines, ())[0])
+        completed.stderr = kept.encode(errors="surrogateescape")
+    return completed
+
+
+def open_own_game(
+    command: list[str],
+    folder: Path,
+    env: Mapping[str, str],
+    output: int = subprocess.PIPE,
+) -> subprocess.Popen[str]:
+    """Start a game that a module talks to, in its own `folder`."""
+    return subprocess.Popen(
+        command,
+        cwd=folder,
+        env={**env, **sanitizer_environment(folder)},
+        stdin=subprocess.PIPE,
+        stdout=output,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
 
 
 def set_option(text: str, section: str, line: str) -> str:
@@ -372,10 +436,7 @@ def prepare_game(
         env.update(WITNESS_ENVIRONMENT)
     for module in hook_modules(scenario, "game_environment"):
         env.update(cast(GameEnvironment, module.game_environment)(scenario))
-    if sanitized():
-        from . import sanitizers
-
-        env.update(sanitizers.environment(run_dir))
+    env.update(sanitizer_environment(run_dir))
     if configuration().memcheck:
         command = [*memcheck.command(run_dir), *command]
     plan = Plan(

@@ -5180,7 +5180,7 @@ class SanitizedLaunchTests(unittest.TestCase):
                 environments: list[dict[str, str]] = []
                 with (
                     self.subTest(sanitize=sanitize),
-                    patch.object(network_protocol, "sanitized", return_value=sanitize),
+                    patch.object(game_module, "sanitized", return_value=sanitize),
                     patch.object(subprocess, "Popen", self.popen(environments)),
                     patch.object(
                         network_protocol.core,

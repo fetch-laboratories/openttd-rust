@@ -10,7 +10,6 @@ when a command removes one by its number.
 """
 
 import os
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -221,11 +220,12 @@ def list_files(role: str, folder: Path, job: core.Job) -> files.Observation:
     for name in contents:
         time = TREE.times.get(name, WHEN)
         os.utime(run / name.replace("{game}", game), ns=(time, time))
-    completed = subprocess.run(
+    completed = core.run_own_game(
         [
             str(run / "bin/openttd"),
             *("-snull", "-mnull", "-vnull:ticks=1"),
         ],
+        run,
         cwd=run / "work",
         env=job.env
         | {
@@ -233,9 +233,7 @@ def list_files(role: str, folder: Path, job: core.Job) -> files.Observation:
             "XDG_DATA_HOME": str(run / "data"),
             "XDG_CONFIG_HOME": str(run / "config"),
         },
-        capture_output=True,
         timeout=job.timeout,
-        check=False,
     )
     log = run / "work" / LOG
     if not log.is_file():

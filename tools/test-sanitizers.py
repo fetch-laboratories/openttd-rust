@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise sanitized-game report capture and the original/candidate-only split (#505)."""
 
+import ast
 import contextlib
 import io
 import shutil
@@ -25,7 +26,7 @@ from simulation import (
 
 import migration
 
-# Overflows a signed int in Grow, then reads freed memory when given two arguments.
+# Leaks, overflows a signed int in Grow, then reads freed memory when given two arguments.
 PROBE = r"""
 #include <climits>
 #include <cstdio>
@@ -36,6 +37,8 @@ int main(int argc, char **)
 	std::fprintf(stderr, "[t] dbg: before\n");
 	int grown = Grow(INT_MAX - 1 + (argc > 1));
 	std::fprintf(stderr, "[t] dbg: after %d\n", grown & 1);
+	void *volatile leaked = std::malloc(8);
+	leaked = nullptr;
 	int *freed = static_cast<int *>(std::malloc(sizeof(int)));
 	std::free(freed);
 	return argc > 2 ? freed[0] : 0;
@@ -45,18 +48,20 @@ int main(int argc, char **)
 UBSAN = "UBSan {} in Grow(int): signed integer overflow: N + N cannot be represented in type 'int'"
 
 
+def build_probe(root: Path) -> None:
+    (root / "probe.cpp").write_text(PROBE)
+    flags = migration.SANITIZER_FLAGS.split()
+    subprocess.run(
+        ["g++", "-O1", "-g", *flags, "probe.cpp", "-o", "probe"], cwd=root, check=True
+    )
+
+
 @unittest.skipUnless(shutil.which("g++"), "needs g++ with its sanitizer runtimes")
 class SanitizedGameTests(unittest.TestCase):
     def test_launched_game_reports_split_from_its_compared_log(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "probe.cpp").write_text(PROBE)
-            flags = migration.SANITIZER_FLAGS.split()
-            subprocess.run(
-                ["g++", "-O1", "-g", *flags, "probe.cpp", "-o", "probe"],
-                cwd=root,
-                check=True,
-            )
+            build_probe(root)
             for arguments, exit_code, kinds in (
                 (["x"], 0, {"UBSan"}),
                 (["x", "y"], 1, {"UBSan", "ASan"}),
@@ -105,6 +110,103 @@ class SanitizedGameTests(unittest.TestCase):
                             ),
                             reports,
                         )
+
+    def test_a_game_that_a_module_starts_leaves_its_reports(self) -> None:
+        """#1533: its leaks change nothing, and its reports are read, not compared."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_probe(root)
+            run_dir = root / "games/run"
+            run_dir.mkdir(parents=True)
+            sanitized = replace(
+                configuration.configuration(), sanitize=True, candidate_build=root
+            )
+            with patch.object(configuration, "_current", sanitized):
+                games = [
+                    core.run_own_game(
+                        [str(root / "probe"), *arguments],
+                        run_dir,
+                        cwd=root,
+                        env={},
+                        timeout=60,
+                    )
+                    for arguments in ([], ["x"], ["x", "y"])
+                ]
+                found = candidate_alone.reports(root / "games").reports
+            self.assertEqual([game.returncode for game in games], [0, 0, 1])
+            for game, after in zip(games, (1, 0, 0), strict=True):
+                self.assertEqual(
+                    game.stderr.decode(),
+                    f"[t] dbg: before\n[t] dbg: after {after}\n",
+                )
+            self.assertEqual({key.split()[0] for key in found}, {"UBSan", "ASan"})
+            self.assertEqual(list(run_dir.iterdir()), [])
+
+
+# What the simulation modules start themselves that is no game of a scenario. Every
+# game goes through `game.py`, which gives a sanitized one its options.
+OTHER_PROGRAMS = {
+    "clocks.policy_cases": "a native probe of the clock",
+    "console_adapter": "compilers",
+    "content_protocol.certificate": "openssl",
+    "downloads.download": "curl",
+    "instructions": "ar, ldd and Valgrind's version",
+    "multiplayer.session": "`simulate --multiplayer`, which is no scenario",
+    "network_protocol.git": "git",
+    "preload": "rustc and gcc",
+    "reference_counts": "git",
+    "runtime": "compilers",
+}
+STARTS = {"run", "Popen", "call", "check_call", "check_output"}
+
+
+def program_starts(path: Path) -> set[str]:
+    """`module.function` of each call in `path` that starts a program."""
+    found = set()
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef):
+            function = node.name
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and (
+                (node.func.value.id == "subprocess" and node.func.attr in STARTS)
+                or (
+                    node.func.value.id == "os"
+                    and node.func.attr.startswith(("exec", "spawn", "posix_spawn"))
+                )
+                or (node.func.attr == "benchmark_run")
+            )
+        ):
+            found.add(f"{path.stem}.{function}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(path.read_text()), "")
+    return found
+
+
+class OwnGameTests(unittest.TestCase):
+    def test_no_module_starts_a_game_without_the_shared_launcher(self) -> None:
+        folder = core.ROOT / "tools/simulation"
+        starts = {
+            start
+            for path in folder.glob("*.py")
+            if path.stem not in ("game", "game_launcher")
+            for start in program_starts(path)
+        }
+        unknown = {
+            start
+            for start in starts
+            if not {start, start.split(".")[0]} & OTHER_PROGRAMS.keys()
+        }
+        self.assertEqual(
+            unknown, set(), "a game starts through run_own_game or open_own_game"
+        )
+        used = starts | {start.split(".")[0] for start in starts}
+        self.assertEqual(OTHER_PROGRAMS.keys() - used, set())
 
 
 OVERFLOW = (
