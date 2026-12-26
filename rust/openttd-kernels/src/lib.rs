@@ -498,6 +498,7 @@ mod water_regions;
 mod waypoint_base;
 mod widgets;
 mod window_func;
+mod window_gui;
 mod window_type;
 mod witness;
 mod yapf_base;

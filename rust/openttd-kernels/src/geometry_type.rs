@@ -67,9 +67,24 @@ pub struct Rect {
     pub bottom: i32,
 }
 
+/// `RectPadding`: padding dimensions to apply to each side of a `Rect`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RectPadding {
+    /// Left padding.
+    pub left: u8,
+    /// Top padding.
+    pub top: u8,
+    /// Right padding.
+    pub right: u8,
+    /// Bottom padding.
+    pub bottom: u8,
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "Dimension" ["gfx"] => Dimension { width, height };
     "Point" ["gfx"] => Point { x, y };
     "Rect" ["scheduler"] => Rect { left, top, right, bottom };
+    "RectPadding" ["gfx"] => RectPadding { left, top, right, bottom };
 }

@@ -9,7 +9,7 @@
 //! Native pointers are opaque, synchronous and serialized by the game-state mutex.
 use super::{
     BaseStation, CommandCost, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost,
-    SignSearch, TileArea,
+    SignSearch, TileArea, update_virt_coord,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -19,34 +19,39 @@ use crate::company_type::CompanyID;
 use crate::direction_type::Axis;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
 use crate::endian_buffer::command_args;
+use crate::landscape::remap_tile_coords;
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopClassID};
 use crate::newgrf_station::{StationClass, StationClassID};
 use crate::rail_map::RailTileType;
 use crate::road_type::{RoadBits, RoadTramType, RoadType};
-use crate::services::ByteSpan;
+use crate::services::{ByteSpan, Services};
 use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::station_map::StationGfx;
 use crate::station_type::{
     MAX_LENGTH_STATION_NAME_CHARS, StationFacilities, StationFacility, StationID, StationType,
 };
+use crate::strings_func::get_string;
 use crate::strings_type::StringID;
+use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
     STR_ERROR_BUOY_IS_IN_USE, STR_ERROR_FLAT_LAND_REQUIRED,
     STR_ERROR_MUST_REMOVE_RAILWAYPOINT_FIRST, STR_ERROR_MUST_REMOVE_ROADWAYPOINT_FIRST,
     STR_ERROR_NAME_MUST_BE_UNIQUE, STR_ERROR_NO_SUITABLE_RAILROAD_TRACK, STR_ERROR_SITE_UNSUITABLE,
     STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT, STR_ERROR_TOO_MANY_STATION_SPECS,
     STR_ERROR_TOO_MANY_STATIONS_LOADING, STR_ERROR_WAYPOINT_ADJOINS_MORE_THAN_ONE_EXISTING,
-    STR_SV_STNAME_BUOY, STR_SV_STNAME_WAYPOINT,
+    STR_SV_STNAME_BUOY, STR_SV_STNAME_WAYPOINT, STR_WAYPOINT_NAME,
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::make_default_name;
 use crate::track_type::TrackBits;
+use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::waypoint_base::WaypointRef;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
+use crate::zoom_type::ZOOM_BASE;
 
 /// `InvalidateWindowData(WC_WAYPOINT_VIEW, wp->index)`.
 fn waypoint_view_invalidation(wp: *mut BaseStation) {
@@ -56,6 +61,23 @@ fn waypoint_view_invalidation(wp: *mut BaseStation) {
         0,
         false,
     );
+}
+
+/// `Waypoint::UpdateVirtCoord`: update the virtual coords needed to draw the waypoint sign.
+pub(super) fn waypoint_update_virt_coord(s: &Services, wp: *mut BaseStation) {
+    let pt = remap_tile_coords(s, base_station_base::xy(wp));
+    let index = base_station_base::index(wp);
+    let mut sign = base_station_base::sign(wp);
+    kdtree::remove(ItemID::Waypoint(index), &sign);
+
+    let name = get_string(STR_WAYPOINT_NAME, [Integer(index.base().into())]);
+    sign.update_position(pt.x, pt.y.wrapping_sub(32 * ZOOM_BASE), &name, &[]);
+    base_station_base::set_sign(wp, sign);
+
+    kdtree::insert(ItemID::Waypoint(index), &sign);
+
+    // Recenter viewport
+    waypoint_view_invalidation(wp);
 }
 
 /// `CmdRenameWaypoint`'s arguments.
@@ -229,7 +251,7 @@ impl Ctx<'_> {
             } else {
                 base_station_base::set_name(wp, text);
             }
-            (self.s.virtual_coord)(wp);
+            update_virt_coord(self.shared, wp);
         }
         out.zero();
     }
@@ -276,7 +298,7 @@ impl Ctx<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             crate::station::spatial::station_move_sign(self.shared, wp, tile);
-            (self.s.virtual_coord)(wp);
+            update_virt_coord(self.shared, wp);
         }
         out.zero();
         args.waypoint_id
@@ -640,7 +662,7 @@ impl Ctx<'_> {
         if base_station_base::town(wp).is_null() {
             make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
-        (self.s.virtual_coord)(wp);
+        update_virt_coord(self.shared, wp);
         let infrastructure = CompanyInfrastructure::get(self.shared, base_station_base::owner(wp));
         let id = base_station_base::index(wp);
         let world = crate::map_func::World::new(self.shared);
@@ -820,7 +842,7 @@ impl Ctx<'_> {
         if base_station_base::town(wp).is_null() {
             make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
-        (self.s.virtual_coord)(wp);
+        update_virt_coord(self.shared, wp);
         let id = base_station_base::index(wp);
         let world = crate::map_func::World::new(self.shared);
         let replacement_spec_index = i32::from(specindex);
@@ -987,7 +1009,7 @@ impl Ctx<'_> {
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(self.shared.water_services)() };
         crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);
-        (self.s.virtual_coord)(wp);
+        update_virt_coord(self.shared, wp);
         waypoint_view_invalidation(wp);
     }
     /// `RemoveBuoy`: remove a buoy. The tile is a buoy tile.
@@ -1027,7 +1049,7 @@ impl Ctx<'_> {
             let water = unsafe { &*(self.shared.water_services)() };
             crate::water::make_water_keeping_class(self.shared, water, tile, world.owner(tile));
             self.after_remove_tile(wp, tile);
-            (self.s.virtual_coord)(wp);
+            update_virt_coord(self.shared, wp);
             base_station_base::set_delete_ctr(wp, 0);
         }
         cost.set(crate::company::price(

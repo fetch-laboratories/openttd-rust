@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/capture.in
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,73 @@
 +/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 +/** @file capture.cpp The order std::ranges::sort, and std::nth_element before std::partition, give IDs whose keys compare equal. */
 +#include <algorithm>
@@ -18,6 +18,14 @@
 +	size_t value = i >= half ? 2 * (i - half + 1) : i % 2 == 0 ? i + 1 : half + i;
 +	return value / 2;
 +}
++/* A killer for the selection of the middle element, with its values halved: the median of three is always among the
++ * least. */
++static size_t MiddleKiller(size_t i, size_t n)
++{
++	size_t half = n / 2;
++	size_t value = i >= half ? 2 * (i - half) : i % 2 != 0 ? i : n - i % 7;
++	return value / 2;
++}
 +static void Print(const char *prefix, const char *name, const std::vector<uint16_t> &ordering)
 +{
 +	for (size_t i = 0; i < ordering.size(); i++) {
@@ -28,7 +36,7 @@
 +}
 +int main()
 +{
-+	const std::pair<const char *, Key> kinds[] = {
++	std::vector<std::pair<const char *, Key>> kinds = {
 +		{"equal", [](size_t, size_t) { return 0; }},
 +		{"few", [](size_t i, size_t) { return (i * i * 31 + i * 17) % 7; }},
 +		{"ascending", [](size_t i, size_t) { return i / 2; }},
@@ -46,6 +54,7 @@
 +			Print("", name, ordering);
 +		}
 +	}
++	kinds.emplace_back("middle-killer", MiddleKiller);
 +	/* SelectSplitCoord and BuildSubtree of the k-d tree. */
 +	for (const auto &[name, key] : kinds) {
 +		for (size_t n : {1, 2, 3, 4, 16, 17, 256, 1000}) {

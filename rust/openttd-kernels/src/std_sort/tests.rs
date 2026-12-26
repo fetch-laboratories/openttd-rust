@@ -18,6 +18,21 @@ fn killer(i: usize, n: usize) -> usize {
     value / 2
 }
 
+/// A killer for the selection of the middle element, with its values halved: the median of three
+/// is always among the least. From 64 elements on, it exhausts the partitioning depth, so it
+/// reaches the heap.
+fn middle_killer(i: usize, n: usize) -> usize {
+    let half = n / 2;
+    let value = if i >= half {
+        2 * (i - half)
+    } else if i.is_multiple_of(2) {
+        n - i % 7
+    } else {
+        i
+    };
+    value / 2
+}
+
 type Key = fn(usize, usize) -> usize;
 /// The kinds of keys, each a function of an ID and the number of IDs.
 const KINDS: [(&str, Key); 5] = [
@@ -53,11 +68,14 @@ fn order_of_equal_elements_matches_original() {
 }
 
 /// `nth_element` at the middle and `partition` below the element found there, as the k-d tree
-/// calls them. The longer killers exhaust the partitioning depth, so they reach the heap.
+/// calls them.
 #[test]
 fn selection_and_partition_of_equal_elements_match_original() {
     let oracle = oracle::parse(include_str!("order-oracle.txt"));
-    for (name, key) in KINDS {
+    for (name, key) in KINDS
+        .into_iter()
+        .chain([("middle-killer", middle_killer as Key)])
+    {
         let mut rows = Vec::new();
         for n in [1_u16, 2, 3, 4, 16, 17, 256, 1000] {
             let mut ordering: Vec<u16> = (0..n).collect();

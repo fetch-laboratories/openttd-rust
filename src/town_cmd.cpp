@@ -15,7 +15,6 @@
 #include "road_cmd.h"
 #include "landscape.h"
 #include "viewport_func.h"
-#include "viewport_kdtree.h"
 #include "command_func.h"
 #include "company_func.h"
 #include "industry.h"
@@ -151,38 +150,6 @@ static void DrawTile_Town(TileInfo *ti)
 }
 
 
-/** Resize the sign (label) of the town after it changes population. */
-void UpdateTownVirtCoord(Town *t)
-{
-	Point pt = RemapCoords2(TileX(t->xy) * TILE_SIZE, TileY(t->xy) * TILE_SIZE);
-
-	if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index));
-
-	std::string town_string;
-	if (t->larger_town) {
-		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_CITY_POP : STR_VIEWPORT_TOWN_CITY, t->index, t->cache.population);
-	} else {
-		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_POP : STR_TOWN_NAME, t->index, t->cache.population);
-	}
-
-	t->cache.sign.UpdatePosition(pt.x, pt.y - 24 * ZOOM_BASE,
-		town_string,
-		GetString(STR_TOWN_NAME, t->index, t->cache.population)
-);
-
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeTown(t->index));
-
-	SetWindowDirty(WC_TOWN_VIEW, t->index);
-}
-
-/** Update the virtual coords needed to draw the town sign for all towns. */
-void UpdateAllTownVirtCoords()
-{
-	for (Town *t : _town_pool.Iterate()) {
-		UpdateTownVirtCoord(t);
-	}
-}
-
 /**
  * Get the total population, the sum of all towns in the world.
  * @return The calculated population of the world
@@ -286,7 +253,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
 		.houses = &GetRustHouseServices(),
-		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 	};
 	return services;
 }
@@ -319,7 +285,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.money_deficit = [](void *frame, const CommandCost *cost) noexcept { static_cast<OpenTTDTownFoundingFrame *>(frame)->extra_money = cost->GetCost(); },
 		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.shared = &GetRustSharedServices(),
-		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
 	};
 	return services;
 }
@@ -423,7 +388,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.founding = &GetRustTownFoundingServices(),
 		.invalidate_view = OpenTTDInvalidateTownView,
 		.objects = &GetRustObjectServices(),
-		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
 		.subsidies = &GetRustSubsidyServices(),
 	};
 	return services;

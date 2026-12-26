@@ -62,8 +62,19 @@ impl SwitchMode {
 pub struct DisplayOptions(u8);
 crate::enum_type::impl_underlying!(DisplayOptions, u8; to_underlying);
 impl DisplayOptions {
+    /// Display town names.
+    pub const DO_SHOW_TOWN_NAMES: Self = Self(0);
+    /// Display station names.
+    pub const DO_SHOW_STATION_NAMES: Self = Self(1);
+    /// Display signs.
+    pub const DO_SHOW_SIGNS: Self = Self(2);
     /// Perform palette animation.
     pub const DO_FULL_ANIMATION: Self = Self(3);
+    /// Display waypoint names.
+    pub const DO_SHOW_WAYPOINT_NAMES: Self = Self(6);
+    /// Display signs, station names and waypoint names of opponent companies. Buoys and
+    /// oilrig-stations are always shown, even if this option is turned off.
+    pub const DO_SHOW_COMPETITOR_SIGNS: Self = Self(7);
 }
 
 /// Modes of pausing we've got. `enum class PauseMode : uint8_t`, retaining every underlying

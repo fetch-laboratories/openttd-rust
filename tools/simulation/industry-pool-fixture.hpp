@@ -94,7 +94,6 @@ inline const auto &FixtureStationsNear(const Town *t) { return t->stations_near;
 inline Town *GetTownByTile(TileIndex tile) { return Town::GetByTile(tile); }
 inline std::string_view GetTownCachedName(const Town *t) { return t->GetCachedName(); }
 inline uint16_t MaxTownNoise(const Town *t) { return t->MaxTownNoise(); }
-inline void UpdateTownVirtCoord(Town *t) { t->UpdateVirtCoord(); }
 #endif
 
 #endif /* INDUSTRY_POOL_FIXTURE_HPP */

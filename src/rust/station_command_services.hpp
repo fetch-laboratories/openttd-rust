@@ -37,7 +37,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.town_view_dirty = [](const Town *town) noexcept { SetWindowDirty(WC_TOWN_VIEW, town->index); },
 		.train = &GetTrainServices(),
 		.vehicle = &GetRustVehicleServices(),
-		.virtual_coord = [](OpenTTDBaseStation *st) noexcept { st->shell->UpdateVirtCoord(); },
 	};
 	return services;
 }

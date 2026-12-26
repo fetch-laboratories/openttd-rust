@@ -364,7 +364,7 @@ impl<'a> House<'a> {
         if self.world().is_house_completed(tile) {
             // SAFETY: Live owner; presentation callbacks run after the write.
             unsafe {
-                change_population(self.l, town, -i32::from((*hs).population));
+                change_population(self.s, town, -i32::from((*hs).population));
             }
         }
         // SAFETY: Immediate owner mutations; no service runs while accessed.
@@ -588,7 +588,7 @@ impl<'a> House<'a> {
             let population = unsafe { (*HouseSpec::get(world.get_house_type(tile))).population };
             // SAFETY: Live owner; presentation callbacks follow the write.
             unsafe {
-                change_population(self.l, town, i32::from(population));
+                change_population(self.s, town, i32::from(population));
             }
             world.reset_house_age(tile);
         }

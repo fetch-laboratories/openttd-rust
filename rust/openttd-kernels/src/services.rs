@@ -274,8 +274,6 @@ pub struct Services {
     /// statements on the new thread. Growth record: the platform's thread leaves, which retire
     /// with #1523.
     pub init_thread: extern "C" fn(ByteSpan),
-    /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
-    pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
     /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
     pub network_client_info: extern "C" fn(u32) -> *mut c_void,
     /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
@@ -283,8 +281,6 @@ pub struct Services {
     /// `Utf8StringLength`.
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
     // Presentation: sound and cost animation.
-    /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
-    pub cost_animation: extern "C" fn(i32, i32, i32, i64),
     /// `SndPlayTileFx(sound, tile)`.
     pub play_sound: extern "C" fn(u32, u16),
     /// `PlayTileSound(file, sound_id, tile)`.
@@ -423,12 +419,10 @@ crate::abi::layouts! {
         sprite_groups,
         // Native library operations.
         init_thread,
-        kdtree_partition,
         network_client_info,
         string_data,
         utf8_length,
         // Presentation: sound and cost animation.
-        cost_animation,
         play_sound,
         play_tile_sound,
         // Fatal and diagnostic paths.
@@ -495,12 +489,10 @@ pub fn fixture() -> Services {
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
         init_thread: crate::test_tables::unreachable1,
-        kdtree_partition: crate::test_tables::unreachable2,
         network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,
         // Presentation: sound and cost animation.
-        cost_animation: crate::test_tables::unreachable4,
         play_sound,
         play_tile_sound: crate::test_tables::unreachable3,
         // Fatal and diagnostic paths.

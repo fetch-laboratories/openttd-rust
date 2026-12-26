@@ -4056,7 +4056,7 @@ pub(crate) fn cmd_change_bank_balance(
             let world = crate::map_func::World::new(s.shared);
             let map = world.dimensions;
             // `GetTilePixelZ(tile)` is `GetTileZ(tile) * TILE_HEIGHT`.
-            (s.shared.cost_animation)(
+            crate::texteff::show_cost_or_income_animation(
                 (map.tile_x(tile) * TILE_SIZE).cast_signed(),
                 (map.tile_y(tile) * TILE_SIZE).cast_signed(),
                 world.tile_z(tile) * TILE_HEIGHT.cast_signed(),

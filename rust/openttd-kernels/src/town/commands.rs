@@ -39,6 +39,7 @@ use crate::town_type::{
     RATING_BRIBE_DOWN_TO, RATING_BRIBE_MAXIMUM, RATING_BRIBE_UP_STEP, RATING_MAXIMUM,
     RATING_MINIMUM,
 };
+use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_classes_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
@@ -56,8 +57,6 @@ crate::abi::service_table! {
         pub invalidate_view: extern "C" fn(u16),
         /// The object table.
         pub objects: *const ObjectServices,
-        /// `_viewport_sign_kdtree.Remove` of the town's sign, where the tree holds it.
-        pub remove_town_sign: extern "C" fn(*mut Town),
         /// The subsidy table.
         pub subsidies: *const crate::subsidy::Services,
     }
@@ -618,7 +617,7 @@ impl<'a> Commands<'a> {
         // The town destructor will delete the other things related to the town.
         if flags.test(DoCommandFlag::Execute) {
             super::spatial::remove(self.shared, super::index(t));
-            (self.s.remove_town_sign)(t);
+            kdtree::remove(ItemID::Town(super::index(t)), &super::sign(t));
             // SAFETY: The live town, which nothing reads after.
             unsafe { super::record::delete_town(t, self.s) };
             w::hit(w::TOWN_COMMAND_DELETE);

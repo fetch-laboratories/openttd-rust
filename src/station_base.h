@@ -88,7 +88,6 @@ public:
 	~Station();
 
 
-	void UpdateVirtCoord() override;
 
 
 	inline bool TileIsInCatchment(TileIndex tile) const

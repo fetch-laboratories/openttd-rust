@@ -42,6 +42,7 @@ void openttd_rust_town_show_local_authority(uint16_t index, bool shown);
 void openttd_rust_town_hide_local_authorities();
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();
+void openttd_rust_update_all_town_virt_coords();
 }
 const OpenTTDTownLeaves &GetRustTownServices() noexcept;
 #endif /* RUST_TOWN_FFI_H */

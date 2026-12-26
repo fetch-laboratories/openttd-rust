@@ -573,6 +573,11 @@ RECIPE: dict[str, Recipe] = {
         fixture=None,
         convert=orders,
     ),
+    "kdtree": Recipe(
+        oracle="kdtree/order-oracle.txt",
+        fixture=None,
+        convert=orders,
+    ),
     "viewport_sorter": Recipe(
         oracle="viewport/sorter-oracle.txt",
         fixture=None,

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Station simulation index. All accesses hold the game-state mutex. Coordinate
 //! readers and radius visitors cannot mutate this index; no tree borrow spans
-//! the native sign update that `BaseStation::MoveSign` ends with.
+//! the sign update that `BaseStation::MoveSign` ends with.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::company_type::Owner;
@@ -23,29 +23,23 @@ pub(crate) fn rebuild_station_kdtree(s: &Services) {
     let map = s.map();
     let ids = Station::iterate(s).map(|st| base_station_base::index(st));
     unsafe {
-        (*TREE.get()).build(ids, &|id, dim| coordinate(s, map, id, dim), &|keys| {
-            crate::kdtree::native_split(s, keys)
-        });
+        (*TREE.get()).build(ids, &|id, dim| coordinate(s, map, id, dim));
     }
 }
 /// `_station_kdtree.Insert(st->index)`.
 pub(crate) fn insert(s: &Services, st: *mut BaseStation) {
     let map = s.map();
     unsafe {
-        (*TREE.get()).insert(
-            base_station_base::index(st),
-            &|id, dim| coordinate(s, map, id, dim),
-            &|keys| crate::kdtree::native_split(s, keys),
-        );
+        (*TREE.get()).insert(base_station_base::index(st), &|id, dim| {
+            coordinate(s, map, id, dim)
+        });
     }
 }
 /// `_station_kdtree.Remove(id)`.
 pub(crate) fn remove(s: &Services, id: StationID) {
     let map = s.map();
     unsafe {
-        (*TREE.get()).remove(id, &|id, dim| coordinate(s, map, id, dim), &|keys| {
-            crate::kdtree::native_split(s, keys)
-        });
+        (*TREE.get()).remove(id, &|id, dim| coordinate(s, map, id, dim));
     }
 }
 /// `ForAllStationsRadius`: call a function on all stations whose sign is
@@ -79,11 +73,9 @@ pub(crate) fn for_all_stations_radius(
     }
 }
 /// `BaseStation::MoveSign`: set the sign's tile and update its position on the map.
-#[expect(unsafe_code, reason = "borrows the process-lifetime command table")]
 fn base_station_move_sign(s: &Services, st: *mut BaseStation, new_xy: TileIndex) {
     base_station_base::set_xy(st, new_xy);
-    // SAFETY: The shared table returns the process-lifetime station command table.
-    (unsafe { &*(s.station_commands)() }.virtual_coord)(st);
+    crate::station_cmd::update_virt_coord(s, st);
 }
 /// `Station::MoveSign`, dispatching a waypoint to `Waypoint::MoveSign`: both return when the
 /// sign does not move, and only a station is in the index.

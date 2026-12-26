@@ -46,32 +46,8 @@
 #include "../rust/shared_services_table.h"
 #include "../rust/vehicle_services_table.h"
 #include "station_spatial_fixture.hpp"
-#include "../core/kdtree.hpp"
 
 
-
-TEST_CASE("Station tree - unsorted native STL traversal, strict splits and mutation timing")
-{
-	struct XY { uint16_t operator()(StationID id, int dim) const { return dim == 0 ? id.base() % 3 : id.base() % 5; } };
-	Kdtree<StationID, XY, uint16_t, int> tree;
-	std::vector<std::pair<uint32_t, uint16_t>> expected, actual;
-	auto observe = [&](uint32_t phase) {
-		tree.FindContained(0, 0, 10, 10, [&](StationID id) { expected.emplace_back(phase, id.base()); });
-		tree.FindContained(1, 1, 2, 4, [&](StationID id) { expected.emplace_back(phase + 100, id.base()); });
-		if (tree.Count() != 0) expected.emplace_back(phase + 200, tree.FindNearest(1, 2).base());
-	};
-	std::vector<StationID> ids; for (uint16_t i = 0; i < 20; ++i) ids.emplace_back(i);
-	tree.Build(ids.begin(), ids.end()); observe(0);
-	auto root = expected[0].second, interior = expected[1].second;
-	tree.Remove(StationID{root}); observe(1); tree.Remove(StationID{interior}); observe(2);
-	for (uint16_t i = 20; i < 40; ++i) { tree.Insert(StationID{i}); observe(i); }
-	tree.Remove(StationID{20}); observe(40); tree.Remove(StationID{30}); observe(41); tree.Remove(StationID{39}); observe(42);
-	ids.clear(); tree.Build(ids.begin(), ids.end()); observe(43); tree.Insert(StationID{12}); observe(44);
-	openttd_test_station_tree_sequence(&GetRustSharedServices(), &actual, [](void *context, uint32_t phase, uint16_t id) {
-		static_cast<decltype(actual) *>(context)->emplace_back(phase, id);
-	});
-	REQUIRE(actual == expected);
-}
 
 TEST_CASE("Station traversal - live filtered pool mutation and reentry")
 {

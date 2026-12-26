@@ -238,6 +238,13 @@ pub struct PixelColour {
     pub p: u8,
 }
 
+impl PixelColour {
+    /// `ToTextColour`.
+    pub(crate) const fn to_text_colour(self) -> TextColour {
+        TextColour(self.p as u16 | TextColour::TC_IS_PALETTE_COLOUR.0)
+    }
+}
+
 /// `PALETTE_ANIM_SIZE`: number of animated colours.
 pub const PALETTE_ANIM_SIZE: u8 = 28;
 /// `PALETTE_ANIM_START`: index in the `_palettes` array from which all animations are taking

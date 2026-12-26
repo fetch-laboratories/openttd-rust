@@ -13,7 +13,6 @@
 #include "signs_base.h"
 #include "signs_func.h"
 #include "strings_func.h"
-#include "viewport_kdtree.h"
 
 #include "table/strings.h"
 
@@ -24,29 +23,6 @@ static RustRecordPoolBase _sign_pool_base(PoolType::Normal, openttd_rust_sign_po
 
 /** Destroy a sign and free its slot. */
 void DeleteSign(Sign *si) { openttd_rust_sign_delete(si, &GetRustSignServices()); }
-
-/**
- * Update the coordinate of one sign
- * @param si The sign.
- */
-void UpdateSignVirtCoord(Sign *si)
-{
-	Point pt = RemapCoords(si->x, si->y, si->z);
-
-	if (si->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(si->index));
-
-	si->sign.UpdatePosition(pt.x, pt.y - 6 * ZOOM_BASE, GetString(STR_WHITE_SIGN, si->index));
-
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeSign(si->index));
-}
-
-/** Update the coordinates of all signs */
-void UpdateAllSignVirtCoords()
-{
-	for (Sign *si : _sign_pool.Iterate()) {
-		UpdateSignVirtCoord(si);
-	}
-}
 
 /**
  * Check if the current company can rename or move a given sign.

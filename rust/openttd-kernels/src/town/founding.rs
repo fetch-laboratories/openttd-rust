@@ -8,6 +8,7 @@
 //! Complete town founding, placement and generation; owners are never borrowed
 //! across native callbacks. Cancellation returns to its native exception frame.
 use super::record::get_cached_name;
+use super::update_town_virt_coord;
 use super::{
     Engine, Leaves, TOWN_GROWTH_DESERT, TOWN_GROWTH_WINTER, TOWN_POOL, Town, TownFlags, names,
     town_ticks_to_game_ticks, update_town_radius,
@@ -26,6 +27,7 @@ use crate::overflowsafe_type::mul_i64;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::settings_type::settings_game;
 use crate::settings_type::settings_newgame;
+use crate::station_cmd::update_all_station_virt_coords;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMode, TownID};
@@ -89,8 +91,6 @@ crate::abi::service_table! {
         pub set_progress: extern "C" fn(*mut c_void, u32) -> bool,
         /// The shared table.
         pub shared: *const Services,
-        /// `UpdateAllStationVirtCoords()`.
-        pub update_station_coords: extern "C" fn(),
     }
 }
 /// Arguments of `town_cmd.cpp::DoCreateTown` after the town itself.
@@ -419,8 +419,7 @@ impl<'a> Founding<'a> {
                 break;
             }
         }
-        // SAFETY: The table's contract: an immutable process-lifetime table.
-        observed!((unsafe { &*self.s.growth }.update_virt)(town));
+        observed!(update_town_virt_coord(self.shared, town));
         observed!((self.s.directory_rebuild)());
         engine.set_num_houses(engine.num_houses().wrapping_sub(x as u32));
         // SAFETY: The live town under construction; no reference to it is held.
@@ -808,8 +807,7 @@ pub(crate) unsafe fn cmd_found_town(
             unsafe {
                 names::set_town_name(town, text);
             }
-            // SAFETY: The table's contract: an immutable process-lifetime table.
-            observed!((unsafe { &*f.s.growth }.update_virt)(town));
+            observed!(update_town_virt_coord(f.shared, town));
         }
         if crate::session::game_mode() != GameMode::GM_EDITOR {
             // 't' can't be nullptr since 'random' is false outside scenedit
@@ -1052,8 +1050,7 @@ pub(crate) unsafe fn cmd_rename_town(
             (*town).cached_name.clear();
             names::set_town_name(town, text);
         }
-        // SAFETY: The table's contract: an immutable process-lifetime table.
-        observed!((unsafe { &*f.s.growth }.update_virt)(town));
+        observed!(update_town_virt_coord(f.shared, town));
         observed!(invalidate_window_data(
             WindowClass::WC_TOWN_DIRECTORY,
             WindowNumber::from_base(0),
@@ -1064,7 +1061,7 @@ pub(crate) unsafe fn cmd_rename_town(
             f.shared
         ));
         observed!(crate::industry::clear_all_industry_cached_names());
-        observed!((f.s.update_station_coords)());
+        observed!(update_all_station_virt_coords(f.shared));
     }
     observed!((f.cost.zero)(result));
 }

@@ -81,7 +81,6 @@ const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
 		.links = &GetRustStationLinks(),
 		.loading = &GetRustStationLoading(),
 		.refit = &GetRustVehicleRefitServices(),
-		.remove_text_effect = +[](TextEffectID effect_id) noexcept { RemoveTextEffect(effect_id); },
 		.schedule = &LinkGraphSchedule::services,
 		.shared = &GetRustSharedServices(),
 		.station = &GetRustStationServices(),

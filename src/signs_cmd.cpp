@@ -14,7 +14,6 @@
 #include "signs_func.h"
 #include "command_func.h"
 #include "tilehighlight_func.h"
-#include "viewport_kdtree.h"
 #include "window_func.h"
 #include "string_func.h"
 #include "signs_cmd.h"
@@ -34,10 +33,7 @@ const OpenTTDSignServices &GetRustSignServices() noexcept
 	static const OpenTTDSignServices services{
 		.costs = &GetRustCommandCostServices(),
 		.delete_rename_sign_window = [](uint16_t id) noexcept { DeleteRenameSignWindow(SignID(id)); },
-		.kdtree_remove = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(SignID(id))); },
-		.mark_dirty = [](Sign *si) noexcept { si->sign.MarkDirty(); },
 		.shared = &GetRustSharedServices(),
-		.update_virt_coord = [](Sign *si) noexcept { UpdateSignVirtCoord(si); },
 	};
 	return services;
 }

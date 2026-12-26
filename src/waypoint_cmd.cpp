@@ -18,7 +18,6 @@
 #include "tilehighlight_func.h"
 #include "strings_func.h"
 #include "viewport_func.h"
-#include "viewport_kdtree.h"
 #include "station_kdtree.h"
 #include "window_func.h"
 #include "timer/timer_game_calendar.h"
@@ -42,22 +41,6 @@
 #include "rust/waypoint_command_ffi.h"
 
 #include "safeguards.h"
-
-/**
- * Update the virtual coords needed to draw the waypoint sign.
- */
-void Waypoint::UpdateVirtCoord()
-{
-	Point pt = RemapCoords2(TileX(this->Record().xy) * TILE_SIZE, TileY(this->Record().xy) * TILE_SIZE);
-	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeWaypoint(this->index));
-
-	this->sign.UpdatePosition(pt.x, pt.y - 32 * ZOOM_BASE, GetString(STR_WAYPOINT_NAME, this->index));
-
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeWaypoint(this->index));
-
-	/* Recenter viewport */
-	InvalidateWindowData(WC_WAYPOINT_VIEW, this->index);
-}
 
 /**
  * Get the axis for a new rail waypoint. This means that if it is a valid

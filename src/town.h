@@ -96,11 +96,10 @@ inline std::string_view GetTownCachedName(const Town *t)
  */
 inline Town *GetTownByTile(TileIndex tile) { return _town_pool.Get(GetTownIndex(tile).base()); }
 
-void UpdateTownVirtCoord(Town *t);
 
 uint32_t GetWorldPopulation();
 
-void UpdateAllTownVirtCoords();
+inline void UpdateAllTownVirtCoords() { openttd_rust_update_all_town_virt_coords(); }
 inline void ClearAllTownCachedNames() { openttd_rust_town_clear_cached_names(); }
 void ShowTownViewWindow(TownID town);
 void ExpandTown(Town *t);

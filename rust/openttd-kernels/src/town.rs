@@ -81,6 +81,7 @@ use crate::house::{
     INVALID_HOUSE_ID, NUM_HOUSE_ZONES, NUM_HOUSES, TOWN_HOUSE_COMPLETED,
 };
 use crate::house_type::{HouseClassID, HouseID};
+use crate::landscape::remap_tile_coords;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::Map;
 use crate::map_type::TileIndexDiffC;
@@ -97,6 +98,11 @@ use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
 use crate::slope_type::Slope;
+use crate::strings_func::get_string;
+use crate::strings_type::StringParameterData::Integer;
+use crate::table::strings::{
+    STR_TOWN_NAME, STR_VIEWPORT_TOWN_CITY, STR_VIEWPORT_TOWN_CITY_POP, STR_VIEWPORT_TOWN_POP,
+};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_map::MakeHouseTile;
@@ -109,9 +115,12 @@ use crate::town_type::{
     TownExpandMode, TownExpandModes, TownID, TownLayout,
 };
 use crate::transport_type::TransportType;
+use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::invalidate_window_data;
+use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::zoom_type::ZOOM_BASE;
 
 /// `NUM_TAE`, as the length of the per-effect town arrays.
 pub(crate) const NUM_TAE: usize = TownAcceptanceEffect::NUM_TAE.to_underlying() as usize;
@@ -218,7 +227,9 @@ use crate::game_state::GameState;
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::table::strings::STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS;
-pub(crate) use record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index, is_valid_id};
+pub(crate) use record::{
+    SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index, is_valid_id, set_sign, sign,
+};
 use std::{cell::OnceCell, ffi::c_void};
 
 /// `t->received[effect].new_act += amount` (`economy.cpp`'s `DeliverGoods`).
@@ -481,7 +492,7 @@ impl TownDirectoryInvalidateWindowData {
 }
 /// `ChangePopulation`: change the town's population as recorded in the town cache, town
 /// label, and town directory.
-unsafe fn change_population(leaves: &Leaves, state: *mut Town, amount: i32) {
+unsafe fn change_population(s: &Services, state: *mut Town, amount: i32) {
     // SAFETY: Field mutation ends before the presentation service can reenter.
     unsafe {
         (*state).cache.population = population(state).wrapping_add(amount as u32);
@@ -498,7 +509,7 @@ unsafe fn change_population(leaves: &Leaves, state: *mut Town, amount: i32) {
         false,
     );
     if settings_client().gui.population_in_label.get() {
-        (leaves.update_virt)(state);
+        update_town_virt_coord(s, state);
     }
     invalidate_window_data(
         WindowClass::WC_TOWN_DIRECTORY,
@@ -507,6 +518,54 @@ unsafe fn change_population(leaves: &Leaves, state: *mut Town, amount: i32) {
         false,
     );
 }
+/// `UpdateTownVirtCoord`: resize the sign (label) of the town after it changes population.
+#[expect(unsafe_code, reason = "field-sized loads of the live town")]
+pub(crate) fn update_town_virt_coord(s: &Services, t: *mut Town) {
+    let index = index(t);
+    // SAFETY: The caller's live town; field-sized loads.
+    let (xy, larger_town, population) = unsafe { (position(t), (*t).larger_town, population(t)) };
+    let pt = remap_tile_coords(s, xy);
+
+    let mut sign = sign(t);
+    kdtree::remove(ItemID::Town(index), &sign);
+
+    let population_in_label = settings_client().gui.population_in_label.get();
+    let town_string = match (larger_town, population_in_label) {
+        (true, true) => STR_VIEWPORT_TOWN_CITY_POP,
+        (true, false) => STR_VIEWPORT_TOWN_CITY,
+        (false, true) => STR_VIEWPORT_TOWN_POP,
+        (false, false) => STR_TOWN_NAME,
+    };
+    let params = [Integer(index.base().into()), Integer(population.into())];
+
+    sign.update_position(
+        pt.x,
+        pt.y.wrapping_sub(24 * ZOOM_BASE),
+        &get_string(town_string, params),
+        &get_string(STR_TOWN_NAME, params),
+    );
+    set_sign(t, sign);
+
+    kdtree::insert(ItemID::Town(index), &sign);
+
+    set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(index));
+}
+
+/// `UpdateAllTownVirtCoords`: update the virtual coords needed to draw the town sign for all
+/// towns.
+pub(crate) fn update_all_town_virt_coords(s: &Services) {
+    for t in TOWN_POOL.iter() {
+        update_town_virt_coord(s, t);
+    }
+}
+
+/// `UpdateAllTownVirtCoords`, for a setting's callback.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_update_all_town_virt_coords() {
+    update_all_town_virt_coords(crate::services_assert::shared());
+}
+
 /// `GetWorldPopulation`: the total population of the world.
 pub(crate) fn get_world_population() -> u32 {
     TOWN_POOL.iter().fold(0, |total: u32, t| {
@@ -808,8 +867,6 @@ crate::abi::service_table! {
         pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
         /// The house table.
         pub houses: *const house::HouseServices,
-        /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
-        pub update_virt: extern "C" fn(*mut Town),
     }
 }
 pub type StationActivity = crate::station_service::StationActivity;
@@ -2515,7 +2572,7 @@ impl Engine<'_> {
             if construction_stage == TOWN_HOUSE_COMPLETED {
                 // SAFETY: Owner mutation ends before possible presentation reentry.
                 unsafe {
-                    change_population(self.leaves, self.owner, i32::from((*hs).population));
+                    change_population(self.services, self.owner, i32::from((*hs).population));
                 }
             } else {
                 construction_counter = gb(construction_random, 2, 2) as u8;

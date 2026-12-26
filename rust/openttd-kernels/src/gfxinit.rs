@@ -87,8 +87,6 @@ crate::abi::service_table! {
         pub show_info: extern "C" fn(ByteSpan),
         /// `if (_networking) NetworkUndrawChatMessage()`.
         pub undraw_chat_message: extern "C" fn(),
-        /// `UpdateAllVirtCoords`.
-        pub update_all_virt_coords: extern "C" fn(),
         /// `VideoDriver::GetInstance()->UseSystemCursor()`.
         pub use_system_cursor: extern "C" fn() -> u8,
     }

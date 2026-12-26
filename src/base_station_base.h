@@ -63,8 +63,6 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	OpenTTDBaseStation &Record() { return *this->record; }
 	const OpenTTDBaseStation &Record() const { return *this->record; }
 
-	TrackedViewportSign sign{}; ///< NOSAVE: Dimensions of sign
-
 	/**
 	 * Initialize the base station.
 	 * @param tile The location of the station sign
@@ -92,7 +90,7 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	/**
 	 * Update the coordinated of the sign (as shown in the viewport).
 	 */
-	virtual void UpdateVirtCoord() = 0;
+	void UpdateVirtCoord() { openttd_rust_station_update_virt_coord(this->record); }
 
 	/** The name of the station: its custom name, or its resolved name, which is cached. The view lasts until either changes. */
 	inline std::string_view GetCachedName() const

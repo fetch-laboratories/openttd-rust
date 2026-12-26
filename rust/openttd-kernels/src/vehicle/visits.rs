@@ -53,7 +53,7 @@ use crate::table::strings::{
     STR_NEWS_ORDER_REFIT_FAILED, STR_NEWS_TRAIN_IS_WAITING, STR_PERCENT_DOWN, STR_PERCENT_NONE,
     STR_PERCENT_UP, STR_PERCENT_UP_DOWN,
 };
-use crate::texteff::{TextEffectID, hide_filling_percent};
+use crate::texteff::hide_filling_percent;
 use crate::tile_type::TileType;
 use crate::timer_game_tick::tick_counter;
 use crate::track_type::TrackBits;
@@ -81,8 +81,6 @@ crate::abi::service_table! {
         pub loading: &'static Loading = &crate::test_tables::STATION_LOADING,
         /// The refit table.
         pub refit: &'static refit::Services = &refit::Services::TEST_TABLE,
-        /// `RemoveTextEffect(effect_id)`. Growth record: retires with the text effects (#1404).
-        pub remove_text_effect: extern "C" fn(TextEffectID),
         /// The link graph schedule table.
         pub schedule: &'static ScheduleServices = &ScheduleServices::TEST_TABLE,
         /// The shared table.
@@ -1000,7 +998,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     // SAFETY: The live station's queue owner; the vehicle's record is its key.
     unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 
-    hide_filling_percent(s.remove_text_effect, v);
+    hide_filling_percent(v);
     v.set_trip_occupancy(percent_filled(v, None, s) as i8);
 
     let world = crate::map_func::World::new(s.shared);
@@ -1343,7 +1341,12 @@ fn depot_refit_result(
             // `Money` subtraction saturates.
             v.set_profit_this_year(v.profit_this_year().saturating_sub(cost.wrapping_shl(8)));
             if owner_is_local_company(v, s) {
-                (s.shared.cost_animation)(v.x_pos(), v.y_pos(), v.z_pos(), cost);
+                crate::texteff::show_cost_or_income_animation(
+                    v.x_pos(),
+                    v.y_pos(),
+                    v.z_pos(),
+                    cost,
+                );
             }
         }
     } else {

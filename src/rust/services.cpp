@@ -98,16 +98,6 @@ static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
 
-/** Stateless STL permutation primitive; storage and tree control flow belong to Rust. */
-static size_t RustKdtreePartition(OpenTTDKdtreeKey *keys, size_t count) noexcept
-{
-	auto *end = keys + count;
-	auto *mid = keys + count / 2;
-	std::nth_element(keys, mid, end, [](const OpenTTDKdtreeKey &a, const OpenTTDKdtreeKey &b) { return a.coordinate < b.coordinate; });
-	auto split = mid->coordinate;
-	return std::partition(keys, end, [=](const OpenTTDKdtreeKey &k) { return k.coordinate < split; }) - keys;
-}
-
 /** `FatalError` of a message Rust formatted. */
 static void RustFatalError(const uint8_t *message, size_t size) noexcept { FatalErrorI(std::string(reinterpret_cast<const char *>(message), size)); }
 
@@ -162,7 +152,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		SetCurrentThreadName(std::string{RustByteSpanView(name)});
 		CrashLog::InitThread();
 	},
-	.kdtree_partition = RustKdtreePartition,
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.string_data = [](const void *ptr, size_t *length) noexcept {
 		const std::string &str = *static_cast<const std::string *>(ptr);
@@ -171,7 +160,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	},
 	.utf8_length = RustUtf8Length,
 	/* Presentation: sound and cost animation. */
-	.cost_animation = RustCostOrIncomeAnimation,
 	.play_sound = RustPlayTileSound,
 	.play_tile_sound = RustGRFPlayTileSound,
 	/* Fatal and diagnostic paths. */
