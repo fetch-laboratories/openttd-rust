@@ -4685,11 +4685,7 @@ impl Ctx<'_> {
             let r#as = unsafe { &*spec };
             for i in 0..crate::station_base::AirportHangars::get_num_hangars(r#as) {
                 let tile_cur = airport.get_hangar_tile(i, r#as);
-                crate::orders::order_backup_reset(
-                    tile_cur,
-                    false,
-                    unsafe { &*self.s.vehicle }.orders(),
-                );
+                crate::orders::order_backup_reset(tile_cur, false);
                 close_window_by_id(
                     WindowClass::WC_VEHICLE_DEPOT,
                     WindowNumber::from(tile_cur),

@@ -675,7 +675,6 @@ impl RustChunkHandler for Bkor {
         /* We only save this when we're a network server
          * as we want this information on our clients. For
          * normal games this information isn't needed. */
-        let orders = orders(services);
         if !crate::command_post::networking() || !crate::command_post::network_server() {
             return Ok(());
         }

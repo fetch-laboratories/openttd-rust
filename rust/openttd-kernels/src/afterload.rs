@@ -1714,7 +1714,7 @@ pub(crate) fn after_load_story_book() {
 /// If we are a network server or not networking, then we just loaded a previously
 /// saved-by-server savegame. There are no clients with a backup, so clear it.
 /// Furthermore before savegame version `SLV_192` the actual content was always corrupt.
-pub(crate) fn clear_order_backups(s: &Leaves) {
+pub(crate) fn clear_order_backups() {
     if !crate::command_post::networking()
         || crate::command_post::network_server()
         || version_before(SaveLoadVersion::SLV_192)

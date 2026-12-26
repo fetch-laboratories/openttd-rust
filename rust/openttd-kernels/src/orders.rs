@@ -6659,7 +6659,7 @@ pub(crate) fn cmd_clear_order_backup(
 
 /// `OrderBackup::ResetUser`: reset an user's `OrderBackup` if needed. `_network_server`;
 /// must not be used from a command.
-pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
+pub(crate) fn order_backup_reset_user(user: u32) {
     native_assert!(crate::command_post::network_server());
 
     for ob in iterate_order_backups() {
@@ -6680,7 +6680,7 @@ pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
 /// `OrderBackup::Reset`: reset the `OrderBackup`s from GUI/game logic. `t` is the tile of the
 /// order backup; `from_gui` says whether the call came from the GUI, i.e. whether it must be
 /// synced over the network.
-pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
+pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool) {
     /* The user has CLIENT_ID_SERVER as default when network play is not active,
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the
@@ -7315,14 +7315,14 @@ pub extern "C" fn openttd_rust_backup_clear_user(tile: u32, user: u32) {
 /// `OrderBackup::ResetUser`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_reset(user: u32, s: &'static Leaves) {
-    order_backup_reset_user(user, s);
+pub extern "C" fn openttd_rust_backup_reset(user: u32) {
+    order_backup_reset_user(user);
 }
 /// `OrderBackup::Reset`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8, s: &'static Leaves) {
-    order_backup_reset(TileIndex::from_base(tile), from_gui != 0, s);
+pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8) {
+    order_backup_reset(TileIndex::from_base(tile), from_gui != 0);
 }
 
 #[cfg(test)]

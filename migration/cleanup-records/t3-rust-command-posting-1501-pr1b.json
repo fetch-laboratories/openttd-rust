@@ -37,5 +37,40 @@
     "reason": "A window names a callback as the original does.",
     "retiring_owner": "none: the original's vocabulary",
     "retirement_condition": "When the original names are given up."
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-table-command_post.h": 14,
+      "abi-table-network_command.h": 13,
+      "abi-table-window.h": 2
+    },
+    "existing_alternatives": "The two hand-written C++ tables of command_post_ffi.h and network_command_ffi.h, which these replace; for the window table, the two slots of the world generation table that move into it.",
+    "reason": "A service table a change touches is declared by `service_table!`. The window table takes ResetObjectToPlace and ScrollMainWindowToTile, which CmdScrollViewport and the world generation call.",
+    "retiring_owner": "#1501 PR 3 and #730 (the command tables); #1404 (the window table's two slots)",
+    "retirement_condition": "When C++ fills the tables no more."
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/company_economy.cpp": 5
+    },
+    "existing_alternatives": "Leaving the fixture's command tables bound, which would reach every later test of the process.",
+    "reason": "The test's command tables are now bound for the process, not found through its own shared table, so it binds the game's again at its end.",
+    "retiring_owner": "#736",
+    "retirement_condition": "When the test retires with the C++ company shell."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/commands-console.cpp": 4
+    },
+    "existing_alternatives": "PostFromNet and InternalPost, which the candidate has no C++ form of any more.",
+    "reason": "The console posts with a callback of the network's table and runs the queued command through the network's own distribute and execute functions, in both games.",
+    "retiring_owner": "#1501 PR 3",
+    "retirement_condition": "With the console adapters that post commands in both games."
   }
 ]
