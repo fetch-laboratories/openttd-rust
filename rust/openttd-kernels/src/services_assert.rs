@@ -656,6 +656,13 @@ pub(crate) fn isolate_test_aborts(name: &str, message: &str) -> bool {
         "isolated test {name} did not run and terminate with {message:?}: \
          {status:?}\n{stdout}{stderr}",
     );
+    // The signal tells the end from the kill after a minute.
+    #[cfg(unix)]
+    assert_eq!(
+        std::os::unix::process::ExitStatusExt::signal(&status),
+        Some(libc::SIGABRT),
+        "{name}: {status:?}"
+    );
     true
 }
 
