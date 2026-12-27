@@ -103,12 +103,16 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def with_ctrl(step: Step) -> Step:
-    """The step, with Ctrl held during its input."""
-    scancode, keycode, mask = MODIFIER_KEYS["ctrl"]
+def with_held(modifier: str, step: Step) -> Step:
+    """The step, with `ctrl`, `shift` or `alt` held during its input."""
+    scancode, keycode, mask = MODIFIER_KEYS[modifier]
     down = f"key down {scancode} {keycode} {mask}"
     act = (down, "round 1", *step.act, "round 1", f"key up {scancode} {keycode} 0")
-    return replace(step, what=f"ctrl+{step.what}", act=act)
+    return replace(step, what=f"{modifier}+{step.what}", act=act)
+
+
+def with_ctrl(step: Step) -> Step:
+    return with_held("ctrl", step)
 
 
 def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
@@ -548,6 +552,17 @@ def at_tile(step: Step, x: int, y: int) -> Step:
         step,
         what=f"{step.what} on tile {x},{y}",
         approach=(*scroll, *leave, *step.approach),
+    )
+
+
+def by_console(label: str, command: str) -> Step:
+    """Open the console, run a command and close the console by its key."""
+    return together(
+        f"console: {label}",
+        key("", "backquote", 2),
+        text("", command, 1),
+        key("", "return", 2),
+        text("", "`", 2),
     )
 
 
@@ -3285,6 +3300,181 @@ industry_list = CTRL+SHIFT+J
             unseen(at_tile(click("main view: click a road", 320, 240), 61, 86)),
         ),
         save=ROOT / "migration/saves/padhattan-ridge-2016.sav",
+        files=CLEAR_CONSOLE,
+    ),
+    # The window that asks yes or no (`misc_gui.cpp`): every way to answer it, two that stand
+    # side by side, one asked twice, and its place beside the edge. The second company has
+    # vehicles that stand in depots.
+    "gui-questions": Script(
+        "32bpp-optimized",
+        (
+            key("open the sandbox options", "ctrl+alt+c"),
+            click("sandbox options: play as the second company", 20, 62),
+            key("close the sandbox options", "delete"),
+            at_tile(click("main view: open a road depot", 320, 240), 137, 130),
+            click("road depot: ask whether to sell all", 316, 75),
+            click("road depot's question: answer no", 122, 93),
+            at_tile(click("main view: open a train depot", 320, 240), 44, 92),
+            click("road depot: ask again", 316, 75),
+            click("train depot: ask the same beside it", 337, 221),
+            click("road depot: press a button, which its question refuses", 316, 75),
+            key("train depot's question: Escape", "escape"),
+            click("road depot's question: close it by its box", 56, 42),
+            drag("road depot: move it over the left edge", (157, 30), (19, 300)),
+            click("road depot: ask, for a question inside the screen", 178, 345),
+            key("close the depots, one of them under its question", "delete"),
+            at_tile(click("main view: open the train depot again", 320, 240), 44, 92),
+            click("train depot: ask again", 337, 121),
+            click("train depot's question: answer yes", 228, 116),
+            at_tile(click("main view: open the road depot again", 320, 240), 137, 130),
+            click("road depot: ask a last time", 316, 221),
+            key("road depot's question: Return, for yes", "return"),
+            key("ask whether to abandon the game", "ctrl+w"),
+            drag("abandoning: move the question", (326, 210), (480, 400)),
+            key("ask that again, which closes the first question", "ctrl+w"),
+            drag("abandoning: move the new question", (326, 210), (480, 400)),
+            key("ask whether to exit, which leaves that question open", "ctrl+q"),
+            unseen(key("exiting: Return, which ends the game", "return")),
+        ),
+        ("CmdDepotSellAllVehicles",),
+        settings={"gui": {"autosave_on_exit": "false"}},
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        files=CLEAR_CONSOLE,
+        closes=False,
+        saveless=True,
+    ),
+    # The window that asks for a text (`misc_gui.cpp`), what else ends it, and moving the name
+    # of a station and of a waypoint. The keyboard on the screen has fewer keys than the
+    # original's, one of them for a character that the configuration may not hold.
+    "gui-queries": Script(
+        "32bpp-optimized",
+        (
+            by_console("allow all in the pause", "setting command_pause_level 3"),
+            at_tile(click("main view: open a station", 320, 240), 87, 67),
+            click("station window: rename the station", 19, 30),
+            drag("station name: move the window down", (326, 226), (326, 400)),
+            click("station name: choose to move it", 417, 429),
+            click("main view: move the name to another tile", 336, 248),
+            click("station name: choose to move it again", 417, 429),
+            click("main view: fail to move it beside the station", 160, 300),
+            click("error message: close it", 188, 216),
+            key("main view: Escape, which ends the moving", "escape"),
+            click("station name: choose to move it a third time", 417, 429),
+            click("station name: choose not to", 417, 429),
+            click("station name: choose to move it a last time", 417, 429),
+            # The caret may be in the dark half of its blinking.
+            unseen(click("station name: enter it, while the moving goes on", 300, 415)),
+            key("station name: Escape, which closes it and ends the moving", "escape"),
+            click("station window: rename the station again", 19, 30),
+            text("station name: type more", " Port"),
+            click("station name: accept", 352, 255),
+            click("station window: rename it once more", 19, 30),
+            click("station name: accept it as it is, which sends nothing", 352, 255),
+            click("station window: rename it to the default", 19, 30),
+            click("station name: the default", 222, 255),
+            click("station window: rename it with the keyboard", 19, 30),
+            double_click("station name: open the keyboard on the screen", 320, 241),
+            click("keyboard: accept the same text, which closes it alone", 356, 210),
+            # Until its white border goes, which would paint what the next step changes.
+            double_click("station name: open the keyboard again", 320, 241, 40),
+            click("keyboard: shift, for the other row", 207, 280),
+            click("keyboard: a capital, which ends the shift", 221, 226),
+            click("keyboard: accept, which answers the query", 356, 210),
+            click("station window: rename it a last time", 19, 30),
+            click("station window: close it with the query", 6, 30),
+            at_tile(click("main view: open a buoy", 320, 240), 50, 120),
+            click("buoy window: rename the buoy", 19, 30),
+            drag("buoy name: move the window down", (326, 226), (326, 400)),
+            click("buoy name: choose to move it", 417, 429),
+            click("main view: move it to where it is", 320, 240),
+            click("buoy name: choose to move it again", 417, 429),
+            click("main view: fail to move it away", 160, 300),
+            click("error message: close it", 188, 216),
+            key("main view: Escape, which ends the moving of the buoy", "escape"),
+            click("buoy name: choose to move it a third time", 417, 429),
+            click("buoy name: choose not to", 417, 429),
+            unseen(click("buoy name: enter it again", 300, 415)),
+            text("buoy name: type more", " 2"),
+            click("buoy name: accept", 352, 429),
+            click("buoy window: rename it again", 19, 30),
+            key("open the sandbox options", "ctrl+alt+c"),
+            click("sandbox options: a query that replaces the open one", 450, 158),
+            click("map height: accept it as it is, which counts", 352, 255),
+        ),
+        (
+            *("CmdMoveStationName", "CmdRenameStation"),
+            *("CmdMoveWaypointName", "CmdRenameWaypoint"),
+        ),
+        settings={"misc": {"keyboard": "abc\x07def", "keyboard_caps": "ABC"}},
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+    ),
+    # Error messages (`error_gui.cpp`) with one, two and three lines and with a competitor's
+    # face, above and below the mouse, and what closes them. The player has a company of their
+    # own, and later plays as one that has lorries.
+    "gui-errors": Script(
+        "32bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            by_console("allow all in the pause", "setting command_pause_level 3"),
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose autorail", 384, 48),
+            at_tile(click("main view: build a rail", 100, 400), 51, 120),
+            click("main view: fail on a competitor's rail, near the top", 200, 110),
+            click("main view: fail on a road, which replaces the message", 400, 345),
+            right_click("main view: close the message by the right button", 500, 250),
+            click("main view: fail on the road again", 400, 345),
+            key("close the message by its key", "f8"),
+            with_held("shift", click("main view: estimate a cost", 60, 430)),
+            click("rail toolbar: remove", 607, 48),
+            with_held("shift", click("main view: estimate an income", 100, 400)),
+            key("close the message and the toolbar", "delete"),
+            key("open the sandbox options", "ctrl+alt+c"),
+            *(click("sandbox options: play as the company before", 8, 62),) * 3,
+            key("close the sandbox options", "delete"),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first, a lorry", 450, 80),
+            click("road vehicles: close them", 6, 30),
+            click("lorry window: open its orders", 252, 317),
+            click("orders: choose where to go", 396, 367),
+            at_tile(click("orders: fail on a bus stop", 544, 320), 79, 178),
+        ),
+        ("CmdBuildSingleRail",),
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        # By default the key that closes a message is that of the news, which takes it.
+        files={**CLEAR_CONSOLE, "hotkeys.cfg": "[global]\nclose_error = F8\n"},
+    ),
+    # Tips at two edges of the screen, by a resting mouse and by the right button, and the
+    # buttons of the land information (`misc_gui.cpp`), one of which a setting adds, until
+    # the rail that it inspects is gone.
+    "gui-tips": Script(
+        "32bpp-optimized",
+        (
+            move("main toolbar: rest on the last button, for three lines", 619, 11, 40),
+            move("status bar: rest on it, for a tip above", 320, 474, 40),
+            key("open the sandbox options", "ctrl+alt+c"),
+            move("sandbox options: rest on a setting, for its help", 172, 191, 40),
+            key("close the sandbox options", "delete"),
+            *land_info({"a rail of the player's": (87, 30)}),
+            drag("main view: scroll away", (400, 300), (300, 200), button=RIGHT),
+            click("land information: go back there", 180, 30),
+            by_console("add the debug button", "setting newgrf_developer_tools 1"),
+            click("land information: inspect the rail", 180, 30),
+            click("rail's variables: close them", 193, 30),
+            by_console("allow all in the pause", "setting command_pause_level 3"),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 410, 49),
+            click("main view: demolish the rail, which ends its button", 320, 240),
+            key("stop placing", "escape"),
+            by_console("tips by the right button", "setting hover_delay_ms 0"),
+            right_click("main toolbar: hold the right button for a tip", 619, 11, 20),
+            with_ctrl(click("land information: open a view of the tile", 137, 30)),
+        ),
+        ("CmdClearArea",),
+        save=LATER_SAVE,
         files=CLEAR_CONSOLE,
     ),
     # Without a graphics set the game asks whether to download one.
