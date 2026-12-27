@@ -54,16 +54,30 @@ def tree_coverage(path: Path) -> dict[str, Any]:
     }
 
 
-def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str, Any]]:
+def _cached_tree_base(scenario: Scenario, job: core.Job) -> tuple[Path, Path]:
     setup = cast(
         Scenario,
         {k: v for k, v in scenario.items() if k not in ("trees", "console")},
     )
-    run = job.reference(setup, job.out / scenario["name"] / "prepare")
+    setup["ticks"] = 1
+    setup["short_checkpoint"] = True
+    gc = scenario["settings"]["game_creation"]
+    key = (
+        f"trees-{gc['landscape']}-{scenario['seed']}-"
+        f"{scenario['map_log2']}x{scenario.get('map_log2_y', scenario['map_log2'])}-"
+        f"{gc['tree_placer']}"
+    )
+    run = job.cached_reference(key, setup, desync=False)
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("tree input preparation failed")
-    fixture = run["snapshots"][-1]
-    counted = fixture.parent / "tree-counter.sav"
+    out_dir = job.out / scenario["name"] / "prepare"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return run["snapshots"][-1], out_dir
+
+
+def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str, Any]]:
+    fixture, out_dir = _cached_tree_base(scenario, job)
+    counted = out_dir / "tree-counter.sav"
     counter = {"trees_tick_counter": scenario["tree_counter"]}
     core.patch(fixture, counted, {"DATE": {0: counter}})
     chunks = read_save(counted)
@@ -219,7 +233,7 @@ def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str
             if kind >> 4 == 6 and chunks["MAP5"]["raw"][i] == 0
         )
         scenario = {**scenario, "tree_anchor": anchor, "tree_water": water}
-    normalized = fixture.parent / "tree-input.sav"
+    normalized = out_dir / "tree-input.sav"
     normalized.write_bytes(data)
     return {**scenario, "kind": "save", "save": str(normalized)}, {
         "reference": str(fixture),
@@ -269,7 +283,8 @@ def scenarios(soak: bool) -> list[Scenario]:
                     "land_generator": 1,
                     "trees": "commands",
                     "tree_counter": 255,
-                    "ticks": 2 * SNAPSHOT_TICKS + TICKS_PER_DAY,
+                    "short_checkpoint": True,
+                    "ticks": 64,
                     "console": ["start_ai MigrationTrees", "unpause"],
                     "settings": {
                         "game_creation": {

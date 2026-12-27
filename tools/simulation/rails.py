@@ -278,7 +278,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         # Reach this actual upper-lock pose from the immutable owner save.
         # No position, height, map, RNG or expected-result input is patched.
         setup: Scenario = {**scenario, "ticks": 47000}
-        warm = job.reference(setup, directory / "warm")
+        warm = job.cached_reference("rail-owner-2006-warm-47000", setup)
         fixture = next(
             (
                 path

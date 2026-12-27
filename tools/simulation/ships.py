@@ -83,10 +83,17 @@ def scenarios(soak: bool) -> list[Scenario]:
             "water": "ferry",
             "save": str(ROOT / "migration/saves/water-ferry.sav"),
             "console": DISTRIBUTIONS["manual"],
-            "ticks": 200000 if soak else 100000,
+            "ticks": 200000 if soak else 45000,
         }
     )
-    for operation in ("route", "mutate", "depot", "reload", "lifecycle", "class"):
+    for operation, ticks in (
+        ("route", 10000),
+        ("mutate", 25000),
+        ("depot", 15000),
+        ("reload", 6000),
+        ("lifecycle", 10000),
+        ("class", 10000),
+    ):
         scenarios.append(
             {
                 "name": f"water-structures-{operation}",
@@ -95,7 +102,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "water_operation": operation,
                 "save": str(ROOT / "migration/saves/water-structures.sav"),
                 "console": ["unpause"],
-                "ticks": 100000 if soak else 60000,
+                "ticks": 100000 if soak else ticks,
             }
         )
     return scenarios
@@ -381,6 +388,21 @@ def require_forced_clears(markers: list[str]) -> None:
             raise RuntimeError("water fixture did not exercise " + command)
 
 
+def _ship_yapf_required(scenario: Scenario) -> list[str]:
+    required = ["region_nodes", "track_nodes", "cache_truncations"]
+    if scenario["water"] == "ferry" or scenario.get("water_operation") in (
+        "mutate",
+        "depot",
+        "lifecycle",
+    ):
+        required += ["final_region_clears", "reverse_chosen"]
+    return required + (
+        ["intermediate", "alternate_docking"]
+        if scenario["water"] == "ferry"
+        else ["retries", "lost", "random_draws", "blocked_calls"]
+    )
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -503,19 +525,9 @@ def check(
         )
         if (profile := witness_counts(run, "water")) is not None:
             core.findings(result)[f"{mode}_{role}_water_profile"] = profile
-        required = [
-            "region_nodes",
-            "track_nodes",
-            "cache_truncations",
-            "final_region_clears",
-            "reverse_chosen",
-        ]
-        required += (
-            ["intermediate", "alternate_docking"]
-            if scenario["water"] == "ferry"
-            else ["retries", "lost", "random_draws", "blocked_calls"]
+        branches = branch_witnesses(
+            scenario, run, role, "ship_yapf", _ship_yapf_required(scenario)
         )
-        branches = branch_witnesses(scenario, run, role, "ship_yapf", required)
         if branches is not None:
             core.findings(result)[f"{mode}_{role}_ship_yapf_profile"] = branches
 

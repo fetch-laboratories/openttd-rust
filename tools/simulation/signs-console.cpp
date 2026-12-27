@@ -85,8 +85,11 @@ static void SignCommands(CompanyID company, CompanyID other)
 	Observe<CMD_RENAME_SIGN>("delete-again", run, blank, std::string());
 	Observe<CMD_PLACE_SIGN>("place-reuse", run, tile, std::string("Reuse"));
 	std::vector<SignID> fill;
+	const uint max_x = Map::MaxX() - 2, max_y = Map::MaxY() - 2;
 	for (;;) {
-		auto [cost, id] = Command<CMD_PLACE_SIGN>::Do(run, tile, std::string("F"));
+		const size_t n = fill.size();
+		const TileIndex fill_tile = TileXY(1 + ((n * 40503u) % max_x), 1 + (((n * 2654435761u) >> 16) % max_y));
+		auto [cost, id] = Command<CMD_PLACE_SIGN>::Do(run, fill_tile, std::string("F"));
 		if (cost.Failed()) break;
 		fill.push_back(id);
 	}

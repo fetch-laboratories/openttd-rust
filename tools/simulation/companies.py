@@ -117,6 +117,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     )
     setup: Scenario = {
         **scenario,
+        "companies": "setup",
         "save": str(setup_input),
         "company_setup": True,
         "ticks": 19000,
@@ -126,7 +127,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             "unpause",
         ],
     }
-    built = job.reference(setup, folder / "setup", desync=False)
+    built = job.cached_reference("companies-setup-19000", setup, desync=False)
     assets = [
         line.split("COMPANY-ASSETS ", 1)[1]
         for line in built["log"]
