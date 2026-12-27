@@ -252,6 +252,7 @@ impl SoundDriver for SoundDriverWin32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write as _;
 
     /// The driver starts and stops, or fails with a text of the original where there is no
     /// device, and does the same once more.
@@ -263,12 +264,13 @@ mod tests {
                 SoundDriverWin32.stop();
             }
             assert!(WAVEOUT.load(Ordering::Acquire).is_null());
-            result
+            result.map_err(|error| String::from_utf8_lossy(&error).into_owned())
         };
         let first = attempt();
-        eprintln!("win32: {first:?}");
+        // The runner of the tests shows this line, which libtest does not capture.
+        writeln!(std::io::stderr(), "observed: win32: {first:?}").expect("the standard error");
         if let Err(message) = &first {
-            assert_eq!(*message, error("waveOutOpen failed"));
+            assert_eq!(message, "waveOutOpen failed");
         }
         assert_eq!(attempt(), first);
     }

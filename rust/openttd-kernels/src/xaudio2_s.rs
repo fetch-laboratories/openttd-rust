@@ -532,6 +532,7 @@ impl SoundDriver for SoundDriverXAudio2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write as _;
 
     /// The driver starts and stops, or fails where there is no device: after the engine was
     /// created and before it has a voice. It does the same once more.
@@ -550,7 +551,8 @@ mod tests {
             result
         };
         let first = attempt();
-        eprintln!("xaudio2: {first:?}");
+        // The runner of the tests shows this line, which libtest does not capture.
+        writeln!(std::io::stderr(), "observed: xaudio2: {first:?}").expect("the standard error");
         if let Err(message) = first {
             assert_eq!(message, "Failed to create a mastering voice");
         }
