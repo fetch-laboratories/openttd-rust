@@ -246,8 +246,6 @@ crate::abi::service_table! {
         pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
         /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
         pub station_pool: *const *const crate::pool::PoolDescriptor,
-        /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
-        pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
         /// `GetRustTypeAvailabilityServices`: the type availability table.
         pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
         /// `Utf8StringLength`.

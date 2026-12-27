@@ -32,7 +32,7 @@ static void ObservePacket(NetworkTCPSocketHandler *socket, Packet *packet)
 	if (game == nullptr) return;
 	Packet copy(*packet);
 	std::vector<uint8_t> payload(copy.RemainingBytesToTransfer());
-	copy.Recv_bytes(payload);
+	for (auto &byte : payload) byte = copy.Recv_uint8();
 	if (payload.empty() || payload[0] == PACKET_SERVER_MAP_DATA) return;
 	std::string hex;
 	for (auto byte : payload) fmt::format_to(std::back_inserter(hex), "{:02x}", byte);

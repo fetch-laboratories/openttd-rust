@@ -370,16 +370,6 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
 /// `crate::company::Services` with every callback unreachable.
 pub(crate) const COMPANY: crate::company::Services = crate::company::Services::TEST_TABLE;
 
-/// `crate::packet::Services` with every callback unreachable.
-pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
-    has_quit: unreachable1,
-    mac_size: unreachable1,
-    mark_closed: unreachable1,
-    receive_handler: unreachable1,
-    send_handler: unreachable1,
-    stream: unreachable1,
-};
-
 /// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
     crate::network_connection::Services::TEST_TABLE;
@@ -457,7 +447,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     has_gui: unreachable0,
     leave_survey: unreachable0,
     music: unreachable0,
-    network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
     pause_change: unreachable2,

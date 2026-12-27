@@ -39,7 +39,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.has_gui = []() noexcept { return VideoDriver::GetInstance()->HasGUI(); },
 		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
 		.music = []() noexcept { MusicLoop(); },
-		.network_available = RustNetworkAvailable,
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },
 		.news = []() noexcept { NewsLoop(); },
 		.pause_change = [](uint8_t prev, PauseMode mode) noexcept { NetworkHandlePauseChange(PauseModes{prev}, mode); },

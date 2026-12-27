@@ -24,11 +24,11 @@ use std::ffi::c_int;
 pub(crate) mod system {
     pub(crate) use libc::{
         AF_INET, AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, AI_PASSIVE, IPPROTO_IPV6, IPPROTO_TCP,
-        IPV6_V6ONLY, NI_NUMERICHOST, SO_ERROR, SO_REUSEPORT as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM,
-        SOL_SOCKET, TCP_NODELAY, addrinfo, bind, close as closesocket, connect, fd_set,
-        freeaddrinfo, getaddrinfo, getnameinfo, getpeername, getsockname, getsockopt, listen,
-        select, setsockopt, sockaddr, sockaddr_in, sockaddr_in6, sockaddr_storage, socket,
-        socklen_t, timeval,
+        IPV6_V6ONLY, NI_NUMERICHOST, SO_BROADCAST, SO_ERROR, SO_REUSEPORT as REUSE_PORT,
+        SOCK_DGRAM, SOCK_STREAM, SOL_SOCKET, TCP_NODELAY, addrinfo, bind, close as closesocket,
+        connect, fd_set, freeaddrinfo, getaddrinfo, getnameinfo, getpeername, getsockname,
+        getsockopt, listen, recvfrom, select, sendto, setsockopt, sockaddr, sockaddr_in,
+        sockaddr_in6, sockaddr_storage, socket, socklen_t, timeval,
     };
     /// What `SOCKET` is in C.
     pub(crate) type RawSocket = std::ffi::c_int;
@@ -80,11 +80,12 @@ pub(crate) mod system {
     // Windows has no SO_REUSEPORT, but for our usecases SO_REUSEADDR does the same job.
     pub(crate) use windows_sys::Win32::Networking::WinSock::{
         ADDRINFOA as addrinfo, FD_SET as fd_set, INVALID_SOCKET, IPPROTO_IPV6, IPPROTO_TCP,
-        IPV6_V6ONLY, SO_ERROR, SO_REUSEADDR as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM,
+        IPV6_V6ONLY, SO_BROADCAST, SO_ERROR, SO_REUSEADDR as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM,
         SOCKADDR as sockaddr, SOCKADDR_IN as sockaddr_in, SOCKADDR_IN6 as sockaddr_in6,
         SOCKADDR_STORAGE as sockaddr_storage, SOCKET as RawSocket, SOL_SOCKET, TCP_NODELAY,
         TIMEVAL as timeval, bind, closesocket, connect, freeaddrinfo, getaddrinfo, getnameinfo,
-        getpeername, getsockname, getsockopt, listen, select, setsockopt, socket, socklen_t,
+        getpeername, getsockname, getsockopt, listen, recvfrom, select, sendto, setsockopt, socket,
+        socklen_t,
     };
     /// `AF_UNSPEC`.
     pub(crate) const AF_UNSPEC: c_int = WinSock::AF_UNSPEC as c_int;
@@ -203,6 +204,62 @@ impl Socket {
         }
     }
 
+    /// `sendto(sock, buffer, size, 0, address, address_length)` to the bytes of an address: the
+    /// call's result, on -1 of which the system's last error is the call's.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "a system call over the caller's bytes")]
+    pub(crate) fn send_to(self, buffer: &[u8], address: &[u8]) -> isize {
+        let (data, size) = (buffer.as_ptr().cast(), buffer.len());
+        let (name, length) = (address.as_ptr().cast(), address_length(address));
+        // SAFETY: The module's contract; both slices are readable for their lengths.
+        unsafe { system::sendto(self.0, data, size, 0, name, length) }
+    }
+    /// `sendto(sock, buffer, size, 0, address, address_length)` to the bytes of an address: the
+    /// call's result, on -1 of which the system's last error is the call's.
+    #[cfg(windows)]
+    #[expect(unsafe_code, reason = "a system call over the caller's bytes")]
+    pub(crate) fn send_to(self, buffer: &[u8], address: &[u8]) -> isize {
+        let (data, size) = (buffer.as_ptr(), buffer_length(buffer));
+        let (name, length) = (address.as_ptr().cast(), address_length(address));
+        // SAFETY: The module's contract; both slices are readable for their lengths.
+        unsafe { system::sendto(self.0, data, size, 0, name, length) as isize }
+    }
+
+    /// `recvfrom(sock, buffer, size, 0, address, address_length)` into `buffer`: the call's result,
+    /// on -1 of which the system's last error is the call's.
+    ///
+    /// # Safety
+    /// `address` is writable for `address_length` bytes.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "a system call over the caller's buffers")]
+    pub(crate) unsafe fn recv_from(
+        self,
+        buffer: &mut [u8],
+        address: *mut system::sockaddr,
+        address_length: &mut system::socklen_t,
+    ) -> isize {
+        let (data, size) = (buffer.as_mut_ptr().cast(), buffer.len());
+        // SAFETY: The module's and the caller's contract; `buffer` is writable for its length.
+        unsafe { system::recvfrom(self.0, data, size, 0, address, address_length) }
+    }
+    /// `recvfrom(sock, buffer, size, 0, address, address_length)` into `buffer`: the call's result,
+    /// on -1 of which the system's last error is the call's.
+    ///
+    /// # Safety
+    /// `address` is writable for `address_length` bytes.
+    #[cfg(windows)]
+    #[expect(unsafe_code, reason = "a system call over the caller's buffers")]
+    pub(crate) unsafe fn recv_from(
+        self,
+        buffer: &mut [u8],
+        address: *mut system::sockaddr,
+        address_length: &mut system::socklen_t,
+    ) -> isize {
+        let (data, size) = (buffer.as_mut_ptr(), buffer_length(buffer));
+        // SAFETY: The module's and the caller's contract; `buffer` is writable for its length.
+        unsafe { system::recvfrom(self.0, data, size, 0, address, address_length) as isize }
+    }
+
     /// `closesocket(sock)`.
     #[expect(unsafe_code, reason = "a system call without pointers")]
     pub(crate) fn close(self) {
@@ -228,6 +285,17 @@ impl Socket {
 )]
 const fn address_length(address: &[u8]) -> system::socklen_t {
     system::socklen(address.len() as c_int)
+}
+
+/// `static_cast<int>(buffer.size())`, as the system takes the size of a packet's bytes.
+#[cfg(windows)]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the original's cast of a packet's size"
+)]
+const fn buffer_length(buffer: &[u8]) -> c_int {
+    buffer.len() as c_int
 }
 
 /// `fd_set`: the sockets [`select_write`] asks about, and afterwards those that are ready.
@@ -492,6 +560,12 @@ pub(crate) fn set_no_delay(d: Socket) -> bool {
 /// `SetReusePort`: try to set the socket to reuse ports; whether it succeeded.
 pub(crate) fn set_reuse_port(d: Socket) -> bool {
     d.set_option(system::SOL_SOCKET, system::REUSE_PORT, 1)
+}
+
+/// `setsockopt(s, SOL_SOCKET, SO_BROADCAST, ...)`: let the socket send to broadcast addresses;
+/// whether it succeeded.
+pub(crate) fn set_broadcast(d: Socket) -> bool {
+    d.set_option(system::SOL_SOCKET, system::SO_BROADCAST, 1)
 }
 
 /// `GetSocketError`: get the error from a socket, if any.

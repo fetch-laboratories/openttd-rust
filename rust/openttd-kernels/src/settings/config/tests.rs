@@ -21,6 +21,7 @@ extern "C" fn revision() -> *const RevisionVariables {
         revision: ByteSpan::of(b"a test"),
         revision_hash: ByteSpan::of(b""),
         revision_modified: 0,
+        revision_tagged: 0,
     }))
 }
 extern "C" fn session() -> &'static crate::session::Services {

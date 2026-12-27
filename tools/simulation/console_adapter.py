@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 # What an adapter that includes resolver-order.hpp wraps.
-RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo")
+RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo", "sendto")
 
 
 def link_target(build: Path) -> str:

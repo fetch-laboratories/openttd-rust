@@ -123,6 +123,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 			.revision = {reinterpret_cast<const uint8_t *>(_openttd_revision.data()), _openttd_revision.size()},
 			.revision_hash = {reinterpret_cast<const uint8_t *>(_openttd_revision_hash.data()), _openttd_revision_hash.size()},
 			.revision_modified = _openttd_revision_modified,
+			.revision_tagged = _openttd_revision_tagged,
 		};
 		return &revision;
 	},
@@ -133,11 +134,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
 	.station_pool = &_station_pool.descriptor,
-	.string_data = [](const void *ptr, size_t *length) noexcept {
-		const std::string &str = *static_cast<const std::string *>(ptr);
-		*length = str.size();
-		return reinterpret_cast<const uint8_t *>(str.data());
-	},
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.utf8_length = RustUtf8Length,
 	.vehicle_pool = &_vehicle_pool.descriptor,

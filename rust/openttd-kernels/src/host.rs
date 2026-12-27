@@ -146,20 +146,18 @@ fn network_find_broadcast_ips(broadcast: &mut Vec<NetworkAddress>) {
     }
 }
 
-/// `NetworkFindBroadcastIPs(&_broadcast_list)` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_find_broadcast_ips() {
+/// `NetworkFindBroadcastIPs(&_broadcast_list)`.
+#[expect(unsafe_code, reason = "fills the process-wide list")]
+pub(crate) fn find_broadcast_ips() {
     // SAFETY: The module's contract; nothing below reaches the list again.
     network_find_broadcast_ips(unsafe { &mut *BROADCAST_LIST.get() });
 }
 
-/// `_broadcast_list` for C++, which walks it in place: its first element, and its size in `count`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_broadcast_list(count: &mut usize) -> *mut NetworkAddress {
-    // SAFETY: The module's contract; the borrow ends with the call.
-    let broadcast = unsafe { &mut *BROADCAST_LIST.get() };
-    *count = broadcast.len();
-    broadcast.as_mut_ptr()
+/// Call `send` for each address of `_broadcast_list`; it does not reach the list.
+#[expect(unsafe_code, reason = "walks the process-wide list")]
+pub(crate) fn for_each_broadcast_address(send: impl FnMut(&mut NetworkAddress)) {
+    // SAFETY: The module's contract, and this function's.
+    unsafe { &mut *BROADCAST_LIST.get() }
+        .iter_mut()
+        .for_each(send);
 }

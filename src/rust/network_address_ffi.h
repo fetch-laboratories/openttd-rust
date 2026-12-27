@@ -21,11 +21,9 @@ uint8_t openttd_rust_network_address_is_in_netmask(OpenTTDNetworkAddress *, Open
 void openttd_rust_network_address_listen(OpenTTDNetworkAddress *, int socktype, RustVector<OpenTTDSocketListEntry> *) noexcept;
 void openttd_rust_network_address_new(OpenTTDNetworkAddress *, OpenTTDByteSpan hostname, uint16_t port, int family) noexcept;
 void openttd_rust_network_address_set_port(OpenTTDNetworkAddress *, uint16_t port) noexcept;
-OpenTTDNetworkAddress *openttd_rust_network_broadcast_list(size_t *count) noexcept;
 OpenTTDByteSpan openttd_rust_network_error_as_string(OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_error_free(OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_error_get_last(OpenTTDNetworkError *) noexcept;
-void openttd_rust_network_find_broadcast_ips() noexcept;
 uint8_t openttd_rust_server_address_parse(OpenTTDByteSpan connection_string, uint16_t default_port, uint8_t *company_id, void *resolved) noexcept;
 uint8_t openttd_rust_set_no_delay(SOCKET) noexcept;
 uint8_t openttd_rust_set_non_blocking(SOCKET) noexcept;

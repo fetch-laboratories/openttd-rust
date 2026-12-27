@@ -39,8 +39,10 @@ use crate::network_config::{
     NETWORK_CONTENT_SERVER_PORT, NETWORK_DEFAULT_PORT, network_content_server_connection_string,
 };
 use crate::network_content::NetworkContentConnecter;
+use crate::network_gamelist::{self, NetworkGameStatus, network_game_list_add_item};
 use crate::network_internal::{
     normalize_connection_string, parse_connection_string, show_network_error,
+    update_network_game_window,
 };
 use crate::os_abstraction::system::{AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, SOCK_STREAM};
 use crate::os_abstraction::{
@@ -90,9 +92,6 @@ crate::abi::service_table! {
         pub on_failure: extern "C" fn(*mut TCPConnecter),
         /// `QueryNetworkGameSocketHandler::QueryServer(s, connection_string)`.
         pub query_connected: extern "C" fn(isize, ByteSpan),
-        /// `TCPQueryConnecter::OnFailure` after its debug line: mark the server offline in the
-        /// game list.
-        pub query_failed: extern "C" fn(ByteSpan),
     }
 }
 
@@ -321,7 +320,12 @@ impl Kind {
                     "Query::OnFailure(): connection_string={}",
                     Bytes(connection_string)
                 );
-                (services().query_failed)(ByteSpan::of(connection_string));
+
+                let item = network_game_list_add_item(connection_string);
+                network_gamelist::set_status(item, NetworkGameStatus::NGLS_OFFLINE);
+                network_gamelist::set_refreshing(item, false);
+
+                update_network_game_window();
             }
             Self::Content(content) => content.on_failure(),
             Self::Native(native) => (services().on_failure)(native.0),
@@ -801,7 +805,7 @@ pub(crate) fn create_client(connection_string: &[u8]) {
 }
 
 /// `TCPConnecter::Create<TCPQueryConnecter>(connection_string)`.
-fn create_query(connection_string: &[u8]) {
+pub(crate) fn create_query(connection_string: &[u8]) {
     create(Connecter::new_server(
         connection_string,
         NETWORK_DEFAULT_PORT,
@@ -904,17 +908,6 @@ pub unsafe extern "C" fn openttd_rust_tcp_connecter_create(
     let connecter = Rc::new(connecter);
     create(Rc::clone(&connecter));
     Rc::into_raw(connecter)
-}
-
-/// `TCPConnecter::Create<TCPQueryConnecter>` for C++.
-///
-/// # Safety
-/// `connection_string` is readable, and stays so in the call of the Game Coordinator.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_tcp_connecter_create_query(connection_string: ByteSpan) {
-    // SAFETY: The caller's contract.
-    create_query(unsafe { connection_string.bytes() });
 }
 
 /// `TCPConnecter::Kill` for C++.

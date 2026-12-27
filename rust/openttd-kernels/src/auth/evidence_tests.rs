@@ -29,7 +29,7 @@
 use super::*;
 use crate::network_config::COMPAT_MTU;
 use std::fmt::Write as _;
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// The probe's `SECRET_CLIENT`: bytes 32 to 63.
@@ -393,14 +393,14 @@ extern "C" fn client_password(
 #[allow(unsafe_code, reason = "builds a packet over the test packet table")]
 fn outgoing() -> packet::State {
     // SAFETY: A fresh packet over the process-lifetime test table.
-    unsafe { packet::new_outgoing(null_mut(), packet::test_services(), 0, COMPAT_MTU) }
+    unsafe { packet::new_outgoing(null_mut(), 0, COMPAT_MTU) }
 }
 /// The probe's `Wire`: prepare the packet and transfer it out.
 #[allow(unsafe_code, reason = "sends a live packet's bytes")]
 fn send(packet: &mut packet::State) -> String {
     // SAFETY: `packet` is live, and its data holds the `amount` bytes from `position`.
     unsafe {
-        packet::prepare_to_send(packet, packet::test_services());
+        packet::prepare_to_send(packet);
         let mut out = Vec::new();
         let _ = packet::transfer_out_with_limit(
             packet,
@@ -417,7 +417,7 @@ fn send(packet: &mut packet::State) -> String {
 #[allow(unsafe_code, reason = "fills a received packet's buffer")]
 fn receive(text: &str) -> packet::State {
     let wire = unhex(text);
-    let socket = NonNull::dangling().as_ptr();
+    let socket = crate::network_core::test_socket();
     let mut packet = packet::State::new_receive(COMPAT_MTU, wire.len(), socket);
     // SAFETY: The packet's buffer holds the wire's bytes; the test table lives for the process.
     unsafe {
@@ -425,11 +425,8 @@ fn receive(text: &str) -> packet::State {
             std::ptr::copy_nonoverlapping(wire.as_ptr(), data, amount);
             Ok::<_, std::convert::Infallible>(wire.len().cast_signed())
         });
-        assert!(
-            packet::prepare_to_read(&raw mut packet, packet::test_services()),
-            "invalid wire"
-        );
-        packet::recv_uint8(&raw mut packet, packet::test_services());
+        assert!(packet::prepare_to_read(&raw mut packet), "invalid wire");
+        packet::recv_uint8(&raw mut packet);
     }
     packet
 }
@@ -457,7 +454,6 @@ impl Endpoint {
                 ask_password,
                 authorized_available,
                 client_password,
-                packet: packet::test_services(),
                 server_password,
             },
             client: null_mut(),

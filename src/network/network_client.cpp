@@ -27,7 +27,6 @@
 #include "network.h"
 #include "network_base.h"
 #include "network_client.h"
-#include "network_gamelist.h"
 #include "../core/backup_type.hpp"
 #include "../thread.h"
 
@@ -572,24 +571,10 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 			RustBytesAssign(_settings_client.network.client_secret_key, secret_key);
 			RustBytesAssign(_settings_client.network.client_public_key, public_key);
 		},
-		.check_grf = [](uint32_t id, const uint8_t *hash) noexcept -> bool {
-			GRFIdentifier c{};
-			c.grfid = id;
-			std::copy_n(hash, MD5_HASH_BYTES, c.md5sum.begin());
-			const GRFConfig *f = FindGRFConfig(c.grfid, FGCM_EXACT, &c.md5sum);
-			if (f != nullptr) return true;
-			Debug(grf, 0, "NewGRF {:08X} not found; checksum {}", std::byteswap(c.grfid), FormatArrayAsHex(c.md5sum));
-			return false;
-		},
 		.clear_error_messages = []() noexcept { ClearErrorMessages(); },
 		.delete_info = [](void *info) noexcept { delete static_cast<NetworkClientInfo *>(info); },
 		.emergency_save = []() noexcept { ClientNetworkEmergencySave(); },
-		.enable_encryption = [](void *game, void *receive, void *send) noexcept {
-			auto *cs = ClientFromGame(game);
-			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(receive));
-			cs->send_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(send));
-			cs->authentication_handler = nullptr;
-		},
+		.enable_encryption = [](void *game) noexcept { ClientFromGame(game)->authentication_handler = nullptr; },
 		.join_bytes = &_network_join_bytes,
 		.join_bytes_total = &_network_join_bytes_total,
 		.join_company = reinterpret_cast<const uint8_t *>(&_network_join.company),
@@ -600,7 +585,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.map_release = [](void *game) noexcept { ClientFromGame(game)->savegame.reset(); },
 		.own_client_id = reinterpret_cast<uint32_t *>(&_network_own_client_id),
 		.reconnect = &_network_reconnect,
-		.revision = []() noexcept -> OpenTTDByteSpan { auto value = GetNetworkRevisionString(); return {reinterpret_cast<const uint8_t *>(value.data()), value.size()}; },
 		.show_client_list = []() noexcept { ShowClientList(); },
 		.show_join_window = []() noexcept { ShowJoinStatusWindow(); },
 

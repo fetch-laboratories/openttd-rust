@@ -542,43 +542,18 @@ pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_get(
 
 /// `AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add)`: add a text with no
 /// text-codes as a 'default language' text, making the list when there is none.
-///
-/// # Safety
-/// `list` names a live wrapper and `text` live bytes, for the call.
-#[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
-    reason = "export over the caller's live wrapper and bytes"
+    reason = "the wrapper's live list (the module's contract)"
 )]
-pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_add_default(
-    list: *mut GRFTextWrapper,
-    text: ByteSpan,
-) {
-    // SAFETY: This function's contract.
-    let list = unsafe { &mut *list }.make_list();
-    // SAFETY: As above: the list is live, and the text is the caller's.
+pub(crate) fn add_default_grf_text_to_wrapper(list: &mut GRFTextWrapper, text_to_add: &[u8]) {
+    let list = list.make_list();
+    // SAFETY: The module's contract: the list is live, and nothing else borrows it.
     add_grf_text_to_list(
         unsafe { &mut *list },
         GRFExtendedLanguages::GRFLX_UNSPECIFIED.0,
-        unsafe { text.bytes() },
+        text_to_add,
     );
-}
-
-/// `GRFTextWrapper::operator=`: `dst` shares `src`'s list.
-///
-/// # Safety
-/// `dst` and `src` name live wrappers.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live wrappers")]
-pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_assign(
-    dst: *mut GRFTextWrapper,
-    src: *const GRFTextWrapper,
-) {
-    // SAFETY: This function's contract; the source is cloned before the destination is
-    // borrowed, so the same wrapper may be both.
-    let shared = unsafe { &*src }.clone();
-    // SAFETY: The module's contract; the access ends with its statement.
-    unsafe { *dst = shared };
 }
 
 /// `SetCurrentGrfLangID` for its C++ caller.

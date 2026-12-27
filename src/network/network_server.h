@@ -33,7 +33,6 @@ protected:
 	NetworkRecvStatus Receive_CLIENT_RCON(Packet &p);
 	NetworkRecvStatus Receive_CLIENT_MOVE(Packet &p);
 
-	NetworkRecvStatus SendGameInfo();
 
 public:
 	/** Status of a client */
