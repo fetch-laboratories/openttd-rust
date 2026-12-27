@@ -414,11 +414,21 @@ def opens(
 
 # Shift and Ctrl together show the cargo of every vehicle in a window.
 SHOW_CARGO, HIDE_CARGO = hold_keys("show the icons of cargoes", "ctrl", "shift")
-# What the scenarios of vehicles change in the save: commands work while it is paused, and
-# others have carried a part of what a wagon, two lorries, a ship, a plane with its mail and a
-# helicopter have loaded.
+# What the scenarios of vehicles change in the save: commands work while it is paused, wagons
+# have a livery of their own, and others have carried a part of what a wagon, two lorries, a
+# ship, a plane with its mail and a helicopter have loaded.
 VEHICLE_CHANGES: dict[str, dict[int, dict[str, Any]]] = {
     "PATS": {0: {"construction.command_pause_level": 3}},
+    # LS_FREIGHT_WAGON in its own two colours, so that a wagon differs from its engine. A scheme
+    # counts only if LS_DEFAULT is in use.
+    "PLYR": {
+        0: {
+            "liveries[0]/in_use": 3,
+            "liveries[13]/in_use": 3,
+            "liveries[13]/colour1": 4,
+            "liveries[13]/colour2": 6,
+        }
+    },
     "CAPA": {
         packet - 1: {"feeder_share": share}  # A saved link is an index plus one.
         for packet, share in {

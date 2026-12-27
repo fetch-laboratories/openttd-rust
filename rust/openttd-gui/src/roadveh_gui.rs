@@ -13,7 +13,6 @@ use crate::vehicle_gui::{
     show_cargo_icon_overlay, text_of_cargo,
 };
 use openttd_core::strings_type::TextDirection;
-use openttd_kernels::cargo_type::CargoType;
 use openttd_kernels::gfx_type::{Colours, FontSize, TextColour};
 use openttd_kernels::gui_api::{
     EMPTY_CARGO_ARRAY, FrameFlag, FrameFlags, GameState, Point, Rect, TextStyle, VehicleRef,
