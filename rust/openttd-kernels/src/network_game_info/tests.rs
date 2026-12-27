@@ -3,7 +3,7 @@
 
 use super::{
     NetworkGameInfo, NewGRFSerializationType, deserialize_network_game_info, is_compatible_with,
-    make_network_revision, openttd_rust_network_newgrf_lookup_read,
+    make_network_revision, openttd_rust_network_newgrf_lookup_read, recv_date,
 };
 use crate::industrytype::NativeVec;
 use crate::network_config::NETWORK_REVISION_LENGTH;
@@ -11,6 +11,7 @@ use crate::newgrf_config::{self, GRFConfig, GRFConfigFlag, GRFIdentifier, GRFSta
 use crate::packet::State as Packet;
 use crate::rev::RevisionVariables;
 use crate::services::ByteSpan;
+use crate::timer_game_calendar::CalendarTime;
 
 /// A received packet of `bytes`.
 fn packet(bytes: &[&[u8]]) -> Packet {
@@ -91,6 +92,26 @@ fn lookup_ids_are_read_up_to_the_first_unknown_one() {
     assert_eq!(info.gamescript_name.as_slice(), b"script");
     assert_eq!((info.grfconfig.len(), position), (0, 2 + 4 + 7 + 1));
     newgrf_config::clear_grf_config_list(all);
+}
+
+/// A received date is clamped as an `int`: one past the last becomes the last, and one past
+/// `INT32_MAX`, which is negative there, becomes 0.
+#[test]
+#[expect(unsafe_code, reason = "reads the test's own packets")]
+fn a_received_date_is_clamped_as_an_int() {
+    let last = CalendarTime::MAX_DATE.base();
+    for (sent, date) in [
+        (0, 0),
+        (730_000, 730_000),
+        (last.cast_unsigned() + 1, last),
+        (0x7FFF_FFFF, last),
+        (0x8000_0000, 0),
+        (0xFFFF_FFFF, 0),
+    ] {
+        let mut p = packet(&[&sent.to_le_bytes()]);
+        // SAFETY: A live packet that holds the date.
+        assert_eq!(unsafe { recv_date(&raw mut p) }.base(), date, "{sent:#x}");
+    }
 }
 
 /// `GetNetworkRevisionString` of a build.

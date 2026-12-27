@@ -488,17 +488,17 @@ pub(crate) fn serialize_current_network_game_info(
     p.send_bool(info.dedicated);
 }
 
-/// `TimerGameCalendar::Date{Clamp(p.Recv_uint32(), 0, CalendarTime::MAX_DATE.base())}`, which
-/// clamps the unsigned value.
+/// `TimerGameCalendar::Date{Clamp(p.Recv_uint32(), 0, CalendarTime::MAX_DATE.base())}`. The mixed
+/// arguments select the `int` overload of `Clamp`, so a value past `INT32_MAX` is negative there
+/// and becomes 0.
 ///
 /// # Safety
 /// `p` is a live packet that nothing borrows.
 #[expect(unsafe_code, reason = "reads a live packet")]
 unsafe fn recv_date(p: *mut Packet) -> CalendarDate {
     // SAFETY: The caller's contract.
-    let date = unsafe { packet::recv_uint32(p) };
-    let last = CalendarTime::MAX_DATE.base().cast_unsigned();
-    CalendarDate::from_base(clamp(date, 0, last).cast_signed())
+    let date = unsafe { packet::recv_uint32(p) }.cast_signed();
+    CalendarDate::from_base(clamp(date, 0, CalendarTime::MAX_DATE.base()))
 }
 
 /// `DeserializeNetworkGameInfo`: deserializes the `NetworkGameInfo` from the packet.
