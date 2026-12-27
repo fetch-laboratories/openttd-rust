@@ -116,17 +116,6 @@ inline RoadBits GetRoadBits(Tile t, RoadTramType rtt)
 	return (RoadBits)GB(t.m5(), 0, 4);
 }
 
-/**
- * Get all set RoadBits on the given tile
- *
- * @param tile The tile from which we want to get the RoadBits
- * @return all set RoadBits of the tile
- */
-inline RoadBits GetAllRoadBits(Tile tile)
-{
-	return GetRoadBits(tile, RTT_ROAD) | GetRoadBits(tile, RTT_TRAM);
-}
-
 inline RoadType GetRoadTypeRoad(Tile t)
 {
 	assert(MayHaveRoad(t));
@@ -203,65 +192,6 @@ inline DisallowedRoadDirections GetDisallowedRoadDirections(Tile t)
 	return (DisallowedRoadDirections)GB(t.m5(), 4, 2);
 }
 
-/**
- * Get the road axis of a level crossing.
- * @param t The tile to query.
- * @pre IsLevelCrossing(t)
- * @return The axis of the road.
- */
-inline Axis GetCrossingRoadAxis(Tile t)
-{
-	assert(IsLevelCrossing(t));
-	return (Axis)GB(t.m5(), 0, 1);
-}
-
-/**
- * Get the rail axis of a level crossing.
- * @param t The tile to query.
- * @pre IsLevelCrossing(t)
- * @return The axis of the rail.
- */
-inline Axis GetCrossingRailAxis(Tile t)
-{
-	assert(IsLevelCrossing(t));
-	return OtherAxis((Axis)GetCrossingRoadAxis(t));
-}
-
-
-/**
- * Get the reservation state of the rail crossing
- * @param t the crossing tile
- * @return reservation state
- * @pre IsLevelCrossingTile(t)
- */
-inline bool HasCrossingReservation(Tile t)
-{
-	assert(IsLevelCrossingTile(t));
-	return HasBit(t.m5(), 4);
-}
-
-/**
- * Check if the level crossing is barred.
- * @param t The tile to query.
- * @pre IsLevelCrossing(t)
- * @return True if the level crossing is barred.
- */
-inline bool IsCrossingBarred(Tile t)
-{
-	assert(IsLevelCrossing(t));
-	return HasBit(t.m5(), 5);
-}
-
-/**
- * Check if a road tile has snow/desert.
- * @param t The tile to query.
- * @return True if the tile has snow/desert.
- */
-inline bool IsOnSnowOrDesert(Tile t)
-{
-	return HasBit(t.m7(), 5);
-}
-
 
 /** The possible road side decorations. */
 enum class Roadside : uint8_t {
@@ -326,17 +256,6 @@ inline void StartRoadWorks(Tile t)
 	}
 }
 
-
-/**
- * Get the direction of the exit of a road depot.
- * @param t The tile to query.
- * @return Diagonal direction of the depot exit.
- */
-inline DiagDirection GetRoadDepotDirection(Tile t)
-{
-	assert(IsRoadDepot(t));
-	return (DiagDirection)GB(t.m5(), 0, 2);
-}
 
 
 /**

@@ -14,6 +14,7 @@
 struct DrawTileSeqStruct;
 struct OpenTTDBaseStation;
 struct OpenTTDWindow;
+class RoadTypeInfo;
 struct SpriteBounds;
 struct SubSprite;
 struct TileInfo;
@@ -38,6 +39,10 @@ void OPENTTD_RUST_CALL openttd_rust_draw_ground_sprite_at(uint32_t image, uint32
 void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary(const TileInfo *ti);
 void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_bridge(const TileInfo *ti);
 void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_tunnel(const TileInfo *ti);
+/** Draw parts of a road, for the C++ tile procedures (`road_cmd/draw.rs`). A road type is null for none. */
+void OPENTTD_RUST_CALL openttd_rust_draw_road_catenary(const TileInfo *ti);
+void OPENTTD_RUST_CALL openttd_rust_draw_road_ground_sprites(const TileInfo *ti, uint8_t road, uint8_t tram, const RoadTypeInfo *road_rti, const RoadTypeInfo *tram_rti, uint8_t roadside, bool snow_or_desert);
+void OPENTTD_RUST_CALL openttd_rust_draw_road_overlays(const TileInfo *ti, uint32_t pal, const RoadTypeInfo *road_rti, const RoadTypeInfo *tram_rti, uint32_t road_offset, uint32_t tram_offset, bool draw_underlay);
 void OPENTTD_RUST_CALL openttd_rust_end_sprite_combine();
 void OPENTTD_RUST_CALL openttd_rust_mark_tile_dirty(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_offset_ground_sprite(int32_t x, int32_t y);

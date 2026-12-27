@@ -10,8 +10,10 @@ use crate::bitmath_func::gb_u8;
 use crate::direction_func::{is_valid_axis, is_valid_diag_direction};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::Price;
+use crate::road::{RoadTypeFlag, get_road_type_info};
 use crate::road_type::{RoadBits, RoadType};
 use crate::services_assert::native_assert;
+use crate::transparency::{TransparencyOption, is_invisibility_set};
 
 /// `IsValidRoadBits`: whether the given value is a valid `RoadBits`.
 #[inline]
@@ -62,6 +64,18 @@ pub(crate) fn axis_to_road_bits(a: Axis) -> RoadBits {
     }
 }
 
+/// `HasRoadCatenary`: test if a road type has catenary.
+pub(crate) fn has_road_catenary(roadtype: RoadType) -> bool {
+    get_road_type_info(roadtype)
+        .flags()
+        .test(RoadTypeFlag::Catenary)
+}
+
+/// `HasRoadCatenaryDrawn`: test if we should draw road catenary.
+pub(crate) fn has_road_catenary_drawn(roadtype: RoadType) -> bool {
+    has_road_catenary(roadtype) && !is_invisibility_set(TransparencyOption::TO_CATENARY)
+}
+
 /// `RoadMaintenanceCost`: calculates the maintenance cost of a number of road bits.
 ///
 /// Each factor reaches `Money`'s `operator*=(const int)`, so `num` and `1 + IntSqrt(total_num)`
@@ -73,7 +87,7 @@ pub(crate) fn axis_to_road_bits(a: Axis) -> RoadBits {
 )]
 pub(crate) fn road_maintenance_cost(roadtype: RoadType, num: u32, total_num: u32) -> i64 {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
-    let rti = crate::road::get_road_type_info(roadtype);
+    let rti = get_road_type_info(roadtype);
     crate::company::price(Price::PR_INFRASTRUCTURE_ROAD)
         .saturating_mul(i64::from(rti.maintenance_multiplier()))
         .saturating_mul(i64::from(num as i32))

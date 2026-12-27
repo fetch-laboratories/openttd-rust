@@ -279,8 +279,6 @@ static const SpriteID SPR_TRAMWAY_PAVED_STRAIGHT_X     = SPR_TRAMWAY_BASE + 47;
 static const SpriteID SPR_TRAMWAY_DEPOT_WITH_TRACK     = SPR_TRAMWAY_BASE + 49;
 static const SpriteID SPR_TRAMWAY_BACK_WIRES_STRAIGHT  = SPR_TRAMWAY_BASE + 55;
 static const SpriteID SPR_TRAMWAY_FRONT_WIRES_STRAIGHT = SPR_TRAMWAY_BASE + 56;
-static const SpriteID SPR_TRAMWAY_BACK_WIRES_SLOPED    = SPR_TRAMWAY_BASE + 68;
-static const SpriteID SPR_TRAMWAY_FRONT_WIRES_SLOPED   = SPR_TRAMWAY_BASE + 72;
 static const SpriteID SPR_TRAMWAY_TUNNEL_WIRES         = SPR_TRAMWAY_BASE + 80;
 static const SpriteID SPR_TRAMWAY_BRIDGE               = SPR_TRAMWAY_BASE + 107;
 static const SpriteID SPR_TRAMWAY_DEPOT_NO_TRACK       = SPR_TRAMWAY_BASE + 113;
@@ -288,8 +286,6 @@ static const uint16_t TRAMWAY_SPRITE_COUNT = 119;
 
 /** One way road sprites */
 static const SpriteID SPR_ONEWAY_BASE           = SPR_TRAMWAY_BASE + TRAMWAY_SPRITE_COUNT;
-static const uint16_t ONEWAY_SLOPE_N_OFFSET = 6;
-static const uint16_t ONEWAY_SLOPE_S_OFFSET = 12;
 static const uint16_t ONEWAY_SPRITE_COUNT = 18;
 
 /** Tunnel sprites with grass only for custom railtype tunnel. */
@@ -530,16 +526,11 @@ static const SpriteID SPR_DOCK_FLAT_Y                 = 2732; // for NW and SE
 static const SpriteID SPR_BUOY                        = 4076; // XXX this sucks, because it displays wrong stuff on canals
 
 /* Sprites for road */
-static const SpriteID SPR_ROAD_Y                  = 1332;
 static const SpriteID SPR_ROAD_X                  = 1333;
 static const SpriteID SPR_ROAD_SLOPE_START        = 1343;
 static const SpriteID SPR_ROAD_Y_SNOW             = 1351;
 static const SpriteID SPR_ROAD_X_SNOW             = 1352;
-/* see _road_sloped_sprites_offset in road_cmd.cpp for offsets for sloped road tiles */
-static const SpriteID SPR_ROAD_DEPOT              = 1408;
-
-static const SpriteID SPR_EXCAVATION_X = 1414;
-static const SpriteID SPR_EXCAVATION_Y = 1415;
+/* see get_road_sprite_offset() in road_cmd/draw.rs for offsets for sloped road tiles */
 
 /* Landscape sprites */
 static const SpriteID SPR_FLAT_BARE_LAND                = 3924;

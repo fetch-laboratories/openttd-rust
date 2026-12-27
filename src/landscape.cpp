@@ -74,7 +74,6 @@
 static_assert(std::is_standard_layout_v<SnowLine> && std::is_trivially_copyable_v<SnowLine>);
 
 extern const TileTypeProcs
-	_tile_type_road_procs,
 	_tile_type_town_procs,
 	_tile_type_station_procs,
 	_tile_type_industry_procs,
@@ -89,7 +88,7 @@ extern const TileTypeProcs
 const TileTypeProcs * const _tile_type_procs[16] = {
 	nullptr,                        ///< MP_CLEAR tiles
 	nullptr,                        ///< MP_RAILWAY tiles
-	&_tile_type_road_procs,         ///< Callback functions for MP_ROAD tiles
+	nullptr,                        ///< MP_ROAD tiles
 	&_tile_type_town_procs,         ///< Callback functions for MP_HOUSE tiles
 	nullptr,                        ///< MP_TREES tiles
 	&_tile_type_station_procs,      ///< Callback functions for MP_STATION tiles
@@ -153,23 +152,6 @@ uint GetPartialPixelZ(int x, int y, Slope corners)
 	uint64_t result = openttd_rust_get_partial_pixel_z(x, y, static_cast<uint8_t>(corners));
 	if (result == UINT64_MAX) NOT_REACHED();
 	return static_cast<uint>(result);
-}
-
-/**
- * Return world \c Z coordinate of a given point of a tile. Normally this is the
- * Z of the ground/foundation at the given location, but in some cases the
- * ground/foundation can differ from the Z coordinate that the (ground) vehicle
- * passing over it would take. For example when entering a tunnel or bridge.
- *
- * @param x World X coordinate in tile "units".
- * @param y World Y coordinate in tile "units".
- * @param ground_vehicle Whether to get the Z coordinate of the ground vehicle, or the ground.
- * @return World Z coordinate at tile ground (vehicle) level, including slopes and foundations.
- */
-int GetSlopePixelZ(int x, int y, bool ground_vehicle)
-{
-	static const OpenTTDMovementServices * const movement = &GetRustMovementServices();
-	return openttd_rust_movement_pixel_z(movement, x, y, ground_vehicle);
 }
 
 /**

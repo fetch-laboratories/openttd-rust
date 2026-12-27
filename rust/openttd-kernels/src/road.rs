@@ -324,6 +324,11 @@ impl RoadTypeInfoRef {
         }
     }
 
+    /// `RoadTypeInfo::UsesOverlay`.
+    pub(crate) fn uses_overlay(self) -> bool {
+        !self.group(RoadTypeSpriteGroup::ROTSG_GROUND).is_null()
+    }
+
     /// `RoadTypeInfo::Index`: get the `RoadType` for this `RoadTypeInfo`: the `RoadType` in static
     /// `RoadTypeInfo` definitions.
     pub(crate) fn index(self) -> RoadType {
