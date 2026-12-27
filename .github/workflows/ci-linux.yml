@@ -180,6 +180,16 @@ jobs:
         # Check no tracked files have been modified.
         git diff --exit-code
 
+    # No other job builds these: http_curl.rs, the client of every Linux game, needs its
+    # feature and the installed libcurl (#1576). Dedicated is the shortest flavour.
+    - name: Rust tests of the libcurl client
+      if: ${{ !inputs.cache-only && contains(inputs.extra-cmake-parameters, 'OPTION_DEDICATED=ON') }}
+      run: |
+        set -o pipefail
+        cargo test --locked -p openttd-kernels --features openttd-kernels/curl -- http::tests | tee "$RUNNER_TEMP/http-tests.log"
+        # A filter that matches nothing passes.
+        grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/http-tests.log"
+
     - name: Trim compiler cache
       if: github.event_name == 'push' && github.ref == 'refs/heads/rust-migration'
       env:
