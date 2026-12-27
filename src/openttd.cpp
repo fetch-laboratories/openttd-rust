@@ -30,6 +30,7 @@
 #include "network/network_survey.h"
 
 #include "rust/session_native.hpp"
+#include "abi-record-path_setup.h"
 #include "rust/startup_table.h"
 
 #include "safeguards.h"
