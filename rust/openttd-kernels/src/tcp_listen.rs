@@ -11,8 +11,10 @@
 //! [`TCPListenHandler`].
 //!
 //! Safety contract: the game-state mutex serializes every access to the statics that this module
-//! reads. No borrow of the ban list or of a list of listening sockets spans a debug line, the
-//! acceptance of a client or the handling of a packet. Each `SAFETY` line below cites this contract.
+//! reads. No borrow of the ban list or of a list of listening sockets spans the line that names a
+//! ban, the acceptance of a client or the handling of a packet. Matching an address may print its
+//! own debug lines while the ban list is borrowed; those change no list. Each `SAFETY` line below
+//! cites this contract.
 
 use crate::address::{self, NetworkAddress, SocketList};
 use crate::debug::{Bytes, debug};
