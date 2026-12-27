@@ -11,16 +11,12 @@
 #include "clear_map.h"
 #include "landscape.h"
 #include "tree_map.h"
-#include "viewport_func.h"
 #include "command_func.h"
 #include "town.h"
 #include "genworld.h"
-#include "clear_func.h"
 #include "company_func.h"
 #include "sound_func.h"
-#include "water.h"
 #include "company_base.h"
-#include "core/geometry_type.hpp"
 #include "core/random_func.hpp"
 #include "newgrf_generic.h"
 #include "timer/timer_game_tick.h"
@@ -28,8 +24,6 @@
 #include "landscape_cmd.h"
 
 #include "table/strings.h"
-#include "table/tree_land.h"
-#include "table/clear_land.h"
 
 #include "rust/command_cost_services.h"
 #include "rust/command_services_ffi.h"
@@ -107,91 +101,11 @@ OpenTTDTreeLoopSettings GetRustTreeLoopSettings() noexcept
 	};
 }
 
-void InitializeTrees() { openttd_rust_trees_initialize(); }
 
 uint PlaceTreeGroupAroundTile(TileIndex tile, TreeType treetype, uint radius, uint count, bool set_zone)
 {
 	return openttd_rust_trees_place_group(tile.base(), treetype, radius, count, set_zone, &TreeServices(), &GetRustSharedServices());
 }
-
-struct TreeListEnt : PalSpriteID {
-	int8_t x, y;
-};
-
-static void DrawTile_Trees(TileInfo *ti)
-{
-	switch (GetTreeGround(ti->tile)) {
-		case TREE_GROUND_SHORE: DrawShoreTile(ti->tileh); break;
-		case TREE_GROUND_GRASS: DrawClearLandTile(ti, GetTreeDensity(ti->tile)); break;
-		case TREE_GROUND_ROUGH: DrawHillyLandTile(ti); break;
-		default: DrawGroundSprite(_clear_land_sprites_snow_desert[GetTreeDensity(ti->tile)] + SlopeToSpriteOffset(ti->tileh), PAL_NONE); break;
-	}
-
-	/* Do not draw trees when the invisible trees setting is set */
-	if (IsInvisibilitySet(TO_TREES)) return;
-
-	uint tmp = CountBits(ti->tile.base() + ti->x + ti->y);
-	uint index = GB(tmp, 0, 2) + (GetTreeType(ti->tile) << 2);
-
-	/* different tree styles above one of the grounds */
-	if ((GetTreeGround(ti->tile) == TREE_GROUND_SNOW_DESERT || GetTreeGround(ti->tile) == TREE_GROUND_ROUGH_SNOW) &&
-			GetTreeDensity(ti->tile) >= 2 &&
-			IsInsideMM(index, TREE_SUB_ARCTIC << 2, TREE_RAINFOREST << 2)) {
-		index += 164 - (TREE_SUB_ARCTIC << 2);
-	}
-
-	assert(index < lengthof(_tree_layout_sprite));
-
-	const PalSpriteID *s = _tree_layout_sprite[index];
-	const TreePos *d = _tree_layout_xy[GB(tmp, 2, 2)];
-
-	/* combine trees into one sprite object */
-	StartSpriteCombine();
-
-	TreeListEnt te[4];
-
-	/* put the trees to draw in a list */
-	uint trees = GetTreeCount(ti->tile);
-
-	for (uint i = 0; i < trees; i++) {
-		SpriteID sprite = s[0].sprite + (i == trees - 1 ? to_underlying(GetTreeGrowth(ti->tile)) : 3);
-		PaletteID pal = s[0].pal;
-
-		te[i].sprite = sprite;
-		te[i].pal    = pal;
-		te[i].x = d->x;
-		te[i].y = d->y;
-		s++;
-		d++;
-	}
-
-	/* draw them in a sorted way */
-	int z = ti->z + GetSlopeMaxPixelZ(ti->tileh) / 2;
-
-	for (; trees > 0; trees--) {
-		uint min = te[0].x + te[0].y;
-		uint mi = 0;
-
-		for (uint i = 1; i < trees; i++) {
-			if ((uint)(te[i].x + te[i].y) < min) {
-				min = te[i].x + te[i].y;
-				mi = i;
-			}
-		}
-
-		SpriteBounds bounds{{}, {TILE_SIZE, TILE_SIZE, 48}, {te[mi].x, te[mi].y, 0}};
-		AddSortableSpriteToDraw(te[mi].sprite, te[mi].pal, ti->x, ti->y, z, bounds, IsTransparencySet(TO_TREES));
-
-		/* replace the removed one with the last one */
-		te[mi] = te[trees - 1];
-	}
-
-	EndSpriteCombine();
-}
-
-
-
-
 
 static void GetTileDesc_Trees(TileIndex tile, TileDesc &td)
 {
@@ -212,7 +126,7 @@ static void GetTileDesc_Trees(TileIndex tile, TileDesc &td)
 
 
 extern const TileTypeProcs _tile_type_trees_procs = {
-	DrawTile_Trees,           // draw_tile_proc
+	nullptr,                     // draw_tile_proc, which Rust draws
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Trees,        // get_tile_desc_proc
 	nullptr,                     // click_tile_proc

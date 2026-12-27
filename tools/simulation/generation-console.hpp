@@ -35,21 +35,21 @@ static void GenerationSnapshot(std::string_view name);
 #include "game/game.hpp"
 #include "game/game_config.hpp"
 static bool generation_lifecycle = false, generation_rocky = false;
-static int generation_target = -1, generation_done = 0, generation_outer_cleanup = 0, generation_outer_abort = 0;
+static int generation_target = -1, generation_done = 0, generation_outer_abort = 0;
 static uint generation_warmup = 0, generation_script = 0;
 static Randomizer generation_rough_previous;
 static FixtureFreeStorage *generation_storage = nullptr;
-extern "C" void __real__Z16SetModalProgressb(bool);
-extern "C" void __wrap__Z16SetModalProgressb(bool value)
-{
-	if (generation_lifecycle && !value) generation_outer_cleanup++;
-	__real__Z16SetModalProgressb(value);
-}
+static bool &GenerationModal() { extern bool _in_modal_progress; return _in_modal_progress; }
+/* Whether a progress call saw the modal progress since this was last cleared. */
+static bool generation_modal = false;
+/* 1 where the clean-up of a generation ended the modal progress that its progress calls saw. */
+static int GenerationCleanup() { return generation_modal && !GenerationModal(); }
 static void GenerationOuterAbort() { generation_outer_abort++; }
 static void GenerationDone() { generation_done++; }
 static void GenerationOuterProgress(GenWorldProgress stage, bool set)
 {
 	if (!generation_lifecycle) return;
+	if (GenerationModal()) generation_modal = true;
 	if (stage == GWP_RUNTILELOOP && !set) generation_warmup++;
 	if (stage == GWP_RUNSCRIPT && !set) generation_script++;
 	if (stage == GWP_ROUGH_ROCKY) {
@@ -89,7 +89,7 @@ static void GenerationFirst()
 {
 	extern bool _in_modal_progress;
 	generation_callback_dispatch = generation_callback_dispatch * 10 + 1;
-	fmt::print(stderr, "GENERATION callback-stage {} {} {} {} {} {} {}\n", generation_callback_case, generation_callback_dispatch, _in_modal_progress, _generating_world, _current_company.base(), _local_company.base(), generation_outer_cleanup);
+	fmt::print(stderr, "GENERATION callback-stage {} {} {} {} {} {} {}\n", generation_callback_case, generation_callback_dispatch, _in_modal_progress, _generating_world, _current_company.base(), _local_company.base(), GenerationCleanup());
 	if (generation_callback_dispatch != 1 || generation_callback_case < 3 || generation_callback_case > 6) return;
 	GWDoneProc *replacement = generation_callback_case == 4 ? nullptr : GenerationSecond;
 	GenerationNative(generation_callback_case == 3 ? nullptr : &replacement);
@@ -99,20 +99,20 @@ static void GenerationCallbacks()
 {
 	extern bool _in_modal_progress;
 	for (generation_callback_case = 0; generation_callback_case < 8; generation_callback_case++) {
-		generation_callback_dispatch = generation_outer_cleanup = 0;
+		generation_callback_dispatch = 0;
+		generation_modal = false;
 		_current_company = _local_company = COMPANY_SPECTATOR;
 		GWDoneProc *first = GenerationFirst;
 		GWDoneProc *replacement = generation_callback_case == 2 ? GenerationSecond : nullptr;
-		SetModalProgress(true);
+		GenerationModal() = true;
 		GenerationNative(&first);
 		if (generation_callback_case == 1 || generation_callback_case == 2) GenerationNative(&replacement);
 		for (int attempt = 0; attempt < 2; attempt++) {
-			SetModalProgress(false);
-			generation_outer_cleanup = 0;
+			GenerationModal() = generation_modal = false;
 			bool caught = false;
 			try { GenerationNative(generation_callback_case == 7 && attempt == 0 ? &replacement : nullptr); }
 			catch (GenerationCallbackFailure &) { caught = true; }
-			fmt::print(stderr, "GENERATION callback-result {} {} {} {} {} {} {} {} {}\n", generation_callback_case, attempt, generation_callback_dispatch, caught, _in_modal_progress, generation_outer_cleanup, _generating_world, _current_company.base(), _local_company.base());
+			fmt::print(stderr, "GENERATION callback-result {} {} {} {} {} {} {} {} {}\n", generation_callback_case, attempt, generation_callback_dispatch, caught, _in_modal_progress, GenerationCleanup(), _generating_world, _current_company.base(), _local_company.base());
 		}
 	}
 }
@@ -150,7 +150,8 @@ static void GenerationLifecycle()
 		_file_to_saveload.name = heightmap ? std::string(std::getenv("HOME")) + "/wide.bmp" : "generation-missing.bmp";
 		_file_to_saveload.ftype.detailed = DFT_HEIGHTMAP_BMP;
 		generation_target = kind < 6 ? kind : kind == 14 ? 0 : -1;
-		generation_done = generation_outer_cleanup = generation_outer_abort = 0;
+		generation_done = generation_outer_abort = 0;
+		generation_modal = false;
 		generation_warmup = generation_script = generation_landscape_steps = generation_river_steps = 0;
 		generation_heightmap = heightmap;
 		FixtureFreeStorage storage;
@@ -164,7 +165,7 @@ static void GenerationLifecycle()
 		GenerateWorldSetCallback(GenerationDone);
 		GenerateWorld(mode, 64, 64, false);
 #endif
-		fmt::print(stderr, "GENERATION lifecycle {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", kind, mode, _settings_game.construction.map_height_limit, generation_done, generation_outer_cleanup, generation_outer_abort, _current_company.base(), _local_company.base(), _generating_world, storage.GetValue(0), _exit_game.load(), generation_warmup, generation_script, _game_mode);
+		fmt::print(stderr, "GENERATION lifecycle {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", kind, mode, _settings_game.construction.map_height_limit, generation_done, GenerationCleanup(), generation_outer_abort, _current_company.base(), _local_company.base(), _generating_world, storage.GetValue(0), _exit_game.load(), generation_warmup, generation_script, _game_mode);
 		GenerationSnapshot("lifecycle");
 		generation_heightmap = false;
 		if (heightmap) fmt::print(stderr, "GENERATION heightmap-world {} {} {}\n", _settings_game.game_creation.landscape, generation_landscape_steps, generation_river_steps);
@@ -175,7 +176,7 @@ static void GenerationLifecycle()
 	_exit_game = saved_exit;
 	_game_mode = GM_NORMAL;
 	/* The enclosing new-game callback still owes its final progress increment. */
-	SetModalProgress(true);
+	GenerationModal() = true;
 	SetGeneratingWorldProgress(GWP_GAME_START, 1);
 	_current_company = _local_company = COMPANY_SPECTATOR;
 }

@@ -69,7 +69,6 @@ static_assert(GM_MENU == 0 && GM_EDITOR == 2 && SM_EDITOR == 4 && SM_MENU == 6 &
 static_assert(MAP_HEIGHT_LIMIT_AUTO_MINIMUM == 30 && DEF_SNOWLINE_HEIGHT == 10 && MAX_MAP_HEIGHT_LIMIT == 255);
 static_assert(GENERATE_NEW_SEED == UINT32_MAX && PSM_ENTER_GAMELOOP == 0 && PSM_LEAVE_GAMELOOP == 1);
 
-void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settings);
 std::exception_ptr TakeTreeGenerationException() noexcept;
 
 struct RustWorldTownScratch { OpenTTDTownFoundingFrame frame; RustRoadCommandContext road; };
@@ -82,7 +81,7 @@ struct OpenTTDWorldFrame {
 	std::optional<RustWorldObjectScratch> objects;
 	std::optional<OpenTTDSessionFrame> session;
 };
-/* The Game Script core's frames, completion callbacks, InitializeGame,
+/* The Game Script core's frames, completion callbacks,
 	* mode switching and SaveOrLoad may throw. Their native frames outlive Rust. */
 template <typename F>
 static bool WorldException(OpenTTDWorldFrame *frame, F &&operation) noexcept
@@ -101,37 +100,31 @@ static uint8_t WorldExceptionKind(OpenTTDWorldFrame *frame) noexcept
 const OpenTTDWorldServices &GetRustWorldServices() noexcept
 {
 	static const OpenTTDWorldServices services{
-		.engines = &EngineServices(),
-		.industry = &GetIndustryRustServices(),
-		.industry_generation = &GetIndustryGenerationServices(),
-		.landscape = &GetRustLandscapeGenerationServices(),
-		.objects = &GetRustObjectServices(),
-		.town = &GetRustTownFoundingServices(),
-
-		.dedicated = RustNetworkDedicated,
-		.exit_game = RustExitGame,
-		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
-		.set_exit = RustSetExitGame,
-		.set_modal = [](bool value) noexcept { SetModalProgress(value); },
-		.setup_windows = RustSetupColoursAndInitialWindow,
-		.show_grf_error = []() noexcept { ShowNewGRFError(); },
-		.show_progress = []() noexcept { ShowGenerateWorldProgress(); },
-		.show_windows = []() noexcept { ShowVitalWindows(); },
-
 		.callback = [](OpenTTDWorldFrame *f, GWDoneProc *proc) noexcept { return WorldException(f, [=] { proc(); }); },
+		.dedicated = RustNetworkDedicated,
+		.engines = &EngineServices(),
 		.exception_kind = WorldExceptionKind,
-		.increase_progress = [](OpenTTDWorldFrame *f, GenWorldProgress p) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(p); }); },
+		.increase_progress = [](OpenTTDWorldFrame *f, uint8_t p) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(static_cast<GenWorldProgress>(p)); }); },
+		.industry = &GetIndustryRustServices(),
 		.industry_begin = [](OpenTTDWorldFrame *f) noexcept { return &f->industry.emplace(); },
 		.industry_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->industry->cancellation; f->industry.reset(); },
-		.initialize = [](OpenTTDWorldSetupFrame *f, uint32_t x, uint32_t y, bool reset) noexcept { try { InitializeGame(x, y, true, reset); } catch (...) { f->cancellation = std::current_exception(); return false; } return true; },
+		.industry_generation = &GetIndustryGenerationServices(),
+		.landscape = &GetRustLandscapeGenerationServices(),
 		.landscape_begin = [](OpenTTDWorldFrame *f) noexcept { return &f->landscape.emplace(); },
 		.landscape_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->landscape->cancellation; f->landscape.reset(); return !f->cancellation; },
 		.object_begin = [](OpenTTDWorldFrame *f) noexcept { auto &o = f->objects.emplace(); return OpenTTDWorldObject{RustCommandCost(&o.out), RustCommandCost(&o.tmp), RustCommandCost(&o.aux)}; },
 		.object_end = [](OpenTTDWorldFrame *f) noexcept { f->objects.reset(); },
+		.objects = &GetRustObjectServices(),
+		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
 		.script_unwind = [](OpenTTDWorldFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->cancellation); },
 		.session_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->session->exception; f->session.reset(); return !f->cancellation; },
 		.session_frame = [](OpenTTDWorldFrame *f) noexcept { return &f->session.emplace(); },
-		.set_progress = [](OpenTTDWorldFrame *f, GenWorldProgress p, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(p, total); }); },
+		.set_progress = [](OpenTTDWorldFrame *f, uint8_t p, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(static_cast<GenWorldProgress>(p), total); }); },
+		.setup_windows = RustSetupColoursAndInitialWindow,
+		.show_grf_error = []() noexcept { ShowNewGRFError(); },
+		.show_progress = []() noexcept { ShowGenerateWorldProgress(); },
+		.show_windows = []() noexcept { ShowVitalWindows(); },
+		.town = &GetRustTownFoundingServices(),
 		.town_begin = [](OpenTTDWorldFrame *f) noexcept { auto &t = f->town.emplace(); return OpenTTDWorldTown{&t.frame, &t.road.view}; },
 		.town_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->town->frame.cancellation; f->town.reset(); return !f->cancellation; },
 		.tree_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = TakeTreeGenerationException(); },
@@ -160,7 +153,7 @@ void GenerateWorld(GenWorldMode mode, uint size_x, uint size_y, bool reset_setti
 	frame.Rethrow();
 }
 void AbortGeneratingWorld() { openttd_rust_world_request_abort(); }
-bool IsGeneratingWorldAborted() { return openttd_rust_world_aborted(&GetRustWorldServices()); }
+bool IsGeneratingWorldAborted() { return openttd_rust_world_aborted(); }
 void HandleGeneratingWorldAbortion()
 {
 	OpenTTDWorldFrame frame;

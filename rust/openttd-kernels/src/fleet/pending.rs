@@ -47,18 +47,6 @@ pub(crate) unsafe fn clear() {
     // SAFETY: The caller's serialized access; the borrow ends with the statement.
     unsafe { (&mut *VEHICLES_TO_AUTOREPLACE.get()).clear() };
 }
-/// [`clear`], for `InitializeVehicles`.
-/// # Safety
-/// As [`clear`].
-#[allow(
-    unsafe_code,
-    reason = "the process-wide pending map, under the module contract"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_pending_clear() {
-    // SAFETY: The caller's contract, which is `clear`'s.
-    unsafe { clear() };
-}
 /// `_vehicles_to_autoreplace[index] = leave_depot`.
 /// # Safety
 /// Serial game thread; map accesses end before returning.
@@ -244,7 +232,7 @@ mod tests {
     fn pending_iteration_observes_later_insertions_and_overwrites() {
         // This test retains no pending-map entry while reentering insertion.
         // SAFETY: The process runs one test; no map borrow is held across the calls.
-        unsafe { openttd_rust_fleet_pending_clear() };
+        unsafe { clear() };
         for (id, leave) in [(5, true), (3, false), (7, true)] {
             // SAFETY: The process runs one test; no map borrow is held across the calls.
             unsafe { add(VehicleID::from_base(id), leave) };
@@ -285,7 +273,7 @@ mod tests {
                 (&*VEHICLES_TO_AUTOREPLACE.get()).get(&VehicleID::from_base(5)),
                 Some(&false)
             );
-            openttd_rust_fleet_pending_clear();
+            clear();
         }
     }
 }

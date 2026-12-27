@@ -40,8 +40,7 @@ use crate::table::strings::{
     STR_GAME_OPTIONS_CURRENCY_ZAR, STR_NEWS_EURO_INTRODUCTION,
 };
 use crate::timer_game_calendar::CalendarYear;
-use crate::timer_game_common::{ConsoleException, calendar_year};
-use std::ffi::c_void;
+use crate::timer_game_common::calendar_year;
 
 /// `CF_NOEURO`: currency never switches to the Euro (as far as known).
 const CF_NOEURO: CalendarYear = CalendarYear::from_base(0);
@@ -375,7 +374,7 @@ fn get_mask_of_allowed_currencies() -> u64 {
 
 /// `_check_switch_to_euro`: verify if the currency chosen by the user is about to be converted
 /// to Euro.
-fn check_switch_to_euro() {
+pub(crate) fn check_switch_to_euro() {
     let to_euro = current_currency_spec().to_euro();
     if to_euro != CF_NOEURO && to_euro != CF_ISEURO && calendar_year() >= to_euro {
         settings_game().locale.currency.set(2); // this is the index of euro above.
@@ -421,15 +420,4 @@ pub extern "C" fn openttd_rust_get_mask_of_allowed_currencies() -> u64 {
 #[expect(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_reset_currencies(preserve_custom: bool) {
     reset_currencies(preserve_custom);
-}
-
-/// `_check_switch_to_euro` (`currency.cpp`), as its timer calls it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-pub extern "C" fn openttd_rust_clock_check_switch_to_euro(
-    _: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    check_switch_to_euro();
-    1
 }

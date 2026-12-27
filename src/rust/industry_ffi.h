@@ -9,7 +9,6 @@
 #ifndef RUST_INDUSTRY_FFI_H
 #define RUST_INDUSTRY_FFI_H
 struct GRFFile;
-struct OpenTTDSubsidyServices;
 struct OpenTTDIndustryResolverServices;
 #include "command_services_ffi.h"
 #include <stddef.h>
@@ -33,8 +32,6 @@ OpenTTDByteSpan openttd_rust_industry_cached_name(Industry *industry);
 void openttd_rust_industry_clear_cached_names(void);
 /* The number of industries of a type below NUM_INDUSTRYTYPES. */
 uint16_t openttd_rust_industry_type_count(uint8_t type);
-/* InitializeIndustries. */
-void openttd_rust_industry_initialize(void);
 
 #ifdef __cplusplus
 #	define OPENTTD_INDUSTRY_NOEXCEPT noexcept
@@ -53,7 +50,6 @@ IndustrySpec *openttd_rust_industry_specs();
 IndustryTileSpec *openttd_rust_industry_tile_specs();
 
 
-struct OpenTTDIndustryLifecycleServices;
 typedef struct OpenTTDIndustrySpecHandle OpenTTDIndustrySpecHandle;
 typedef struct OpenTTDIndustryGenerationContext OpenTTDIndustryGenerationContext;
 typedef struct OpenTTDIndustryGenerationServices OpenTTDIndustryGenerationServices;

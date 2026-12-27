@@ -73,7 +73,6 @@ add_files(
     cargopacket.h
     cargotype.cpp
     cargotype.h
-    cheat.cpp
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
@@ -227,6 +226,7 @@ add_files(
     rust/rust_window.cpp
     rust/viewport_services.cpp
     rust/viewport_table.h
+    rust/window_adapter.cpp
     rust/window_openers.cpp
     rust/window_openers_table.h
     rust/clock_ffi.h
@@ -262,7 +262,6 @@ add_files(
     map_func.h
     map_type.h
     md5_type.h
-    misc.cpp
     misc_cmd.cpp
     misc_cmd.h
     misc_gui.cpp
@@ -364,7 +363,6 @@ add_files(
     picker_func.h
     picker_gui.cpp
     picker_gui.h
-    progress.cpp
     progress.h
     provider_manager.h
     querystring_gui.h
@@ -554,7 +552,6 @@ add_files(
     waypoint_gui.cpp
     widget.cpp
     widget_type.h
-    window.cpp
     window_func.h
     window_gui.h
     window_type.h

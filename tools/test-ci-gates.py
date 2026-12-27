@@ -106,6 +106,7 @@ class GateTests(unittest.TestCase):
         checker = [
             {"filename": "tools/lint-ratchet.py"},
             {"filename": "tools/test-cleanup-checks.py"},
+            {"filename": "tools/test-simulation.py"},
             {"filename": "migration/clippy-debt.json"},
             {"filename": "migration/lints/clippy.toml"},
             {"filename": "docs/roadmap.md"},

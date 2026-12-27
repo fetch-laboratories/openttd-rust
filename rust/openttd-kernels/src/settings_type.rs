@@ -1191,7 +1191,7 @@ impl UseRelayService {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RightClickClose(u8);
-crate::enum_type::impl_underlying!(RightClickClose, u8; to_underlying);
+crate::enum_type::impl_underlying!(RightClickClose, u8; from_underlying, to_underlying);
 impl RightClickClose {
     /// A right click closes no window.
     pub const RCC_NO: Self = Self(0);
@@ -1205,11 +1205,13 @@ impl RightClickClose {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewportScrollMode(u8);
-crate::enum_type::impl_underlying!(ViewportScrollMode, u8; to_underlying);
+crate::enum_type::impl_underlying!(ViewportScrollMode, u8; from_underlying, to_underlying);
 impl ViewportScrollMode {
     /// Viewport moves with mouse movement on holding right mouse button, cursor position is
     /// fixed.
     pub const VSM_VIEWPORT_RMB_FIXED: Self = Self(0);
+    /// Map moves with mouse movement on holding right mouse button, cursor position is fixed.
+    pub const VSM_MAP_RMB_FIXED: Self = Self(1);
     /// Map moves with mouse movement on holding right mouse button, cursor moves.
     #[cfg(unix)]
     pub const VSM_MAP_RMB: Self = Self(2);
@@ -1221,10 +1223,12 @@ impl ViewportScrollMode {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollWheelScrollingSetting(u8);
-crate::enum_type::impl_underlying!(ScrollWheelScrollingSetting, u8; to_underlying);
+crate::enum_type::impl_underlying!(ScrollWheelScrollingSetting, u8; from_underlying, to_underlying);
 impl ScrollWheelScrollingSetting {
     /// Scroll wheel zooms the map.
     pub const SWS_ZOOM_MAP: Self = Self(0);
+    /// Scroll wheel scrolls the map.
+    pub const SWS_SCROLL_MAP: Self = Self(1);
     /// Scroll wheel has no effect.
     pub const SWS_OFF: Self = Self(2);
 }

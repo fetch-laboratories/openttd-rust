@@ -61,7 +61,6 @@
 #include "rust/environment_services.h"
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
-#include "rust/industry_lifecycle_table.h"
 #include "rust/industry_table.h"
 #include "rust/command_cost_native_services.h"
 #include "rust/orders_ffi.h"
@@ -369,24 +368,6 @@ void GenerateIndustries()
  */
 
 
-/**
- * Every economy day handler for the industry changes
- * Taking the original map size of 256*256, the number of random changes was always of just one unit.
- * But it cannot be the same on smaller or bigger maps. That number has to be scaled up or down.
- * For small maps, it implies that less than one change per month is required, while on bigger maps,
- * it would be way more. The daily loop handles those changes.
- */
-static const OpenTTDClockIndustry clock_industry{&GetIndustryRustServices()};
-static const IntervalTimer<TimerGameEconomy> _economy_industries_daily({TimerGameEconomy::DAY, TimerGameEconomy::Priority::INDUSTRY}, RustClockCallback{openttd_rust_clock_industry_daily, &clock_industry});
-
-
-static const IntervalTimer<TimerGameEconomy> _economy_industries_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::INDUSTRY}, RustClockCallback{openttd_rust_clock_industry_monthly, &clock_industry});
-
-
-void InitializeIndustries()
-{
-	openttd_rust_industry_initialize();
-}
 
 /**
  * Is an industry with the spec a raw industry?
@@ -430,19 +411,10 @@ extern const TileTypeProcs _tile_type_industry_procs = {
 
 /** One typed noexcept slot per original operation, in sorted abi-table-industry.h order. */
 static const OpenTTDIndustryServices _industry_services = {
-	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
 	.resolver = &GetIndustryResolverServices(),
 	.shared = &GetRustSharedServices(),
 };
 const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_services; }
-
-/** Packed map, resolver and shared station/cargo services only.
- * Destruction may reenter; Rust holds no industry or registry borrow across a slot. */
-static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
-	.subsidies = RustSubsidyServices,
-
-};
-const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices() { return _industry_lifecycle_services; }
 
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices()
 {
@@ -490,7 +462,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDIndustryResolverServices.hpp"
 #include "abi-visit-OpenTTDIndustryServices.hpp"
-#include "abi-visit-OpenTTDIndustryLifecycleServices.hpp"
 #include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
 #include "abi-visit-OpenTTDIndustryCostServices.hpp"
@@ -499,7 +470,6 @@ bool CheckAbi_industry_cmd()
 {
 	return AbiServicesComplete(GetIndustryResolverServices()) &&
 		AbiServicesComplete(GetIndustryRustServices()) &&
-		AbiServicesComplete(GetIndustryLifecycleRustServices()) &&
 		AbiServicesComplete(GetIndustryGenerationServices()) &&
 		AbiServicesComplete(GetIndustryTileServices()) &&
 		AbiServicesComplete(GetIndustryCostServices()) &&

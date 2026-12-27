@@ -814,7 +814,7 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     let mut cost = false;
     // SAFETY: The test's own services; no table reads them during these writes.
     unsafe {
-        spatial::openttd_rust_town_rebuild_index(services);
+        spatial::rebuild_town_kdtree(&*services);
     }
     house::house(leaves, services).cmd_place_house(
         house::HouseCommandCall {
@@ -1041,7 +1041,7 @@ fn protocol_checks(assertions: bool) {
         let counts = &mut *BUILDING_COUNTS.get();
         (counts.ids, counts.classes) = saved_counts;
         drop(towns);
-        spatial::openttd_rust_town_rebuild_index(services);
+        spatial::rebuild_town_kdtree(&*services);
         drop(Box::from_raw(regions));
     }
     crate::type_registry::exchange_roadtypes_road(saved_mask);

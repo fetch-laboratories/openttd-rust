@@ -201,11 +201,17 @@
   "generate-tgp-settings-1-128x64-12345",
   "generate-tgp-settings-2-128x256-777",
   "generate-tgp-settings-3-256x128-31337",
+  "gui-bootstrap",
+  "gui-close-game",
+  "gui-close-title",
   "gui-config-errors",
+  "gui-depots",
   "gui-drawing",
   "gui-extra-viewport",
   "gui-highlight",
   "gui-keys",
+  "gui-mouse",
+  "gui-mouse-settings",
   "gui-newgrf-lookups",
   "gui-options",
   "gui-placing",
@@ -396,6 +402,7 @@
   "signs-native-boundaries",
   "sound-playback",
   "sprite-cache",
+  "startup-and-exit",
   "stations-acceptance-loss",
   "stations-airport-definitions",
   "stations-airport-definitions-reload",
@@ -563,7 +570,8 @@
   "water-structures-lifecycle",
   "water-structures-mutate",
   "water-structures-reload",
-  "water-structures-route"
+  "water-structures-route",
+  "widget-layout"
  ],
  "soak": [
   "commands-generated-1",
@@ -904,7 +912,8 @@
   "tools/simulation/towns-console.cpp",
   "tools/simulation/type-reserve-fixture.hpp",
   "tools/simulation/vehicle-record-fixture.hpp",
-  "tools/simulation/water-console.cpp"
+  "tools/simulation/water-console.cpp",
+  "tools/simulation/widget-layout-console.cpp"
  ],
  "native_tests": [
   "src/tests/abi_layout.hpp",

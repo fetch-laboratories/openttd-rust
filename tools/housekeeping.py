@@ -599,17 +599,26 @@ def worktree_references(main: Path) -> str:
     return bodies + (roadmap.read_text() if roadmap.exists() else "")
 
 
+def last_reflog(log: Path) -> list[float]:
+    """The time of a reflog's last entry, if any. Its file time says less: `git gc
+    --auto` in any worktree rewrites every worktree's reflog (#1568)."""
+    lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+    entry = re.search(r"> (\d+) [-+]\d{4}(?:\t|$)", lines[-1]) if lines else None
+    return [float(entry[1])] if entry else []
+
+
 def activity(tree: Path) -> float | None:
     """Newest git or top-level file write; Codex delegates hold no cwd between commands."""
     try:
         admin = tree / (tree / ".git").read_text().removeprefix("gitdir:").strip()
-        marks = [admin / "HEAD", admin / "index", admin / "logs/HEAD"]
+        marks = [admin / "HEAD", admin / "index"]
         marks += [
             tree / name
             for name in git(tree, "ls-files", "-z").split("\0")
             if name and "/" not in name
         ]
-        return max((m.stat().st_mtime for m in marks if m.exists()), default=None)
+        times = [m.stat().st_mtime for m in marks if m.exists()]
+        return max(times + last_reflog(admin / "logs/HEAD"), default=None)
     except OSError:
         return None
 
@@ -629,9 +638,16 @@ def worktree_refusal(
     return None
 
 
+def named(name: str, references: str) -> bool:
+    """Whether the text names the whole folder, alone or in a path. A name that is
+    also a plain word counts only in a path or marked as code."""
+    before = r"[/`]" if re.fullmatch(r"[A-Za-z]+", name) else r"(?<![\w.-])"
+    return bool(re.search(rf"{before}{re.escape(name)}(?![\w-]|\.\w)", references))
+
+
 def retained_refusal(main: Path, path: Path, references: str) -> str | None:
     """Roadmap or issue references and retained evidence keep a worktree whole."""
-    if path.name in references or str(path) in references:
+    if named(path.name, references):
         return "referenced by roadmap or open issue/PR"
     local = main / ".local"
     deep = max(local.glob("deep/*/report.json"), default=None)
@@ -730,7 +746,8 @@ class OutputHandle:
 
 
 def open_outputs() -> tuple[list[OutputHandle], str | None]:
-    """Snapshot writable regular-file FDs; an unreadable live process prevents removal."""
+    """Snapshot writable regular-file FDs; an unreadable live process prevents removal,
+    but for the user's session managers, which never let their own user read them."""
     handles: list[OutputHandle] = []
     try:
         for process in PROC_ROOT.iterdir():
@@ -759,7 +776,11 @@ def open_outputs() -> tuple[list[OutputHandle], str | None]:
                         if error.errno not in (errno.ENOENT, errno.ESRCH):
                             raise
             except OSError as error:
-                if error.errno not in (errno.ENOENT, errno.ESRCH):
+                if not (
+                    error.errno in (errno.ENOENT, errno.ESRCH)
+                    or isinstance(error, PermissionError)
+                    and command(process) in SESSION_MANAGERS
+                ):
                     raise
     except OSError as error:
         return handles, f"cannot inspect live output handles: {error}"
@@ -767,10 +788,13 @@ def open_outputs() -> tuple[list[OutputHandle], str | None]:
 
 
 def output_info(path: Path) -> os.stat_result:
-    """A dangling runtime link has no target whose open writers need protection."""
+    """A dangling link, or one that leads back to itself, has no target whose open
+    writers need protection."""
     try:
         return path.stat()
-    except FileNotFoundError:
+    except OSError as error:
+        if error.errno not in (errno.ENOENT, errno.ELOOP):
+            raise
         info = path.lstat()
         if not stat.S_ISLNK(info.st_mode):
             raise

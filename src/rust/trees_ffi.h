@@ -39,6 +39,5 @@ extern "C++" inline bool openttd_rust_trees_place_randomly(const OpenTTDTreeServ
  * C++ never retains a C++ reference across a Rust call. DATE LoadCheck omits this field.
  * The unchanged modern and TTD/TTO descriptors access it only at serialization boundaries. */
 uint8_t *openttd_rust_tree_counter();
-void openttd_rust_trees_initialize();
 }
 #endif /* TREES_FFI_H */

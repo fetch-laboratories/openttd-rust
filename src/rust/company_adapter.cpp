@@ -66,12 +66,6 @@ const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept
 	return services;
 }
 
-const OpenTTDClockCompany &GetRustClockCompanyServices() noexcept
-{
-	static const OpenTTDClockCompany services{.services = &GetRustCompanyServices()};
-	return services;
-}
-
 /** Callees that hold no Rust borrow. */
 static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) noexcept
 {

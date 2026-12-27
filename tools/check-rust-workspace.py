@@ -22,9 +22,11 @@ import re
 import subprocess
 import tomllib
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
+from queue import SimpleQueue
 from typing import Any
 
 from code_lines import persist_masks, without_comments
@@ -453,8 +455,18 @@ def crate_feature_surface_changed(
 def cargo_check_features(
     root: Path, crate: CrateInfo, combos: Sequence[tuple[str, ...]], env: dict[str, str]
 ) -> list[str]:
-    errors: list[str] = []
-    for combo in combos:
+    """Check each combination, on CI as many side by side as the runner has cores.
+
+    One check keeps about one core busy, and the pairs grow with the square of the
+    features (#1594). Cargo locks a target folder for a whole command, so each check
+    that runs beside another has a folder of its own. The first is the usual one."""
+    workers = min(os.cpu_count() or 1, len(combos)) if running_in_ci() else 1
+    target = Path(env.get("CARGO_TARGET_DIR", root / "target"))
+    folders: SimpleQueue[Path] = SimpleQueue()
+    for number in range(workers):
+        folders.put(target / f"features-{number}" if number else target)
+
+    def check(combo: tuple[str, ...]) -> str | None:
         cmd = [
             "cargo",
             "check",
@@ -465,14 +477,27 @@ def cargo_check_features(
         ]
         if combo:
             cmd.extend(["--features", ",".join(combo)])
-        label = ",".join(combo) or "<none>"
-        result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
-        if result.returncode != 0:
-            errors.append(
-                f"{crate.name} failed feature combination [{label}]:\n"
-                + result.stderr[-2000:]
+        folder = folders.get()
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=root,
+                env=env | {"CARGO_TARGET_DIR": str(folder)},
+                capture_output=True,
+                text=True,
             )
-    return errors
+        finally:
+            folders.put(folder)
+        if result.returncode == 0:
+            return None
+        label = ",".join(combo) or "<none>"
+        return (
+            f"{crate.name} failed feature combination [{label}]:\n"
+            + result.stderr[-2000:]
+        )
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return [error for error in pool.map(check, combos) if error is not None]
 
 
 def check_feature_powerset(

@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -981,6 +982,40 @@ def requestable(repository: str, args: argparse.Namespace) -> tuple[dict, str] |
         raise
 
 
+# A Cargo feature as the workflows' commands name it.
+FEATURE = re.compile(r"\bopenttd-kernels/([a-z0-9-]+)")
+
+
+def refuse_stale_merge(repository: str, pr: int, merge: str) -> None:
+    """A requested run takes its workflows from the protected branch and all else
+    from GitHub's test merge, which GitHub keeps as the base moves. A merge whose
+    base has other composite actions, or that lacks a Cargo feature the workflows
+    name, fails minutes into a paid build (#1569's `native`, #1568)."""
+    run = partial(vcs.git, cwd=CHECKOUT)
+    origin = github_repository(run("remote", "get-url", "origin").strip()) or ""
+    if origin.lower() != repository.lower():
+        raise ValueError(
+            f"This checkout's origin is {origin or 'not on github.com'}, so it cannot "
+            f"check the test merge of PR #{pr}: request from a checkout of {repository}"
+        )
+    tip = stacked_base.read_remote(run).tip
+    stacked_base.fetch(run, [tip, merge])
+    lacks = []
+    actions = run("rev-parse", *(f"{c}:.github/actions" for c in (tip, f"{merge}^1")))
+    if len(set(actions.split())) > 1:
+        lacks.append("its .github/actions/")
+    lines = run("grep", "-h", "-e", "--features", tip, "--", ".github/workflows")
+    manifest = run("show", f"{merge}:rust/openttd-kernels/Cargo.toml")
+    features = tomllib.loads(manifest)["features"]
+    lacks += sorted({*FEATURE.findall(lines)} - features.keys())
+    if lacks:
+        raise ValueError(
+            f"GitHub's test merge of PR #{pr} lacks what {PROTECTED_REF}'s workflows "
+            f"rely on: {', '.join(lacks)}. Merge origin/{PROTECTED_REF} into its branch "
+            "(docs/workflow.md, Integration, step 1), push and request again"
+        )
+
+
 def request(args: argparse.Namespace) -> Path | None:
     repository = repository_of(args.repo)
     try:
@@ -1000,6 +1035,10 @@ def request(args: argparse.Namespace) -> Path | None:
     if found is None:
         return None
     pull, head = found
+    # A bootstrap run takes its workflows from the test merge too, and `rust` runs
+    # Quick alone, on free runners.
+    if not args.bootstrap and args.profile != "rust":
+        refuse_stale_merge(repository, args.pr, pull["merge_commit_sha"])
     # The identifier ends with the head, so enqueue finds a head's requests (#922).
     request_id = f"{uuid.uuid4().hex}-{head}"
     record = {
@@ -2457,9 +2496,12 @@ def stacked_on(repository: str, pr: int, pull: dict) -> tuple[list[int], set[str
     Raise ValueError where it contains commits of an unmerged PR not in the queue."""
     run = partial(vcs.git, cwd=CHECKOUT)
     # The tip after the PRs: one that merges between the two reads is on it.
-    pulls = stacked_base.unmerged_pulls(partial(gh, "api"), repository)
+    read = partial(gh, "api")
+    pulls = stacked_base.unmerged_pulls(read, repository)
     own = stacked_base.Pull(pr, pull["head"]["sha"], pull["head"]["ref"])
-    return stacked_base.queued_below(run, own, pulls, stacked_base.read_remote(run))
+    created = partial(stacked_base.branch_created, read, repository)
+    remote = stacked_base.read_remote(run)
+    return stacked_base.queued_below(run, own, pulls, remote, created)
 
 
 def without_lower(comparison: Comparison | None, lower: set[str]) -> Comparison | None:

@@ -4,10 +4,7 @@
 //! The fixture's tables are leaked once a thread, and the production pools hold only the test's
 //! industry.
 
-use super::{
-    INDUSTRY_POOL, IndustryCost, IndustryCostServices, LifecycleServices, Services, record,
-    resolver, tile,
-};
+use super::{INDUSTRY_POOL, IndustryCost, IndustryCostServices, Services, record, tile};
 use crate::clear_map::ClearGround;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::industry_type::{IndustryID, IndustryType};
@@ -59,7 +56,6 @@ thread_local! {
             }),
             ..crate::test_tables::CATCHMENT
         });
-    static SUBSIDIES: &'static crate::subsidy::Services = leak(crate::subsidy::Services::TEST_TABLE);
 }
 fn step() {
     STEPS.with_borrow_mut(|steps| steps.push((take(), INDUSTRY_POOL.num_items())));
@@ -92,9 +88,6 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT.with(|t| ptr::from_ref(*t))
 }
-extern "C" fn subsidies() -> *const crate::subsidy::Services {
-    SUBSIDIES.with(|t| ptr::from_ref(*t))
-}
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
@@ -106,11 +99,7 @@ fn industries(shared: &crate::services::Services) -> &'static crate::animated_ti
         shared,
         industries: leak(Services {
             shared,
-            resolver: leak(resolver::ResolverServices {
-                lifecycle: leak(LifecycleServices { subsidies }),
-                ..crate::test_tables::INDUSTRY_RESOLVER
-            }),
-            ..Services::TEST_TABLE
+            resolver: &crate::test_tables::INDUSTRY_RESOLVER,
         }),
         ..crate::test_tables::ANIMATION
     })

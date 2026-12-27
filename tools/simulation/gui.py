@@ -35,7 +35,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, newgrf_drawing, preload
+from . import core, files, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
@@ -117,6 +117,24 @@ def double_click(label: str, x: int, y: int, wait: int = 10) -> Step:
     )
 
 
+def click_apart(label: str, first: tuple[int, int], second: tuple[int, int]) -> Step:
+    """Two clicks as fast as a double click, in two places."""
+    step, other = click(label, *first), click(label, *second)
+    act = (*step.act, "round 1", other.approach[0], *other.act)
+    return replace(step, what=f"{step.what}, then {other.what}", act=act)
+
+
+def right_click(label: str, x: int, y: int, held: int = 2) -> Step:
+    """Press the right button for a number of rounds."""
+    step = click(label, x, y)
+    act = (
+        f"button down {RIGHT} {x} {y}",
+        f"round {held}",
+        f"button up {RIGHT} {x} {y}",
+    )
+    return replace(step, what=f"right {step.what} for {held}", act=act)
+
+
 def drag(
     label: str,
     start: tuple[int, int],
@@ -145,6 +163,13 @@ def drag(
         act,
         wait,
     )
+
+
+def jump(label: str, start: tuple[int, int], end: tuple[int, int]) -> Step:
+    """A drag in one motion, so that nothing sees the places between."""
+    step = drag(label, start, end)
+    act = (*step.act[:2], *motions([end]), step.act[-1])
+    return replace(step, what=f"{step.what} in one motion", act=act)
 
 
 def hold(label: str, x: int, y: int, rounds: int, wait: int = 10) -> Step:
@@ -189,6 +214,13 @@ def wheel(label: str, x: int, y: int, notches: int, wait: int = 10) -> Step:
     )
 
 
+def wheel_sideways(label: str, x: int, y: int, notches: int) -> Step:
+    """Turn the wheel to a side; positive is to the right."""
+    step = wheel(label, x, y, notches)
+    act = (f"wheel {1 if notches > 0 else -1} 0", "round 1") * abs(notches)
+    return replace(step, what=f"sideways {step.what}", act=act)
+
+
 def key(label: str, name: str, wait: int = 10, held: int = 1) -> Step:
     """Press a key, such as `f2` or `ctrl+d`, for a number of rounds."""
     *modifiers, last = name.split("+")
@@ -220,6 +252,11 @@ def pause(label: str, rounds: int) -> Step:
     return Step(label, f"wait {rounds}", (), (), rounds)
 
 
+def close(label: str, wait: int = 10) -> Step:
+    """Close the game's window."""
+    return Step(label, "quit", (), ("quit",), wait)
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -245,6 +282,16 @@ class Script:
     files: Mapping[str, str] = field(default_factory=dict)
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # Whether the game loads the save, or else starts at the title screen.
+    loads: bool = True
+    # Whether a last step closes the window; otherwise the last of `steps` ends the game.
+    closes: bool = True
+    # Whether the original ends without an exit save.
+    saveless: bool = False
+    # Whether the title screen shows the revision of the build, which no two share.
+    shows_revision: bool = False
+    # The files beside the game's binary that it has to do without.
+    without: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -311,6 +358,21 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
         click(f"main view: place the sign {name!r}", x, y),
         text(f"sign window: type {name!r}", name),
         key(f"sign window: accept {name!r}", "return"),
+    )
+
+
+def depot_directions(kind: str, left: int) -> tuple[Step, ...]:
+    """Choose each direction in a depot picker whose left edge is at a position. The picker
+    opens with the one to the north-west."""
+    places = {
+        "north-east": (104, 102),
+        "south-east": (104, 154),
+        "south-west": (36, 154),
+        "north-west": (36, 102),
+    }
+    return tuple(
+        click(f"{kind} depot: to the {direction}", left + across, y)
+        for direction, (across, y) in places.items()
     )
 
 
@@ -1199,6 +1261,145 @@ industry_list = CTRL+SHIFT+J
 """,
         },
     ),
+    # What a click, a held button, the wheel and a resting mouse do to windows (`window/mouse.rs`).
+    "gui-mouse": Script(
+        "32bpp-anim",
+        (
+            key("open the subsidies", "f6"),
+            drag("subsidies: move them down", (250, 30), (350, 310)),
+            key("open the town directory", "f5"),
+            # It was above the subsidies until now, so only its lower edge snaps.
+            jump("town directory: jump beside them", (60, 30), (164, 116)),
+            drag("town directory: snap to their left edge", (164, 116), (166, 118)),
+            drag("town directory: move it away", (160, 114), (400, 40)),
+            drag("town directory: make it larger", (564, 222), (600, 263)),
+            drag("town directory: smaller than it goes", (600, 262), (350, 60)),
+            wheel("town directory: turn the wheel over the list", 440, 90, -2),
+            wheel("town directory: turn it over the scrollbar", 563, 82, 1),
+            unseen(wheel("town directory: turn it over a button", 376, 56, -1)),
+            hold("town directory: hold the lower arrow", 563, 108, 40),
+            drag("town directory: move the scrollbar", (563, 85), (563, 62)),
+            unseen(wheel("town directory: unshade it, as it is", 441, 42, -1)),
+            wheel("town directory: shade it by its caption", 441, 42, 1),
+            wheel("town directory: unshade it by its caption", 441, 42, -1),
+            wheel("town directory: shade it by its button", 534, 42, 1),
+            wheel("town directory: unshade it by its button", 534, 42, -1),
+            click("town directory: open the sort orders", 449, 56),
+            click("town directory: the same click closes them", 449, 56),
+            click("town directory: go to the default size", 547, 42),
+            drag("town directory: make it larger again", (564, 222), (600, 263)),
+            click("town directory: keep this size", 583, 42, ctrl=True),
+            drag("town directory: make it smaller", (600, 262), (564, 222)),
+            click("town directory: go to the kept size", 547, 42),
+            with_ctrl(double_click("town directory: forget that size", 583, 42)),
+            click("town directory: go to the default size again", 583, 42),
+            click_apart("town directory: enter the filter", (521, 56), (515, 56)),
+            double_click("town directory: open the keyboard", 521, 56),
+            click("subsidies: make them sticky, without the keyboard", 592, 310),
+            unseen(right_click("subsidies: sticky windows stay", 343, 369)),
+            right_click("town directory: close it by a right click", 400, 80),
+            click("subsidies: close them", 106, 310),
+            key("open the small map", "f4"),
+            click("small map: show the industries", 473, 289),
+            move("small map: a type of industry blinks", 40, 300, 30),
+            move("small map: leave it at once, so nothing blinks", 600, 400, 30),
+            key("close the small map", "delete"),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            move("game options: rest for a tip", 400, 82, 40),
+            move("game options: move a little, so it stays", 403, 82),
+            move("game options: move more, so it goes", 390, 84),
+            pause("game options: rest for it again", 30),
+            click("game options: turn to advanced", 474, 81),
+            click("game options: reset all, which asks a question", 450, 323),
+            click("game options: the question holds them back", 474, 81),
+            pause("the question's white border goes", 40),
+            click("question: answer no", 271, 265),
+            click("game options: close them", 121, 56),
+            click("main toolbar: end the pause", 10, 11),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the depot", 432, 49),
+            click("main view: build a depot", 440, 320),
+            key("close the rail toolbar", "delete"),
+            click("main view: open the depot", 440, 320),
+            click("depot: open the new vehicles", 76, 161),
+            click("new vehicles: choose the mail van", 480, 154),
+            click("new vehicles: buy one", 423, 272),
+            click("new vehicles: buy another", 423, 272),
+            click("new vehicles: choose the engine", 480, 120),
+            click("new vehicles: buy it", 423, 272),
+            right_click("depot: hold the right button on a van", 98, 44, 20),
+            drag("depot: take the van out of the train", (98, 44), (98, 75)),
+            drag("depot: sell it", (70, 60), (337, 56)),
+            move("train window: over the button that starts it", 111, 295),
+            move("train window: leave it at once", 500, 400),
+            during(
+                drag("train window: it closes during the drag", (111, 176), (200, 300)),
+                key("during the drag", "shift+delete"),
+            ),
+        ),
+        (
+            "CmdBuildTrainDepot",
+            "CmdBuildVehicle",
+            "CmdMoveRailVehicle",
+            "CmdSellVehicle",
+        ),
+        settings={"gui": {"right_click_wnd_close": "except sticky"}},
+        save=LATER_SAVE,
+    ),
+    # The same with the settings of the mouse that are not the default: the left button and the
+    # wheel scroll the map, and so does its edge; a right click closes, or shows the tip at once.
+    "gui-mouse-settings": Script(
+        "32bpp-anim",
+        (
+            drag("main view: scroll by the left button", (400, 300), (300, 220)),
+            wheel("main view: scroll up", 320, 240, 1),
+            wheel("main view: scroll down", 320, 240, -2),
+            wheel_sideways("main view: scroll to the right", 320, 240, 2),
+            move("main view: rest at the left edge", 4, 240, 40),
+            move("main view: rest at the lower right corner", 634, 460, 40),
+            move("main view: rest in the middle", 320, 240),
+            right_click("main toolbar: hold for the tip", 52, 11, 20),
+            key("open the town directory", "f5"),
+            unseen(wheel("town directory: a list that fits", 108, 126, -1)),
+            key("open the finances", "f8"),
+            key("open the small map", "f4"),
+            wheel("small map: zoom out and scroll", 240, 200, -1),
+            wheel("small map: zoom in and scroll", 240, 200, 1),
+            wheel("small map: beside the map, a right click", 240, 300, -1),
+            key("open the subsidies", "f6"),
+            key("open the industry funding", "f12"),
+            key("open the stations, the fifth window", "f7"),
+            key("open the profit graph, which closes the first", "f10"),
+            right_click("profit graph: close it by a right click", 300, 200),
+            key("close the others", "delete"),
+            menu("map"),
+            click("map menu: open an extra viewport", 130, 38),
+            move("extra viewport: rest at its edge", 10, 150, 40),
+            drag("extra viewport: scroll it", (100, 120), (160, 170)),
+            wheel("extra viewport: scroll it by the wheel", 100, 120, 1),
+            key("close it", "delete"),
+            click("main toolbar: end the pause", 10, 11),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first", 450, 82),
+            click("road vehicles: close them", 6, 30),
+            double_click("vehicle window: let the main view follow it", 203, 264, 40),
+            unseen(wheel("vehicle window: its view does not scroll", 110, 310, 1)),
+            wheel("main view: scroll, which ends the following", 400, 300, 2),
+            double_click("vehicle window: follow it again", 203, 264, 40),
+            drag("main view: scroll by the left button again", (400, 300), (450, 340)),
+        ),
+        settings={
+            "gui": {
+                "auto_scrolling": 3,
+                "hover_delay_ms": 0,
+                "right_click_wnd_close": "yes",
+                "scroll_mode": 3,
+                "scrollwheel_scrolling": 1,
+                "window_soft_limit": 5,
+            }
+        },
+    ),
     # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
     "gui-config-errors": Script(
         "8bpp-optimized",
@@ -1387,6 +1588,30 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    # The pictures of depots in the pickers of ships, two rail types and roads, with each
+    # direction chosen. No tram type is available in the save's year.
+    "gui-depots": Script(
+        "32bpp-optimized",
+        (
+            menu("waterways"),
+            click("waterways menu: open the toolbar", 520, 28),
+            click("waterways toolbar: choose the depot", 563, 49),
+            click("ship depot: along the Y axis", 588, 110),
+            click("ship depot: along the X axis", 488, 110),
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose the depot", 432, 49),
+            *depot_directions("rail", 285),
+            menu("railways"),
+            click("railways menu: open the electrified rail toolbar", 500, 53),
+            click("electrified rail toolbar: choose the depot", 432, 49),
+            *depot_directions("electrified rail", 285),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose the depot", 430, 49),
+            *depot_directions("road", 331),
+        ),
+    ),
     # Every picture the window takes. The game asks before it takes the whole world of this
     # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.
     "gui-screenshot": Script(
@@ -1412,15 +1637,43 @@ industry_list = CTRL+SHIFT+J
             *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
         ),
     ),
+    # The title screen asks nothing before the game ends.
+    "gui-close-title": Script(
+        "32bpp-anim", (), loads=False, saveless=True, shows_revision=True
+    ),
+    # A game asks, unless it saves itself, as every other script has it do.
+    "gui-close-game": Script(
+        "32bpp-anim",
+        (
+            close("close the window for the first time"),
+            click("the question: answer no", 270, 260),
+            close("close the window for the second time"),
+            unseen(click("the question: answer yes", 367, 260)),
+        ),
+        settings={"gui": {"autosave_on_exit": "false"}},
+        closes=False,
+        saveless=True,
+    ),
+    # Without a graphics set the game asks whether to download one.
+    "gui-bootstrap": Script(
+        "32bpp-anim",
+        (unseen(click("the question: answer no", 395, 267)),),
+        loads=False,
+        closes=False,
+        saveless=True,
+        without=files.GRAPHICS_SETS,
+    ),
 }
 
 
 def steps(name: str) -> list[Step]:
     """The scenario's steps between the two that every script has."""
+    script = SCRIPTS[name]
+    loaded = "the save is loaded" if script.loads else "the game has started"
     return [
-        Step("the save is loaded", "enter", (), ("enter", "motion 320 240"), LOADING),
-        *SCRIPTS[name].steps,
-        Step("the window is closed", "quit", (), ("quit",), 1, visible=False),
+        Step(loaded, "enter", (), ("enter", "motion 320 240"), LOADING),
+        *script.steps,
+        *([unseen(close("the window is closed", 1))] if script.closes else []),
     ]
 
 
@@ -1446,9 +1699,10 @@ def scenarios(soak: bool) -> list[Scenario]:
     return [
         {
             "name": name,
-            "kind": "save",
+            "kind": "save" if script.loads else "title",
             "gui": name,
-            "save": str(script.save),
+            **({"save": str(script.save)} if script.loads else {}),
+            **({"saveless": True} if script.saveless else {}),
             "save_config": True,
             "video": "-vsdl:no_threads",
             "ticks": 1,
@@ -1469,14 +1723,30 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     ]
     if sanitized():
         libraries.insert(0, preload.address_sanitizer(job.env))
-    save = comparable_save(scenario, job)
-    if SCRIPTS[scenario["gui"]].newgrf_lookups:
-        save = newgrf_drawing.lookup_save(save, save.parent)
-    return {
-        **scenario,
-        "save": str(save),
-        "preload": ":".join(libraries),
-    }
+    script = SCRIPTS[scenario["gui"]]
+    prepared: Scenario = {**scenario, "preload": ":".join(libraries)}
+    if script.without:
+        folder = job.out / scenario["name"] / "runtime"
+        prepared["executables"] = {
+            role: runtime_without(script.without, folder / role, job, role)
+            for role in job.binaries
+        }
+    if script.loads:
+        save = comparable_save(scenario, job)
+        if script.newgrf_lookups:
+            save = newgrf_drawing.lookup_save(save, save.parent)
+        prepared["save"] = str(save)
+    return prepared
+
+
+def runtime_without(
+    without: tuple[str, ...], folder: Path, job: core.Job, role: str
+) -> Path:
+    """A link to the role's binary, in a folder that lacks some files of the build."""
+    folder.mkdir(parents=True)
+    files.bring_along(job.builds[role], folder, without)
+    (folder / "openttd").symlink_to(job.binaries[role])
+    return folder / "openttd"
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -1725,6 +1995,21 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     return problems
 
 
+def original_differs(snapshots: Path, plain: Path) -> list[str]:
+    """What differs between the original's own two games. They take the same input, so
+    that is the original's doing and says nothing of the port (#1440)."""
+    for folder in (snapshots, plain):
+        status = folder / EXIT_STATUS
+        if not status.is_file() or json.loads(status.read_text())["exit"] != 0:
+            return []
+    parts = {
+        "frames": filecmp.cmp(snapshots / RECORD, plain / RECORD, shallow=False),
+        "configuration": configuration_lines(snapshots) == configuration_lines(plain),
+        "screenshots": screenshot_problem(snapshots, plain) is None,
+    }
+    return [part for part, equal in parts.items() if not equal]
+
+
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
@@ -1740,7 +2025,9 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     reference, candidate = run["dir"].parent / "reference", run["dir"]
     if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:
         return  # There is nothing complete to compare with.
-    parts = {"frames": frame_problem(name, reference, candidate)}
+    parts: dict[str, str | None] = {}
+    if not SCRIPTS[name].shows_revision:
+        parts["frames"] = frame_problem(name, reference, candidate)
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
             command_lines(reference), command_lines(candidate)
@@ -1756,6 +2043,16 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
             *(f"{mode}/{part}: {found}" for part, found in differing.items()),
             f"{mode}: equal in both games: {', '.join(equal) or 'none of these'}",
         ]
+    # The plain games run last, so both of the original's are there to compare. The
+    # scenario still fails: only its reader learns where to look first.
+    compared = ("snapshots/", "plain/")
+    if mode == "plain" and any(p.startswith(compared) for p in result["problems"]):
+        first = run["dir"].parents[1] / "snapshots/reference"
+        if parts_differing := original_differs(first, reference):
+            result["problems"].append(
+                f"the original's own two games differ in {', '.join(parts_differing)}: "
+                "run this scenario again before reading a fault of the port into it"
+            )
 
 
 def failed(
@@ -1793,9 +2090,8 @@ def _original() -> Generator[tuple[Path, Path, dict[str, str]]]:
 def print_places(name: str, job: core.Job, scenario: Scenario) -> int:
     """Run the original below gdb and print where its windows are after each step."""
     run_dir = job.out / "run"
-    plan = prepare_game(
-        scenario, job.binaries["reference"], job.builds["reference"], run_dir, 900
-    )
+    binary = scenario.get("executables", {}).get("reference", job.binaries["reference"])
+    plan = prepare_game(scenario, binary, job.builds["reference"], run_dir, 900)
     places = run_dir / "places.txt"
     plan["env"]["OPENTTD_GUI_WHERE"] = str(places)
     # gdb starts the launcher, so that the limit on threads and the preloaded library
@@ -1846,7 +2142,8 @@ def main() -> int:
         scenario = prepare(found, job, cast(Result, {}))
         if parsed.where:
             return print_places(name, job, scenario)
-        run = job.reference(scenario, out / "run")
+        executable = scenario.get("executables", {}).get("reference")
+        run = job.reference(scenario, out / "run", executable=executable)
     print(f"exit {run['exit']} after {run['seconds']} s")
     if run["exit"] != 0:
         print("\n".join(run["log"][-5:]))

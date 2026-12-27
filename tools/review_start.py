@@ -693,6 +693,11 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
     with locked(pr):
         facts = read_reviews(repository, pr)
         earlier = facts.earlier
+        if args.again and (args.model or args.effort):
+            raise ValueError(
+                "--again prints the call as it was; for another model or effort, "
+                "--release the start and begin a new one"
+            )
         if args.again:
             name = None if args.again is True else args.again
             again(pr, kind, facts, name, args.override)
@@ -715,7 +720,8 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             raise ValueError(
                 f"PR #{pr} has no first-stage report for a re-check to check"
             )
-        model, effort = own_row()
+        row = own_row()
+        model, effort = args.model or row[0], args.effort or row[1]
         call: DelegateCall = {
             "title": f"Review PR {pr} {name.removeprefix(f'review-{pr}-')}",
             "role": "review",
@@ -774,6 +780,12 @@ def register(commands: argparse._SubParsersAction) -> None:
         metavar="SHA",
         help="the commits a re-check or scoped review reads",
     )
+    parser.add_argument(
+        "--model",
+        help="a model other than the review row's, where the user named one for "
+        "the session's reviews",
+    )
+    parser.add_argument("--effort", help="as --model, for the effort")
     parser.add_argument(
         "--override",
         metavar="REASON",

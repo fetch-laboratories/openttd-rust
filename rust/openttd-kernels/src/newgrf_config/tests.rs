@@ -427,11 +427,8 @@ fn text_of(text: &GRFTextWrapper) -> Option<Vec<u8>> {
         .map(|span| unsafe { span.bytes() }.to_vec())
 }
 
-/// `SetModalProgress` and the window calls join the calls that
+/// The window calls, all of them during the modal progress, join the calls that
 /// `gfxinit::testing` records.
-extern "C" fn set_modal(state: bool) {
-    crate::gfxinit::testing::record(format!("modal {state}"));
-}
 fn window(effect: &Effect) {
     let name = match effect {
         Effect::InvalidateWindowClassesData(WindowClass::WC_SAVELOAD, 0, true) => "saveload",
@@ -439,6 +436,7 @@ fn window(effect: &Effect) {
         Effect::CloseWindowByClass(WindowClass::WC_MODAL_PROGRESS, 0) => "close",
         _ => "other",
     };
+    assert!(crate::progress::has_modal_progress());
     crate::gfxinit::testing::record(name);
 }
 
@@ -446,12 +444,6 @@ fn window(effect: &Effect) {
 /// of files in the settings, which was 9 before.
 #[expect(unsafe_code, reason = "the skip flag of the test's process")]
 fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>, u32, i32) {
-    extern "C" fn yes() -> bool {
-        true
-    }
-    extern "C" fn no() -> bool {
-        false
-    }
     let count = &crate::settings_type::settings_client()
         .gui
         .last_newgrf_count;
@@ -461,26 +453,22 @@ fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>
         &crate::test_tables::SHARED,
         |_| {},
     );
-    let world = crate::genworld::WorldServices {
-        exit_game: if exit_game { yes } else { no },
-        set_modal,
-        ..crate::test_tables::WORLD
-    };
+    crate::openttd::set_exit_game(exit_game);
     // SAFETY: One thread of the test's process uses the flag.
     unsafe { *SKIP_ALL_NEWGRF_SCANNING.get() = skip };
     take();
     crate::window_func::testing::observe(Some(window));
     crate::gfxinit::testing::take();
     crate::gfx_func::testing::watch_screen();
-    let result = scan_newgrf_files(
-        &world,
-        scanned.map(|result| {
-            move || {
-                crate::gfxinit::testing::record("scanned");
-                result
-            }
-        }),
-    );
+    let result = scan_newgrf_files(scanned.map(|result| {
+        move || {
+            crate::gfxinit::testing::record("scanned");
+            result
+        }
+    }));
+    // A callback that raised leaves the game modal.
+    assert_eq!(crate::progress::has_modal_progress(), !result);
+    crate::progress::set_modal_progress(false);
     crate::window_func::testing::observe(None);
     assert!(crate::gfx_func::testing::take_whole_screen_dirty());
     // SAFETY: As above.
@@ -489,13 +477,8 @@ fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>
 }
 
 /// What a scan does up to its callback, and after it.
-const BEFORE: [&str; 4] = [
-    "modal true",
-    "network_after_newgrf_scan",
-    "saveload",
-    "options",
-];
-const AFTER: [&str; 2] = ["close", "modal false"];
+const BEFORE: [&str; 3] = ["network_after_newgrf_scan", "saveload", "options"];
+const AFTER: [&str; 1] = ["close"];
 
 /// The calls of a scan with `middle` between them.
 fn calls<'a>(middle: &[&'a str]) -> Vec<&'a str> {

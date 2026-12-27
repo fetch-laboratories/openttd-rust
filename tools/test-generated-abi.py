@@ -1571,6 +1571,37 @@ class GeneratedAbiTests(unittest.TestCase):
             [out, ROOT / "src/rust"],
         )
 
+    def test_a_service_takes_a_procedure_that_may_throw_and_is_none(self) -> None:
+        def tree(field: str) -> Path:
+            return self._write_tree(
+                {
+                    "rust/openttd-kernels/src/calls.rs": (
+                        "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                        '    "OpenTTDCallServices" ["calls"] => pub struct Services {\n'
+                        f"        pub call: {field},\n    }}\n}}\n"
+                    )
+                }
+            )
+
+        root = tree('extern "C" fn(extern "C-unwind" fn(), extern "C" fn()) -> bool')
+        fragments = GENERATOR["generate"](root)
+        self.assertIn(
+            "\tbool (*call)(void (*)(), void (*)() noexcept) noexcept "
+            "OPENTTD_SERVICE_DEFAULT(call);\n",
+            fragments["abi-table-calls.h"],
+        )
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            "#include <type_traits>\n"
+            '#include "abi-table-calls.h"\n'
+            "static_assert(std::is_same_v<decltype(OpenTTDCallServices::call), "
+            "bool (*)(void (*)(), void (*)() noexcept) noexcept>);\n",
+            [out, ROOT / "src/rust"],
+        )
+        with self.assertRaisesRegex(ValueError, "a service must not throw"):
+            GENERATOR["generate"](tree('extern "C-unwind" fn()'))
+
     def test_service_table_nested_pointer_constness_compiles(self) -> None:
         root = self._write_tree(
             {

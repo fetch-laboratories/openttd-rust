@@ -15,8 +15,6 @@
 #include "../company_gui.h"
 #include "../vehicle_base.h"
 
-inline CompanyID OpenTTDCurrentCompany() noexcept { return _current_company; }
 inline void RustInfrastructureDirty(uint8_t owner) noexcept { DirtyCompanyInfrastructureWindows(CompanyID(owner)); }
-inline bool RustIsLocalCompany() noexcept { return IsLocalCompany(); }
 inline uint8_t RustLocalCompanyID() noexcept { return _local_company.base(); }
 #endif /* RUST_COMPANY_SERVICES_H */

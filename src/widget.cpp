@@ -111,6 +111,11 @@ template class NWidgetCustom<NWidgetVertical>;
 template class NWidgetCustom<NWidgetLeaf>;
 
 static const OpenTTDWindowSystemServices _rust_window_system_services{
+	.click_edit_box = [](OpenTTDWindow *record, Point pt, int32_t widget, int32_t click_count, bool focus_changed) noexcept {
+		Window *w = static_cast<Window *>(record);
+		QueryString *query = w->GetQueryString(widget);
+		if (query != nullptr) query->ClickEditBox(w, pt, widget, click_count, focus_changed);
+	},
 	.draw_edit_box = [](const OpenTTDWindow *record, int32_t widget) noexcept {
 		const Window *w = static_cast<const Window *>(record);
 		const QueryString *query = w->GetQueryString(widget);

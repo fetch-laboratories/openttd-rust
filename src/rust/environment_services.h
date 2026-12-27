@@ -23,6 +23,4 @@ inline void RustSetNetworkServer(bool value) noexcept { _network_server = value;
 inline bool RustNetworkServer() noexcept { return _network_server; }
 inline bool RustNetworkDedicated() noexcept { return _network_dedicated; }
 inline bool RustNetworkAvailable() noexcept { return _network_available; }
-inline bool RustExitGame() noexcept { return _exit_game; }
-inline void RustSetExitGame() noexcept { _exit_game = true; }
 #endif /* RUST_ENVIRONMENT_SERVICES_H */
