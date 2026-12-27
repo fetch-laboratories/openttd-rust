@@ -1119,8 +1119,9 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                     for step in job(filename, name)["steps"]
                     if "cargo clippy" in step.get("run", "")
                 ]
+                # The paid Windows runner leaves a crate out, which another test checks.
                 lines = [
-                    line.strip()
+                    line.strip().replace(" $LEFT_OUT ", " ")
                     for line in step["run"].splitlines()
                     if "cargo clippy" in line
                 ]

@@ -818,6 +818,13 @@ class CandidateTests(unittest.TestCase):
         )
         for other in (f"impl Timer {{ {body} }}\n", f"impl Shed for T {{ {body} }}\n"):
             self.assertEqual(self.rows(other), {("unsuffixed adapter", "drop")})
+        made = "fn default() -> Self { Self::new() }"
+        self.assertEqual(
+            self.rows(f"impl<T> Default for List<T> {{ {made} }}\n"), set()
+        )
+        self.assertEqual(
+            self.rows(f"impl List {{ {made} }}\n"), {("unsuffixed adapter", "default")}
+        )
 
     def test_an_original_static_is_no_listed_pool(self) -> None:
         source = "static OLD: GameState<Vec<u8>> = GameState::new(Vec::new());\n"
