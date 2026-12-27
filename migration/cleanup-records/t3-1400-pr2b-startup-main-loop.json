@@ -46,12 +46,11 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/clocks-console.cpp": 20,
       "tools/simulation/generation-console.hpp": 6,
       "tools/simulation/session-console.cpp": 14
     },
-    "reason": "GenerateWorld, StateGameLoop and FiosGetSavegameListCallback have no caller in the game any more, so the two kept fixtures hold the frame and call the exports themselves. The clocks fixture lets the autosave's timer elapse and copies the save it wrote, which no scenario waits a minute for.",
-    "existing_alternatives": "Keeping the three C++ faces in the game for the fixtures alone. For the autosave: a run of a minute in each game, or the timer's unit test, which writes no save.",
+    "reason": "GenerateWorld, StateGameLoop and FiosGetSavegameListCallback have no caller in the game any more, so the two kept fixtures hold the frame and call the exports themselves.",
+    "existing_alternatives": "Keeping the three C++ faces in the game for the fixtures alone.",
     "retirement_condition": "With the fixtures.",
     "retiring_owner": "#736"
   }

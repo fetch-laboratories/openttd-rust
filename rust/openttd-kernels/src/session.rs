@@ -90,8 +90,8 @@ pub struct NewGRFScanCallback {
     _private: [u8; 0],
 }
 
-/// What a scan request of Rust runs after the scan.
-type ScanCallback = dyn FnOnce(&Session<'_>) -> Outcome;
+/// What a scan request of Rust runs after the scan, on the game thread, whichever thread asked.
+type ScanCallback = dyn FnOnce(&Session<'_>) -> Outcome + Send;
 
 /// The callback of a scan request.
 pub(crate) enum ScanRequest {

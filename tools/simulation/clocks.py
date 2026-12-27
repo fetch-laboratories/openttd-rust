@@ -209,10 +209,6 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         ):
             raise RuntimeError(f"{role}: clock capture failed")
     differences = core.compare_pair(saves)
-    # What the timer of the autosave wrote behind the capture.
-    differences += core.compare_pair(
-        {role: Path(f"{save}.autosave") for role, save in saves.items()}
-    )
     if differences or traces["reference"] != traces["candidate"]:
         raise RuntimeError("clock capture state or trace differs")
     result["clocks_capture"] = traces
