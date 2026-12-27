@@ -24,5 +24,6 @@ void openttd_rust_network_rebuild_host_list() noexcept;
 OpenTTDByteSpan openttd_rust_network_revision_string() noexcept;
 uint8_t openttd_rust_network_spectator_count() noexcept;
 void openttd_rust_network_udp_search_game() noexcept;
+void openttd_rust_network_update_game_window() noexcept;
 }
 #endif /* RUST_NETWORK_GAME_FFI_H */

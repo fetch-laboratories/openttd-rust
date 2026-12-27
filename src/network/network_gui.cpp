@@ -57,15 +57,6 @@ static void ShowNetworkStartServerWindow();
 static ClientID _admin_client_id = INVALID_CLIENT_ID; ///< For what client a confirmation window is open.
 static CompanyID _admin_company_id = CompanyID::Invalid(); ///< For what company a confirmation window is open.
 
-/**
- * Update the network new window because a new server is
- * found on the network.
- */
-void UpdateNetworkGameWindow()
-{
-	InvalidateWindowData(WC_NETWORK_WINDOW, WN_NETWORK_WINDOW_GAME, 0);
-}
-
 static DropDownList BuildVisibilityDropDownList()
 {
 	DropDownList list;

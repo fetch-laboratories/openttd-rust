@@ -19,6 +19,7 @@
 #include "../misc/endian_buffer.hpp"
 #include "../strings_type.h"
 #include "../rust/network_frame_ffi.h"
+#include "../rust/network_game_ffi.h"
 #include "../rust/string_services.h"
 
 typedef class ServerNetworkGameSocketHandler NetworkClientSocket;
@@ -66,7 +67,7 @@ void GetBindAddresses(NetworkAddressList *addresses, uint16_t port);
 /** Adds the server to the game list, and queries it when nothing is known of it. */
 inline struct NetworkGame *NetworkAddServer(std::string_view connection_string, bool manually = true, bool never_expire = false) { return openttd_rust_network_add_server(RustByteSpan(connection_string), manually, never_expire); }
 inline void NetworkRebuildHostList() { openttd_rust_network_rebuild_host_list(); }
-void UpdateNetworkGameWindow();
+inline void UpdateNetworkGameWindow() { openttd_rust_network_update_game_window(); }
 
 /* From network_command.cpp */
 
