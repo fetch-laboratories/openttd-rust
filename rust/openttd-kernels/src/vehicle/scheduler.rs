@@ -54,8 +54,6 @@ crate::abi::service_table! {
         pub road: *const road::Leaves,
         /// The shared table, immutable for the process.
         pub shared: *const services::Services,
-        /// The ship controller's table, immutable for the process.
-        pub ship: *const ship_control::Leaves,
         /// The train controller's table, immutable for the process.
         pub train: *const train::Leaves,
         /// The base vehicle table, immutable for the process.
@@ -99,10 +97,6 @@ impl SchedulerServices {
     pub(crate) fn shared(&self) -> &services::Services {
         // SAFETY: As `aircraft`.
         unsafe { &*self.shared }
-    }
-    pub(crate) fn ship(&self) -> &ship_control::Leaves {
-        // SAFETY: As `aircraft`.
-        unsafe { &*self.ship }
     }
     pub(crate) fn train(&self) -> &train::Leaves {
         // SAFETY: As `aircraft`.
@@ -175,7 +169,7 @@ fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef) -> bool {
             s.shared(),
         ),
         VehicleType::VEH_ROAD => road::tick(v, s.road(), tables.road_slot),
-        VehicleType::VEH_SHIP => ship_control::scheduler_tick(v, s.ship(), s.shared()),
+        VehicleType::VEH_SHIP => ship_control::scheduler_tick(v, s.vehicle(), s.shared()),
         VehicleType::VEH_AIRCRAFT => aircraft::tick(s.aircraft(), aircraft::Vehicle::of(v)),
         VehicleType::VEH_EFFECT => effect::tick(v, s.vehicle(), s.shared()),
         VehicleType::VEH_DISASTER => disaster::scheduler_tick(s.disaster(), v),
@@ -192,7 +186,8 @@ fn on_new_calendar_day(s: &SchedulerServices, v: VehicleRef) {
             s.shared(),
         ),
         VehicleType::VEH_ROAD => road::on_new_calendar_day(v, s.road()),
-        VehicleType::VEH_SHIP => ship_control::on_new_calendar_day(v, s.ship()),
+        // `Ship::OnNewCalendarDay`: calendar day handler.
+        VehicleType::VEH_SHIP => super::maintenance::age_vehicle(v, s.vehicle()),
         VehicleType::VEH_AIRCRAFT => {
             aircraft::on_new_calendar_day(s.aircraft(), aircraft::Vehicle::of(v));
         }
@@ -209,7 +204,7 @@ fn on_new_economy_day(s: &SchedulerServices, v: VehicleRef) {
             s.shared(),
         ),
         VehicleType::VEH_ROAD => road::on_new_economy_day(v, s.road()),
-        VehicleType::VEH_SHIP => ship_control::on_new_economy_day(v, s.ship(), s.shared()),
+        VehicleType::VEH_SHIP => ship_control::on_new_economy_day(v, s.vehicle(), s.shared()),
         VehicleType::VEH_AIRCRAFT => {
             aircraft::on_new_economy_day(s.aircraft(), aircraft::Vehicle::of(v));
         }

@@ -11,6 +11,7 @@
 use super::*;
 use crate::cargo_payment::CARGO_PAYMENT_POOL;
 use crate::orders::Order;
+use crate::vehicle::viewport::testing::{Entry, bind_dedicated, observe_updates};
 use crate::vehicle_base::VehicleRecord;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
@@ -62,7 +63,7 @@ fn calls() -> Vec<Call> {
 }
 use crate::test_kit::leak;
 
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.get()
 }
 
@@ -74,8 +75,13 @@ fn trip_occupancy(v: VehicleRef) -> i8 {
     unsafe { (*v.0.as_ptr()).trip_occupancy }
 }
 /// `Aircraft::MarkDirty`'s `UpdateViewport(true, false)`.
-extern "C" fn viewport(v: crate::aircraft::Vehicle) {
-    record(Call::MarkDirty(trip_occupancy(v.base())));
+fn see_update(entry: Entry, v: VehicleRef) {
+    let mark_dirty = Entry::UpdateViewport {
+        force_update: true,
+        update_delta: false,
+    };
+    assert_eq!(entry, mark_dirty);
+    record(Call::MarkDirty(trip_occupancy(v)));
 }
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
@@ -165,7 +171,7 @@ fn visits(
     let vehicles = leak(crate::vehicle::VehicleServices {
         engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
         maintenance: &crate::test_tables::MAINTENANCE,
-        newgrf,
+        newgrf: newgrf(),
         orders: vehicle_orders,
         ..crate::test_tables::VEHICLE
     });
@@ -175,7 +181,6 @@ fn visits(
             aircraft: leak(crate::aircraft::Leaves {
                 shared,
                 vehicle: vehicles,
-                viewport,
                 ..crate::test_tables::AIRCRAFT_LEAVES
             }),
             ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
@@ -183,6 +188,8 @@ fn visits(
         ..crate::test_tables::ORDERS
     });
     ORDERS.set(orders);
+    bind_dedicated();
+    observe_updates(see_update);
     let base = leak(crate::vehicle_transactions::TransactionServices {
         shared,
         cost: leak(crate::services::CommandCostServices {

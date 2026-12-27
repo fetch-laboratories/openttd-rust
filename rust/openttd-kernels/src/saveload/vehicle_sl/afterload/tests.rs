@@ -29,6 +29,8 @@ use crate::test_tables as tt;
 use crate::tile_type::TileType;
 use crate::vehicle::lifecycle::tests::tables;
 use crate::vehicle::scheduler::SchedulerServices;
+use crate::vehicle::viewport::testing::{Entry, bind_dedicated, bind_with_screen, observe_updates};
+use crate::vehicle_base::INVALID_COORD;
 use crate::vehicle_base::{VehStates, VehicleSpriteSeq};
 use std::cell::{Cell, RefCell};
 
@@ -56,17 +58,30 @@ fn log(name: &str, v: VehicleRef) {
 fn drain() -> Vec<String> {
     LOG.with_borrow_mut(std::mem::take)
 }
-/// The vehicle's image is in its record when its bounds are updated.
-extern "C" fn update_delta(v: VehicleRef) {
-    if v.sprite_seq().seq[0].sprite != 0 {
-        log("image", v);
+/// The vehicle's image is in its record when its bounds are updated. A loaded vehicle has no place
+/// before its first.
+fn see_update(entry: Entry, v: VehicleRef) {
+    match entry {
+        Entry::UpdateDeltaXY => {
+            if v.sprite_seq().seq[0].sprite != 0 {
+                log("image", v);
+            }
+            log("delta", v);
+        }
+        Entry::UpdatePlace { dirty } => {
+            assert!(!dirty);
+            assert_eq!(
+                (v.coord().left, v.old_coord().left),
+                (INVALID_COORD, INVALID_COORD)
+            );
+            log("viewport", v);
+        }
+        Entry::MarkDirty => log("mark_all_viewports_dirty", v),
+        Entry::RemoveFromViewportHash => log("remove_from_viewport_hash", v),
+        Entry::UpdateViewport { .. } => log("full viewport", v),
     }
-    log("delta", v);
 }
-extern "C" fn load_viewport(v: VehicleRef) {
-    log("viewport", v);
-}
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
 
@@ -150,12 +165,10 @@ fn vehicle_table(
             .with_capabilities(capabilities)
             .with_shared(shared),
     ));
-    tables::vehicles(&tables::Parts {
+    let vehicles = tables::vehicles(&tables::Parts {
         base: VehicleServices {
             engine_pool: engines,
-            load_viewport,
-            newgrf,
-            update_delta,
+            newgrf: newgrf(),
             ..tt::VEHICLE
         },
         scheduler: SchedulerServices {
@@ -163,7 +176,10 @@ fn vehicle_table(
             ..*scheduler
         },
         ..tables::Parts::new(shared, log)
-    })
+    });
+    bind_with_screen();
+    observe_updates(see_update);
+    vehicles
 }
 
 /// The other part of each vehicle of `parts`, by index.
@@ -428,6 +444,7 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
     target.set_engine_type(EngineID::from_base(0));
     target.set_tile(TILE);
     target.set_cur_speed(30);
+    target.set_direction(crate::direction_type::Direction::DIR_NE);
     let ufo = |index, state| {
         let v = made(
             index,
@@ -616,26 +633,32 @@ fn give_order(v: VehicleRef, order_type: OrderType) {
 
 /// The base vehicle table over an aircraft table that records, for a helicopter engine and the
 /// stations of `stations`, and the shared table it names.
-#[expect(
-    unsafe_code,
-    reason = "the aircraft table's slots are unsafe functions"
-)]
 fn aircraft_tables(
     vehicles: &Vehicles,
     stations: &TestStations,
 ) -> (&'static VehicleServices, &'static Services) {
-    unsafe extern "C" fn viewport(a: aircraft::Vehicle) {
-        log("full viewport", a.base());
-    }
     /// The shadow's call finds the rotor's new image, and clears it for the next step.
-    extern "C" fn base_viewport(v: VehicleRef) {
-        if let Some(rotor) = v.next()
-            && rotor.sprite_seq().is_valid()
-        {
-            log("rotor image", rotor);
-            rotor.store_sprite_seq(VehicleSpriteSeq::EMPTY);
+    fn see(entry: Entry, v: VehicleRef) {
+        match entry {
+            Entry::UpdateViewport {
+                force_update,
+                update_delta,
+            } => {
+                assert!(force_update && !update_delta);
+                log("full viewport", v);
+            }
+            Entry::UpdatePlace { dirty } => {
+                assert!(dirty);
+                if let Some(rotor) = v.next()
+                    && rotor.sprite_seq().is_valid()
+                {
+                    log("rotor image", rotor);
+                    rotor.store_sprite_seq(VehicleSpriteSeq::EMPTY);
+                }
+                log("part viewport", v);
+            }
+            _ => {}
         }
-        log("part viewport", v);
     }
 
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -660,7 +683,6 @@ fn aircraft_tables(
     )]);
     let controller = Box::leak(Box::new(aircraft::Leaves {
         shared,
-        viewport,
         ..tt::AIRCRAFT_LEAVES
     }));
     let base = vehicle_table(
@@ -672,12 +694,10 @@ fn aircraft_tables(
             ..SchedulerServices::TEST_TABLE
         },
     );
-    let vs = leak(VehicleServices {
-        base_viewport,
-        ..*base
-    });
-    controller.vehicle = vs;
-    (vs, shared)
+    bind_dedicated();
+    observe_updates(see);
+    controller.vehicle = base;
+    (base, shared)
 }
 
 /// The vehicles of the live queue of `station`, front first.

@@ -566,7 +566,7 @@ pub(crate) mod testing {
     extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
         leak(crate::newgrf_spritegroup::native_table(event_sound))
     }
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         NEWGRF.get()
     }
 
@@ -604,7 +604,7 @@ pub(crate) mod testing {
         ));
         leak(VehicleServices {
             engine_pool: pool,
-            newgrf,
+            newgrf: newgrf(),
             ..*vs
         })
     }
@@ -637,6 +637,7 @@ mod tests {
         let vs = with_event_sounds(tables.0, tables.1, ENGINE, kind);
         let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
         v.set_engine_type(ENGINE);
+        crate::vehicle::viewport::testing::place(v);
         prepare(v.get_engine(vs));
         set_custom(custom);
         play_leave_station_sound(vs, v, false);

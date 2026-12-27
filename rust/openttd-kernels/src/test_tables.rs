@@ -120,10 +120,6 @@ pub(crate) extern "C" fn noop1<A>(_: A) {}
 #[cfg(test)]
 pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
 
-/// No-op stub for 3-argument callbacks.
-#[cfg(test)]
-pub(crate) extern "C" fn noop3<A, B, C>(_: A, _: B, _: C) {}
-
 /// Constant `false` stub for 0-argument predicate callbacks.
 #[cfg(test)]
 pub(crate) extern "C" fn const_false0() -> bool {
@@ -154,15 +150,9 @@ pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
     R::default()
 }
 
-/// `crate::ground_vehicle::Services` with every callback unreachable.
+/// `crate::ground_vehicle::Services` naming the shared tables.
 pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
-    crate::ground_vehicle::Services {
-        vehicle: &VEHICLE,
-        road: &ROAD_LEAVES,
-        assertions: false,
-        capabilities: &crate::engine_capabilities::TEST_TABLE,
-        viewport: unreachable3,
-    };
+    crate::ground_vehicle::Services::TEST_TABLE;
 
 /// `crate::vehicle::VehicleServices` with every callback unreachable.
 pub(crate) const VEHICLE: crate::vehicle::VehicleServices =
@@ -180,12 +170,6 @@ pub(crate) const ROAD_LEAVES: crate::road::Leaves = crate::road::Leaves {
 pub(crate) const TRAIN_LEAVES: crate::train::Leaves = crate::train::Leaves {
     capabilities: &crate::engine_capabilities::TEST_TABLE,
     physics: &GROUND_VEHICLE,
-    vehicle: &VEHICLE,
-};
-
-/// `crate::ship_control::Leaves` with every callback unreachable.
-pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control::Leaves {
-    update_viewport: unreachable3,
     vehicle: &VEHICLE,
 };
 

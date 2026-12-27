@@ -108,6 +108,7 @@ mod encoded;
 mod endian_buffer;
 mod engine;
 mod engine_capabilities;
+mod engine_gui;
 mod engine_loading;
 mod engine_type;
 mod enum_type;

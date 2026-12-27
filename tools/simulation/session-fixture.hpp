@@ -137,7 +137,7 @@ struct SessionFixture {
 		commands.finance = &finance; transaction.commands = &commands;
 		loop = {{.size_x = 64, .ambient_callback = false}, &tiles};
 		scheduler.pool = &empty_pool_address;
-		vehicles.newgrf = []() noexcept { return &resolver; };
+		vehicles.newgrf = &resolver;
 		scheduler.vehicle = &vehicles;
 		scheduler.shared = &shared;
 		tables = {};

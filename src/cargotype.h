@@ -115,7 +115,11 @@ struct CargoSpec : OpenTTDCargoSpec {
 		return &CargoSpec::array[index];
 	}
 
-	SpriteID GetCargoIcon() const;
+	/**
+	 * Get sprite for showing cargo of this type.
+	 * @return Sprite number to use.
+	 */
+	inline SpriteID GetCargoIcon() const;
 
 	inline uint64_t WeightOfNUnits(uint32_t n) const
 	{
@@ -191,7 +195,18 @@ std::optional<std::string> BuildCargoAcceptanceString(const CargoArray &acceptan
 #include "rust/cargo_registry_lookup.h"
 inline CargoType GetCargoTypeByLabel(CargoLabel label) { return openttd_rust_cargo_by_label(label.base()); }
 
-Dimension GetLargestCargoIconSize();
+inline SpriteID CargoSpec::GetCargoIcon() const { return openttd_rust_cargo_icon(this); }
+
+/**
+ * Get dimensions of largest cargo icon.
+ * @return Dimensions of largest cargo icon.
+ */
+inline Dimension GetLargestCargoIconSize()
+{
+	Dimension size;
+	openttd_rust_largest_cargo_icon_size(&size);
+	return size;
+}
 
 void InitializeSortedCargoSpecs();
 extern std::span<uint8_t, NUM_CARGO> _sorted_cargo_types;

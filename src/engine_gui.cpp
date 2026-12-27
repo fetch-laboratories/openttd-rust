@@ -315,40 +315,6 @@ std::string GetEngineInfoString(EngineID engine)
 }
 
 /**
- * Draw an engine.
- * @param left   Minimum horizontal position to use for drawing the engine
- * @param right  Maximum horizontal position to use for drawing the engine
- * @param preferred_x Horizontal position to use for drawing the engine.
- * @param y      Vertical position to use for drawing the engine.
- * @param engine Engine to draw.
- * @param pal    Palette to use for drawing.
- */
-void DrawVehicleEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type)
-{
-	const Engine *e = Engine::Get(engine);
-
-	switch (e->Record().type) {
-		case VEH_TRAIN:
-			DrawTrainEngine(left, right, preferred_x, y, engine, pal, image_type);
-			break;
-
-		case VEH_ROAD:
-			DrawRoadVehEngine(left, right, preferred_x, y, engine, pal, image_type);
-			break;
-
-		case VEH_SHIP:
-			DrawShipEngine(left, right, preferred_x, y, engine, pal, image_type);
-			break;
-
-		case VEH_AIRCRAFT:
-			DrawAircraftEngine(left, right, preferred_x, y, engine, pal, image_type);
-			break;
-
-		default: NOT_REACHED();
-	}
-}
-
-/**
  * Sort all items using quick sort and given 'CompareItems' function
  * @param el list to be sorted
  * @param compare function for evaluation of the quicksort

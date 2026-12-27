@@ -161,7 +161,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.main_loop = []() noexcept { VideoDriver::GetInstance()->MainLoop(); },
 	.music_set_volume = [](uint8_t vol) noexcept { MusicDriver::GetInstance()->SetVolume(vol); },
 	.path_setup = &_rust_path_setup,
-	.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true); },
 	.video_has_gui = [](void *driver) noexcept -> uint8_t { return static_cast<VideoDriver *>(driver)->HasGUI(); },
 };

@@ -65,7 +65,7 @@ fn slot(index: usize) -> PoolSlot {
     assert!(index < SLOTS);
     POOL_OWNER.with_borrow(|pool| pool.as_ref().expect("fixture pool").slot(index))
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     ptr::from_ref(&TABLE)
 }
@@ -235,7 +235,7 @@ pub(crate) fn leaves() -> Fixture {
     });
     let base = leak(crate::vehicle::VehicleServices {
         maintenance,
-        newgrf,
+        newgrf: newgrf(),
         ..crate::test_tables::VEHICLE
     });
     let leaves = leak(Leaves {

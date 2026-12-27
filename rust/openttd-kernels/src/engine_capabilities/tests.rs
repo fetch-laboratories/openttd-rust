@@ -63,8 +63,6 @@ thread_local! {
     /// The callbacks since the last take, each its engine, property and second parameter.
     static ASKED: std::cell::RefCell<Vec<(u16, u32, u32)>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
-        const { Cell::new(std::ptr::null()) };
 }
 
 /// The engine's sprite group: record the callback and answer `ANSWER`.
@@ -88,9 +86,6 @@ extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultVa
 }
 extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(answer))
-}
-extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
-    RESOLVER.get()
 }
 
 /// Engine 123 of `kind` with cost factor 53, running cost 29 and maximum range 65535, whose
@@ -143,8 +138,9 @@ fn property_table(record: Lifecycle) -> (&'static Services, EngineRef) {
     let e = engines.add(EngineID::from_base(123), record);
     crate::newgrf_vehicle::give_test_group(e.as_ptr());
     let pool = leak(engines).slot();
+    let resolver = crate::newgrf_vehicle::LateTable::new();
     let vehicles = leak(crate::vehicle::VehicleServices {
-        newgrf: resolver,
+        newgrf: resolver.address(),
         ..crate::test_tables::VEHICLE
     });
     let s: &'static Services = leak(Services {
@@ -152,11 +148,11 @@ fn property_table(record: Lifecycle) -> (&'static Services, EngineRef) {
         pool,
         ..TEST_TABLE
     });
-    RESOLVER.set(leak(
+    resolver.fill(
         crate::newgrf_vehicle::TEST_TABLE
             .with_capabilities(s)
             .with_sprite_groups(sprite_groups),
-    ));
+    );
     (s, e)
 }
 
@@ -356,7 +352,6 @@ fn check_display(
     properties: &[PropertyID],
     expected: [u32; 3],
 ) {
-    reach(s);
     asked();
     let properties: Vec<_> = properties
         .iter()
@@ -367,15 +362,6 @@ fn check_display(
         assert_eq!(query(s, e), expected, "answer {answer}");
         assert_eq!(asked(), properties);
     }
-}
-
-/// Callbacks resolve through `s`, not through the last [`property_table`] made.
-fn reach(s: &'static Services) {
-    RESOLVER.set(leak(
-        crate::newgrf_vehicle::TEST_TABLE
-            .with_capabilities(s)
-            .with_sprite_groups(sprite_groups),
-    ));
 }
 
 /// `Engine::GetDisplayMaxSpeed`: a road vehicle's callback speed is doubled and its plain speed
@@ -432,7 +418,6 @@ fn display_max_tractive_effort_wraps_its_product() {
     check_display(query, e.road, &road, [29_476, 0, 51_679]);
 
     let (s, single) = e.single;
-    reach(s);
     ANSWER.set(32767);
     let exact = 9800_u64 * 32767 * 32767;
     assert_eq!(u64::from(query(s, single)), (exact % (1 << 32)) / 256);

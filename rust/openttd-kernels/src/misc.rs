@@ -249,7 +249,6 @@ pub(crate) mod testing {
         unsafe {
             openttd_rust_startup_bind(leak(StartupServices {
                 clean_pools,
-                reset_vehicle_viewport_hash: noop0,
                 ..StartupServices::TEST_TABLE
             }));
             openttd_rust_window_openers_bind(leak(Openers {

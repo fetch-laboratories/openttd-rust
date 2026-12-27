@@ -448,7 +448,7 @@ thread_local! {
     static PARTS: std::cell::RefCell<(Vec<crate::vehicle::VehicleRef>, Vec<&'static str>)> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
-extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
+fn resolver() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.get()
 }
 #[expect(unsafe_code, reason = "reads the evaluating record")]
@@ -511,7 +511,7 @@ fn fly_tables(shared: &'static Services) -> Leaves {
     leaves.shared = shared;
     leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
         engine_pool: pool,
-        newgrf: resolver,
+        newgrf: resolver(),
         orders: crate::vehicle::lifecycle::tests::tables::orders,
         ..crate::test_tables::VEHICLE
     });
@@ -586,7 +586,8 @@ fn a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags() {
     }
 }
 
-/// `SetAircraftPosition` of a helicopter at (1, 0, 1): the aircraft's viewport, its rotor image,
+/// `SetAircraftPosition` of a helicopter at (1, 0, 1): the aircraft's viewport, for which its file
+/// gives a stack of two sprites, its rotor image,
 /// then the shadow on the ground with the aircraft's sprites and no palette, then the rotor five
 /// pixels above. Each part has its place and sprites before its own viewport call.
 #[test]
@@ -594,17 +595,40 @@ fn a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags() {
 fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     use crate::gfx_type::PalSpriteID;
     use crate::vehicle::VehicleRef;
-    /// `Vehicle::UpdateViewport` stores the image of the new direction, which the shadow copies.
-    #[expect(unsafe_code, reason = "stores to the test's live aircraft")]
-    extern "C" fn viewport(v: Vehicle) {
-        moved("aircraft", 0, (1, 0, 1));
-        // SAFETY: The test's live record.
-        let sprites = unsafe { &mut (*v.base().0.as_ptr()).sprite_seq };
-        sprites.count = 2;
-        sprites.seq[0].sprite = 1001;
-        sprites.seq[1].sprite = 1002;
+    use crate::vehicle::viewport::testing::{Entry, bind_with_screen, observe_updates};
+    /// A stack of the sprites 1001 and 1002, each with a colour map of its own.
+    #[expect(unsafe_code, reason = "the evaluating record")]
+    extern "C" fn image(
+        _: *const crate::newgrf_spritegroup::SpriteGroup,
+        ro: *mut crate::newgrf_spritegroup::ResolverObject,
+    ) -> crate::newgrf_spritegroup::ResultValue {
+        // SAFETY: The evaluator passes its live record.
+        let stack = unsafe { (*ro).callback_param1 } >> 8;
+        assert!(stack < 2);
+        let more = if stack == 0 { i32::MIN } else { 0 };
+        crate::newgrf_spritegroup::set_register(0x100, more | 0x47);
+        let sprites = crate::newgrf_spritegroup::test_groups::result(1001 + stack, 1);
+        crate::newgrf_spritegroup::ResolverResult::ResultSpriteGroup(sprites).into()
     }
-    extern "C" fn base_viewport(v: VehicleRef) {
+    extern "C" fn images() -> *const crate::newgrf_spritegroup::Services {
+        crate::test_kit::leak(crate::newgrf_spritegroup::native_table(image))
+    }
+    /// The parts' own updates. The aircraft's looks for its image, which the shadow copies.
+    #[expect(unsafe_code, reason = "loads from the test's live records")]
+    fn see(entry: Entry, v: VehicleRef) {
+        let forced = Entry::UpdateViewport {
+            force_update: true,
+            update_delta: false,
+        };
+        if entry == forced {
+            moved("aircraft", 0, (1, 0, 1));
+            return;
+        }
+        if entry != (Entry::UpdatePlace { dirty: true })
+            || PARTS.with_borrow(|(parts, _)| parts[0] == v)
+        {
+            return;
+        }
         if PARTS.with_borrow(|(parts, _)| parts[1] == v) {
             // SAFETY: The test's live shadow.
             let sprites = unsafe { (*v.0.as_ptr()).sprite_seq };
@@ -631,22 +655,16 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
             calls.push(name);
         });
     }
-    extern "C" fn resolvers() -> *const crate::newgrf_vehicle::Services {
-        crate::test_kit::leak(crate::newgrf_vehicle::TEST_TABLE)
-    }
     crate::services_assert::isolate_test!(isolate_test_record);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
-    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
-    leaves.shared = shared_over(&map);
-    leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
-        base_viewport,
-        newgrf: resolvers,
-        ..crate::test_tables::VEHICLE
-    });
-    leaves.viewport = viewport;
+    let leaves = helicopter_tables(shared_over(&map), images);
+    bind_with_screen();
+    observe_updates(see);
     let v = aircraft_of_parts(3);
     v.base()
         .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
+    v.base().set_direction(Direction::DIR_N);
+    v.base().set_spritenum(0xFD); // CUSTOM_VEHICLE_SPRITENUM
     let shadow = v.base().next().unwrap();
     for (part, first, palette, count) in [(v.base(), 3001, 51, 1), (shadow, 2001, 61, 3)] {
         // SAFETY: The test's live records.
@@ -665,6 +683,44 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     w.set_aircraft_position(v, 1, 0, 1);
     assert_eq!(PARTS.take().1, ["aircraft", "shadow", "rotor"]);
     assert_eq!(take_checks(), []);
+}
+/// The leaf table over `shared` of a helicopter of engine 0, whose file gives it a stack of the
+/// sprites that `images` answers.
+fn helicopter_tables(
+    shared: &'static Services,
+    images: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+) -> Leaves {
+    use crate::vehicle_type::VehicleType;
+    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
+    leaves.shared = shared;
+    let mut engine = crate::engine::Lifecycle::default();
+    engine.r#type = VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info = crate::engine::records::VehicleInfo {
+        aircraft: crate::engine::records::AircraftVehicleInfo::default(),
+    };
+    engine.info.misc_flags = crate::engine_type::EngineMiscFlags::from_element(
+        crate::engine_type::EngineMiscFlag::SpriteStack,
+    )
+    .base();
+    let engine: *mut _ = Box::leak(Box::new(engine));
+    crate::newgrf_vehicle::give_test_group(engine);
+    let pool =
+        crate::test_kit::TestEngines::one(crate::engine_type::EngineID::from_base(0), engine);
+    RESOLVER.set(crate::test_kit::leak(
+        crate::newgrf_vehicle::TEST_TABLE
+            .with_capabilities(crate::test_kit::leak(
+                crate::engine_capabilities::test_table_with_shared(shared).with_pool(pool),
+            ))
+            .with_shared(shared)
+            .with_sprite_groups(images),
+    ));
+    leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
+        engine_pool: pool,
+        newgrf: resolver(),
+        ..crate::test_tables::VEHICLE
+    });
+    leaves
 }
 /// A shared table over `map`, whose movement table reaches the same map.
 fn shared_over(map: &crate::map_func::fixture::TestMap) -> &'static Services {
@@ -733,18 +789,12 @@ mod range {
     }
 
     /// [`fly_tables`] over `shared`, with the calls a move makes.
-    #[expect(unsafe_code, reason = "copies the leaked vehicle table")]
+    #[expect(unsafe_code, reason = "names the leaked vehicle table")]
     pub(super) fn leaves(shared: &'static Services) -> Leaves {
-        let mut leaves = fly_tables(shared);
-        leaves.viewport = crate::test_tables::noop1;
+        let leaves = fly_tables(shared);
+        crate::vehicle::viewport::testing::bind_dedicated();
         // SAFETY: `fly_tables` leaks the vehicle table it names.
-        let vehicles = crate::test_kit::leak(unsafe {
-            crate::vehicle::VehicleServices {
-                base_viewport: crate::test_tables::noop1,
-                ..*leaves.vehicle
-            }
-        });
-        leaves.vehicle = vehicles;
+        let vehicles = unsafe { &*leaves.vehicle };
         tables::bind_scheduler(
             vehicles,
             crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,

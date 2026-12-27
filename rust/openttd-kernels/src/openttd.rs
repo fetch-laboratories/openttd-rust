@@ -139,11 +139,8 @@ crate::abi::service_table! {
         pub(crate) main_loop: extern "C" fn(),
         /// `MusicDriver::GetInstance()->SetVolume(vol)`.
         pub(crate) music_set_volume: extern "C" fn(u8),
-        /// `NetworkClientConnectGame(connection_string, COMPANY_NEW_COMPANY, join_server_password)`.
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
-        /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
-        pub(crate) reset_vehicle_viewport_hash: extern "C" fn(),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
         pub(crate) transmit_survey: extern "C" fn(),
         /// `VideoDriver::GetInstance()->HasGUI()`.

@@ -1118,6 +1118,7 @@ mod settlement_tests {
             (*front).profit_this_year = 1000;
         }
         VehicleRef::of(front).set_engine_type(ENGINE);
+        crate::vehicle::viewport::testing::place(VehicleRef::of(front));
         FRONT.set(front);
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
         let payment = CargoPayment::create(VehicleRef::of(front));

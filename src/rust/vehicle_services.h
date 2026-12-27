@@ -28,19 +28,8 @@ inline OpenTTDVehicle *RustVehicle(const Vehicle *v) noexcept { return v == null
 inline Vehicle *VehicleOf(OpenTTDVehicle *v) noexcept { return Vehicle::FromRecord(v); }
 inline const Vehicle *VehicleOf(const OpenTTDVehicle *v) noexcept { return Vehicle::FromRecord(v); }
 
-template <class T> inline void RustVehicleUpdateViewport(T *v, bool update_delta, bool force) noexcept { v->UpdateViewport(update_delta, force); }
-template <typename Handle> inline void RustVehicleUpdateDelta(Handle handle) noexcept
-{
-	Vehicle *v;
-	if constexpr (std::is_same_v<Handle, OpenTTDVehicle *>) { v = VehicleOf(handle); }
-	else if constexpr (std::is_pointer_v<Handle>) { v = reinterpret_cast<Vehicle *>(handle); }
-	else if constexpr (requires { handle.handle; }) { v = VehicleOf(handle.handle); }
-	else { v = VehicleOf(handle.record); }
-	v->UpdateDeltaXY();
-}
-/** The deletion's last operations over the shell, beside the viewport hash in vehicle.cpp. */
+/** The deletion's last operation, over the shell. */
 void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
-void RustVehicleRemoveFromViewportHash(OpenTTDVehicle *record) noexcept;
 
 /** Shared native field definitions, also used by bundled observations. */
 inline const OpenTTDEngine *RustEngine(const Engine *e) noexcept { return e == nullptr ? nullptr : &e->Record(); }

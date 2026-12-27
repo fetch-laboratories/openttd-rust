@@ -14,7 +14,6 @@ struct OpenTTDAircraftLeaves;
 struct OpenTTDDisasterServices;
 struct OpenTTDRoadCommandSlot;
 struct OpenTTDRoadLeaves;
-struct OpenTTDShipLeaves;
 struct OpenTTDTrainServices;
 #include "abi-table-scheduler.h"
 struct OpenTTDCommandCost;

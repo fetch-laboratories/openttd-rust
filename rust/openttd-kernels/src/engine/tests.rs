@@ -66,7 +66,7 @@ fn record(r#type: VehicleType) -> Lifecycle {
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
-extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
+fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     &raw const *Box::leak(Box::new(TABLE))
 }
@@ -135,7 +135,7 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
             ..crate::test_tables::SHARED
         }));
     let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
-        newgrf: vehicle_resolver,
+        newgrf: vehicle_resolver(),
         engine_pool,
         ..crate::test_tables::VEHICLE
     }));

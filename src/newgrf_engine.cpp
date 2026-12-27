@@ -121,11 +121,6 @@ void GetCustomRotorSprite(const struct Aircraft *v, EngineImageType image_type, 
 	openttd_rust_custom_rotor_sprite(&GetRustVehicleResolverServices(), RustVehicle(v), image_type, result);
 }
 
-void GetCustomRotorIcon(EngineID engine, EngineImageType image_type, VehicleSpriteSeq *result)
-{
-	openttd_rust_custom_rotor_icon(&GetRustVehicleResolverServices(), engine.base(), image_type, result);
-}
-
 /**
  * Evaluate a newgrf callback for vehicles
  * @param callback The callback to evaluate

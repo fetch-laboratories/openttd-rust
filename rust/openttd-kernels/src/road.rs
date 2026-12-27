@@ -32,6 +32,7 @@ use crate::command::PostedCommand;
 use crate::command_type::DoCommandFlags;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
+use crate::direction_func::is_diagonal_direction;
 use crate::direction_func::{
     change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference, dir_to_diag_dir,
     reverse_diag_dir, reverse_dir,
@@ -39,9 +40,11 @@ use crate::direction_func::{
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::economy_type::Price;
 use crate::endian_buffer::command_args;
+use crate::engine_gui::{EnginePicture, EngineSpriteSize};
 use crate::engine_type::EngineID;
 use crate::flatset_type;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
+use crate::geometry_type::Point;
 use crate::gfx_type::{CursorID, PixelColour, SpriteID};
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::industrytype::NativeVec;
@@ -52,6 +55,7 @@ use crate::newgrf::GRFFile;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_commons::TileContext;
+use crate::newgrf_engine::ROADVEHINFO_DEFAULT_VEHICLE_WIDTH;
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_roadtype::get_custom_road_sprite;
 use crate::newgrf_sound::VehicleSoundEvent;
@@ -81,6 +85,7 @@ use crate::settings_type::{settings_client, settings_game};
 use crate::slope_type::Slope;
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{SoundFx, SoundID};
+use crate::sprite::SpriteBounds;
 use crate::station_type::RoadStopType;
 use crate::station_type::{
     StationAnimationTrigger, StationHadVehicleOfType, StationID, StationRandomTrigger,
@@ -105,6 +110,7 @@ use crate::track_type::{TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::type_registry::roadtypes;
 use crate::vehicle::maintenance;
+use crate::vehicle::viewport::{update_place_on_viewport, update_viewport};
 use crate::vehicle::{GroundServices, VehicleRef, VehicleServices};
 use crate::vehicle_base::ClosestDepot;
 use crate::vehicle_base::VehicleSpriteSeq;
@@ -112,6 +118,7 @@ use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_func::{CustomVehicleSpriteNum, is_custom_vehicle_sprite_num};
 use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
+use crate::zoom_func::scale_sprite_trad;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
@@ -1511,7 +1518,7 @@ impl<'a> Game<'a> {
             let r = random_func::random();
 
             v.set_direction(change_dir(v.direction(), DELTA[(r & 3) as usize]));
-            (self.gs.physics.viewport)(v, true, true);
+            update_viewport(self.vs, v, true, true);
             part = v.next();
         }
     }
@@ -2531,7 +2538,7 @@ impl<'a> Game<'a> {
             v.v.set_y_pos(gp.y);
             self.update_position(v.v);
             if !v.v.vehstatus().test(VehState::Hidden) {
-                service!(self.vs.base_viewport)(v.v);
+                update_place_on_viewport(v.v, true);
             }
             return true;
         }
@@ -2975,7 +2982,7 @@ impl<'a> Game<'a> {
              * A vehicle has to spend at least 9 frames on a tile, so the following articulated part can follow.
              * (The following part may only be one tile behind, and the front part is moved before the following ones.)
              * The short (inner) curve has 8 frames, this elongates it to 10. */
-            (self.gs.physics.viewport)(v.v, true, true);
+            update_viewport(self.vs, v.v, true, true);
             return true;
         }
 
@@ -3207,7 +3214,7 @@ impl<'a> Game<'a> {
         let mut part = Some(v.v);
         while let Some(u) = part {
             if !u.vehstatus().test(VehState::Hidden) {
-                (self.gs.physics.viewport)(u, false, false);
+                update_viewport(self.vs, u, false, false);
             }
             part = u.next();
         }
@@ -3604,7 +3611,7 @@ pub(crate) fn mark_dirty(this: VehicleRef, physics: &crate::ground_vehicle::Serv
     let mut part = Some(this);
     while let Some(v) = part {
         v.set_colourmap(crate::sprites::PAL_NONE);
-        (physics.viewport)(v, true, false);
+        update_viewport(physics.vehicle, v, true, false);
         part = v.next();
     }
     crate::ground_vehicle::cargo_changed(physics, this);
@@ -3711,22 +3718,83 @@ pub(crate) fn get_image(
     result.set(sprite);
 }
 
-/// `GetRoadVehIcon`, for the C++ purchase lists.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_veh_icon(
+/// `DrawRoadVehEngine`: draw a road vehicle engine.
+pub(crate) fn draw_road_veh_engine(s: &crate::newgrf_vehicle::Services, picture: &EnginePicture) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_road_veh_icon(s, picture.engine, picture.image_type, &mut seq);
+    picture.draw_within(&seq, picture.y);
+}
+
+/// `GetRoadVehSpriteSize`: get the size of the sprite of a road vehicle sprite heading west (used for lists).
+pub(crate) fn get_road_veh_sprite_size(
     s: &crate::newgrf_vehicle::Services,
     engine: EngineID,
     image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
+) -> EngineSpriteSize {
     let mut seq = VehicleSpriteSeq::EMPTY;
     get_road_veh_icon(s, engine, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
+    EngineSpriteSize::of(seq.get_bounds())
+}
+
+/// `RoadVehicle::GetDisplayImageWidth`: get the width of a road vehicle image in the GUI, in
+/// pixels, and store an additional offset for positioning the sprite, if it is needed.
+pub(crate) fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
+    let reference_width = ROADVEHINFO_DEFAULT_VEHICLE_WIDTH;
+
+    if let Some(offset) = offset {
+        offset.x = scale_sprite_trad(reference_width as i32) / 2;
+        offset.y = 0;
+    }
+    scale_sprite_trad((u32::from(v.cached_veh_length()) * reference_width / VEHICLE_LENGTH) as i32)
+}
+
+/// `RoadVehicle::UpdateDeltaXY`.
+pub(crate) fn update_delta_xy(v: VehicleRef) {
+    /* Set common defaults. */
+    let mut bounds = SpriteBounds::new([-1, -1, 0], [3, 3, 6]);
+    let length = v.cached_veh_length();
+    // `VEHICLE_LENGTH - cached_veh_length`, whose stores keep only eight bits.
+    let shortened = VEHICLE_LENGTH.wrapping_sub(length.into());
+
+    let direction = v.direction();
+    if is_diagonal_direction(direction) {
+        /* Unlike trains, road vehicles do not have their offsets moved to the centre. */
+        match direction {
+            /* Shorten southern corner of the bounding box according the vehicle length. */
+            Direction::DIR_NE => {
+                bounds.origin.x = -3;
+                bounds.extent.x = length;
+                bounds.offset.x = 1;
+            }
+
+            Direction::DIR_NW => {
+                bounds.origin.y = -3;
+                bounds.extent.y = length;
+                bounds.offset.y = 1;
+            }
+
+            /* Move northern corner of the bounding box down according to vehicle length. */
+            Direction::DIR_SW => {
+                bounds.origin.x = (shortened as i8).wrapping_sub(3);
+                bounds.extent.x = length;
+                bounds.offset.x = 1_i8.wrapping_sub(shortened as i8);
+            }
+
+            Direction::DIR_SE => {
+                bounds.origin.y = (shortened as i8).wrapping_sub(3);
+                bounds.extent.y = length;
+                bounds.offset.y = 1_i8.wrapping_sub(shortened as i8);
+            }
+
+            _ => crate::services_assert::not_reached(),
+        }
+    } else {
+        let half_shorten = (shortened / 2) as i32;
+
+        /* For all straight directions, move the bound box to the centre of the vehicle, but keep the size. */
+        crate::ground_vehicle::move_to_centre(&mut bounds, direction, half_shorten);
+    }
+    v.set_bounds(bounds);
 }
 
 /// `RoadVehicle::GetRunningCost` of the live road vehicle `v`.

@@ -2,7 +2,7 @@
 
 A lookup's answer reaches no save, so the frames show it. The first-party file `lookups()`
 binds sprite groups to the original's own rail and road types, canal features and engines, and
-defines a station and an airport. Nearly every group ends in `hashed`, which takes each
+defines a station, an airport and an icon of a cargo. Nearly every group ends in `hashed`, which takes each
 variable that its lookup can ask for into one number and picks a sprite set by it. Each set is
 of blocks with a colour and a size of their own, so that a wrong variable, random bit, group or
 register shows as wrong pixels.
@@ -46,7 +46,7 @@ FILENAME = "newgrf-lookups.grf"
 
 # GrfSpecFeature.
 TRAINS, ROADVEHICLES, SHIPS, AIRCRAFT, STATIONS, CANALS = range(6)
-GLOBAL, AIRPORTS, RAILTYPES, ROADTYPES, TRAMTYPES = 8, 13, 16, 18, 19
+GLOBAL, CARGOES, AIRPORTS, RAILTYPES, ROADTYPES, TRAMTYPES = 8, 11, 13, 16, 18, 19
 
 # Variables of `hashed`: number, shift and mask.
 CALLBACK_PARAMETER_1 = (0x10, 0, 0xFFFFFFFF)
@@ -83,6 +83,8 @@ CONSTANT = 0x1A  # The variable of all ones.
 CONTINUE_STACK = 1 << 31
 FAILED = 0x7FFF  # No group of this file: a lookup that finds nothing.
 PALETTE_RECOLOUR_START = 775
+# Where the eight shades of each of a company's two colours begin in the palette.
+FIRST_COLOUR, SECOND_COLOUR = 0xC6, 0x50
 
 
 def adjusts(*terms: tuple[int, int, int, int]) -> bytes:
@@ -136,20 +138,34 @@ class File:
 
     actions: list[Sprite] = field(default_factory=list)
     drawn: int = 0
+    company: bool = False
 
     def add(self, *actions: Sprite) -> None:
         self.actions += actions
 
-    def sets(self, feature: int, count: int, sprites: int, at: tuple[int, int]) -> None:
+    def sets(
+        self,
+        feature: int,
+        count: int,
+        sprites: int,
+        at: tuple[int, int],
+    ) -> None:
         """Action 1 with sets of blocks, no two of which look the same nearby: the colour
-        goes through the palette from one block to the next, and the size has other periods."""
+        goes through the palette from one block to the next, and the size has other periods.
+        While `company` is set they have both colours of a company, which its colour maps
+        replace."""
         self.add(bytes((1, feature, count, sprites)))
         for _ in range(count * sprites):
             n = self.drawn
             self.drawn += 1
+            width, height = 4 + n % 11, 3 + n % 7
+            if self.company:
+                first, second = FIRST_COLOUR + n % 8, SECOND_COLOUR + n % 8
+                self.add(Real(first, width, height, *at, other=second))
+                continue
             # Colours of the palette's fixed part, without its company colours and the blue
             # of its transparent index.
-            self.add(Real(1 + n * 7 % 0xC5, 4 + n % 11, 3 + n % 7, *at))
+            self.add(Real(1 + n * 7 % 0xC5, width, height, *at))
 
     def lookup(
         self,
@@ -269,6 +285,15 @@ SOLD_MULTIHEAD = 25
 STACKED_BUS, TRUCK, SOLD_BUS = 2, 23, 3
 FERRY, STACKED_SHIP = 3, 4
 PLANE, HELICOPTER, STACKED_HELICOPTER, PLAIN_HELICOPTER = 9, 38, 39, 40
+# What the callback for the colour map gives an engine: a map to which the company's colour is
+# added (bit 14), one that is used as it is, and nothing, for an engine of two colours.
+COLOUR_MAPS = {
+    (ROADVEHICLES, TRUCK): 0x4000 | PALETTE_RECOLOUR_START + 1,
+    (SHIPS, FERRY): PALETTE_RECOLOUR_START + 5,
+    (TRAINS, MULTIHEAD): None,
+}
+CALLBACK_MASK_PROPERTY = {TRAINS: 0x1E, ROADVEHICLES: 0x17, SHIPS: 0x12}
+COLOUR_MAPPING, USES_COLOUR_REMAP, USES_TWO_COLOURS = 0x2D, 1 << 6, 1 << 1
 # Local engine IDs whose vehicles show a sprite of the file.
 CUSTOM_ENGINES = {
     TRAINS: (
@@ -320,6 +345,23 @@ def stacked(file: File, feature: int, local: int) -> None:
     file.add(sprite_binding(feature, [local], [], stack(file, feature)))
 
 
+def colour_map(file: File, feature: int, local: int, sprites: int) -> int:
+    """Give an engine the callback for its colour map, beside a group of its sprites. That
+    group is no result of a callback, so that the callback fails with it."""
+    colours = COLOUR_MAPS[feature, local]
+    mask = bytes((USES_COLOUR_REMAP,))
+    file.add(grf_property(feature, local, CALLBACK_MASK_PROPERTY[feature], mask))
+    if colours is None:
+        flags = bytes((USES_TWO_COLOURS,))
+        file.add(grf_property(feature, local, FLAGS_PROPERTY[feature], flags))
+        return sprites
+    by_callback = adjusts((ADD, 0x0C, 0, 0xFFFF))
+    root = sprites + 1
+    groups = {COLOUR_MAPPING: 0x8000 | colours}
+    file.add(choice(feature, root, by_callback, groups, sprites))
+    return root
+
+
 def vehicles(file: File) -> None:
     file.add(param(0x8E, 5))  # The height that train icons move down by.
     for feature, engines in CUSTOM_ENGINES.items():
@@ -335,7 +377,11 @@ def vehicles(file: File) -> None:
         (AIRCRAFT, PLANE, 8),
         (AIRCRAFT, PLAIN_HELICOPTER, 8),
     ):
+        file.company = (feature, local) in COLOUR_MAPS
         chosen = file.lookup(feature, VEHICLE_VARIABLES, sprites, (-6, -9))
+        if file.company:
+            chosen = colour_map(file, feature, local, chosen)
+            file.company = False
         file.add(sprite_binding(feature, [local], [], chosen))
     stacked(file, ROADVEHICLES, STACKED_BUS)
     stacked(file, SHIPS, STACKED_SHIP)
@@ -371,6 +417,7 @@ def texts(first: int, *values: bytes) -> bytes:
     return bytes((4, 0x48, 0x81, len(values))) + word(first) + ends
 
 
+COAL, MAIL = 1, 2  # Cargoes of the temperate climate.
 # CBID_AIRPORT_ADDITIONAL_TEXT and CBID_AIRPORT_LAYOUT_NAME.
 ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
 
@@ -444,6 +491,15 @@ def station_layouts() -> bytes:
     return layouts
 
 
+def cargo_icons(file: File) -> None:
+    """Coal has an icon of the file, larger than any other, and mail asks for one that no group
+    gives, so that it gets the icon of goods."""
+    for cargo in (COAL, MAIL):
+        file.add(change(CARGOES, cargo, 1, [(0x0E, word(0xFFFF))]))
+    file.add(bytes((1, CARGOES, 1, 1)), Real(0x2F, 24, 13))
+    file.add(result(CARGOES, 0, 0), sprite_binding(CARGOES, [COAL], [], 0))
+
+
 def lookups() -> bytes:
     """The file of the first two scenarios."""
     file = File([info(GRFID)])
@@ -452,6 +508,7 @@ def lookups() -> bytes:
     vehicles(file)
     airport(file)
     station(file)
+    cargo_icons(file)
     return grf(file.actions, 2)
 
 
@@ -464,6 +521,7 @@ def md5sum(contents: bytes) -> bytes:
 CUSTOM, CUSTOM_REVERSED = 0xFD, 0xFE  # CUSTOM_VEHICLE_SPRITENUM and its reversed one.
 SHADOW, ROTOR = 4, 6
 FLIPPED = 1 << 4  # VehicleRailFlag::Flipped.
+CRASHED = 1 << 7  # VehState::Crashed.
 
 
 def paths(row: core.Row) -> dict[str, str]:
@@ -471,9 +529,20 @@ def paths(row: core.Row) -> dict[str, str]:
     return {path.rsplit("/", 1)[-1]: path for path in row}
 
 
+def changes_of_first(feature: int, local: int, row: core.Row) -> dict[str, int]:
+    """What only the first vehicle of an engine gets."""
+    if (feature, local) == (TRAINS, OVERRIDDEN_WAGON):
+        return {"train[0]/flags": row["train[0]/flags"] ^ FLIPPED}
+    if (feature, local) == (ROADVEHICLES, STACKED_BUS):
+        status = paths(row)["vehstatus"]
+        return {status: row[status] | CRASHED}
+    return {}
+
+
 def vehicle_changes(chunks: core.Chunks) -> dict[int, dict[str, int]]:
     """Every vehicle of CUSTOM_ENGINES shows custom sprites. The rear head and one lorry show
-    reversed ones, one wagon is flipped, and one stacked helicopter becomes a plain one."""
+    reversed ones, one wagon is flipped, one stacked helicopter becomes a plain one, and one
+    stacked bus has crashed, so that it ignores the colours of its sprites."""
     changes: dict[int, dict[str, int]] = {}
     seen: set[tuple[int, int]] = set()
     rows = core.rows(chunks)
@@ -499,8 +568,8 @@ def vehicle_changes(chunks: core.Chunks) -> dict[int, dict[str, int]]:
         lorry = feature == ROADVEHICLES and local == TRUCK and first
         rear = feature == TRAINS and local == MULTIHEAD and row[found["spritenum"]] % 2
         change[found["spritenum"]] = CUSTOM_REVERSED if rear or lorry else CUSTOM
-        if feature == TRAINS and local == OVERRIDDEN_WAGON and first:
-            change["train[0]/flags"] = row["train[0]/flags"] ^ FLIPPED
+        if first:
+            change.update(changes_of_first(feature, local, row))
     for part in plain:
         path = paths(rows[part])["engine_type"]
         changes[part][path] = FIRST_ENGINE[AIRCRAFT] + PLAIN_HELICOPTER

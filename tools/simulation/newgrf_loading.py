@@ -71,22 +71,25 @@ def param(target: int, value: int, operation: int = 0, source: int = 255) -> byt
 class Real:
     """A real sprite: inline in container version 1, and in version 2 a reference from the
     data section (length 4, type 0xFD, an ID) to a record of the sprite section. A block of
-    one palette colour, of one pixel unless version 2 is given a size and an offset."""
+    one palette colour, of one pixel unless version 2 is given a size and an offset, in
+    which every other pixel may have another colour."""
 
     pixel: int = 0
     width: int = 1
     height: int = 1
     x: int = 0
     y: int = 0
+    other: int | None = None
 
     def record(self) -> bytes:
         """The version 2 record without its ID and length: palette pixels at normal zoom, the
         size, the offsets, and the pixels as literal runs of the LZ coding."""
-        data, left = b"", self.width * self.height
-        while left > 0:
-            run = min(left, 127)
-            data += bytes((run,)) + bytes((self.pixel,)) * run
-            left -= run
+        other = self.pixel if self.other is None else self.other
+        pixels = bytes(
+            (self.pixel, other)[n % 2] for n in range(self.width * self.height)
+        )
+        runs = (pixels[at : at + 127] for at in range(0, len(pixels), 127))
+        data = b"".join(bytes((len(run),)) + run for run in runs)
         size = struct.pack("<HHhh", self.height, self.width, self.x, self.y)
         return bytes((0x04, 0)) + size + data
 

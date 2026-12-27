@@ -199,9 +199,4 @@ inline const RailVehicleInfo *RailVehInfo(EngineID e)
 	return &Engine::Get(e)->VehInfo<RailVehicleInfo>();
 }
 
-inline const AircraftVehicleInfo *AircraftVehInfo(EngineID e)
-{
-	return &Engine::Get(e)->VehInfo<AircraftVehicleInfo>();
-}
-
 #endif /* ENGINE_BASE_H */
