@@ -44,10 +44,10 @@ use crate::table::strings::{
     STR_ERROR_CAN_T_BUILD_ON_WATER, STR_ERROR_SITE_UNSUITABLE, STR_ERROR_TREE_ALREADY_HERE,
     STR_ERROR_TREE_PLANT_LIMIT_REACHED, STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE,
 };
+use crate::table::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::timer_game_tick::tick_counter;
 use crate::town::Town;
-use crate::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 use crate::tree_map::{
     TREE_COUNT_RAINFOREST, TREE_COUNT_SUB_ARCTIC, TREE_COUNT_SUB_TROPICAL, TREE_COUNT_TEMPERATE,
     TREE_COUNT_TOYLAND, TreeGround, TreeGrowthStage, TreeType, get_tree_count, get_tree_density,

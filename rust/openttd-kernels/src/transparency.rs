@@ -25,6 +25,10 @@ pub struct TransparencyOption(u8);
 impl TransparencyOption {
     /// signs
     pub const TO_SIGNS: Self = Self(0);
+    /// trees
+    pub const TO_TREES: Self = Self(1);
+    /// company buildings - depots, stations, HQ, ...
+    pub const TO_BUILDINGS: Self = Self(4);
     /// loading and cost/income text
     pub const TO_TEXT: Self = Self(8);
 

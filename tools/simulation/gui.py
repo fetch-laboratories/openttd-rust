@@ -346,6 +346,21 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
     )
 
 
+def depot_directions(kind: str, left: int) -> tuple[Step, ...]:
+    """Choose each direction in a depot picker whose left edge is at a position. The picker
+    opens with the one to the north-west."""
+    places = {
+        "north-east": (104, 102),
+        "south-east": (104, 154),
+        "south-west": (36, 154),
+        "north-west": (36, 102),
+    }
+    return tuple(
+        click(f"{kind} depot: to the {direction}", left + across, y)
+        for direction, (across, y) in places.items()
+    )
+
+
 # The settings menu's entries for names and signs, with the place of each. The save has no
 # station without facilities, no waypoint and no competitor.
 DISPLAYED = {
@@ -1557,6 +1572,30 @@ industry_list = CTRL+SHIFT+J
         ("CmdBuildRailStation",),
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
+    ),
+    # The pictures of depots in the pickers of ships, two rail types and roads, with each
+    # direction chosen. No tram type is available in the save's year.
+    "gui-depots": Script(
+        "32bpp-optimized",
+        (
+            menu("waterways"),
+            click("waterways menu: open the toolbar", 520, 28),
+            click("waterways toolbar: choose the depot", 563, 49),
+            click("ship depot: along the Y axis", 588, 110),
+            click("ship depot: along the X axis", 488, 110),
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose the depot", 432, 49),
+            *depot_directions("rail", 285),
+            menu("railways"),
+            click("railways menu: open the electrified rail toolbar", 500, 53),
+            click("electrified rail toolbar: choose the depot", 432, 49),
+            *depot_directions("electrified rail", 285),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose the depot", 430, 49),
+            *depot_directions("road", 331),
+        ),
     ),
     # Every picture the window takes. The game asks before it takes the whole world of this
     # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.

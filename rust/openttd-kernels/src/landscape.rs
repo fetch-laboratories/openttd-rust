@@ -8,6 +8,8 @@
 //! Slope heights, the map's water borders and the tile-loop frequency of `landscape.cpp`
 //! and `landscape.h`.
 
+pub(crate) mod foundation;
+
 use crate::geometry_type::Point;
 use crate::map_func::{Map, World};
 use crate::math::{ceil_div, clamp};
@@ -184,6 +186,21 @@ pub(crate) fn get_slope_z_in_corner(tileh: Slope, corner: Corner) -> i32 {
     native_assert!(!is_halftile_slope(tileh));
     i32::from((tileh & slope_with_one_corner_raised(corner)) != Slope::SLOPE_FLAT)
         + i32::from(tileh == steep_slope(corner))
+}
+
+/// `GetSlopePixelZInCorner`: determine the Z height of a corner relative to `TileZ`, in pixels.
+///
+/// The slope must not be a halftile slope.
+pub(crate) fn get_slope_pixel_z_in_corner(tileh: Slope, corner: Corner) -> i32 {
+    get_slope_z_in_corner(tileh, corner) * TILE_HEIGHT.cast_signed()
+}
+
+/// `GetFoundationPixelSlope`: get slope of a tile on top of a (possible) foundation, and the z of
+/// the foundation, in pixels.
+/// If a tile does not have a foundation, the function returns the same as `GetTilePixelSlope`.
+pub(crate) fn get_foundation_pixel_slope(world: &World<'_>, tile: TileIndex) -> (Slope, i32) {
+    let (s, z) = movement::table(world.shared).get_foundation_slope_in(world, tile);
+    (s, z.wrapping_mul(TILE_HEIGHT.cast_signed()))
 }
 
 /// `GetPartialPixelZ`'s body, which returns `None` where either of the original's

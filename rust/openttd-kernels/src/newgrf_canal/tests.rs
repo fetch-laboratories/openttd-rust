@@ -10,7 +10,10 @@ use crate::newgrf::GrfSpecFeature;
 fn the_profiler_gets_the_canal_feature() {
     let feature = CanalFeature::from_underlying(4);
     let callback = CallbackID::CBID_CANALS_SPRITE_OFFSET;
-    let mut object = CanalResolverObject::new(feature, TileIndex::from_base(9), callback, 1, 2);
+    let map = crate::map_func::fixture::TestMap::new(3, 3);
+    let world = World::new(map.shared());
+    let mut object =
+        CanalResolverObject::new(&world, feature, TileIndex::from_base(9), callback, 1, 2);
     let s = &crate::newgrf_spritegroup::TEST_TABLE;
     let ro = object.bind();
     // SAFETY: The object's own record, bound where the object is.
@@ -32,6 +35,7 @@ fn an_unknown_canal_variable_is_unavailable() {
     let mut available = true;
     let scope = CanalScopeResolver {
         tile: TileIndex::from_base(9),
+        world: &World::new(map.shared()),
     };
     assert_eq!(scope.get_variable(0x84, &mut available), u32::MAX);
     assert!(!available);
@@ -48,15 +52,25 @@ fn a_feature_without_a_group_keeps_the_original_sprites() {
         ..*crate::map_func::fixture::TestMap::new(3, 3).shared()
     });
     crate::services_assert::bind_test_services(shared, true);
+    let world = World::new(shared);
     let feature = CanalFeature::from_underlying(0);
-    assert_eq!(get_canal_sprite(feature, TileIndex::from_base(9)), 0);
+    assert_eq!(
+        get_canal_sprite(&world, feature, TileIndex::from_base(9)),
+        0
+    );
     let group = crate::newgrf_spritegroup::test_groups::result;
     water_feature(feature).set_group(group(700, 0));
-    assert_eq!(get_canal_sprite(feature, TileIndex::from_base(9)), 0);
-    water_feature(feature).set_group(group(700, 1));
-    assert_eq!(get_canal_sprite(feature, TileIndex::from_base(9)), 700);
     assert_eq!(
-        get_canal_sprite_offset(feature, TileIndex::from_base(9), 5),
+        get_canal_sprite(&world, feature, TileIndex::from_base(9)),
+        0
+    );
+    water_feature(feature).set_group(group(700, 1));
+    assert_eq!(
+        get_canal_sprite(&world, feature, TileIndex::from_base(9)),
+        700
+    );
+    assert_eq!(
+        get_canal_sprite_offset(&world, feature, TileIndex::from_base(9), 5),
         5
     );
 }

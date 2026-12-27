@@ -14,6 +14,7 @@
 #include "company_type.h"
 #include "gfx_type.h"
 #include "vehicle_type.h"
+#include "rust/call_ffi.h"
 #include "rust/owned_bytes.h"
 
 void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner);
@@ -31,7 +32,10 @@ extern "C" CompanyID _current_company; ///< Company currently doing an action. R
 
 extern TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_colours;
 extern "C" RustVector<uint8_t> _company_manager_face; ///< For company manager face storage in openttd.cfg: Rust's static (company_func.rs).
-PaletteID GetCompanyPalette(CompanyID company);
+
+extern "C" PaletteID OPENTTD_RUST_CALL openttd_rust_get_company_palette(uint8_t company);
+/** The face of `company_func.rs`. */
+inline PaletteID GetCompanyPalette(CompanyID company) { return openttd_rust_get_company_palette(company.base()); }
 
 /**
  * Is the current company the local company?
