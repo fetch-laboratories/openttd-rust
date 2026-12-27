@@ -167,6 +167,20 @@ impl DrawTileSpriteSpan {
     }
 }
 
+/// `DrawBuildingsTileStruct`: this structure is the same for both Industries and Houses. Buildings
+/// here reference a general type of construction.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DrawBuildingsTileStruct {
+    /// The bounding box of the building.
+    pub(crate) bounds: SpriteBounds,
+    /// The ground sprite and its palette.
+    pub(crate) ground: PalSpriteID,
+    /// The sprite of the building and its palette.
+    pub(crate) building: PalSpriteID,
+    /// This allows to specify a special drawing procedure.
+    pub(crate) draw_proc: u8,
+}
+
 /// `SpriteLayoutPaletteTransform`: applies `PALETTE_MODIFIER_TRANSPARENT` and
 /// `PALETTE_MODIFIER_COLOUR` to a palette entry of a sprite layout entry.
 ///
@@ -430,6 +444,69 @@ pub(crate) fn draw_orig_tile_seq_in_gui(
         child_offset_is_unsigned: false,
     };
     draw_common_tile_seq_in_gui(x, y, dts.seq, &style);
+}
+
+/// The ground sprite of a `NewGRF` sprite layout and its palette, which each `DrawTileLayout` of the
+/// original works out before it draws it, or `None` if the layout has no ground sprite.
+///
+/// `ground` is the ground sprite of the layout, `stage` the sprite inside the Action1 spritesets to
+/// use, i.e. construction stage, and `default_palette` the default recolour sprite to use.
+pub(crate) fn newgrf_ground_sprite(
+    ground: PalSpriteID,
+    stage: u32,
+    default_palette: PaletteID,
+) -> Option<PalSpriteID> {
+    let PalSpriteID {
+        sprite: mut image,
+        mut pal,
+    } = ground;
+    if has_bit(image, SPRITE_MODIFIER_CUSTOM_SPRITE) {
+        image = image.wrapping_add(stage);
+    }
+    if has_bit(pal, SPRITE_MODIFIER_CUSTOM_SPRITE) {
+        pal = pal.wrapping_add(stage);
+    }
+
+    (gb(image, 0, SPRITE_WIDTH) != 0).then(|| PalSpriteID {
+        sprite: image,
+        pal: ground_sprite_palette_transform(image, pal, default_palette),
+    })
+}
+
+/// The style of a `NewGRF` sprite layout: `stage` selects the sprite inside the Action1 spritesets.
+const fn newgrf_tile_seq_style(stage: u32, default_palette: PaletteID) -> TileSeqStyle {
+    TileSeqStyle {
+        orig_offset: 0,
+        newgrf_offset: stage,
+        default_palette,
+        child_offset_is_unsigned: true,
+    }
+}
+
+/// `DrawNewGRFTileSeq`: draw `NewGRF` industrytile or house sprite layout. `stage` is the sprite
+/// inside the Action1 spritesets to use, i.e. construction stage.
+pub(crate) fn draw_newgrf_tile_seq(
+    world: Coord3D<i32>,
+    seq: &[DrawTileSeqStruct],
+    to: TransparencyOption,
+    stage: u32,
+    default_palette: PaletteID,
+) {
+    let style = newgrf_tile_seq_style(stage, default_palette);
+    draw_common_tile_seq(world, seq, to, &style);
+}
+
+/// `DrawNewGRFTileSeqInGUI`: draw `NewGRF` object in GUI. `stage` is that of
+/// [`draw_newgrf_tile_seq`].
+pub(crate) fn draw_newgrf_tile_seq_in_gui(
+    x: i32,
+    y: i32,
+    seq: &[DrawTileSeqStruct],
+    stage: u32,
+    default_palette: PaletteID,
+) {
+    let style = newgrf_tile_seq_style(stage, default_palette);
+    draw_common_tile_seq_in_gui(x, y, seq, &style);
 }
 
 /// `GetColourPalette`: get recolour palette for a colour.

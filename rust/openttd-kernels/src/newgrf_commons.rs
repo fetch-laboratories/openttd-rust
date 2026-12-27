@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Shared `newgrf_commons.h` vocabulary: tile layout flags, cargo sprite-group keys and the
-//! fixed-property helpers.
-use crate::bitmath_func::gb;
+//! Shared `newgrf_commons.h` vocabulary: tile layout flags, sprite layouts and their processor,
+//! cargo sprite-group keys and the fixed-property helpers.
+use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::company::is_local_company;
 use crate::debug::{Bytes, debug};
@@ -12,14 +12,16 @@ use crate::landscape_type::LandscapeType;
 use crate::map_func::World;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_spritegroup::get_register;
 use crate::newgrf_text::get_grf_string_id;
 use crate::newgrf_text::text_stack::get_grf_string_text_stack_parameters;
 use crate::newgrf_text_type::GRFStringID;
 use crate::rail_map::RailGroundType;
 use crate::services::Cost;
-use crate::services_assert::native_assert;
+use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::sprite::DrawTileSeqStruct;
+use crate::sprites::{PAL_NONE, SPR_IMG_QUERY, SPRITE_MODIFIER_CUSTOM_SPRITE};
 use crate::strings_func::get_encoded_string_with_args;
 use crate::strings_type::{StringID, StringParameterData};
 use crate::table::strings::{
@@ -107,6 +109,11 @@ impl TileLayoutFlags {
 
     /// Flags which require resolving the action-1-2-3 chain for the palette, even if it is no action-1 palette.
     pub const TLF_PALETTE_REG_FLAGS: Self = Self::TLF_PALETTE;
+
+    /// `(flags & mask) != 0`: whether any flag of `mask` is set.
+    fn has(self, mask: Self) -> bool {
+        self & mask != Self::TLF_NOTHING
+    }
 }
 
 impl std::ops::BitAnd for TileLayoutFlags {
@@ -205,6 +212,290 @@ impl NewGRFSpriteLayout {
         // 1 for the ground sprite
         self.registers
             .resize(1 + self.seq.len(), TileLayoutRegisters::default());
+    }
+}
+
+/// `GetConstructionStageOffset`: determines which sprite to use from a spriteset for a specific
+/// construction stage. `construction_stage` is the construction stage 0 - 3 and `num_sprites` the
+/// number of available sprites to select stage from. Returns the sprite to use.
+pub(crate) fn get_construction_stage_offset(construction_stage: u32, num_sprites: u32) -> u32 {
+    native_assert!(num_sprites > 0);
+    let num_sprites = num_sprites.min(4);
+    match construction_stage {
+        0 => 0,
+        1 => u32::from(num_sprites > 2),
+        2 if num_sprites > 2 => num_sprites - 2,
+        2 => 0,
+        3 => num_sprites.wrapping_sub(1),
+        _ => not_reached(),
+    }
+}
+
+/// `NeedsPreprocessing`: tests whether this spritelayout needs preprocessing by
+/// [`SpriteLayoutProcessor`], or whether it can be used directly.
+pub(crate) fn needs_preprocessing(layout: &NewGRFSpriteLayout) -> bool {
+    !layout.registers.is_empty()
+}
+
+/// The offsets that [`SpriteLayoutProcessor::preprocess`] adds to the sprites of a layout.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SpriteLayoutOffsets {
+    /// Offset to apply to non-action-1 sprites.
+    pub(crate) orig_offset: u32,
+    /// Offset to apply to action-1 ground sprites.
+    pub(crate) newgrf_ground_offset: u32,
+    /// Offset to apply to action-1 non-ground sprites.
+    pub(crate) newgrf_offset: u32,
+}
+
+/// `SpriteLayoutProcessor`: add dynamic register values to a sprite layout.
+///
+/// The raw layout lies in the pool of sprite groups or in a station's definition, and is borrowed
+/// over the draw calls and callbacks that follow. Resolving a group and drawing change no layout:
+/// only loading `NewGRF`s does, which no draw reaches.
+///
+/// A layout without registers is drawn as it is and allocates nothing. One with registers allocates
+/// one vector for each processor, as the original does.
+#[derive(Debug)]
+pub(crate) struct SpriteLayoutProcessor<'a> {
+    /// The layout as the `NewGRF` defines it.
+    raw_layout: &'a NewGRFSpriteLayout,
+    /// The ground sprite and the sequence with the registers applied, or empty for a layout that
+    /// needs no preprocessing.
+    result_seq: Vec<DrawTileSeqStruct>,
+    /// Whether the ground sprite is resolved by a separate action-1-2-3 chain by default.
+    separate_ground: bool,
+}
+
+impl<'a> SpriteLayoutProcessor<'a> {
+    /// Constructor for spritelayout, which do not need preprocessing.
+    pub(crate) const fn new(raw_layout: &'a NewGRFSpriteLayout) -> Self {
+        Self {
+            raw_layout,
+            result_seq: Vec::new(),
+            separate_ground: false,
+        }
+    }
+
+    /// Prepares a sprite layout before resolving action-1-2-3 chains. Integrates offsets into the
+    /// layout.
+    ///
+    /// `raw_layout` is the sprite layout in need of preprocessing, `constr_stage` the construction
+    /// stage (0-3) to apply to all action-1 sprites and `separate_ground` whether the ground sprite
+    /// shall be resolved by a separate action-1-2-3 chain by default.
+    pub(crate) fn preprocess(
+        raw_layout: &'a NewGRFSpriteLayout,
+        offsets: SpriteLayoutOffsets,
+        constr_stage: u32,
+        separate_ground: bool,
+    ) -> Self {
+        let mut result_seq = Vec::with_capacity(raw_layout.seq.len() + 1);
+
+        /* Create a copy of the spritelayout, so we can modify some values.
+         * Also include the groundsprite into the sequence for easier processing. */
+        let mut copy = DrawTileSeqStruct {
+            image: raw_layout.ground,
+            ..DrawTileSeqStruct::default()
+        };
+        copy.origin.z = i8::MIN;
+        result_seq.push(copy);
+        result_seq.extend_from_slice(&raw_layout.seq);
+
+        // Apply the default sprite offsets (unless disabled).
+        for (i, result) in result_seq.iter_mut().enumerate() {
+            let regs = raw_layout.registers.get(i);
+            let flags = regs.map_or(TileLayoutFlags::TLF_NOTHING, |regs| regs.flags);
+            let newgrf_offset = if i == 0 {
+                offsets.newgrf_ground_offset
+            } else {
+                offsets.newgrf_offset
+            };
+            let image = &mut result.image;
+
+            // Add default sprite offset, unless there is a custom one
+            if !flags.has(TileLayoutFlags::TLF_SPRITE) {
+                if has_bit(image.sprite, SPRITE_MODIFIER_CUSTOM_SPRITE) {
+                    image.sprite = image.sprite.wrapping_add(newgrf_offset);
+                    if constr_stage > 0
+                        && let Some(regs) = regs
+                    {
+                        image.sprite = image.sprite.wrapping_add(get_construction_stage_offset(
+                            constr_stage,
+                            regs.max_sprite_offset.into(),
+                        ));
+                    }
+                } else {
+                    image.sprite = image.sprite.wrapping_add(offsets.orig_offset);
+                }
+            }
+
+            /* Add default palette offset, unless there is a custom one. The original adds it to the
+             * sprite. */
+            if !flags.has(TileLayoutFlags::TLF_PALETTE)
+                && has_bit(image.pal, SPRITE_MODIFIER_CUSTOM_SPRITE)
+            {
+                image.sprite = image.sprite.wrapping_add(newgrf_offset);
+                if constr_stage > 0
+                    && let Some(regs) = regs
+                {
+                    image.sprite = image.sprite.wrapping_add(get_construction_stage_offset(
+                        constr_stage,
+                        regs.max_palette_offset.into(),
+                    ));
+                }
+            }
+        }
+
+        Self {
+            raw_layout,
+            result_seq,
+            separate_ground,
+        }
+    }
+
+    /// `SpriteLayoutProcessor::ProcessRegisters`: evaluates the register modifiers and integrates
+    /// them into the preprocessed sprite layout. The registers are those that the last resolve
+    /// left.
+    ///
+    /// `resolved_var10` is the value of var10 the action-1-2-3 chain was evaluated for, and
+    /// `resolved_sprite` the result sprite of the action-1-2-3 chain.
+    pub(crate) fn process_registers(&mut self, resolved_var10: u8, resolved_sprite: u32) {
+        for (i, result) in self.result_seq.iter_mut().enumerate() {
+            let regs = self
+                .raw_layout
+                .registers
+                .get(i)
+                .copied()
+                .unwrap_or_default();
+            let flags = regs.flags;
+            let default_var10 = u8::from(i == 0 && self.separate_ground);
+
+            // Is the sprite or bounding box affected by an action-1-2-3 chain?
+            if has_bit(result.image.sprite, SPRITE_MODIFIER_CUSTOM_SPRITE)
+                || flags.has(TileLayoutFlags::TLF_SPRITE_REG_FLAGS)
+            {
+                // Does the var10 value apply to this sprite?
+                let var10 = if flags.has(TileLayoutFlags::TLF_SPRITE_VAR10) {
+                    regs.sprite_var10
+                } else {
+                    default_var10
+                };
+                if var10 == resolved_var10 {
+                    regs.apply_to_sprite(result, resolved_sprite);
+                }
+            }
+
+            // Is the palette affected by an action-1-2-3 chain?
+            if result.image.sprite != 0
+                && (has_bit(result.image.pal, SPRITE_MODIFIER_CUSTOM_SPRITE)
+                    || flags.has(TileLayoutFlags::TLF_PALETTE_REG_FLAGS))
+            {
+                // Does the var10 value apply to this sprite?
+                let var10 = if flags.has(TileLayoutFlags::TLF_PALETTE_VAR10) {
+                    regs.palette_var10
+                } else {
+                    default_var10
+                };
+                if var10 == resolved_var10 {
+                    regs.apply_to_palette(&mut result.image, resolved_sprite);
+                }
+            }
+        }
+    }
+
+    /// `SpriteLayoutProcessor::GetLayout`: returns the result spritelayout after preprocessing: the
+    /// ground sprite and the sequence.
+    pub(crate) fn get_layout(&self) -> (PalSpriteID, &[DrawTileSeqStruct]) {
+        match self.result_seq.split_first() {
+            // Simple layout without preprocessing.
+            None => (self.raw_layout.ground, &self.raw_layout.seq),
+            // Dynamic layout with preprocessing.
+            Some((ground, seq)) => (ground.image, seq),
+        }
+    }
+}
+
+/// `static_cast<int16_t>(object.GetRegister(i))`: the signed offset of a register, masked to 16 bits
+/// to avoid trouble.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "static_cast<int16_t>(object.GetRegister(...)) of ProcessRegisters"
+)]
+fn get_register_offset(i: u8) -> i16 {
+    get_register(i.into()) as i16
+}
+
+/// `origin += object.GetRegister(i)` of an `int8_t`, which wraps.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original adds a register to an int8_t"
+)]
+fn add_register(origin: &mut i8, i: u8) {
+    *origin = origin.wrapping_add(get_register(i.into()) as i8);
+}
+
+impl TileLayoutRegisters {
+    /// Apply registers to a sprite and its bounding box.
+    fn apply_to_sprite(&self, result: &mut DrawTileSeqStruct, resolved_sprite: u32) {
+        let flags = self.flags;
+        if flags.has(TileLayoutFlags::TLF_DODRAW) && get_register(self.dodraw.into()) == 0 {
+            result.image.sprite = 0;
+            return;
+        }
+
+        let sprite = &mut result.image.sprite;
+        if has_bit(*sprite, SPRITE_MODIFIER_CUSTOM_SPRITE) {
+            *sprite = sprite.wrapping_add(resolved_sprite);
+        }
+        if flags.has(TileLayoutFlags::TLF_SPRITE) {
+            let offset = get_register_offset(self.sprite);
+            *sprite = if !has_bit(*sprite, SPRITE_MODIFIER_CUSTOM_SPRITE)
+                || (offset >= 0 && i32::from(offset) < i32::from(self.max_sprite_offset))
+            {
+                sprite.wrapping_add_signed(offset.into())
+            } else {
+                SPR_IMG_QUERY
+            };
+        }
+
+        // A parent sprite and a child sprite share the bytes of their registers.
+        let [x, y, z] = self.delta;
+        if result.is_parent_sprite() {
+            if flags.has(TileLayoutFlags::TLF_BB_XY_OFFSET) {
+                add_register(&mut result.origin.x, x);
+                add_register(&mut result.origin.y, y);
+            }
+            if flags.has(TileLayoutFlags::TLF_BB_Z_OFFSET) {
+                add_register(&mut result.origin.z, z);
+            }
+        } else {
+            if flags.has(TileLayoutFlags::TLF_CHILD_X_OFFSET) {
+                add_register(&mut result.origin.x, x);
+            }
+            if flags.has(TileLayoutFlags::TLF_CHILD_Y_OFFSET) {
+                add_register(&mut result.origin.y, y);
+            }
+        }
+    }
+
+    /// Apply registers to a palette.
+    fn apply_to_palette(&self, image: &mut PalSpriteID, resolved_sprite: u32) {
+        if has_bit(image.pal, SPRITE_MODIFIER_CUSTOM_SPRITE) {
+            image.pal = image.pal.wrapping_add(resolved_sprite);
+        }
+        if self.flags.has(TileLayoutFlags::TLF_PALETTE) {
+            let offset = get_register_offset(self.palette);
+            if !has_bit(image.pal, SPRITE_MODIFIER_CUSTOM_SPRITE)
+                || (offset >= 0 && i32::from(offset) < i32::from(self.max_palette_offset))
+            {
+                image.pal = image.pal.wrapping_add_signed(offset.into());
+            } else {
+                *image = PalSpriteID {
+                    sprite: SPR_IMG_QUERY,
+                    pal: PAL_NONE,
+                };
+            }
+        }
     }
 }
 
