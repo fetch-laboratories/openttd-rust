@@ -86,15 +86,19 @@ extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCos
 
 static std::atomic<bool> save_held;
 
-/** Hold a save thread before its body where the file hold-save asks for it, once for each such file. */
+/**
+ * Hold a save thread before its body where the file hold-save asks for it, once for each such file.
+ * The nth held save has the FIFO save-n-release to itself: the writer of one may still be open when the next is held.
+ */
 extern "C" int __real_pthread_setname_np(pthread_t, const char *);
 extern "C" int __wrap_pthread_setname_np(pthread_t thread, const char *name)
 {
 	int result = __real_pthread_setname_np(thread, name);
 	if (std::string_view(name) == "ottd:savegame" && std::remove("hold-save") == 0) {
+		static std::atomic<uint> held_saves = 0;
 		save_held = true;
 		fmt::print(stderr, "NET574 save held\n");
-		std::ifstream release("save-release");
+		std::ifstream release(fmt::format("save-{}-release", ++held_saves));
 		std::string line;
 		if (!std::getline(release, line) || line != "release") std::abort();
 		save_held = false;

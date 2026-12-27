@@ -276,8 +276,9 @@ class Peer:
             )
 
     def release(self, held: str = "map") -> None:
-        """Release the held map, or save. The FIFO opens without blocking, retried until
-        the step limit, so a peer that died cannot hold the session."""
+        """Release the held map, or the held save "save-n", each through its own FIFO. That
+        opens without blocking, retried until the step limit, so a peer that died cannot hold
+        the session."""
         deadline = time.monotonic() + self.step
         while True:
             try:
@@ -355,7 +356,8 @@ def start(
         (folder / "hold-map").touch()
         os.mkfifo(folder / "map-release")
     if mode == "server":
-        os.mkfifo(folder / "save-release")
+        for held in range(1, network_map.HELD_SAVES + 1):
+            os.mkfifo(folder / f"save-{held}-release")
     arguments = (
         ["-D", "-g", str(source)]
         if mode == "server"

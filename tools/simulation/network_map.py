@@ -16,6 +16,8 @@ SERVER_WELCOME, SERVER_WAIT = 16, 19
 MAP_BEGIN, MAP_SIZE, MAP_DONE = 20, 21, 23
 CLIENT_QUIT = 40
 HELD = "NET574 save held"
+# How many saves `leave` holds, one after the other.
+HELD_SAVES = 3
 # The game thread has cancelled the held save and waits for its end.
 AWAITED = "NET574 save awaited"
 # A line of the debug level `net`, without its date.
@@ -103,17 +105,17 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
         )
     leaver.finish()
     server.wait(AWAITED)
-    server.release("save")
+    server.release("save-1")
     # The issuer stays in its download until the joiner has heard that it is the next, and the
     # joiner in its own until the issuer has joined.
     server.wait(HELD, 2)
     until(joiner, "its next place in the queue", lambda: places(joiner) == [2, 1])
     hold.touch()
-    server.release("save")
+    server.release("save-2")
     issuer.wait("NET574 ready issuer", 3)
     server.wait("status = ACTIVE", 4)
     server.wait(HELD, 3)
-    server.release("save")
+    server.release("save-3")
     joiner.wait("NET574 ready hold", 2)
     server.wait("status = ACTIVE", 5)
     peers.remove(leaver)
