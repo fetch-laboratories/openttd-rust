@@ -104,7 +104,6 @@ public:
 
 	/* Reading/receiving of packets */
 	bool HasPacketSizeData() const;
-	bool ParsePacketSize();
 	size_t Size() const;
 	[[nodiscard]] bool PrepareToRead();
 	PacketType GetPacketType() const;
@@ -115,7 +114,6 @@ public:
 	uint16_t Recv_uint16();
 	uint32_t Recv_uint32();
 	uint64_t Recv_uint64();
-	size_t Recv_bytes(std::span<uint8_t> span);
 	std::string Recv_string(size_t length, StringValidationSettings settings = StringValidationSetting::ReplaceWithQuestionMark);
 
 	size_t RemainingBytesToTransfer() const;

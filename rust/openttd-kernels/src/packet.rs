@@ -676,9 +676,7 @@ pub unsafe fn assign(destination: *mut State, source: *const State) {
 /// # Safety
 /// Pointers follow this module's shared-record contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_get_type(
-    state: *const State,
-) -> u8 {
+pub unsafe extern "C" fn openttd_rust_packet_get_type(state: *const State) -> u8 {
     unsafe { get_type(state) }
 }
 
@@ -763,14 +761,6 @@ pub unsafe extern "C" fn openttd_rust_packet_can_read_abi(
     u8::from(unsafe { can_read(state, amount, close) })
 }
 
-/// Native facade for `parse_size`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_parse_size_abi(state: *mut State) -> u8 {
-    u8::from(unsafe { (&mut *state).parse_size() })
-}
-
 /// Native facade for `transfer_amount`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
@@ -796,9 +786,7 @@ pub unsafe extern "C" fn openttd_rust_packet_transfer_commit(state: *mut State, 
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(
-    state: *mut State,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(state: *mut State) {
     unsafe {
         prepare_to_send(state);
     }
@@ -808,31 +796,8 @@ pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_prepare_to_read_abi(
-    state: *mut State,
-) -> u8 {
+pub unsafe extern "C" fn openttd_rust_packet_prepare_to_read_abi(state: *mut State) -> u8 {
     u8::from(unsafe { prepare_to_read(state) })
-}
-
-/// Native facade for `recv_bytes`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_bytes(
-    state: *mut State,
-    output: *mut u8,
-    length: usize,
-) -> usize {
-    unsafe {
-        (&mut *state).recv_bytes(std::slice::from_raw_parts_mut(
-            if length == 0 {
-                ptr::NonNull::<u8>::dangling().as_ptr()
-            } else {
-                output
-            },
-            length,
-        ))
-    }
 }
 
 /// Native facade for `send_string`.
@@ -957,9 +922,7 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint64(state: *mut State, valu
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_bool_abi(
-    state: *mut State,
-) -> u8 {
+pub unsafe extern "C" fn openttd_rust_packet_recv_bool_abi(state: *mut State) -> u8 {
     u8::from(unsafe { recv_bool(state) })
 }
 
@@ -967,9 +930,7 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_bool_abi(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint8(
-    state: *mut State,
-) -> u8 {
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint8(state: *mut State) -> u8 {
     unsafe { recv_uint8(state) }
 }
 
@@ -977,9 +938,7 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_uint8(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint16(
-    state: *mut State,
-) -> u16 {
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint16(state: *mut State) -> u16 {
     unsafe { recv_uint16(state) }
 }
 
@@ -987,9 +946,7 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_uint16(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint32(
-    state: *mut State,
-) -> u32 {
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint32(state: *mut State) -> u32 {
     unsafe { recv_uint32(state) }
 }
 
@@ -997,9 +954,7 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_uint32(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint64(
-    state: *mut State,
-) -> u64 {
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint64(state: *mut State) -> u64 {
     unsafe { recv_uint64(state) }
 }
 
@@ -1330,7 +1285,7 @@ mod comparison_tests {
                         ptr::copy_nonoverlapping(size.to_le_bytes().as_ptr(), data, 2);
                         Ok::<_, Thrown>(2)
                     });
-                    let parsed = openttd_rust_packet_parse_size_abi(p);
+                    let parsed = u8::from((*p).parse_size());
                     if parsed != 0 {
                         let _ = transfer_in(p, |data, length| {
                             ptr::write_bytes(data, 0xCC, length);
@@ -1402,7 +1357,7 @@ mod comparison_tests {
             let p = &raw mut packet;
             let mut result = [0; 3];
             let output = unsafe {
-                let count = openttd_rust_packet_recv_bytes(p, result.as_mut_ptr(), length);
+                let count = (*p).recv_bytes(&mut result[..length]);
                 format!("{count} {}/ | {}", hex(&result), observe(p, &socket))
             };
             cases.push((format!("length={length}"), output));
@@ -1424,13 +1379,7 @@ mod comparison_tests {
         };
         let mut empty = receive(socket.handle(), 10, 0);
         let mut destination = [0; 1];
-        let count = unsafe {
-            openttd_rust_packet_recv_bytes(
-                &raw mut empty,
-                destination.as_mut_ptr(),
-                destination.len(),
-            )
-        };
+        let count = unsafe { empty.recv_bytes(&mut destination) };
         vec![
             (String::from("narrow-prefix"), prefix),
             (

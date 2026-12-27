@@ -252,8 +252,6 @@ pub struct Services {
     // Native library operations.
     /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
     pub network_client_info: extern "C" fn(u32) -> *mut c_void,
-    /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
-    pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `Utf8StringLength`.
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
     // Fatal and diagnostic paths.
@@ -395,7 +393,6 @@ crate::abi::layouts! {
         sprite_groups,
         // Native library operations.
         network_client_info,
-        string_data,
         utf8_length,
         // Fatal and diagnostic paths.
         bad_variant_access,
@@ -447,7 +444,6 @@ pub fn fixture() -> Services {
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
         network_client_info: crate::test_tables::unreachable1,
-        string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,
         // Fatal and diagnostic paths.
         bad_variant_access: crate::test_tables::unreachable0,

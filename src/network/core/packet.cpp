@@ -196,15 +196,6 @@ size_t Packet::Size() const
 }
 
 /**
- * Reads the packet size from the raw packet and stores it in the packet->size
- * @return True iff the packet size seems plausible.
- */
-bool Packet::ParsePacketSize()
-{
-	return openttd_rust_packet_parse_size(&this->state);
-}
-
-/**
  * Prepares the packet so it can be read
  * @return True when the packet was valid, otherwise false.
  */
@@ -265,16 +256,6 @@ uint32_t Packet::Recv_uint32()
 uint64_t Packet::Recv_uint64()
 {
 	return openttd_rust_packet_recv_uint64(&this->state);
-}
-
-/**
- * Extract at most the length of the span bytes from the packet into the span.
- * @param destination The span to write the bytes to.
- * @return The number of bytes that were actually read.
- */
-size_t Packet::Recv_bytes(std::span<uint8_t> destination)
-{
-	return openttd_rust_packet_recv_bytes(&this->state, destination.data(), destination.size());
 }
 
 /**

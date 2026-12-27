@@ -30,14 +30,11 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_packet_can_write_abi(const OpenTTDPacketS
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_can_write(const OpenTTDPacketState *a0, size_t a1) { return openttd_rust_packet_can_write_abi(a0, a1) != 0; }
 uint8_t OPENTTD_RUST_CALL openttd_rust_packet_can_read_abi(OpenTTDPacketState *, size_t, bool);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_can_read(OpenTTDPacketState *a0, size_t a2, bool a3) { return openttd_rust_packet_can_read_abi(a0, a2, a3) != 0; }
-uint8_t OPENTTD_RUST_CALL openttd_rust_packet_parse_size_abi(OpenTTDPacketState *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_parse_size(OpenTTDPacketState *a0) { return openttd_rust_packet_parse_size_abi(a0) != 0; }
 size_t OPENTTD_RUST_CALL openttd_rust_packet_transfer_amount(const OpenTTDPacketState *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_transfer_commit(OpenTTDPacketState *, intptr_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_send(OpenTTDPacketState *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_read_abi(OpenTTDPacketState *);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_read(OpenTTDPacketState *a0) { return openttd_rust_packet_prepare_to_read_abi(a0) != 0; }
-size_t OPENTTD_RUST_CALL openttd_rust_packet_recv_bytes(OpenTTDPacketState *, uint8_t *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_string(OpenTTDPacketState *, const uint8_t *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_buffer(OpenTTDPacketState *, const uint8_t *, size_t);
 size_t OPENTTD_RUST_CALL openttd_rust_packet_send_bytes(OpenTTDPacketState *, const uint8_t *, size_t);

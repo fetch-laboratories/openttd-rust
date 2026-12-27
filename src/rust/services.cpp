@@ -141,11 +141,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
-	.string_data = [](const void *ptr, size_t *length) noexcept {
-		const std::string &str = *static_cast<const std::string *>(ptr);
-		*length = str.size();
-		return reinterpret_cast<const uint8_t *>(str.data());
-	},
 	.utf8_length = RustUtf8Length,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
