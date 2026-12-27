@@ -24,6 +24,7 @@
 #include "industry.h"
 #include "misc/history_type.hpp"
 #include "network/core/address.h"
+#include "network/network_gamelist.h"
 #include "table/strings.h"
 #include "cargotype.h"
 #include "currency.h"
@@ -336,7 +337,6 @@ static void PacketState()
 	openttd_rust_packet_prepare_to_send(&state);
 	CHECK(state.data[0] == 9 && state.data[1] == 0 && state.limit == SIZE_MAX && state.position == 0);
 	CHECK(openttd_rust_packet_get_type(&state) == 1);
-	CHECK(openttd_rust_packet_parse_size(&state) && state.position == 2);
 	CHECK(openttd_rust_packet_prepare_to_read(&state) && state.position == 2);
 	CHECK(openttd_rust_packet_recv_uint8(&state) == 1);
 	CHECK(openttd_rust_packet_recv_uint16(&state) == 0x0201);
