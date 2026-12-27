@@ -16,7 +16,7 @@
     },
     "reason": "The drawing functions of clear land, water and foundations that the C++ procedures of rail, road, houses, stations, industries, objects, tunnels and bridges still call, the ship depot's picture in the dock window, and the palettes of a company and a colour, each under one inline face with the original's name. openttd_rust_canal_sprite_offset and openttd_rust_is_watered_tile go.",
     "existing_alternatives": "None: the bodies are Rust, and a C++ copy beside them would keep the deleted tables.",
-    "retirement_condition": "Each export with its last C++ caller, as the table 'Faces and slots' of #1447 lists.",
+    "retirement_condition": "Each export with its last C++ caller: those of drawing as the table 'Faces and slots' of #1447 lists; openttd_rust_get_company_palette and openttd_rust_get_colour_palette when the last C++ tile procedure and the last C++ window that call their faces are Rust.",
     "retiring_owner": "#1447 PRs 3b, 4b, 5 and 6b; #1513 (the dock window); #1508 to #1519 (the palettes in windows)"
   },
   {
