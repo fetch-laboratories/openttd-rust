@@ -812,3 +812,118 @@ pub extern "C" fn openttd_rust_show_rename_sign_window(si: SignID) {
 pub extern "C" fn openttd_rust_show_sign_list() {
     show_sign_list();
 }
+
+/// Sign windows for tests.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{QUERY_SIGN_EDIT_DESC, SignList, SignWindow, sign_name_editbox};
+    use crate::geometry_type::Rect;
+    use crate::signs_type::SignID;
+    use crate::window::desc::WindowDesc;
+    use crate::window::rust_window::{
+        Services, WindowCell, new_window, openttd_rust_rust_window_bind,
+    };
+    use crate::window_func::testing::open_window;
+    use crate::window_gui::{NativeWindow, WindowHandlerTable, WindowRecord};
+    use crate::window_type::{INVALID_WIDGET, WN_QUERY_STRING_SIGN, WindowClass};
+    use std::cell::Cell;
+
+    const NOWHERE: Rect = Rect {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+
+    /// The window that `RustWindow` makes, without its C++ part.
+    #[expect(unsafe_code, reason = "borrows the table that `new_window` passes")]
+    extern "C" fn new_rust_window(
+        _: *mut WindowDesc,
+        handler: *const WindowHandlerTable,
+    ) -> *mut WindowRecord {
+        // SAFETY: It is a static table.
+        let handler = unsafe { &*handler };
+        let (cls, number) = (WindowClass::WC_QUERY_STRING, WN_QUERY_STRING_SIGN);
+        open_window(cls, number, NOWHERE, None, handler).as_ptr()
+    }
+    static SERVICES: Services = Services {
+        new_rust_window,
+        ..Services::TEST_TABLE
+    };
+
+    /// Open the window of a sign, without its widgets, and a child window with the callbacks
+    /// `child`, which the window closes when it is closed itself.
+    #[expect(unsafe_code, reason = "binds a static table and links two windows")]
+    pub(crate) fn open_sign_window(sign: SignID, child: &'static WindowHandlerTable) {
+        crate::window_func::testing::bind();
+        // SAFETY: It is a static.
+        unsafe { openttd_rust_rust_window_bind(&raw const SERVICES) };
+        let state = |_| SignWindow {
+            sign_list: WindowCell::new(SignList::new()),
+            name_editbox: sign_name_editbox(),
+            cur_sign: Cell::new(sign),
+            last_user_action: Cell::new(INVALID_WIDGET),
+        };
+        let w = new_window(&QUERY_SIGN_EDIT_DESC, state, |_, _| {});
+        let child = open_window(
+            WindowClass::WC_OSK,
+            WN_QUERY_STRING_SIGN,
+            NOWHERE,
+            None,
+            child,
+        );
+        // SAFETY: The test alone uses its window.
+        unsafe { (*child.as_ptr()).parent = NativeWindow::from_window(Some(w)) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SignList;
+    use crate::company_type::{CompanyID, Owner};
+    use crate::openttd::{DisplayOptions, GameMode};
+    use crate::services::Services;
+    use crate::services_assert::bind_test_services;
+    use crate::signs_base::fixture::TestSigns;
+    use crate::transparency::set_display_opt;
+
+    extern "C" fn local_company() -> u8 {
+        3
+    }
+
+    /// Which signs the list has, by the game mode and by whether competitors' signs are shown:
+    /// `FilterSignList`. No sign of a competitor is in the save that `gui-sign-list` loads.
+    #[test]
+    fn the_list_hides_signs_by_their_owner() {
+        let table = Services {
+            local_company,
+            ..crate::test_tables::SHARED
+        };
+        bind_test_services(&table, true);
+        let signs = TestSigns::new();
+        let own = CompanyID::from_base(3);
+        let competitor = CompanyID::from_base(5);
+        let owners = [competitor, own, Owner::OWNER_DEITY, Owner::OWNER_NONE];
+        for (index, owner) in (0..).zip(owners) {
+            signs.add_at(index, |si| si.owner = owner);
+        }
+
+        let shown = 1 << DisplayOptions::DO_SHOW_COMPETITOR_SIGNS.to_underlying();
+        let cases: [(GameMode, u8, &[u16]); 4] = [
+            (GameMode::GM_NORMAL, shown, &[0, 1, 3]),
+            (GameMode::GM_NORMAL, 0, &[1]),
+            (GameMode::GM_EDITOR, shown, &[0, 1, 2, 3]),
+            (GameMode::GM_EDITOR, 0, &[1, 2]),
+        ];
+        for (mode, display_opt, expected) in cases {
+            crate::session::set_game_mode(mode);
+            set_display_opt(display_opt);
+            let mut list = SignList::new();
+            list.signs.force_rebuild();
+            list.build_signs_list();
+            let listed: Vec<_> = list.signs.iter().map(|index| index.base()).collect();
+            assert_eq!(listed, expected, "{mode:?}, shown {display_opt}");
+        }
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+    }
+}
