@@ -122,6 +122,7 @@ Running since 2026-12-27 01:23 UTC; the state of each PR is in its status commen
 
 | Item | Next action |
 | --- | --- |
+| **Hold on dispatches (user)** | Launch no implementer. The open ports finish and three of the six slots become free; root then tells the user and launches again only on their word. "Startable" in the ready queue does not lift this |
 | #1447 PRs 4b and 6a; #730 PR 4b; #1512 PR 1 (#1615); #1513 PR 1a (#1617); #1515 PR 0 (#1613); #1509 PR 1 (#1620) | Queued, in CI, or being written |
 | Cadences | Platform passed at merge 435 ([52141763918](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52141763918)); next at 445. Stocktake taken at merge 430; next at 442. Housekeeping ran at 435 |
 | Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) merged as #1605. [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; none is dispatched, since the 12 merges since 418 had one failed CI run, in a test of #1602, and no item has a measured cost |
