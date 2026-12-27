@@ -63,14 +63,8 @@ macro_rules! M {
      $p:expr) => {
         DrawBuildingsTileStruct {
             bounds: SpriteBounds::new([$dx, $dy, 0], [$sx, $sy, $sz]),
-            ground: PalSpriteID {
-                sprite: $s1,
-                pal: $p1,
-            },
-            building: PalSpriteID {
-                sprite: $s2,
-                pal: $p2,
-            },
+            ground: PalSpriteID::new($s1, $p1),
+            building: PalSpriteID::new($s2, $p2),
             draw_proc: $p,
         }
     };
