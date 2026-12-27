@@ -584,6 +584,12 @@ fn mac_size(stream: *const crate::auth::Stream) -> usize {
     if stream.is_null() { 0 } else { X25519_MAC_SIZE }
 }
 
+/// The room that a packet to this socket leaves for the MAC of its encryption, for a sender that
+/// makes its packets before it hands them to the socket.
+pub(crate) fn sending_mac_size(socket: *const NetworkSocketHandler) -> usize {
+    mac_size(send_stream(socket))
+}
+
 /// Construct an outgoing packet, leaving room for the MAC of the socket's encryption.
 /// # Safety
 /// Socket may be null; otherwise it is live.
@@ -592,7 +598,7 @@ pub unsafe fn new_outgoing(
     packet_type: PacketType,
     limit: usize,
 ) -> State {
-    let mac = mac_size(send_stream(socket));
+    let mac = sending_mac_size(socket);
     State::new_send(limit, packet_type, mac, socket)
 }
 

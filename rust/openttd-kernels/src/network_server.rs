@@ -1,12 +1,14 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The server's clients (`network_server.cpp`, `network_server.h`): `ClientStatus`, what the
 //! server sends and receives of client info, names, moves, chat, the remote console and its
-//! configuration, the statistics and cleaning of companies, and the server's timers.
+//! configuration, the writer of the map for a client, the statistics and cleaning of companies,
+//! and the server's timers.
 //!
 //! Contract: every function runs with the game-state mutex held. A server socket lives until the
 //! deferred deletions of `network_socket.rs`, so a walk over the sockets may close one. Sending a
 //! packet only queues it. No reference to a client's record is held across a call that can change
-//! the client list; a borrowed name ends before its client is renamed.
+//! the client list; a borrowed name ends before its client is renamed. The filter end of
+//! [`PacketWriter`] alone runs without the game-state mutex, on the thread that saves.
 
 use crate::command::PostedCommand;
 use crate::company::{CmdCompanyAllowListCtrl, CmdCompanyCtrl, CompanyRef};
@@ -27,8 +29,8 @@ use crate::network_action::Actions;
 use crate::network_base::ClientInfoRef;
 use crate::network_command::{CommandCallback, next_client};
 use crate::network_config::{
-    NETWORK_CHAT_LENGTH, NETWORK_CLIENT_NAME_LENGTH, NETWORK_PASSWORD_LENGTH,
-    NETWORK_RCONCOMMAND_LENGTH,
+    COMPAT_MTU, NETWORK_CHAT_LENGTH, NETWORK_CLIENT_NAME_LENGTH, NETWORK_PASSWORD_LENGTH,
+    NETWORK_RCONCOMMAND_LENGTH, TCP_MTU,
 };
 use crate::network_connection::{EMPTY_TEXT, get_client_ip, send_error};
 use crate::network_frame::{
@@ -42,13 +44,17 @@ use crate::network_type::{
 };
 use crate::openttd::SwitchMode;
 use crate::packet::{self, State as PacketState};
+use crate::saveload::control::wait_till_saved;
+use crate::saveload::saveload_filter::{SaveFilter, SaveLoadError};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::station_type::StationFacility;
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData::{Integer, String as Text};
-use crate::table::strings::{STR_COMPANY_NAME, STR_NETWORK_SPECTATORS, STR_NULL};
+use crate::table::strings::{
+    STR_COMPANY_NAME, STR_NETWORK_ERROR_LOSTCONNECTION, STR_NETWORK_SPECTATORS, STR_NULL,
+};
 use crate::tcp_admin::AdminUpdateFrequency;
 use crate::tcp_game::PacketGameType;
 use crate::timer_game_common::{
@@ -59,7 +65,10 @@ use crate::timer_game_realtime;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
+use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// Status of a client, retaining every underlying byte.
 #[repr(transparent)]
@@ -581,6 +590,252 @@ fn network_server_send_external_chat(source: &[u8], colour: TextColour, user: &[
         msg,
         Text(source),
     );
+}
+
+/// What the mutex of a [`PacketWriter`] guards.
+struct Savegame {
+    /// `cs != nullptr`: whether the socket we are associated with is still there.
+    open: bool,
+    /// The packet we're currently writing to.
+    current: Option<PacketState>,
+    /// Total size of the compressed savegame.
+    total_size: usize,
+    /// Packet queue of the savegame; send these "slowly" to the client. The map size packet goes
+    /// in front of the data packets.
+    packets: VecDeque<PacketState>,
+}
+
+// SAFETY: A packet here owns the bytes that it points to, and its socket is null.
+#[expect(unsafe_code, reason = "a packet names its bytes and socket by pointer")]
+unsafe impl Send for Savegame {}
+
+/// `PacketWriter`: writing a savegame directly to a number of packets.
+///
+/// The socket holds one reference, from [`create_savegame`] to [`destroy_savegame`], and the save
+/// another. The save thread only writes and finishes, under the mutex, and it never reads the
+/// socket: its packets have none until [`PacketWriter::transfer_to_network_queue`] gives them
+/// theirs on the game thread.
+pub struct PacketWriter {
+    /// The room for the MAC in each packet. It cannot change later: the encryption starts before
+    /// the client can ask for the map.
+    mac: usize,
+    /// How many packets are queued: the length of `packets` at the last change, for the look
+    /// without the mutex.
+    queued: AtomicUsize,
+    /// Mutex for making threaded saving safe.
+    savegame: Mutex<Savegame>,
+    /// Signal for threaded destruction of this packet writer.
+    exit_sig: Condvar,
+}
+
+impl PacketWriter {
+    /// Create the packet writer. `cs` is the socket handler we're making the packets for.
+    fn new(cs: *mut GameSocket) -> Self {
+        Self {
+            mac: packet::sending_mac_size(socket::base(cs)),
+            queued: AtomicUsize::new(0),
+            savegame: Mutex::new(Savegame {
+                open: true,
+                current: None,
+                total_size: 0,
+                packets: VecDeque::new(),
+            }),
+            exit_sig: Condvar::new(),
+        }
+    }
+
+    /// Lock the mutex. A panic aborts, so no holder leaves it poisoned.
+    fn lock(&self) -> MutexGuard<'_, Savegame> {
+        self.savegame.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `std::make_unique<Packet>(this->cs, type, limit)`, without the socket.
+    fn packet(&self, packet_type: PacketGameType, limit: usize) -> PacketState {
+        PacketState::new_send(
+            limit,
+            packet_type.to_underlying(),
+            self.mac,
+            std::ptr::null_mut(),
+        )
+    }
+
+    /// `Destroy`: begin the destruction of this packet writer. It can happen in two ways:
+    /// in the first case the client disconnected while saving the map. In this
+    /// case the saving has not finished and killed this `PacketWriter`. In that
+    /// case we simply set cs to nullptr, triggering the appending to fail due to
+    /// the connection problem and eventually triggering the destructor. In the
+    /// second case the destructor is already called, and it is waiting for our
+    /// signal which we will send. Only then the packets will be removed by the
+    /// destructor.
+    fn destroy(&self) {
+        let mut savegame = self.lock();
+
+        savegame.open = false;
+
+        self.exit_sig.notify_all();
+        drop(savegame);
+
+        /* Make sure the saving is completely cancelled. Yes,
+         * we need to handle the save finish as well as the
+         * next connection might just be requesting a map. */
+        // The game thread is never the save thread.
+        let _ = wait_till_saved();
+    }
+
+    /// `TransferToNetworkQueue`: transfer all packets from here to the network's queue while
+    /// holding the lock on our mutex. `cs` is the network socket we're writing to. True iff the
+    /// last packet of the map has been sent.
+    fn transfer_to_network_queue(&self, f: &FrameServices, cs: *mut GameSocket) -> bool {
+        /* Unsafe check for the queue being empty or not. */
+        if self.queued.load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+
+        let mut savegame = self.lock();
+
+        while let Some(mut p) = savegame.packets.pop_front() {
+            self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+            p.socket = socket::base(cs);
+            // SAFETY: The packet is live, and its socket is the caller's.
+            #[expect(unsafe_code, reason = "reads the type behind the socket's MAC")]
+            let packet_type = unsafe { packet::get_type(&raw const p) };
+            let last_packet = PacketGameType::from_underlying(packet_type)
+                == PacketGameType::PACKET_SERVER_MAP_DONE;
+            packet_send(f, cs, &mut p);
+
+            if last_packet {
+                return true;
+            }
+        }
+
+        false
+    }
+
+    /// Lock the mutex for the save. We want to abort the saving when the socket is closed.
+    fn lock_open(&self) -> Result<MutexGuard<'_, Savegame>, SaveLoadError> {
+        let savegame = self.lock();
+        if savegame.open {
+            Ok(savegame)
+        } else {
+            Err(SaveLoadError::new(STR_NETWORK_ERROR_LOSTCONNECTION, ""))
+        }
+    }
+}
+
+impl Drop for PacketWriter {
+    /// Make sure everything is cleaned up.
+    fn drop(&mut self) {
+        let mut savegame = self.lock();
+
+        while savegame.open {
+            savegame = self
+                .exit_sig
+                .wait(savegame)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+
+        /* This must all wait until the Destroy function is called. */
+
+        savegame.packets.clear();
+        savegame.current = None;
+    }
+}
+
+impl SaveFilter for Arc<PacketWriter> {
+    fn write(&mut self, mut buf: &[u8]) -> Result<(), SaveLoadError> {
+        let mut guard = self.lock_open()?;
+        let savegame = &mut *guard;
+
+        let data = || self.packet(PacketGameType::PACKET_SERVER_MAP_DATA, TCP_MTU);
+        savegame.current.get_or_insert_with(data);
+
+        savegame.total_size = savegame.total_size.wrapping_add(buf.len());
+        while !buf.is_empty() {
+            let current = savegame.current.get_or_insert_with(data);
+            buf = current.send_bytes(buf);
+
+            if !current.can_write(1) {
+                savegame.packets.extend(savegame.current.take());
+            }
+        }
+        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), SaveLoadError> {
+        let mut savegame = self.lock_open()?;
+
+        /* Make sure the last packet is flushed. */
+        if let Some(current) = savegame.current.take() {
+            savegame.packets.push_back(current);
+        }
+
+        /* Add a packet stating that this is the end to the queue. */
+        savegame
+            .packets
+            .push_back(self.packet(PacketGameType::PACKET_SERVER_MAP_DONE, COMPAT_MTU));
+
+        /* Fast-track the size to the client. */
+        let mut p = self.packet(PacketGameType::PACKET_SERVER_MAP_SIZE, COMPAT_MTU);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the original narrows the size to uint32_t"
+        )]
+        p.send_uint32(savegame.total_size as u32);
+        savegame.packets.push_front(p);
+        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+/// `this->savegame = std::make_shared<PacketWriter>(this)`. The returned reference is the save's.
+pub(crate) fn create_savegame(cs: *mut GameSocket) -> Arc<PacketWriter> {
+    let savegame = Arc::new(PacketWriter::new(cs));
+    socket::set_savegame(cs, Arc::into_raw(Arc::clone(&savegame)));
+    savegame
+}
+
+/// `this->savegame->TransferToNetworkQueue()`.
+#[expect(unsafe_code, reason = "borrows the socket's writer")]
+pub(crate) fn transfer_to_network_queue(f: &FrameServices, cs: *mut GameSocket) -> bool {
+    // SAFETY: A socket whose map is being sent holds its reference, which ends in
+    // `destroy_savegame` alone; the transfer only appends to the socket's send queue.
+    let savegame = unsafe { &*socket::savegame(cs) };
+    savegame.transfer_to_network_queue(f, cs)
+}
+
+/// `this->savegame->Destroy()`, then `this->savegame = nullptr`.
+#[expect(unsafe_code, reason = "takes the socket's reference back")]
+pub(crate) fn destroy_savegame(cs: *mut GameSocket) {
+    // SAFETY: The reference that `create_savegame` gave the socket, which takes no other back.
+    let savegame = unsafe { Arc::from_raw(socket::savegame(cs)) };
+    // The socket keeps its reference until the save has ended.
+    savegame.destroy();
+    socket::set_savegame(cs, std::ptr::null());
+}
+
+/// `~ServerNetworkGameSocketHandler`: clear everything related to this client.
+fn clear_client(cs: *mut GameSocket, client_id: ClientID) {
+    if let Some(info) = socket::info(cs) {
+        info.delete();
+    }
+
+    if console::redirect_console_to_client() == client_id {
+        console::set_redirect_console_to_client(ClientID::INVALID_CLIENT_ID);
+    }
+    crate::orders::order_backup_reset_user(client_id.to_underlying());
+
+    if !socket::savegame(cs).is_null() {
+        destroy_savegame(cs);
+    }
+
+    invalidate_client_list();
+}
+/// [`clear_client`] for `~ServerNetworkGameSocketHandler`.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_server_socket_clear(cs: *mut GameSocket, client_id: u32) {
+    clear_client(cs, ClientID::from_underlying(client_id));
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`.

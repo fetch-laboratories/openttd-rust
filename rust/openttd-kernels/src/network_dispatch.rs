@@ -199,7 +199,7 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_ERROR => match read_field!(game, role) {
-            role::CLIENT => crate::network_client::receive_server_error(s.client, game, p),
+            role::CLIENT => crate::network_client::receive_server_error(game, p),
             role::QUERY => {
                 NetworkRecvStatus::from_underlying((s.dispatch.server_error)(game, shell, frame))
             }
@@ -285,7 +285,7 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_SHUTDOWN => match read_field!(game, role) {
-            role::CLIENT => crate::network_client::receive_server_shutdown(s.client, game),
+            role::CLIENT => crate::network_client::receive_server_shutdown(game),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_SYNC => match read_field!(game, role) {

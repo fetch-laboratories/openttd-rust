@@ -207,7 +207,7 @@ impl Actions {
             match next {
                 Resume::None => (),
                 Resume::MapTransfer(socket) => {
-                    crate::network_connection::map_transfer(network, socket, self);
+                    crate::network_connection::send_map(network.connection, network, socket, self);
                 }
                 Resume::Waits(count) => crate::network_connection::update_waiters(network, count),
                 Resume::CloseTail(socket, status) => {

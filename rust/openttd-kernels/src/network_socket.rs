@@ -28,6 +28,8 @@ crate::abi::shared_records! {
         pub outgoing: *mut CommandQueue,
         pub pending: bool,
         pub role: u8,
+        /// Server: the reference to the writer used to write the savegame, or null.
+        pub savegame: *const crate::network_server::PacketWriter => "const void *",
         pub server: *mut c_void,
         pub status: u8,
         pub sync: *mut SocketSync,
@@ -60,6 +62,16 @@ pub(crate) fn info(socket: *mut GameSocket) -> Option<ClientInfoRef> {
 pub(crate) fn set_info(socket: *mut GameSocket, info: ClientInfoRef) {
     native_assert!(read_field!(socket, info).is_null());
     write_field!(socket, info, info.as_ptr());
+}
+/// `savegame`: the reference to the writer used to write the savegame, or null.
+pub(crate) fn savegame(socket: *mut GameSocket) -> *const crate::network_server::PacketWriter {
+    read_field!(socket, savegame)
+}
+pub(crate) fn set_savegame(
+    socket: *mut GameSocket,
+    savegame: *const crate::network_server::PacketWriter,
+) {
+    write_field!(socket, savegame, savegame);
 }
 pub(crate) fn outgoing(socket: *mut GameSocket) -> *mut CommandQueue {
     read_field!(socket, outgoing)
@@ -163,7 +175,7 @@ pub(crate) fn close_connection(
     work.network(s);
     /* Clients drop back to the main menu */
     if !(s.command.company.network_server)() && (s.command.company.finance.networking)() {
-        (s.client.emergency_save)();
+        crate::network_client::client_network_emergency_save();
         crate::session::set_switch_mode(crate::openttd::SwitchMode::SM_MENU);
         (s.lifecycle.set_networking)(false);
         show_error_message(
@@ -423,6 +435,7 @@ pub(crate) fn test_socket() -> GameSocket {
         outgoing: std::ptr::null_mut(),
         pending: false,
         role: 0,
+        savegame: std::ptr::null(),
         server: std::ptr::null_mut(),
         status: 0,
         sync: std::ptr::null_mut(),

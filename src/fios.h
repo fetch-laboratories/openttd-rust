@@ -94,15 +94,4 @@ std::string FiosMakeSavegameName(std::string_view name);
 void ScanScenarios();
 std::optional<std::string_view> FindScenario(const ContentInfo &ci, bool md5sum);
 
-/**
- * A savegame name automatically numbered.
- */
-struct FiosNumberedSaveName : private OpenTTDFiosNumberedSaveName {
-	FiosNumberedSaveName(const std::string &prefix);
-	FiosNumberedSaveName(const FiosNumberedSaveName &) = delete;
-	FiosNumberedSaveName &operator=(const FiosNumberedSaveName &) = delete;
-	~FiosNumberedSaveName() { openttd_rust_fios_numbered_save_name_free(this); }
-	friend void DoAutoOrNetsave(FiosNumberedSaveName &counter);
-};
-
 #endif /* FIOS_H */

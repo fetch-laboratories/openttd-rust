@@ -9,11 +9,11 @@
 //! save and network continuations pass through `network_action::{Actions, Resume}`.
 //!
 //! `Services` (`OpenTTDNetworkConnectionServices`, declared by `crate::abi::service_table!`) wraps
-//! the admin protocol's answers, native socket encryption installation (`enable_encryption`), the
-//! hooks of the native `PacketWriter`, into which the save filter `MapWriter` writes the map, and
-//! the `clients_connected`/`clients_on` counters. Authentication handler state and encryption
-//! stream creation live in Rust (`crate::auth`, invoked from `crate::network_auth`); native C++
-//! retains the socket pool and `PacketWriter`'s packets and queue.
+//! the admin protocol's answers, native socket encryption installation (`enable_encryption`) and
+//! the counter `clients_connected`. Authentication handler state and encryption stream creation
+//! live in Rust (`crate::auth`, invoked from `crate::network_auth`); native C++ retains the socket
+//! pool. The map is saved into `network_server::PacketWriter`, in the middle of `send_map`; a
+//! save reaches the scripts, so no borrow of game state spans `send_map` or a close.
 //!
 //! Calls are serialized by the game-state mutex. A borrowed `ByteSpan` view (`get_client_ip`,
 //! `peer_public_key`) is valid only until the socket's address or key changes or it is deleted,
@@ -23,6 +23,7 @@ use crate::command::PostedCommand;
 use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;
 use crate::debug::{Bytes, SignedHex, debug};
+use crate::error_func::user_error;
 use crate::network_action::{Actions, Resume};
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_command::next_client;
@@ -37,26 +38,19 @@ use crate::openttd::PauseMode;
 use crate::packet::{self, State as PacketState};
 use crate::raw_field::write_field;
 use crate::saveload::SaveOrLoadResult;
-use crate::saveload::control::save_with_filter;
-use crate::saveload::saveload_filter::{SaveFilter, SaveLoadError};
+use crate::saveload::control::{save_with_filter, wait_till_saved};
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::settings_client;
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData;
 use crate::table::strings::{
-    STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST, STR_NETWORK_ERROR_LOSTCONNECTION,
-    STR_NETWORK_MESSAGE_CLIENT_LEAVING,
+    STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST, STR_NETWORK_MESSAGE_CLIENT_LEAVING,
 };
 use crate::tcp_game::PacketGameType;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
-
-/// `PacketWriter`, which C++ owns.
-pub struct PacketWriter {
-    _private: [u8; 0],
-}
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -88,82 +82,10 @@ crate::abi::service_table! {
         /// `ServerNetworkGameSocketHandler::GetClientIP`, borrowed until the socket's address
         /// changes.
         pub get_client_ip: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
-        /// Lock the `savegame` of a server socket, or return null while it has no packet.
-        pub map_begin: extern "C" fn(*mut c_void) -> *mut PacketWriter,
-        /// `WaitTillSaved()`, then make a new `savegame`.
-        pub map_create: extern "C" fn(*mut c_void),
-        /// `savegame->Destroy()`, then drop the `savegame`.
-        pub map_destroy: extern "C" fn(*mut c_void),
-        /// Unlock what `map_begin` returned.
-        pub map_end: extern "C" fn(*mut PacketWriter),
-        /// Move the first packet to the queue of the socket.
-        pub map_enqueue: extern "C" fn(*mut PacketWriter),
-        /// `PacketWriter::Finish()` of a counted reference to a `savegame`: 0 where the socket is
-        /// closed. It runs on the thread `ottd:savegame`, like the other two that take one.
-        pub map_finish: extern "C" fn(*mut c_void) -> u8,
-        /// The first packet of the queue, which stays in it; null for an empty queue.
-        pub map_front: extern "C" fn(*mut PacketWriter) -> *mut crate::network_tcp::Packet,
-        /// Drop a counted reference to a `savegame`. The last one waits for `Destroy()`.
-        pub map_release: extern "C" fn(*mut c_void),
-        /// `PacketWriter::Write(buf)` of a counted reference to a `savegame`: 0 where the socket
-        /// is closed.
-        pub map_write: extern "C" fn(*mut c_void, crate::services::ByteSpan) -> u8,
         /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
         /// changes.
         pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
     }
-}
-
-/// The map's end of a save: a counted reference to the `savegame` of a server socket.
-struct MapWriter {
-    s: &'static Services,
-    /// A `std::shared_ptr<PacketWriter>` that C++ allocated for this value.
-    writer: *mut c_void,
-}
-
-// SAFETY: The value alone owns its reference, and the `PacketWriter` behind it locks its mutex in
-// every operation that the three slots call.
-unsafe impl Send for MapWriter {}
-
-/// The error of a write to a closed socket: we want to abort the saving.
-fn lost_connection(written: u8) -> Result<(), SaveLoadError> {
-    if written == 0 {
-        return Err(SaveLoadError::new(STR_NETWORK_ERROR_LOSTCONNECTION, ""));
-    }
-    Ok(())
-}
-
-impl SaveFilter for MapWriter {
-    fn write(&mut self, buf: &[u8]) -> Result<(), SaveLoadError> {
-        lost_connection((self.s.map_write)(
-            self.writer,
-            crate::services::ByteSpan::of(buf),
-        ))
-    }
-
-    fn finish(&mut self) -> Result<(), SaveLoadError> {
-        lost_connection((self.s.map_finish)(self.writer))
-    }
-}
-
-impl Drop for MapWriter {
-    fn drop(&mut self) {
-        (self.s.map_release)(self.writer);
-    }
-}
-
-/// `SaveWithFilter(writer, true) == SL_OK` for the map of a server socket.
-///
-/// # Safety
-/// `writer` is a `std::shared_ptr<PacketWriter>` that the caller gives up. `s` lives for the
-/// process.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_save_map(
-    s: &'static Services,
-    writer: *mut c_void,
-) -> u8 {
-    let writer = Box::new(MapWriter { s, writer });
-    u8::from(save_with_filter(writer, true) == SaveOrLoadResult::SL_OK)
 }
 
 /// `ServerNetworkGameSocketHandler::GetClientIP`: get the IP address/hostname of the
@@ -429,8 +351,7 @@ pub(crate) fn update_waiters(f: &FrameServices, count: usize) {
     }
 }
 
-/// `ServerNetworkGameSocketHandler::SendMap`: this sends the map to the client. The save runs
-/// as a deferred action after the first packet, which then resumes in `map_transfer`.
+/// `ServerNetworkGameSocketHandler::SendMap`: this sends the map to the client.
 pub(crate) fn send_map(
     s: &Services,
     f: &FrameServices,
@@ -458,7 +379,9 @@ pub(crate) fn send_map(
             (f.dispatch.client_id)(socket)
         );
 
-        (s.map_create)(socket::server(socket));
+        // The game thread is never the save thread.
+        let _ = wait_till_saved();
+        let savegame = server::create_savegame(socket);
 
         /* Now send the _frame_counter and how many packets are coming */
         let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_MAP_BEGIN);
@@ -479,55 +402,13 @@ pub(crate) fn send_map(
         reset_lag(socket);
 
         /* Make a dump of the current game */
-        work.save(socket);
-        return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
-    }
-
-    map_transfer(f, socket, work);
-    NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
-}
-
-/// `PacketWriter::TransferToNetworkQueue`: transfer all packets from here to the network's queue
-/// while holding the lock on our mutex; its native mutex remains locked until `map_end`.
-/// True iff the last packet of the map has been sent.
-fn transfer_to_network_queue(
-    s: &Services,
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-) -> bool {
-    /* Unsafe check for the queue being empty or not. */
-    let writer = (s.map_begin)(socket::server(socket));
-    if writer.is_null() {
-        return false;
-    }
-
-    let mut last_packet = false;
-    loop {
-        let packet = (s.map_front)(writer);
-        if packet.is_null() {
-            break;
-        }
-        let record = (f.tcp.packet_record)(packet);
-        last_packet = PacketGameType::from_underlying(unsafe { packet::get_type(record) })
-            == PacketGameType::PACKET_SERVER_MAP_DONE;
-        unsafe {
-            packet::prepare_to_send(record);
-        }
-        (s.map_enqueue)(writer);
-
-        if last_packet {
-            break;
+        if save_with_filter(Box::new(savegame), true) != SaveOrLoadResult::SL_OK {
+            user_error(b"network savedump failed");
         }
     }
-    (s.map_end)(writer);
 
-    last_packet
-}
-
-/// `ServerNetworkGameSocketHandler::SendMap`'s `STATUS_MAP` transfer step.
-pub(crate) fn map_transfer(f: &FrameServices, socket: *mut socket::GameSocket, work: Actions) {
-    let s = f.connection;
-    if server::status(socket) == ClientStatus::STATUS_MAP && transfer_to_network_queue(s, f, socket)
+    if server::status(socket) == ClientStatus::STATUS_MAP
+        && server::transfer_to_network_queue(f, socket)
     {
         debug!(
             net,
@@ -537,7 +418,7 @@ pub(crate) fn map_transfer(f: &FrameServices, socket: *mut socket::GameSocket, w
         );
 
         /* Done reading, make sure saving is done as well */
-        (s.map_destroy)(socket::server(socket));
+        server::destroy_savegame(socket);
 
         /* Set the status to DONE_MAP, no we will wait for the client
          *  to send it is ready (maybe that happens like never ;)) */
@@ -551,6 +432,7 @@ pub(crate) fn map_transfer(f: &FrameServices, socket: *mut socket::GameSocket, w
 
         check_next_client_to_send_map(s, f, socket, std::ptr::null_mut(), work);
     }
+    NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_GETMAP`.
@@ -1500,7 +1382,7 @@ pub(crate) fn close_connection(
      * process and queue the next client to receive the map. */
     if server::status(socket) == ClientStatus::STATUS_MAP {
         /* Ensure the saving of the game is stopped too. */
-        (s.map_destroy)(socket::server(socket));
+        server::destroy_savegame(socket);
 
         check_next_client_to_send_map(s, f, socket, socket, work);
         if work.pending() {

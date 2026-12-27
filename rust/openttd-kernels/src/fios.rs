@@ -79,14 +79,6 @@ crate::abi::shared_records! {
         /// The full path of a file, or the name of a directory or drive.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
     }
-    /// A savegame name automatically numbered.
-    #[derive(Debug)]
-    "OpenTTDFiosNumberedSaveName" ["fios"] => pub struct FiosNumberedSaveName {
-        /// What each name starts with.
-        pub prefix: NativeVec<u8> => "RustVector<uint8_t>",
-        /// The number of the last name, or -1.
-        pub number: i32,
-    }
     /// `LoadCheckData`: container for loading in mode `SL_LOAD_CHECK`.
     #[derive(Debug)]
     "OpenTTDLoadCheckData" ["load_check_data"] => pub struct LoadCheckData {
@@ -980,6 +972,15 @@ pub(crate) fn has_scenario(ci: &ContentInfo, md5sum: bool) -> bool {
     find_scenario(ci, md5sum).is_some()
 }
 
+/// A savegame name automatically numbered.
+#[derive(Debug)]
+pub(crate) struct FiosNumberedSaveName {
+    /// What each name starts with.
+    pub(crate) prefix: Vec<u8>,
+    /// The number of the last name, or -1.
+    pub(crate) number: i32,
+}
+
 impl FiosNumberedSaveName {
     /// Constructs `FiosNumberedSaveName`. Initial number is the most recent save, or -1 if not
     /// found. `prefix` is the prefix to use to generate a filename.
@@ -1036,7 +1037,7 @@ impl FiosNumberedSaveName {
         });
 
         Self {
-            prefix: NativeVec::from_vec(prefix.to_vec()),
+            prefix: prefix.to_vec(),
             number: number.map_or(-1, u32::cast_signed),
         }
     }
@@ -1211,27 +1212,6 @@ pub extern "C" fn openttd_rust_scan_scenarios() {
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_find_scenario(ci: &ContentInfo, md5sum: bool) -> ByteSpan {
     find_scenario(ci, md5sum).unwrap_or(ByteSpan::EMPTY)
-}
-
-/// [`FiosNumberedSaveName::new`], for the record the constructor fills.
-///
-/// # Safety
-/// `prefix` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_fios_numbered_save_name_init(
-    save_name: &mut FiosNumberedSaveName,
-    prefix: ByteSpan,
-) {
-    // SAFETY: This function's contract.
-    *save_name = FiosNumberedSaveName::new(unsafe { prefix.bytes() });
-}
-
-/// The destructor of a `FiosNumberedSaveName`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_free(save_name: &mut FiosNumberedSaveName) {
-    save_name.prefix = NativeVec::new();
 }
 
 #[cfg(test)]
