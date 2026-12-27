@@ -10,15 +10,10 @@
 #include "../settings_type.h"
 #include "../string_func.h"
 #include "../console_internal.h"
-#include "../rust/network_client_ffi.h"
-#include "abi-table-network_client.h"
-#include "../rust/network_command_table.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "abi-table-network_connection.h"
 #include "abi-table-network_dispatch.h"
-#include "../rust/company_services.h"
-#include "../rust/company_table.h"
 #include "../rust/session_native.hpp"
 
 /** Connect the socket within this machine to a peer that has sent these bytes and stays (native_test_support.rs). */
@@ -132,8 +127,13 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 	game.status = 9; // Server STATUS_ACTIVE.
 	game.last_packet_ns = 77;
 	game.sync->receive_limit = 100;
+	/* The receiver is no socket of the server's pool, which holds the key of a client. */
+	auto connection = GetRustNetworkConnectionServices();
+	connection.peer_public_key = [](void *) noexcept { return OpenTTDByteSpan{}; };
+	auto network = GetRustNetworkFrameServices();
+	network.connection = &connection;
 	OpenTTDSessionFrame frame;
-	CHECK(openttd_rust_network_receive_packets(&GetRustSessionServices(), &GetRustNetworkFrameServices(), &game, &frame) == 0);
+	CHECK(openttd_rust_network_receive_packets(&GetRustSessionServices(), &network, &game, &frame) == 0);
 	CHECK_THROWS_AS(frame.Rethrow(), int);
 	/* The exception skips the end of the console's redirection. */
 	CHECK(_redirect_console_to_client == receiver.client_id);
