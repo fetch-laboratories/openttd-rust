@@ -15,6 +15,9 @@
 //! - In between, the sound thread owns a header and its samples while `WHDR_INQUEUE` is clear in
 //!   the header's `dwFlags`. `waveOutWrite` gives them to Windows, which clears the flag when it is
 //!   done with them. The event says only that some buffer ended.
+//! - The flag is the hand-over that Windows documents for a program that looks at `dwFlags` itself,
+//!   and a store to the aligned word is whole on every target. So an atomic load with acquire
+//!   ordering reads it, before anything else of the header (#1521, decision 13).
 //! - Windows writes to a header behind Rust's back, so nothing here forms a reference to one.
 
 use crate::driver::{DriverFactory, get_driver_param_int};
