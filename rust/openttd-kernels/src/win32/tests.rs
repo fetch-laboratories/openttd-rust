@@ -114,7 +114,7 @@ fn a_shorter_locale_keeps_the_end_of_the_longer_one() {
 
 #[test]
 fn the_locale_names_a_language_and_a_country() {
-    let locale = get_current_locale().expect("the system knows its locale");
+    let locale = get_current_locale(None).expect("the system knows its locale");
     let is_upper = [false, false, false, true, true];
     assert!(
         locale.len() == 5

@@ -30,6 +30,8 @@ use crate::table::strings::{
     LANGUAGE_MAX_PLURAL, LANGUAGE_PACK_VERSION, LANGUAGE_TOTAL_STRINGS, STR_LIST_SEPARATOR,
     STR_TRUNCATION_ELLIPSIS,
 };
+#[cfg(windows)]
+use crate::win32::get_current_locale;
 use openttd_core::strings_type::{TEXT_TAB_END, TextDirection};
 use std::ffi::{CStr, OsStr};
 use std::path::Path;
@@ -332,12 +334,6 @@ fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
     crate::win32::win32_set_current_locale_name(isocode(&lang.header).to_bytes());
 
     true
-}
-
-/// `GetCurrentLocale` of Windows, which knows the locale without a variable.
-#[cfg(windows)]
-fn get_current_locale(_param: Option<&str>) -> Option<Vec<u8>> {
-    crate::win32::get_current_locale()
 }
 
 /// `GetCurrentLocale`: determine the current charset based on the environment. First check some

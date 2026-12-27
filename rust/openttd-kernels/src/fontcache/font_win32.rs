@@ -30,7 +30,7 @@ use crate::library_loader::{get_symbol, open_library};
 use crate::services_assert::native_assert;
 use crate::string_func::is_printable;
 use crate::strings::MissingGlyphSearcher;
-use crate::win32::{convert_to_fs, from_wide, show_info, to_wide, until_nul};
+use crate::win32::{convert_to_fs, from_wide, int, show_info, to_wide, until_nul};
 use crate::zoom_func::scale_gui_trad;
 use std::ffi::c_void;
 use std::ptr::{NonNull, null, null_mut};
@@ -189,14 +189,13 @@ fn get_outline_text_metrics(dc: HDC) -> (OUTLINETEXTMETRICW, Vec<u8>) {
         otm.read()
     };
     // The name's member holds its offset from the record's start.
-    let units: Vec<u16> = buffer
+    let bytes: Vec<u8> = buffer
         .iter()
         .flat_map(|word| word.to_ne_bytes())
         .skip(metrics.otmpFaceName.addr())
-        .collect::<Vec<u8>>()
-        .chunks_exact(2)
-        .map(|unit| u16::from_ne_bytes([unit[0], unit[1]]))
         .collect();
+    let (units, _) = bytes.as_chunks();
+    let units: Vec<u16> = units.iter().map(|&unit| u16::from_ne_bytes(unit)).collect();
     (metrics, from_wide(until_nul(&units)))
 }
 
@@ -511,23 +510,18 @@ fn load_win32_font(
     Some(TrueTypeFontCache::new(UpperFont::Win32(font), metrics))
 }
 
-/// `GetFontResourceInfoW` of `gdi32.dll`. This is a nice little undocumented function for
-/// getting the internal font name.
-/// Some documentation is found at: <http://www.undocprint.org/winspool/getfontresourceinfo>
-type PFNGETFONTRESOURCEINFO =
-    unsafe extern "system" fn(*const u16, *mut u32, *mut c_void, u32) -> i32;
+/// `GetFontResourceInfoW` of `gdi32.dll`, which no header declares.
+type GetFontResourceInfo = unsafe extern "system" fn(*const u16, *mut u32, *mut c_void, u32) -> i32;
 
-/// [`PFNGETFONTRESOURCEINFO`], if the system has it. The library stays loaded.
+/// [`GetFontResourceInfo`], if the system has it. The library stays loaded.
 #[expect(unsafe_code, reason = "the type of a function that no header declares")]
-fn get_font_resource_info() -> Option<PFNGETFONTRESOURCEINFO> {
-    static FUNCTION: OnceLock<Option<PFNGETFONTRESOURCEINFO>> = OnceLock::new();
+fn get_font_resource_info() -> Option<GetFontResourceInfo> {
+    static FUNCTION: OnceLock<Option<GetFontResourceInfo>> = OnceLock::new();
     *FUNCTION.get_or_init(|| {
         let gdi32 = open_library(b"gdi32.dll").ok()?;
         let function = get_symbol(gdi32, b"GetFontResourceInfoW").ok()?;
         // SAFETY: The function has had this type since Windows 2000.
-        Some(unsafe {
-            std::mem::transmute::<*mut c_void, PFNGETFONTRESOURCEINFO>(function.as_ptr())
-        })
+        Some(unsafe { std::mem::transmute::<*mut c_void, GetFontResourceInfo>(function.as_ptr()) })
     })
 }
 
@@ -549,17 +543,23 @@ fn try_load_font_from_file(font_name: &[u8], logfont: &mut LOGFONTW) -> bool {
 
     let mut font_path = [0_u16; MAX_PATH as usize];
 
-    /* See if this is an absolute path. Otherwise scan the search-paths to see if it can be
-     * found; GDI then still gets the name as it was given. */
-    if file_exists(font_name) || !fio_find_full_path(Subdirectory::BASE_DIR, font_name).is_empty() {
+    /* See if this is an absolute path. */
+    if file_exists(font_name) {
         convert_to_fs(font_name, &mut font_path);
+    } else {
+        /* Scan the search-paths to see if it can be found. */
+        let full_font = fio_find_full_path(Subdirectory::BASE_DIR, font_name);
+        if !full_font.is_empty() {
+            // GDI gets the name as it was given, and not the full path.
+            convert_to_fs(font_name, &mut font_path);
+        }
     }
 
     // SAFETY: The path is terminated.
-    if font_path[0] != 0
-        && unsafe { AddFontResourceExW(font_path.as_ptr(), FR_PRIVATE, null()) } != 0
-    {
-        /* Try a nice little undocumented function first for getting the internal font name. */
+    let add_font = || unsafe { AddFontResourceExW(font_path.as_ptr(), FR_PRIVATE, null()) };
+    if font_path[0] != 0 && add_font() != 0 {
+        /* Try a nice little undocumented function first for getting the internal font name.
+         * Some documentation is found at: http://www.undocprint.org/winspool/getfontresourceinfo */
         if let Some(get_font_resource_info) = get_font_resource_info() {
             /* Try to query an array of LOGFONTs that describe the file. */
             let mut len = 0;
@@ -590,8 +590,8 @@ fn try_load_font_from_file(font_name: &[u8], logfont: &mut LOGFONTW) -> bool {
                     null_mut(),
                     fname.as_mut_ptr(),
                     null_mut(),
-                )
-            };
+                );
+            }
 
             // `wcsncpy_s` with `_TRUNCATE`.
             let room = logfont.lfFaceName.len() - 1;
@@ -626,11 +626,11 @@ pub(super) fn find_fallback_font(
     let end = language_isocode.iter().position(|&c| c == b'_');
     let mut lang = to_wide(&language_isocode[..end.unwrap_or(language_isocode.len())]);
     lang.push(0);
-    /// The size of the signature in the units of a text.
-    const SIZE: i32 = (size_of::<LOCALESIGNATURE>() / size_of::<u16>()) as i32;
+    // The size of the signature in the units of a text.
+    let size = int(size_of::<LOCALESIGNATURE>() / size_of::<u16>());
     let locale = (&raw mut lang_info.locale).cast();
     // SAFETY: The name is terminated, and the signature has the size given.
-    if unsafe { GetLocaleInfoEx(lang.as_ptr(), LOCALE_FONTSIGNATURE, locale, SIZE) } == 0 {
+    if unsafe { GetLocaleInfoEx(lang.as_ptr(), LOCALE_FONTSIGNATURE, locale, size) } == 0 {
         /* Invalid isocode or some other mysterious error, can't determine fallback font. */
         debug!(
             fontcache,

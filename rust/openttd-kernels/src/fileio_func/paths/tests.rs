@@ -102,7 +102,7 @@ fn the_folders_of_windows_are_found() {
     let _paths = TestSearchPaths::new(&[]);
     let own = |path: &std::path::Path| {
         let mut path = crate::stdio::fs2ottd(path.as_os_str());
-        append_path_separator(&mut path);
+        crate::fileio_func::append_path_separator(&mut path);
         path
     };
     let cwd = own(&std::env::current_dir().expect("a working folder"));

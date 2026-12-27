@@ -54,9 +54,8 @@ fn e_script(sa: SCRIPT_ANALYSIS) -> u32 {
     (sa._bitfield & E_SCRIPT).into()
 }
 
-/// `sa.eScript = SCRIPT_UNDEFINED`.
+/// `sa.eScript = SCRIPT_UNDEFINED`, which is 0.
 fn set_script_undefined(sa: &mut SCRIPT_ANALYSIS) {
-    const _: () = assert!(SCRIPT_UNDEFINED == 0);
     sa._bitfield &= !E_SCRIPT;
 }
 

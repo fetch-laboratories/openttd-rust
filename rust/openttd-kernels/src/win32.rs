@@ -279,7 +279,10 @@ fn get_clipboard_contents() -> Option<Vec<u8>> {
 
         let text = std::ptr::NonNull::new(GlobalLock(cbuf).cast::<u16>())
             .expect("the original reads the text without a check and crashes");
-        let length = (0..).take_while(|&i| text.add(i).read() != 0).count();
+        let mut length = 0;
+        while text.add(length).read() != 0 {
+            length += 1;
+        }
         let result = from_wide(std::slice::from_raw_parts(text.as_ptr(), length));
         GlobalUnlock(cbuf);
         CloseClipboard();
@@ -290,7 +293,7 @@ fn get_clipboard_contents() -> Option<Vec<u8>> {
 }
 
 /// The length of a text as the system takes it.
-fn int(length: usize) -> i32 {
+pub(crate) fn int(length: usize) -> i32 {
     i32::try_from(length).unwrap_or(i32::MAX)
 }
 
@@ -368,9 +371,9 @@ pub(crate) fn until_nul(buffer: &[u16]) -> &[u16] {
     &buffer[..end.unwrap_or(buffer.len())]
 }
 
-/// `GetCurrentLocale`: determine the current user's locale.
+/// `GetCurrentLocale`: determine the current user's locale. No variable of the environment matters.
 #[expect(unsafe_code, reason = "system calls over local buffers")]
-pub(crate) fn get_current_locale() -> Option<Vec<u8>> {
+pub(crate) fn get_current_locale(_param: Option<&str>) -> Option<Vec<u8>> {
     // SAFETY: The call has no arguments. `MAKELCID(userUiLang, SORT_DEFAULT)` is the number itself.
     let user_ui_locale = u32::from(unsafe { GetUserDefaultUILanguage() });
 
