@@ -842,7 +842,7 @@ impl<I: PoolId, R, S> std::iter::FusedIterator for TypedPoolIter<I, R, S> {}
 
 /// A record that is its own pool item: the pool's slot holds the record as shell and record, and
 /// no C++ shell exists.
-pub(crate) trait PoolRecord: Sized + 'static {
+pub trait PoolRecord: Sized + 'static {
     /// `Tindex`.
     type Index: PoolId;
     /// The pool's name, which its messages start with.
@@ -856,7 +856,11 @@ pub(crate) trait PoolRecord: Sized + 'static {
     /// `Tindex{static_cast<Tindex::BaseType>(index)}`.
     fn id(index: usize) -> Self::Index;
     /// The address of `PoolItem::index` in the record at `item`, which may be uninitialised.
-    fn index_address(item: *mut Self) -> *mut Self::Index;
+    ///
+    /// # Safety
+    /// `item` is the address of an item of the pool.
+    #[expect(unsafe_code, reason = "forms an address inside the caller's item")]
+    unsafe fn index_address(item: *mut Self) -> *mut Self::Index;
 }
 
 /// Implements [`PoolRecord`] for a record with its ID in the field `index`, and [`PoolId`] for
@@ -881,7 +885,7 @@ macro_rules! pool_record {
             }
 
             #[expect(unsafe_code, reason = "the address of the pool item's field")]
-            fn index_address(item: *mut Self) -> *mut $id {
+            unsafe fn index_address(item: *mut Self) -> *mut $id {
                 // SAFETY: The pool passes the address of an item; no reference is formed.
                 unsafe { &raw mut (*item).index }
             }
@@ -897,12 +901,20 @@ macro_rules! pool_record {
 pub(crate) use pool_record;
 
 /// The process-wide pool of a [`PoolRecord`], made at its first use and never freed, as the
-/// original's static, with no `PostDestructor`. Every operation runs under the
+/// original's static, with no `PostDestructor`.
+///
+/// Every operation runs under the
 /// module's contract: the game-state mutex serializes the pool.
-pub(crate) struct RecordPool<T: PoolRecord> {
+pub struct RecordPool<T: PoolRecord> {
     core: GameState<*mut PoolCore>,
     max_size: usize,
     marker: PhantomData<fn() -> T>,
+}
+
+impl<T: PoolRecord> std::fmt::Debug for RecordPool<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct(T::NAME).finish_non_exhaustive()
+    }
 }
 
 /// The pool's `allocate`: a record's bytes, not zeroed.
@@ -1059,14 +1071,14 @@ impl<T: PoolRecord> RecordPool<T> {
 
     /// `T::GetPoolSize()`.
     #[expect(unsafe_code, reason = "reads the live pool")]
-    pub(crate) fn pool_size(&self) -> usize {
+    pub fn pool_size(&self) -> usize {
         // SAFETY: The pool is never freed.
         unsafe { self.view().pool_size() }
     }
 
     /// `T::GetNumItems()`.
     #[expect(unsafe_code, reason = "reads the live pool")]
-    pub(crate) fn num_items(&self) -> usize {
+    pub fn num_items(&self) -> usize {
         // SAFETY: The pool is never freed.
         unsafe { self.view().num_items() }
     }

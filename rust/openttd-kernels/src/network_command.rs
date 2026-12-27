@@ -350,10 +350,9 @@ macro_rules! callbacks {
             non_upper_case_globals,
             reason = "the original's function names"
         )]
-        #[expect(dead_code, reason = "the callbacks' names, for the windows to post with")]
         impl CommandCallback {
             $($(#[$meta])* #[doc = concat!("`", stringify!($name), "`.")]
-            pub(crate) const $name: Self = Self(callback_index(stringify!($name)));)+
+            pub const $name: Self = Self(callback_index(stringify!($name)));)+
         }
         /// Typed list of all possible callbacks.
         static CALLBACKS: &[Callback] = &[$(callback!($($row)+)),+];

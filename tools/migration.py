@@ -263,9 +263,7 @@ def rust_configuration(build: Path) -> dict[str, Any]:
         width
     ):
         raise RuntimeError(f"{build}: Rust/C++ target metadata is inconsistent")
-    archive_name = (
-        "openttd_kernels.lib" if platform == "Windows" else "libopenttd_kernels.a"
-    )
+    archive_name = "openttd_gui.lib" if platform == "Windows" else "libopenttd_gui.a"
     if platform == "Windows" and (
         cache.get("RUST_CRT") != "static-release"
         or cache.get("CMAKE_MSVC_RUNTIME_LIBRARY") != "MultiThreaded"

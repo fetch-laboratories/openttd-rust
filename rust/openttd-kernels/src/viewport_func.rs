@@ -23,13 +23,17 @@ pub const TILE_HEIGHT_STEP: i32 = 50;
 /// `DoZoomInOutWindow` (`main_gui.cpp`): zooms a viewport in a window in or out. Returns true if
 /// the zoom level was changed. No button handling or what so ever is done, but the window's
 /// data is invalidated.
-pub(crate) fn do_zoom_in_out_window(how: ZoomStateChange, w: WindowRef) -> bool {
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
+pub fn do_zoom_in_out_window(how: ZoomStateChange, w: WindowRef) -> bool {
     (openers().do_zoom_in_out_window)(how.to_underlying(), w.as_ptr()) != 0
 }
 
 /// `ZoomInOrOutToCursorWindow` (`main_gui.cpp`): zooms the viewport of a window in or out, and keeps
 /// what is below the mouse in its place.
-pub(crate) fn zoom_in_or_out_to_cursor_window(r#in: bool, w: WindowRef) {
+pub fn zoom_in_or_out_to_cursor_window(r#in: bool, w: WindowRef) {
     if game_mode() != GameMode::GM_MENU {
         let (zoom, gui) = (w.viewport_data().zoom(), &settings_client().gui);
         if (r#in && zoom <= gui.zoom_min.get()) || (!r#in && zoom >= gui.zoom_max.get()) {

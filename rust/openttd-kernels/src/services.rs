@@ -174,7 +174,8 @@ impl ByteSpan {
         unsafe_code,
         reason = "a slice over native bytes whose lifetime the producing entry states"
     )]
-    pub(crate) unsafe fn bytes<'a>(self) -> &'a [u8] {
+    #[must_use]
+    pub unsafe fn bytes<'a>(self) -> &'a [u8] {
         // SAFETY: The caller's obligation: the span denotes live readable bytes for
         // the returned lifetime.
         unsafe { ffi_slice(self.data, self.size) }
@@ -376,7 +377,7 @@ pub fn fixture() -> Services {
 
 /// A live native `CommandCost` borrowed for the synchronous entry.
 #[derive(Clone, Copy)]
-pub(crate) struct Cost<'a>(
+pub struct Cost<'a>(
     pub(crate) *mut CommandCost,
     pub(crate) &'a CommandCostServices,
 );

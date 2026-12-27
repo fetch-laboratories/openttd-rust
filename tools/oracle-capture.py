@@ -32,6 +32,7 @@ import migration
 ROOT = migration.ROOT
 RECIPES = ROOT / "tools/oracle-recipes"
 KERNELS = ROOT / "rust/openttd-kernels/src"
+GUI = ROOT / "rust/openttd-gui/src"
 WIDTH = 100
 
 
@@ -361,7 +362,8 @@ def command_arguments(lines: Sequence[str]) -> list[str]:
 
 @dataclass(frozen=True)
 class Recipe:
-    oracle: str
+    # Below the core crate's sources, or a whole path.
+    oracle: str | Path
     # The retired fixture as `commit:path`, or None when the patch creates the program.
     fixture: str | None
     convert: Callable[[Sequence[str]], list[str]]
@@ -1001,7 +1003,7 @@ RECIPE: dict[str, Recipe] = {
         ),
     ),
     "window_descs": Recipe(
-        oracle="window/desc-oracle.txt",
+        oracle=GUI / "desc-oracle.txt",
         fixture=None,
         convert=list,
         debugger="window_descs.py",

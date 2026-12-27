@@ -100,10 +100,7 @@ fn encode<'t>(
 
 /// `GetString(string, args...)`: get a parsed string with most special stringcodes replaced
 /// by the string parameters.
-pub(crate) fn get_string<const N: usize>(
-    string: StringID,
-    args: [StringParameterData<'_>; N],
-) -> Vec<u8> {
+pub fn get_string<const N: usize>(string: StringID, args: [StringParameterData<'_>; N]) -> Vec<u8> {
     let mut params = args.map(StringParameter::from);
     get_string_with_params(string, &mut params)
 }

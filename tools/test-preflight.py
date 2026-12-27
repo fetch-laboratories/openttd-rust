@@ -3969,7 +3969,7 @@ class Fathom1170RegressionTests(unittest.TestCase):
             build.mkdir()
             target = "x86_64-unknown-linux-gnu"
             target_dir = build / "cargo"
-            archive = target_dir / target / "release" / "libopenttd_kernels.a"
+            archive = target_dir / target / "release" / "libopenttd_gui.a"
             (build / "CMakeCache.txt").write_text(
                 f"RUST_TARGET:STRING={target}\n"
                 "RUST_PLATFORM:STRING=Linux\n"
@@ -3997,7 +3997,7 @@ class Fathom1170RegressionTests(unittest.TestCase):
             ):
                 reason = module.stale_build("origin/rust-migration")
                 self.assertIn("incomplete", reason)
-                self.assertIn("libopenttd_kernels.a", reason)
+                self.assertIn("libopenttd_gui.a", reason)
                 archive.parent.mkdir(parents=True)
                 archive.write_text("")
                 reason = module.stale_build("origin/rust-migration")

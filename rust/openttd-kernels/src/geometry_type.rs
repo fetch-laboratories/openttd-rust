@@ -101,7 +101,8 @@ impl Rect {
     }
 
     /// `Shrink(other)`: copy and shrink `Rect` by a `RectPadding`.
-    pub(crate) fn shrink(self, other: RectPadding) -> Self {
+    #[must_use]
+    pub fn shrink(self, other: RectPadding) -> Self {
         self.shrink_across(other, other)
     }
 
@@ -127,7 +128,8 @@ impl Rect {
 
     /// `Indent`: copy `Rect` and indent it from its position, at the end of `Rect`, i.e. on right,
     /// if `end` is set.
-    pub(crate) const fn indent(self, indent: i32, end: bool) -> Self {
+    #[must_use]
+    pub const fn indent(self, indent: i32, end: bool) -> Self {
         if end {
             self.with_x(self.left, self.right.wrapping_sub(indent))
         } else {
@@ -197,12 +199,12 @@ impl RectPadding {
     };
 
     /// `Horizontal`: get total horizontal padding.
-    pub(crate) const fn horizontal(self) -> u32 {
+    pub const fn horizontal(self) -> u32 {
         self.left as u32 + self.right as u32
     }
 
     /// `Vertical`: get total vertical padding.
-    pub(crate) fn vertical(self) -> u32 {
+    pub fn vertical(self) -> u32 {
         u32::from(self.top) + u32::from(self.bottom)
     }
 }

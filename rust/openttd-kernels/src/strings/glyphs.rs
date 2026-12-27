@@ -278,9 +278,11 @@ fn get_param_max_digits(count: u32, size: FontSize) -> u64 {
 }
 
 /// `GetParamMaxValue`: get some number that is suitable for string size computations.
+///
 /// `max_value` is the biggest value which shall be displayed. For the result only the number of
 /// digits of it matter. `min_count` is the minimum number of digits independent of it.
-pub(crate) fn get_param_max_value(mut max_value: u64, min_count: u32, size: FontSize) -> u64 {
+#[must_use]
+pub fn get_param_max_value(mut max_value: u64, min_count: u32, size: FontSize) -> u64 {
     let mut num_digits = 1;
     while max_value >= 10 {
         num_digits += 1;

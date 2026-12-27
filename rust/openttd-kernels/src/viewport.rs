@@ -246,7 +246,7 @@ fn vehicle_place(vp: &Viewport, vehicle: VehicleID) -> Point {
 
 /// What a new viewport shows.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ViewportFocus {
+pub enum ViewportFocus {
     /// The tile, or the centre of the main view for `INVALID_TILE`.
     Tile(TileIndex),
     /// The vehicle, which the view follows.

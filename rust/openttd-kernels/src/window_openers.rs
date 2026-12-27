@@ -5,8 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The functions of windows that are still C++ and that Rust calls, one table for all. Each entry
-//! goes when the window it opens is ported.
+//! The functions of windows that are still C++ and that Rust calls, one table for all. When its
+//! window is ported an entry goes, or moves to `RustWindows` (`window/installed.rs`) if the core
+//! calls it.
 //!
 //! Every entry is a synchronous call that can run handlers of windows, so no borrow of game or
 //! window state lasts over one. The Rust function of each entry stands in the module of its

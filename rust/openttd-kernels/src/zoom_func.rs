@@ -36,7 +36,8 @@ pub(crate) fn un_scale_gui(value: i32) -> i32 {
 }
 
 /// `ScaleZoomGUI`: scale zoom level relative to GUI zoom.
-pub(crate) fn scale_zoom_gui(value: ZoomLevel) -> ZoomLevel {
+#[must_use]
+pub fn scale_zoom_gui(value: ZoomLevel) -> ZoomLevel {
     let scaled =
         value.to_underlying() + (gui_zoom().to_underlying() - ZoomLevel::Normal.to_underlying());
     clamp(

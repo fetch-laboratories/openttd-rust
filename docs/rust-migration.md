@@ -6,7 +6,7 @@ Local builds, checks, and harness. CI: [ci.md](ci.md).
 
 - Fork/`origin`: `https://github.com/fetch-laboratories/openttd-rust`; `upstream`: `https://github.com/OpenTTD/OpenTTD.git`; branch: `rust-migration`.
 - Original: OpenTTD 15.3 (`14ec60f248547d4d062a1160f0fc26d742319888`, `migration/baseline.json`). Reference: `.local/reference/openttd`, `.local/build-reference` (main checkout). Candidate: `build-rust/openttd-rust`.
-- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-gui-input` (preloaded by the [`gui-*` scenarios](#windows-gui-)), `openttd-kernels` (staticlib), `openttd-strgen` (the language compiler `strgen`).
+- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-gui` (the windows, above `openttd-kernels`; its staticlib is the one Rust archive of the game and holds both), `openttd-gui-input` (preloaded by the [`gui-*` scenarios](#windows-gui-)), `openttd-kernels` (the rest of the game, which names no window), `openttd-strgen` (the language compiler `strgen`).
 - Read original: `python3 tools/migration.py original show FILE[:A-B] | grep PATTERN [PATH ...] | path`. Direct CMake needs `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
 
 ## Prerequisites and host

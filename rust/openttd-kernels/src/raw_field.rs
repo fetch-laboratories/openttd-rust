@@ -44,15 +44,16 @@ macro_rules! write_field {
 ///
 /// A path after the pointer (`members`, `members.airport`) leads to the fields. A row is `get`
 /// for a field Rust only reads, `set` for one it only stores, or `both`, and is `pub(crate)`
-/// unless `@private` precedes it. `as base` and `as underlying` convert between the accessor's
-/// type and the integer the record stores. Doc lines go to the reader, or to a `set` row's store.
+/// unless `@private` or `@public` precedes it, the latter for `gui_api.rs`. `as base` and
+/// `as underlying` convert between the accessor's type and the integer the record stores. Doc
+/// lines go to the reader, or to a `set` row's store.
 macro_rules! record_accessors {
     (@rows $get:tt $set:tt $ptr:expr, $prefix:tt;
-        $($(#[$doc:meta])* $(@$private:ident)? $kind:ident $field:ident $(, $setter:ident)?:
+        $($(#[$doc:meta])* $(@$scope:ident)? $kind:ident $field:ident $(, $setter:ident)?:
             $type:ty $(as $conversion:ident)?;)*
     ) => {
         $($crate::raw_field::record_accessors!(
-            @$kind [$($private)?] [$(#[$doc])*] $get $set $ptr, $prefix
+            @$kind [$($scope)?] [$(#[$doc])*] $get $set $ptr, $prefix
             $field $(, $setter)?: $type, [$($conversion)?]
         );)*
     };
@@ -62,9 +63,12 @@ macro_rules! record_accessors {
     (@to [] $value:expr) => { $value };
     (@to [base] $value:expr) => { $value.base() };
     (@to [underlying] $value:expr) => { $value.to_underlying() };
-    // A row's visibility: `pub(crate)`, or the module alone where the row says `@private`.
+    // A row's visibility: `pub(crate)`, or what `@public` or `@private` says.
     (@$kind:ident [] $($rest:tt)*) => {
         $crate::raw_field::record_accessors!(@$kind {pub(crate)} $($rest)*);
+    };
+    (@$kind:ident [public] $($rest:tt)*) => {
+        $crate::raw_field::record_accessors!(@$kind {pub} $($rest)*);
     };
     (@$kind:ident [private] $($rest:tt)*) => {
         $crate::raw_field::record_accessors!(@$kind {} $($rest)*);
