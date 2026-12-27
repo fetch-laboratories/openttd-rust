@@ -195,6 +195,10 @@ pub mod linkgraph_type;
 mod livery;
 mod local_time;
 mod lrucache;
+#[cfg(feature = "liblzma")]
+mod lzma;
+#[cfg(feature = "lzo")]
+mod lzo;
 mod map;
 mod map_func;
 mod map_type;
@@ -451,6 +455,7 @@ mod station_lifecycle;
 mod station_map;
 mod station_service;
 pub mod station_type;
+mod statusbar_gui;
 mod std_sort;
 mod stdio;
 mod story_base;

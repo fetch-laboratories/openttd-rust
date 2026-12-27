@@ -30,11 +30,6 @@ use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
 
-#[repr(C)]
-pub struct LifecycleServices {
-    pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
-}
-
 /// `for (TileIndex tile : area)`, through the shared orthogonal tile iterator. The map
 /// width is a power of two.
 pub(super) fn tiles(area: TileArea, size_x: u32, mut operation: impl FnMut(TileIndex)) {
@@ -48,7 +43,7 @@ pub(super) fn tiles(area: TileArea, size_x: u32, mut operation: impl FnMut(TileI
 /// # Safety
 /// `owner` is a live industry of the pool, whose slot is still published. Tables/map are valid for
 /// the call. No callback destroys this industry.
-pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &LifecycleServices) {
+pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services) {
     // `CleaningPool()`: cleaning drops the records alone and does not come here.
     let area = super::location(i);
     // Industry can also be destroyed when not fully initialized.
@@ -136,7 +131,7 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
             0,
         );
         delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRIES, u32::from(id.base()));
-        (&*(w.subsidies)()).delete_with(crate::source_type::Source::industry(id));
+        crate::subsidy::Services::delete_with(crate::source_type::Source::industry(id));
         crate::cargo_storage::CargoPacket::invalidate_all_from_source(
             crate::source_type::Source::industry(id),
         );

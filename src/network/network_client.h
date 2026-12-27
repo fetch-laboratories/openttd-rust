@@ -13,12 +13,20 @@
 #include "network_internal.h"
 #include "../rust/network_client_ffi.h"
 
+/** The bytes of a savegame that the server sends, which Rust appends to, takes and frees. */
+struct NetworkMapBuffer : RustVector<uint8_t> {
+	NetworkMapBuffer() : RustVector<uint8_t>{nullptr, 0, 0} {}
+	NetworkMapBuffer(const NetworkMapBuffer &) = delete;
+	NetworkMapBuffer &operator=(const NetworkMapBuffer &) = delete;
+	~NetworkMapBuffer() { openttd_rust_network_map_free(this); }
+};
+
 /** Class for handling the client side of the game connection. */
 class ClientNetworkGameSocketHandler : public NetworkGameSocketHandler {
 private:
 	std::unique_ptr<class NetworkAuthenticationClientHandler> authentication_handler = nullptr; ///< The handler for the authentication.
 	std::string connection_string; ///< Address we are connected to.
-	std::shared_ptr<struct PacketReader> savegame = nullptr; ///< Packet reader for reading the savegame.
+	std::optional<NetworkMapBuffer> savegame; ///< The bytes of the savegame, while the server sends it.
 
 	/** Status of the connection with the server. */
 	enum ServerStatus : uint8_t {

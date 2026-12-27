@@ -815,7 +815,7 @@ impl StructHandler for SlCompanyOldEconomy {
     )]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         if !version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
-            let length = get_struct_list_length(services, usize::from(u8::MAX))?;
+            let length = get_struct_list_length(usize::from(u8::MAX))?;
             write_field!(finances(object), num_valid_stat_ent, length as u8);
         }
         let count = read_field!(finances(object), num_valid_stat_ent);
@@ -878,9 +878,7 @@ static COMPANY_LIVERIES_COMPAT: [SaveLoadCompat; 3] =
 const LS_END: usize = LiveryScheme::LS_END.to_underlying() as usize;
 
 /// `GetNumLiveries`: get the number of liveries used by this savegame version.
-fn get_num_liveries(
-    services: &OpenTTDSaveLoadServices,
-) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+fn get_num_liveries() -> Result<usize, OpenTTDRustSaveLoadStatus> {
     if version_before(SaveLoadVersion::SLV_63) {
         return Ok(LS_END - 4);
     }
@@ -891,7 +889,7 @@ fn get_num_liveries(
         return Ok(LS_END);
     }
     /* Read from the savegame how long the list is. */
-    get_struct_list_length(services, LS_END)
+    get_struct_list_length(LS_END)
 }
 
 /// The conversions of a loaded livery `i` from before `SLV_GROUP_LIVERIES`.
@@ -947,7 +945,7 @@ impl StructHandler for SlCompanyLiveries {
         reason = "converts the live record's liveries between codec calls"
     )]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let num_liveries = get_num_liveries(services)?;
+        let num_liveries = get_num_liveries()?;
         let update = version_before(SaveLoadVersion::SLV_GROUP_LIVERIES);
         let c = object.cast::<Company>();
 
@@ -997,7 +995,7 @@ impl StructHandler for SlAllowListData {
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let c = CompanyRef(object.cast());
-        let mut count = get_struct_list_length(services, u32::MAX as usize)?;
+        let mut count = get_struct_list_length(u32::MAX as usize)?;
         while count > 0 {
             count -= 1;
             let mut key: Vec<u8> = Vec::new();
@@ -1406,12 +1404,8 @@ pub extern "C" fn openttd_rust_load_check_companies() -> *const NativeVec<LoadCh
 }
 
 /// `companies.clear()`, for `LoadCheckData::Clear`.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and clears the process-wide list"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_load_check_companies_clear() {
+#[expect(unsafe_code, reason = "clears the process-wide list")]
+pub(crate) fn load_check_companies_clear() {
     // SAFETY: The game-state mutex serializes the list, and the window reads it afresh for
     // each drawing.
     unsafe { (*LOAD_CHECK_COMPANIES.get()).clear() };
@@ -1421,7 +1415,7 @@ pub extern "C" fn openttd_rust_load_check_companies_clear() {
 /// company of an index stays.
 #[expect(unsafe_code, reason = "extends the process-wide list")]
 fn add_load_check_company(index: u32, company: Box<Company>) {
-    // SAFETY: As `openttd_rust_load_check_companies_clear`.
+    // SAFETY: As `load_check_companies_clear`.
     let companies = unsafe { &mut *LOAD_CHECK_COMPANIES.get() };
     if let Err(position) = companies.binary_search_by_key(&index, |c| c.index) {
         companies.insert(position, LoadCheckCompany { index, company });
@@ -1495,7 +1489,7 @@ impl RustChunkHandler for PlyrChunkHandler {
         let slt = sl_compat_table_header(services, &row.description(), &COMPANY_SL_COMPAT)?;
         let s = crate::command_post::company();
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let c = new_company_at(s, index).map_err(corrupt)?;
             row.load(services, c, &slt)?;
             set_company_colour(c.index(), c.colour());
@@ -1507,7 +1501,7 @@ impl RustChunkHandler for PlyrChunkHandler {
         let row = CompanyRow::new();
         let slt = sl_compat_table_header(services, &row.description(), &COMPANY_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let mut company: Box<Company> = Box::default();
             row.load(services, CompanyRef(&raw mut *company), &slt)?;
 

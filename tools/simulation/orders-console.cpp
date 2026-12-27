@@ -355,16 +355,42 @@ extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 	IConsole::CmdRegister("orders_scenario", OrdersScenario);
 }
 
+/** The two globals of a client, while a savegame is converted for one. */
+struct OrdersClient {
+	Backup<bool> networking{_networking, true};
+	Backup<bool> server{_network_server, false};
+	size_t before = BackupCount();
+	void Finish()
+	{
+		fmt::print(stderr, "ORDERS client-fixups {} {}\n", this->before, BackupCount());
+		this->server.Restore();
+		this->networking.Restore();
+	}
+};
+
+#ifdef WITH_RUST
+extern "C" void openttd_test_observe_after_load(void (*observer)(uint8_t entering));
+static std::optional<OrdersClient> _orders_client;
+[[maybe_unused]] static const bool _orders_observing = [] {
+	if (std::getenv("OPENTTD_ORDERS_CLIENT") == nullptr) return false;
+	openttd_test_observe_after_load([](uint8_t entering) {
+		if (entering != 0) {
+			_orders_client.emplace();
+		} else {
+			_orders_client->Finish();
+			_orders_client.reset();
+		}
+	});
+	return true;
+}();
+#else
 extern "C" bool __real__Z13AfterLoadGamev();
 extern "C" bool __wrap__Z13AfterLoadGamev()
 {
 	if (std::getenv("OPENTTD_ORDERS_CLIENT") == nullptr) return __real__Z13AfterLoadGamev();
-	Backup<bool> networking(_networking, true);
-	Backup<bool> server(_network_server, false);
-	size_t before = BackupCount();
+	OrdersClient client;
 	bool okay = __real__Z13AfterLoadGamev();
-	fmt::print(stderr, "ORDERS client-fixups {} {}\n", before, BackupCount());
-	server.Restore();
-	networking.Restore();
+	client.Finish();
 	return okay;
 }
+#endif

@@ -7,7 +7,7 @@ Implementers run their PRs through review and the merge queue under [PR lifecycl
 A merge is one merged PR on first-parent `origin/rust-migration` since adopting the merge queue.
 
 - Queue an owner's porting checkpoint (then continue in a fresh PR on the same issue) only when it removes ≥100 fork C++ lines net (including `tools/`, `src/tests`)—or is a planned zero-C++-delta harness/Rust evidence PR—leaves no moved field behind a service, has no boundary design fault, and passes review. A checkpoint increasing fork C++ takes the [cost decision](planning.md#cost-decisions) first.
-- Claim only delivered scope. Small maintenance items may batch in one PR.
+- Claim only delivered scope. Small low-conflict items that each pass independent review (maintenance/cleanup sweeps, workflow edits that otherwise pay bootstrap Full, or small independent leaf ports under ~2,000 changed lines) may combine into one batch PR so CI and the merge queue run once (as in #1469 and #1477); root verifies each constituent PR's review and conflict-free assembly before queueing. Do not batch full-size ports that conflict or obscure CI failures.
 - Open as many component branches as the [slots](team.md#slots) carry; queue reviewed work first; branch from `rust-migration` unless a roadmap dependency exists.
 - Shared accessors/services are not dependencies: first PR adds typed form, others adopt on base update. Root lands shared multi-draft fixes once from `rust-migration`.
 - A `src/`-wide sweep merges before other `src/` changes. Reviewed PRs gain no new scope or post-review conditions unless needed to merge correctly.
@@ -16,7 +16,7 @@ A merge is one merged PR on first-parent `origin/rust-migration` since adopting 
 
 Each time an agent reports, look at the merge queue, the green PRs that are not in it, `python3 tools/migration.py slots`, and any job far over its usual time. An empty queue beside finished PRs, a held slot that compiles nothing or a job with no output is a fault: trace it at once. A tools fault that holds merges or leaves a slot idle is fixed at once, outside the [batch](planning.md#selection).
 
-- A PR that deletes functions others call merges first, since each PR that gets ahead of it can break it. Later ports take the base once, after the PRs ahead have landed.
+- A PR that deletes functions others call merges first, since each PR that gets ahead of it can break it. Later ports take the base once, after the PRs ahead have landed, at their next [base-update point](workflow.md#integration): a note that a PR has landed orders no merge.
 - Dispatch a port on `rust-migration`. Only one that needs another PR's code to build starts on that PR's reviewed head; a conflict with an open PR is resolved once that PR is queued ([taking a PR ahead](workflow.md#integration)), so name no draft's or ready PR's head to merge.
 
 ### Merge stops
@@ -37,7 +37,6 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 | Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence` and run housekeeping. A failed push `Quick validation` [stops merges](#merge-stops). |
 | Every 10th merge | Routine agent; root decides | `gh workflow run ci-build.yml --ref rust-migration`; `red` [stops merges](#merge-stops). |
 | Every 12th merge | Root | Stocktake: `port-metrics.py --whole-fork`, `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections); half the scenarios per job, to stay under the 2-hour limit), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection). |
-| Phase-2 exit | Root | Memory check of #1533 ([deep checks](deep-checks.md#policy)) |
 
 ## CI administration
 

@@ -4,18 +4,19 @@
 #![deny(unsafe_code)]
 
 use super::chunks::{self, RustChunkHandler};
+use super::saveload_filter::{LoadFilter, SaveLoadError};
 use super::{
     OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, Status, codec, dumper_close,
-    dumper_open, dumper_size, shared,
+    dumper_open, dumper_size, reader_close, reader_open, set_minor_version, shared,
 };
-use std::ffi::c_void;
 
 /// The reader's end of input: a refill reads nothing.
-#[allow(unsafe_code, reason = "the codec's count output")]
-extern "C" fn end_of_input(_: *mut c_void, _: *mut u8, _: usize, read: *mut usize) -> bool {
-    // SAFETY: The codec passes its writable count.
-    unsafe { *read = 0 };
-    true
+struct EndOfInput;
+impl LoadFilter for EndOfInput {
+    fn read(&mut self, _: &mut [u8]) -> Result<usize, SaveLoadError> {
+        Ok(0)
+    }
+    fn reset(&mut self) {}
 }
 
 /// `GetRustSpriteGroupServices()` for the tests: the test table, made once for the test binary.
@@ -28,9 +29,30 @@ pub(crate) extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegrou
 
 /// The test codec, with the version of the file it reads or writes.
 pub(crate) struct TestCodec {
-    version: Box<u16>,
-    minor_version: Box<u8>,
     shared_services: Box<crate::services::Services>,
+}
+
+/// Bind the control's table for the test's process: `shared` with empty pools, and otherwise the
+/// test table.
+pub(crate) fn bind_control(shared: &crate::services::Services) {
+    use crate::test_kit::leak;
+    let table = OpenTTDSaveLoadServices {
+        orders: leak(crate::orders::Leaves {
+            scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
+                pool: crate::test_tables::NO_VEHICLES,
+                ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+            }),
+            // No order lists either: an empty pool is the same for every item.
+            pool: crate::test_tables::NO_VEHICLES,
+            ..crate::test_tables::ORDERS
+        }),
+        shared: leak(crate::services::Services {
+            company_identity: crate::test_kit::no_companies,
+            ..*shared
+        }),
+        ..OpenTTDSaveLoadServices::TEST_TABLE
+    };
+    super::control::bind(leak(table));
 }
 
 /// The outcome of a load: its status, the corruption message and the bytes left unread.
@@ -44,32 +66,20 @@ impl TestCodec {
     /// Take the codec for a file of `version`.
     pub(crate) fn new(version: SaveLoadVersion) -> Self {
         crate::debug::tests::take();
-        let mut codec = Self {
-            version: Box::new(version.0),
-            minor_version: Box::new(0),
+        super::set_version(version);
+        set_minor_version(0);
+        Self {
             shared_services: Box::new(crate::services::Services {
                 sprite_groups: test_sprite_groups,
                 ..crate::services::fixture()
             }),
-        };
-        let (version, minor) = (&raw mut *codec.version, &raw const *codec.minor_version);
-        shared(|s| {
-            s.version = version;
-            s.minor_version = minor;
-        });
-        codec
+        }
     }
 
-    /// The file's version becomes `version`.
-    pub(super) fn set_version(&mut self, version: SaveLoadVersion) {
-        *self.version = version.0;
-    }
-
-    /// The services the chunks run with: memory input that ends and the shared test table.
+    /// The services the chunks run with: the shared test table.
     pub(crate) fn services(&self) -> OpenTTDSaveLoadServices {
         OpenTTDSaveLoadServices {
             shared: &raw const *self.shared_services,
-            read: end_of_input,
             ..OpenTTDSaveLoadServices::TEST_TABLE
         }
     }
@@ -135,9 +145,10 @@ impl TestCodec {
         let mut bytes = bytes.to_vec();
         let start = bytes.as_mut_ptr();
         let len = bytes.len();
+        reader_open(Box::new(EndOfInput));
         codec(|c| {
             c.read = len;
-            c.error.clear();
+            c.error.extra_msg.clear();
             c.shared.read_cursor = start;
             c.shared.read_end = start.wrapping_add(len);
             c.shared.next_offs = 0;
@@ -148,12 +159,8 @@ impl TestCodec {
         });
         let status = f(services);
         let unread = shared(|s| s.read_end as usize - s.read_cursor as usize);
-        let error = codec(|c| {
-            c.read = 0;
-            c.shared.read_cursor = std::ptr::null_mut();
-            c.shared.read_end = std::ptr::null_mut();
-            std::mem::take(&mut c.error)
-        });
+        reader_close();
+        let error = codec(|c| std::mem::take(&mut c.error.extra_msg));
         Loaded {
             status,
             error,

@@ -47,7 +47,6 @@ void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, u
 /** The place on the map under the cursor, or (-1, -1) for none. */
 void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
-uint8_t OPENTTD_RUST_CALL openttd_rust_handle_viewport_clicked(const ViewportRecord *vp, int32_t x, int32_t y);
 /** Press or release the button of a window that places something: whether it is pressed now. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
 /** Update the status of the zoom-buttons according to the zoom-level of the viewport. */
@@ -79,7 +78,6 @@ void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window_for_tile_under_cursor();
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
 void OPENTTD_RUST_CALL openttd_rust_update_viewport_position(OpenTTDWindow *w, uint32_t delta_ms);
-uint8_t OPENTTD_RUST_CALL openttd_rust_vp_handle_place_sizing_drag();
 void OPENTTD_RUST_CALL openttd_rust_vp_select_tiles_with_method(int32_t x, int32_t y, uint8_t method);
 void OPENTTD_RUST_CALL openttd_rust_vp_set_place_sizing_limit(int32_t limit);
 void OPENTTD_RUST_CALL openttd_rust_vp_set_presize_range(uint32_t from, uint32_t to);

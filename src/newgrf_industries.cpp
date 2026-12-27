@@ -143,7 +143,6 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 {
 	static const OpenTTDIndustryResolverServices services{
 		.shared = &GetRustSharedServices(),
-		.lifecycle = &GetIndustryLifecycleRustServices(),
 		.tile = &GetIndustryTileServices(),
 		.unhandled = [](uint8_t variable, bool tile, bool missing, uint16_t callback) noexcept {
 			if (missing) Debug(grf, 1, "Unhandled variable 0x{:X} (no available industry) in callback 0x{:x}", variable, callback);

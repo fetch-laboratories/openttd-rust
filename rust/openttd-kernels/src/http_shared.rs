@@ -7,9 +7,9 @@
 
 //! `network/core/http_shared.h`: shared functions for implementations of HTTP requests.
 //!
-//! Safety contract: a request's callback runs on the game's thread only. Another thread, the
-//! worker of `http_curl.rs` or one of `WinHTTP`, only adds to the queue, waits for it, reads
-//! `cancelled` or frees the callback, which holds nothing bound to a thread.
+//! A request's callback runs on the game's thread only. Another thread, the worker of
+//! `http_curl.rs` or one of `WinHTTP`, only adds to the queue, waits for it, reads `cancelled` or
+//! frees the callback, which is `Send`.
 
 use crate::debug::lock;
 use crate::http::HttpCallback;
@@ -28,26 +28,19 @@ enum Item {
 pub(crate) struct HttpThreadSafeCallback {
     /// Whether the game has asked to cancel the transfer.
     pub(crate) cancelled: AtomicBool,
-    /// The callback to send data back on.
-    callback: Box<dyn HttpCallback>,
+    /// The callback to send data back on. Only [`Self::handle_queue`] locks it.
+    callback: Mutex<Box<dyn HttpCallback>>,
     /// Queue of data to send back.
     queue: Mutex<Vec<Item>>,
     /// Condition variable to wait for the queue to be empty.
     queue_cv: Condvar,
 }
 
-// SAFETY: The module's contract: other threads call none of the callback's functions.
-#[expect(unsafe_code, reason = "the callback's functions stay on one thread")]
-unsafe impl Send for HttpThreadSafeCallback {}
-// SAFETY: As above.
-#[expect(unsafe_code, reason = "the callback's functions stay on one thread")]
-unsafe impl Sync for HttpThreadSafeCallback {}
-
 impl HttpThreadSafeCallback {
     fn new(callback: Box<dyn HttpCallback>) -> Self {
         Self {
             cancelled: AtomicBool::new(false),
-            callback,
+            callback: Mutex::new(callback),
             queue: Mutex::new(Vec::new()),
             queue_cv: Condvar::new(),
         }
@@ -65,8 +58,9 @@ impl HttpThreadSafeCallback {
 
     /// `HandleQueue`: process everything on the queue. Should be called from the game thread.
     fn handle_queue(&self) {
+        let callback = lock(&self.callback);
         self.cancelled
-            .store(self.callback.is_cancelled(), Ordering::SeqCst);
+            .store(callback.is_cancelled(), Ordering::SeqCst);
 
         // The lock is held while the callbacks run: a worker that waits for the empty queue
         // starts the next request only after the game has handled this one.
@@ -74,8 +68,8 @@ impl HttpThreadSafeCallback {
 
         for item in queue.drain(..) {
             match item {
-                Item::Failure => self.callback.on_failure(),
-                Item::Data(data) => self.callback.on_receive_data(data.as_deref()),
+                Item::Failure => callback.on_failure(),
+                Item::Data(data) => callback.on_receive_data(data.as_deref()),
             }
         }
 

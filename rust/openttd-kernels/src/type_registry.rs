@@ -1004,13 +1004,6 @@ pub(crate) fn push_rail_type_label(lo: LabelObject<RailTypeLabel>) {
     with_registry(|r| r.railtype_list.push(lo));
 }
 
-/// Shim for `ClearRailTypeLabelList`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_saved_clear() {
-    clear_rail_type_label_list();
-}
-
 /// `_roadtype_list.reserve(ROADTYPE_END)`, of the `ROTT` chunk's `Load`.
 pub(crate) fn reserve_road_type_label_list() {
     with_registry(|r| {
@@ -1022,13 +1015,6 @@ pub(crate) fn reserve_road_type_label_list() {
 /// `_roadtype_list.push_back(lo)`, of the `ROTT` chunk's `Load`.
 pub(crate) fn push_road_type_label(lo: LabelObject<RoadTypeLabel>) {
     with_registry(|r| r.roadtype_list.push(lo));
-}
-
-/// Shim for `ClearRoadTypeLabelList`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_saved_clear() {
-    clear_road_type_label_list();
 }
 
 crate::abi::layouts! {

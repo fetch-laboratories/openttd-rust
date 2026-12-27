@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check shared cache provenance and explicit return to ordinary CMake mode."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -227,6 +228,19 @@ class CompileCheckCacheTests(unittest.TestCase):
         (self.root / "src/rust/owned_table.h").unlink()
         self.assertEqual(self.compile(), (0, "hit"))
 
+    def test_a_namesake_no_search_reaches_is_preprocessed_not_compiled(
+        self,
+    ) -> None:
+        # As a port deletes src/window.cpp, which the reference also has: every
+        # probe compiled again on each such merge (#1572).
+        self.write("src/other/value.h", "#error unread\n")
+        self.assertEqual(self.compile(), (0, "miss"))
+        (self.root / "src/other/value.h").unlink()
+        self.assertEqual(self.compile(), (0, "hit"))
+        self.assertIn("preprocessed_cache_hit", self.log.read_text().splitlines())
+        self.assertEqual(self.compile(), (0, "hit"))
+        self.assertIn("direct_cache_hit", self.log.read_text().splitlines())
+
     def test_a_new_header_shadowing_the_systems_is_compiled(self) -> None:
         self.write("tools/fixture.cpp", "#include <stdlib.h>\nint used = abs(1);\n")
         self.assertEqual(self.compile(), (0, "miss"))
@@ -281,6 +295,142 @@ class CompileCheckCacheTests(unittest.TestCase):
         self.assertIn("direct_cache_hit", self.log.read_text().splitlines())
         self.write("tools/sim/value.h", "inline int other = 1;\n")
         self.assertNotEqual(code(), 0)
+
+    def worktree(self, name: str) -> Path:
+        """A worktree of its own beside the others, with one fixture that reads
+        a record header from a folder of the worktree that only CPATH names."""
+        root = self.root / name
+        for path, text in (
+            ("build-rust/generated-abi/record.h", "struct R {};\n"),
+            ("tools/fixture.cpp", '#include "record.h"\nR r;\n'),
+        ):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+        self.enterContext(patch.object(migration, "ROOT", root))
+        self.enterContext(patch.object(probe, "ROOT", root))
+        return root
+
+    def uses(self) -> str:
+        counted = Counter(self.log.read_text().splitlines())
+        self.log.unlink()
+        return next(
+            use
+            for use in ("direct_cache_hit", "preprocessed_cache_hit", "cache_miss")
+            if counted[use]
+        )
+
+    def test_a_second_worktree_hits_the_firsts_compile(self) -> None:
+        # CPATH names the worktree's own ABI headers; ccache hashed it as it
+        # stood, so every worktree compiled each probe again (#1572).
+        found = []
+        for name in ("one", "two"):
+            with self.subTest(worktree=name):
+                root = self.worktree(name)
+                env = self.env | {"CPATH": str(root / "build-rust/generated-abi")}
+                argv, env = probe.cached(
+                    ["g++", "-fsyntax-only", "tools/fixture.cpp"], env, root
+                )
+                self.assertNotIn("CPATH", env)
+                subprocess.run(argv, cwd=root, env=env, check=True)
+                found.append(self.uses())
+        self.assertEqual(found, ["cache_miss", "direct_cache_hit"])
+
+    def test_a_second_worktree_hits_an_adapter_built_against_another_tree(
+        self,
+    ) -> None:
+        # The reference build is outside every worktree (#1572).
+        from simulation import console_adapter
+
+        build = self.root / "build-reference"
+        (build / "src").mkdir(parents=True)
+        (build / "src/console_gui.cpp").write_text("")
+        (build / "compile_commands.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "directory": str(build),
+                        "file": str(build / "src/console_gui.cpp"),
+                        "command": "g++ -o CMakeFiles/console_gui.cpp.o -c "
+                        + str(build / "src/console_gui.cpp"),
+                    }
+                ]
+            )
+        )
+        found = []
+        for name in ("one", "two"):
+            with self.subTest(worktree=name):
+                root = self.worktree(name)
+                env = self.env | {"CPATH": str(root / "build-rust/generated-abi")}
+                self.enterContext(patch.dict(os.environ, PROBE_COMPILE_ONLY="fresh"))
+                console_adapter.console_adapter(
+                    build,
+                    root / ".local/adapter",
+                    env,
+                    root / "tools/fixture.cpp",
+                    "fixture",
+                )
+                found.append(self.uses())
+        self.assertEqual(found, ["cache_miss", "direct_cache_hit"])
+
+    def test_an_adapter_reads_a_relative_folder_from_its_build(self) -> None:
+        # The review of #1585: run from the worktree, a relative CPATH folder
+        # named the worktree's header, not the build's.
+        from simulation import console_adapter
+
+        build = self.root / "build-reference"
+        for path, text in (
+            ("src/console_gui.cpp", ""),
+            ("overlay/record.h", "struct R {};\n"),
+        ):
+            (build / path).parent.mkdir(parents=True, exist_ok=True)
+            (build / path).write_text(text)
+        (build / "compile_commands.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "directory": str(build),
+                        "file": str(build / "src/console_gui.cpp"),
+                        "command": "g++ -o CMakeFiles/console_gui.cpp.o -c "
+                        + str(build / "src/console_gui.cpp"),
+                    }
+                ]
+            )
+        )
+        root = self.worktree("one")
+        (root / "overlay").mkdir()
+        (root / "overlay/record.h").write_text("#error the worktree's\n")
+        self.enterContext(patch.dict(os.environ, PROBE_COMPILE_ONLY="fresh"))
+        # Its re-check: CPLUS_INCLUDE_PATH, which GCC reads as -isystem folders.
+        # Its closure check: a host without ccache.
+        for variable in ("CPATH", "CPLUS_INCLUDE_PATH"):
+            for ccache in (True, False):
+                with (
+                    self.subTest(variable=variable, ccache=ccache),
+                    patch.object(
+                        probe.shutil,
+                        "which",
+                        side_effect=shutil.which if ccache else lambda *_, **__: None,
+                    ),
+                ):
+                    console_adapter.console_adapter(
+                        build,
+                        root / ".local/adapter",
+                        self.env | {variable: "overlay"},
+                        root / "tools/fixture.cpp",
+                        "fixture",
+                    )
+        # A relative path in the command itself keeps the build's folder too.
+        self.assertEqual(
+            probe.compile_folder(["ccache", "g++", "-Ioverlay", "/a.cpp"], build),
+            build,
+        )
+        self.assertEqual(
+            probe.compile_folder(["ccache", "g++", f"-I{build}", "/a.cpp"], build),
+            root,
+        )
+        self.assertEqual(
+            probe.compile_folder(["g++", f"-I{build}", "/a.cpp"], build), build
+        )
 
     def test_a_warning_is_replayed_on_a_hit(self) -> None:
         self.write("tools/fixture.cpp", "int main() { int unused; }\n")

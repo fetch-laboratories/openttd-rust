@@ -105,7 +105,7 @@ impl RustChunkHandler for LeaeChunkHandler {
         let description = league_table_elements_desc(texts.addresses());
         let slt = sl_table_header(services, &description)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let s = LEAGUE_TABLE_ELEMENT_POOL
                 .allocate_at(
                     LeagueTableElementID::from_base(index as u16),
@@ -176,7 +176,7 @@ impl RustChunkHandler for LeatChunkHandler {
         let description = league_tables_desc(texts.addresses());
         let slt = sl_table_header(services, &description)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let s = LEAGUE_TABLE_POOL
                 .allocate_at(LeagueTableID::from_base(index as u8), LeagueTable::new)
                 .map_err(corrupt)?;

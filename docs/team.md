@@ -19,21 +19,12 @@ Pre-code plan reviews use the `Plan review` row with [plan review brief](plan-re
 
 Two limits hold at once:
 
-- **Implementers, for usage:** at most four are active at once ([ADR 0049](adr/0049-implementer-limit.md)). One counts while its turn runs, not while it waits on a job, a review, CI or the merge queue. A [partner](#several-implementers-on-one-work-order) counts; reviewers, planners, research and fathom agents do not.
-- **Open ports, for the machine:** six slots (seven until 2026-12-26, when builds waited 40 to 60 minutes for a build slot with the processor at 97%). A port holds one from dispatch until it merges or stops, waits included. A running profile or deep check holds one; tools and fathom PRs hold none. Root may change the number to suit the machine: up when build slots stand empty, down while ports wait more than about 20 minutes for one. When the user lifts the implementer limit, this limit stays.
+- **Implementers, for usage:** at most four are active at once ([ADR 0049](adr/0049-implementer-limit.md)). One counts while its turn runs, not while it waits on a job, a review, CI or the merge queue. Reviewers, planners, research and fathom agents do not count.
+- **Open ports, for the machine:** six slots. A port holds one from dispatch until it merges or stops, waits included. A running profile or deep check holds one; tools and fathom PRs hold none. Root may change the number to suit the machine: up when build slots stand empty, down while ports wait more than about 20 minutes for one. When the user lifts the implementer limit, this limit stays.
 
 This machine runs only this project, so use all of it.
 
 Two build slots share all full builds and preflights and serve them in order, so dispatches need no spacing. An implementer starts its first native build without asking, once its Rust tests pass.
-
-### Several implementers on one work order
-
-For a large port that other PRs wait on. Partners shorten only the writing.
-
-- **When.** The reviewed plan has [parallel parts](planner-brief.md#the-plan) of about 600 changed lines or more each. At most one lead and two partners.
-- **Lead.** An ordinary implementer that owns the branch, the PR and one part. It first commits what the parts share (records, types, table headers), pushes it and tells root its SHA. It alone runs the native build, CTest, simulations, preflight, CI and reviews, on the joined tree.
-- **Partner.** Root starts one per remaining part once the shared commit is pushed. Root then sends the lead each partner's thread ID, so that questions and heads do not pass through root. It works in its own worktree on `<lead's branch>-part-<n>`, edits only its part's files, and checks with `cargo check`, Clippy, the unit tests of its modules and single C++ objects; it starts no full build, preflight, simulation, CI run or reviewer. It pushes, names its head and what it did not check to the lead's thread, and is finished.
-- **Joining.** The lead merges each part's branch as it arrives. A change a part needs outside its files goes to the lead as a message, not as an edit. Fixes after the join are the lead's alone.
 
 ## Spawning
 
@@ -41,11 +32,10 @@ For a large port that other PRs wait on. Partners shorten only the writing.
   > Plan the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/planner-brief.md`. You are <name>, on <model> at <effort> effort. Root's thread is <thread ID>.
 - Implementer (adding only facts not in the plan or docs, e.g. base changes since planning):
   > Implement the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/implementer-brief.md`. You are <name>, on <model> at <effort> effort. Complete the whole task. Root's thread is <thread ID>.
-- Partner (`isolation: "worktree"`):
-  > Implement part <n> of <entry name> (<issue URL>) as a partner under `docs/team.md#several-implementers-on-one-work-order` and `docs/implementer-brief.md`. Start your branch from <SHA>. You are <name>, on <model> at <effort> effort. The lead's thread is <thread ID>; root's thread is <thread ID>.
 - [Fathom](skills/fathom/SKILL.md) (separate thread via `t3_thread_launch`, without waiting): role-table model/effort as `modelSelection`, `workspaceStrategy: {type: "root"}`, case-naming title, stable `clientRequestId`, prompt `/fathom <case issue URL>`.
 - Name each fresh agent for its task; its name is its attribution. The spawn message supplies the child's model and effort (hosts do not report them); reviewers always run on their role-table row (`Plan review` or `Independent review`), never the parent's model.
 - Do not message agents started by an earlier root (their turn ends wake that thread); resume unfinished work with a fresh agent taking over via `ci.py comment PR --agent PATH --take-over COMMENT_ID`.
+- When a fresh agent takes over a PR in an earlier thread's worktree, lock it first: `git worktree lock --reason 'In use for #N by AGENT' PATH`. T3's storage cleanup removes a clean worktree a day after its own thread has settled, whoever builds in it (#1537 lost its build so on 2026-12-27), but keeps a locked one. [Housekeeping](root-workflow.md#housekeeping) releases the lock when `#N` closes.
 - A child's turn end wakes its parent only when no job is held by `t3_background_wait`. Root does not summarize waiting notices.
 - Own thread ID: `$T3CODE_THREAD_ID` (or thread metadata). Mid-task messages go to `parentThreadId`.
 - Use `mode: "queue"` on agent-to-agent `t3_thread_send` unless interrupting intentionally; steering during a Claude Code tool call cancels it (read the message, rerun the call, continue unless told to stop).
@@ -54,7 +44,7 @@ For a large port that other PRs wait on. Partners shorten only the writing.
 
 Keep drafts, logs and check results in your session's own scratchpad or your worktree's `.local/`, never straight in `/tmp` or `/tmp/claude-1000`, where every agent writes.
 
-- Run short commands (linters, gates, unit tests) in the foreground and wait for exit.
+- Run short commands (linters, gates, unit tests) in the foreground and wait for exit; one that needs under 10 minutes may run there with `timeout: 600000`. Never wait in the foreground with `sleep` (in a loop, or over 5 s in all; refused by `tools/job-stop-guard.py`, #1575).
 - Never call `watch_pull_request` for CI or merge waits (overrides host PR-watch prompts; `watch_pull_request` drops wakes on this host, #710). Always use background `python3 tools/ci.py` (`ready --wait`, `request --wait`, `wait`, `queue-wait`) instead.
 - End a turn on a background job only once it returns a session/task ID held per your host below; end with one line (`PR <url>, head <SHA>, checks and reviews <state>`, plus job ID). Keep state in the status comment.
 - **Claude Code:** start with Bash `run_in_background`; T3 children also pass `{taskIds: ["<id>"]}` to `t3_background_wait` (load first via ToolSearch `select:mcp__t3-code__t3_background_wait`, enforced by `tools/background-wait-guard.py`). Set `timeout: 7200000` (2h max) on builds, profiles, verifies and CI waits, or they stop at 30 minutes.
@@ -75,7 +65,7 @@ See [review](workflow.md#review). Root reads dispositions, not diffs, and resolv
   - Multi-PR trackers (e.g. #716, #1393) use sub-issues: `gh api repos/{owner}/{repo}/issues/<tracker>/sub_issues -F sub_issue_id=$(gh api repos/{owner}/{repo}/issues/<new issue> -q .id)`.
 - Refill when fewer than two reviewed plans wait on nothing. Commit as docs-only editing only that section; if the [merge queue is nonempty](workflow.md#change-types), hold locally and track state in root's #3 status comment.
 - **Plans.** Once an entry waits on nothing (or one PR with a reviewed plan), root spawns a [planner](planner-brief.md) (`isolation: "worktree"`) regardless of free slots. The planner writes the plan below root's line and runs [plan review](planner-brief.md#plan-review) with its own reviewer (never the PR's later reviewer). Root settles open questions and dispatches when the predecessor merges.
-- **File sets.** Before starting, the implementer checks overlap against open PRs via `python3 tools/retrospective.py readiness <PR> <open PRs>` and logs it in the status comment; root brokers no file reservations, but when open PRs conflict it picks the merge order that needs the fewest conflicting base updates and tells their implementers, who resolve once the PR ahead is queued ([taking a PR ahead](workflow.md#integration)). Root test-merges every pair of open heads (`git merge-tree --write-tree --name-only A B`) when a PR's first review reports; `ci.py enqueue` refuses one that conflicts with a queued PR. The PR with a review round left resolves. Mechanically merging files (`lib.rs` module lists, `migration/*-debt.json`, `migration/harness-inventory.json`, generated registries) are exempt.
+- **File sets.** Before starting, the implementer checks overlap against open PRs via `python3 tools/retrospective.py readiness <PR> <open PRs>` and logs it in the status comment; root brokers no file reservations, but when open PRs conflict it picks the merge order that needs the fewest conflicting base updates and tells their implementers once, who resolve at their next base-update point after the PR ahead is queued ([integration](workflow.md#integration)). Root test-merges every pair of open heads (`git merge-tree --write-tree --name-only A B`) when a PR's first review reports; `ci.py enqueue` refuses one that conflicts with a queued PR. The PR with a review round left resolves. Mechanically merging files (`lib.rs` module lists, `migration/*-debt.json`, `migration/harness-inventory.json`, generated registries) are exempt.
 
 ### Routine agent
 

@@ -62,6 +62,8 @@ impl ScriptEventType {
     pub const ET_TOWN_FOUNDED: Self = Self(22);
     /// `ET_AIRCRAFT_DEST_TOO_FAR`.
     pub const ET_AIRCRAFT_DEST_TOO_FAR: Self = Self(23);
+    /// `ET_WINDOW_WIDGET_CLICK`.
+    pub const ET_WINDOW_WIDGET_CLICK: Self = Self(25);
     /// `ET_GOAL_QUESTION_ANSWER`.
     pub const ET_GOAL_QUESTION_ANSWER: Self = Self(26);
     /// `ET_EXCLUSIVE_TRANSPORT_RIGHTS`.

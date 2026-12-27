@@ -148,7 +148,7 @@ impl RustChunkHandler for CapaChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &CARGOPACKET_DESC, &CARGOPACKET_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let cp = CARGOPACKET_POOL
                 .allocate_at(CargoPacketID::from_base(index as u32), CargoPacket::new)
                 .map_err(corrupt)?;

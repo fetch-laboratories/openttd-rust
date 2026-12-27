@@ -57,7 +57,7 @@ pub struct WindowDefaultFlags(u8);
 crate::enum_type::impl_underlying!(WindowDefaultFlags, u8; to_underlying);
 impl_enum_bitset!(WindowDefaultFlags, WindowDefaultFlag, u8; EMPTY, from_element, test);
 
-/// `WindowDefaultFlag`: window default widget/window handling flags. Only C++ tests the others.
+/// `WindowDefaultFlag`: window default widget/window handling flags.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowDefaultFlag(u8);
@@ -65,6 +65,10 @@ pub struct WindowDefaultFlag(u8);
 impl WindowDefaultFlag {
     /// This window is used for construction; close it whenever changing company.
     pub const Construction: Self = Self(0);
+    /// The window is a modal child of some other window, meaning the parent is 'inactive'
+    pub const Modal: Self = Self(1);
+    /// This window won't get focus/make any other window lose focus when click
+    pub const NoFocus: Self = Self(2);
     /// This window can't be interactively closed
     pub const NoClose: Self = Self(3);
 }
@@ -238,7 +242,11 @@ impl WindowDescRef {
         /// Preferred stickyness.
         both pref_sticky, set_pref_sticky: bool;
         @private get pref_width: i16;
+        /// Preferred width of the window. Zero if unset.
+        set pref_width, set_pref_width: i16;
         @private get pref_height: i16;
+        /// Preferred height of the window. Zero if unset.
+        set pref_height, set_pref_height: i16;
     }
 
     /// `GetDefaultWidth`: determine default width of window, in pixels. This is either a stored

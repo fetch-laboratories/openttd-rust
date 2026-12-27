@@ -882,3 +882,18 @@ fn spawn_next_without_a_free_job_is_not_reached() {
     tick(0, 21, false);
     unreachable!("NOT_REACHED ends the child");
 }
+
+/// A corrupt save can list one job twice. `SpawnThread` stores the second `std::thread` over the
+/// first, which nothing has joined, and `std::thread::operator=` ends the program.
+#[test]
+fn spawning_a_job_that_has_a_thread_terminates() {
+    crate::services_assert::isolate_test!(
+        isolate_test_aborts,
+        "terminate called without an active exception\n",
+    );
+    let guard = install();
+    let job = new_job(new_graph(LinkGraphID::from_base(0), 2, 10));
+    import(&[], &[job, job]);
+    spawn_all(guard.schedule);
+    unreachable!("the second thread of the job ends the child");
+}

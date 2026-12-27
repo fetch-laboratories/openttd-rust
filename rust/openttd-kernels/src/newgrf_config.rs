@@ -1486,18 +1486,6 @@ pub extern "C" fn openttd_rust_reset_grf_config(defaults: bool) {
     reset_grf_config(defaults);
 }
 
-/// `IsGoodGRFConfigList`.
-///
-/// # Safety
-/// `grfconfig` names a live list other than `_all_grfs`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live list")]
-pub unsafe extern "C" fn openttd_rust_is_good_grf_config_list(
-    grfconfig: *mut GRFConfigList,
-) -> GRFListCompatibility {
-    is_good_grf_config_list(grfconfig)
-}
-
 /// `FindGRFConfig`; a null `md5sum` is none.
 ///
 /// # Safety

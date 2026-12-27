@@ -60,7 +60,7 @@ use crate::tilearea::TileArea;
 use crate::timer_game_tick::tick_counter;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::window_func::set_window_dirty;
+use crate::window_func::{invalidate_window_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
 pub(crate) mod definitions;
@@ -98,7 +98,6 @@ pub(crate) use policy::{
 #[cfg(test)]
 mod evidence_tests;
 mod lifecycle;
-pub use lifecycle::LifecycleServices;
 pub(crate) use lifecycle::{
     trigger_industry_animation, trigger_industry_randomisation, trigger_industry_tile_animation,
     trigger_industry_tile_randomisation,
@@ -245,7 +244,6 @@ crate::abi::service_table! {
     /// Typed `noexcept` C++ services. Each is a world leaf;
     /// construction and commands return values at the original call site.
     "OpenTTDIndustryServices" ["industry"] => pub struct Services {
-        pub directory_dirty: unsafe extern "C" fn(u8),
         pub resolver: *const resolver::ResolverServices,
         pub shared: *const crate::services::Services,
     }
@@ -572,7 +570,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
 /// `TriggerIndustryRandomisation` then `TriggerIndustryAnimation` for `IndustryTick`.
 fn trigger_industry_tick(i: *mut Industry, svc: &Services) {
     let size_x = svc.shared().map().size_x();
-    // SAFETY: The caller's live industry; `resolver().lifecycle()` lives for the process.
+    // SAFETY: The caller's live industry.
     unsafe {
         trigger_industry_randomisation(i, IndustryRandomTrigger::IndustryTick, size_x, svc);
         trigger_industry_animation(i, IndustryAnimationTrigger::IndustryTick, size_x, svc);
@@ -1574,10 +1572,13 @@ pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
         }
     }
     set_current_company(cur_company);
-    unsafe {
-        // production-change
-        (s.directory_dirty)(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.0);
-    }
+    // production-change
+    invalidate_window_data(
+        WindowClass::WC_INDUSTRY_DIRECTORY,
+        WindowNumber::from_base(0),
+        i32::from(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.to_underlying()),
+        false,
+    );
 }
 /// Every economy month handler for the industries (`_economy_industries_monthly`).
 ///
@@ -1604,10 +1605,13 @@ pub(crate) unsafe fn economy_industries_monthly(services: *const Services) {
         }
     }
     set_current_company(cur_company);
-    unsafe {
-        // production-change
-        (s.directory_dirty)(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.0);
-    }
+    // production-change
+    invalidate_window_data(
+        WindowClass::WC_INDUSTRY_DIRECTORY,
+        WindowNumber::from_base(0),
+        i32::from(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.to_underlying()),
+        false,
+    );
 }
 /// `TrimIndustryAcceptedProduced`.
 ///
@@ -2413,10 +2417,6 @@ crate::abi::layouts! {
         kind => type,
         founder,
     };
-    "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
-        subsidies,
-
-    };
 }
 
 #[cfg(test)]
@@ -2700,7 +2700,6 @@ mod production_policy_tests {
         let mut s = services(shared);
         s.resolver = Box::leak(Box::new(resolver::ResolverServices {
             shared,
-            lifecycle: ptr::null(),
             tile: ptr::null(),
             unhandled: unreachable4,
             existing_town: unreachable1,

@@ -23,8 +23,6 @@
 #include "timer/timer_manager.h"
 #include "saveload/saveload.h"
 #include "console_func.h"
-/* Compile the unchanged native loader here to reach its private chunk reader. */
-#include "saveload/saveload.cpp"
 
 #include "clock-fixture.hpp"
 void CalendarEnginesMonthlyLoop();

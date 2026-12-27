@@ -184,11 +184,7 @@ fn install_tables(shared: &'static crate::services::Services) -> &'static Servic
             .with_industry(resolver)
             .with_shared(shared),
     ));
-    leak(Services {
-        resolver,
-        shared,
-        ..Services::TEST_TABLE
-    })
+    leak(Services { resolver, shared })
 }
 /// The location check's group and the shape check's, each of which stores what it reads.
 fn groups() -> (*const SpriteGroup, *const SpriteGroup) {

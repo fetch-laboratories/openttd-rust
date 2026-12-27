@@ -5,13 +5,16 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file industry_lifecycle_table.h The native leaves of the Rust industry lifecycle owner, for the files that fill them. */
-#ifndef RUST_INDUSTRY_LIFECYCLE_TABLE_H
-#define RUST_INDUSTRY_LIFECYCLE_TABLE_H
-#include "service_defaults.hpp"
-#include "industry_ffi.h"
-struct OpenTTDIndustryLifecycleServices {
-	const OpenTTDSubsidyServices *(*subsidies)() OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(subsidies);
+//! Functions, definitions and such used only by the GUI (`statusbar_gui.h`).
 
-};
-#endif /* RUST_INDUSTRY_LIFECYCLE_TABLE_H */
+/// `StatusBarInvalidate`: what of the statusbar must be invalidated?
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StatusBarInvalidate(u8);
+crate::enum_type::impl_underlying!(StatusBarInvalidate, u8; to_underlying);
+impl StatusBarInvalidate {
+    /// Started saving.
+    pub(crate) const SBI_SAVELOAD_START: Self = Self(0);
+    /// Finished saving.
+    pub(crate) const SBI_SAVELOAD_FINISH: Self = Self(1);
+}

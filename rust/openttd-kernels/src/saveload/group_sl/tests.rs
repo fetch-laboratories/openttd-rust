@@ -34,7 +34,7 @@ fn row(name: u16, owner: u8, replace_protection: u8) -> Vec<u8> {
 #[test]
 fn old_groups_are_converted() {
     let _groups = TestGroups::new();
-    let mut codec = TestCodec::new(SaveLoadVersion(83));
+    let codec = TestCodec::new(SaveLoadVersion(83));
     initialize_old_names();
     with_old_names(|names| names[2] = b"Coal\0".to_vec());
     let rows = [row(2, 0, 1), row(3, 0, 0), row(2, 1, 2), row(3, 1, 0)];
@@ -81,7 +81,7 @@ fn old_groups_are_converted() {
     other.freegroups().use_id(1);
     assert_eq!(other.freegroups().next_id(), 4);
 
-    codec.set_version(SaveLoadVersion::SLV_GROUP_NUMBERS);
+    crate::saveload::set_version(SaveLoadVersion::SLV_GROUP_NUMBERS);
     GroupRef::get(GroupID::from_base(0)).set_number(2);
     group_numbers(&shared);
     assert_eq!(numbers(), [2, 1, 2, 3]);

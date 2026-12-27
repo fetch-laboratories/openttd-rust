@@ -685,7 +685,8 @@ struct RailTypeMapSpriteGroupHandler<'a> {
 impl MapSpriteGroupHandler for RailTypeMapSpriteGroupHandler<'_> {
     #[allow(unsafe_code, reason = "the file's rail type map, read in place")]
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
-        if cid >= RailTypeSpriteGroup::RTSG_END.to_underlying() {
+        let sprite_group = RailTypeSpriteGroup::from_underlying(cid);
+        if sprite_group >= RailTypeSpriteGroup::RTSG_END {
             return;
         }
 
@@ -702,8 +703,8 @@ impl MapSpriteGroupHandler for RailTypeMapSpriteGroupHandler<'_> {
         }
 
         let rti = crate::type_registry::railtypes(railtype);
-        rti.set_grffile(cid, grffile.as_ptr());
-        rti.set_group(cid, group);
+        rti.set_grffile(sprite_group, grffile.as_ptr());
+        rti.set_group(sprite_group, group);
     }
 
     fn map_default(&self, _: u16, _: *const SpriteGroup) {}
@@ -721,7 +722,8 @@ impl MapSpriteGroupHandler for RoadTypeMapSpriteGroupHandler<'_> {
         reason = "the file's road or tram type map, read in place"
     )]
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
-        if cid >= RoadTypeSpriteGroup::ROTSG_END.to_underlying() {
+        let sprite_group = RoadTypeSpriteGroup::from_underlying(cid);
+        if sprite_group >= RoadTypeSpriteGroup::ROTSG_END {
             return;
         }
 
@@ -742,8 +744,8 @@ impl MapSpriteGroupHandler for RoadTypeMapSpriteGroupHandler<'_> {
         }
 
         let rti = crate::type_registry::roadtypes(roadtype);
-        rti.set_grffile(cid, grffile.as_ptr());
-        rti.set_group(cid, group);
+        rti.set_grffile(sprite_group, grffile.as_ptr());
+        rti.set_group(sprite_group, group);
     }
 
     fn map_default(&self, _: u16, _: *const SpriteGroup) {}

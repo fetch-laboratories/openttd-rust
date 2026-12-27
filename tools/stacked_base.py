@@ -166,19 +166,20 @@ def clashes(
 ) -> dict[int, list[str]]:
     """Those of the PRs `others`, given with their heads, that `head` cannot merge
     behind on the protected `tip`, each taken alone, and the files that conflict.
-    A PR that conflicts with `tip` itself needs a base update first, whichever
-    merges ahead: it is no other PR's conflict, and none is `head`'s then."""
+    Files either side conflicts on with `tip` itself are no other PR's conflict;
+    any other file is named even when one or both sides conflict with `tip`, so
+    that a port takes the base once, after the PRs ahead land (#1442)."""
     others = list(others)
     fetch(run, [tip, head, *(sha for _, sha in others)])
     # Joined first: two heads alone also conflict over what the base has since
     # taken from one of them.
-    ours, _ = conflicts(run, tip, head)
-    if not ours:
-        return {}
+    ours, with_tip = conflicts(run, tip, head)
     found = {}
     for number, sha in others:
-        theirs, _ = conflicts(run, tip, sha)
-        if theirs and (files := conflicts(run, theirs, ours)[1]):
+        theirs, their_tip = conflicts(run, tip, sha)
+        files = conflicts(run, theirs or sha, ours or head)[1]
+        stale = {*with_tip, *their_tip}
+        if files := [name for name in files if name not in stale]:
             found[number] = files
     return found
 

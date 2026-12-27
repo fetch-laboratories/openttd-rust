@@ -1266,6 +1266,68 @@ class GrowthTests(unittest.TestCase):
         ):
             self.assertFalse(accepted(changed, proposal))
 
+    def test_growth_that_only_shrank_keeps_its_acceptance(self) -> None:
+        # #1574: a base update moved generated lines into the base, so the
+        # record's counts fell (9 -> 7, a file gone) after its acceptance.
+        accepted_record = {
+            "kind": "growth",
+            "counter": "generated_records",
+            "added": {"abi-table-console.h": 9, "abi-table-company.h": 38},
+            "reason": "source contract",
+            "existing_alternatives": "none available",
+            "retiring_owner": "owner",
+            "retirement_condition": "native shell removed",
+        }
+        comment = acceptance_comment("a" * 40, accepted_record)
+
+        def holds(**change: object) -> bool:
+            return cleanup_contract.reviewed(
+                dict(accepted_record, **change), [comment], "/implementation"
+            )
+
+        self.assertTrue(holds(added={"abi-table-console.h": 7}))
+        self.assertTrue(holds(added={"abi-table-console.h": 9}, old=1, new=8))
+        self.assertTrue(holds(reason="reworded", added={"abi-table-company.h": 1}))
+        # Growth that rose, a new file, another counter or another bounded
+        # field still needs its reviewer.
+        for change in (
+            {"added": {"abi-table-console.h": 10}},
+            {"added": {"abi-table-console.h": 1, "abi-table-new.h": 1}},
+            {"added": {"abi-table-console.h": 1}, "counter": "outside_cpp"},
+            {"added": {"abi-table-console.h": 1}, "extra": "field"},
+            {"added": {"abi-table-console.h": True}},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(holds(**change))
+        # The author's own acceptance still counts for nothing.
+        self.assertFalse(
+            cleanup_contract.reviewed(
+                dict(accepted_record, added={"abi-table-console.h": 7}),
+                [comment],
+                "/review",
+            )
+        )
+        # Only growth shrinks: a suppression's lower count is a new record.
+        suppression = Suppression(
+            kind="suppression",
+            tool="rust",
+            site="rust/x.rs | impl A | allow x",
+            operation="A::B",
+            before=0,
+            after=2,
+            source_contract="original spelling",
+            reason="keep the original's name",
+            retiring_owner="owner",
+            retirement_condition="when the API goes",
+        )
+        self.assertFalse(
+            cleanup_contract.reviewed(
+                dict(suppression, after=1),
+                [acceptance_comment("a" * 40, suppression)],
+                "/implementation",
+            )
+        )
+
     def test_growth_acceptance_holds_at_a_later_head_for_every_counter(self) -> None:
         # No source is read: an edit to the excepted file or declaration that
         # leaves the record equal keeps the acceptance, for every counter.
@@ -2887,7 +2949,8 @@ class OrdinaryRustTests(unittest.TestCase):
             (root / "Cargo.toml").write_text(
                 '[workspace]\n[package]\nname="openttd-kernels"\nversion="0.1.0"\nedition="2024"\n'
                 "[features]\nnative-test-support = []\nicu-i18n = []\n"
-                "freetype = []\nfontconfig = []\nharfbuzz = []\nopusfile = []\ncurl = []\nzlib = []\n"
+                "freetype = []\nfontconfig = []\nharfbuzz = []\nopusfile = []\ncurl = []\n"
+                "liblzma = []\nlzo = []\nzlib = []\n"
             )
             (root / "src/lib.rs").write_text("")
             lock = subprocess.run(
