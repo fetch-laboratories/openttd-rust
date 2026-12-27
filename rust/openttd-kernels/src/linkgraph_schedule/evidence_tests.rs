@@ -527,7 +527,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
     let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
         networking,
         pool: crate::test_kit::no_company_pool(),
-        ..crate::test_tables::FINANCE
     }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         command_flags: pause_flags,

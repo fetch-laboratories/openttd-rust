@@ -141,7 +141,7 @@ pub(crate) fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
         TileType::MP_HOUSE => crate::town::house::get_tile_desc_town(world, tile, td),
         TileType::MP_TREES => crate::tree_cmd::get_tile_desc_trees(world, tile, td),
         TileType::MP_STATION => {
-            crate::station_cmd::describe::get_tile_desc_station(world, tile, td)
+            crate::station_cmd::describe::get_tile_desc_station(world, tile, td);
         }
         TileType::MP_WATER => crate::water_cmd::get_tile_desc_water(world, tile, td),
         TileType::MP_VOID => crate::void_cmd::get_tile_desc_void(td),
@@ -161,9 +161,9 @@ pub(crate) fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
 /// # Safety
 /// `td` is the window's live record.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_tile_desc(tile: u32, td: *mut TileDesc) {
+pub unsafe extern "C" fn openttd_rust_get_tile_desc(tile: TileIndex, td: *mut TileDesc) {
     // SAFETY: The caller's record, which nothing else reaches during the call.
-    get_tile_desc(TileIndex::from_base(tile), unsafe { &mut *td });
+    get_tile_desc(tile, unsafe { &mut *td });
 }
 
 /// `ClickTile`: called when a tile is clicked. Returns whether the click did something.
@@ -305,7 +305,7 @@ pub(crate) fn add_produced_cargo(
 /// `acceptance` is the caller's live `CargoArray`, and `always_accepted` its live mask or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
-    tile: u32,
+    tile: TileIndex,
     acceptance: *mut u32,
     always_accepted: *mut u64,
 ) {
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
     let acceptance = unsafe { &mut *acceptance.cast::<CargoArray>() };
     add_accepted_cargo(
         &World::new(shared),
-        TileIndex::from_base(tile),
+        tile,
         acceptance,
         always_accepted.cast(),
         &crate::station::Ctx::from_shared(shared),
@@ -326,13 +326,13 @@ pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
 /// # Safety
 /// `produced` is the caller's live `CargoArray`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_add_produced_cargo(tile: u32, produced: *mut u32) {
+pub unsafe extern "C" fn openttd_rust_add_produced_cargo(tile: TileIndex, produced: *mut u32) {
     let shared = shared();
     // SAFETY: The caller's array, which nothing else reaches during the call.
     let produced = unsafe { &mut *produced.cast::<CargoArray>() };
     add_produced_cargo(
         &World::new(shared),
-        TileIndex::from_base(tile),
+        tile,
         produced,
         &crate::station::Ctx::from_shared(shared),
     );

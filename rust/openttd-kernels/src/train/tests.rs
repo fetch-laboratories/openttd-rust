@@ -866,7 +866,8 @@ mod bodies {
     /// original command.
     mod commands {
         use super::*;
-        use crate::table::strings::STR_ERROR_OWNED_BY;
+        use crate::strings_type::StringParameterData;
+        use crate::table::strings::{STR_COMPANY_SOMEONE, STR_ERROR_OWNED_BY};
         use crate::window_func::testing::Effect as Window;
         use std::cell::RefCell;
 
@@ -1118,10 +1119,9 @@ mod bodies {
             assert_eq!(STR_ERROR_OWNED_BY, StringID::from_base(0xF61));
             let other = CompanyID::from_base(LOCAL.base() + 1);
             // `other` is no company of the pool.
-            use crate::strings_type::StringParameterData::{Empty, Integer};
             let someone = [
-                Integer(crate::table::strings::STR_COMPANY_SOMEONE.base().into()),
-                Empty,
+                StringParameterData::Integer(STR_COMPANY_SOMEONE.base().into()),
+                StringParameterData::Empty,
             ];
             let someone = crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, &someone);
             let owned_by = [
@@ -1384,7 +1384,6 @@ mod lengths {
         leak(crate::company::FinanceServices {
             networking,
             pool: crate::test_kit::no_company_pool(),
-            ..tt::FINANCE
         })
     }
     extern "C" fn company() -> *const crate::company::Services {

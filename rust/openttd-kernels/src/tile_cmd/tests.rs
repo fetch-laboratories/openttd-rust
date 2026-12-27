@@ -19,7 +19,7 @@ use crate::newgrf::GRFFile;
 use crate::newgrf_airport::{AirportSpec, AirportTileSpec, HangarTileTable};
 use crate::newgrf_config::GRFConfig;
 use crate::object_base::fixture::TestObjects;
-use crate::object_type::{ObjectID, ObjectType};
+use crate::object_type::ObjectType;
 use crate::rail_type::RailType;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{RoadBits, RoadType};
@@ -187,6 +187,9 @@ fn bind_openers() {
 /// each pair, sorted by the lower and then by the higher type.
 #[test]
 fn signals_name_both_types() {
+    // The signals that are present on the upper track, and on the lower one.
+    const UPPER: u32 = 0b1100;
+    const LOWER: u32 = 0b0011;
     isolate_test!(isolate_test_record);
     let game = Game::new();
     let first = text::STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_SIGNALS.base();
@@ -197,9 +200,6 @@ fn signals_name_both_types() {
         let place = pairs.iter().position(|&pair| pair == (a.min(b), a.max(b)));
         first + place.map_or(a.into(), |place| 6 + u32::try_from(place).unwrap())
     };
-    // The signals that are present on the upper track, and on the lower one.
-    const UPPER: u32 = 0b1100;
-    const LOWER: u32 = 0b0011;
     for upper in 0..6 {
         for lower in 0..6 {
             for (present, string) in [
@@ -326,6 +326,7 @@ fn speed_limits_of_bridges_and_depots() {
 /// name both others behind it if one of them is another; a stop that is no drive-through one names
 /// its own alone.
 #[test]
+#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
 fn owners_of_roads_bridges_and_stops() {
     const RAIL: StringID = text::STR_LAND_AREA_INFORMATION_RAIL_OWNER;
     const ROADS: StringID = text::STR_LAND_AREA_INFORMATION_ROAD_OWNER;
@@ -475,6 +476,7 @@ fn owners_of_roads_bridges_and_stops() {
 /// industry, whose owner it takes.
 #[test]
 #[expect(unsafe_code, reason = "changes specs that nothing else reaches")]
+#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
 fn names_of_files_and_classes() {
     use crate::base_station_base::{SpecMapping, set_build_date, set_industry, speclist};
     use crate::newgrf_airport::AirportClass;
@@ -519,6 +521,7 @@ fn names_of_files_and_classes() {
     // SAFETY (each block): The test's own specs, of which no reference is held at any call.
     for with_file in [false, true] {
         if with_file {
+            // SAFETY: The test's own spec, which no reference borrows.
             unsafe {
                 (*spec).grf_prop.grffile = file.cast();
                 (*spec).grf_prop.grfid = GRFID;
@@ -552,6 +555,7 @@ fn names_of_files_and_classes() {
     AirportClass::reset();
     let r#as = AirportSpec::get(4);
     let ats = AirportTileSpec::get(StationGfx::from_base(11));
+    // SAFETY: The test's own spec, which no reference borrows.
     unsafe {
         (*r#as).name = name(601);
         (*ats).name = name(602);
@@ -567,6 +571,7 @@ fn names_of_files_and_classes() {
             // SAFETY: The leaked file.
             given.then(|| unsafe { crate::newgrf::GRFFileRef::of(game.map.shared(), of) })
         };
+        // SAFETY: The test's own spec, which no reference borrows.
         unsafe {
             (*r#as).grf_prop.props.set_grf_file(handle(file, airport));
             (*ats).grf_prop.props.set_grf_file(handle(tile_file, tile));
@@ -583,6 +588,7 @@ fn names_of_files_and_classes() {
     // SAFETY: The leaked file.
     let file = unsafe { crate::newgrf::GRFFileRef::of(game.map.shared(), file) };
     let is = get_industry_spec(IndustryType::from_base(5));
+    // SAFETY: The test's own spec, which no reference borrows.
     unsafe {
         (*is).name = 701;
         (*is).grf_prop.props.set_grf_file(Some(file));
@@ -616,6 +622,7 @@ fn names_of_files_and_classes() {
     });
     let spec = crate::newgrf_object::ObjectSpec::get(ObjectType::OBJECT_LIGHTHOUSE).cast_mut();
     for given in [None, Some(file)] {
+        // SAFETY: The test's own spec, which no reference borrows.
         unsafe { (*spec).grf_prop.set_grf_file(given) };
         let td = game.describe(|w| w.make_object(TILE, OTHER, o.index(), WaterClass::Invalid, 0));
         assert_eq!(td.str, text::STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE);
@@ -630,6 +637,7 @@ fn names_of_files_and_classes() {
 /// road, water and objects without one of these, and the other types, do nothing.
 #[test]
 #[expect(unsafe_code, reason = "changes a spec that nothing else reaches")]
+#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
 fn clicks_open_the_window_of_the_tile() {
     isolate_test!(isolate_test_record);
     let mut game = Game::new();
@@ -689,7 +697,7 @@ fn clicks_open_the_window_of_the_tile() {
         (ObjectType::OBJECT_LIGHTHOUSE, nothing.clone()),
         (ObjectType::OBJECT_HQ, (vec![("company", 2, None)], true)),
     ] {
-        let o: ObjectID = objects.add(|o| o.r#type = r#type).index();
+        let o = objects.add(|o| o.r#type = r#type).index();
         let click = game.click(|w| w.make_object(TILE, THIRD, o, WaterClass::Invalid, 0));
         assert_eq!(click, expected);
     }
@@ -766,6 +774,7 @@ thread_local! {
     unsafe_code,
     reason = "reads the evaluating record; a handle over a leaked file"
 )]
+#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
 fn names_of_houses() {
     use crate::house::HouseSpec;
     use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};

@@ -94,8 +94,8 @@ pub(crate) fn get_draw_string_company_colour(s: &Services, company: CompanyID) -
 /// `GetDrawStringCompanyColour`, for the C++ network code.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_draw_string_company_colour(company: u8) -> u16 {
-    get_draw_string_company_colour(shared(), CompanyID::from_base(company)).to_underlying()
+pub extern "C" fn openttd_rust_get_draw_string_company_colour(company: CompanyID) -> u16 {
+    get_draw_string_company_colour(shared(), company).to_underlying()
 }
 
 /// `_dirty_company_finances`: bitmask of company finances that should be marked dirty.
@@ -177,15 +177,11 @@ pub(crate) fn get_params_for_owned_by(
 #[expect(unsafe_code, reason = "a C ABI export that fills the caller's array")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_get_params_for_owned_by(
-    owner: u8,
-    tile: u32,
+    owner: Owner,
+    tile: TileIndex,
     values: *mut u64,
 ) -> u32 {
-    let params = get_params_for_owned_by(
-        shared(),
-        Owner::from_base(owner),
-        TileIndex::from_base(tile),
-    );
+    let params = get_params_for_owned_by(shared(), owner, tile);
     let mut count = 0;
     for param in params {
         if let Integer(value) = param {

@@ -2059,10 +2059,9 @@ crate::abi::layouts! {
 
 /// `GetTileDesc_TunnelBridge`.
 pub(crate) fn get_tile_desc_tunnel_bridge(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
-    /// The speed of a bridge as the limits show it.
+    /// The speed of a bridge as the limits show it: 0 for unlimited.
     fn bridge_speed(world: &World<'_>, tile: TileIndex) -> u16 {
         let spd = get_bridge_spec(world.get_bridge_type(tile)).speed();
-        // road and rail speed special-case 0 as unlimited, hides display of limit etc.
         if spd == u16::MAX { 0 } else { spd }
     }
 
@@ -2097,12 +2096,14 @@ pub(crate) fn get_tile_desc_tunnel_bridge(world: &World<'_>, tile: TileIndex, td
         td.set_rail_type(world, tile);
 
         if !world.is_tunnel(tile) {
+            // rail speed special-cases 0 as unlimited, hides display of limit etc.
             let spd = bridge_speed(world, tile);
             if td.rail_speed == 0 || spd < td.rail_speed {
                 td.rail_speed = spd;
             }
         }
     } else if tt == TransportType::TRANSPORT_ROAD && !world.is_tunnel(tile) {
+        // road speed special-cases 0 as unlimited, hides display of limit etc.
         let spd = bridge_speed(world, tile);
         if road_rt != RoadType::INVALID_ROADTYPE && (td.road_speed == 0 || spd < td.road_speed) {
             td.road_speed = spd;

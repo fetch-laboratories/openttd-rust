@@ -130,7 +130,6 @@ fn install() {
     let finance = leak(crate::company::FinanceServices {
         networking,
         pool: crate::test_kit::no_company_pool(),
-        ..crate::test_tables::FINANCE
     });
     crate::test_kit::valid_companies(&[]);
     let companies = leak(crate::company::Services {
