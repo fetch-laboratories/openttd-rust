@@ -796,10 +796,11 @@ pub extern "C" fn openttd_rust_show_sign_list() {
 mod tests {
     use super::SignList;
     use openttd_kernels::company_type::{CompanyID, Owner};
-    use openttd_kernels::gui_api::{TestSigns, bind_test_services, set_display_opt, set_game_mode};
+    use openttd_kernels::gui_api::{
+        SHARED, TestSigns, bind_test_services, set_display_opt, set_game_mode,
+    };
     use openttd_kernels::openttd::{DisplayOptions, GameMode};
     use openttd_kernels::services::Services;
-    use openttd_kernels::test_tables::SHARED;
 
     extern "C" fn local_company() -> u8 {
         3

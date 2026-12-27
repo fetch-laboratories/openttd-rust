@@ -87,7 +87,7 @@ mod crashlog;
 mod crypto;
 mod currency;
 mod dbg_helpers;
-pub mod debug;
+mod debug;
 mod depot_base;
 mod depot_cmd;
 mod depot_func;
@@ -495,7 +495,7 @@ mod test_alloc;
 #[cfg(test)]
 mod test_kit;
 #[cfg(any(test, feature = "test-kit"))]
-pub mod test_tables;
+mod test_tables;
 mod textbuf_gui;
 mod texteff;
 mod textfile_type;

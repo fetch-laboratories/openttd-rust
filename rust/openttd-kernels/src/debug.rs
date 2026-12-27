@@ -297,8 +297,8 @@ pub(crate) fn grf_msg_print(severity: c_int, args: fmt::Arguments<'_>) {
 macro_rules! debug {
     ($category:ident, $level:expr, $($arg:tt)+) => {{
         let level: ::std::ffi::c_int = $level;
-        if level == 0 || $crate::debug::level(|s| s.$category) >= level {
-            $crate::debug::print(stringify!($category), level, format_args!($($arg)+));
+        if level == 0 || $crate::gui_api::debug_level(|s| s.$category) >= level {
+            $crate::gui_api::debug_print(stringify!($category), level, format_args!($($arg)+));
         }
     }};
 }

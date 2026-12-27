@@ -25,50 +25,49 @@
 use std::ptr;
 
 /// The stub for unused callbacks of 0 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable0<R>() -> R {
+pub(crate) extern "C" fn unreachable0<R>() -> R {
     unreachable!("unexpected 0-argument service call")
 }
 
 /// The stub for unused callbacks of 1 argument; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable1<A, R>(_: A) -> R {
+pub(crate) extern "C" fn unreachable1<A, R>(_: A) -> R {
     unreachable!("unexpected 1-argument service call")
 }
 
 /// The stub for unused callbacks of 2 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable2<A, B, R>(_: A, _: B) -> R {
+pub(crate) extern "C" fn unreachable2<A, B, R>(_: A, _: B) -> R {
     unreachable!("unexpected 2-argument service call")
 }
 
 /// The stub for unused callbacks of 3 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable3<A, B, C, R>(_: A, _: B, _: C) -> R {
+pub(crate) extern "C" fn unreachable3<A, B, C, R>(_: A, _: B, _: C) -> R {
     unreachable!("unexpected 3-argument service call")
 }
 
 /// The stub for unused callbacks of 4 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable4<A, B, C, D, R>(_: A, _: B, _: C, _: D) -> R {
+pub(crate) extern "C" fn unreachable4<A, B, C, D, R>(_: A, _: B, _: C, _: D) -> R {
     unreachable!("unexpected 4-argument service call")
 }
 
 /// The stub for unused callbacks of 5 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable5<A, B, C, D, E, R>(_: A, _: B, _: C, _: D, _: E) -> R {
+pub(crate) extern "C" fn unreachable5<A, B, C, D, E, R>(_: A, _: B, _: C, _: D, _: E) -> R {
     unreachable!("unexpected 5-argument service call")
 }
 
 /// The stub for unused callbacks of 6 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable6<A, B, C, D, E, F, R>(_: A, _: B, _: C, _: D, _: E, _: F) -> R {
+pub(crate) extern "C" fn unreachable6<A, B, C, D, E, F, R>(
+    _: A,
+    _: B,
+    _: C,
+    _: D,
+    _: E,
+    _: F,
+) -> R {
     unreachable!("unexpected 6-argument service call")
 }
 
 /// The stub for unused callbacks of 7 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable7<A, B, C, D, E, F, G, R>(
+pub(crate) extern "C" fn unreachable7<A, B, C, D, E, F, G, R>(
     _: A,
     _: B,
     _: C,
@@ -81,8 +80,7 @@ pub extern "C" fn unreachable7<A, B, C, D, E, F, G, R>(
 }
 
 /// The stub for unused callbacks of 8 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable8<A, B, C, D, E, F, G, H, R>(
+pub(crate) extern "C" fn unreachable8<A, B, C, D, E, F, G, H, R>(
     _: A,
     _: B,
     _: C,
@@ -96,8 +94,7 @@ pub extern "C" fn unreachable8<A, B, C, D, E, F, G, H, R>(
 }
 
 /// The stub for unused callbacks of 9 arguments; any call is a test error.
-#[must_use]
-pub extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
+pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     _: A,
     _: B,
     _: C,
@@ -112,61 +109,67 @@ pub extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
 }
 
 /// No-op stub for 0-argument callbacks.
-pub extern "C" fn noop0() {}
+#[cfg(test)]
+pub(crate) extern "C" fn noop0() {}
 
 /// No-op stub for 1-argument callbacks.
-pub extern "C" fn noop1<A>(_: A) {}
+#[cfg(test)]
+pub(crate) extern "C" fn noop1<A>(_: A) {}
 
 /// No-op stub for 2-argument callbacks.
-pub extern "C" fn noop2<A, B>(_: A, _: B) {}
+#[cfg(test)]
+pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
 
 /// No-op stub for 3-argument callbacks.
-pub extern "C" fn noop3<A, B, C>(_: A, _: B, _: C) {}
+#[cfg(test)]
+pub(crate) extern "C" fn noop3<A, B, C>(_: A, _: B, _: C) {}
 
 /// Constant `false` stub for 0-argument predicate callbacks.
-#[must_use]
-pub extern "C" fn const_false0() -> bool {
+#[cfg(test)]
+pub(crate) extern "C" fn const_false0() -> bool {
     false
 }
 
 /// Constant `true` stub for 0-argument predicate callbacks.
-#[must_use]
-pub extern "C" fn const_true0() -> bool {
+#[cfg(test)]
+pub(crate) extern "C" fn const_true0() -> bool {
     true
 }
 
 /// Constant `true` stub for 1-argument predicate callbacks.
-#[must_use]
-pub extern "C" fn const_true1<A>(_: A) -> bool {
+#[cfg(test)]
+pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
     true
 }
 
 /// Default-value stub for 0-argument callbacks.
-#[must_use]
-pub extern "C" fn const_default0<R: Default>() -> R {
+#[cfg(test)]
+pub(crate) extern "C" fn const_default0<R: Default>() -> R {
     R::default()
 }
 
 /// Default-value stub for 1-argument callbacks.
-#[must_use]
-pub extern "C" fn const_default1<A, R: Default>(_: A) -> R {
+#[cfg(test)]
+pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
     R::default()
 }
 
 /// `crate::ground_vehicle::Services` with every callback unreachable.
-pub const GROUND_VEHICLE: crate::ground_vehicle::Services = crate::ground_vehicle::Services {
-    vehicle: &VEHICLE,
-    road: &ROAD_LEAVES,
-    assertions: false,
-    capabilities: &crate::engine_capabilities::TEST_TABLE,
-    viewport: unreachable3,
-};
+pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
+    crate::ground_vehicle::Services {
+        vehicle: &VEHICLE,
+        road: &ROAD_LEAVES,
+        assertions: false,
+        capabilities: &crate::engine_capabilities::TEST_TABLE,
+        viewport: unreachable3,
+    };
 
 /// `crate::vehicle::VehicleServices` with every callback unreachable.
-pub const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::VehicleServices::TEST_TABLE;
+pub(crate) const VEHICLE: crate::vehicle::VehicleServices =
+    crate::vehicle::VehicleServices::TEST_TABLE;
 
 /// `crate::road::Leaves` with every callback unreachable.
-pub const ROAD_LEAVES: crate::road::Leaves = crate::road::Leaves {
+pub(crate) const ROAD_LEAVES: crate::road::Leaves = crate::road::Leaves {
     build_road_context: unreachable1,
     ground: ptr::null(),
     shared: ptr::null(),
@@ -174,14 +177,14 @@ pub const ROAD_LEAVES: crate::road::Leaves = crate::road::Leaves {
 };
 
 /// `crate::train::Leaves` naming the shared tables.
-pub const TRAIN_LEAVES: crate::train::Leaves = crate::train::Leaves {
+pub(crate) const TRAIN_LEAVES: crate::train::Leaves = crate::train::Leaves {
     capabilities: &crate::engine_capabilities::TEST_TABLE,
     physics: &GROUND_VEHICLE,
     vehicle: &VEHICLE,
 };
 
 /// `crate::ship_control::Leaves` with every callback unreachable.
-pub const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control::Leaves {
+pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control::Leaves {
     update_viewport: unreachable3,
     vehicle: &VEHICLE,
 };
@@ -194,7 +197,7 @@ pub const SHARED: crate::services::Services = crate::services::Services {
 };
 
 /// `crate::services::CommandCostServices` with every callback unreachable.
-pub const COMMAND_COSTS: crate::services::CommandCostServices =
+pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
     crate::services::CommandCostServices {
         construct: unreachable1,
         destroy: unreachable1,
@@ -217,13 +220,15 @@ pub const COMMAND_COSTS: crate::services::CommandCostServices =
     };
 
 /// `crate::town::Leaves` with every callback unreachable.
-pub const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves::TEST_TABLE;
 
 /// `crate::pbs::PbsServices` with every callback unreachable.
-pub const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices::TEST_TABLE;
 
 /// `crate::services::CommandServices` with every callback unreachable but `command_name`.
-pub const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
+pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
     command_flags: unreachable1,
     command_name,
     command_type: unreachable1,
@@ -240,8 +245,7 @@ pub const COMMANDS: crate::services::CommandServices = crate::services::CommandS
 
 /// `GetCommandName` of every command: a fixed name. The debug table is process-wide, so any
 /// test that reaches `Execute` may write the desync log line, which reads the name.
-#[must_use]
-pub extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
+pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
     crate::services::ByteSpan::of(b"CmdFixture")
 }
 
@@ -272,19 +276,25 @@ struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
 unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
 /// The tables' default company pool: no companies.
-pub const NO_COMPANIES: *const *const crate::pool::PoolDescriptor = &raw const EMPTY_POOL_BINDING.0;
+pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default vehicle pool: no vehicles, and room for some.
-pub const NO_VEHICLES: *const *const crate::pool::PoolDescriptor = &raw const EMPTY_POOL_BINDING.0;
+pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default renewal pool: no renewals.
-pub const NO_RENEWALS: *const *const crate::pool::PoolDescriptor = &raw const EMPTY_POOL_BINDING.0;
+pub(crate) const NO_RENEWALS: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
-pub const NO_STATIONS: *const *const crate::pool::PoolDescriptor = &raw const EMPTY_POOL_BINDING.0;
+pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 
 /// `crate::company::FinanceServices` with every callback unreachable.
-pub const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices::TEST_TABLE;
+pub(crate) const FINANCE: crate::company::FinanceServices =
+    crate::company::FinanceServices::TEST_TABLE;
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
-pub const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
+#[cfg(test)]
+pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     crate::landscape_cmd::LandscapeServices {
         commands: ptr::null(),
         costs: ptr::null(),
@@ -293,7 +303,8 @@ pub const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     };
 
 /// `crate::landscape_cmd::TileServices` with every table null.
-pub const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
+#[cfg(test)]
+pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
         industry_costs: ptr::null(),
         industry_policy: ptr::null(),
@@ -302,18 +313,20 @@ pub const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     };
 
 /// `crate::station::CatchmentServices` with every callback unreachable.
-pub const CATCHMENT: crate::station::CatchmentServices =
+pub(crate) const CATCHMENT: crate::station::CatchmentServices =
     crate::station::CatchmentServices::TEST_TABLE;
 
 /// `crate::newgrf_roadstop::Services` with every callback unreachable.
-pub const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_roadstop::Services {
+#[cfg(test)]
+pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_roadstop::Services {
     existing_town: unreachable1,
     make_town: unreachable3,
     shared: ptr::null(),
 };
 
 /// `crate::objects::ObjectServices` with every callback unreachable.
-pub const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
+#[cfg(test)]
+pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
     command: ptr::null(),
     company: ptr::null(),
     cost: ptr::null(),
@@ -323,21 +336,25 @@ pub const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServic
 };
 
 /// `crate::industry::tile::TileServices` with every callback unreachable.
-pub const INDUSTRY_TILES: crate::industry::tile::TileServices =
+#[cfg(test)]
+pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
     crate::industry::tile::TileServices::TEST_TABLE;
 
 /// `crate::aircraft::Leaves` with every callback unreachable.
-pub const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves::TEST_TABLE;
+pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves::TEST_TABLE;
 
 /// `crate::movement::MovementServices` with every callback unreachable.
-pub const MOVEMENT: crate::movement::MovementServices =
+#[cfg(test)]
+pub(crate) const MOVEMENT: crate::movement::MovementServices =
     crate::movement::MovementServices::TEST_TABLE;
 
 /// `crate::animated_tile::Services` with every table null.
-pub const ANIMATION: crate::animated_tile::Services = crate::animated_tile::Services::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const ANIMATION: crate::animated_tile::Services =
+    crate::animated_tile::Services::TEST_TABLE;
 
 /// `crate::fleet::transactions::Services` with every callback unreachable.
-pub const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
+pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
     crate::fleet::transactions::Services {
         build: unreachable0,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
@@ -350,7 +367,7 @@ pub const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
     };
 
 /// `crate::fleet::GroupServices` with every callback unreachable.
-pub const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::GroupServices {
+pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::GroupServices {
     selection: unreachable0,
     shared: ptr::null(),
     vehicles: &VEHICLE,
@@ -361,44 +378,51 @@ pub const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::GroupService
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
-pub const MAINTENANCE: crate::vehicle::maintenance::Services =
+#[cfg(test)]
+pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
     crate::vehicle::maintenance::Services::TEST_TABLE;
 
 /// `crate::company_identity::Services` with every callback unreachable.
-pub const COMPANY_IDENTITY: crate::company_identity::Services =
+pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
     crate::company_identity::Services::TEST_TABLE;
 
 /// `crate::company::Services` with every callback unreachable.
-pub const COMPANY: crate::company::Services = crate::company::Services::TEST_TABLE;
+pub(crate) const COMPANY: crate::company::Services = crate::company::Services::TEST_TABLE;
 
 /// `crate::network_connection::Services` with every callback unreachable.
-pub const NETWORK_CONNECTION: crate::network_connection::Services =
+pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
     crate::network_connection::Services::TEST_TABLE;
 
 /// `crate::settings_table::Services` with every callback unreachable.
-pub const SETTINGS: crate::settings_table::Services = crate::settings_table::Services::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const SETTINGS: crate::settings_table::Services =
+    crate::settings_table::Services::TEST_TABLE;
 
 /// `crate::timer_game_common::ClockServices` with every callback unreachable.
-pub const CLOCK: crate::timer_game_common::ClockServices =
+pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
     crate::timer_game_common::ClockServices::TEST_TABLE;
 
 /// `crate::network_dispatch::Services` with every callback unreachable.
-pub const NETWORK_DISPATCH: crate::network_dispatch::Services =
+pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
     crate::network_dispatch::Services::TEST_TABLE;
 
 /// `crate::command_post::Services` with every callback unreachable.
-pub const COMMAND_POST: crate::command_post::Services = crate::command_post::Services::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const COMMAND_POST: crate::command_post::Services =
+    crate::command_post::Services::TEST_TABLE;
 
 /// `crate::network_command::Services` with every callback unreachable.
-pub const NETWORK_COMMAND: crate::network_command::Services =
+pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
     crate::network_command::Services::TEST_TABLE;
 
 /// `crate::network_frame::Services` with every callback unreachable.
-pub const NETWORK_FRAME: crate::network_frame::Services =
+#[cfg(test)]
+pub(crate) const NETWORK_FRAME: crate::network_frame::Services =
     crate::network_frame::Services::TEST_TABLE;
 
 /// `crate::objectives::Services` with every callback unreachable.
-pub const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
+#[cfg(test)]
+pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
     company: &COMPANY,
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
@@ -407,7 +431,8 @@ pub const OBJECTIVES: crate::objectives::Services = crate::objectives::Services 
 };
 
 /// `crate::cargo_payment::Services` with every callback unreachable.
-pub const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
+#[cfg(test)]
+pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
     finance: ptr::null(),
     resolver: ptr::null(),
     shared: ptr::null(),
@@ -416,13 +441,14 @@ pub const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services
 };
 
 /// `crate::cargo_storage::Services` with every callback unreachable.
-pub const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_storage::Services {
+pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_storage::Services {
     payment: ptr::null(),
     shared: ptr::null(),
 };
 
 /// `crate::session::Services` with every callback unreachable.
-pub const SESSION: crate::session::Services = crate::session::Services {
+#[cfg(test)]
+pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     clock: ptr::null(),
     company: ptr::null(),
     disaster: ptr::null(),
@@ -473,17 +499,21 @@ pub const SESSION: crate::session::Services = crate::session::Services {
 };
 
 /// `crate::genworld::WorldServices` with every callback unreachable.
-pub const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices::TEST_TABLE;
 
 /// `crate::station_cmd::CommandServicesTable` with every callback unreachable.
-pub const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
+#[cfg(test)]
+pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
     crate::station_cmd::CommandServicesTable::TEST_TABLE;
 
 /// `crate::disaster::Services` with every callback unreachable.
-pub const DISASTER: crate::disaster::Services = crate::disaster::Services::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services::TEST_TABLE;
 
 /// `crate::industry::resolver::ResolverServices` with every callback unreachable.
-pub const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
+#[cfg(test)]
+pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
     crate::industry::resolver::ResolverServices {
         shared: ptr::null(),
         tile: ptr::null(),
@@ -493,10 +523,10 @@ pub const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
     };
 
 /// `crate::orders::Leaves` with every callback unreachable.
-pub const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TABLE;
+pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TABLE;
 
 /// `crate::linkgraph::live::Services` with every callback unreachable.
-pub const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
+pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
     pool: ptr::null(),
     delete_graph: unreachable1,
     allocate: unreachable1,
@@ -505,25 +535,26 @@ pub const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live
 };
 
 /// `crate::station_service::World` with every callback unreachable.
-pub const STATION_WORLD: crate::station_service::World = crate::station_service::World::TEST_TABLE;
+pub(crate) const STATION_WORLD: crate::station_service::World =
+    crate::station_service::World::TEST_TABLE;
 
 /// `crate::station_service::Loading` with every callback unreachable.
-pub const STATION_LOADING: crate::station_service::Loading =
+pub(crate) const STATION_LOADING: crate::station_service::Loading =
     crate::station_service::Loading::TEST_TABLE;
 
 /// `crate::station_service::Links` with every callback unreachable.
-pub const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
+pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
     graphs: &LINK_GRAPHS,
     station_resolver: ptr::null(),
     vehicle_resolver: ptr::null(),
 };
 
 /// `crate::vehicle_transactions::TransactionServices` with every callback unreachable.
-pub const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionServices =
+pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionServices =
     crate::vehicle_transactions::TransactionServices::TEST_TABLE;
 
 /// `crate::vehicle_transactions::CommonServices` with every callback unreachable.
-pub const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
+pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
     crate::vehicle_transactions::CommonServices {
         base: &VEHICLE_TRANSACTION,
         transactions: &FLEET_TRANSACTIONS,
@@ -532,7 +563,7 @@ pub const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
     };
 
 /// `crate::vehicle_transactions::SelectionServices` with every callback unreachable.
-pub const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServices =
+pub(crate) const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServices =
     crate::vehicle_transactions::SelectionServices {
         groups: &FLEET_GROUPS,
         transactions: &FLEET_TRANSACTIONS,
@@ -543,15 +574,17 @@ pub const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServices =
     };
 
 /// `crate::vehicle::GroundServices` for road vehicles, naming `GROUND_VEHICLE`.
-pub const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::GroundServices {
+pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::GroundServices {
     physics: &GROUND_VEHICLE,
 };
 
 /// `crate::vehicle::visits::Services` with every callback unreachable.
-pub const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const VISITS: crate::vehicle::visits::Services =
+    crate::vehicle::visits::Services::TEST_TABLE;
 
 /// `crate::vehicle_transactions::construct::Services` naming the refit table.
-pub const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Services =
+pub(crate) const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Services =
     crate::vehicle_transactions::construct::Services {
         articulated: &crate::vehicle_transactions::articulated::Services {
             refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
@@ -559,17 +592,18 @@ pub const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Services =
     };
 
 /// `crate::vehicle_transactions::mass::Services` naming its two tables.
-pub const VEHICLE_MASS: crate::vehicle_transactions::mass::Services =
+pub(crate) const VEHICLE_MASS: crate::vehicle_transactions::mass::Services =
     crate::vehicle_transactions::mass::Services {
         common: &VEHICLE_COMMON,
         selection: &VEHICLE_SELECTION,
     };
 
 /// `crate::engine::Services` with every callback unreachable.
-pub const ENGINE: crate::engine::Services = crate::engine::Services::TEST_TABLE;
+#[cfg(test)]
+pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services::TEST_TABLE;
 
 /// `crate::type_availability::Services` with every callback unreachable.
-pub const TYPE_AVAILABILITY: crate::type_availability::Services =
+pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
     crate::type_availability::Services::TEST_TABLE;
 
 // The crate compiles this module only for tests; the attribute marks the state as test-only.

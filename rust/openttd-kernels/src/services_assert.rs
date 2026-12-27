@@ -163,7 +163,7 @@ pub const fn asserting() -> bool {
 /// Rust unit tests project either build's policy: the bound map statics' flag, or true
 /// before the shared table is bound (tests that bind only the failure entry).
 #[cfg(any(test, feature = "test-kit"))]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "Reads the assertion policy from the map statics of the bound shared table"
 )]

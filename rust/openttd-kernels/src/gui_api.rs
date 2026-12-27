@@ -14,6 +14,8 @@ pub use crate::command::PostedCommand;
 pub use crate::company_func::local_company;
 pub use crate::company_gui::draw_company_icon;
 pub use crate::debug::debug;
+#[doc(hidden)] // For the macro alone.
+pub use crate::debug::{level as debug_level, print as debug_print};
 pub use crate::fontcache::get_height;
 pub use crate::game_state::GameState;
 pub use crate::geometry_func::maxdim;
@@ -66,5 +68,5 @@ pub use crate::window_type::{
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{
     services_assert::bind_test_services, session::set_game_mode, signs_base::fixture::TestSigns,
-    transparency::set_display_opt,
+    test_tables::SHARED, transparency::set_display_opt,
 };
