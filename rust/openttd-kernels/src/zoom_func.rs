@@ -48,6 +48,7 @@ pub fn scale_zoom_gui(value: ZoomLevel) -> ZoomLevel {
 }
 
 /// `ScaleSpriteTrad`: scale traditional pixel dimensions to GUI zoom level, for drawing sprites.
+///
 /// `value` is the pixel amount at `ZOOM_BASE` (traditional "normal" interface size); returns the
 /// pixel amount at the current interface size.
 #[must_use]

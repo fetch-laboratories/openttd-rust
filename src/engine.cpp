@@ -87,18 +87,6 @@ bool Engine::CanCarryCargo() const
 
 
 /**
- * Determines capacity of a given vehicle from scratch.
- * For aircraft the main capacity is determined. Mail might be present as well.
- * @param v Vehicle of interest; nullptr in purchase list
- * @param mail_capacity returns secondary cargo (mail) capacity of aircraft
- * @return Capacity
- */
-uint Engine::DetermineCapacity(const Vehicle *v, uint16_t *mail_capacity) const
-{
-	return openttd_rust_engine_capacity(&GetRustEngineCapabilitiesServices(), RustEngine(this), RustVehicle(v), mail_capacity);
-}
-
-/**
  * Return how much the running costs of this engine are.
  * @return Yearly running cost of the engine.
  */
@@ -125,15 +113,6 @@ Money Engine::GetCost() const
 uint Engine::GetPower() const
 {
 	return openttd_rust_engine_power(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Returns the vehicle's (not model's!) life length in days.
- * @return the life length
- */
-TimerGameCalendar::Date Engine::GetLifeLengthInDays() const
-{
-	return TimerGameCalendar::Date{openttd_rust_engine_life_days(RustEngine(this))};
 }
 
 /**

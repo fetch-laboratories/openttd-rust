@@ -99,7 +99,7 @@ static ENGINE_SORT_SHOW_HIDDEN_ENGINES: GameState<[bool; 4]> = GameState::new([f
 /// `_engine_sort_direction`: `false` = descending, `true` = ascending.
 ///
 /// For descending order: returns true if a < b. Vice versa for ascending order.
-type EngListSortTypeFunction = fn(&GUIEngineListItem, &GUIEngineListItem, bool) -> bool;
+type EngListSortTypeFunction = fn(GUIEngineListItem, GUIEngineListItem, bool) -> bool;
 
 /// Whether the first engine comes first, by how much its value is greater than the other's.
 const fn in_order(r: i32, direction: bool) -> bool {
@@ -110,8 +110,8 @@ const fn in_order(r: i32, direction: bool) -> bool {
 /// consistent sorting.
 fn in_order_or_by_number(
     r: i32,
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     // Use EngineID to sort instead since we want consistent sorting
@@ -127,7 +127,7 @@ const fn difference(va: u32, vb: u32) -> i32 {
 }
 
 /// `EngineNumberSorter`: determines order of engines by engineID
-fn engine_number_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: bool) -> bool {
+fn engine_number_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let r = i32::from(EngineRef::get(a.engine_id).list_position())
         - i32::from(EngineRef::get(b.engine_id).list_position());
 
@@ -135,7 +135,7 @@ fn engine_number_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction:
 }
 
 /// `EngineIntroDateSorter`: determines order of engines by introduction date
-fn engine_intro_date_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: bool) -> bool {
+fn engine_intro_date_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let va = EngineRef::get(a.engine_id).intro_date();
     let vb = EngineRef::get(b.engine_id).intro_date();
     let r = va.base().wrapping_sub(vb.base());
@@ -174,7 +174,7 @@ fn cache_name(side: usize, engine: EngineID) {
 
 /// `EngineNameSorter`: determines order of engines by name
 #[expect(unsafe_code, reason = "a borrow of this module's variable")]
-fn engine_name_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: bool) -> bool {
+fn engine_name_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     cache_name(0, a.engine_id);
     cache_name(1, b.engine_id);
 
@@ -186,11 +186,7 @@ fn engine_name_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: b
 }
 
 /// `EngineReliabilitySorter`: determines order of engines by reliability
-fn engine_reliability_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
-    direction: bool,
-) -> bool {
+fn engine_reliability_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let va = i32::from(EngineRef::get(a.engine_id).reliability());
     let vb = i32::from(EngineRef::get(b.engine_id).reliability());
 
@@ -198,7 +194,7 @@ fn engine_reliability_sorter(
 }
 
 /// `EngineCostSorter`: determines order of engines by purchase cost
-fn engine_cost_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: bool) -> bool {
+fn engine_cost_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let va = get_cost(engine_capabilities(), EngineRef::get(a.engine_id));
     let vb = get_cost(engine_capabilities(), EngineRef::get(b.engine_id));
     let r = clamp_to_i32(va.saturating_sub(vb));
@@ -207,7 +203,7 @@ fn engine_cost_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: b
 }
 
 /// `EngineSpeedSorter`: determines order of engines by speed
-fn engine_speed_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: bool) -> bool {
+fn engine_speed_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let va = get_display_max_speed(engine_capabilities(), EngineRef::get(a.engine_id));
     let vb = get_display_max_speed(engine_capabilities(), EngineRef::get(b.engine_id));
 
@@ -215,7 +211,7 @@ fn engine_speed_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: 
 }
 
 /// `EnginePowerSorter`: determines order of engines by power
-fn engine_power_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: bool) -> bool {
+fn engine_power_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let va = get_power(engine_capabilities(), EngineRef::get(a.engine_id));
     let vb = get_power(engine_capabilities(), EngineRef::get(b.engine_id));
 
@@ -224,8 +220,8 @@ fn engine_power_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: 
 
 /// `EngineTractiveEffortSorter`: determines order of engines by tractive effort
 fn engine_tractive_effort_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     let va = get_display_max_tractive_effort(engine_capabilities(), EngineRef::get(a.engine_id));
@@ -235,11 +231,7 @@ fn engine_tractive_effort_sorter(
 }
 
 /// `EngineRunningCostSorter`: determines order of engines by running costs
-fn engine_running_cost_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
-    direction: bool,
-) -> bool {
+fn engine_running_cost_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let va = get_running_cost(engine_capabilities(), EngineRef::get(a.engine_id));
     let vb = get_running_cost(engine_capabilities(), EngineRef::get(b.engine_id));
     let r = clamp_to_i32(va.saturating_sub(vb));
@@ -254,8 +246,8 @@ fn engine_running_cost_sorter(
     reason = "the original's conversion of Money to double, and its comparisons of the quotients"
 )]
 fn engine_power_vs_running_cost_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     let s = engine_capabilities();
@@ -308,8 +300,8 @@ fn railveh_type(engine: EngineID) -> RailVehicleTypes {
 
 /// `TrainEngineCapacitySorter`: determines order of train engines by capacity
 fn train_engine_capacity_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     let capacity = |engine| {
@@ -328,8 +320,8 @@ fn train_engine_capacity_sorter(
 
 /// `TrainEnginesThenWagonsSorter`: determines order of train engines by engine / wagon
 fn train_engines_then_wagons_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     let val_a = i32::from(railveh_type(a.engine_id) == RailVehicleTypes::RAILVEH_WAGON);
@@ -342,8 +334,8 @@ fn train_engines_then_wagons_sorter(
 
 /// `RoadVehEngineCapacitySorter`: determines order of road vehicles by capacity
 fn road_veh_engine_capacity_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     let va = get_total_capacity_of_articulated_parts(a.engine_id);
@@ -356,8 +348,8 @@ fn road_veh_engine_capacity_sorter(
 
 /// `ShipEngineCapacitySorter`: determines order of ships by capacity
 fn ship_engine_capacity_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     let s = engine_capabilities();
@@ -379,8 +371,8 @@ fn capacity_and_mail(e: EngineRef) -> (u32, u16) {
 
 /// `AircraftEngineCargoSorter`: determines order of aircraft by cargo
 fn aircraft_engine_cargo_sorter(
-    a: &GUIEngineListItem,
-    b: &GUIEngineListItem,
+    a: GUIEngineListItem,
+    b: GUIEngineListItem,
     direction: bool,
 ) -> bool {
     let (va, mail_a) = capacity_and_mail(EngineRef::get(a.engine_id));
@@ -395,7 +387,7 @@ fn aircraft_engine_cargo_sorter(
 }
 
 /// `AircraftRangeSorter`: determines order of aircraft by range.
-fn aircraft_range_sorter(a: &GUIEngineListItem, b: &GUIEngineListItem, direction: bool) -> bool {
+fn aircraft_range_sorter(a: GUIEngineListItem, b: GUIEngineListItem, direction: bool) -> bool {
     let r_a = i32::from(get_range(
         engine_capabilities(),
         EngineRef::get(a.engine_id),
@@ -528,7 +520,7 @@ fn eng_list_sort(el: &mut [GUIEngineListItem], compare: EngListSortTypeFunction,
     if el.len() < 2 {
         return;
     }
-    std_sort(el, |a, b| compare(a, b, direction));
+    std_sort(el, |a, b| compare(*a, *b, direction));
 }
 
 /// `EngList_SortPartial`: sort selected range of items (on indices @
@@ -546,7 +538,7 @@ fn eng_list_sort_partial(
     native_assert!(begin < el.len());
     native_assert!(begin + num_items <= el.len());
     std_sort(&mut el[begin..begin + num_items], |a, b| {
-        compare(a, b, direction)
+        compare(*a, *b, direction)
     });
 }
 
@@ -759,21 +751,23 @@ impl PurchaseInfo<'_> {
     }
 
     /// `DrawRoadVehPurchaseInfo`: draw road vehicle specific details
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "`int16_t weight = e->GetDisplayWeight()`"
+    )]
     fn draw_road_veh_purchase_info(&mut self) {
         let s = engine_capabilities();
 
         if settings_game().vehicle.roadveh_acceleration_model.get()
-            != AccelerationModel::AM_ORIGINAL
+            == AccelerationModel::AM_ORIGINAL
         {
+            // Purchase cost - Max speed
+            self.cost_and_speed_line(get_display_max_speed(s, self.e));
+        } else {
             // Purchase Cost
             self.cost_line();
 
             // Road vehicle weight - (including cargo)
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                reason = "`int16_t weight = e->GetDisplayWeight()`"
-            )]
             let weight = get_display_weight(s, self.e) as i16;
             let loaded = get_cargo_weight(&self.te.all_capacities, VehicleType::VEH_ROAD)
                 .wrapping_add_signed(weight.into());
@@ -785,9 +779,6 @@ impl PurchaseInfo<'_> {
 
             // Max tractive effort
             self.max_te_line();
-        } else {
-            // Purchase cost - Max speed
-            self.cost_and_speed_line(get_display_max_speed(s, self.e));
         }
 
         // Running cost
@@ -1177,13 +1168,13 @@ fn draw_engine_list(list: &EngineList<'_>) {
         count_width,
     };
     for item in visible {
-        draw_engine_list_item(list, &layout, item, ir);
+        draw_engine_list_item(list, &layout, *item, ir);
         ir = ir.translate(0, step_size);
     }
 }
 
 /// Draw the lines that connect an engine with the group it is in, whose text is in `textr`.
-fn draw_tree_lines(layout: &EngineListLayout, item: &GUIEngineListItem, ir: Rect, textr: Rect) {
+fn draw_tree_lines(layout: &EngineListLayout, item: GUIEngineListItem, ir: Rect, textr: Rect) {
     let dim = widget_dimensions();
     let rtl = layout.rtl;
     let linecolour = get_colour_gradient(Colours::COLOUR_ORANGE, ColourShade::SHADE_NORMAL);
@@ -1225,7 +1216,7 @@ fn draw_tree_lines(layout: &EngineListLayout, item: &GUIEngineListItem, ir: Rect
 fn draw_engine_list_item(
     list: &EngineList<'_>,
     layout: &EngineListLayout,
-    item: &GUIEngineListItem,
+    item: GUIEngineListItem,
     ir: Rect,
 ) {
     let dim = widget_dimensions();
@@ -1350,7 +1341,7 @@ fn draw_engine_list_item(
 fn draw_engine_count(
     list: &EngineList<'_>,
     layout: &EngineListLayout,
-    item: &GUIEngineListItem,
+    item: GUIEngineListItem,
     textr: Rect,
     tr: Rect,
     num_engines: u32,
@@ -1716,9 +1707,9 @@ mod tests {
         ] {
             let sorter = engine_power_vs_running_cost_sorter;
             let (a, b) = (item(a), item(b));
-            let ascending = [sorter(&a, &b, false), sorter(&b, &a, false)];
+            let ascending = [sorter(a, b, false), sorter(b, a, false)];
             assert_eq!(ascending, [before, after], "{a:?}, {b:?}");
-            let descending = [sorter(&a, &b, true), sorter(&b, &a, true)];
+            let descending = [sorter(a, b, true), sorter(b, a, true)];
             assert_eq!(descending, [after, before], "{a:?}, {b:?}, reversed");
         }
     }

@@ -51,6 +51,7 @@ common::timer_game!(
 );
 
 /// `TimerGame<T>::DateToYear`: calculate the year of a given date.
+#[must_use]
 pub const fn date_to_year(date: CalendarDate) -> CalendarYear {
     // Hardcode the number of days in a year because we can't access CalendarTime from here.
     CalendarYear(date.base() / 366)
@@ -67,6 +68,7 @@ impl CalendarTime {
 }
 
 /// `TimerGameCalendar::ConvertDateToYMD`: converts a Date to a Year, Month & Day.
+#[must_use]
 pub fn convert_date_to_ymd(date: CalendarDate) -> YearMonthDay {
     // This wrapper function only exists because economy time sometimes does things differently,
     // when using wallclock units.

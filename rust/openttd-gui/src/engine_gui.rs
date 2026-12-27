@@ -52,7 +52,6 @@ use std::ptr::NonNull;
 /// `WidgetDimensions::unscaled.vsep_wide` and `hsep_wide`, as `SetPIP` takes them.
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     reason = "the original's conversion of the distances to uint8_t"
 )]
 const WIDE: (u8, u8) = (
@@ -195,7 +194,8 @@ impl WindowHandler for EnginePreviewWindow {
             align: StringAlignment::SA_CENTER,
             ..style
         };
-        draw_string_multi_line(Rect { top: y, ..r }, &get_engine_info_string(engine), style);
+        let _ =
+            draw_string_multi_line(Rect { top: y, ..r }, &get_engine_info_string(engine), style);
     }
 
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {

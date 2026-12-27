@@ -458,9 +458,10 @@ pub(crate) fn get_error_message_from_location_callback_result(
 }
 
 /// `ErrorUnknownCallbackResult`: record that a `NewGRF` returned an unknown/invalid callback
-/// result, and show an error to the user. `grfid` is the ID of the `NewGRF` causing the
-/// problem, `cbid` the callback causing the problem and `cb_res` the invalid result returned
-/// by the callback.
+/// result, and show an error to the user.
+///
+/// `grfid` is the ID of the `NewGRF` causing the problem, `cbid` the callback causing the problem
+/// and `cb_res` the invalid result returned by the callback.
 ///
 /// The error box shows only when the config already has `GRFBug::UnknownCbResult`, as the
 /// original tests the bug, not its absence; the two debug lines always print.

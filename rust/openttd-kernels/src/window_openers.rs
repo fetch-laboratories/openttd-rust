@@ -167,10 +167,11 @@ pub fn show_drop_down_menu(
     );
 }
 
-/// `DrawBadgeColumn` (`newgrf_badge_gui.h`): draw a badge column group. `r` is the rect to draw
-/// within, `column_group` the column to draw, `gui_classes` the gui badge classes, `badges` the
-/// badges to draw, `feature` the feature being used, `introduction_date` that of the item and
-/// `remap` the palette remap to for company-coloured badges. It goes with #1513.
+/// `DrawBadgeColumn` (`newgrf_badge_gui.h`): draw a badge column group.
+///
+/// `r` is the rect to draw within, `column_group` the column to draw, `gui_classes` the gui badge
+/// classes, `badges` the badges to draw, `feature` the feature being used, `introduction_date` that
+/// of the item and `remap` the palette remap to for company-coloured badges. It goes with #1513.
 pub fn draw_badge_column(
     r: Rect,
     column_group: i32,

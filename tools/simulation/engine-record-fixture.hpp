@@ -69,6 +69,15 @@ inline void FixtureClearEngineSprites(Engine *e) { e->grf_prop.spritegroups.clea
 inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { e->grf_prop.SetSpriteGroup(cargo, group); }
 inline void FixtureSetEngineBadges(Engine *e, std::span<const BadgeID> badges) { e->badges.assign(badges.begin(), badges.end()); }
 #endif
+/** The capacity of an engine in the purchase list. */
+inline uint FixtureEngineCapacity(const Engine *engine)
+{
+#ifdef WITH_RUST
+	return openttd_rust_engine_capacity(&GetRustEngineCapabilitiesServices(), &engine->Record(), nullptr, nullptr);
+#else
+	return engine->DetermineCapacity(nullptr);
+#endif
+}
 inline const SpriteGroup *FixtureEngineSprite(const Engine *engine, CargoType cargo)
 {
 #ifdef WITH_RUST

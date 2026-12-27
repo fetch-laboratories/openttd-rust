@@ -283,6 +283,9 @@ impl ScrollbarRef {
     /// properties of a widget of the window, less a padding.
     ///
     /// Note: updates the position if needed.
+    ///
+    /// # Panics
+    /// The window does not have the widget.
     #[expect(
         clippy::cast_sign_loss,
         reason = "Scrollbar::SetCapacityFromWidget passes its int quotient as size_t (widget.cpp)"
@@ -362,6 +365,7 @@ impl ScrollbarRef {
 
     /// `GetVisibleRangeIterators`: the places of the visible elements of the list with `len`
     /// elements that this scrollbar scrolls: `&towns[w.scrollbar(ID).visible_range(towns.len())]`.
+    #[must_use]
     pub fn visible_range(self, len: usize) -> Range<usize> {
         native_assert!(self.count().cast_unsigned() as usize == len); // Scrollbar and container size must match.
         let first = self.pos().cast_unsigned() as usize;
@@ -374,6 +378,7 @@ impl ScrollbarRef {
     ///
     /// The other parameters are those of [`WindowRef::get_row_from_widget`]; the original's defaults
     /// are 0 and -1 for the last two. Returns none if clicked at a wrong position.
+    #[must_use]
     pub fn scrolled_item(
         self,
         len: usize,

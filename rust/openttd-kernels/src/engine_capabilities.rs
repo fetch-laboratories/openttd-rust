@@ -672,8 +672,10 @@ pub fn get_display_weight(s: &Services, e: EngineRef) -> u32 {
 }
 
 /// `Engine::GetDisplayMaxTractiveEffort`: returns the tractive effort of the engine for display
-/// purposes, in display units kN. For dual-headed train-engines this is the tractive effort of
-/// both heads. The products wrap in the original's `uint`.
+/// purposes, in display units kN. For dual-headed train-engines this is the tractive effort of both
+/// heads.
+///
+/// The products wrap in the original's `uint`.
 #[must_use]
 pub fn get_display_max_tractive_effort(s: &Services, e: EngineRef) -> u32 {
     /* Only trains and road vehicles have 'tractive effort'. */
@@ -1107,10 +1109,12 @@ pub(crate) fn get_articulated_refit_masks(
     (union_mask, intersection_mask)
 }
 
-/// `GetUnionOfArticulatedRefitMasks`: ors the `refit_masks` of all articulated parts of the
-/// first part `engine`. If `include_initial_cargo_type`, the default cargo type of the
-/// vehicle is included; if false only the `refit_mask`. Returns the mask of `CargoTypes` which
-/// are a refit option for at least one articulated part.
+/// `GetUnionOfArticulatedRefitMasks`: ors the `refit_masks` of all articulated parts of the first
+/// part `engine`.
+///
+/// If `include_initial_cargo_type`, the default cargo type of the vehicle is included; if false
+/// only the `refit_mask`. Returns the mask of `CargoTypes` which are a refit option for at least
+/// one articulated part.
 #[must_use]
 pub fn get_union_of_articulated_refit_masks(
     s: &Services,
@@ -1230,13 +1234,6 @@ pub extern "C" fn openttd_rust_engine_power(s: &Services, e: *const Lifecycle) -
     get_power(s, EngineRef::of(e))
 }
 
-/// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_life_days(e: *const Lifecycle) -> i32 {
-    get_life_length_in_days(EngineRef::of(e)).base()
-}
-
 /// [`get_range`] for `Engine::GetRange`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
@@ -1340,6 +1337,9 @@ pub mod fixture {
 
     /// Make each train an engine without a `NewGRF`, whose ID and place in the lists are its
     /// place here, and bind the tables that reach them for the rest of the process.
+    ///
+    /// # Panics
+    /// This process has called it before.
     pub fn install_trains(trains: &[Train]) {
         // `GetPrice` shifts the product by eight bits.
         let class = Price::PR_RUNNING_TRAIN_STEAM;

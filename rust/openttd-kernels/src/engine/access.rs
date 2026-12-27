@@ -185,6 +185,7 @@ impl EngineRef {
         set reliability_spd_dec, set_reliability_spd_dec: u16;
         /// `Engine::display_flags`: NOSAVE client-side-only display flags for build engine list.
         @public both display_flags, set_display_flags: EngineDisplayFlags as base;
+        /// `Engine::list_position`: the place of the engine in the lists.
         @public both list_position, set_list_position: u16;
     }
 }

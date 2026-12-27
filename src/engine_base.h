@@ -52,14 +52,11 @@ public:
 		return this->Record().info.cargo_type;
 	}
 
-	uint DetermineCapacity(const Vehicle *v, uint16_t *mail_capacity = nullptr) const;
-
 	bool CanCarryCargo() const;
 
 	Money GetRunningCost() const;
 	Money GetCost() const;
 	uint GetPower() const;
-	TimerGameCalendar::Date GetLifeLengthInDays() const;
 	uint16_t GetRange() const;
 	StringID GetAircraftTypeText() const { return StringID{openttd_rust_aircraft_type_text(this->record)}; }
 

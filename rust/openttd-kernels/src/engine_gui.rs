@@ -155,6 +155,9 @@ impl GUIEngineListItem {
 
 /// `GetEngineCategoryName`: return the category of an engine: the string describing the category
 /// ("road veh", "train". "airplane", or "ship") of the engine.
+///
+/// # Panics
+/// A train has no rail type, in a build without assertions.
 #[must_use]
 pub fn get_engine_category_name(engine: EngineID) -> StringID {
     let e = EngineRef::get(engine);
@@ -253,6 +256,7 @@ pub fn draw_vehicle_engine(picture: &EnginePicture) {
 
 /// `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or `GetAircraftSpriteSize`, by
 /// the engine's own type: get the size of the sprite of an engine heading west (used for lists).
+///
 /// `image_type` is the context the sprite is used in.
 #[must_use]
 pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> EngineSpriteSize {
