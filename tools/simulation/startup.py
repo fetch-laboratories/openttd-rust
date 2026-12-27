@@ -12,6 +12,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -101,18 +102,18 @@ def output(tree: Tree, stream: str) -> Path:
     return tree.run.with_name(f"{tree.run.name}.{stream}")
 
 
-def to_its_end(tree: Tree, game: "subprocess.Popen[bytes]") -> int:
-    return game.wait(tree.timeout)
+def to_its_end(tree: Tree, game: "subprocess.Popen[bytes]") -> tuple[int, ...]:
+    return (game.wait(tree.timeout),)
 
 
-def terminated(tree: Tree, game: "subprocess.Popen[bytes]") -> int:
+def terminated(tree: Tree, game: "subprocess.Popen[bytes]") -> tuple[int, ...]:
     """Ask a server to end once it stands still."""
     wait_until(
         tree,
         lambda: game.poll() is not None or holds(output(tree, "stdout"), SERVING),
     )
     game.send_signal(signal.SIGTERM)
-    return game.wait(tree.timeout)
+    return (game.wait(tree.timeout),)
 
 
 FORKED = re.compile(r"(?<=Forked to background with pid )\d+")
@@ -127,32 +128,52 @@ def running(process: int) -> bool:
     return status.rpartition(")")[2].split()[0] != "Z"
 
 
-def in_background(tree: Tree, game: "subprocess.Popen[bytes]") -> int:
-    """The exit of the game that forked. The server it leaves behind ends by itself, or by a
-    signal once it stands still."""
-    status = game.wait(tree.timeout)
-    said = output(tree, "stderr").read_text(errors="surrogateescape")
-    forked = FORKED.search(said)
-    if forked is None:
-        raise RuntimeError(f"{NAME}: {tree.run} did not fork: {said[-500:]!r}")
-    server = int(forked[0])
+# Runs the game of its arguments as the parent that Linux gives the game's orphans
+# (PR_SET_CHILD_SUBREAPER), and writes how the game and then the server it left behind ended.
+ADOPTER = """
+import ctypes, os, subprocess, sys
+if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
+    raise OSError(ctypes.get_errno(), "prctl")
+exits = [subprocess.Popen(sys.argv[2:]).wait()]
+try:
+    exits.append(os.waitstatus_to_exitcode(os.waitpid(-1, 0)[1]))
+except ChildProcessError:
+    pass
+with open(sys.argv[1], "w") as file:
+    print(*exits, file=file)
+"""
+
+
+def in_background(tree: Tree, adopter: "subprocess.Popen[bytes]") -> tuple[int, ...]:
+    """The exits of the game that forked and of the server it leaves behind, which ends by
+    itself, or by a signal once it stands still."""
+
+    def forked() -> re.Match[str] | None:
+        said = output(tree, "stderr").read_text(errors="surrogateescape")
+        return FORKED.search(said)
+
+    wait_until(tree, lambda: adopter.poll() is not None or forked() is not None)
+    if (found := forked()) is None:
+        raise RuntimeError(f"{NAME}: {tree.run} did not fork")
+    server = int(found[0])
     log = tree.run / LOG
     try:
-        wait_until(tree, lambda: not running(server) or holds(log, SERVING))
+        wait_until(tree, lambda: adopter.poll() is not None or holds(log, SERVING))
         if running(server):
             os.kill(server, signal.SIGTERM)
-        wait_until(tree, lambda: not running(server))
+        adopter.wait(tree.timeout)
     finally:
         if running(server):
             os.kill(server, signal.SIGKILL)
-    return status
+    return tuple(map(int, output(tree, "exits").read_text().split()))
 
 
 def small_save() -> bytes:
     return (core.ROOT / "migration/saves/aircraft-route.sav").read_bytes()
 
 
-Ending = Callable[[Tree, "subprocess.Popen[bytes]"], int]
+# It gives the exit of the game, and that of a server it left in the background.
+Ending = Callable[[Tree, "subprocess.Popen[bytes]"], tuple[int, ...]]
 
 
 @dataclass(frozen=True)
@@ -162,7 +183,7 @@ class Case:
     name: str
     options: tuple[str, ...]
     prints: tuple[str, ...] = ()
-    exit: int = 0
+    exits: tuple[int, ...] = (0,)
     # Whether the original leaves an exit save, whether it writes its configuration, and
     # whether its world is a random one, which two runs do not share.
     save: bool = True
@@ -189,13 +210,13 @@ def titled(name: str, *options: str, prints: tuple[str, ...] = ()) -> Case:
 
 def fails(name: str, *options: str, prints: str, without: tuple[str, ...] = ()) -> Case:
     """A start that ends before the title screen."""
-    return Case(name, options, (prints,), 1, False, False, without=without)
+    return Case(name, options, (prints,), (1,), False, False, without=without)
 
 
 SEEDED = ("-g", "-G", "5")
 HELP = "Command line options:"
 CASES = (
-    replace(fails("help", "-h", prints=HELP), exit=0),
+    replace(fails("help", "-h", prints=HELP), exits=(0,)),
     fails("unknown-option", "-z", prints=HELP),
     fails("missing-value", "-t", prints=HELP),
     fails("extra-argument", "-x", "more", prints=HELP),
@@ -256,6 +277,7 @@ CASES = (
         "background-server",
         ("-f", *SERVE),
         ("Forked to background with pid",),
+        (0, 0),
         writes=False,
         ends=in_background,
     ),
@@ -263,6 +285,7 @@ CASES = (
         "background-server-without-log",
         ("-c", f"{Path(CONFIG_FILE).name}/none/own.cfg", "-f", *SERVE),
         ("Forked to background with pid", "Unable to open logfile: Not a directory"),
+        (0, 1),
         save=False,
         writes=False,
         ends=in_background,
@@ -321,7 +344,7 @@ def lay_out(case: Case, run: Path, build: Path, binary: Path, game: str) -> None
 class Observation:
     """What one game did in a case."""
 
-    exit: int
+    exits: tuple[int, ...]
     stdout: list[str]
     stderr: list[str]
     # What the server in the background printed.
@@ -349,11 +372,15 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
     folders = {"HOME": "home", "XDG_DATA_HOME": "data", "XDG_CONFIG_HOME": "config"}
     env = job.env | {name: str(run / folder) for name, folder in folders.items()}
     tree = Tree(run, env, job.timeout, game)
+    command = [str(run / "bin/openttd"), *case.options]
+    if case.ends is in_background:
+        exits = str(output(tree, "exits"))
+        command = [sys.executable, "-c", ADOPTER, exits, *command]
     with (
         output(tree, "stdout").open("wb") as stdout,
         output(tree, "stderr").open("wb") as stderr,
         subprocess.Popen(
-            [str(run / "bin/openttd"), *case.options],
+            command,
             cwd=run / "work",
             env=env,
             stdin=subprocess.DEVNULL,
@@ -404,10 +431,10 @@ def unmet(case: Case, original: Observation) -> list[str]:
     ]
     given = CONFIG % (b"true" if case.autosave_on_exit else b"false")
     writes = b"".join(original.configuration) != given
-    actual = (original.exit, EXIT_SAVE in original.tree, writes)
-    if actual != (wanted := (case.exit, case.save, case.writes)):
+    actual = (original.exits, EXIT_SAVE in original.tree, writes)
+    if actual != (wanted := (case.exits, case.save, case.writes)):
         problems.append(
-            f"the original's exit, exit save and written configuration are {actual}, "
+            f"the original's exits, exit save and written configuration are {actual}, "
             f"not {wanted}"
         )
     return problems
@@ -421,7 +448,7 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
     problems += [
         f"{what} differs: {core.first_difference(original, port)}"
         for what, original, port in (
-            ("exit", [reference.exit], [candidate.exit]),
+            ("exits", [*reference.exits], [*candidate.exits]),
             ("stdout", reference.stdout, candidate.stdout),
             ("stderr", reference.stderr, candidate.stderr),
             ("log", reference.log, candidate.log),
