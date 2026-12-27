@@ -696,7 +696,18 @@ pub unsafe extern "C" fn openttd_rust_driver_param_int(name: ByteSpan, p: ByteSp
 /// What the tests of other modules need of the drivers.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{Driver, DriverType, SoundDriver, exchange_active_driver};
+    use super::{Driver, DriverType, SERVICES, Services, SoundDriver, exchange_active_driver};
+
+    /// Make a C++ object that is not there the active video driver of the test's process, whose
+    /// stop does nothing.
+    pub(crate) fn set_absent_video_driver() {
+        SERVICES.exchange(crate::test_kit::leak(Services {
+            stop: crate::test_tables::noop1,
+            ..Services::TEST_TABLE
+        }));
+        let driver = std::ptr::NonNull::dangling().as_ptr();
+        exchange_active_driver(DriverType::DT_VIDEO, Some(Driver::Native(driver)));
+    }
 
     /// Make `driver` the active sound driver of the test's process, without starting it.
     pub(crate) fn set_sound_driver(driver: &'static dyn SoundDriver) {

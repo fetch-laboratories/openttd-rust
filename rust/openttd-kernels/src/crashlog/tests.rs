@@ -118,6 +118,16 @@ fn with_shared(services: &Services, local_company: extern "C" fn() -> u8) -> Ser
     }
 }
 
+/// A video driver without a window: with one, or with no driver at all, the handler of Windows
+/// opens the window of the crash log.
+fn windowless_driver() {
+    crate::openttd::bind_startup_services_for_test(leak(crate::openttd::StartupServices {
+        video_has_gui: crate::test_tables::const_default1,
+        ..crate::openttd::StartupServices::TEST_TABLE
+    }));
+    crate::driver::testing::set_absent_video_driver();
+}
+
 /// In the child of the test `name`, install the handler over `services` and run `crash`, which
 /// does not return. In the test itself, run the child and return its end.
 fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn()) -> End {
@@ -127,6 +137,7 @@ fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn())
         // The log's name has no folder, as there is no personal directory; opening a file
         // needs a search path all the same.
         std::mem::forget(TestSearchPaths::new(&[&TestDir::new()]));
+        windowless_driver();
         initialise_crash_log(leak(services()));
         crash();
         std::process::exit(0);

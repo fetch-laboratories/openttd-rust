@@ -158,6 +158,11 @@ pub(crate) fn startup_services() -> &'static StartupServices {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { STARTUP_SERVICES.table() }
 }
+/// Bind `services` for a test's process.
+#[cfg(test)]
+pub(crate) fn bind_startup_services_for_test(services: &'static StartupServices) {
+    STARTUP_SERVICES.exchange(services);
+}
 /// The folders of the build.
 #[expect(unsafe_code, reason = "borrows the table's constant record")]
 fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
