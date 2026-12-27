@@ -4,19 +4,19 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Counted at merge 442 (`ab8175195b`, #1623). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
+Counted at merge 444 (`9907515583`, #1620). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 442 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 444 |
 | --- | ---: |
-| Original C++ remaining / retired | 121,729 / 162,626 (57.19%) |
-| Fork source glue (incl. generated records) | 20,944 |
-| Tracked `tools/` C++ / ABI non-record C++ | 13,152 / 1,813 |
-| Measured fork C++ series | 157,638 |
+| Original C++ remaining / retired | 117,838 / 166,517 (58.56%) |
+| Fork source glue (incl. generated records) | 21,001 |
+| Tracked `tools/` C++ / ABI non-record C++ | 13,152 / 1,860 |
+| Measured fork C++ series | 153,851 |
 | Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 720 |
-| Candidate C++ upper bound | 158,358 |
-| Rust `.rs` code / oracle text | 398,743 / 36,777 |
-| Tooling code lines | 135,531 |
-| Exports / callback slots | 2,114 / 493 |
+| Candidate C++ upper bound | 154,571 |
+| Rust `.rs` code / oracle text | 404,925 / 36,849 |
+| Tooling code lines | 136,509 |
+| Exports / callback slots | 2,118 / 540 |
 
 - **Baselines (m401):** 0 shared-accessor hits, 2 rebound-callee (`RustSubsidyServices`), 14 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
 - **Closed cleanup inventories (m442; m430 in brackets):** 232 (225) missing comment lines (counted one function at a time, so comments moved into helpers count; the porting reviewer judges each), 60 (60) bare-integer sites outside export shims and 316 (316) in them, 10 (10) export-only >7-param functions (`migration/clippy-debt.json`: 1,168 rows; `migration/ruff-debt.json`: 170 rows / 4,795 diagnostics).
@@ -42,23 +42,23 @@ Counted at merge 442 (`ab8175195b`), six of six scenarios equal. Since merge 430
 
 Execution order: phase 5, then phase 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 442) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 444) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 2,160 | 1,269 | Phase 5: drawing (#1447), window facades (#1448) and command facades (#1501) |
-| Simulation storage | 13,724 | 5,461 | 955 | Phase 5: headers and pool shells (#1502), command headers (#1501) |
+| Simulation logic | 47,424 | 2,065 | 1,258 | Phase 5: drawing (#1447), window facades (#1448) and command facades (#1501) |
+| Simulation storage | 13,724 | 5,441 | 957 | Phase 5: headers and pool shells (#1502), command headers (#1501) |
 | Save/load | 13,388 | 93 | 68 | The faces left by #1406, with their last C++ callers |
 | Script API | 14,908 | 6,926 | 1,492 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
-| Network | 12,713 | 5,982 | 1,076 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
+| Network | 12,713 | 5,982 | 1,075 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
 | NewGRF | 10,785 | 823 | 314 | GUI and drawing resolvers in phase 5 (#1447) |
-| Support | 21,617 | 5,798 | 1,116 | Phase 5 platform and GUI callers |
-| Graphics and viewport | 10,985 | 680 | 375 | Phase 5 drawing and drivers (#1447, #1522) |
-| Data tables | 17,295 | 5,526 | 47 | #1447 and #1448 in phase 5 |
-| GUI | 52,179 | 42,445 | 1,739 | Phase 5 (#1508–#1519) |
+| Support | 21,617 | 5,783 | 1,121 | Phase 5 platform and GUI callers |
+| Graphics and viewport | 10,985 | 680 | 369 | Phase 5 drawing and drivers (#1447, #1522) |
+| Data tables | 17,295 | 3,745 | 47 | #1447 and #1448 in phase 5 |
+| GUI | 52,179 | 40,465 | 1,716 | Phase 5 (#1508–#1519) |
 | Platform | 11,941 | 6,472 | 128 | Phase 5 (#1521–#1523) |
 | Vendored | 55,148 | 37,927 | 0 | `fmt`, `opengl`, `catch2` and two small ones (29,153) with their last C++ user; Squirrel (8,774) in phase 6 |
 | Upstream tests & fork test glue | 2,248 | 1,436 | 1,473 | With tested code / pools (#736); Catch2 at last C++ test |
-| Boundary layer | 0 | 0 | 10,892 | Each side's owner; final exit |
-| **Source total** | **284,355** | **121,729** | **20,944** | **142,673 compiled (+14,965 tools/ABI + 720 `COMMAND_SOURCE` = 158,358)** |
+| Boundary layer | 0 | 0 | 10,983 | Each side's owner; final exit |
+| **Source total** | **284,355** | **117,838** | **21,001** | **138,839 compiled (+15,012 tools/ABI + 720 `COMMAND_SOURCE` = 154,571)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
@@ -118,15 +118,17 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591, #1590, #1592, #1571, #1593, #1601, #1598, #1606, #1605, #1600, #1595, #1607, #1603, #1609, #1602, #1610, #1611, #1612, #1614, #1616, #1619, #1618, #1615, #1617, #1613, #1621, #1623, #1622 and #1620 (merges 408 to 444), which closed #1406, #1576, #1568, #1588, #1594, #1599, #1487, #1507, #1400 and #1393. The open ports merge as they finish.
+Paused at the user's request on 2026-12-27 at 21:20 UTC, after merge 444. The user starts the next session, which lifts the hold on dispatches.
 
-| Item | Next action |
-| --- | --- |
-| **Hold on dispatches (user)** | Launch no implementer. The open ports finish and three of the six slots become free; root then tells the user and launches again only on their word. All six are free since merge 444, and the user has been told; no word yet. "Startable" in the ready queue does not lift this |
-| Open ports | None |
-| Cadences | Platform passed at merge 435 ([52141763918](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52141763918)); next at 445. Stocktake taken at merge 442; next at 454. Housekeeping ran at 440 |
-| Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) merged as #1605. [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects. Items with a measured cost in merges 431 to 442: a simulation without a time limit (two hours of a build slot), and a preflight test that depends on timing, with a failed push run that nobody was told of. Dispatch it when the hold ends |
+| Item | State | Next action |
+| --- | --- | --- |
+| Open PRs, drafts, merge queue | None; no agent, build or simulation runs, and every checkout of the session's PRs is merged | Dispatch from the [ready queue](#ready-queue) |
+| First dispatches, in root's order | Planned and reviewed; none started | #1508 PR 2; #1513 PR 1b; #1515 PR 1; #1447 PR 5; #1447 PR 6b; #1199 and #668. Then #1521 PR 2a and #1523 PR 3 |
+| Tools batch | [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; its items with a measured cost: a simulation run that held a build slot for two hours, a preflight test that depends on timing, a failed push run that nobody was told of, and stacked PRs that GitHub drops from the merge queue | Dispatch beside the first ports |
+| Plans to write | #730 PR 4c, #1509 PR 2, #1511 PRs 2 to 4, #1512 PRs 2 to 5, #1513 PRs 2 to 4, #1514, #1522 (its comment says how OpenGL can be compared) | Planners as slots come near |
+| CI of the tip | `Quick validation` of 9907515583 ([52171164144](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52171164144)) and of c2aa17eff1 (52171234010) still ran at the pause; the merge queue's Full run of #1620 passed | Read both first; a failure stops merges |
+| Cadences | Platform passed at merge 435; stocktake at 442; housekeeping at the pause | Platform and housekeeping at 445, stocktake at 454 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
-- Speed & stocktake: `.local/worktrees/root-stocktake-418`, `.local/stocktake-418/`, `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
+- Speed & stocktake: `.local/stocktake-442/`, `.local/stocktake-430/`, `.local/worktrees/root-stocktake-418`, `.local/stocktake-418/`, `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
 - Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-47/`, `.local/steering-48/`.
