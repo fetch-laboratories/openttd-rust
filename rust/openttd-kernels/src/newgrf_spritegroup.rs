@@ -1680,7 +1680,7 @@ impl<RandomTriggers: RandomTriggersBase> SpecializedResolverObject<RandomTrigger
 /// `std::span<int32_t>` of `ResolveCallback`'s registers: an address and a length. A C++
 /// caller's buffer may be uninitialised, so the span is written through its address and never
 /// made a Rust slice.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RegisterSpan<'a> {
     /// `data()`, or null for an empty span.
     data: *mut i32,

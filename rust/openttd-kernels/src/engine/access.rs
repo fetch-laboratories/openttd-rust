@@ -297,7 +297,7 @@ impl Lifecycle {
 }
 
 /// `Engine::info` of a live engine, under [`EngineRef`]'s contract.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct EngineInfoRef(*const EngineInfo);
 impl EngineInfoRef {
     record_accessors! {
@@ -336,7 +336,7 @@ impl EngineInfoRef {
 
 /// `VehInfo<RailVehicleInfo>()` of a live train engine, under [`EngineRef`]'s contract:
 /// information about a rail vehicle.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RailVehicleInfoRef(*const RailVehicleInfo);
 impl RailVehicleInfoRef {
     record_accessors! {
@@ -430,7 +430,7 @@ impl RoadVehicleInfoRef {
 
 /// `VehInfo<ShipVehicleInfo>()` of a live ship engine, under [`EngineRef`]'s contract:
 /// information about a ship vehicle.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ShipVehicleInfoRef(*const ShipVehicleInfo);
 impl ShipVehicleInfoRef {
     record_accessors! {

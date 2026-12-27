@@ -935,7 +935,7 @@ fn cmd_set_vehicle_visibility(
 }
 
 /// `CmdWantEnginePreview`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdWantEnginePreview {
     /// Engine-prototype offered.
     pub engine_id: EngineID,

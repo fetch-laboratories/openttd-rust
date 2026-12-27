@@ -713,7 +713,7 @@ pub(crate) fn set_tram(tram: TramReplacement) {
 /// Each method loads or stores one member in place, or borrows one member for an operation
 /// that makes no call: no method forms a reference to the whole record, which C++ reads in
 /// place too.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct GRFFileRef<'a> {
     shared: &'a Shared,
     grffile: NonNull<GRFFile>,

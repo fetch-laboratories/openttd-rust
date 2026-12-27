@@ -274,7 +274,7 @@ crate::abi::service_table! {
 /// A live company as the original's `Company *`: its record, resolved once where the original
 /// takes the company. Each accessor is one field-sized load or store of the record, under
 /// `company_base`'s contract.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct CompanyRef(pub(crate) *mut crate::company_base::Company);
 
