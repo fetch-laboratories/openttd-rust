@@ -1651,13 +1651,13 @@ DESERT_GRFID, DESERT_FILENAME = b"DR47", "drawn-desert.grf"
 ARCTIC, TROPIC, TOYLAND = 1, 2, 3
 
 
+# The wires of tunnels and of bridges stand behind the 19 of a road (ROTSG_CATENARY_*).
+ROAD_GROUPS = {**newgrf_drawing.ROAD_GROUPS, 4: 29, 5: 29}
 # Without a front or a back of the wires and without a depot, whose default graphics then stand
 # on the type's own overlay. The road has no ground of its own for tunnels either, and none for
 # bridges: the offset is then added to nothing and draws one of the first sprites.
-PARTIAL_ROADS = {
-    g: n for g, n in newgrf_drawing.ROAD_GROUPS.items() if g not in (3, 5, 6, 8)
-}
-PARTIAL_TRAMS = {g: n for g, n in newgrf_drawing.ROAD_GROUPS.items() if g not in (4, 8)}
+PARTIAL_ROADS = {g: n for g, n in ROAD_GROUPS.items() if g not in (3, 5, 6, 8)}
+PARTIAL_TRAMS = {g: n for g, n in ROAD_GROUPS.items() if g not in (4, 8)}
 
 
 def newgrf(partial: bool = False) -> bytes:
@@ -1668,7 +1668,7 @@ def newgrf(partial: bool = False) -> bytes:
     if partial:
         newgrf_drawing.track_types(file, PARTIAL_ROADS, PARTIAL_TRAMS)
     else:
-        newgrf_drawing.track_types(file)
+        newgrf_drawing.track_types(file, ROAD_GROUPS, ROAD_GROUPS)
     newgrf_drawing.canals(file)
     groups = {1: 16, 2: 16, 8: 8, 12: 63}
     newgrf_drawing.track_type(file, newgrf_drawing.RAILTYPES, 3, b"MGLV", groups)
