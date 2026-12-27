@@ -41,10 +41,16 @@ use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType};
 /// `DrawWaterSprite`: draw a water sprite, potentially with a NewGRF-modified sprite offset.
 /// `base` is the sprite base, `offset` the sprite offset, `feature` the type of sprite that is
 /// drawn and `tile` the tile index to draw.
-fn draw_water_sprite(base: SpriteID, mut offset: u32, feature: CanalFeature, tile: TileIndex) {
+fn draw_water_sprite(
+    world: &World<'_>,
+    base: SpriteID,
+    mut offset: u32,
+    feature: CanalFeature,
+    tile: TileIndex,
+) {
     if base != SPR_FLAT_WATER_TILE {
         // Only call offset callback if the sprite is NewGRF-provided.
-        offset = get_canal_sprite_offset(feature, tile, offset);
+        offset = get_canal_sprite_offset(world, feature, tile, offset);
     }
     draw_tile_ground(base.wrapping_add(offset), PAL_NONE);
 }
@@ -56,13 +62,13 @@ fn draw_water_edges(world: &World<'_>, canal: bool, offset: u32, tile: TileIndex
     let mut base;
     if canal {
         feature = CanalFeature::CF_DIKES;
-        base = get_canal_sprite(CanalFeature::CF_DIKES, tile);
+        base = get_canal_sprite(world, CanalFeature::CF_DIKES, tile);
         if base == 0 {
             base = SPR_CANAL_DIKES_BASE;
         }
     } else {
         feature = CanalFeature::CF_RIVER_EDGE;
-        base = get_canal_sprite(CanalFeature::CF_RIVER_EDGE, tile);
+        base = get_canal_sprite(world, CanalFeature::CF_RIVER_EDGE, tile);
         if base == 0 {
             return; // Don't draw if no sprites provided.
         }
@@ -70,7 +76,7 @@ fn draw_water_edges(world: &World<'_>, canal: bool, offset: u32, tile: TileIndex
 
     let watered =
         |x, y, from| is_watered_tile(world, world.dimensions.tile_add_xy(tile, x, y), from);
-    let draw = |edge: u32| draw_water_sprite(base, offset.wrapping_add(edge), feature, tile);
+    let draw = |edge: u32| draw_water_sprite(world, base, offset.wrapping_add(edge), feature, tile);
 
     // determine the edges around with water.
     let wa = u8::from(watered(-1, 0, Direction::DIR_SW))
@@ -130,12 +136,12 @@ fn draw_canal_water(world: &World<'_>, tile: TileIndex) {
     let mut image = SPR_FLAT_WATER_TILE;
     if water_feature(CanalFeature::CF_WATERSLOPE).has_flag(CanalFeatureFlag::CFF_HAS_FLAT_SPRITE) {
         // First water slope sprite is flat water.
-        image = get_canal_sprite(CanalFeature::CF_WATERSLOPE, tile);
+        image = get_canal_sprite(world, CanalFeature::CF_WATERSLOPE, tile);
         if image == 0 {
             image = SPR_FLAT_WATER_TILE;
         }
     }
-    draw_water_sprite(image, 0, CanalFeature::CF_WATERSLOPE, tile);
+    draw_water_sprite(world, image, 0, CanalFeature::CF_WATERSLOPE, tile);
 
     draw_water_edges(world, true, 0, tile);
 }
@@ -154,7 +160,12 @@ struct WaterTileStyle {
 
 /// `DrawWaterTileStruct`: draw a build sprite sequence for water tiles.
 /// If buildings are invisible, nothing will be drawn.
-fn draw_water_tile_struct(ti: &TileInfo, seq: &[DrawTileSeqStruct], style: &WaterTileStyle) {
+fn draw_water_tile_struct(
+    world: &World<'_>,
+    ti: &TileInfo,
+    seq: &[DrawTileSeqStruct],
+    style: &WaterTileStyle,
+) {
     // Don't draw if buildings are invisible.
     if is_invisibility_set(TransparencyOption::TO_BUILDINGS) {
         return;
@@ -163,7 +174,7 @@ fn draw_water_tile_struct(ti: &TileInfo, seq: &[DrawTileSeqStruct], style: &Wate
     for dtss in seq {
         let mut tile_offs = style.offset + dtss.image.sprite;
         if style.feature < CanalFeature::CF_END {
-            tile_offs = get_canal_sprite_offset(style.feature, ti.tile, tile_offs);
+            tile_offs = get_canal_sprite_offset(world, style.feature, ti.tile, tile_offs);
         }
         add_sortable_sprite_to_draw(
             style.base.wrapping_add(tile_offs),
@@ -186,7 +197,7 @@ fn draw_water_lock(world: &World<'_>, ti: &TileInfo) {
     // Draw ground sprite.
     let mut image = dts.ground.sprite;
 
-    let mut water_base = get_canal_sprite(CanalFeature::CF_WATERSLOPE, ti.tile);
+    let mut water_base = get_canal_sprite(world, CanalFeature::CF_WATERSLOPE, ti.tile);
     if water_base == 0 {
         // Use default sprites.
         water_base = SPR_CANALS_BASE;
@@ -208,7 +219,7 @@ fn draw_water_lock(world: &World<'_>, ti: &TileInfo) {
 
     // Draw structures.
     let mut zoffs = 0;
-    let mut base = get_canal_sprite(CanalFeature::CF_LOCKS, ti.tile);
+    let mut base = get_canal_sprite(world, CanalFeature::CF_LOCKS, ti.tile);
 
     if base == 0 {
         // If no custom graphics, use defaults.
@@ -223,7 +234,7 @@ fn draw_water_lock(world: &World<'_>, ti: &TileInfo) {
         palette: PAL_NONE,
         feature: CanalFeature::CF_LOCKS,
     };
-    draw_water_tile_struct(ti, dts.seq, &style);
+    draw_water_tile_struct(world, ti, dts.seq, &style);
 }
 
 /// `DrawWaterDepot`: draw a ship depot tile.
@@ -239,7 +250,7 @@ fn draw_water_depot(world: &World<'_>, ti: &TileInfo) {
         palette: get_company_palette(world.owner(ti.tile)),
         feature: CanalFeature::CF_END,
     };
-    draw_water_tile_struct(ti, dts.seq, &style);
+    draw_water_tile_struct(world, ti, dts.seq, &style);
 }
 
 /// `DrawRiverWater`.
@@ -251,7 +262,7 @@ fn draw_river_water(world: &World<'_>, tile: TileIndex, tileh: Slope) {
     let has_flat_sprite =
         water_feature(CanalFeature::CF_RIVER_SLOPE).has_flag(CanalFeatureFlag::CFF_HAS_FLAT_SPRITE);
     if tileh != Slope::SLOPE_FLAT || has_flat_sprite {
-        image = get_canal_sprite(CanalFeature::CF_RIVER_SLOPE, tile);
+        image = get_canal_sprite(world, CanalFeature::CF_RIVER_SLOPE, tile);
         if image == 0 {
             image = match tileh {
                 Slope::SLOPE_NW => SPR_WATER_SLOPE_Y_DOWN,
@@ -272,7 +283,7 @@ fn draw_river_water(world: &World<'_>, tile: TileIndex, tileh: Slope) {
                 _ => (0, 0),
             };
 
-            offset = get_canal_sprite_offset(CanalFeature::CF_RIVER_SLOPE, tile, offset);
+            offset = get_canal_sprite_offset(world, CanalFeature::CF_RIVER_SLOPE, tile, offset);
         }
     }
 

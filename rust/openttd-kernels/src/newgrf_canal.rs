@@ -145,23 +145,25 @@ pub(crate) fn finalise_canals(shared: &Shared) {
 }
 
 /// `CanalScopeResolver`: scope resolver of a canal tile.
-#[derive(Clone, Copy, Debug)]
-pub struct CanalScopeResolver {
+#[derive(Clone, Copy)]
+pub struct CanalScopeResolver<'w> {
     /// Tile containing the canal.
     pub(crate) tile: TileIndex,
+    /// The map of the lookup, which does not change it.
+    pub(crate) world: &'w World<'w>,
 }
 
-impl CanalScopeResolver {
+impl CanalScopeResolver<'_> {
     /// `CanalScopeResolver::GetRandomBits`.
     pub(crate) fn get_random_bits(self) -> u32 {
         /* Return random bits only for water tiles, not station tiles */
-        random_bits(&World::new(shared()), self.tile)
+        random_bits(self.world, self.tile)
     }
 
     /// `CanalScopeResolver::GetVariable`; `available` is set to false where the variable does
     /// not exist.
     pub(crate) fn get_variable(self, variable: u8, available: &mut bool) -> u32 {
-        let world = World::new(shared());
+        let world = self.world;
         match variable {
             /* Height of tile */
             0x80 => {
@@ -177,7 +179,7 @@ impl CanalScopeResolver {
             }
 
             /* Terrain type */
-            0x81 => return get_terrain_type(&world, self.tile, TileContext::TCX_NORMAL),
+            0x81 => return get_terrain_type(world, self.tile, TileContext::TCX_NORMAL),
 
             /* Dike map: Connectivity info for river and canal tiles
              *
@@ -192,7 +194,7 @@ impl CanalScopeResolver {
             0x82 => {
                 let dike = |x, y, from| {
                     let tile = world.dimensions.tile_add_xy(self.tile, x, y);
-                    u32::from(!is_watered_tile(&world, tile, from))
+                    u32::from(!is_watered_tile(world, tile, from))
                 };
                 return dike(-1, 0, Direction::DIR_SW) // NE
                     + (dike(0, 1, Direction::DIR_NW) << 1) // SE
@@ -205,7 +207,7 @@ impl CanalScopeResolver {
             }
 
             /* Random data for river or canal tiles, otherwise zero */
-            0x83 => return random_bits(&world, self.tile),
+            0x83 => return random_bits(world, self.tile),
 
             _ => {}
         }
@@ -227,22 +229,23 @@ fn random_bits(world: &World<'_>, tile: TileIndex) -> u32 {
 }
 
 /// `CanalResolverObject`: resolver object for canals.
-struct CanalResolverObject {
+struct CanalResolverObject<'w> {
     /// The base resolver.
     base: ResolverObject,
     /// The canal's scope.
-    canal_scope: CanalScopeResolver,
+    canal_scope: CanalScopeResolver<'w>,
     /// Which canal feature we want.
     feature: CanalFeature,
 }
 
-impl CanalResolverObject {
+impl<'w> CanalResolverObject<'w> {
     /// `CanalResolverObject::CanalResolverObject`: canal resolver constructor. `feature` is
     /// which canal feature we want, `tile` the tile index of the canal, `callback` the callback
     /// ID, and `callback_param1` and `callback_param2` the first (var 10) and second (var 18)
     /// parameters of the callback. The caller writes the original's defaults,
     /// `CBID_NO_CALLBACK`, `0` and `0`.
     fn new(
+        world: &'w World<'w>,
         feature: CanalFeature,
         tile: TileIndex,
         callback: CallbackID,
@@ -255,13 +258,13 @@ impl CanalResolverObject {
         base.root_spritegroup = wf.group();
         Self {
             base,
-            canal_scope: CanalScopeResolver { tile },
+            canal_scope: CanalScopeResolver { tile, world },
             feature,
         }
     }
 }
 
-impl ResolverObjectMethods<'static> for CanalResolverObject {
+impl ResolverObjectMethods<'static> for CanalResolverObject<'_> {
     fn sprite_groups(&self) -> &'static crate::newgrf_spritegroup::Services {
         shared().sprite_groups()
     }
@@ -272,7 +275,7 @@ impl ResolverObjectMethods<'static> for CanalResolverObject {
             self_scope: ScopeResolver::new(
                 ScopeClass::CANAL,
                 ScopeData {
-                    canal: &raw const self.canal_scope,
+                    canal: (&raw const self.canal_scope).cast(),
                 },
             ),
             ..ResolverScopes::of(ResolverClass::CANAL, state)
@@ -297,8 +300,13 @@ pub(crate) unsafe fn get_debug_id(feature: *const CanalFeature) -> u32 {
 /// `GetCanalSprite`: lookup the base sprite to use for a canal. `feature` is which canal
 /// feature we want, and `tile` the tile index of the canal, if appropriate. Returns the base
 /// sprite returned by GRF, or `0` if none.
-pub(crate) fn get_canal_sprite(feature: CanalFeature, tile: TileIndex) -> SpriteID {
-    let mut object = CanalResolverObject::new(feature, tile, CallbackID::CBID_NO_CALLBACK, 0, 0);
+pub(crate) fn get_canal_sprite(
+    world: &World<'_>,
+    feature: CanalFeature,
+    tile: TileIndex,
+) -> SpriteID {
+    let mut object =
+        CanalResolverObject::new(world, feature, tile, CallbackID::CBID_NO_CALLBACK, 0, 0);
     let group = object.resolve_result_sprite_group();
     if group.is_null() || result_num_sprites(group) == 0 {
         return 0;
@@ -312,13 +320,14 @@ pub(crate) fn get_canal_sprite(feature: CanalFeature, tile: TileIndex) -> Sprite
 /// `tile` the tile index of the canal. Returns the callback result or `CALLBACK_FAILED` if the
 /// callback failed. The one caller asks for no additional result values.
 fn get_canal_callback(
+    world: &World<'_>,
     callback: CallbackID,
     param1: u32,
     param2: u32,
     feature: CanalFeature,
     tile: TileIndex,
 ) -> u16 {
-    let mut object = CanalResolverObject::new(feature, tile, callback, param1, param2);
+    let mut object = CanalResolverObject::new(world, feature, tile, callback, param1, param2);
     object.resolve_callback(RegisterSpan::EMPTY)
 }
 
@@ -326,6 +335,7 @@ fn get_canal_callback(
 /// feature to get the new sprite offset, `tile` the tile index of the canal/water tile and
 /// `cur_offset` the current sprite offset. Returns the new sprite offset.
 pub(crate) fn get_canal_sprite_offset(
+    world: &World<'_>,
     feature: CanalFeature,
     tile: TileIndex,
     cur_offset: u32,
@@ -335,6 +345,7 @@ pub(crate) fn get_canal_sprite_offset(
         .test(CanalCallbackMask::SpriteOffset)
     {
         let cb = get_canal_callback(
+            world,
             CallbackID::CBID_CANALS_SPRITE_OFFSET,
             cur_offset,
             0,
@@ -352,7 +363,8 @@ pub(crate) fn get_canal_sprite_offset(
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_canal_sprite(feature: u8, tile: TileIndex) -> SpriteID {
-    get_canal_sprite(CanalFeature::from_underlying(feature), tile)
+    let world = World::new(shared());
+    get_canal_sprite(&world, CanalFeature::from_underlying(feature), tile)
 }
 
 #[cfg(test)]

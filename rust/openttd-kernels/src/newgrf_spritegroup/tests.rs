@@ -220,12 +220,15 @@ fn int32_min_by_minus_one_divides_natively() {
 fn a_random_bit_past_the_operand_wraps() {
     use super::test_groups::{callback, randomized};
     // A canal's random bits are those of its water tile.
-    let canal = crate::newgrf_canal::CanalScopeResolver {
-        tile: crate::tile_type::TileIndex::from_base(9),
-    };
+    let tile = crate::tile_type::TileIndex::from_base(9);
     let mut map = crate::map_func::fixture::TestMap::new(3, 3);
-    map.set_tile_type(canal.tile, crate::tile_type::TileType::MP_WATER);
-    map.set_m4(canal.tile, 0b0110);
+    map.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
+    map.set_m4(tile, 0b0110);
+    let world = crate::map_func::World::new(map.shared());
+    let canal = crate::newgrf_canal::CanalScopeResolver {
+        tile,
+        world: &world,
+    };
     crate::services_assert::bind_test_services(map.shared(), true);
     let outcomes = [10, 11, 12, 13].map(callback);
     for (lowest_randbit, outcome, reseed) in [
@@ -238,7 +241,7 @@ fn a_random_bit_past_the_operand_wraps() {
         ro.root_spritegroup = randomized(1, lowest_randbit, &outcomes);
         ro.waiting_random_triggers = 1;
         ro.scopes.default_scope.scope_class = super::ScopeClass::CANAL;
-        ro.scopes.default_scope.data.canal = &raw const canal;
+        ro.scopes.default_scope.data.canal = (&raw const canal).cast();
         // SAFETY: The record, its scopes and its leaked groups are live for the call.
         let result = unsafe { ResolverObject::do_resolve(&TABLE, &raw mut ro) };
         assert_eq!(
