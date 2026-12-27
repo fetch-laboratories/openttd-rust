@@ -38,11 +38,18 @@ struct Tm {
 /// A date and time of day.
 pub(crate) struct DateTime(Tm);
 
+/// `time_t`, which has 32 bits on 32-bit Linux.
+#[cfg(not(windows))]
+type Time = libc::time_t;
+/// `__time64_t`.
+#[cfg(windows)]
+type Time = i64;
+
 /// `time(nullptr)`.
-fn time() -> i64 {
+fn time() -> Time {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| {
-        i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        Time::try_from(since.as_secs()).unwrap_or(Time::MAX)
     })
 }
 
@@ -52,9 +59,9 @@ impl DateTime {
     pub(crate) fn local() -> Self {
         unsafe extern "C" {
             #[cfg(not(windows))]
-            fn localtime_r(time: *const i64, result: *mut Tm) -> *mut Tm;
+            fn localtime_r(time: *const Time, result: *mut Tm) -> *mut Tm;
             #[cfg(windows)]
-            fn _localtime64_s(result: *mut Tm, time: *const i64) -> c_int;
+            fn _localtime64_s(result: *mut Tm, time: *const Time) -> c_int;
         }
         let time = time();
         let mut tm = Tm::default();
@@ -76,9 +83,9 @@ impl DateTime {
     pub(crate) fn utc() -> Self {
         unsafe extern "C" {
             #[cfg(not(windows))]
-            fn gmtime_r(time: *const i64, result: *mut Tm) -> *mut Tm;
+            fn gmtime_r(time: *const Time, result: *mut Tm) -> *mut Tm;
             #[cfg(windows)]
-            fn _gmtime64_s(result: *mut Tm, time: *const i64) -> c_int;
+            fn _gmtime64_s(result: *mut Tm, time: *const Time) -> c_int;
         }
         let time = time();
         let mut tm = Tm::default();
