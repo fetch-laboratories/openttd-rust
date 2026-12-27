@@ -184,56 +184,6 @@ public:
 };
 
 /**
- * Drop down boolean toggle component.
- * @tparam TBase Base component.
- * @tparam TEnd Position toggle at end if true, or start if false.
- */
-template <class TBase, bool TEnd = false>
-class DropDownToggle : public TBase {
-	bool on; ///< Is item on.
-	int click; ///< Click result when toggle used.
-	Colours button_colour; ///< Colour of toggle button.
-	Colours background_colour; ///< Colour of toggle background.
-public:
-	template <typename... Args>
-	explicit DropDownToggle(bool on, int click, Colours button_colour, Colours background_colour, Args&&... args)
-		: TBase(std::forward<Args>(args)...), on(on), click(click), button_colour(button_colour), background_colour(background_colour)
-	{
-	}
-
-	uint Height() const override
-	{
-		return std::max<uint>(SETTING_BUTTON_HEIGHT + WidgetDimensions::scaled.vsep_normal, this->TBase::Height());
-	}
-
-	uint Width() const override
-	{
-		return SETTING_BUTTON_WIDTH + WidgetDimensions::scaled.hsep_wide + this->TBase::Width();
-	}
-
-	int OnClick(const Rect &r, const Point &pt) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		int w = SETTING_BUTTON_WIDTH;
-
-		if (r.WithWidth(w, rtl).CentreToHeight(SETTING_BUTTON_HEIGHT).Contains(pt)) return this->click;
-
-		return this->TBase::OnClick(r.Indent(w + WidgetDimensions::scaled.hsep_wide, rtl), pt);
-	}
-
-	void Draw(const Rect &full, const Rect &r, bool sel, int click_result, Colours bg_colour) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		int w = SETTING_BUTTON_WIDTH;
-
-		Rect br = r.WithWidth(w, rtl).CentreToHeight(SETTING_BUTTON_HEIGHT);
-		DrawBoolButton(br.left, br.top, this->button_colour, this->background_colour, this->on, true);
-
-		this->TBase::Draw(full, r.Indent(w + WidgetDimensions::scaled.hsep_wide, rtl), sel, click_result, bg_colour);
-	}
-};
-
-/**
  * Drop down indent component.
  * @tparam TBase Base component.
  * @tparam TEnd Position indent at end if true, or start if false.
@@ -258,45 +208,6 @@ public:
 		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
 		this->TBase::Draw(full, r.Indent(this->indent * WidgetDimensions::scaled.hsep_indent, rtl), sel, click_result, bg_colour);
 	}
-};
-
-/**
- * Drop down spacer component.
- * @tparam TBase Base component.
- * @tparam TEnd Position space at end if true, or start if false.
- */
-template <class TBase, bool TEnd = false>
-class DropDownSpacer : public TBase {
-public:
-	template <typename... Args>
-	explicit DropDownSpacer(Args&&... args) : TBase(std::forward<Args>(args)...) {}
-
-	uint Width() const override { return WidgetDimensions::scaled.hsep_wide + this->TBase::Width(); }
-
-	int OnClick(const Rect &r, const Point &pt) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		return this->TBase::OnClick(r.Indent(WidgetDimensions::scaled.hsep_wide, rtl), pt);
-	}
-
-	void Draw(const Rect &full, const Rect &r, bool sel, int click_result, Colours bg_colour) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		this->TBase::Draw(full, r.Indent(WidgetDimensions::scaled.hsep_wide, rtl), sel, click_result, bg_colour);
-	}
-};
-
-/**
- * Drop down component that makes the item unselectable.
- * @tparam TBase Base component.
- */
-template <class TBase, FontSize TFs = FS_NORMAL>
-class DropDownUnselectable : public TBase {
-public:
-	template <typename... Args>
-	explicit DropDownUnselectable(Args&&... args) : TBase(std::forward<Args>(args)...) {}
-
-	bool Selectable() const override { return false; }
 };
 
 /* Commonly used drop down list items. */

@@ -13,6 +13,7 @@
 pub use crate::autocompletion::{AutoCompletion, Suggestions};
 pub use crate::backup_type::with_cur_dpi;
 pub use crate::command::PostedCommand;
+pub use crate::company::CompanyRef;
 pub use crate::company_func::local_company;
 pub use crate::company_gui::draw_company_icon;
 pub use crate::console::{ICON_CMDLN_SIZE, names_that_start_with};
@@ -24,7 +25,7 @@ pub use crate::debug::{level as debug_level, print as debug_print};
 pub use crate::dropdown_common_type::{
     DropDownCheck, DropDownDivider, DropDownIcon, DropDownIndent, DropDownListCheckedItem,
     DropDownListDividerItem, DropDownListIconItem, DropDownListStringItem, DropDownSpacer,
-    DropDownString, DropDownToggle, DropDownUnselectable,
+    DropDownString, DropDownToggle, DropDownUnselectable, at_right, of_base,
 };
 pub use crate::dropdown_func::{
     make_drop_down_list_checked_item, make_drop_down_list_divider_item,
@@ -34,6 +35,7 @@ pub use crate::dropdown_type::{
     DropDownList, DropDownListItem, DropDownListItemBase, DropDownOption, DropDownOptions,
     NativeItems, NativeMenu,
 };
+pub use crate::flatset_type::insert as flat_set_insert;
 pub use crate::fontcache::get_height;
 pub use crate::game_state::GameState;
 pub use crate::geometry_func::maxdim;
@@ -45,31 +47,53 @@ pub use crate::gfx_func::screen::{
     screen_size,
 };
 pub use crate::gfx_func::shapes::gfx_fill_rect;
-pub use crate::gfx_func::sprites::get_sprite_size;
+pub use crate::gfx_func::sprites::{draw_sprite_ignore_padding, get_sprite_size};
 pub use crate::gfx_func::text::{
     TextStyle, draw_string, draw_string_multi_line, get_string_bounding_box,
 };
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::network_command::CommandCallback;
+pub use crate::newgrf_badge::{BadgeRef, badges, get_badge_sprite, used_badge_classes};
+pub use crate::newgrf_badge_config::{
+    get_badge_class_config_item, move_badge_class_after, move_badge_class_before,
+    reset_badge_class_configuration, toggle_badge_class_filter, toggle_badge_class_icon,
+};
+pub use crate::newgrf_badge_gui::{
+    BadgeFilters, GUIBadgeClass, GUIBadgeClasses, get_badge_maximal_dimension,
+};
+pub use crate::newgrf_specs::BadgeSpan;
 pub use crate::palette_func::{PC_BLACK, PC_DARK_RED};
 pub use crate::querystring_gui::QueryString;
+pub use crate::rail::{
+    get_company_rail_types, get_rail_type_info, get_rail_types, rail_build_cost,
+};
 pub use crate::rev::openttd_revision;
+pub use crate::road::availability::{
+    add_date_introduced_road_types, get_company_road_types, get_mask_for_road_tram_type,
+    get_road_types,
+};
+pub use crate::road::{get_road_type_info, road_build_cost};
 pub use crate::session::game_mode;
+pub use crate::settings_gui::{UpDownButtons, draw_up_down_buttons};
 pub use crate::settings_type::{ScrollWheelScrollingSetting, settings_client};
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
 pub use crate::sortlist_type::GUIList;
 pub use crate::sound::snd_click_beep;
 pub use crate::sprites::{
-    SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
+    PAL_NONE, SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
 };
 pub use crate::string_func::{is_whitespace, str_natural_compare};
+pub use crate::string_services::append as append_to_native_string;
 pub use crate::stringfilter_type::StringFilter;
-pub use crate::strings::get_param_max_value;
+pub use crate::strings::{append_list_separator, append_string_in_place, get_param_max_value};
 pub use crate::strings_func::get_string;
 pub use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
 pub use crate::tilehighlight_type::HighLightStyle;
+pub use crate::timer_game_calendar::CalendarDate;
+pub use crate::timer_game_common::calendar_date;
 pub use crate::timer_window::IntervalTimer;
 pub use crate::transparency::is_displayed;
+pub use crate::type_availability::services as type_availability;
 pub use crate::vehicle_type::VehicleID;
 pub use crate::viewport::ViewportFocus;
 pub use crate::viewport::movement::{
@@ -78,7 +102,7 @@ pub use crate::viewport::movement::{
 pub use crate::viewport::placing::{handle_place_push_button, tile_virt_xy};
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
-pub use crate::widget::get_vertical_dimension;
+pub use crate::widget::{get_vertical_dimension, make_nwidgets, setting_button_size};
 pub use crate::widget_type::stacked_zero_size_planes::SZSP_NONE;
 pub use crate::widget_type::{
     ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags,

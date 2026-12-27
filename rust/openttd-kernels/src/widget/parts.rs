@@ -332,7 +332,8 @@ fn fill_widget_tree(mut parts: &[NWidgetPart], parent: WidgetRef) -> &[NWidgetPa
 /// `container` is the container to add the nested widgets to. In case there is none a vertical
 /// container is used. Returns the root of the nested widget tree, that container with the entire
 /// GUI in it.
-pub(super) fn make_nwidgets(parts: &[NWidgetPart], container: Option<WidgetRef>) -> WidgetRef {
+#[must_use]
+pub fn make_nwidgets(parts: &[NWidgetPart], container: Option<WidgetRef>) -> WidgetRef {
     let container = container.unwrap_or_else(|| make_container(NWidgetClass::Vertical));
     let rest = fill_widget_tree(parts, container);
     if asserting() && !rest.is_empty() {
@@ -513,6 +514,6 @@ mod tests {
             part(WidgetType::WPT_RESIZE, NWidgetPartUnion { xy }),
             part(WidgetType::WPT_ENDCONTAINER, NWidgetPartUnion { xy }),
         ];
-        make_nwidgets(&parts, None);
+        let _ = make_nwidgets(&parts, None);
     }
 }

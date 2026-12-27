@@ -436,7 +436,7 @@ pub(crate) fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: T
         return false;
     }
 
-    draw_string_multi_line(r, str, style);
+    let _ = draw_string_multi_line(r, str, style);
     true
 }
 

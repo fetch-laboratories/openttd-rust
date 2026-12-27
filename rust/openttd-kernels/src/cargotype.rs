@@ -24,6 +24,7 @@ use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::sprites::SPR_CARGO_GOODS;
+use crate::strings::append_list_separator;
 use crate::strings_func::get_string;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::{Integer, String};
@@ -521,11 +522,7 @@ pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
 /// @param acceptance `CargoArray` filled with accepted cargo.
 /// @param label Label to prefix cargo acceptance list.
 /// @return String of accepted cargo, or `None` if no cargo is accepted.
-#[expect(unsafe_code, reason = "borrows the loaded language pack")]
 fn build_cargo_acceptance_string(acceptance: &CargoArray, label: StringID) -> Option<Vec<u8>> {
-    // SAFETY: No language is loaded while the string is built.
-    let list_separator = &unsafe { crate::language::langpack() }.list_separator;
-
     let mut line = Vec::new();
 
     let mut found = false;
@@ -534,7 +531,7 @@ fn build_cargo_acceptance_string(acceptance: &CargoArray, label: StringID) -> Op
         if accepted > 0 {
             /* Add a comma between each item. */
             if found {
-                line.extend_from_slice(list_separator);
+                append_list_separator(&mut line);
             }
             found = true;
 

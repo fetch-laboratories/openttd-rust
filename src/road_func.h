@@ -79,9 +79,7 @@ inline bool HasRoadCatenaryDrawn(RoadType roadtype)
 }
 
 bool ValParamRoadType(RoadType roadtype);
-RoadTypes GetCompanyRoadTypes(CompanyID company, bool introduces = true);
 RoadTypes GetRoadTypes(bool introduces);
-RoadTypes AddDateIntroducedRoadTypes(RoadTypes current, TimerGameCalendar::Date date);
 
 struct TileInfo;
 enum class Roadside : uint8_t;

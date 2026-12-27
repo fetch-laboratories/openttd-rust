@@ -18,7 +18,6 @@
 #include "company_func.h"
 #include "vehicle_gui.h"
 #include "newgrf_badge.h"
-#include "newgrf_badge_config.h"
 #include "newgrf_badge_gui.h"
 #include "newgrf_engine.h"
 #include "newgrf_text.h"
@@ -1175,8 +1174,7 @@ struct BuildVehicleWindow : Window {
 	StringFilter string_filter{}; ///< Filter for vehicle name
 	QueryString vehicle_editbox; ///< Filter editbox
 
-	std::pair<WidgetID, WidgetID> badge_filters{}; ///< First and last widgets IDs of badge filters.
-	BadgeFilterChoices badge_filter_choices{};
+	BadgeFilters badge_filters{}; ///< The badge filters and their choices.
 
 	void SetBuyVehicleText()
 	{
@@ -1334,7 +1332,7 @@ struct BuildVehicleWindow : Window {
 		this->badge_classes = GUIBadgeClasses(static_cast<GrfSpecFeature>(GSF_TRAINS + this->vehicle_type));
 		this->SetCargoFilterArray();
 
-		this->badge_filters = AddBadgeDropdownFilters(this, WID_BV_BADGE_FILTER, WID_BV_BADGE_FILTER, COLOUR_GREY, static_cast<GrfSpecFeature>(GSF_TRAINS + this->vehicle_type));
+		AddBadgeDropdownFilters(this, WID_BV_BADGE_FILTER, WID_BV_BADGE_FILTER, COLOUR_GREY, static_cast<GrfSpecFeature>(GSF_TRAINS + this->vehicle_type), this->badge_filters);
 
 		this->widget_lookup.clear();
 		this->nested_root->FillWidgetLookup(this->widget_lookup);
@@ -1385,7 +1383,7 @@ struct BuildVehicleWindow : Window {
 		list.clear();
 
 		BadgeTextFilter btf(this->string_filter, GSF_TRAINS);
-		BadgeDropdownFilter bdf(this->badge_filter_choices);
+		BadgeDropdownFilter bdf(this->badge_filters);
 
 		/* Make list of all available train engines and wagons.
 		 * Also check to see if the previously selected engine is still available,
@@ -1454,7 +1452,7 @@ struct BuildVehicleWindow : Window {
 		this->eng_list.clear();
 
 		BadgeTextFilter btf(this->string_filter, GSF_ROADVEHICLES);
-		BadgeDropdownFilter bdf(this->badge_filter_choices);
+		BadgeDropdownFilter bdf(this->badge_filters);
 
 		for (const Engine *e : Engine::IterateType(VEH_ROAD)) {
 			if (!this->show_hidden_engines && e->IsVariantHidden(_local_company)) continue;
@@ -1480,7 +1478,7 @@ struct BuildVehicleWindow : Window {
 		this->eng_list.clear();
 
 		BadgeTextFilter btf(this->string_filter, GSF_SHIPS);
-		BadgeDropdownFilter bdf(this->badge_filter_choices);
+		BadgeDropdownFilter bdf(this->badge_filters);
 
 		for (const Engine *e : Engine::IterateType(VEH_SHIP)) {
 			if (!this->show_hidden_engines && e->IsVariantHidden(_local_company)) continue;
@@ -1508,7 +1506,7 @@ struct BuildVehicleWindow : Window {
 		const Station *st = this->listview_mode ? nullptr : Station::GetByTile(TileIndex(this->window_number));
 
 		BadgeTextFilter btf(this->string_filter, GSF_AIRCRAFT);
-		BadgeDropdownFilter bdf(this->badge_filter_choices);
+		BadgeDropdownFilter bdf(this->badge_filters);
 
 		/* Make list of all available planes.
 		 * Also check to see if the previously selected plane is still available,
@@ -1613,11 +1611,8 @@ struct BuildVehicleWindow : Window {
 		return list;
 	}
 
-	DropDownList BuildBadgeConfigurationList() const
-	{
-		static const auto separators = {STR_BADGE_CONFIG_PREVIEW, STR_BADGE_CONFIG_NAME};
-		return BuildBadgeClassConfigurationList(this->badge_classes, BADGE_COLUMNS, separators, COLOUR_GREY);
-	}
+	/** What the badge configuration shows below the first two columns. */
+	static constexpr std::array<StringID, BADGE_COLUMNS - 1> BADGE_COLUMN_SEPARATORS{STR_BADGE_CONFIG_PREVIEW, STR_BADGE_CONFIG_NAME};
 
 	void BuildVehicle()
 	{
@@ -1704,7 +1699,7 @@ struct BuildVehicleWindow : Window {
 
 			case WID_BV_CONFIGURE_BADGES:
 				if (this->badge_classes.GetClasses().empty()) break;
-				ShowDropDownList(this, this->BuildBadgeConfigurationList(), -1, widget, 0, DropDownOption::Persist);
+				ShowBadgeClassConfigurationList(this, this->badge_classes, BADGE_COLUMNS, BADGE_COLUMN_SEPARATORS, COLOUR_GREY, widget);
 				break;
 
 			case WID_BV_SHOW_HIDE: {
@@ -1729,9 +1724,9 @@ struct BuildVehicleWindow : Window {
 			}
 
 			default:
-				if (IsInsideMM(widget, this->badge_filters.first, this->badge_filters.second)) {
+				if (this->badge_filters.IsFilter(widget)) {
 					PaletteID palette = SPR_2CCMAP_BASE + Company::Get(_local_company)->GetCompanyRecolourOffset(LS_DEFAULT);
-					ShowDropDownList(this, this->GetWidget<NWidgetBadgeFilter>(widget)->GetDropDownList(palette), -1, widget, 0);
+					this->badge_filters.ShowDropDownList(this, widget, palette);
 				}
 				break;
 		}
@@ -1784,8 +1779,8 @@ struct BuildVehicleWindow : Window {
 			}
 
 			default:
-				if (IsInsideMM(widget, this->badge_filters.first, this->badge_filters.second)) {
-					return this->GetWidget<NWidgetBadgeFilter>(widget)->GetStringParameter(this->badge_filter_choices);
+				if (this->badge_filters.IsFilter(widget)) {
+					return this->badge_filters.GetStringParameter(widget);
 				}
 
 				return this->Window::GetWidgetString(widget, stringid);
@@ -1919,12 +1914,12 @@ struct BuildVehicleWindow : Window {
 				break;
 
 			case WID_BV_CONFIGURE_BADGES: {
-				bool reopen = HandleBadgeConfigurationDropDownClick(static_cast<GrfSpecFeature>(GSF_TRAINS + this->vehicle_type), BADGE_COLUMNS, index, click_result, this->badge_filter_choices);
+				bool reopen = HandleBadgeConfigurationDropDownClick(static_cast<GrfSpecFeature>(GSF_TRAINS + this->vehicle_type), BADGE_COLUMNS, index, click_result, this->badge_filters);
 
 				this->ReInit();
 
 				if (reopen) {
-					ReplaceDropDownList(this, this->BuildBadgeConfigurationList(), -1);
+					ReplaceBadgeClassConfigurationList(this, this->badge_classes, BADGE_COLUMNS, BADGE_COLUMN_SEPARATORS, COLOUR_GREY);
 				} else {
 					this->CloseChildWindows(WC_DROPDOWN_MENU);
 				}
@@ -1935,12 +1930,8 @@ struct BuildVehicleWindow : Window {
 			}
 
 			default:
-				if (IsInsideMM(widget, this->badge_filters.first, this->badge_filters.second)) {
-					if (index < 0) {
-						ResetBadgeFilter(this->badge_filter_choices, this->GetWidget<NWidgetBadgeFilter>(widget)->GetBadgeClassID());
-					} else {
-						SetBadgeFilter(this->badge_filter_choices, BadgeID(index));
-					}
+				if (this->badge_filters.IsFilter(widget)) {
+					this->badge_filters.Select(widget, index);
 					this->eng_list.ForceRebuild();
 				}
 				break;

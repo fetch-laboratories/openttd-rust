@@ -3,7 +3,7 @@
 //! storage, over the vector that holds the keys.
 
 /// `FlatSet::insert`: insert a key into the set, if it does not already exist.
-pub(crate) fn insert<T: Ord>(data: &mut Vec<T>, key: T) {
+pub fn insert<T: Ord>(data: &mut Vec<T>, key: T) {
     if let Err(at) = data.binary_search(&key) {
         data.insert(at, key);
     }

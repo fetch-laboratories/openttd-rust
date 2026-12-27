@@ -320,9 +320,6 @@ crate::abi::service_table! {
     /// The loader table: the tables the loader's bodies reach, one leaf for each member of a
     /// C++ record the loader reads or writes, and one for each C++ body it calls.
     "OpenTTDGrfLoadingServices" ["newgrf_loading"] => pub struct Services {
-        /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
-        /// badge windows, which retires with them (#3, phase 5).
-        pub(crate) add_badge_classes_to_configuration: extern "C" fn(),
         /// The engine loading table.
         pub(crate) engine: *const crate::engine_loading::Services,
         /// The engine table, for `SetYearEngineAgingStops`.
@@ -2803,7 +2800,7 @@ fn finalise_badges(s: &Services) {
     }
 
     apply_badge_features_to_class_badges();
-    (s.add_badge_classes_to_configuration)();
+    crate::newgrf_badge_config::add_badge_classes_to_configuration();
 }
 
 /// `AfterLoadGRFs`: finish loading `NewGRFs` and execute needed post-processing.

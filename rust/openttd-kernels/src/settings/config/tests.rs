@@ -59,8 +59,6 @@ fn install(dir: &TestDir) {
         registry(kind, &[]);
     }
     SERVICES.exchange(leak(Services {
-        badge_class_load_config: read,
-        badge_class_save_config: write,
         picker_load_config: read,
         picker_save_config: write,
         schedule_error_message: schedule,

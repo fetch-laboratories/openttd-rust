@@ -86,7 +86,8 @@ impl<T: 'static> Drop for ServiceGuard<T> {
 /// When `len > 0`, `data` must be non-null, properly aligned for `T`, valid for reads of
 /// `len` initialized `T` values within one allocation for lifetime `'a`, with total byte
 /// length at most `isize::MAX`.
-pub(crate) unsafe fn ffi_slice<'a, T>(data: *const T, len: usize) -> &'a [T] {
+#[must_use]
+pub unsafe fn ffi_slice<'a, T>(data: *const T, len: usize) -> &'a [T] {
     if len == 0 {
         &[]
     } else {

@@ -8,20 +8,26 @@
 //! field-sized load or store through the pointer, with no Rust reference across a call. The
 //! statics are reached under the game-state mutex, as every caller (the loader, the resolvers
 //! and the windows) holds it.
+use crate::flatset_type;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::newgrf::{GRFFile, GrfSpecFeature, GrfSpecFeatures};
 use crate::newgrf_badge_type::{BadgeClassID, BadgeFlag, BadgeFlags, BadgeID};
 use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::{
     ResolverClass, ResolverObject, ResolverScopes, ScopeClass, ScopeData, ScopeResolver,
     SpriteGroup, VarSpriteGroupScope,
 };
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services_assert::native_assert;
+use crate::stringfilter_type::StringFilter;
+use crate::strings_func::get_string;
 use crate::strings_type::StringID;
 use crate::table::strings::STR_NULL;
 use crate::timer_game_calendar::CalendarDate;
+use std::cmp::Ordering;
+use std::ptr::NonNull;
 
 /// Separator to identify badge classes from a label.
 const BADGE_CLASS_SEPARATOR: u8 = b'/';
@@ -74,6 +80,72 @@ crate::abi::shared_records! {
         pub sprite: u32 => "SpriteID",
         /// The palette to draw it with.
         pub pal: u32 => "PaletteID",
+    }
+    /// `BadgeTextFilter`: the badges whose name matches a text. A C++ window reads it in place
+    /// and frees it by an export.
+    #[derive(Debug)]
+    "OpenTTDBadgeTextFilter" ["newgrf_badge"] => pub struct BadgeTextFilter {
+        /// The badges, sorted.
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
+    }
+}
+
+/// A `const Badge *` for the windows: a badge that is live until the badges are reset or another
+/// one is created, which no window outlasts with one in its hand.
+#[derive(Clone, Copy, Debug)]
+pub struct BadgeRef(NonNull<Badge>);
+
+impl BadgeRef {
+    /// `GetBadge`: get a badge if it exists.
+    #[must_use]
+    pub fn get(index: BadgeID) -> Option<Self> {
+        NonNull::new(get_badge(index)).map(Self)
+    }
+
+    /// `GetClassBadge`: get the badge for a badge class index, if it is present.
+    #[must_use]
+    pub fn get_class_badge(class_index: BadgeClassID) -> Option<Self> {
+        NonNull::new(get_class_badge(class_index)).map(Self)
+    }
+
+    /// `*GetClassBadge(class_index)`, of a class that a badge or a list names.
+    ///
+    /// # Panics
+    /// There is no such class.
+    #[must_use]
+    pub fn of_class(class_index: BadgeClassID) -> Self {
+        Self::get_class_badge(class_index).expect("every class has its badge")
+    }
+
+    /// The address of the badge.
+    const fn as_ptr(self) -> *const Badge {
+        self.0.as_ptr()
+    }
+
+    record_accessors! {
+        self => self.0.as_ptr();
+        /// Index assigned to badge.
+        @public get index: BadgeID;
+        /// Index of class this badge belongs to.
+        @public get class_index: BadgeClassID;
+        /// Display flags
+        @public get flags: BadgeFlags;
+        /// Short name.
+        @public get name: StringID;
+        /// Bitmask of which features use this badge.
+        @public get features: GrfSpecFeatures;
+    }
+
+    /// Run `f` on the label of the badge. `f` creates no badge.
+    #[expect(unsafe_code, reason = "a borrow of the live badge's label")]
+    pub(crate) fn with_label<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
+        // SAFETY: The module's contract: the badge is live, and so is its label during `f`.
+        f(unsafe { &(*self.as_ptr()).label }.as_slice())
+    }
+
+    /// The order of the labels of two badges.
+    pub(crate) fn cmp_label(self, other: Self) -> Ordering {
+        self.with_label(|a| other.with_label(|b| a.cmp(b)))
     }
 }
 
@@ -300,6 +372,67 @@ pub(crate) fn get_class_badge(class_index: BadgeClassID) -> *mut Badge {
     get_badge(classes.as_slice()[class_index.base() as usize])
 }
 
+/// `GetBadges`: the known badges, each found when it is reached.
+pub fn badges() -> impl Iterator<Item = BadgeRef> {
+    let badge = |index| (index < badges_size()).then(|| badge_at(index));
+    (0..).map_while(move |index| badge(index).and_then(NonNull::new).map(BadgeRef))
+}
+
+/// `GetClassBadges`: the badge of each known class, found when it is reached.
+pub(crate) fn class_badges() -> impl Iterator<Item = BadgeRef> {
+    (0..).map_while(|index| BadgeRef::get_class_badge(BadgeClassID::from_base(index)))
+}
+
+/// `UsedBadgeClasses`: create a list of used badge classes for a feature.
+#[must_use]
+pub fn used_badge_classes(feature: GrfSpecFeature) -> Vec<BadgeClassID> {
+    let mut classes: Vec<_> = class_badges()
+        .filter(|class_badge| class_badge.features().test(feature))
+        .collect();
+    classes.sort_by(|&a, &b| a.cmp_label(b));
+    classes.into_iter().map(BadgeRef::class_index).collect()
+}
+
+impl BadgeTextFilter {
+    /// Construct a badge text filter for a feature.
+    #[must_use]
+    pub fn new(filter: &mut StringFilter, feature: GrfSpecFeature) -> Self {
+        let mut matching = Vec::new();
+
+        /* Do not filter if the filter text box is empty */
+        if !filter.is_empty() {
+            /* Pre-build list of badges that match by string. */
+            for badge in badges() {
+                if badge.name() == STR_NULL {
+                    continue;
+                }
+                if !badge.features().test(feature) {
+                    continue;
+                }
+
+                filter.reset_state();
+                filter.add_line(&get_string(badge.name(), []));
+                if !filter.get_state() {
+                    continue;
+                }
+
+                flatset_type::insert(&mut matching, badge.index());
+            }
+        }
+
+        Self {
+            badges: NativeVec::from_vec(matching),
+        }
+    }
+
+    /// `Filter`: test if any of the given badges matches the filtered badge list.
+    #[must_use]
+    pub fn filter(&self, badges: BadgeSpan) -> bool {
+        let mut badges = badges.iter();
+        badges.any(|badge| flatset_type::contains(&self.badges, &badge))
+    }
+}
+
 /// `GetBadgeVariableResult`: the result of variable 0x7A, whether `badges` holds the badge
 /// `grffile`'s badge list maps `parameter` to, or `UINT_MAX` past the list.
 pub(crate) fn get_badge_variable_result(
@@ -496,18 +629,21 @@ impl BadgeResolverObject {
 }
 
 /// `GetBadgeSprite`: get sprite for the given badge, from `feature`'s sprite group, with the
-/// item's `introduction_date` if it has one. `remap` is the palette remap to use if the flag
-/// is company-coloured. The sprite is 0 if not available.
+/// item's `introduction_date` if it has one.
+///
+/// `remap` is the palette remap to use if the flag is company-coloured. The sprite is 0 if not
+/// available.
 #[expect(unsafe_code, reason = "the frame's own record")]
-pub(crate) fn get_badge_sprite(
+#[must_use]
+pub fn get_badge_sprite(
     shared: &crate::services::Services,
-    badge: *const Badge,
+    badge: BadgeRef,
     feature: GrfSpecFeature,
     introduction_date: Option<CalendarDate>,
     remap: crate::gfx_type::PaletteID,
 ) -> BadgeSprite {
     let s = shared.sprite_groups();
-    let mut object = BadgeResolverObject::new(badge, feature, introduction_date);
+    let mut object = BadgeResolverObject::new(badge.as_ptr(), feature, introduction_date);
     let ro = object.bind();
     // SAFETY: The record is this frame's, and the badge's file and groups are live.
     let group = unsafe { ResolverObject::resolve_result_sprite_group(s, ro) };
@@ -518,7 +654,7 @@ pub(crate) fn get_badge_sprite(
         };
     }
 
-    let pal = if read_field!(badge, flags).test(BadgeFlag::UseCompanyColour) {
+    let pal = if badge.flags().test(BadgeFlag::UseCompanyColour) {
         remap
     } else {
         crate::sprites::PAL_NONE
@@ -548,11 +684,39 @@ pub unsafe extern "C" fn openttd_rust_badge_sprite(
     get_badge_sprite(
         // SAFETY: The caller's contract.
         unsafe { &*shared },
-        badge,
+        BadgeRef(NonNull::new(badge.cast_mut()).expect("C++ passes a badge")),
         GrfSpecFeature::from_underlying(feature),
         (has_date != 0).then(|| CalendarDate::from_base(date)),
         remap,
     )
+}
+
+/// `BadgeTextFilter::BadgeTextFilter(filter, feature)`, of a record that holds nothing.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_badge_text_filter_make(
+    text_filter: &mut BadgeTextFilter,
+    filter: &mut StringFilter,
+    feature: GrfSpecFeature,
+) {
+    *text_filter = BadgeTextFilter::new(filter, feature);
+}
+
+/// `~BadgeTextFilter`: free the list.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_badge_text_filter_destroy(text_filter: &mut BadgeTextFilter) {
+    text_filter.badges = NativeVec::new();
+}
+
+/// `BadgeTextFilter::Filter`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_badge_text_filter_filter(
+    text_filter: &BadgeTextFilter,
+    badges: BadgeSpan,
+) -> u8 {
+    text_filter.filter(badges).into()
 }
 
 /// `&_badges.specs`, which C++ reads in place.

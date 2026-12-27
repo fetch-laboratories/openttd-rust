@@ -19,7 +19,6 @@ use super::{
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
 use crate::services::{ByteSpan, ffi_slice};
-use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
@@ -84,23 +83,7 @@ pub unsafe extern "C" fn openttd_rust_nwidget_delete(nwid: *mut WidgetRecord) {
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's live objects")]
 pub unsafe extern "C" fn openttd_rust_nwidget_clear(nwid: *mut WidgetRecord) {
-    live(nwid).clear();
-}
-
-/// `NWidgetContainer::UnfocusWidgets`.
-///
-/// # Safety
-/// `nwid` is a live widget, and `parent_window` a live window.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_unfocus_widgets(
-    nwid: *mut WidgetRecord,
-    parent_window: NativeWindow,
-) {
-    native_assert!(parent_window != NativeWindow::NULL);
-    if let Some(parent_window) = parent_window.window() {
-        live(nwid).unfocus_widgets(parent_window);
-    }
+    live(nwid).delete_children();
 }
 
 /// `NWidgetViewport::InitializeViewport`. `focus` is the vehicle to follow, or the tile to show.
