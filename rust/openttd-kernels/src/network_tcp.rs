@@ -471,13 +471,13 @@ pub(crate) mod testing {
     /// Both ends of a connection within this machine, on a free port. The first does not block.
     #[cfg(test)]
     pub(crate) fn connection() -> (Socket, TcpStream) {
-        assert!(crate::network_core::network_core_initialize());
+        start();
         let (stream, peer) = pair();
         (own(stream), peer)
     }
     /// A socket that has received these bytes and whose peer stays connected.
     pub(crate) fn received(bytes: &[u8]) -> Socket {
-        assert!(crate::network_core::network_core_initialize());
+        start();
         let (stream, mut peer) = pair();
         peer.write_all(bytes).expect("the peer sends");
         let mut seen = vec![0; bytes.len()];
@@ -487,6 +487,12 @@ pub(crate) mod testing {
         // The peer leaves with the process.
         std::mem::forget(peer);
         own(stream)
+    }
+    /// Winsock, which each process starts itself.
+    fn start() {
+        crate::network_core::network_core_initialize()
+            .then_some(())
+            .expect("the system's network");
     }
     fn pair() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
@@ -501,7 +507,9 @@ pub(crate) mod testing {
         let raw = usize::try_from(std::os::windows::io::IntoRawSocket::into_raw_socket(stream))
             .expect("a number of the system");
         let socket = Socket::from_raw(raw);
-        assert!(crate::os_abstraction::set_non_blocking(socket));
+        crate::os_abstraction::set_non_blocking(socket)
+            .then_some(())
+            .expect("a socket that does not block");
         socket
     }
 }
