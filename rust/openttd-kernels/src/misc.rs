@@ -301,17 +301,28 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::{NEW_YEAR, generate_uid, initialize_game, testing};
+    use super::{NEW_YEAR, generate_savegame_id, initialize_game, testing};
     use crate::openttd::{PauseMode, PauseModes};
     use crate::pool::{PoolType, PoolTypes};
     use crate::session::Session;
     use crate::timer_game_calendar::CalendarYear;
 
-    /// Two IDs of one subject differ, by the random bytes and by the time; each is 32 uppercase
-    /// hexadecimal digits.
+    /// The ID that the savegame's `DATE` chunk stores.
+    #[expect(unsafe_code, reason = "reads the ID of the test's process")]
+    fn saved_id() -> Vec<u8> {
+        // SAFETY: One thread of the test's process uses the ID.
+        unsafe { (*crate::session::savegame_id()).clone() }
+    }
+
+    /// Each `GenerateSavegameId` replaces the ID that a save stores by 32 uppercase hexadecimal
+    /// digits, never the same: the comparisons of saves mask the ID.
     #[test]
-    fn unique_ids_are_hexadecimal_and_differ() {
-        let ids = [generate_uid(b"subject"), generate_uid(b"subject")];
+    fn each_savegame_id_replaces_the_last() {
+        crate::session::set_savegame_id(b"the ID of the last game");
+        generate_savegame_id();
+        let first = saved_id();
+        generate_savegame_id();
+        let ids = [first, saved_id()];
         assert_ne!(ids[0], ids[1]);
         for id in ids {
             assert_eq!(id.len(), 32);
