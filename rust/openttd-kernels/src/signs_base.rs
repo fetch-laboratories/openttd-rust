@@ -88,7 +88,7 @@ pub fn iterate_signs() -> impl Iterator<Item = SignRef> {
 }
 
 /// A live [`Sign`], read and written in place.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SignRef(pub(crate) *mut Sign);
 
 impl SignRef {
@@ -159,6 +159,7 @@ pub mod fixture {
     use crate::signs_type::SignID;
 
     /// The tested pool's signs, which are deleted when this is dropped.
+    #[derive(Debug)]
     pub struct TestSigns(&'static RecordPool<Sign>);
 
     impl TestSigns {

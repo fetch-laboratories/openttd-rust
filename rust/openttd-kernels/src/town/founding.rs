@@ -67,6 +67,7 @@ pub use crate::town_type::{TownFounding, TownLayout, TownSize};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 #[repr(C)]
+#[derive(Debug)]
 pub struct Frame {
     _private: [u8; 0],
 }

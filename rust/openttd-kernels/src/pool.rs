@@ -911,6 +911,12 @@ pub struct RecordPool<T: PoolRecord> {
     marker: PhantomData<fn() -> T>,
 }
 
+impl<T: PoolRecord> std::fmt::Debug for RecordPool<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct(T::NAME).finish_non_exhaustive()
+    }
+}
+
 /// The pool's `allocate`: a record's bytes, not zeroed.
 #[expect(unsafe_code, reason = "the pool's allocation leaf")]
 unsafe extern "C" fn allocate_record<T>(_: *mut c_void, _: usize) -> *mut c_void {

@@ -593,6 +593,7 @@ pub struct NativeClockTimer {
 }
 /// The native slot a callback stores a script's fatal error into.
 #[repr(C)]
+#[derive(Debug)]
 pub struct ConsoleException {
     _opaque: [u8; 0],
 }

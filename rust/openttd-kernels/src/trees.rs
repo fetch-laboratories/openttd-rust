@@ -99,7 +99,7 @@ pub extern "C" fn openttd_rust_tree_counter() -> *mut u8 {
 /// What C++ lends one tile-loop batch. `ambient` is the client sound setting;
 /// `ambient_callback` is the `NewGRF` feature gate of `AmbientSoundEffect`.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct LoopInputs {
     pub size_x: u32,
     pub ambient_callback: bool,
@@ -135,6 +135,7 @@ impl LoopSettings {
 /// when world generation was aborted; C++ then holds the exception and rethrows it after the
 /// entry returns.
 #[repr(C)]
+#[derive(Debug)]
 pub struct TreeServices {
     pub cos: extern "C" fn(f32) -> f32,
     pub progress: extern "C" fn() -> bool,

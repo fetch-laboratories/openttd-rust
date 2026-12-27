@@ -44,11 +44,13 @@ use crate::witness as w;
 
 /// The native frame of one generation call.
 #[repr(C)]
+#[derive(Debug)]
 pub struct OpenTTDGenerationFrame {
     _private: [u8; 0],
 }
 /// The native tile loop frame of one `RunTileLoop`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct Loop {
     /// The tree loop's settings.
     pub settings: crate::trees::LoopInputs,
@@ -58,6 +60,7 @@ pub struct Loop {
 /// Uninterpreted native stack capacity for one `RunTileLoop`'s tables; C++ checks that they
 /// fit its size and alignment.
 #[repr(C, align(16))]
+#[derive(Debug)]
 pub struct LoopStorage {
     /// The tables' bytes, which only C++ interprets.
     pub storage: [std::mem::MaybeUninit<u8>; 1024],

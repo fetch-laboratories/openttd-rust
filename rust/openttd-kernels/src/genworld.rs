@@ -119,7 +119,7 @@ pub type GWAbortProc = extern "C-unwind" fn();
 
 /// Current stage of world generation process (`GenWorldProgress : uint8_t`).
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct GenWorldProgress(u8);
 impl GenWorldProgress {
     /// Initialize/allocate the map, start economy
@@ -202,6 +202,7 @@ pub(crate) fn set_generating(value: bool) {
 /// The native frame of one `_GenerateWorld`: its `Backup<CompanyID>`, its exception and the
 /// native storage of each phase.
 #[repr(C)]
+#[derive(Debug)]
 pub struct OpenTTDWorldFrame {
     _private: [u8; 0],
 }
@@ -210,6 +211,7 @@ pub type Frame = OpenTTDWorldFrame;
 
 /// The native storage of `GenerateTowns`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct TownCall {
     /// The founding frame.
     pub frame: *mut crate::town::founding::Frame,
@@ -218,6 +220,7 @@ pub struct TownCall {
 }
 /// The native results of `GenerateObjects`' `CmdBuildObject` calls.
 #[repr(C)]
+#[derive(Debug)]
 pub struct ObjectCall {
     /// The command's result.
     pub out: *mut crate::services::CommandCost,

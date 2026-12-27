@@ -40,6 +40,7 @@ use crate::vehicle_base::VehicleRecord;
 
 /// The C++ services and tables the payment reaches.
 #[repr(C)]
+#[derive(Debug)]
 pub struct Services {
     pub(crate) finance: *const crate::company::FinanceServices,
     pub(crate) resolver: *const crate::industry::resolver::ResolverServices,

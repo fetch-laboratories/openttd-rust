@@ -168,6 +168,7 @@ enum Kind {
     Combined(Combined),
 }
 /// C++'s name for a [`Handler`], which it only passes back.
+#[derive(Debug)]
 pub struct OpenTTDAuthHandler {
     _private: [u8; 0],
 }
@@ -177,6 +178,7 @@ pub(crate) struct Handler {
     services: *const Services,
     kind: Kind,
 }
+#[derive(Debug)]
 pub struct Stream {
     context: Aead,
 }

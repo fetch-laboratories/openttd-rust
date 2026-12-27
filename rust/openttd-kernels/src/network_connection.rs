@@ -65,6 +65,7 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 
 /// `PacketWriter`, which C++ owns.
+#[derive(Debug)]
 pub struct PacketWriter {
     _private: [u8; 0],
 }

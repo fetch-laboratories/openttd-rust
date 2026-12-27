@@ -30,6 +30,7 @@ impl Destination for Vec<u8> {
 
 /// `EndianBufferWriter<Tcont>`: endian-aware buffer adapter that always writes values in little
 /// endian order.
+#[derive(Debug)]
 pub struct EndianBufferWriter<D: Destination = Vec<u8>> {
     /// The destination buffer.
     buffer: D,
@@ -60,6 +61,7 @@ impl<D: Destination> EndianBufferWriter<D> {
 
 /// `EndianBufferReader`: endian-aware buffer adapter that always reads values in little endian
 /// order. A read past the end of the buffer yields the type's empty value.
+#[derive(Debug)]
 pub struct EndianBufferReader<'a> {
     /// Reference to storage buffer.
     buffer: &'a [u8],

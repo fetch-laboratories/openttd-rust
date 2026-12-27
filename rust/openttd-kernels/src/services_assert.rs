@@ -38,6 +38,7 @@ pub(crate) type Check = extern "C" fn(*const u8, usize, *const u8, usize, u32);
 pub type NotReached = extern "C" fn(*const u8, usize, u32);
 
 /// The site of one assertion: its predicate as the compiler renders it, its file and line.
+#[derive(Debug)]
 pub struct Site {
     /// `stringify!` of the predicate.
     pub expression: &'static str,

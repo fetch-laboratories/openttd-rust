@@ -266,6 +266,12 @@ pub struct IntervalTimer<T: WindowState> {
     _timer: Rc<BaseTimer<T>>,
 }
 
+impl<T: WindowState> std::fmt::Debug for IntervalTimer<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IntervalTimer").finish_non_exhaustive()
+    }
+}
+
 impl<T: WindowState> IntervalTimer<T> {
     /// Create a new interval timer of a window. `interval` is the interval between each callback.
     pub fn new(w: WindowRef, interval: Milliseconds, callback: fn(&T, WindowRef, u32)) -> Self {

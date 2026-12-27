@@ -172,7 +172,7 @@ pub(crate) fn cmd_place_sign(
 }
 
 /// Arguments of `CmdRenameSign`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdRenameSign<T = ByteSpan> {
     /// index of the sign to be renamed/removed
     pub sign_id: SignID,
@@ -252,7 +252,7 @@ pub(crate) fn cmd_rename_sign(
 }
 
 /// Arguments of `CmdMoveSign`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdMoveSign {
     /// index of the sign to be moved
     pub sign_id: SignID,

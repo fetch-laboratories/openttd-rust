@@ -8,6 +8,7 @@ use crate::services_assert::native_assert;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 #[repr(C)]
+#[derive(Debug)]
 pub struct Services {
     pub refit: &'static refit::Services,
 }
