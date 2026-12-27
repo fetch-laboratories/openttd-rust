@@ -79,6 +79,8 @@ impl SpriteData {
     /// `std::make_unique<std::byte[]>(size)`: `size` zeroed bytes.
     #[expect(unsafe_code, reason = "makes the allocation this owns")]
     fn new(size: usize) -> Self {
+        #[cfg(test)]
+        testing::count_data(true);
         let layout = Self::layout(size);
         // SAFETY: The layout has the header's size at least, which the first store fills.
         unsafe {
@@ -111,6 +113,8 @@ impl Drop for SpriteData {
     #[expect(unsafe_code, reason = "frees the allocation this owns")]
     fn drop(&mut self) {
         if !self.is_null() {
+            #[cfg(test)]
+            testing::count_data(false);
             // SAFETY: `new` made the allocation with the size it stored in the header, and only
             // this drop frees it.
             unsafe {

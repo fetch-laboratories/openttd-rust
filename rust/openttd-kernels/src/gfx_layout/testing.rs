@@ -16,3 +16,16 @@ pub(super) fn observe_reset(size: FontSize) {
         observer(size);
     }
 }
+
+/// The number of paragraphs in the line cache.
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "a borrow of the static of the test's own process"
+)]
+pub(crate) fn cached_paragraphs() -> usize {
+    // SAFETY: Each test has its own process, and nothing lays out a text now.
+    unsafe { &*super::LINECACHE.get() }
+        .as_ref()
+        .map_or(0, crate::lrucache::LRUCache::len)
+}

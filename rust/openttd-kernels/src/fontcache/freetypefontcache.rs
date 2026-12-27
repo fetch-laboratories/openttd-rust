@@ -40,7 +40,7 @@ pub(crate) struct FreeTypeFont {
 impl FreeTypeFont {
     /// `SetFontSize(req_size)`: give the face its size, and store its measures, with the size
     /// used as `font_size`. When both ways to do so fail, the other measures stay as they are.
-    pub(super) fn set_font_size(self, fs: FontSize, metrics: &mut FontMetrics) {
+    fn set_font_size(self, fs: FontSize, metrics: &mut FontMetrics) {
         let pixels = if self.req_size == 0 {
             // Try to determine a good height based on the minimal height recommended by the font.
             determine_font_size(fs, self.face.lowest_rec_ppem().map(i32::from))
@@ -88,6 +88,11 @@ impl FreeTypeFont {
                 0, "Font size selection failed. Using FontCache defaults."
             );
         }
+    }
+
+    /// `ClearFontCache` but for the glyphs.
+    pub(super) fn clear(self, fs: FontSize, metrics: &mut FontMetrics) {
+        self.set_font_size(fs, metrics);
     }
 
     /// `InternalGetGlyph`, for a font with this `ascender`.
@@ -148,7 +153,7 @@ impl FreeTypeFont {
     }
 
     /// `FT_Done_Face`.
-    pub(super) fn done(self, _: FontSize) {
+    pub(super) fn done(self) {
         self.face.done();
     }
 }

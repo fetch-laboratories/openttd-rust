@@ -64,6 +64,20 @@ fn u_bidi_level(sa: SCRIPT_ANALYSIS) -> u8 {
     sa.s._bitfield.to_le_bytes()[0] & 0x1F
 }
 
+/// A `SCRIPT_STATE` of zeros but for `uBidiLevel`, which has the lowest 5 bits.
+fn with_bidi_level(level: u8) -> SCRIPT_STATE {
+    SCRIPT_STATE {
+        _bitfield: (level & 0x1F).into(),
+    }
+}
+
+/// A `SCRIPT_CONTROL` of zeros but for `uDefaultLanguage`, which has the lowest 16 bits.
+fn with_default_language(language: u16) -> SCRIPT_CONTROL {
+    SCRIPT_CONTROL {
+        _bitfield: language.into(),
+    }
+}
+
 /// `SCRIPT_LOGATTR::fSoftBreak`.
 const fn f_soft_break(attr: SCRIPT_LOGATTR) -> bool {
     attr._bitfield & 1 != 0
@@ -120,6 +134,14 @@ pub(crate) fn uniscribe_reset_script_cache(size: FontSize) {
             *cache = null_mut();
         }
     }
+}
+
+/// Whether Uniscribe has cached the font of the size, for a test.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "a load of the module's static")]
+pub(crate) fn has_script_cache(size: FontSize) -> bool {
+    // SAFETY: The module's contract.
+    unsafe { !(*script_cache(size)).is_null() }
 }
 
 /// `UniscribeRun`: contains all information about a run of characters. A run are consecutive
@@ -405,15 +427,9 @@ impl UniscribeRun {
 fn uniscribe_itemize_string(buff: &[u16]) -> Vec<SCRIPT_ITEM> {
     /* Itemize text. */
     let language = current_language().expect("a language is loaded before any text");
-    // `uDefaultLanguage`, the lowest 16 bits.
-    let control = SCRIPT_CONTROL {
-        _bitfield: language.header.winlangid.into(),
-    };
+    let control = with_default_language(language.header.winlangid);
 
-    // `uBidiLevel`, the lowest 5 bits.
-    let state = SCRIPT_STATE {
-        _bitfield: u16::from(current_text_dir() == TextDirection::TD_RTL),
-    };
+    let state = with_bidi_level(u8::from(current_text_dir() == TextDirection::TD_RTL));
 
     let mut items = vec![SCRIPT_ITEM::default(); 16];
     loop {

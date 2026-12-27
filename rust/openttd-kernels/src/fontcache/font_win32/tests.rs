@@ -6,10 +6,15 @@ use super::*;
 use crate::fontcache::testing::{load_file, set_global_aa};
 use crate::fontcache::truetypefontcache::{get_glyph, get_glyph_width, map_char_to_glyph};
 use crate::fontcache::{SPRITE_GLYPH, clear_font_caches, get_ascender, get_font_name, get_height};
+use crate::gfx_layout::Layouter;
+use crate::gfx_layout::testing::{cached_paragraphs, observe_resets};
 use crate::gfx_type::{FontSizes, SpriteType};
-use crate::gfxinit::testing::{bind_blitters, install_default, record_layout_resets, select, take};
+use crate::gfxinit::testing::{bind_blitters, install_default, record, select, take};
+use crate::language::testing::install_winlangid;
 use crate::palette::gfx_init_palettes;
-use crate::spritecache::{get_sprite, testing::set_sprite};
+use crate::spritecache::get_sprite;
+use crate::spritecache::testing::{live_data, set_sprite};
+use crate::string_uniscribe::has_script_cache;
 
 const FS: FontSize = FontSize::FS_NORMAL;
 /// The glyph of `a` in the font.
@@ -17,7 +22,6 @@ const GLYPH: GlyphID = 68;
 
 fn install() {
     install_default();
-    record_layout_resets();
     bind_blitters(false, false);
     select("32bpp-simple");
     // The blitter stores the colours of the palette with each pixel.
@@ -93,15 +97,45 @@ fn a_glyph_is_made_once_and_a_sprite_character_is_the_sprite_fonts() {
     );
 }
 
-/// The text layout goes before the font it was made of, and once for each load and clear.
+/// The name of the font that is loaded.
+fn font_name() -> String {
+    String::from_utf8(get_font_name(FS)).unwrap()
+}
+
+/// What is left of the font: glyphs, paragraphs, and whether Uniscribe has cached it.
+fn left() -> (isize, usize, bool) {
+    (live_data(), cached_paragraphs(), has_script_cache(FS))
+}
+
+/// A reset finds the glyphs freed, and frees the lines and what Uniscribe holds of the font. The
+/// font goes only after that.
 #[test]
-fn the_layout_is_reset_with_the_font() {
+fn the_glyphs_go_before_the_layout_and_both_go_with_the_font() {
+    let use_font = || {
+        get_glyph(FS, GLYPH);
+        Layouter::new(b"abc", i32::MAX, FS);
+        assert_eq!(left(), (1, 1, true));
+    };
+    observe_resets(|_| record(format!("{:?} {}", left(), font_name())));
     install();
-    assert_eq!(take(), ["reset layout medium"]);
+    install_winlangid(0x0809);
+    take();
+
+    use_font();
     clear_font_caches(FontSizes::from_element(FS));
-    assert_eq!(take(), ["reset layout medium"]);
+    assert_eq!(take(), ["(0, 0, false) OpenTTD Sans"]);
+
+    use_font();
     load_file(FS, "OpenTTD-Serif.ttf", 0);
-    assert_eq!(take(), ["reset layout medium", "reset layout medium"]);
+    // The first reset is `LoadFontCaches`' own, and the other two are those of the destructors.
+    assert_eq!(
+        take(),
+        [
+            "(1, 0, false) OpenTTD Sans",
+            "(0, 0, false) sprite",
+            "(0, 0, false) sprite"
+        ]
+    );
     // The automatic size of this font.
     assert_eq!((get_height(FS), get_ascender(FS)), (12, 9));
 }

@@ -4,11 +4,14 @@
 
 use super::*;
 use crate::control_codes::{SCC_BLUE, SCC_FIRST_FONT};
+use crate::fontcache::SPRITE_GLYPH;
+use crate::fontcache::spritefontcache::set_unicode_glyph;
 use crate::fontcache::testing::load_file;
 use crate::gfx_layout::Layouter;
-use crate::gfx_type::TextColour;
+use crate::gfx_type::{SpriteType, TextColour};
 use crate::gfxinit::testing::{bind_blitters, install_default, select};
 use crate::language::testing::install_winlangid;
+use crate::spritecache::testing::set_sprite;
 
 const FS: FontSize = FontSize::FS_NORMAL;
 
@@ -123,9 +126,35 @@ fn a_sprite_character_in_the_font_has_a_run_of_its_own() {
         line.runs.iter().map(|run| run.glyphs.to_vec()).collect()
     };
     assert_eq!(glyphs("a\u{E2A0}b"), [[68], [678], [69]]);
-    // The font lacks this one, so the sprite font below draws it, in the middle of the line.
-    crate::fontcache::spritefontcache::set_unicode_glyph(FS, 0xE2FF, 0);
-    assert_eq!(glyphs("a\u{E2FF}b"), [[68], [0], [69]]);
+}
+
+/// A character that the font lacks and the sprite font has is a sprite: its width is the
+/// sprite's, and it stands in the middle of a line that is higher than the sprite font.
+#[test]
+fn a_sprite_character_the_font_lacks_is_drawn_by_the_sprite_font() {
+    const SPRITE: u32 = 5;
+    install();
+    load_file(FS, "OpenTTD-Sans.ttf", 20);
+    // A height and a width of 9.
+    set_sprite(SPRITE, SpriteType::Font, 1, &[9, 0, 9, 0, 0, 0, 0, 0]);
+    set_unicode_glyph(FS, 0xE2FF, SPRITE);
+    assert_eq!(get_height(FS), 20);
+
+    let layout = Layouter::new("a\u{E2FF}b".as_bytes(), i32::MAX, FS);
+    let line = layout.lines().next().unwrap();
+    let glyphs: Vec<_> = line.runs.iter().map(|run| run.glyphs.to_vec()).collect();
+    assert_eq!(glyphs, [[68], [SPRITE_GLYPH | SPRITE], [69]]);
+    let [before, sprite, after] = [0, 1, 2].map(|run| line.runs[run].positions[0]);
+    assert_eq!(
+        sprite,
+        Position::new(sprite.left.into(), i32::from(sprite.left) + 8, 5)
+    );
+    assert_eq!((before.top, after.top), (0, 0));
+    assert_eq!(
+        (sprite.left, after.left),
+        (before.right + 1, sprite.right + 1)
+    );
+    assert_eq!(line.width, i32::from(after.right) + 1);
 }
 
 /// Uniscribe refuses a text in a sprite font. The fallback then starts in the colour from before

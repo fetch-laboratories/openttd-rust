@@ -257,7 +257,7 @@ impl UpperFont {
     /// What `ClearFontCache` does besides the glyphs: font scaling might have changed, determine
     /// font size anew if it was automatically selected.
     fn clear(self, fs: FontSize, metrics: &mut FontMetrics) {
-        each_font!(self.set_font_size(fs, metrics));
+        each_font!(self.clear(fs, metrics));
     }
 
     /// `InternalGetGlyph`, with the font's `ascender`.
@@ -273,11 +273,6 @@ impl UpperFont {
     /// `GetFontName`.
     pub(crate) fn get_font_name(self) -> Vec<u8> {
         each_font!(self.get_font_name())
-    }
-
-    /// Free what the font holds; no copy of it is used again.
-    fn delete(self, fs: FontSize) {
-        each_font!(self.done(fs));
     }
 }
 
@@ -305,9 +300,27 @@ impl TrueTypeFontCache {
 
     /// `~TrueTypeFontCache`: free everything that was allocated for this font cache.
     pub(super) fn unload(self, fs: FontSize) {
-        drop(self.glyph_to_sprite_map);
-        reset_font_cache(fs);
-        self.font.delete(fs);
+        #[cfg(not(any(windows, feature = "freetype")))]
+        let _ = fs;
+        match self.font {
+            #[cfg(feature = "freetype")]
+            UpperFont::FreeType(font) => {
+                drop(self.glyph_to_sprite_map);
+                reset_font_cache(fs);
+                font.done();
+            }
+            // `~Win32FontCache` clears the font as a change of the scale does, and frees it before
+            // the base class resets the layout once more.
+            #[cfg(windows)]
+            UpperFont::Win32(font) => {
+                let mut metrics = self.metrics;
+                font.clear(fs, &mut metrics);
+                drop(self.glyph_to_sprite_map);
+                reset_font_cache(fs);
+                font.done();
+                reset_font_cache(fs);
+            }
+        }
     }
 }
 

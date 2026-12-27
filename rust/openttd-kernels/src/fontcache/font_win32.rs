@@ -27,10 +27,11 @@ use crate::fileio_type::Subdirectory;
 use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::gfxinit::user_error;
 use crate::library_loader::{get_symbol, open_library};
+use crate::math::align;
 use crate::services_assert::native_assert;
 use crate::string_func::is_printable;
 use crate::strings::MissingGlyphSearcher;
-use crate::win32::{convert_to_fs, from_wide, int, show_info, to_wide, until_nul};
+use crate::win32::{convert_from_fs, convert_to_fs, from_wide, int, show_info, to_wide, until_nul};
 use crate::zoom_func::scale_gui_trad;
 use std::ffi::c_void;
 use std::ptr::{NonNull, null, null_mut};
@@ -136,14 +137,15 @@ unsafe extern "system" fn enum_font_callback(
         return 1;
     }
 
-    let font_name = from_wide(full_name);
+    let mut font_name = [0; MAX_PATH as usize];
+    let font_name = convert_from_fs(full_name, &mut font_name);
 
     info.callback
-        .set_font_names(&font_name, (&raw const logfont.elfLogFont).cast());
+        .set_font_names(font_name, (&raw const logfont.elfLogFont).cast());
     if info.callback.find_missing_glyphs() {
         return 1;
     }
-    debug!(fontcache, 1, "Fallback font: {}", Bytes(&font_name));
+    debug!(fontcache, 1, "Fallback font: {}", Bytes(font_name));
     0 // stop enumerating
 }
 
@@ -169,34 +171,37 @@ struct FontRecord {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Win32Font(NonNull<FontRecord>);
 
-/// The measures of the font that is selected into the context, and its name.
-#[expect(
-    unsafe_code,
-    reason = "GDI fills a local buffer, whose record this reads"
-)]
-fn get_outline_text_metrics(dc: HDC) -> (OUTLINETEXTMETRICW, Vec<u8>) {
-    // SAFETY: Without a buffer the call asks for the size.
-    let size = unsafe { GetOutlineTextMetricsW(dc, 0, null_mut()) };
-    // Aligned for the record, and at least as long.
-    let words = (size as usize)
-        .max(size_of::<OUTLINETEXTMETRICW>())
-        .div_ceil(8);
-    let mut buffer = vec![0_u64; words];
-    let otm = buffer.as_mut_ptr().cast::<OUTLINETEXTMETRICW>();
-    // SAFETY: The buffer has the size given, and any bytes are a valid record.
-    let metrics = unsafe {
-        GetOutlineTextMetricsW(dc, size, otm);
-        otm.read()
-    };
-    // The name's member holds its offset from the record's start.
-    let bytes: Vec<u8> = buffer
-        .iter()
-        .flat_map(|word| word.to_ne_bytes())
-        .skip(metrics.otmpFaceName.addr())
-        .collect();
-    let (units, _) = bytes.as_chunks();
-    let units: Vec<u16> = units.iter().map(|&unit| u16::from_ne_bytes(unit)).collect();
-    (metrics, from_wide(until_nul(&units)))
+/// The measures of a font, `OUTLINETEXTMETRIC` with the texts that GDI puts behind it.
+struct OutlineTextMetric(Vec<u64>);
+
+impl OutlineTextMetric {
+    /// `GetOutlineTextMetrics` of the font that is selected into the context.
+    #[expect(unsafe_code, reason = "GDI fills a buffer of the size it asks for")]
+    fn new(dc: HDC) -> Self {
+        // SAFETY: Without a buffer the call asks for the size.
+        let size = unsafe { GetOutlineTextMetricsW(dc, 0, null_mut()) };
+        // Aligned for the record, and at least as long.
+        let bytes = (size as usize).max(size_of::<OUTLINETEXTMETRICW>());
+        let mut otm = Self(vec![0; bytes.div_ceil(size_of::<u64>())]);
+        // SAFETY: The buffer has the size given.
+        unsafe { GetOutlineTextMetricsW(dc, size, otm.0.as_mut_ptr().cast()) };
+        otm
+    }
+
+    /// The record at the start.
+    #[expect(unsafe_code, reason = "a view of the buffer's first bytes")]
+    const fn record(&self) -> &OUTLINETEXTMETRICW {
+        // SAFETY: `new` made the buffer long enough and aligned, and any bytes are a record.
+        unsafe { &*self.0.as_ptr().cast() }
+    }
+
+    /// The text that `otmpFaceName` names by its offset from the record's start.
+    #[expect(unsafe_code, reason = "a view of the buffer as UTF-16")]
+    fn face_name(&self) -> &[u16] {
+        // SAFETY: Every eight bytes of the buffer are four units.
+        let units = unsafe { std::slice::from_raw_parts(self.0.as_ptr().cast(), self.0.len() * 4) };
+        until_nul(&units[self.record().otmpFaceName.addr() / size_of::<u16>()..])
+    }
 }
 
 /// The value of 0 to 64, inclusively, that GDI uses for anti-aliased rendering, mapped to 0 to
@@ -220,9 +225,9 @@ impl Win32Font {
             fontname: Vec::new(),
             render_buffer: Vec::new(),
         });
-        let font = Self(NonNull::from(Box::leak(record)));
-        font.set_font_size(fs, metrics);
-        font
+        let record = Box::leak(record);
+        record.set_font_size(fs, metrics);
+        Self(NonNull::from(record))
     }
 
     /// Use the font's record. `access` makes no call that comes back to it.
@@ -233,10 +238,14 @@ impl Win32Font {
         access(unsafe { record.as_mut() })
     }
 
-    /// `SetFontSize(req_size)`: give the font its size, and store its measures, with the size
-    /// used as `font_size`.
-    pub(super) fn set_font_size(self, fs: FontSize, metrics: &mut FontMetrics) {
-        self.with(|record| record.set_font_size(fs, metrics));
+    /// `ClearFontCache` but for the glyphs: GUI scaling might have changed, determine font size
+    /// anew if it was automatically selected.
+    pub(super) fn clear(self, fs: FontSize, metrics: &mut FontMetrics) {
+        self.with(|record| {
+            if !record.font.is_null() {
+                record.set_font_size(fs, metrics);
+            }
+        });
     }
 
     /// `InternalGetGlyph`, for a font with this `ascender`.
@@ -291,11 +300,9 @@ impl Win32Font {
         self.with(|record| record.logfont)
     }
 
-    /// `~Win32FontCache`.
+    /// The end of `~Win32FontCache`, after [`Self::clear`].
     #[expect(unsafe_code, reason = "frees the record and its GDI objects")]
-    pub(super) fn done(self, fs: FontSize) {
-        // `ClearFontCache`, whose measures nothing reads any more.
-        self.set_font_size(fs, &mut FontMetrics::default());
+    pub(super) fn done(self) {
         // SAFETY: `new` leaked the record, and the module's contract: nothing uses it afterwards.
         unsafe {
             let record = Box::from_raw(self.0.as_ptr());
@@ -306,7 +313,8 @@ impl Win32Font {
 }
 
 impl FontRecord {
-    /// See [`Win32Font::set_font_size`].
+    /// `SetFontSize(req_size)`: give the font its size, and store its measures, with the size
+    /// used as `font_size`.
     #[expect(unsafe_code, reason = "GDI calls on the record's objects")]
     fn set_font_size(&mut self, fs: FontSize, metrics: &mut FontMetrics) {
         let pixels = if self.req_size == 0 {
@@ -317,11 +325,11 @@ impl FontRecord {
                 (!temp.is_null()).then(|| {
                     let old = SelectObject(self.dc, temp);
 
-                    let (otm, _) = get_outline_text_metrics(self.dc);
+                    let otm = OutlineTextMetric::new(self.dc);
 
                     SelectObject(self.dc, old);
                     DeleteObject(temp);
-                    otm.otmusMinimumPPEM.cast_signed()
+                    otm.record().otmusMinimumPPEM.cast_signed()
                 })
             };
             determine_font_size(fs, minimum)
@@ -347,13 +355,13 @@ impl FontRecord {
         }
 
         /* Query the font metrics we needed. */
-        let (otm, fontname) = get_outline_text_metrics(self.dc);
+        let otm = OutlineTextMetric::new(self.dc);
 
-        metrics.ascender = otm.otmTextMetrics.tmAscent;
-        metrics.descender = otm.otmTextMetrics.tmDescent;
+        metrics.ascender = otm.record().otmTextMetrics.tmAscent;
+        metrics.descender = otm.record().otmTextMetrics.tmDescent;
         metrics.height = metrics.ascender + metrics.descender;
 
-        self.fontname = fontname;
+        self.fontname = from_wide(otm.face_name());
 
         debug!(
             fontcache,
@@ -410,7 +418,7 @@ impl FontRecord {
         } else {
             gm.gmBlackBoxX.div_ceil(8).max(1)
         };
-        let pitch = row.next_multiple_of(4) as usize;
+        let pitch = align(row as usize, 4);
         let rows = self.render_buffer[..length].chunks_exact(pitch.max(4));
 
         /* GDI has rendered the glyph, now we allocate a sprite and copy the image into it. */
