@@ -18,16 +18,6 @@ objects-generation-3
 objects-commands
 objects-gaps
 objectives-native-boundaries
-legacy-title-4
-legacy-title-136
-legacy-scenario-18-signals
-legacy-scenario-18-industry-gfx
-legacy-scenario-41-river
-legacy-title-194-tram
-legacy-title-4-owners
-oldloader-ttd
-oldloader-ttdp
-oldloader-ttdp-grf
 saveload-load-errors
 saveload-formats
 files-search-and-scan
@@ -36,7 +26,6 @@ text-layout
 file-lists
 base-sets
 gamelog-table
-legacy-title-194-gamelog
 ini-round-trip
 strings-languages
 sound-playback

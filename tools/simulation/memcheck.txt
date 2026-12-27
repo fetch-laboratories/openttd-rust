@@ -7,7 +7,7 @@ draw-32bpp-sse4-anim
 fonts
 newgrf-loading-reload
 newgrf-profile
-oldloader-ttd
+orders-commands
 script-host-reload
 stations-commands-definitions
 text-layout

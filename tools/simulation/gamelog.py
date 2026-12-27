@@ -16,11 +16,11 @@ import struct
 from pathlib import Path
 from typing import NamedTuple
 
-from . import core, legacy_saves, load_errors, savegame
+from . import core, load_errors, savegame
 from .newgrf_loading import grf, info
 from .savegame import FILE_STRING, FILE_STRUCT, HAS_LENGTH, gamma
 
-TABLE, LEGACY = "gamelog-table", "legacy-title-194-gamelog"
+TABLE = "gamelog-table"
 CURRENT = 362
 CONSOLE_LOG = "gamelog.log"
 END = "---- gamelog end ----"
@@ -307,7 +307,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     del soak
     return [
         Scenario(
-            name=name,
+            name=TABLE,
             kind="save",
             gamelog=True,
             # Written by `prepare`.
@@ -316,7 +316,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             ticks=1,
             short_checkpoint=True,
         )
-        for name in (TABLE, LEGACY)
     ]
 
 
@@ -346,15 +345,9 @@ def check_streams(job: core.Job, folder: Path) -> dict[str, str]:
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     folder = job.out / scenario["name"] / "input"
-    if scenario["name"] == LEGACY:
-        source = legacy_saves.by_name()["legacy-title-194"]
-        data = legacy_saves.materialize(source, folder).read_bytes()
-    else:
-        core.findings(result)["gamelog_streams"] = check_streams(
-            job, folder / "streams"
-        )
-        committed = core.ROOT / "migration/saves/padhattan-ridge-2000.sav"
-        data = savegame.uncompressed(committed.read_bytes())
+    core.findings(result)["gamelog_streams"] = check_streams(job, folder / "streams")
+    committed = core.ROOT / "migration/saves/padhattan-ridge-2000.sav"
+    data = savegame.uncompressed(committed.read_bytes())
     path = folder / "gamelog.sav"
     path.write_bytes(with_log(data))
     return {**scenario, "save": str(path)}
