@@ -398,7 +398,9 @@ pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct VehicleSpriteSeq {
+    /// The sprites, of which the first `count` are in use.
     pub seq: [PalSpriteID; 8],
+    /// The number of sprites.
     pub count: u32,
 }
 impl PartialEq for VehicleSpriteSeq {
@@ -1240,7 +1242,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::GetNextArticulatedPart`: get the next part of an articulated engine.
     ///
-    /// Precondition: the vehicle is an articulated engine.
+    /// # Panics
+    /// The vehicle is no articulated engine.
     #[must_use]
     pub fn get_next_articulated_part(self) -> Option<Self> {
         native_assert!(self.has_articulated_part());
@@ -1736,6 +1739,7 @@ impl crate::vehicle::VehicleRef {
         get effect: *mut crate::effect::State;
         both acceleration, set_acceleration: u8;
         both sprite_cache_last_direction, set_sprite_cache_last_direction: Direction;
+        /// `Vehicle::index`: the vehicle's index in the pool.
         @public get index: VehicleID;
         both tile, set_tile: TileIndex;
         both dest_tile, set_dest_tile: TileIndex;
@@ -1771,6 +1775,7 @@ impl crate::vehicle::VehicleRef {
         both cargo_age_counter, set_cargo_age_counter: u16;
         /// `&v->cargo`: the cargo this vehicle is carrying.
         get cargo: *mut VehicleCargoList;
+        /// `Vehicle::type`: type of vehicle.
         @public get r#type: VehicleType;
         @public both subtype, set_subtype: u8;
         @public both owner, set_owner: Owner;

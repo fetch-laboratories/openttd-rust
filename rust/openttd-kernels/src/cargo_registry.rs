@@ -457,7 +457,6 @@ impl TownProductionCargoes {
 }
 
 /// `_sorted_cargo_specs`, in order.
-#[must_use]
 pub fn iterate_sorted_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
     (0..list_parts(sorted_cargo_specs()).1).map(|index| list_at(sorted_cargo_specs(), index))
 }

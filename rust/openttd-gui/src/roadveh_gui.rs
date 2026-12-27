@@ -21,7 +21,7 @@ use openttd_kernels::gui_api::{
     get_list_separator, get_string, iterate_sorted_cargo_specs, road, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
-use openttd_kernels::strings_type::{StringID, StringParameterData};
+use openttd_kernels::strings_type::StringParameterData;
 use openttd_kernels::table::strings::{
     STR_EMPTY, STR_JUST_CARGO, STR_NULL, STR_VEHICLE_DETAILS_TRAIN_ARTICULATED_RV_CAPACITY,
 };
@@ -37,7 +37,7 @@ fn articulated_capacity(v: VehicleRef) -> Vec<u8> {
         let cargo = usize::from(u.cargo_type().base());
         max_cargo[cargo] = max_cargo[cargo].wrapping_add(u.cargo_cap().into());
         if u.cargo_cap() > 0 {
-            let text: StringID = get_cargo_subtype_text(u);
+            let text = get_cargo_subtype_text(u);
             if text != STR_EMPTY {
                 subtype_text[cargo] = text;
             }

@@ -3014,7 +3014,9 @@ pub(crate) const fn is_primary_vehicle(subtype: u8) -> bool {
 }
 
 /// `Aircraft::IsNormalAircraft`: check if the aircraft type is a normal flying device;
-/// eg not a rotor or a shadow. Returns true if the aircraft is a helicopter/airplane and
+/// eg not a rotor or a shadow.
+///
+/// Returns true if the aircraft is a helicopter/airplane and
 /// false if it is a shadow or a rotor.
 #[must_use]
 pub const fn is_normal_aircraft(subtype: u8) -> bool {

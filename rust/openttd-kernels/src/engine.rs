@@ -1398,12 +1398,13 @@ pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
 /// `Engine::GetAircraftTypeText`: get the name of the aircraft type for display purposes.
 #[must_use]
 pub fn get_aircraft_type_text(e: EngineRef) -> StringID {
-    if e.r#type() != VehicleType::VEH_AIRCRAFT {
-        not_reached();
-    }
     const AIR_HELI: u8 = AircraftSubTypeBits::AIR_HELI.to_underlying();
     const AIR_CTOL: u8 = AircraftSubTypeBits::AIR_CTOL.to_underlying();
     const AIR_FAST_CTOL: u8 = AIR_CTOL | AircraftSubTypeBits::AIR_FAST.to_underlying();
+
+    if e.r#type() != VehicleType::VEH_AIRCRAFT {
+        not_reached();
+    }
     match e.aircraft_veh_info().subtype() {
         AIR_HELI => STR_LIVERY_HELICOPTER,
         AIR_CTOL => STR_LIVERY_SMALL_PLANE,

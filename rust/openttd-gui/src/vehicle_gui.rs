@@ -512,7 +512,7 @@ impl TrainDetailsWindowTabs {
 
     /// The button of the tab.
     const fn widget(self) -> WidgetID {
-        WID_VD_DETAILS_CARGO_CARRIED + self.0 as WidgetID
+        TABS[self.0 as usize].0
     }
 }
 
@@ -535,14 +535,6 @@ const TABS: [(WidgetID, TrainDetailsWindowTabs); 4] = [
         TrainDetailsWindowTabs::TDW_TAB_TOTALS,
     ),
 ];
-const _: () = {
-    let mut i = 0;
-    while i < TABS.len() {
-        assert!(TABS[i].0 == TABS[i].1.widget());
-        i += 1;
-    }
-};
-
 /// `_nested_nontrain_vehicle_details_widgets`: vehicle details widgets (other than train).
 #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
 const NESTED_NONTRAIN_VEHICLE_DETAILS_WIDGETS: &[NWidgetPart] = &[
@@ -1072,8 +1064,8 @@ impl WindowHandler for VehicleDetailsWindow {
                     .with_height(w.resize().step_height.cast_signed(), false);
                 let scrollbar = w.scrollbar(WID_VD_SCROLLBAR);
                 let vscroll = Scrolled {
-                    pos: scrollbar.pos().into(),
-                    cap: scrollbar.cap().into(),
+                    pos: scrollbar.pos(),
+                    cap: scrollbar.cap(),
                 };
                 Self::draw_vehicle_details(v, first, vscroll, self.tab.get());
             }

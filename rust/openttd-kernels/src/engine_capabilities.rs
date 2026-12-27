@@ -101,7 +101,7 @@ impl EngineRef {
     #[must_use]
     pub fn traininfo_vehicle_pitch(self) -> Option<i32> {
         let grf = self.get_grf(crate::services_assert::shared());
-        grf.map(|grf| grf.traininfo_vehicle_pitch())
+        grf.map(crate::newgrf::GRFFileRef::traininfo_vehicle_pitch)
     }
 }
 
