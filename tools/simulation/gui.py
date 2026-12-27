@@ -23,6 +23,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import sys
 from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -35,7 +36,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, files, newgrf_drawing, preload
+from . import core, files, newgrf_drawing, preload, savegame
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
@@ -48,12 +49,15 @@ SCRIPT, RECORD = "gui-script.txt", "gui-record.bin"
 SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
 # The same company four years later, with helicopters.
 LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
+# Two companies, of which the second has no vehicles, two signs and a link graph.
+COMPANIES_SAVE = ROOT / "migration/saves/road-crossing.sav"
 
 LEFT, RIGHT = 1, 3  # SDL's button numbers.
-SHIFT, CTRL = 0x0001, 0x0040  # KMOD_LSHIFT, KMOD_LCTRL.
+SHIFT, CTRL, ALT = 0x0001, 0x0040, 0x0100  # KMOD_LSHIFT, KMOD_LCTRL, KMOD_LALT.
 MODIFIER_KEYS = {
     "shift": (225, 0x400000E1, SHIFT),
     "ctrl": (224, 0x400000E0, CTRL),
+    "alt": (226, 0x400000E2, ALT),
 }
 # SDL's scancode and key code by name; the key code of a key without a character is its
 # scancode with bit 30 set.
@@ -63,6 +67,8 @@ KEYS = {
     **{f"f{i + 1}": (58 + i, 0x4000003A + i) for i in range(12)},
     **{"return": (40, 13), "escape": (41, 27), "backspace": (42, 8), "space": (44, 32)},
     **{"backquote": (53, 96), "pause": (72, 0x40000048)},
+    **{"minus": (45, 45), "equals": (46, 61)},
+    **{"numpad minus": (86, 0x40000056), "numpad plus": (87, 0x40000057)},
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
@@ -270,9 +276,39 @@ def unseen(step: Step) -> Step:
     return replace(step, visible=False)
 
 
+# The fields of the chunks that `toolbar_save` fills, as the saves have them.
+SCRIPT_CHUNKS: dict[str, list[savegame.Field]] = {
+    "GOAL": [
+        {"type": 4, "key": "company"},
+        {"type": 4, "key": "type"},
+        {"type": 6, "key": "dst"},
+        {"type": 26, "key": "text"},
+        {"type": 26, "key": "progress"},
+        {"type": 1, "key": "completed"},
+    ],
+    "STPA": [
+        {"type": 6, "key": "sort_value"},
+        {"type": 6, "key": "date"},
+        {"type": 2, "key": "company"},
+        {"type": 26, "key": "title"},
+    ],
+    "LEAT": [{"type": 26, "key": key} for key in ("title", "header", "footer")],
+}
+
+
 class Scenario(core.Scenario):
     gui: NotRequired[str]
     preload: NotRequired[str]
+    # The link that leads each game in turn to its folder.
+    folder: NotRequired[str]
+
+
+@dataclass(frozen=True)
+class Additions:
+    """What a GameScript or a player would have added to a save."""
+
+    # The titles of the script's league tables, which replace the game's own.
+    leagues: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -286,6 +322,12 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # What the toolbars' scenarios add to the save (`toolbar_save`).
+    additions: "Additions | None" = None
+    # Whether a window shows the path of the game's folder, which no two games share.
+    shows_folder: bool = False
+    # Whether the scenario editor opens the save.
+    editor: bool = False
     # Files by name that lie beside the configuration file when the game starts.
     files: Mapping[str, str] = field(default_factory=dict)
     # The files of screenshots that the original must write.
@@ -333,6 +375,23 @@ MENUS = {
 
 def menu(name: str) -> Step:
     return click(f"main toolbar: open the {name} menu", MENUS[name], 11, 4)
+
+
+def choose(entry: str, button: tuple[int, int], y: int, wait: int = 10) -> Step:
+    """Open a menu, which spans its button, and choose the entry at a height."""
+    x, _ = button
+    return together(entry, click("", *button, 4), click("", x, y, wait))
+
+
+def opens(
+    entry: str, button: tuple[int, int], y: int, by: str = "delete"
+) -> tuple[Step, Step]:
+    """Choose an entry that opens a window, and close it by a key. If nothing opened,
+    closing it changes nothing on the screen, which fails."""
+    return (
+        choose(entry, button, y),
+        key(f"close what it opened: {entry}", by, 4),
+    )
 
 
 # What each number key makes transparent, with Ctrl, or invisible, with Shift as well.
@@ -417,6 +476,78 @@ DISPLAYED = {
 NOT_IN_SAVE = {"ghost stations", "waypoint names", "competitors' names"}
 
 
+# The entries whose windows take the Delete key for themselves.
+CLOSED_BY = {
+    "the high scores": "escape",
+    **dict.fromkeys(
+        (
+            *("save", "load", "the window for saving", "the window for loading"),
+            *("a scenario to save", "a scenario to load"),
+            *("a heightmap to save", "a heightmap to load"),
+        ),
+        "shift+delete",
+    ),
+}
+# The menus whose first entry opens a window for saving or chooses a tool.
+RELEASED_BY = {"save": "shift+delete", "help": "escape"}
+# The buttons that `MENUS` leaves out, as they are disabled in most saves.
+STORY, GOALS = 220, 241
+
+
+def entries(menu: str, x: int, *places: tuple[str, int]) -> tuple[Step, ...]:
+    """Every entry of a menu of the main toolbar that opens a window, by its height."""
+    return tuple(
+        step
+        for name, y in places
+        for step in opens(
+            f"{menu} menu: {name}", (x, 11), y, CLOSED_BY.get(name, "delete")
+        )
+    )
+
+
+def scaled_entries(
+    scale: int, *places: tuple[str, int, int], held: bool = False
+) -> tuple[Step, ...]:
+    """Entries that open a window, of a toolbar whose interface is this many times as large:
+    the middle of the button, and the height that the entry has at the usual size. `held`
+    keeps the mouse button down from the toolbar to the entry."""
+    steps = []
+    for name, x, y in places:
+        button, by = (x, 11 * scale), CLOSED_BY.get(name.rpartition(": ")[2], "delete")
+        chosen, closed = opens(name, button, y * scale, by)
+        steps += [drag(name, button, (x, y * scale)) if held else chosen, closed]
+    return tuple(steps)
+
+
+def released(scale: int, *menus: tuple[str, int, str]) -> tuple[Step, ...]:
+    """With `toolbar_dropdown_autoselect`, letting a menu's button go chooses the entry that
+    the menu has chosen. Each menu by its button and by what closes the entry's window."""
+    return tuple(
+        step
+        for name, x, by in menus
+        for step in (
+            click(f"{name} menu: let the button go, which chooses", x, 11 * scale),
+            key(f"close what the {name} menu chose", by, 4),
+        )
+    )
+
+
+def typed_year(what: str, typed: str) -> Step:
+    """Type a starting year in the scenario editor in place of the one that stands there."""
+    return together(
+        f"starting year: type {what}",
+        click("", 255, 11),
+        *(key("", "backspace", 1),) * 7,
+        text("", typed, 1),
+        key("", "return"),
+    )
+
+
+def tool(what: str, menu: str, y: int, wait: int = 10) -> Step:
+    """Choose an entry of a menu of the main toolbar that opens no window to close."""
+    return choose(what, (MENUS[menu], 11), y, wait)
+
+
 def display_options(verb: str) -> tuple[Step, ...]:
     """Choose each of the entries once."""
     return tuple(
@@ -467,6 +598,685 @@ SCRIPTS = {
             key("main view: scroll to the right", "right", held=15),
             key("main view: scroll up", "up", held=15),
         ),
+    ),
+    # Each entry of the menus from the settings to the aircraft, but for the names and signs
+    # that `gui-signs` switches, in a game with everything that can stand in them.
+    "gui-toolbar-menus": Script(
+        "32bpp-optimized",
+        (
+            *entries(
+                "settings",
+                MENUS["settings"],
+                ("the game options", 28),
+                ("the AI settings", 38),
+                ("the game script settings", 48),
+                ("the NewGRF settings", 58),
+                ("the sandbox options", 68),
+                ("the transparency options", 78),
+            ),
+            *(
+                choose(f"settings menu: {what}", (MENUS["settings"], 11), y)
+                for what, y in (
+                    ("switch the full animation off", 208),
+                    ("switch the full detail off", 218),
+                    ("make buildings transparent", 228),
+                    ("make signs transparent", 238),
+                )
+            ),
+            menu("settings"),
+            click("settings menu: all four show it", MENUS["settings"], 11),
+            *entries(
+                "save",
+                MENUS["save"],
+                ("save", 28),
+                ("load", 38),
+                ("abandon the game", 48),
+            ),
+            *entries(
+                "map",
+                MENUS["map"],
+                ("the map", 28),
+                ("an extra viewport", 38),
+                ("the cargo flow legend", 48),
+                ("the sign list", 58),
+            ),
+            *entries(
+                "towns",
+                MENUS["towns"],
+                ("the directory", 28),
+                ("found a town", 38),
+                ("place a house", 48),
+            ),
+            *entries("subsidies", MENUS["subsidies"], ("the list", 28)),
+            *(
+                step
+                for name, x in (
+                    ("stations", MENUS["stations"]),
+                    ("finances", MENUS["finances"]),
+                    ("companies", MENUS["companies"]),
+                    ("trains", MENUS["trains"]),
+                    ("road vehicles", MENUS["road vehicles"]),
+                    ("ships", MENUS["ships"]),
+                    ("aircraft", MENUS["aircraft"]),
+                )
+                for step in entries(
+                    name, x, ("the first company", 28), ("the second company", 40)
+                )
+            ),
+            *entries(
+                "story book",
+                STORY,
+                ("the global one", 28),
+                ("the first company's", 38),
+                ("the second company's", 50),
+            ),
+            *entries(
+                "goals",
+                GOALS,
+                ("the global ones", 28),
+                ("the first company's", 38),
+                ("the second company's", 50),
+            ),
+            *entries(
+                "graphs",
+                MENUS["graphs"],
+                ("the operating profit", 28),
+                ("the income", 38),
+                ("the cargo delivered", 48),
+                ("the performance", 58),
+                ("the company values", 68),
+                ("the cargo payment rates", 78),
+            ),
+            *entries(
+                "league",
+                MENUS["league"],
+                ("the league table", 28),
+                ("the performance rating", 38),
+                ("the high scores", 48),
+            ),
+            *entries(
+                "industries",
+                MENUS["industries"],
+                ("the directory", 28),
+                ("the chain", 38),
+                ("fund a new one", 48),
+            ),
+            choose("save menu: exit", (MENUS["save"], 11), 68),
+        ),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+        closes=False,
+    ),
+    # The menus from the railways to the help, with every rail type, and the tools that stay
+    # chosen until they are used or chosen again. The help menu's window about the game is only
+    # pointed at, as it names the build.
+    "gui-toolbar-tools": Script(
+        "32bpp-optimized",
+        (
+            *(
+                step
+                for name, y in (
+                    ("rail", 33),
+                    ("electrified rail", 53),
+                    ("monorail", 73),
+                )
+                for step in (
+                    *entries("railways", MENUS["railways"], (name, y)),
+                    menu("railways"),
+                    click(
+                        f"railways menu: it has {name} chosen", MENUS["railways"], 11
+                    ),
+                )
+            ),
+            *entries("roads", MENUS["roads"], ("road", 33)),
+            menu("trams"),
+            click("trams menu: close it", MENUS["trams"], 11),
+            *entries("waterways", MENUS["waterways"], ("the toolbar", 28)),
+            *entries("airports", MENUS["airports"], ("the toolbar", 33)),
+            *entries(
+                "landscaping",
+                MENUS["landscaping"],
+                ("the toolbar", 33),
+                ("the trees", 53),
+            ),
+            tool("landscaping menu: choose the sign", "landscaping", 73),
+            click("main view: place the sign", 300, 300),
+            text("sign window: type the name", "Here"),
+            key("sign window: accept the name", "return"),
+            tool("landscaping menu: choose the sign again", "landscaping", 73),
+            tool("landscaping menu: a second time, which ends it", "landscaping", 73),
+            tool("help menu: choose the land query", "help", 28),
+            click("main view: query the land", 350, 300),
+            key("close the land's window", "delete"),
+            tool("help menu: choose the query again, which ends it", "help", 28),
+            tool("help menu: choose the query once more", "help", 28),
+            tool("landscaping menu: the sign takes over", "landscaping", 73),
+            tool("help menu: the land query takes over", "help", 28),
+            click("main view: query more land", 400, 300),
+            key("close that land's window", "delete"),
+            tool("landscaping menu: choose the sign a last time", "landscaping", 73),
+            key("stop placing", "escape"),
+            *entries("sound", MENUS["sound"], ("the music", 28)),
+            click("main toolbar: end the pause", 10, 11),
+            tool("towns menu: found a town", "towns", 38),
+            click("town window: choose the place", 65, 46),
+            click("main view: found it, which makes news", 330, 440, 120),
+            click("main toolbar: pause", 10, 11),
+            key("close the town's window", "delete", 60),
+            tool("messages menu: the last one, which slides in", "messages", 28, 120),
+            key("close the last message", "delete"),
+            tool("messages menu: the history", "messages", 38),
+            tool("messages menu: delete all", "messages", 48),
+            key("close the history", "delete"),
+            *entries("help", MENUS["help"], ("the manual", 38)),
+            tool("help menu: open the console", "help", 58, 20),
+            text("console: the typed key closes it", "`", 20),
+            *entries(
+                "help",
+                MENUS["help"],
+                ("the script debug window", 68),
+                ("the screenshots", 78),
+                ("the frame rate", 88),
+                ("the sprite aligner", 108),
+            ),
+            menu("help"),
+            move("help menu: point at the window about the game", MENUS["help"], 98),
+            click("help menu: close it", MENUS["help"], 11),
+            *(
+                tool(f"help menu: {verb} the {what}", "help", y)
+                for what, y in (
+                    ("bounding boxes", 118),
+                    ("dirty blocks", 128),
+                    ("widget outlines", 138),
+                )
+                for verb in ("show", "hide")
+            ),
+            *(
+                click(f"main toolbar: zoom {way}, step {number}", x, 11)
+                for way, x, count in (("in", 409, 3), ("out", 430, 5))
+                for number in range(1, count + 1)
+            ),
+            unseen(click("main toolbar: zoom out no further", 430, 11)),
+            tool("help menu: open the console again", "help", 58, 20),
+            text(
+                "console: have the menus choose",
+                "setting toolbar_dropdown_autoselect 1",
+            ),
+            key("console: accept", "return"),
+            text("console: the typed key closes it again", "`", 20),
+            *released(
+                1,
+                *(
+                    (name, x, RELEASED_BY.get(name, "delete"))
+                    for name, x in (
+                        *MENUS.items(),
+                        ("story book", STORY),
+                        ("goals", GOALS),
+                    )
+                    if name not in {"trams", "messages"}
+                ),
+            ),
+            *(
+                click(f"{name} menu: let the button go, with nothing to open", x, 11)
+                for name, x in MENUS.items()
+                if name in {"trams", "messages"}
+            ),
+            drag("map menu: let the button go beside it", (94, 11), (300, 300)),
+        ),
+        ("CmdPlaceSign", "CmdFoundTown"),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        save=LATER_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+        # The console's first lines name the build.
+        files={"scripts/autoexec.scr": "clear\n"},
+    ),
+    # Every hotkey of the main toolbar. Those without a key by default get one here.
+    "gui-toolbar-hotkeys": Script(
+        "32bpp-optimized",
+        (
+            key("end the pause", "f1", 30),
+            key("close the script debug window, which opened itself", "delete"),
+            key("fast forward", "shift+g", 30),
+            key("end the fast forward", "shift+g", 30),
+            key("pause by the other key", "pause", 30),
+            click("main toolbar: end the pause", 10, 11, 30),
+            click("main toolbar: fast forward", 31, 11, 30),
+            click("main toolbar: end the fast forward", 31, 11, 30),
+            click("main toolbar: pause", 10, 11, 30),
+            click("main toolbar: fast forward in the pause", 31, 11),
+            click("main toolbar: end it in the pause", 31, 11),
+            *(
+                step
+                for name, hotkey in (
+                    ("the game options", "f2"),
+                    ("the window for saving", "f3"),
+                    ("the window for loading", "shift+l"),
+                    ("the map", "f4"),
+                    ("the map by the other key", "m"),
+                    ("the town directory", "f5"),
+                    ("the subsidies", "f6"),
+                    ("the stations", "f7"),
+                    ("the finances", "f8"),
+                    ("the company", "f9"),
+                    ("the story book", "shift+b"),
+                    ("the goals", "shift+o"),
+                    ("the operating profit graph", "f10"),
+                    ("the league table", "f11"),
+                    ("the industry funding", "f12"),
+                    ("the train list", "shift+f1"),
+                    ("the road vehicle list", "shift+f2"),
+                    ("the ship list", "shift+f3"),
+                    ("the aircraft list", "shift+f4"),
+                    ("the rail toolbar", "shift+f7"),
+                    ("the road toolbar", "shift+f8"),
+                    ("the waterways toolbar", "shift+f9"),
+                    ("the airport toolbar", "shift+f10"),
+                    ("the trees", "shift+f11"),
+                    ("the music", "shift+f12"),
+                    ("the script debug window", "shift+a"),
+                    ("the question before the giant screenshot", "shift+x"),
+                    ("the sandbox options", "ctrl+alt+c"),
+                    ("the landscaping toolbar", "l"),
+                    ("an extra viewport", "v"),
+                    ("the sign list", "shift+n"),
+                )
+                for step in (
+                    key(f"open {name}", hotkey),
+                    key(f"close {name}", CLOSED_BY.get(name, "delete"), 4),
+                )
+            ),
+            unseen(key("open no tram toolbar, as there are no trams", "shift+u")),
+            unseen(key("open no client list, as this is no network game", "shift+c")),
+            *(
+                step
+                for number, (inward, outward) in enumerate(
+                    (
+                        ("equals", "minus"),
+                        ("shift+equals", "shift+minus"),
+                        ("shift+f5", "shift+f6"),
+                        ("numpad plus", "numpad minus"),
+                    ),
+                    1,
+                )
+                for step in (
+                    key(f"zoom in by key {number}", inward),
+                    key(f"zoom out by key {number}", outward),
+                )
+            ),
+            key("choose the land query", "shift+i"),
+            click("main view: query the land", 350, 300),
+            key("close the land's window", "delete"),
+            key("choose the query again, which ends it", "shift+i"),
+            key("take the view", "ctrl+s"),
+            key("ask for the view zoomed in", "ctrl+p"),
+            key("close the question", "delete"),
+            key("take the view at the default zoom", "ctrl+d"),
+        ),
+        ("CmdPause",),
+        settings={
+            "misc": {"screenshot_format": "bmp"},
+            "gui": {"fast_forward_speed_limit": 300},
+        },
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+        files={
+            "hotkeys.cfg": """\
+[maintoolbar]
+fastforward = SHIFT+G
+load_game = SHIFT+L
+story_book = SHIFT+B
+goal_list = SHIFT+O
+build_tram = SHIFT+U
+ai_debug = SHIFT+A
+giant_screenshot = SHIFT+X
+client_list = SHIFT+C
+sign_list = SHIFT+N
+land_info = SHIFT+I
+"""
+        },
+        screenshots=(
+            "Unnamed, 1955-06-11.bmp",
+            "Unnamed, 1955-06-11#1.bmp",
+        ),
+    ),
+    # The toolbar in two rows of 15 buttons, twice as large, and every button of both.
+    "gui-toolbar-split": Script(
+        "32bpp-anim",
+        (
+            click("upper row: end the pause", 21, 22),
+            click("upper row: pause", 21, 22),
+            click("upper row: fast forward", 63, 22),
+            click("upper row: end the fast forward", 63, 22),
+            *scaled_entries(
+                2,
+                ("upper row, map: the map", 105, 28),
+                ("trains: the second company", 147, 40),
+                ("road vehicles: the second company", 189, 40),
+                ("ships: the second company", 231, 40),
+                ("aircraft: the second company", 274, 40),
+                ("railways: the toolbar", 317, 33),
+                ("roads: the toolbar", 360, 33),
+                ("waterways: the toolbar", 403, 28),
+                ("airports: the toolbar", 446, 33),
+                ("landscaping: the toolbar", 489, 33),
+            ),
+            click("upper row: zoom in", 532, 22),
+            click("upper row: zoom out", 575, 22),
+            click("upper row: change to the lower one", 618, 22),
+            click("lower row: end the pause", 21, 22),
+            click("lower row: pause", 21, 22),
+            *scaled_entries(
+                2,
+                ("settings: the transparency options", 63, 78),
+                ("lower row, map: the sign list", 105, 58),
+                ("save: abandon the game", 147, 48),
+                ("towns: the directory", 189, 28),
+                ("subsidies: the list", 231, 28),
+                ("stations: the second company", 274, 40),
+                ("finances: the second company", 317, 40),
+                ("companies: the second company", 360, 40),
+                ("graphs: the operating profit", 403, 28),
+                ("graphs: the income", 403, 38),
+                ("graphs: the cargo delivered", 403, 48),
+                ("graphs: the performance", 403, 58),
+                ("graphs: the company values", 403, 68),
+                ("graphs: the cargo payment rates", 403, 78),
+                ("graphs: the league table", 403, 88),
+                ("graphs: the performance rating", 403, 98),
+                ("graphs: the high scores", 403, 108),
+                ("industries: the chain", 446, 38),
+                ("sound: the music", 489, 28),
+                ("messages: the history", 532, 38),
+                ("help: the manual", 575, 38),
+            ),
+            click("lower row: change to the upper one", 618, 22),
+        ),
+        ("CmdPause",),
+        settings={"misc": {"gui_scale": 200}},
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+    ),
+    # The narrowest rows, of 14 buttons that are wider than the window has room for, from
+    # right to left. A script's league tables stand in the graphs menu.
+    "gui-toolbar-narrow": Script(
+        "8bpp-optimized",
+        (
+            click("upper row: end the pause", 617, 33),
+            click("upper row: pause", 617, 33),
+            click("upper row: fast forward", 571, 33),
+            click("upper row: end the fast forward", 571, 33),
+            *scaled_entries(
+                3,
+                ("trains: the second company", 525, 40),
+                ("road vehicles: the second company", 479, 40),
+                ("ships: the second company", 433, 40),
+                ("aircraft: the second company", 387, 40),
+                ("railways: the toolbar", 249, 33),
+                ("roads: the toolbar", 203, 33),
+                ("waterways: the toolbar", 157, 28),
+                ("airports: the toolbar", 112, 33),
+                ("landscaping: the toolbar", 67, 33),
+            ),
+            click("upper row: zoom in", 341, 33),
+            click("upper row: zoom out", 295, 33),
+            click("upper row: change to the lower one", 22, 33),
+            *scaled_entries(
+                3,
+                ("settings: the transparency options", 617, 78),
+                ("save: abandon the game", 571, 48),
+                ("map: the cargo flow legend", 525, 48),
+                ("towns: found a town", 479, 38),
+                ("subsidies: the list", 433, 28),
+                ("stations: the second company", 387, 40),
+                ("finances: the second company", 341, 40),
+                ("companies: the second company", 295, 40),
+                ("graphs: the cargo payment rates", 249, 78),
+                ("graphs: the script's first league table", 249, 88),
+                ("graphs: the script's second league table", 249, 98),
+                ("industries: the directory", 203, 28),
+                ("sound: the music", 157, 28),
+                ("messages: the history", 112, 38),
+                ("help: the screenshots", 67, 78),
+            ),
+            key("open the first league table by its key", "f11"),
+            key("close the first league table", "delete"),
+            click("lower row: change to the upper one", 22, 33),
+        ),
+        ("CmdPause",),
+        settings={"misc": {"gui_scale": 300, "language": "hebrew.lng"}},
+        save=COMPANIES_SAVE,
+        additions=Additions(leagues=("Coal", "Mail")),
+        shows_folder=True,
+    ),
+    # The scenario editor's toolbar: each button, menu entry and hotkey. The exit save has the
+    # dates of the vehicles and link graphs, which a new starting year shifts.
+    "gui-editor-toolbar": Script(
+        "32bpp-optimized",
+        (
+            click("editor toolbar: end the pause", 25, 11, 30),
+            click("editor toolbar: fast forward", 47, 11, 30),
+            click("editor toolbar: end the fast forward", 47, 11),
+            click("editor toolbar: pause", 25, 11),
+            *scaled_entries(
+                1,
+                ("settings: the game options", 69, 28),
+                ("settings: the AI settings", 69, 38),
+                ("settings: the game script settings", 69, 48),
+                ("settings: the NewGRF settings", 69, 58),
+                ("settings: the transparency options", 69, 68),
+                ("save: a scenario to save", 91, 28),
+                ("save: a scenario to load", 91, 38),
+                ("save: a heightmap to save", 91, 48),
+                ("save: a heightmap to load", 91, 58),
+                ("save: abandon the scenario", 91, 68),
+                ("map: the map", 333, 28),
+                ("map: an extra viewport", 333, 38),
+                ("map: the sign list", 333, 48),
+                ("map: the town directory", 333, 58),
+                ("map: the industry directory", 333, 68),
+                ("towns: found a town", 433, 28),
+                ("towns: place a house", 433, 38),
+                ("roads: the toolbar", 477, 33),
+                ("sound: the music", 593, 28),
+                ("help: the manual", 615, 38),
+                ("help: the script debug window", 615, 68),
+                ("help: the screenshots", 615, 78),
+            ),
+            choose("settings menu: hide the town names", (69, 11), 88),
+            click("starting year: one back", 203, 11, 40),
+            click("starting year: one on", 308, 11, 40),
+            hold("starting year: on by the held button", 308, 11, 60, 40),
+            hold("starting year: back by the held button", 203, 11, 90, 40),
+            typed_year("a later one", "1987"),
+            typed_year("none, which means the default", ""),
+            typed_year("the first there is", "0"),
+            unseen(click("starting year: no year before the first", 203, 11, 40)),
+            typed_year("one after the last, which is the last", "9999999"),
+            unseen(click("starting year: no year after the last", 308, 11, 40)),
+            typed_year("one between them again", "1962"),
+            click("starting year: open the question", 255, 11),
+            text("starting year: type one more", "7"),
+            key("starting year: cancel", "escape"),
+            click("editor toolbar: zoom in", 361, 11, 40),
+            click("editor toolbar: zoom out", 383, 11, 40),
+            *(
+                step
+                for what, x in (
+                    ("the land generation", 411),
+                    ("the industries", 455),
+                    ("the waterways", 521),
+                    ("the trees", 543),
+                )
+                for step in (
+                    click(f"editor toolbar: open {what}", x, 11),
+                    key(f"close {what}", "delete", 40),
+                )
+            ),
+            click("editor toolbar: choose the sign", 565, 11, 40),
+            click("main view: place the sign", 300, 300),
+            text("sign window: type the name", "Here"),
+            key("sign window: accept the name", "return"),
+            click("editor toolbar: choose the sign again", 565, 11, 40),
+            click("editor toolbar: a second time, which ends it", 565, 11, 40),
+            choose("help menu: choose the land query", (615, 11), 28),
+            click("main view: query the land", 350, 300),
+            key("close the land's window", "delete"),
+            choose("help menu: choose the query again, which ends it", (615, 11), 28),
+            *(
+                step
+                for name, hotkey in (
+                    ("the game options", "f2"),
+                    ("the window for saving", "f3"),
+                    ("the land generation", "f4"),
+                    ("the industries", "f6"),
+                    ("the waterways", "f8"),
+                    ("the trees", "f9"),
+                    ("the music", "f11"),
+                    ("the question before the giant screenshot", "shift+x"),
+                    ("the landscaping toolbar", "l"),
+                    ("the map", "m"),
+                    ("an extra viewport", "v"),
+                )
+                for step in (
+                    key(f"open {name} by its key", hotkey),
+                    key(f"close {name}", CLOSED_BY.get(name, "delete"), 40),
+                )
+            ),
+            *(
+                step
+                for name, hotkey, x, y in (
+                    ("towns", "f5", 433, 38),
+                    ("roads", "f7", 477, 33),
+                )
+                for step in (
+                    key(f"open the {name} menu by its key", hotkey),
+                    click(f"{name} menu: choose an entry", x, y),
+                    key(f"close what the {name} menu opened", "delete"),
+                )
+            ),
+            unseen(
+                click("editor toolbar: the trams, of which there are none", 499, 11)
+            ),
+            key("open the empty trams menu by its key", "shift+u"),
+            key("close the empty trams menu", "delete"),
+            key("end the pause by its key", "f1", 30),
+            key("fast forward by its key", "shift+g", 30),
+            key("end the fast forward by its key", "shift+g", 30),
+            key("pause by the other key", "pause", 30),
+            key("choose the sign by its key", "f10", 40),
+            key("choose the land query by its key", "f12"),
+            click("main view: query more land", 400, 300),
+            key("close that land's window", "delete"),
+            key("stop placing", "escape"),
+            key("zoom in by a key", "equals"),
+            key("zoom out by a key", "minus"),
+            key("zoom in by another key", "shift+f5"),
+            key("zoom out by another key", "shift+f6"),
+            key("take the view", "ctrl+s"),
+            key("ask for the view zoomed in", "ctrl+p"),
+            key("close the question", "delete"),
+            key("take the view at the default zoom", "ctrl+d"),
+            choose("save menu: exit", (91, 11), 88),
+        ),
+        ("CmdPause", "CmdPlaceSign"),
+        settings={
+            "misc": {"screenshot_format": "bmp"},
+            "gui": {"fast_forward_speed_limit": 300},
+        },
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+        editor=True,
+        closes=False,
+        files={
+            "hotkeys.cfg": """\
+[scenedit_maintoolbar]
+fastforward = SHIFT+G
+build_tram = SHIFT+U
+giant_screenshot = SHIFT+X
+"""
+        },
+        screenshots=("screenshot.bmp", "screenshot#1.bmp"),
+    ),
+    # The editor's toolbar in two rows, twice as large.
+    "gui-editor-split": Script(
+        "32bpp-anim",
+        (
+            click("upper row: the starting year one back", 18, 22, 40),
+            click("upper row: the starting year one on", 228, 22, 40),
+            *scaled_entries(
+                2,
+                ("upper row, map: the town directory", 265, 58),
+                ("towns: found a town", 343, 28),
+                ("roads: the toolbar", 421, 33),
+                held=True,
+            ),
+            unseen(click("upper row: the trams, of which there are none", 460, 22)),
+            *(
+                step
+                for what, x in (
+                    ("the land generation", 304),
+                    ("the industries", 382),
+                    ("the waterways", 500),
+                    ("the trees", 540),
+                )
+                for step in (
+                    click(f"upper row: open {what}", x, 22),
+                    key(f"close {what}", "delete", 40),
+                )
+            ),
+            click("upper row: choose the sign", 580, 22, 40),
+            click("upper row: choose nothing", 580, 22, 40),
+            click("upper row: change to the lower one", 620, 22),
+            click("lower row: end the pause", 19, 22),
+            click("lower row: pause", 19, 22),
+            click("lower row: fast forward", 58, 22),
+            click("lower row: end the fast forward", 58, 22),
+            *scaled_entries(
+                2,
+                ("settings: the transparency options", 97, 68),
+                ("save: abandon the scenario", 136, 68),
+                ("lower row, map: the map", 421, 28),
+                ("sound: the music", 540, 28),
+                ("help: the manual", 580, 38),
+                held=True,
+            ),
+            click("lower row: the starting year one back", 174, 22, 40),
+            click("lower row: the starting year one on", 384, 22, 40),
+            click("lower row: type a starting year", 279, 22),
+            text("starting year: a digit more", "0"),
+            key("starting year: accept", "return"),
+            click("lower row: zoom in", 460, 22, 40),
+            click("lower row: zoom out", 500, 22, 40),
+            *released(
+                2,
+                ("settings", 97, "delete"),
+                ("save", 136, "shift+delete"),
+                ("lower row, map", 421, "delete"),
+                ("sound", 540, "delete"),
+                ("help", 580, "escape"),
+            ),
+            click("lower row: change to the upper one", 620, 22),
+            *released(
+                2,
+                ("upper row, map", 265, "delete"),
+                ("towns", 343, "delete"),
+                ("roads", 421, "delete"),
+            ),
+        ),
+        ("CmdPause",),
+        settings={
+            "misc": {"gui_scale": 200},
+            "gui": {"toolbar_dropdown_autoselect": "true"},
+        },
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+        editor=True,
     ),
     "gui-town-industry": Script(
         "8bpp-optimized",
@@ -1835,12 +2645,55 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
             role: runtime_without(script.without, folder / role, job, role)
             for role in job.binaries
         }
+    if script.shows_folder:
+        prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
     if script.loads:
         save = comparable_save(scenario, job)
         if script.newgrf_lookups:
             save = newgrf_drawing.lookup_save(save, save.parent)
+        if script.additions:
+            save = toolbar_save(save, script.additions)
         prepared["save"] = str(save)
     return prepared
+
+
+def saved_text(text: str) -> bytes:
+    contents = text.encode()
+    return savegame.gamma(len(contents)) + contents
+
+
+def toolbar_save(save: Path, additions: Additions) -> Path:
+    """The save, paused, with every entry that a toolbar's menus can have: towns and houses
+    may be placed, and there are a goal, a page of the story book and any league tables."""
+    allowed = {"economy.found_town": 1, "economy.place_houses": 1}
+    patched = save.with_name("allowed.sav")
+    changes = {
+        "PATS": {0: allowed},
+        "PLYR": {0: {"money": 10**9}},  # Enough to found a town.
+        "DATE": {0: {"pause_mode": 1}},  # `PauseMode::Normal` is the lowest bit.
+    }
+    core.patch(save, patched, changes)
+    everyone = 0xFF  # `CompanyID::Invalid()`.
+    goal = struct.pack(">HHI", everyone, 0, 0)  # `GT_NONE`, without a destination.
+    page = struct.pack(">IIB", 0, 0, everyone)
+    elements = {
+        "GOAL": [goal + saved_text("Carry coal") + saved_text("half") + b"\0"],
+        "STPA": [page + saved_text("The first page")],
+        "LEAT": [
+            saved_text(title) + saved_text("Header") + saved_text("Footer")
+            for title in additions.leagues
+        ],
+    }
+    data: bytes = patched.read_bytes()
+    for chunk, header in SCRIPT_CHUNKS.items():
+        data = (
+            savegame.set_elements(data, chunk, header, dict(enumerate(elements[chunk])))
+            if elements[chunk]
+            else data
+        )
+    target = save.with_name("toolbar.sav")
+    target.write_bytes(data)
+    return target
 
 
 def runtime_without(
@@ -1856,6 +2709,11 @@ def runtime_without(
 def install(scenario: Scenario, run_dir: Path) -> None:
     (run_dir / SCRIPT).write_text(script_text(scenario["gui"]))
     script = SCRIPTS[scenario["gui"]]
+    if folder := scenario.get("folder"):
+        link = Path(folder)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(run_dir.absolute())
     if script.newgrf_lookups:
         newgrf_drawing.install_lookups(run_dir)
     for file, contents in script.files.items():
@@ -1866,13 +2724,21 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
     levels = "driver=1,grf=1" if script.newgrf_lookups else "driver=1"
-    return ["-b", script.blitter, "-d", levels]
+    # `-e` after `-g`, which stands before these.
+    editor = ["-e"] if script.editor else []
+    # The last `-c` counts.
+    folder = scenario.get("folder")
+    config = ["-c", f"{folder}/openttd.cfg"] if folder else []
+    return ["-b", script.blitter, "-d", levels, *editor, *config]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
     return {
         "SDL_VIDEODRIVER": "dummy",
         "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
+        **(
+            {"OPENTTD_GUI_FOLDER": folder} if (folder := scenario.get("folder")) else {}
+        ),
     }
 
 
