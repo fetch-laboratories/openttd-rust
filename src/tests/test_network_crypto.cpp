@@ -24,11 +24,7 @@ static_assert(NETWORK_PUBLIC_KEY_LENGTH >= X25519_KEY_SIZE * 2 + 1);
 
 class MockNetworkSocketHandler : public NetworkSocketHandler {
 public:
-	MockNetworkSocketHandler(std::unique_ptr<NetworkEncryptionHandler> &&receive = {}, std::unique_ptr<NetworkEncryptionHandler> &&send = {})
-	{
-		this->receive_encryption_handler = std::move(receive);
-		this->send_encryption_handler = std::move(send);
-	}
+	MockNetworkSocketHandler(OpenTTDAuthStream *receive = nullptr, OpenTTDAuthStream *send = nullptr) { this->EnableEncryption(receive, send); }
 };
 
 static MockNetworkSocketHandler mock_socket_handler;

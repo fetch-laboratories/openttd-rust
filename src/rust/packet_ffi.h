@@ -12,53 +12,46 @@
 #include <stdint.h>
 #include "call_ffi.h"
 #include "service_defaults.hpp"
-#include "abi-record-packet.h"
-class NetworkEncryptionHandler;
 struct OpenTTDAuthStream;
-struct OpenTTDPacketServices {
-	bool (*has_quit)(const NetworkSocketHandler *) noexcept OPENTTD_SERVICE_DEFAULT(has_quit);
-	size_t (*mac_size)(const NetworkEncryptionHandler *) noexcept OPENTTD_SERVICE_DEFAULT(mac_size);
-	void (*mark_closed)(NetworkSocketHandler *) noexcept OPENTTD_SERVICE_DEFAULT(mark_closed);
-	NetworkEncryptionHandler *(*receive_handler)(const NetworkSocketHandler *) noexcept OPENTTD_SERVICE_DEFAULT(receive_handler);
-	NetworkEncryptionHandler *(*send_handler)(const NetworkSocketHandler *) noexcept OPENTTD_SERVICE_DEFAULT(send_handler);
-	OpenTTDAuthStream *(*stream)(const NetworkEncryptionHandler *) noexcept OPENTTD_SERVICE_DEFAULT(stream);
-};
+#include "abi-record-packet.h"
 /* Rust owns the allocation. State/byte spans must expire before growth or a callback.
- * Socket and encryption services are synchronous and nonthrowing. Receive bytes retains #41's
+ * A socket is live while a packet of it is used, and owns its streams. Receive bytes retains #41's
  * short-source precondition. */
 extern "C" {
-uint8_t OPENTTD_RUST_CALL openttd_rust_packet_get_type(const OpenTTDPacketState *, const OpenTTDPacketServices *);
-void OPENTTD_RUST_CALL openttd_rust_packet_init_outgoing(OpenTTDPacketState *, NetworkSocketHandler *, const OpenTTDPacketServices *, uint8_t, size_t);
-void OPENTTD_RUST_CALL openttd_rust_packet_init_receive(OpenTTDPacketState *, NetworkSocketHandler *, size_t, size_t);
+/** Give the socket the streams that decrypt what it receives and encrypt what it sends; frees those it had. */
+void OPENTTD_RUST_CALL openttd_rust_network_socket_enable_encryption(OpenTTDNetworkSocketHandler *, OpenTTDAuthStream *receive, OpenTTDAuthStream *send);
+uint8_t OPENTTD_RUST_CALL openttd_rust_packet_get_type(const OpenTTDPacketState *);
+void OPENTTD_RUST_CALL openttd_rust_packet_init_outgoing(OpenTTDPacketState *, OpenTTDNetworkSocketHandler *, uint8_t, size_t);
+void OPENTTD_RUST_CALL openttd_rust_packet_init_receive(OpenTTDPacketState *, OpenTTDNetworkSocketHandler *, size_t, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_clone(OpenTTDPacketState *, const OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_packet_assign(OpenTTDPacketState *, const OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_packet_destroy(OpenTTDPacketState *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_packet_can_write_abi(const OpenTTDPacketState *, size_t);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_can_write(const OpenTTDPacketState *a0, size_t a1) { return openttd_rust_packet_can_write_abi(a0, a1) != 0; }
-uint8_t OPENTTD_RUST_CALL openttd_rust_packet_can_read_abi(OpenTTDPacketState *, const OpenTTDPacketServices *, size_t, bool);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_can_read(OpenTTDPacketState *a0, const OpenTTDPacketServices *a1, size_t a2, bool a3) { return openttd_rust_packet_can_read_abi(a0, a1, a2, a3) != 0; }
+uint8_t OPENTTD_RUST_CALL openttd_rust_packet_can_read_abi(OpenTTDPacketState *, size_t, bool);
+extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_can_read(OpenTTDPacketState *a0, size_t a2, bool a3) { return openttd_rust_packet_can_read_abi(a0, a2, a3) != 0; }
 uint8_t OPENTTD_RUST_CALL openttd_rust_packet_parse_size_abi(OpenTTDPacketState *);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_parse_size(OpenTTDPacketState *a0) { return openttd_rust_packet_parse_size_abi(a0) != 0; }
 size_t OPENTTD_RUST_CALL openttd_rust_packet_transfer_amount(const OpenTTDPacketState *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_transfer_commit(OpenTTDPacketState *, intptr_t);
-void OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_send(OpenTTDPacketState *, const OpenTTDPacketServices *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_read_abi(OpenTTDPacketState *, const OpenTTDPacketServices *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_read(OpenTTDPacketState *a0, const OpenTTDPacketServices *a1) { return openttd_rust_packet_prepare_to_read_abi(a0, a1) != 0; }
+void OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_send(OpenTTDPacketState *);
+uint8_t OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_read_abi(OpenTTDPacketState *);
+extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_prepare_to_read(OpenTTDPacketState *a0) { return openttd_rust_packet_prepare_to_read_abi(a0) != 0; }
 size_t OPENTTD_RUST_CALL openttd_rust_packet_recv_bytes(OpenTTDPacketState *, uint8_t *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_string(OpenTTDPacketState *, const uint8_t *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_buffer(OpenTTDPacketState *, const uint8_t *, size_t);
 size_t OPENTTD_RUST_CALL openttd_rust_packet_send_bytes(OpenTTDPacketState *, const uint8_t *, size_t);
-void OPENTTD_RUST_CALL openttd_rust_packet_recv_string(OpenTTDPacketState *, const OpenTTDPacketServices *, size_t, uint8_t, void *, void (*)(void *, const uint8_t *, size_t) noexcept);
+void OPENTTD_RUST_CALL openttd_rust_packet_recv_string(OpenTTDPacketState *, size_t, uint8_t, void *, void (*)(void *, const uint8_t *, size_t) noexcept);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_bool(OpenTTDPacketState *, bool);
-uint8_t OPENTTD_RUST_CALL openttd_rust_packet_recv_bool_abi(OpenTTDPacketState *, const OpenTTDPacketServices *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_recv_bool(OpenTTDPacketState *a0, const OpenTTDPacketServices *a1) { return openttd_rust_packet_recv_bool_abi(a0, a1) != 0; }
+uint8_t OPENTTD_RUST_CALL openttd_rust_packet_recv_bool_abi(OpenTTDPacketState *);
+extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_recv_bool(OpenTTDPacketState *a0) { return openttd_rust_packet_recv_bool_abi(a0) != 0; }
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint8(OpenTTDPacketState *, uint8_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint8(OpenTTDPacketState *, const OpenTTDPacketServices *);
+uint8_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint8(OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint16(OpenTTDPacketState *, uint16_t);
-uint16_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint16(OpenTTDPacketState *, const OpenTTDPacketServices *);
+uint16_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint16(OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint32(OpenTTDPacketState *, uint32_t);
-uint32_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint32(OpenTTDPacketState *, const OpenTTDPacketServices *);
+uint32_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint32(OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint64(OpenTTDPacketState *, uint64_t);
-uint64_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint64(OpenTTDPacketState *, const OpenTTDPacketServices *);
+uint64_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint64(OpenTTDPacketState *);
 }
 #endif /* OPENTTD_RUST_PACKET_FFI_H */

@@ -16,6 +16,7 @@ use crate::gfx_type::MILLISECONDS_PER_TICK;
 use crate::network_action::{Actions, Resume};
 use crate::network_client::ServerStatus;
 use crate::network_command::next_client;
+use crate::network_core;
 use crate::network_internal::show_network_error;
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
@@ -87,8 +88,6 @@ crate::abi::service_table! {
         pub dispatch: &'static crate::network_dispatch::Services = &crate::test_tables::NETWORK_DISPATCH,
         /// The network start and stop table.
         pub lifecycle: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
-        /// The packet table.
-        pub packet: &'static packet::Services = &crate::test_tables::PACKET,
         /// `CloseConnection(status)`, returning the receive status.
         pub query_close: extern "C" fn(*mut c_void, u8) -> u8,
         /// The developer-only `DEBUG_DUMP_COMMANDS` replay.
@@ -124,18 +123,16 @@ impl Services {
     }
 }
 
-pub(crate) fn socket_has_quit(s: &Services, game: *mut socket::GameSocket) -> bool {
-    unsafe { (s.packet.has_quit)(socket::base(game)) }
+pub(crate) fn socket_has_quit(game: *mut socket::GameSocket) -> bool {
+    network_core::has_client_quit(socket::base(game))
 }
 pub(crate) fn packet_new(
-    s: &Services,
     game: *mut socket::GameSocket,
     kind: PacketGameType,
 ) -> PacketState {
     unsafe {
         packet::new_outgoing(
             socket::base(game),
-            s.packet,
             kind.to_underlying(),
             crate::network_config::COMPAT_MTU,
         )
@@ -143,7 +140,7 @@ pub(crate) fn packet_new(
 }
 pub(crate) fn packet_send(s: &Services, game: *mut socket::GameSocket, p: &mut PacketState) {
     unsafe {
-        packet::prepare_to_send(p, s.packet);
+        packet::prepare_to_send(p);
     }
     (s.tcp.packet_enqueue)(socket::tcp(game), p);
 }
@@ -160,10 +157,7 @@ pub(crate) fn packet_recv_string(
     (s.text_reset)(text);
     unsafe {
         packet::recv_string_into(
-            packet::ReceiveContext {
-                state: p,
-                services: s.packet,
-            },
+            p,
             length,
             crate::string_type::StringValidationSettings::from_element(
                 crate::string_type::StringValidationSetting::ReplaceWithQuestionMark,
@@ -246,7 +240,7 @@ pub(crate) unsafe fn send_frame(
     game: *mut socket::GameSocket,
     sync: *mut SocketSync,
 ) -> NetworkRecvStatus {
-    let mut p = packet_new(s, game, PacketGameType::PACKET_SERVER_FRAME);
+    let mut p = packet_new(game, PacketGameType::PACKET_SERVER_FRAME);
     p.send_uint32(frame_counter());
     p.send_uint32(frame_counter_max());
 
@@ -273,7 +267,7 @@ pub(crate) fn send_sync(s: &Services, game: *mut socket::GameSocket) -> NetworkR
         frame_counter(),
         state!(sync_seed_1)
     );
-    let mut p = packet_new(s, game, PacketGameType::PACKET_SERVER_SYNC);
+    let mut p = packet_new(game, PacketGameType::PACKET_SERVER_SYNC);
     p.send_uint32(frame_counter());
     p.send_uint32(state!(sync_seed_1));
     packet_send(s, game, &mut p);
@@ -304,7 +298,7 @@ pub(crate) unsafe fn receive_ack(
         );
     }
 
-    let frame = unsafe { packet::recv_uint32(p, s.packet) };
+    let frame = unsafe { packet::recv_uint32(p) };
     debug!(
         net,
         9,
@@ -344,7 +338,7 @@ pub(crate) unsafe fn receive_ack(
     }
 
     /* Get, and validate the token. */
-    let token = unsafe { packet::recv_uint8(p, s.packet) };
+    let token = unsafe { packet::recv_uint8(p) };
     if token == read_field!(sync, last_token) {
         /* We differentiate between last_token_frame and last_frame so the lag
          * test uses the actual lag of the client instead of the lag for getting
@@ -370,7 +364,7 @@ pub(crate) unsafe fn receive_ack(
 fn send_ack(s: &Services) -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendAck()");
     let game = (s.client_game)();
-    let mut p = packet_new(s, game, PacketGameType::PACKET_CLIENT_ACK);
+    let mut p = packet_new(game, PacketGameType::PACKET_CLIENT_ACK);
 
     p.send_uint32(frame_counter());
     let sync = socket::sync((s.client_game)());
@@ -393,11 +387,11 @@ pub(crate) unsafe fn receive_frame(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    state!(frame_counter_server = unsafe { packet::recv_uint32(p, s.packet) });
-    state!(frame_counter_max = unsafe { packet::recv_uint32(p, s.packet) });
+    state!(frame_counter_server = unsafe { packet::recv_uint32(p) });
+    state!(frame_counter_max = unsafe { packet::recv_uint32(p) });
     /* Receive the token. */
-    if unsafe { packet::can_read(p, s.packet, 1, false) } {
-        write_field!(sync, token, unsafe { packet::recv_uint8(p, s.packet) });
+    if unsafe { packet::can_read(p, 1, false) } {
+        write_field!(sync, token, unsafe { packet::recv_uint8(p) });
     }
 
     /* Let the server know that we received this frame correctly
@@ -413,7 +407,6 @@ pub(crate) unsafe fn receive_frame(
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_SYNC`.
 pub(crate) fn receive_sync(
-    s: &Services,
     status: ServerStatus,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -421,8 +414,8 @@ pub(crate) fn receive_sync(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    state!(sync_frame = unsafe { packet::recv_uint32(p, s.packet) });
-    state!(sync_seed_1 = unsafe { packet::recv_uint32(p, s.packet) });
+    state!(sync_frame = unsafe { packet::recv_uint32(p) });
+    state!(sync_seed_1 = unsafe { packet::recv_uint32(p) });
 
     debug!(
         net,

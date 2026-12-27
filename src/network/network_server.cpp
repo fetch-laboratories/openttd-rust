@@ -1161,11 +1161,9 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 		},
 		.clients_connected = &_network_clients_connected,
 		.clients_on = &_network_game_info.clients_on,
-		.enable_encryption = [](void *socket, const uint8_t *peer, void *receive, void *send) noexcept {
+		.enable_encryption = [](void *socket, const uint8_t *peer) noexcept {
 			auto *cs = static_cast<NetworkClientSocket *>(socket);
 			cs->peer_public_key = FormatNetworkPublicKey(peer);
-			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(receive));
-			cs->send_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(send));
 			cs->authentication_handler = nullptr;
 		},
 		.get_client_ip = [](void *socket) noexcept {

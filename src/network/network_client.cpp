@@ -584,12 +584,7 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.clear_error_messages = []() noexcept { ClearErrorMessages(); },
 		.delete_info = [](void *info) noexcept { delete static_cast<NetworkClientInfo *>(info); },
 		.emergency_save = []() noexcept { ClientNetworkEmergencySave(); },
-		.enable_encryption = [](void *game, void *receive, void *send) noexcept {
-			auto *cs = ClientFromGame(game);
-			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(receive));
-			cs->send_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(send));
-			cs->authentication_handler = nullptr;
-		},
+		.enable_encryption = [](void *game) noexcept { ClientFromGame(game)->authentication_handler = nullptr; },
 		.join_bytes = &_network_join_bytes,
 		.join_bytes_total = &_network_join_bytes_total,
 		.join_company = reinterpret_cast<const uint8_t *>(&_network_join.company),

@@ -1256,7 +1256,6 @@ mod startup_tests {
         FRAME.set(leak(crate::network_frame::Services {
             command,
             client_game,
-            packet: crate::packet::test_services(),
             tcp: leak(crate::network_tcp::Services {
                 packet_enqueue: enqueue,
                 ..crate::network_tcp::Services::TEST_TABLE

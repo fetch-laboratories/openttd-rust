@@ -84,8 +84,6 @@ public:
 	/** Rust has ended the record lifetime; release only its native shell allocation. */
 	static void DeleteShell(Packet *packet) noexcept { ::operator delete(packet); }
 
-	/** Shared services for direct Rust packet operations. */
-	static const OpenTTDPacketServices &Services();
 	OpenTTDPacketState *Record() { return &this->state; }
 	/** Adopt a Rust-created packet without constructing or encoding it again. */
 	explicit Packet(OpenTTDPacketState &source) : state(std::exchange(source, {})) {}

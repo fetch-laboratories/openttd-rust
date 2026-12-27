@@ -50,8 +50,6 @@ crate::abi::service_table! {
         pub authorized_available: unsafe extern "C" fn(*const NetworkAuthenticationAuthorizedKeyHandler) -> u8,
         /// The password the client shell's request handler holds, with its length.
         pub client_password: unsafe extern "C" fn(*const RustAuthenticationClientHandler, *mut usize) -> *const u8,
-        /// The packet table.
-        pub packet: *const packet::Services,
         /// `GetPassword()` of the provider, with its length.
         pub server_password: unsafe extern "C" fn(*const NetworkAuthenticationPasswordProvider, *mut usize) -> *const u8,
     }
@@ -331,11 +329,10 @@ pub(crate) unsafe fn receive_request(
     owner: *mut Handler,
     packet: *mut packet::State,
 ) -> RequestResult {
-    let services = unsafe { (*owner).services };
     if let Kind::Combined(combined) = unsafe { &mut (*owner).kind } {
         // The packet read touches no handler.
         let method = NetworkAuthenticationMethod::from_underlying(unsafe {
-            packet::recv_uint8(packet, &*(*services).packet)
+            packet::recv_uint8(packet)
         });
         let Some(index) = combined
             .handlers
@@ -369,7 +366,7 @@ pub(crate) unsafe fn receive_request(
     };
     if method == Class::Pake {
         unsafe {
-            ((*services).ask_password)(password_handler);
+            ((*(*owner).services).ask_password)(password_handler);
         }
         RequestResult::AwaitUserInput
     } else {
@@ -801,7 +798,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_enable(
 ) -> u8 {
     u8::from(unsafe { receive_enable(owner, packet) })
 }
-/// `X25519EncryptionHandler`'s constructor: a stream over one derived key and the nonce.
+/// `X25519EncryptionHandler`: a stream over one derived key and the nonce.
 fn new_stream(key: &X25519Key, nonce: &X25519Nonce) -> *mut Stream {
     Box::into_raw(Box::new(Stream {
         context: Aead::new(key, nonce),
@@ -913,7 +910,6 @@ mod tests {
             ask_password: ask,
             authorized_available: unused_available,
             client_password,
-            packet: ptr::null(),
             server_password,
         };
         let server_password: &[u8] = server;

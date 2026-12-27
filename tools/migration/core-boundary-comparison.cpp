@@ -503,8 +503,8 @@ int main()
  * 2. The TransferIn/TransferOutWithLimit templates (packet.h) call the C++ callback once with
  *    the planned span, propagate its exception uncommitted and commit a normal return to the
  *    live cursor after reentry. Retires with the last C++ transfer caller.
- * 3. The socket services' base MarkClosed dispatch (the derived count stays 0). Retires with the
- *    socket services (the final native Packet consumer).
+ * 3. A failed read closes the socket's record (network_core.rs), and calls no MarkClosed of a derived
+ *    class (the derived count stays 0). Retires with the C++ NetworkSocketHandler.
  */
 #include "network/core/packet.h"
 #include <cstdio>

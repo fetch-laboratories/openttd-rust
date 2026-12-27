@@ -33,8 +33,6 @@ public:
 	bool SendResponse(Packet &p) override;
 	std::string_view GetName() const override;
 	bool ReceiveEnableEncryption(Packet &p) override;
-	std::unique_ptr<NetworkEncryptionHandler> CreateClientToServerEncryptionHandler() const override;
-	std::unique_ptr<NetworkEncryptionHandler> CreateServerToClientEncryptionHandler() const override;
 };
 
 class RustAuthenticationServerHandler : public NetworkAuthenticationServerHandler {
@@ -49,8 +47,6 @@ public:
 	bool CanBeUsed() const override;
 	std::string GetPeerPublicKey() const override;
 	void SendEnableEncryption(Packet &p) override;
-	std::unique_ptr<NetworkEncryptionHandler> CreateClientToServerEncryptionHandler() const override;
-	std::unique_ptr<NetworkEncryptionHandler> CreateServerToClientEncryptionHandler() const override;
 };
 
 /** Client key helper of the original authorized-key handler; the handlers themselves are Rust owners. */

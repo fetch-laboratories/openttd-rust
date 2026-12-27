@@ -60,7 +60,6 @@ static uint8_t ReceiveFixturePacket(const OpenTTDSessionServices &session, OpenT
 	tcp.receive_take = [](NetworkTCPSocketHandler *) noexcept { return std::exchange(fixture_receive_pending, nullptr); };
 	tcp.packet_record = [](Packet *packet) noexcept { fixture_receive_position = packet->Record()->position; return packet->Record(); };
 	network.tcp = &tcp;
-	network.packet = &Packet::Services();
 	if (network.command == nullptr) network.command = &GetRustNetworkCommandServices();
 	if (network.dispatch == nullptr) network.dispatch = &GetRustNetworkDispatchServices();
 	tcp.now = []() noexcept -> int64_t { return 0; };
@@ -75,7 +74,6 @@ TEST_CASE("Network ack - console exception stops before token consumption")
 {
 	IConsole::CmdRegister("exec", ThrowingExec);
 	OpenTTDNetworkFrameServices network{};
-	network.packet = &Packet::Services();
 	class Socket : public NetworkSocketHandler {} socket;
 	Packet packet(&socket, PACKET_CLIENT_ACK);
 	packet.Send_uint32(GetRustNetworkFrameState().frame_counter);
@@ -104,6 +102,7 @@ struct MapClient {
 	OpenTTDCommandQueue incoming{};
 	OpenTTDCommandQueue outgoing{};
 	OpenTTDNetworkSocketSync sync{};
+	NetworkSocketHandler base;
 };
 static std::array<MapClient, 4> map_clients;
 static std::vector<std::pair<int, int>> map_events;
@@ -112,11 +111,11 @@ static int MapIndex(void *socket) { return static_cast<MapClient *>(socket) - ma
 static void MapEvent(int event, void *socket) { map_events.emplace_back(event, MapIndex(socket)); }
 TEST_CASE("Network map save - native actions preserve nested waits and close tail order")
 {
-	map_clients = {};
 	map_events.clear();
 	Packet done(nullptr, static_cast<PacketType>(23)); // SERVER_MAP_DONE.
 	map_done = &done;
 	for (auto &client : map_clients) {
+		client.record.base = &client.base;
 		client.record.game = &client;
 		client.record.tcp = reinterpret_cast<NetworkTCPSocketHandler *>(&client);
 		client.record.server = &client;
@@ -159,9 +158,6 @@ TEST_CASE("Network map save - native actions preserve nested waits and close tai
 	tcp.send_front = [](NetworkTCPSocketHandler *) noexcept -> OpenTTDPacketState * { return nullptr; };
 	network.tcp = &tcp;
 	network.socket_delete = [](void *socket) noexcept { MapEvent(10, socket); };
-	auto packet_services = Packet::Services();
-	packet_services.has_quit = [](const NetworkSocketHandler *) noexcept { return false; };
-	network.packet = &packet_services;
 	/* SendWait is observed at its enqueue; no other step records an event in between. */
 	tcp.packet_enqueue = [](NetworkTCPSocketHandler *socket, OpenTTDPacketState *state) noexcept { Packet packet(*state); if (packet.GetPacketType() == PACKET_SERVER_WAIT) MapEvent(7, socket); };
 	OpenTTDSessionFrame frame;
@@ -262,18 +258,14 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 	};
 	for (const auto &test : cases) {
 		CAPTURE(test.type, test.status, test.quit, test.throws);
-		class SendingSocket : public NetworkSocketHandler {
-		public:
-			void Send(std::unique_ptr<NetworkEncryptionHandler> handler) { this->send_encryption_handler = std::move(handler); }
-		} sender;
+		NetworkSocketHandler sender;
 		class ReceivingSocket : public NetworkGameSocketHandler {
 		public:
 			ReceivingSocket() : NetworkGameSocketHandler(INVALID_SOCKET, 0) {}
 			NetworkRecvStatus CloseConnection(NetworkRecvStatus result) override { return result; }
-			void Receive(std::unique_ptr<NetworkEncryptionHandler> handler) { this->receive_encryption_handler = std::move(handler); }
 		} receiver;
-		sender.Send(server_auth.CreateServerToClientEncryptionHandler());
-		receiver.Receive(client_auth.CreateServerToClientEncryptionHandler());
+		sender.EnableEncryption(nullptr, server_auth.CreateServerToClientEncryptionHandler());
+		receiver.EnableEncryption(client_auth.CreateServerToClientEncryptionHandler(), nullptr);
 		if (test.quit) receiver.MarkClosed();
 		dispatch_base = &receiver;
 		Packet source(&sender, test.type);

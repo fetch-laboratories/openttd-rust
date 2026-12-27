@@ -777,8 +777,6 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.connection = &GetRustNetworkConnectionServices(),
 		.dispatch = &GetRustNetworkDispatchServices(),
 		.lifecycle = &GetRustNetworkLifecycleServices(),
-		/* Execute script for, e.g. MOTD */
-		.packet = &Packet::Services(),
 		.query_close = [](void *game, uint8_t result) noexcept -> uint8_t { return static_cast<NetworkGameSocketHandler *>(game)->CloseConnection(static_cast<NetworkRecvStatus>(result)); },
 		.replay_commands = []() noexcept { NetworkReplayCommands(); },
 		.server_accept = [](OpenTTDSessionFrame *f, uint32_t client_id) noexcept {

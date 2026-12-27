@@ -15,6 +15,7 @@
 #include "../../newgrf_config.h"
 #include "../network_crypto.h"
 #include "config.h"
+#include "../../rust/packet_ffi.h"
 
 extern "C" uint8_t openttd_rust_network_core_initialize() noexcept;
 extern "C" void openttd_rust_network_core_shutdown() noexcept;
@@ -40,23 +41,24 @@ enum NetworkRecvStatus : uint8_t {
 struct Packet;
 
 /**
- * SocketHandler for all network sockets in OpenTTD.
+ * SocketHandler for all network sockets in OpenTTD, over its Rust record (network_core.rs).
  */
-class NetworkSocketHandler {
-private:
-	bool has_quit = false; ///< Whether the current client has quit/send a bad packet
-
-protected:
-	friend struct Packet;
-	std::unique_ptr<class NetworkEncryptionHandler> receive_encryption_handler = nullptr; ///< The handler for decrypting received packets.
-	std::unique_ptr<class NetworkEncryptionHandler> send_encryption_handler = nullptr; ///< The handler for encrypting sent packets.
-
+class NetworkSocketHandler : public OpenTTDNetworkSocketHandler {
 public:
 	/** Create a new unbound socket */
-	NetworkSocketHandler() = default;
+	NetworkSocketHandler() : OpenTTDNetworkSocketHandler{.has_quit = false, .receive_stream = nullptr, .send_stream = nullptr} {}
+	NetworkSocketHandler(const NetworkSocketHandler &) = delete;
+	NetworkSocketHandler &operator=(const NetworkSocketHandler &) = delete;
 
 	/** Close the socket when destructing the socket handler */
-	virtual ~NetworkSocketHandler() = default;
+	virtual ~NetworkSocketHandler() { this->EnableEncryption(nullptr, nullptr); }
+
+	/**
+	 * Encrypt the connection from now on.
+	 * @param receive The stream for decrypting received packets, which this socket then owns.
+	 * @param send The stream for encrypting sent packets, which this socket then owns.
+	 */
+	void EnableEncryption(OpenTTDAuthStream *receive, OpenTTDAuthStream *send) { openttd_rust_network_socket_enable_encryption(this, receive, send); }
 
 	/**
 	 * Mark the connection as closed.
