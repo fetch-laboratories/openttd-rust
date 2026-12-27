@@ -3107,7 +3107,8 @@ industry_list = CTRL+SHIFT+J
             click("station window: rename it with the keyboard", 19, 30),
             double_click("station name: open the keyboard on the screen", 320, 241),
             click("keyboard: accept the same text, which closes it alone", 356, 210),
-            double_click("station name: open the keyboard again", 320, 241),
+            # Until its white border goes, which would paint what the next step changes.
+            double_click("station name: open the keyboard again", 320, 241, 40),
             click("keyboard: shift, for the other row", 207, 280),
             click("keyboard: a capital, which ends the shift", 221, 226),
             click("keyboard: accept, which answers the query", 356, 210),
