@@ -605,7 +605,8 @@ fn a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags() {
     }
 }
 
-/// `SetAircraftPosition` of a helicopter at (1, 0, 1): the aircraft's viewport, its rotor image,
+/// `SetAircraftPosition` of a helicopter at (1, 0, 1): the aircraft's viewport, for which its file
+/// gives a stack of two sprites, its rotor image,
 /// then the shadow on the ground with the aircraft's sprites and no palette, then the rotor five
 /// pixels above. Each part has its place and sprites before its own viewport call.
 #[test]
@@ -613,10 +614,26 @@ fn a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags() {
 fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     use crate::gfx_type::PalSpriteID;
     use crate::vehicle::VehicleRef;
-    use crate::vehicle::viewport::testing::{Entry, bind_dedicated, observe_updates};
-    /// `Vehicle::UpdateViewport` stores the image of the new direction, which the shadow copies. On a
-    /// dedicated server it leaves this one, which has two sprites.
-    #[expect(unsafe_code, reason = "stores to the test's live aircraft")]
+    use crate::vehicle::viewport::testing::{Entry, bind_with_screen, observe_updates};
+    /// A stack of the sprites 1001 and 1002, each with a colour map of its own.
+    #[expect(unsafe_code, reason = "the evaluating record")]
+    extern "C" fn image(
+        _: *const crate::newgrf_spritegroup::SpriteGroup,
+        ro: *mut crate::newgrf_spritegroup::ResolverObject,
+    ) -> crate::newgrf_spritegroup::ResultValue {
+        // SAFETY: The evaluator passes its live record.
+        let stack = unsafe { (*ro).callback_param1 } >> 8;
+        assert!(stack < 2);
+        let more = if stack == 0 { i32::MIN } else { 0 };
+        crate::newgrf_spritegroup::set_register(0x100, more | 71);
+        let sprites = crate::newgrf_spritegroup::test_groups::result(1001 + stack, 1);
+        crate::newgrf_spritegroup::ResolverResult::ResultSpriteGroup(sprites).into()
+    }
+    extern "C" fn images() -> *const crate::newgrf_spritegroup::Services {
+        crate::test_kit::leak(crate::newgrf_spritegroup::native_table(image))
+    }
+    /// The parts' own updates. The aircraft's looks for its image, which the shadow copies.
+    #[expect(unsafe_code, reason = "loads from the test's live records")]
     fn see(entry: Entry, v: VehicleRef) {
         let forced = Entry::UpdateViewport {
             force_update: true,
@@ -624,14 +641,11 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
         };
         if entry == forced {
             moved("aircraft", 0, (1, 0, 1));
-            // SAFETY: The test's live record.
-            let sprites = unsafe { &mut (*v.0.as_ptr()).sprite_seq };
-            sprites.count = 2;
-            sprites.seq[0].sprite = 1001;
-            sprites.seq[1].sprite = 1002;
             return;
         }
-        if entry != (Entry::UpdatePlace { dirty: true }) {
+        if entry != (Entry::UpdatePlace { dirty: true })
+            || PARTS.with_borrow(|(parts, _)| parts[0] == v)
+        {
             return;
         }
         if PARTS.with_borrow(|(parts, _)| parts[1] == v) {
@@ -660,22 +674,40 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
             calls.push(name);
         });
     }
-    extern "C" fn resolvers() -> *const crate::newgrf_vehicle::Services {
-        crate::test_kit::leak(crate::newgrf_vehicle::TEST_TABLE)
-    }
     crate::services_assert::isolate_test!(isolate_test_record);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
-    leaves.shared = shared_over(&map);
+    let shared = shared_over(&map);
+    leaves.shared = shared;
+    let id = crate::engine_type::EngineID::from_base(0);
+    let mut engine = helicopter_engine();
+    engine.info.misc_flags = crate::engine_type::EngineMiscFlags::from_element(
+        crate::engine_type::EngineMiscFlag::SpriteStack,
+    )
+    .base();
+    let engine: *mut _ = Box::leak(Box::new(engine));
+    crate::newgrf_vehicle::give_test_group(engine);
+    let pool = crate::test_kit::TestEngines::one(id, engine);
+    RESOLVER.set(crate::test_kit::leak(
+        crate::newgrf_vehicle::TEST_TABLE
+            .with_capabilities(crate::test_kit::leak(
+                crate::engine_capabilities::test_table_with_shared(shared).with_pool(pool),
+            ))
+            .with_shared(shared)
+            .with_sprite_groups(images),
+    ));
     leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
-        newgrf: resolvers,
+        engine_pool: pool,
+        newgrf: resolver,
         ..crate::test_tables::VEHICLE
     });
-    bind_dedicated();
+    bind_with_screen();
     observe_updates(see);
     let v = aircraft_of_parts(3);
     v.base()
         .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
+    v.base().set_direction(Direction::DIR_N);
+    v.base().set_spritenum(0xFD); // CUSTOM_VEHICLE_SPRITENUM
     let shadow = v.base().next().unwrap();
     for (part, first, palette, count) in [(v.base(), 3001, 51, 1), (shadow, 2001, 61, 3)] {
         // SAFETY: The test's live records.
@@ -694,6 +726,17 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     w.set_aircraft_position(v, 1, 0, 1);
     assert_eq!(PARTS.take().1, ["aircraft", "shadow", "rotor"]);
     assert_eq!(take_checks(), []);
+}
+/// An engine whose vehicles are helicopters.
+fn helicopter_engine() -> crate::engine::Lifecycle {
+    use crate::vehicle_type::VehicleType;
+    let mut engine = crate::engine::Lifecycle::default();
+    engine.r#type = VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info = crate::engine::records::VehicleInfo {
+        aircraft: crate::engine::records::AircraftVehicleInfo::default(),
+    };
+    engine
 }
 /// A shared table over `map`, whose movement table reaches the same map.
 fn shared_over(map: &crate::map_func::fixture::TestMap) -> &'static Services {
