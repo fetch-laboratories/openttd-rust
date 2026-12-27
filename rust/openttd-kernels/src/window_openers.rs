@@ -18,6 +18,7 @@ use crate::signs_type::SignID;
 use crate::station_type::StationID;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
+use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
 
 crate::abi::service_table! {
@@ -64,6 +65,7 @@ static OPENERS: ServiceSlot<Openers> = ServiceSlot::null();
 /// The bound native table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
 pub(crate) fn openers() -> &'static Openers {
+    assert_none_borrowed();
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { OPENERS.table() }
 }

@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::fontcache::spritefontcache::set_unicode_glyph;
-use crate::geometry_type::Rect;
 use crate::gfx_func::load_string_width_table;
 use crate::gfx_type::{FontSizes, SpriteType, WindowKeyCodes};
 use crate::gfxinit::testing::install_default;

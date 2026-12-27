@@ -1,72 +1,37 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file saveload_ffi.h Rust-owned save/load codec state, buffers and length encoding. */
+/** @file saveload_ffi.h The save/load entries of Rust (`saveload.rs` and `saveload/control.rs`) for C++. */
 
 #ifndef RUST_SAVELOAD_FFI_H
 #define RUST_SAVELOAD_FFI_H
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "services_ffi.h"
-#include "encoded_ffi.h"
+#include "../fileio_type.h"
+#include "byte_span_ffi.h"
+#include "owned_bytes.h"
 #include "rust_vector.h"
+#include "string_sink_ffi.h"
+#include "abi-record-file_to_saveload.h"
 
-enum ChunkType : uint8_t;
-struct ChunkHandler;
+struct FiosItem;
+struct OpenTTDFiosNumberedSaveName;
+/** The tables that the codec reaches, defined in the generated table header; afterload.cpp fills it. */
+struct OpenTTDSaveLoadServices;
 
-#ifdef __cplusplus
 extern "C" {
-#endif
 
-/** Status of a codec entry that can fail. */
-typedef uint8_t OpenTTDRustSaveLoadStatus;
-enum {
-	OPENTTD_RUST_SL_OK = 0,
-	OPENTTD_RUST_SL_CORRUPT = 1, ///< Corrupt savegame; see openttd_rust_saveload_error_message.
-	OPENTTD_RUST_SL_NATIVE = 2, ///< A native frame caught an exception and keeps it.
-	OPENTTD_RUST_SL_EXCEPTION = 3, ///< Raise a plain std::exception, without SlError.
-};
-
-/** Codec state shared in place; native code reads and writes it under the codec's serialization. */
-typedef struct OpenTTDRustSaveLoadCodec {
-	uint8_t *read_cursor; ///< ReadBuffer::bufp.
-	uint8_t *read_end; ///< ReadBuffer::bufe.
-	uint8_t *write_cursor; ///< MemoryDumper::buf.
-	uint8_t *write_end; ///< MemoryDumper::bufe.
-	size_t obj_len;
-	size_t next_offs; ///< _next_offs.
-	int32_t array_index;
-	int32_t last_array_index;
-	uint16_t *version; ///< &_sl_version; SlNullPointers writes it.
-	const uint8_t *minor_version; ///< &_sl_minor_version.
-	uint8_t action; ///< SaveLoadAction.
-	uint8_t need_length; ///< NeedLength.
-	uint8_t block_mode; ///< ChunkType.
-	bool expect_table_header;
-} OpenTTDRustSaveLoadCodec;
-
-/** Native leaves the codec calls, defined in saveload_table.h. */
-typedef struct OpenTTDSaveLoadServices OpenTTDSaveLoadServices;
-
-OpenTTDRustSaveLoadCodec *openttd_rust_saveload_codec(void);
-const uint8_t *openttd_rust_saveload_error_message(size_t *length);
-
-void openttd_rust_saveload_reader_open(void *filter);
-void openttd_rust_saveload_reader_close(void);
-
-void openttd_rust_saveload_dumper_open(void);
-void openttd_rust_saveload_dumper_close(void);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_flush(const OpenTTDSaveLoadServices *services, void *writer);
-
+void openttd_rust_do_auto_or_netsave(OpenTTDFiosNumberedSaveName *counter);
+void openttd_rust_do_exit_save();
+void openttd_rust_file_to_saveload_set(OpenTTDFileToSaveLoad *file, const FiosItem *item);
+void openttd_rust_file_to_saveload_set_mode(OpenTTDFileToSaveLoad *file, AbstractFileType abstract, DetailedFileType detailed, SaveLoadOperation fop);
+void openttd_rust_generate_default_save_name(OpenTTDRustStringSink sink, void *target);
+uint8_t openttd_rust_save_or_load(OpenTTDByteSpan filename, SaveLoadOperation fop, DetailedFileType dft, Subdirectory sb, bool threaded);
+void openttd_rust_saveload_bind(const OpenTTDSaveLoadServices *services);
+/** What SlError does for a corrupt savegame; the caller then throws. */
+void openttd_rust_saveload_error_corrupt(OpenTTDByteSpan msg);
 int64_t openttd_rust_saveload_read_value(const void *ptr, uint32_t conv);
 void openttd_rust_saveload_write_value(void *ptr, uint32_t conv, int64_t val);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunks(const OpenTTDSaveLoadServices *services);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunks(const OpenTTDSaveLoadServices *services);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_check_chunks(const OpenTTDSaveLoadServices *services);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_fix_pointers(const OpenTTDSaveLoadServices *services);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_null_pointers(const OpenTTDSaveLoadServices *services);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunk(const OpenTTDSaveLoadServices *services, uint32_t id);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunk(const OpenTTDSaveLoadServices *services, uint32_t id);
+void openttd_rust_wait_till_saved();
 
 /* The data of ScriptInstance::Save. */
 void openttd_rust_script_instance_save_byte(const OpenTTDSaveLoadServices *services, uint8_t script_sl_byte);
@@ -74,10 +39,6 @@ void openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *serv
 void openttd_rust_script_instance_save_integer(const OpenTTDSaveLoadServices *services, int64_t value);
 void openttd_rust_script_instance_save_string(const OpenTTDSaveLoadServices *services, const uint8_t *data, size_t length);
 
-void openttd_rust_old_names_initialize(void);
-
-#ifdef __cplusplus
 }
-#endif
 
 #endif /* RUST_SAVELOAD_FFI_H */

@@ -141,6 +141,16 @@ if(CURL_FOUND)
     list(APPEND RUST_FEATURES "curl")
     add_compile_definitions(OPENTTD_RUST_CURL)
 endif()
+# And whether it has liblzma and LZO (WITH_LIBLZMA, WITH_LZO), which lzma.rs and lzo.rs call.
+# services.cpp rejects a game that differs.
+if(LIBLZMA_FOUND)
+    list(APPEND RUST_FEATURES "liblzma")
+    add_compile_definitions(OPENTTD_RUST_LIBLZMA)
+endif()
+if(LZO_FOUND)
+    list(APPEND RUST_FEATURES "lzo")
+    add_compile_definitions(OPENTTD_RUST_LZO)
+endif()
 # And whether it has zlib (WITH_ZLIB), which zlib.rs calls. services.cpp rejects a game that differs.
 if(ZLIB_FOUND)
     list(APPEND RUST_FEATURES "zlib")
@@ -297,6 +307,14 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND OpusFile_FOUND)
     # vcpkg's static library is on no search path and needs opus and ogg, which its target names.
     target_link_libraries(openttd_rust INTERFACE OpusFile::opusfile)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND LIBLZMA_FOUND)
+    # Likewise.
+    target_link_libraries(openttd_rust INTERFACE LibLZMA::LibLZMA)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND LZO_FOUND)
+    # Likewise; its find module defines no target.
+    target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND ZLIB_FOUND)
     # Likewise.

@@ -3088,8 +3088,7 @@ impl<'a> Game<'a> {
             crate::window_func::set_window_widget_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                 crate::window_type::WindowNumber::from(v.v.index()),
-                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
-                    .to_underlying(),
+                crate::widgets::WID_VV_START_STOP,
             );
         }
 
@@ -3299,8 +3298,7 @@ impl<'a> Game<'a> {
                 crate::window_func::set_window_widget_dirty(
                     crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                     crate::window_type::WindowNumber::from(v.v.index()),
-                    crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
-                        .to_underlying(),
+                    crate::widgets::WID_VV_START_STOP,
                 );
             }
             return;
@@ -3335,7 +3333,7 @@ impl<'a> Game<'a> {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from(v.v.index()),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
+            crate::widgets::WID_VV_START_STOP,
         );
     }
 

@@ -11,6 +11,7 @@
 use super::desc::{WindowDefaultFlag, WindowPosition};
 use super::list::{bring_window_to_front, delete_closed_windows, is_empty, windows_from_back};
 use super::placing::{by_step, relocate_all_windows, resize_window, rtl};
+use super::rust_window::assert_none_borrowed;
 use super::{
     FOCUSED_WINDOW, LAST_SCROLL_WINDOW, MOUSEOVER_LAST_W, edit_box_in_global_focus, focused_window,
     set_focused_window, store,
@@ -318,6 +319,7 @@ pub(crate) fn reset_window_system() {
 /// Non-vital windows are windows other than the game selection, main toolbar, status bar, toolbar
 /// menu, and tooltip windows. Stickied windows are also considered vital.
 pub(super) fn close_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose)
             && !w.flags().test(WindowFlag::Sticky)
@@ -334,6 +336,7 @@ pub(super) fn close_non_vital_windows() {
 /// the gaming area. You cannot close it then; except with this function. Note that standard
 /// windows (status bar, etc.) are not stickied, so these aren't affected.
 pub(crate) fn close_all_non_vital_windows() {
+    assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose) {
             w.close(0);
@@ -346,6 +349,7 @@ pub(crate) fn close_all_non_vital_windows() {
 pub(crate) fn close_construction_windows() {
     #[cfg(test)]
     note(Effect::CloseConstructionWindows);
+    assert_none_borrowed();
     for w in windows_from_back() {
         if w.window_desc()
             .flags()

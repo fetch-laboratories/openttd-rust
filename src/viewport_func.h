@@ -42,7 +42,6 @@ inline Point GetTileBelowCursor()
 inline bool MarkAllViewportsDirty(int left, int top, int right, int bottom) { return openttd_rust_mark_all_viewports_dirty(left, top, right, bottom) != 0; }
 
 bool DoZoomInOutWindow(ZoomStateChange how, Window *w);
-void ZoomInOrOutToCursorWindow(bool in, Window * w);
 void FixTitleGameZoom(int zoom_adjust = 0);
 
 /**

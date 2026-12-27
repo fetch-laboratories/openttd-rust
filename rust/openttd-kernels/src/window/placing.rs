@@ -309,7 +309,7 @@ fn local_get_window_placement(
 
 impl WindowRef {
     /// `Window::OnInitialPosition`: compute the initial position of the window.
-    pub(super) fn base_on_initial_position(
+    pub(crate) fn base_on_initial_position(
         self,
         sm_width: i16,
         sm_height: i16,
@@ -344,7 +344,7 @@ impl WindowRef {
     ///
     /// `def_width` and `def_height` are the default size in pixels of the window, and
     /// `allow_resize` is set if resizing is permitted.
-    pub(super) fn base_find_window_placement_and_resize(
+    pub(crate) fn base_find_window_placement_and_resize(
         self,
         def_width: i32,
         def_height: i32,

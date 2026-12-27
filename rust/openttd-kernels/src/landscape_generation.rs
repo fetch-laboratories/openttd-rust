@@ -7,8 +7,7 @@
 //! Entry contract: the game-state mutex is held, except inside a progress call, which
 //! may yield it; the tables a [`GenerationServices`] names are live for the call; `frame`
 //! is the native frame of this call; a [`Template`]'s `data` holds `width * height` bytes
-//! for the life of its sprite cache entry, which no call in `generate_terrain` evicts; and
-//! `file_to_saveload_detailed` addresses the live `_file_to_saveload.ftype.detailed`. Each
+//! for the life of its sprite cache entry, which no call in `generate_terrain` evicts. Each
 //! body takes the map view once, and again after every progress call.
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -71,8 +70,6 @@ crate::abi::service_table! {
         pub begin_loop: extern "C" fn(*mut LoopStorage) -> *const Loop,
         /// Destroy the storage's native tile loop.
         pub end_loop: extern "C" fn(*mut LoopStorage),
-        /// `&_file_to_saveload.ftype.detailed`.
-        pub file_to_saveload_detailed: *const DetailedFileType,
         /// `IncreaseGeneratingWorldProgress`; false when the progress call aborted generation.
         pub increase_progress: extern "C" fn(*mut OpenTTDGenerationFrame, GenWorldProgress) -> bool,
         /// `CMD_TERRAFORM_LAND`'s tables.
@@ -1333,10 +1330,6 @@ impl World<'_> {
     /// `GenerateLandscape`; false when loading the heightmap failed or a progress call
     /// aborted generation.
     #[allow(
-        unsafe_code,
-        reason = "the module's entry contract: the live `_file_to_saveload` field"
-    )]
-    #[allow(
         clippy::too_many_lines,
         reason = "the original's body, with its comments"
     )]
@@ -1367,14 +1360,10 @@ impl World<'_> {
                 return false;
             }
             // `LoadHeightmap`'s first argument, read after the progress call returns.
-            // SAFETY: The module's entry contract.
-            let dft = unsafe { self.a.file_to_saveload_detailed.read() };
-            // Its second one, the file's name, is read where the original opens the file: only
-            // `ReadHeightMap`'s switch on the type lies between the two.
-            let loaded = crate::screenshot::with_file_to_saveload_name(|filename| {
-                self.load_heightmap(dft, filename)
+            let (dft, filename) = crate::saveload::control::file_to_saveload(|file| {
+                (file.ftype.detailed, file.name.as_slice().to_vec())
             });
-            if !loaded {
+            if !self.load_heightmap(dft, &filename) {
                 return false;
             }
             if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {

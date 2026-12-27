@@ -6,6 +6,10 @@ pub const SPR_MAPGEN_BEGIN: SpriteID = 4845;
 /// `SPR_MAPGEN_END`.
 pub const SPR_MAPGEN_END: SpriteID = 4882;
 
+/// `SPR_IMG_ZOOMIN`.
+pub const SPR_IMG_ZOOMIN: SpriteID = 735;
+/// `SPR_IMG_ZOOMOUT`.
+pub const SPR_IMG_ZOOMOUT: SpriteID = 736;
 /// `SPR_IMG_QUERY`.
 pub const SPR_IMG_QUERY: SpriteID = 723;
 

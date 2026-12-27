@@ -63,7 +63,7 @@ use crate::vehicle_transactions::refit;
 use crate::vehicle_type::VehicleRandomTrigger;
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_START_STOP;
 use crate::window_func::{
     invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
 };
@@ -930,11 +930,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         get_window_class_for_vehicle_type(v.r#type()),
         WindowNumber::from(v.owner()),
     );
-    set_window_widget_dirty(
-        WindowClass::WC_VEHICLE_VIEW,
-        index,
-        VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
-    );
+    set_window_widget_dirty(WindowClass::WC_VEHICLE_VIEW, index, WID_VV_START_STOP);
     set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, index);
     set_window_dirty(
         WindowClass::WC_STATION_VIEW,

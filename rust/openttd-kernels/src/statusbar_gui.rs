@@ -1,0 +1,20 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! Functions, definitions and such used only by the GUI (`statusbar_gui.h`).
+
+/// `StatusBarInvalidate`: what of the statusbar must be invalidated?
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StatusBarInvalidate(u8);
+crate::enum_type::impl_underlying!(StatusBarInvalidate, u8; to_underlying);
+impl StatusBarInvalidate {
+    /// Started saving.
+    pub(crate) const SBI_SAVELOAD_START: Self = Self(0);
+    /// Finished saving.
+    pub(crate) const SBI_SAVELOAD_FINISH: Self = Self(1);
+}

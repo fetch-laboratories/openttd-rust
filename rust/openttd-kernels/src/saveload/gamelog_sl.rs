@@ -544,7 +544,7 @@ impl StructHandler for SlGamelogAction {
         let la = la.cast::<LoggedAction>();
         if version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) {
             loop {
-                let r#type = read_byte(services)?;
+                let r#type = read_byte()?;
                 if GamelogChangeType::from_underlying(r#type) == GamelogChangeType::GLCT_NONE {
                     return Ok(());
                 }
@@ -555,12 +555,12 @@ impl StructHandler for SlGamelogAction {
             }
         }
 
-        let length = get_struct_list_length(services, u32::MAX as usize)?;
+        let length = get_struct_list_length(u32::MAX as usize)?;
         // SAFETY: The table's object is a live action; the borrow ends with the statement.
         Container::reserve(unsafe { &mut (*la).change }, length);
 
         for _ in 0..length {
-            let r#type = read_byte(services)?;
+            let r#type = read_byte()?;
             self.load_change(services, la, r#type)?;
         }
         Ok(())
@@ -635,7 +635,7 @@ impl GLOGChunkHandler {
 
         if version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) {
             loop {
-                let r#type = GamelogActionType::from_underlying(read_byte(services)?);
+                let r#type = GamelogActionType::from_underlying(read_byte()?);
                 if r#type == GamelogActionType::GLAT_NONE {
                     return Ok(());
                 }
@@ -647,7 +647,7 @@ impl GLOGChunkHandler {
             }
         }
 
-        while iterate_array(services)? != -1 {
+        while iterate_array()? != -1 {
             // `GamelogActionType at{}`.
             let la = emplace_action(data, GamelogActionType::GLAT_START);
             sl_object(services, la.cast(), &slt)?;

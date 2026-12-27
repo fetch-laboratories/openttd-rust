@@ -20,6 +20,7 @@
 #include "../../error.h"
 #include "../../strings_func.h"
 #include "../../rust/network_dispatch_ffi.h"
+#include "abi-table-network_dispatch.h"
 #include "../../rust/session_native.hpp"
 
 #include "table/strings.h"
@@ -92,8 +93,7 @@ const OpenTTDNetworkDispatchServices &GetRustNetworkDispatchServices() noexcept
 		.client_move = ReceiveGamePacket<ServerNetworkGameSocketHandler, &ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE>,
 		.client_rcon = ReceiveGamePacket<ServerNetworkGameSocketHandler, &ServerNetworkGameSocketHandler::Receive_CLIENT_RCON>,
 		.client_set_name = ReceiveGamePacket<ServerNetworkGameSocketHandler, &ServerNetworkGameSocketHandler::Receive_CLIENT_SET_NAME>,
-		.map_load_args = [](OpenTTDSessionFrame *frame) noexcept -> OpenTTDSessionLoad * { return &frame->packet_load.emplace().args; },
-		.packet_end = [](OpenTTDSessionFrame *frame) noexcept { frame->packet_load.reset(); frame->packet_text.reset(); },
+		.packet_end = [](OpenTTDSessionFrame *frame) noexcept { frame->packet_text.reset(); },
 		.server_banned = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_BANNED>,
 		.server_chat = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_CHAT>,
 		.server_client_info = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_CLIENT_INFO>,

@@ -5,9 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Handling of the default/simple widgets (`widget.cpp`): making them, their sizes, positions and
-//! hit tests here, drawing them in `draw.rs`, clicks on scrollbars in `scrollbar.rs`, and the trees
-//! that parts describe in `parts.rs`.
+//! Handling of the default/simple widgets (`widget.cpp`).
+//!
+//! Making them, their sizes, positions and hit tests are here, drawing them in `draw.rs`, clicks on
+//! scrollbars in `scrollbar.rs`, and the trees that parts describe in `parts.rs`.
+//! `part_functions.rs` makes the parts.
 //!
 //! # Hierarchical widgets
 //!
@@ -72,7 +74,7 @@ use crate::error_func::terminate;
 use crate::fontcache::get_height;
 use crate::game_state::GameState;
 use crate::geometry_func::maxdim;
-use crate::geometry_type::{Dimension, Point, RectPadding};
+use crate::geometry_type::{Dimension, Point, Rect, RectPadding};
 use crate::gfx_func::screen::add_dirty_block;
 use crate::gfx_func::sprites::get_sprite_size;
 use crate::gfx_func::text::{get_string_bounding_box, get_string_height};
@@ -93,6 +95,7 @@ use crate::table::strings::{
     STR_TOOLTIP_HSCROLL_BAR_SCROLLS_LIST, STR_TOOLTIP_RESIZE, STR_TOOLTIP_SHADE,
     STR_TOOLTIP_STICKY, STR_TOOLTIP_VSCROLL_BAR_SCROLLS_LIST, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS,
 };
+use crate::viewport::{ViewportFocus, initialize_window_viewport};
 use crate::widget_type::{
     AspectFlag, CustomWidget, LeafDimensions, NWidContainerFlag, NWidContainerFlags, NWidgetClass,
     ResizeWidgetValues, SizingType, WidgetData, WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
@@ -109,7 +112,10 @@ use openttd_core::strings_type::TextDirection;
 mod containers;
 mod draw;
 mod exports;
+pub mod part_functions;
 mod parts;
+#[cfg(test)]
+pub(crate) use parts::is_container_widget_type;
 mod scrollbar;
 #[cfg(test)]
 mod tests;
@@ -584,6 +590,18 @@ impl WidgetRef {
                 parent_window.unfocus_focused_widget();
             }
         }
+    }
+
+    /// `NWidgetViewport::InitializeViewport`: initialize the viewport of the window `w`, which
+    /// shows `focus` at the zoom level `zoom`.
+    pub(crate) fn initialize_viewport(self, w: WindowRef, focus: ViewportFocus, zoom: ZoomLevel) {
+        let place = Rect {
+            left: self.pos_x(),
+            top: self.pos_y(),
+            right: self.pos_x().wrapping_add_unsigned(self.current_x()),
+            bottom: self.pos_y().wrapping_add_unsigned(self.current_y()),
+        };
+        initialize_window_viewport(w, place, focus, zoom);
     }
 
     /// `NWidgetViewport::UpdateViewportCoordinates`: update the position and size of the viewport

@@ -79,7 +79,7 @@ impl RustChunkHandler for CapyChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &CARGOPAYMENT_DESC, &CARGOPAYMENT_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let cp = CARGO_PAYMENT_POOL
                 .allocate_at(CargoPaymentID::from_base(index as u32), CargoPayment::new)
                 .map_err(corrupt)?;
@@ -257,11 +257,11 @@ impl RustChunkHandler for EcmyChunkHandler {
         let economy_desc = economy_desc();
         let slt = sl_compat_table_header(services, &economy_desc, &ECONOMY_SL_COMPAT)?;
 
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? == -1 {
             return Ok(());
         }
         sl_object(services, crate::company::economy().cast(), &slt)?;
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? != -1 {
             return Err(corrupt("Too many ECMY entries"));
         }
 

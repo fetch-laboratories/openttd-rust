@@ -205,11 +205,11 @@ impl RustChunkHandler for ChtsChunkHandler {
             slt = oslt;
         }
 
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? == -1 {
             return Ok(());
         }
         sl_object(services, cheats().cast(), &slt)?;
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? != -1 {
             return Err(corrupt("Too many CHTS entries"));
         }
         Ok(())

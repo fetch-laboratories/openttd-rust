@@ -47,7 +47,7 @@ use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_START_STOP;
 use crate::window_func::{
     invalidate_window_classes_data, invalidate_window_data, set_window_classes_dirty,
     set_window_dirty, set_window_widget_dirty,
@@ -763,7 +763,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(veh_id),
-            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
+            WID_VV_START_STOP,
         );
         set_window_dirty(
             WindowClass::WC_VEHICLE_DEPOT,

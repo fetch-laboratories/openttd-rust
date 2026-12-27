@@ -14,7 +14,6 @@
 #include "music/music_driver.hpp"
 #include "sound/sound_driver.hpp"
 #include "video/video_driver.hpp"
-#include "saveload/saveload.h"
 #include "network/network_survey.h"
 #include "news_func.h"
 #include "news_gui.h"
@@ -104,14 +103,6 @@ static uint8_t WriteCrashDump(OpenTTDByteSpan filename) noexcept
 
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.has_gui = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI(); },
-	.save_game = [](OpenTTDByteSpan filename) noexcept -> uint8_t {
-		try {
-			/* Don't do a threaded saveload. */
-			return SaveOrLoad(RustByteSpanView(filename), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK;
-		} catch (...) {
-			return 0;
-		}
-	},
 	.shared = &GetRustSharedServices(),
 	.stop_drivers = []() noexcept {
 		if (MusicDriver::GetInstance() != nullptr) MusicDriver::GetInstance()->Stop();
