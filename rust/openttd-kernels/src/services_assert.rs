@@ -38,13 +38,14 @@ pub(crate) type Check = extern "C" fn(*const u8, usize, *const u8, usize, u32);
 pub type NotReached = extern "C" fn(*const u8, usize, u32);
 
 /// The site of one assertion: its predicate as the compiler renders it, its file and line.
-pub(crate) struct Site {
+#[derive(Debug)]
+pub struct Site {
     /// `stringify!` of the predicate.
-    pub(crate) expression: &'static str,
+    pub expression: &'static str,
     /// `file!()` of the site.
-    pub(crate) file: &'static str,
+    pub file: &'static str,
     /// `line!()` of the site.
-    pub(crate) line: u32,
+    pub line: u32,
 }
 
 extern "C" fn unbound(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -101,7 +102,7 @@ unsafe fn bind(failed: Failed, shared: &'static crate::services::Services) {
     unsafe_code,
     reason = "Publishes a table whose raw map pointer a unit test's asserting() reads"
 )]
-unsafe fn publish_shared(shared: &'static crate::services::Services) {
+pub(crate) unsafe fn publish_shared(shared: &'static crate::services::Services) {
     SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
 }
 
@@ -133,7 +134,7 @@ fn report(expression: &str, file: &str, line: u32) {
 /// The failure of the assertion at `site`, handed to the native policy.
 #[cold]
 #[inline(never)]
-pub(crate) fn failed(site: &'static Site) {
+pub fn failed(site: &'static Site) {
     report(site.expression, site.file, site.line);
 }
 
@@ -148,23 +149,25 @@ pub(crate) fn failed_at(
     report(expression, location.file(), location.line());
 }
 
-/// Whether the native build evaluates an `assert`'s predicate, `!NDEBUG || WITH_ASSERT`: a
-/// build-time choice. The build enables `native-assert` exactly for `OPTION_USE_ASSERTS`,
+/// Whether the native build evaluates an `assert`'s predicate, `!NDEBUG || WITH_ASSERT`.
+///
+/// It is a build-time choice. The build enables `native-assert` exactly for `OPTION_USE_ASSERTS`,
 /// and `src/rust/services.cpp` refuses a game whose C++ policy differs from it.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-kit")))]
 #[inline]
-pub(crate) const fn asserting() -> bool {
+#[must_use]
+pub const fn asserting() -> bool {
     cfg!(feature = "native-assert")
 }
 
 /// Rust unit tests project either build's policy: the bound map statics' flag, or true
 /// before the shared table is bound (tests that bind only the failure entry).
-#[cfg(test)]
-#[allow(
+#[cfg(any(test, feature = "test-kit"))]
+#[expect(
     unsafe_code,
     reason = "Reads the assertion policy from the map statics of the bound shared table"
 )]
-pub(crate) fn asserting() -> bool {
+pub fn asserting() -> bool {
     let shared = SHARED.load(Ordering::Acquire);
     // SAFETY: the module contract: a non-null `SHARED` is a process-lifetime shared
     // table whose map statics are valid, initialized and not written concurrently.
@@ -172,6 +175,8 @@ pub(crate) fn asserting() -> bool {
 }
 
 /// The `static` [`Site`] of an assertion of `$predicate` at the macro's call.
+#[macro_export]
+#[doc(hidden)]
 macro_rules! assertion_site {
     ($predicate:expr $(,)?) => {{
         static SITE: $crate::services_assert::Site = $crate::services_assert::Site {
@@ -182,13 +187,14 @@ macro_rules! assertion_site {
         &SITE
     }};
 }
-pub(crate) use assertion_site;
+pub use assertion_site;
 
 /// The original's `assert(EXPR)`: `EXPR` is evaluated only where the native build
 /// asserts, and a failure crosses with this site.
 /// - `native_assert!(EXPR)` follows the build's policy, [`asserting`];
 /// - `native_assert!(POLICY => EXPR)` reads a policy the body already holds, such as a
 ///   map reader's or a table's `assertions` flag.
+#[macro_export]
 macro_rules! native_assert {
     ($policy:expr => $predicate:expr $(,)?) => {
         if $policy && !($predicate) {
@@ -201,7 +207,7 @@ macro_rules! native_assert {
         }
     };
 }
-pub(crate) use native_assert;
+pub use native_assert;
 
 /// An `assert(EXPR)` whose predicate the Rust evaluates in every build: only a failure
 /// crosses, with this site, and the native entry applies the build's policy to it.
@@ -225,8 +231,11 @@ pub(crate) use native_check;
 
 /// The shared table, for a body that no table reaches as a parameter: string formatting and
 /// the sprite lookups that C++ drawing calls.
+///
+/// # Panics
+/// The table is not bound, which the game does before `main`.
 #[expect(unsafe_code, reason = "a reference to the bound shared table")]
-pub(crate) fn shared() -> &'static crate::services::Services {
+pub fn shared() -> &'static crate::services::Services {
     let shared = SHARED.load(Ordering::Acquire);
     // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared table.
     unsafe { shared.as_ref() }.expect("the game binds the shared table before main")
@@ -244,7 +253,7 @@ pub(crate) fn is_shared_bound() -> bool {
 #[cold]
 #[inline(never)]
 #[track_caller]
-pub(crate) fn not_reached() -> ! {
+pub fn not_reached() -> ! {
     let location = std::panic::Location::caller();
     let shared = SHARED.load(Ordering::Acquire);
     if !shared.is_null() {
@@ -290,23 +299,23 @@ pub(crate) fn bad_variant_access() -> ! {
 /// `--exact` argument and the one test name it passes. A test binds the
 /// process-wide policy only where it or [`ISOLATED_BY_RUNNER`] is set: no other test thread exists there,
 /// so no other test reads the tables the binding publishes.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) const ISOLATED_CHILD: &str = "OPENTTD_ASSERT_ISOLATED_CHILD";
 
 /// The environment variable `tools/test_processes.py`, Cargo's test runner, sets on a process
 /// that runs one test. A test binds the policy there in place, with no child of its own.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 const ISOLATED_BY_RUNNER: &str = "OPENTTD_TEST_PROCESS_ISOLATED";
 
 /// Whether the test runner gave this process one test to run.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 fn isolated_by_runner() -> bool {
     std::env::var_os(ISOLATED_BY_RUNNER).is_some()
 }
 
 /// Panic, before any binding, unless this process runs one test: the runner's, or an
 /// isolating spawn's child.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 fn require_isolated_child() {
     assert!(
         isolated_by_runner() || std::env::var_os(ISOLATED_CHILD).is_some(),
@@ -478,16 +487,21 @@ pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
 }
 
 /// [`bind_test_table`] with every service of `table` but its map statics.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 #[expect(
     unsafe_code,
     reason = "Copies this thread's map statics into a leaked table that is never written"
 )]
-pub(crate) fn bind_test_services(table: &crate::services::Services, assertions: bool) {
+pub fn bind_test_services(table: &crate::services::Services, assertions: bool) {
+    // SAFETY: This thread's fixture statics live for the thread.
+    #[cfg(test)]
+    let statics = unsafe { crate::map_func::fixture::statics().read() };
+    // A test of another crate has no map.
+    #[cfg(not(test))]
+    let statics = crate::map::MapStorage::EMPTY;
     let statics = crate::map::MapStorage {
         assertions,
-        // SAFETY: This thread's fixture statics live for the thread.
-        ..unsafe { crate::map_func::fixture::statics().read() }
+        ..statics
     };
     let shared = Box::leak(Box::new(crate::services::Services {
         map: Box::leak(Box::new(statics)),

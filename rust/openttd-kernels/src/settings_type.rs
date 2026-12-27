@@ -997,7 +997,7 @@ pub(crate) fn settings_newgame() -> &'static GameSettings {
 }
 /// `_settings_client`.
 #[expect(unsafe_code, reason = "borrows the process-wide settings")]
-pub(crate) fn settings_client() -> &'static ClientSettings {
+pub fn settings_client() -> &'static ClientSettings {
     // SAFETY: As `settings_game`.
     unsafe { &*SETTINGS_CLIENT.get() }
 }

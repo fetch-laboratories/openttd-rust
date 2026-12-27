@@ -108,6 +108,22 @@ class PolicyTests(unittest.TestCase):
                     expected,
                 )
 
+    def test_the_paid_windows_runner_leaves_the_windows_crate_out(self) -> None:
+        """The tests of openttd-gui compile the core a second time, which the paid
+        runner must not pay for (#1588, ADR 0008); native's free runner checks it."""
+        (step,) = (
+            step
+            for step in job("ci-windows.yml", "windows")["steps"]
+            if step.get("name") == "Rust checks for actual selected target"
+        )
+        for command in ("clippy", "test"):
+            self.assertIn(f"cargo {command} --workspace $LEFT_OUT ", step["run"])
+        for free, expected in ((True, ""), (False, "--exclude openttd-gui")):
+            self.assertEqual(
+                evaluate(step["env"]["LEFT_OUT"], inputs={"free-runner": free}),
+                expected,
+            )
+
     def test_quick_names_the_tests_a_passing_file_skipped(self) -> None:
         """A test file that skips for want of a tool passes, so its line says how
         many tests did not run (#1471), and Quick installs those tools."""
@@ -1103,8 +1119,9 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                     for step in job(filename, name)["steps"]
                     if "cargo clippy" in step.get("run", "")
                 ]
+                # The paid Windows runner leaves a crate out, which another test checks.
                 lines = [
-                    line.strip()
+                    line.strip().replace(" $LEFT_OUT ", " ")
                     for line in step["run"].splitlines()
                     if "cargo clippy" in line
                 ]

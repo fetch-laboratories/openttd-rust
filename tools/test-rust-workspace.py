@@ -195,6 +195,10 @@ class CheckRustWorkspaceTests(unittest.TestCase):
             len(MODULE.additive_feature_sets(["d", "c", "b", "a"])),
             12,
         )
+        kit = MODULE.additive_feature_sets(["d", "c", "b", "a", "test-kit"])
+        self.assertEqual(len(kit), 13)
+        self.assertIn(("test-kit",), kit)
+        self.assertIn(("a", "b", "c", "d", "test-kit"), kit)
 
     def test_effective_base_ref_respects_ci_and_preflight_env(self) -> None:
         self.assertIsNone(MODULE.effective_base_ref(None, {}))

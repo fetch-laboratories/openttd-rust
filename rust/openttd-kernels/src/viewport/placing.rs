@@ -356,7 +356,8 @@ fn place_object() {
 }
 
 /// `TileVirtXY` of a place.
-pub(crate) fn tile_virt_xy(pt: Point) -> TileIndex {
+#[must_use]
+pub fn tile_virt_xy(pt: Point) -> TileIndex {
     shared()
         .map()
         .tile_virt_xy(pt.x.cast_unsigned(), pt.y.cast_unsigned())
@@ -622,14 +623,20 @@ pub(crate) fn reset_object_to_place() {
 }
 
 /// `HandlePlacePushButton` (`main_gui.cpp`): this code is shared for the majority of the
-/// pushbuttons. Handles e.g. the pressing of a button (to build things), playing of click sound and
+/// pushbuttons.
+///
+/// Handles e.g. the pressing of a button (to build things), playing of click sound and
 /// sets certain parameters.
 ///
 /// `widget` is the button of the window `w` that was clicked, `cursor` how the cursor image should
 /// change, e.g. a cursor with a depot image in it, and `mode` the tile highlighting mode, e.g.
 /// drawing a rectangle or a dot on the ground. Returns true if the button is clicked, false if it's
 /// unclicked.
-pub(crate) fn handle_place_push_button(
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
+pub fn handle_place_push_button(
     w: WindowRef,
     widget: WidgetID,
     cursor: CursorID,

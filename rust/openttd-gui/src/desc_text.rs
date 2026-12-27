@@ -9,10 +9,9 @@
 //! `desc-oracle.txt` holds in the text that this makes. Those that are still C++ are counted by
 //! `src/tests/test_window_desc.cpp`.
 
-use super::desc::{RUST_WINDOW_DESCS, WindowDescRef};
-use crate::hotkeys::HotkeyListRecord;
-use crate::widget::is_container_widget_type;
-use crate::widget_type::{NWidgetPart, WidgetType};
+use crate::RUST_WINDOW_DESCS;
+use openttd_kernels::gui_api::{HotkeyListRecord, NWidgetPart, WidgetType, WindowDescRef};
+use openttd_kernels::widget::is_container_widget_type;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 

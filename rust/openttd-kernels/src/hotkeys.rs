@@ -14,8 +14,8 @@
 //!
 //! A Rust list is a [`HotkeyList`] in a `static`, which the description of its window names
 //! (`RustWindowDesc::with_hotkeys`). It needs no registration: loading the file takes the lists from
-//! `RUST_WINDOW_DESCS`, and one that several descriptions share counts once. A C++ list hands its
-//! items over in its constructor.
+//! the installed descriptions (`RustWindows`), and one that several share counts once. A C++ list
+//! hands its items over in its constructor.
 //!
 //! Safety contract: the constructors run before `main`, one after the other. Later only the main
 //! thread uses the lists. No borrow of them spans a call of a handler.
@@ -28,7 +28,7 @@ use crate::ini::save_to_disk;
 use crate::ini_type::IniLoadFile;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::services_assert::native_assert;
-use crate::window::desc::RUST_WINDOW_DESCS;
+use crate::window::installed::rust_windows;
 use crate::window_type::EventState;
 use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view};
 use openttd_core::string_consumer::{SeparatorUsage, StringConsumer};
@@ -38,7 +38,8 @@ use std::collections::BTreeSet;
 type GlobalHotkeyHandlerFunc = extern "C" fn(i32) -> EventState;
 
 /// `Hotkey` of a Rust list: what the game sets, before the player's file changes the keycodes.
-pub(crate) struct Hotkey {
+#[derive(Debug)]
+pub struct Hotkey {
     default_keycodes: &'static [u16],
     name: &'static str,
     num: i32,
@@ -48,11 +49,8 @@ impl Hotkey {
     /// Create a new hotkey with its default keycodes, of which there may be none. `name` is its
     /// name in the file, and `num` its number, which should be unique within the hotkey list: a
     /// widget ID, where `Window::OnHotkey` shall click the widget or enter the edit box.
-    pub(crate) const fn new(
-        default_keycodes: &'static [u16],
-        name: &'static str,
-        num: i32,
-    ) -> Self {
+    #[must_use]
+    pub const fn new(default_keycodes: &'static [u16], name: &'static str, num: i32) -> Self {
         Self {
             default_keycodes,
             name,
@@ -62,7 +60,8 @@ impl Hotkey {
 }
 
 /// `HotkeyList`: list of hotkeys for a window.
-pub(crate) struct HotkeyList {
+#[derive(Debug)]
+pub struct HotkeyList {
     /// What the description of the window points at.
     record: HotkeyListRecord,
     items: &'static [Hotkey],
@@ -72,7 +71,11 @@ pub(crate) struct HotkeyList {
 impl HotkeyList {
     /// A list, for a `static`. `ini_group` is the name of its group in the file. With another name
     /// than the original's lists have it does not compile.
-    pub(crate) const fn new(
+    ///
+    /// # Panics
+    /// `ini_group` is no name of the original's.
+    #[must_use]
+    pub const fn new(
         ini_group: &str,
         items: &'static [Hotkey],
         global_hotkey_handler: Option<GlobalHotkeyHandlerFunc>,
@@ -234,8 +237,8 @@ crate::abi::shared_records! {
 
 impl HotkeyListRecord {
     /// The name of the group in the file.
-    #[cfg(test)]
-    pub(crate) const fn ini_group(&self) -> &'static str {
+    #[must_use]
+    pub const fn ini_group(&self) -> &'static str {
         HOTKEY_LIST_NAMES[self.place]
     }
 
@@ -434,7 +437,8 @@ fn register_rust_lists(
 /// uses any.
 fn load_hotkeys_from_config() {
     let ini = IniLoadFile::from_disk(&hotkeys_file(), Subdirectory::NO_DIRECTORY);
-    let rust_lists = RUST_WINDOW_DESCS
+    let rust_lists = rust_windows()
+        .descs
         .iter()
         .filter_map(|(_, _, desc)| desc.hotkeys());
     with_lists(|lists| {

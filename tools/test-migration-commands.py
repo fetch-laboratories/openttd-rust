@@ -845,12 +845,12 @@ class SimulateSelectionTests(unittest.TestCase):
 
     def test_the_test_archive_follows_the_configured_mode(self) -> None:
         """A tree built before #1348 keeps its old separate archive on disk."""
-        configuration = {"target": "t", "archive_name": "libopenttd_kernels.a"}
+        configuration = {"target": "t", "archive_name": "libopenttd_gui.a"}
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory).resolve()
             configuration["target_dir"] = str(build / "cargo")
             for name in ("cargo", "cargo-native-test-support"):
-                archive = build / name / "t/release/libopenttd_kernels.a"
+                archive = build / name / "t/release/libopenttd_gui.a"
                 archive.parent.mkdir(parents=True)
                 archive.write_bytes(name.encode())
             for value, expected in (

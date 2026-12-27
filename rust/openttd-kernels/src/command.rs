@@ -671,13 +671,16 @@ pub(crate) fn with_costs<const N: usize, T>(
 ///
 /// Without an error message, as in the original's shortcuts, `err_message` is
 /// `StringID::from_base(0)`, and without a callback `callback` is [`CommandCallback::NONE`].
-pub(crate) trait PostedCommand: PackCommand {
+pub trait PostedCommand: PackCommand {
     /// `CommandTraits<cmd>::proc`: the procedure, over the process's tables. Its `CommandCost`
     /// goes to `out`, which is `CommandCost()` at the start.
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results;
 
     /// [`PostedCommand::proc`] for a caller with an exception slot, which a procedure that can
     /// raise fills. `CmdCompanyCtrl` alone can, when it starts an AI.
+    ///
+    /// # Errors
+    /// The procedure raised.
     fn proc_unwinding(
         &self,
         out: Cost<'_>,
@@ -718,6 +721,9 @@ pub(crate) trait PostedCommand: PackCommand {
 
     /// [`PostedCommand::post`] of a command that can raise, as the one that starts an AI: `Err`
     /// when it did, with the exception in `unwind`.
+    ///
+    /// # Errors
+    /// The command raised.
     fn post_unwinding(
         self,
         err_message: StringID,
@@ -734,13 +740,6 @@ pub(crate) trait PostedCommand: PackCommand {
     /// `Post(err_message, callback, location, args...)`: [`PostedCommand::post`] of a command
     /// that doesn't take a `TileIndex` by itself, with the `location` for the error window and
     /// the text effects.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "#1501: the first ported window with such a command"
-        )
-    )]
     fn post_at(self, location: TileIndex, err_message: StringID, callback: CommandCallback) -> bool
     where
         Self: Sized,

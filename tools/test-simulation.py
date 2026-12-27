@@ -1052,7 +1052,7 @@ class ContinuedRunTests(unittest.TestCase):
         """Review finding 5: an adapter's native-test archive is an input."""
         from simulation import continuation
 
-        archive = self.root / "build-rust/support/libopenttd_kernels.a"
+        archive = self.root / "build-rust/support/libopenttd_gui.a"
         archive.parent.mkdir()
         archive.write_bytes(b"support")
 

@@ -214,7 +214,7 @@ private:
 };
 
 /**
- * List of the descriptions of windows. Those of C++ register themselves, and those of Rust stand in RUST_WINDOW_DESCS (window/desc.rs).
+ * List of the descriptions of windows. Those of C++ register themselves, and those of Rust stand in RUST_WINDOW_DESCS (openttd-gui).
  * @return The descriptions, each with its source file and its place there. They are valid until the next call.
  */
 inline std::span<const OpenTTDWindowDescEntry> WindowDescs()

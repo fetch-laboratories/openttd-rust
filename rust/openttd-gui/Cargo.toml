@@ -1,0 +1,20 @@
+[package]
+name = "openttd-gui"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+openttd-core = { workspace = true }
+openttd-kernels = { workspace = true }
+
+[dev-dependencies]
+openttd-kernels = { workspace = true, features = ["test-kit"] }

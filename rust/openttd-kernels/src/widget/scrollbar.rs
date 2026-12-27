@@ -260,7 +260,7 @@ impl ScrollbarRef {
     /// `SetCount`: sets the number of elements in the list.
     ///
     /// Note: updates the position if needed.
-    pub(crate) fn set_count(self, num: usize) {
+    pub fn set_count(self, num: usize) {
         native_assert!(num < MAX_SIZE_TYPE as usize);
 
         self.store_count(clamp_to_size_type(num));
@@ -287,7 +287,7 @@ impl ScrollbarRef {
         clippy::cast_sign_loss,
         reason = "Scrollbar::SetCapacityFromWidget passes its int quotient as size_t (widget.cpp)"
     )]
-    pub(crate) fn set_capacity_from_widget(self, w: WindowRef, widget: WidgetID, padding: i32) {
+    pub fn set_capacity_from_widget(self, w: WindowRef, widget: WidgetID, padding: i32) {
         let nwid = w
             .widget(widget)
             .expect("the window has the scrolled widget");
@@ -362,7 +362,7 @@ impl ScrollbarRef {
 
     /// `GetVisibleRangeIterators`: the places of the visible elements of the list with `len`
     /// elements that this scrollbar scrolls: `&towns[w.scrollbar(ID).visible_range(towns.len())]`.
-    pub(crate) fn visible_range(self, len: usize) -> Range<usize> {
+    pub fn visible_range(self, len: usize) -> Range<usize> {
         native_assert!(self.count().cast_unsigned() as usize == len); // Scrollbar and container size must match.
         let first = self.pos().cast_unsigned() as usize;
         let after = self.count().wrapping_sub(self.pos());
@@ -374,7 +374,7 @@ impl ScrollbarRef {
     ///
     /// The other parameters are those of [`WindowRef::get_row_from_widget`]; the original's defaults
     /// are 0 and -1 for the last two. Returns none if clicked at a wrong position.
-    pub(crate) fn scrolled_item(
+    pub fn scrolled_item(
         self,
         len: usize,
         clickpos: i32,

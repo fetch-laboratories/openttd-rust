@@ -218,7 +218,8 @@ fn get_tile_from_screen_xy(at: Point, zoomed: Point) -> Option<Point> {
 }
 
 /// `GetTileBelowCursor`: the place on the map below the cursor, if there is one.
-pub(crate) fn get_tile_below_cursor() -> Option<Point> {
+#[must_use]
+pub fn get_tile_below_cursor() -> Option<Point> {
     let pos = cursor().pos.get();
     get_tile_from_screen_xy(pos, pos)
 }
@@ -253,9 +254,11 @@ pub(crate) fn get_tile_zoom_center_window(zoom_in: bool, w: WindowRef) -> Option
 }
 
 /// `HandleZoomMessage`: update the status of the zoom-buttons according to the zoom-level of the
-/// viewport. This will update their status and invalidate accordingly. `w` is the window that has
+/// viewport.
+///
+/// This will update their status and invalidate accordingly. `w` is the window that has
 /// the zoom buttons, whose widgets are `widget_zoom_in` and `widget_zoom_out`.
-pub(crate) fn handle_zoom_message(
+pub fn handle_zoom_message(
     w: WindowRef,
     vp: ViewportRef,
     widget_zoom_in: WidgetID,
@@ -521,11 +524,16 @@ pub(crate) fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bo
     res
 }
 
-/// `ScrollMainWindowToTile`: scrolls the viewport of the main window to a given location: `tile`
-/// is the tile to center on. With `instant` jump to the location instead of slowly moving to it.
+/// `ScrollMainWindowToTile`: scrolls the viewport of the main window to a given location.
+///
+/// `tile` is the tile to center on. With `instant` jump to the location instead of slowly moving to it.
 /// Returns whether the destination of the viewport was changed (to activate other actions when
 /// the viewport is already at the desired position).
-pub(crate) fn scroll_main_window_to_tile(tile: TileIndex, instant: bool) -> bool {
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
+pub fn scroll_main_window_to_tile(tile: TileIndex, instant: bool) -> bool {
     let corner = corner_of(tile);
     scroll_main_window_to(
         corner.x.wrapping_add(SIZE / 2),
