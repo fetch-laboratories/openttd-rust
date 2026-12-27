@@ -385,6 +385,12 @@ static bool ContentProbe(std::span<std::string_view> args)
 	} else if (op == "add" && args.size() == 5) {
 		const NetworkGame *item = NetworkAddServer(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str()), args[3] == "1", args[4] == "1");
 		fmt::print(stderr, "CONTENT added {}\n", item != nullptr);
+		if (item == nullptr) return true;
+		PrintGame(*item); // Before the answer to its query, if it needs one.
+		auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		while (item->refreshing && std::chrono::steady_clock::now() < end) Pump();
+		if (item->refreshing) fmt::print(stderr, "CONTENT timeout add\n");
+		PrintGame(*item);
 	} else if (op == "remove" && args.size() == 3) {
 		NetworkGameListRemoveItem(FindGame(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str())));
 	} else if (op == "hosts") {

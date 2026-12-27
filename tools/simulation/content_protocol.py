@@ -682,12 +682,10 @@ STEPS = [
     # Servers added by hand and not, one of them twice, and one removed.
     "add EMPTY 1 0",
     "add ADDED 0 0",
-    "game ADDED",
     "add ADDED 1 1",
-    "game ADDED",
     "add REMOVED 1 0",
     "add V7 1 0",
-    "add FULL 0 1",
+    "add REFUSED 0 1",
     "games",
     "remove REMOVED",
     "games",
@@ -1039,8 +1037,8 @@ class GameServers:
 
 
 def host_list(run_dir: Path) -> list[str]:
-    """The servers the game keeps in its configuration file."""
-    text = (run_dir / "openttd.cfg").read_text()
+    """The servers the game keeps in its private configuration file."""
+    text = (run_dir / "private.cfg").read_text()
     section = text.partition("\n[servers]\n")[2].partition("\n[")[0]
     return [
         f"server {line.partition(' =')[0]}" for line in section.splitlines() if line

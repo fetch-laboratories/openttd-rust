@@ -134,6 +134,8 @@ class Peer:
     condition: threading.Condition = field(default_factory=threading.Condition)
     step: int = field(init=False)
     ended: bool = False
+    # The lines before it hold no failure.
+    checked: int = 0
     reader: threading.Thread = field(init=False)
 
     def __post_init__(self) -> None:
@@ -177,7 +179,7 @@ class Peer:
                 return []
             failures = []
             used = False
-            for line in self.lines:
+            for line in self.lines[self.checked :]:
                 if not failure.search(line):
                     continue
                 if not used and allowed is not None and allowed.fullmatch(line):
@@ -205,6 +207,20 @@ class Peer:
                     f"{self.folder.name}: missing {marker} of {count} ({why}); "
                     f"last line: {self.last()}"
                 )
+
+    def dismiss(self, marker: str) -> None:
+        """Wait for a line the scenario itself provoked, and count none up to it as a failure."""
+        with self.condition:
+            found = self.condition.wait_for(
+                lambda: (
+                    any(marker in line for line in self.lines[self.checked :])
+                    or self.ended
+                ),
+                timeout=self.step,
+            )
+            if not found or self.ended:
+                raise StepExpired(f"{self.folder.name}: missing {marker}")
+            self.checked = len(self.lines)
 
     def last(self) -> str:
         """The peer's last log line, for a diagnostic."""
@@ -603,9 +619,12 @@ def discover(host: str, port: int) -> bytes:
     return data
 
 
-def observe_discovery(host: str, port: int) -> list[str]:
+def observe_discovery(server: Peer, host: str, port: int) -> list[str]:
     """What a peer learns of the server without joining it."""
-    return [game_info(host, port).hex(), discover(host, port).hex()]
+    found = [game_info(host, port).hex(), discover(host, port).hex()]
+    # The peer of the game info has left.
+    server.dismiss("closed connection")
+    return found
 
 
 def check_discovery(server: Peer, found: list[str]) -> list[str]:
@@ -660,7 +679,7 @@ def session(
             peers.append(server)
             server.wait("NET574 ready server")
             server.wait("NET574 allowed")
-            found = observe_discovery(host, port)
+            found = observe_discovery(server, host, port)
             issuer = start(
                 binaries[client_role],
                 folder / "issuer",
@@ -693,7 +712,7 @@ def session(
             issuer.wait("NET574 callback ", 24)
             joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
-            found += observe_discovery(host, port)
+            found += observe_discovery(server, host, port)
             rejected = invalid_admission(server, host, port)
             reconnect(issuer)
             issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
