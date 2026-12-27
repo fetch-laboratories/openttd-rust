@@ -29,8 +29,6 @@ crate::abi::service_table! {
     "OpenTTDSignServices" ["signs"] => pub struct Services {
         /// The command cost table.
         pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
-        /// `DeleteRenameSignWindow(sign)`.
-        pub delete_rename_sign_window: extern "C" fn(SignID),
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
     }
@@ -240,7 +238,7 @@ pub(crate) fn cmd_rename_sign(
         if flags.test(DoCommandFlag::Execute) {
             si.sign().base.mark_dirty(ZoomLevel::Max);
             kdtree::remove(ItemID::Sign(sign_id), &si.sign());
-            si.delete(s);
+            si.delete();
 
             invalidate_window_data(
                 WindowClass::WC_SIGN_LIST,
@@ -295,13 +293,6 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
 
         update_sign_virt_coord(si);
     }
-}
-
-/// `CompanyCanEditSign(si)`, for the native callers.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_company_can_edit_sign_abi(si: *const Sign) -> u8 {
-    u8::from(company_can_edit_sign(SignRef(si.cast_mut())))
 }
 
 #[cfg(test)]

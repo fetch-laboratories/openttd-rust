@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_draw_rail_catenary": 1,
+      "rust/expanded.rs | openttd_rust_draw_rail_catenary_on_bridge": 1,
+      "rust/expanded.rs | openttd_rust_draw_rail_catenary_on_tunnel": 1
+    },
+    "reason": "The three drawing functions of the catenary that the C++ procedures of rail, road, station, tunnel and bridge tiles still call, each under one inline face with the original's name.",
+    "existing_alternatives": "None: the bodies are Rust, and a C++ copy beside them would keep elrail.cpp and its tables.",
+    "retirement_condition": "Each export with its last C++ caller, as the table 'Faces and slots' of #1447 lists.",
+    "retiring_owner": "#1447 PRs 3b, 4b and 5"
+  }
+]

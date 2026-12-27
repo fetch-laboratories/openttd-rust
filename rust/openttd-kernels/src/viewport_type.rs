@@ -12,6 +12,13 @@ use crate::vehicle_type::VehicleID;
 use crate::zoom_type::ZoomLevel;
 use std::ptr::NonNull;
 
+/// `BB_HEIGHT_UNDER_BRIDGE`: everything that can be built under low bridges, must not exceed this
+/// Z height. It is the byte of a `SpriteBounds`' extent.
+pub(crate) const BB_HEIGHT_UNDER_BRIDGE: u8 = 6;
+/// `BB_Z_SEPARATOR`: separates the bridge/tunnel from the things under/above it. It is the byte of
+/// a `SpriteBounds`' origin.
+pub(crate) const BB_Z_SEPARATOR: i8 = 7;
+
 /// `ViewportScrollTarget`: target of the viewport scrolling GS method.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

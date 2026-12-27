@@ -390,30 +390,6 @@ inline bool IsHangarTile(Tile t)
 }
 
 /**
- * Can tile \a t have catenary wires?
- * @pre HasStationRail(t)
- * @param t Tile to check
- * @return \c true if the tile can have catenary wires
- */
-inline bool CanStationTileHaveWires(Tile t)
-{
-	assert(HasStationRail(t));
-	return HasBit(t.m3(), 1);
-}
-
-/**
- * Can tile \a t have catenary pylons?
- * @pre HasStationRail(t)
- * @param t Tile to check
- * @return \c true if the tile can have catenary pylons
- */
-inline bool CanStationTileHavePylons(Tile t)
-{
-	assert(HasStationRail(t));
-	return HasBit(t.m3(), 2);
-}
-
-/**
  * Get the rail direction of a rail station.
  * @param t Tile to query
  * @pre HasStationRail(t)
@@ -423,17 +399,6 @@ inline Axis GetRailStationAxis(Tile t)
 {
 	assert(HasStationRail(t));
 	return HasBit(GetStationGfx(t), 0) ? AXIS_Y : AXIS_X;
-}
-
-/**
- * Get the rail track of a rail station tile.
- * @param t Tile to query
- * @pre HasStationRail(t)
- * @return The rail track of the rails on tile \a t.
- */
-inline Track GetRailStationTrack(Tile t)
-{
-	return AxisToTrack(GetRailStationAxis(t));
 }
 
 /**

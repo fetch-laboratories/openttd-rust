@@ -129,10 +129,6 @@ crate::abi::service_table! {
         pub(crate) claim_mouse_pointer: extern "C" fn(),
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
-        /// `CreateConsole()`, which only Windows has.
-        pub(crate) create_console: extern "C" fn(),
-        /// `DeterminePaths(exe, only_local_path)`, with the folders of the build.
-        pub(crate) determine_paths: extern "C" fn(ByteSpan, bool),
         /// `HandleBootstrap()`.
         pub(crate) handle_bootstrap: extern "C" fn() -> u8,
         /// `InitializeGUI()`.
@@ -145,12 +141,10 @@ crate::abi::service_table! {
         pub(crate) music_set_volume: extern "C" fn(u8),
         /// `NetworkClientConnectGame(connection_string, COMPANY_NEW_COMPANY, join_server_password)`.
         pub(crate) network_client_connect_game: extern "C" fn(ByteSpan, ByteSpan),
-        /// `OSOpenBrowser(url)`.
-        pub(crate) os_open_browser: extern "C" fn(ByteSpan),
+        /// The folders of the build, which `DeterminePaths` uses.
+        pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
         /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
         pub(crate) reset_vehicle_viewport_hash: extern "C" fn(),
-        /// `ShowOSErrorBox(buf, system)`.
-        pub(crate) show_os_error_box: extern "C" fn(ByteSpan, bool),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
         pub(crate) transmit_survey: extern "C" fn(),
         /// `VideoDriver::GetInstance()->HasGUI()`.
@@ -165,13 +159,13 @@ pub(crate) fn startup_services() -> &'static StartupServices {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { STARTUP_SERVICES.table() }
 }
-/// The table, or `None` before C++ bound it: a fatal error can come from the constructor of another
-/// static.
-#[expect(unsafe_code, reason = "reads the native table where it is bound")]
-pub(crate) fn bound_startup_services() -> Option<&'static StartupServices> {
-    // SAFETY: C++ binds its table for the process.
-    unsafe { STARTUP_SERVICES.bound() }
+/// The folders of the build.
+#[expect(unsafe_code, reason = "borrows the table's constant record")]
+fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
+    // SAFETY: The table names a constant, which lives for the process.
+    unsafe { &*startup_services().path_setup }
 }
+
 /// Bind the native table.
 ///
 /// # Safety
@@ -186,7 +180,7 @@ pub unsafe extern "C" fn openttd_rust_startup_bind(services: *const StartupServi
 fn open_browser(url: &[u8]) {
     /* Make sure we only accept urls that are sure to open a browser. */
     if url.starts_with(b"http://") || url.starts_with(b"https://") {
-        (startup_services().os_open_browser)(ByteSpan::of(url));
+        crate::os::os_open_browser(url);
     }
 }
 /// [`open_browser`] for `OpenBrowser`.
@@ -417,6 +411,17 @@ impl PauseModes {
     pub const fn none(self) -> bool {
         self.0 == 0
     }
+}
+
+/// `ShowInfoI`: show some information on the console or, on Windows without one, in a window.
+///
+/// # Safety
+/// `str` views live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
+pub unsafe extern "C" fn openttd_rust_show_info(str: ByteSpan) {
+    // SAFETY: This function's contract.
+    crate::os::show_info(unsafe { str.bytes() });
 }
 
 #[cfg(test)]

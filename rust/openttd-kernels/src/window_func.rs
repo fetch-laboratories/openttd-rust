@@ -301,8 +301,10 @@ pub(crate) mod testing {
     use crate::company_type::{CompanyID, Owner};
     use crate::geometry_type::{Dimension, Rect};
     use crate::newgrf::GrfSpecFeature;
+    use crate::querystring_gui::QueryStringRecord;
     use crate::services::ByteSpan;
     use crate::settings_internal::WindowPreferences;
+    use crate::strings_type::StringID;
     use crate::test_tables::noop0;
     use crate::vehicle_type::VehicleID;
     use crate::viewport_type::Viewport;
@@ -496,8 +498,17 @@ pub(crate) mod testing {
     };
 
     extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
+    /// An edit box, which is never freed.
+    extern "C" fn new_query_string(_size: u16, _chars: u16) -> *mut QueryStringRecord {
+        Box::into_raw(Box::new(QueryStringRecord {
+            caption: StringID::from_base(0),
+            ok_button: 0,
+            cancel_button: 0,
+        }))
+    }
     /// The window system's calls to C++ do nothing.
     static SYSTEM: SystemServices = SystemServices {
+        new_query_string,
         edit_box_gained_focus: noop0,
         edit_box_lost_focus: noop0,
         get_toolbar_maximal_image_size,

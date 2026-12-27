@@ -222,7 +222,7 @@ impl IniRecords for Loading<'_> {
 
     /// `IniFile::ReportFileError`: report an error about the file contents.
     fn report_file_error(&mut self, message: &[u8]) {
-        crate::gfxinit::show_info(message);
+        crate::os::show_info(message);
     }
 }
 

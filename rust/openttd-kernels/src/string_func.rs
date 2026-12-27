@@ -2,59 +2,15 @@
 //! Shared helpers from `string_func.h`, and the natural order and search of `string.cpp`.
 //!
 //! Contract: the comparisons run on the main thread or with the game-state mutex held, which
-//! serialises them with a change of language. The native table is bound once, before `main`.
+//! serialises them with a change of language.
 use crate::byte_strings::{native_str_compare_ignore_case, native_str_contains_ignore_case};
 use crate::control_codes::{SCC_CONTROL_END, SCC_CONTROL_START};
-use crate::game_state::ServiceSlot;
 use crate::services::ByteSpan;
 use crate::utf8;
 pub use openttd_core::string_func::is_printable;
 use openttd_core::string_type::{
     CHAR_TD_LRE, CHAR_TD_LRM, CHAR_TD_LRO, CHAR_TD_PDF, CHAR_TD_RLE, CHAR_TD_RLM, CHAR_TD_RLO,
 };
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The operating system's comparison and search of text in the current locale, which stay
-    /// native with the platform layer.
-    "OpenTTDStringServices" ["string"] => pub struct Services {
-        /// `OTTDStringCompare` of Windows: 1, 2 or 3 for less, equal or greater, or
-        /// 0 when it is not supported.
-        pub os_string_compare: extern "C" fn(ByteSpan, ByteSpan) -> i32,
-        /// `Win32StringContains`: 1 if the value was found, 0 if it was
-        /// not found, or -1 when it is not supported.
-        pub os_string_contains: extern "C" fn(ByteSpan, ByteSpan, bool) -> i32,
-    }
-}
-
-/// The bound table; the native table binds before `main`.
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// Bind the native table during static initialization.
-///
-/// # Safety
-/// `services` lives for the process.
-#[expect(
-    unsafe_code,
-    reason = "the binding export and its process-lifetime pointer contract"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_string_bind(services: *const Services) {
-    // The caller's contract: the table lives for the process.
-    SERVICES.exchange(services);
-}
-
-/// The bound table; a call before the native table binds aborts.
-#[expect(unsafe_code, reason = "reads the process-wide slot")]
-fn services() -> &'static Services {
-    // SAFETY: The slot holds null or a table that lives for the process, bound before `main`.
-    let table = unsafe { *SERVICES.get() };
-    if table.is_null() {
-        std::process::abort();
-    }
-    // SAFETY: As above.
-    unsafe { &*table }
-}
 
 /// `GetEnv`: the environment variable, and nothing when it is empty.
 #[cfg(unix)]
@@ -196,9 +152,12 @@ pub(crate) fn str_natural_compare(
         return result;
     }
 
-    let res = (services().os_string_compare)(ByteSpan::of(s1), ByteSpan::of(s2));
-    if res != 0 {
-        return res - 2; // Convert to normal C return values.
+    #[cfg(windows)]
+    {
+        let res = crate::win32::ottd_string_compare(s1, s2);
+        if res != 0 {
+            return res - 2; // Convert to normal C return values.
+        }
     }
 
     /* Do a normal comparison if ICU is missing or if we cannot create a collator. */
@@ -213,9 +172,14 @@ fn locale_contains(str: &[u8], value: &[u8], case_insensitive: bool) -> Option<b
         return Some(found);
     }
 
-    let res =
-        (services().os_string_contains)(ByteSpan::of(str), ByteSpan::of(value), case_insensitive);
-    (res >= 0).then_some(res > 0)
+    #[cfg(windows)]
+    if let Some(found) = crate::win32::win32_string_contains(str, value, case_insensitive) {
+        return Some(found);
+    }
+
+    #[cfg(not(any(windows, feature = "icu-i18n")))]
+    let _ = (str, value, case_insensitive);
+    None
 }
 
 /// `str.find(value) != str.npos`.
@@ -288,22 +252,4 @@ pub extern "C" fn openttd_rust_is_valid_char(
     afilter: crate::string_type::CharSetFilter,
 ) -> u8 {
     u8::from(is_valid_char(key, afilter))
-}
-/// Test-only: the operating system's functions, which answer as Linux does.
-#[cfg(test)]
-pub(crate) mod testing {
-    use super::{ByteSpan, SERVICES, Services};
-
-    extern "C" fn not_supported(_: ByteSpan, _: ByteSpan) -> i32 {
-        0
-    }
-
-    /// Bind a table without a comparison or a search of the operating system's.
-    pub(crate) fn bind() {
-        static TABLE: Services = Services {
-            os_string_compare: not_supported,
-            ..Services::TEST_TABLE
-        };
-        SERVICES.exchange(&raw const TABLE);
-    }
 }

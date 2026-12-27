@@ -177,7 +177,6 @@ impl World {
         }
         let shared: &'static crate::services::Services = leak(*map.shared());
         crate::language::testing::install_strings(&[]);
-        crate::string_func::testing::bind();
         crate::cargo_registry::initialize_sorted_cargo_specs(shared);
         CATCHMENT.set(leak(crate::station::CatchmentServices {
             shared,

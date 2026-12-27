@@ -359,7 +359,6 @@ if(WIN32)
         ws2_32
         winmm
         imm32
-        usp10
         psapi
         bcrypt
     )

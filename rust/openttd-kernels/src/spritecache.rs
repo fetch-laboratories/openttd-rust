@@ -79,6 +79,8 @@ impl SpriteData {
     /// `std::make_unique<std::byte[]>(size)`: `size` zeroed bytes.
     #[expect(unsafe_code, reason = "makes the allocation this owns")]
     fn new(size: usize) -> Self {
+        #[cfg(test)]
+        testing::count_data(true);
         let layout = Self::layout(size);
         // SAFETY: The layout has the header's size at least, which the first store fills.
         unsafe {
@@ -102,7 +104,6 @@ impl SpriteData {
     }
 
     /// The sprite in the data, which lives as long as this does.
-    #[cfg(feature = "freetype")]
     pub(crate) const fn sprite(&self) -> *const Sprite {
         self.0.cast_const().cast()
     }
@@ -112,6 +113,8 @@ impl Drop for SpriteData {
     #[expect(unsafe_code, reason = "frees the allocation this owns")]
     fn drop(&mut self) {
         if !self.is_null() {
+            #[cfg(test)]
+            testing::count_data(false);
             // SAFETY: `new` made the allocation with the size it stored in the header, and only
             // this drop frees it.
             unsafe {
@@ -1237,7 +1240,7 @@ impl CacheAllocation {
 
 /// `BlitterFactory::GetCurrentBlitter()->Encode(sprite_type, sprite, allocator)` with a
 /// `UniquePtrSpriteAllocator`, whose data this returns.
-#[cfg(feature = "freetype")]
+#[cfg(any(windows, feature = "freetype"))]
 pub(crate) fn encode_sprite(sprite_type: SpriteType, sprite: &SpriteCollection) -> SpriteData {
     let mut allocation = CacheAllocation::NONE;
     current_blitter().encode(sprite_type, sprite, &mut allocation.allocator());

@@ -28,6 +28,7 @@ from .core import ROOT
 from .newgrf_loading import grf, grf_property, info, param
 from .tile_rules import (
     AXIS_X,
+    BLOCKED,
     BRIDGE,
     BY_FOUNDATION,
     CANAL,
@@ -50,6 +51,7 @@ from .tile_rules import (
     ONE_CORNER,
     OPEN,
     PARALLEL,
+    PYLONS,
     RAIL,
     RAILWAY,
     RIGHT,
@@ -69,6 +71,7 @@ from .tile_rules import (
     VALID_TRACKS,
     WALLS,
     WATER,
+    WIRES,
     WOODED_SHORES,
     Foundation,
     Tile,
@@ -121,6 +124,10 @@ ARRAYS = {
 # tiles to it within the original's largest spread, 12 tiles.
 STATION_ID, STATION_TILE = 7, 8663
 STATION_COLUMNS, STATION_ROWS = range(94, 99), range(62, 74)
+
+# The flags of the four pairs of layouts of the station type in `newgrf`: those that no
+# station of the original has.
+STATION_FLAGS = (BLOCKED | WIRES | PYLONS, BLOCKED, 0, PYLONS)
 
 RIDGES = 0.15  # How often `Scene.hills` makes a slope with opposite corners raised.
 
@@ -582,6 +589,7 @@ def catenary_cases(scene: Scene, tile: int, kind: int, slope: int) -> Iterator[C
     m5 = scene.member("m5", tile)
     if kind == STATION:
         yield ("wires at station", m5)
+        yield ("station flags", m5 & 1, scene.member("m3", tile) & 7)
     elif kind == ROAD:
         yield ("wires at crossing", m5 & 1, slope)
     elif kind == BRIDGE:
@@ -596,11 +604,21 @@ def catenary_cases(scene: Scene, tile: int, kind: int, slope: int) -> Iterator[C
         yield ("wires", slope, tracks)
         if tracks in TRACKS:
             yield ("wire place", tracks, tile % WIDTH & 1, tile // WIDTH & 1)
-        for direction, (dx, dy) in enumerate(STEPS):
-            if tracks & EDGE_TRACKS[direction]:
-                near = neighbour(scene, tile + dy * WIDTH + dx)
-                if near:
-                    yield ("wires beside", direction, near)
+        yield from edge_wire_cases(scene, tile, tracks)
+
+
+def edge_wire_cases(scene: Scene, tile: int, tracks: int) -> Iterator[Case]:
+    """What electric track runs into. At a junction, a blocked station in line with it keeps
+    the wires towards it if it has some itself."""
+    for direction, (dx, dy) in enumerate(STEPS):
+        beside = tile + dy * WIDTH + dx
+        near = neighbour(scene, beside) if tracks & EDGE_TRACKS[direction] else None
+        if near:
+            yield ("wires beside", direction, near)
+        if near == "station" and tracks & (tracks - 1):
+            axis, flags = scene.member("m5", beside) & 1, scene.member("m3", beside)
+            if axis == direction & 1 and flags & BLOCKED:
+                yield ("blocked at junction", axis, flags & WIRES)
 
 
 def neighbour(scene: Scene, tile: int) -> str | None:
@@ -722,7 +740,11 @@ CASES: dict[str, set[Case]] = {
     "wires on bridge": product("wires on bridge", range(2), range(2), range(2)),
     "last wire": product("last wire", range(2), range(2)),
     "wires at joined heads": product("wires at joined heads", range(4)),
-    # What `newgrf` changes: maglev track and rocks.
+    # What `newgrf` changes: stations of its type, maglev track and rocks.
+    "station flags": product(
+        "station flags", range(2), (WIRES, WIRES | PYLONS, *STATION_FLAGS)
+    ),
+    "blocked at junction": product("blocked at junction", range(2), (0, WIRES)),
     "whole track": product("whole track", range(1, 64)),
     "reserved whole track": product("reserved whole track", TRACKS),
     "rocks": product("rocks", range(2)),
@@ -1097,8 +1119,17 @@ SCENES: dict[str, Sight] = {
     ),
     "draw-tiles-newgrf": Sight(
         (*MIXED[:-1], Part(MIXED[-1].rows, "edges", level=1)),
-        (*MIXED_CLAIMS, "edges", "whole track", "reserved whole track", "rocks"),
+        (
+            *MIXED_CLAIMS,
+            "edges",
+            "whole track",
+            "reserved whole track",
+            "rocks",
+            "station flags",
+            "blocked at junction",
+        ),
         {"gui": {"show_track_reservation": "true"}},
+        seed=2,
         newgrf=True,
     ),
 }
@@ -1135,7 +1166,64 @@ def newgrf() -> bytes:
     groups = {1: 16, 2: 16, 8: 8, 12: 63}
     newgrf_drawing.track_type(file, newgrf_drawing.RAILTYPES, 3, b"MGLV", groups)
     file.add(grf_property(newgrf_drawing.RAILTYPES, 3, 0x10, bytes((1 << 3,))))
+    newgrf_drawing.station(file)
+    for number, flag, unset in (
+        (0x11, PYLONS, 0),
+        (0x14, WIRES, 1),
+        (0x15, BLOCKED, 0),
+    ):
+        pairs = (bool(flags & flag) != unset for flags in STATION_FLAGS)
+        layouts = sum(on * 3 << 2 * pair for pair, on in enumerate(pairs))
+        file.add(grf_property(newgrf_drawing.STATIONS, 0, number, bytes((layouts,))))
     return grf(file.actions, 2)
+
+
+def meets_junction(scene: Scene, tile: int) -> bool:
+    """Whether electric track of more than one kind runs into the station tile's own track."""
+    axis = scene.member("m5", tile) & 1
+    for direction in (axis, axis + 2):
+        dx, dy = STEPS[direction]
+        beside = tile - dy * WIDTH - dx
+        tracks = scene.member("m5", beside) & 63
+        if neighbour(scene, beside) == "track" and tracks & (tracks - 1):
+            if tracks & EDGE_TRACKS[direction]:
+                return neighbour(scene, tile) == "station"
+    return False
+
+
+def own_stations(scene: Scene) -> None:
+    """Give two of three station tiles the type in `newgrf`, on the axis they have, and each
+    that meets a junction one of its blocked layouts."""
+    tiles = [
+        y * WIDTH + x
+        for y, x in itertools.product(STATION_ROWS, STATION_COLUMNS)
+        if x in COLUMNS and scene.member("type", y * WIDTH + x) >> 4 == STATION
+    ]
+    pairs = [itertools.cycle(range(4)) for _ in range(2)]
+    blocked = [itertools.cycle(range(2)) for _ in range(2)]
+    for count, tile in enumerate(tiles):
+        axis = scene.member("m5", tile) & 1
+        at_junction = meets_junction(scene, tile)
+        if at_junction or count % 3:
+            pair = next((blocked if at_junction else pairs)[axis])
+            scene.members["m3"][tile] = STATION_FLAGS[pair]
+            scene.members["m4"][tile] = 1  # The type's place in the station's list.
+            scene.members["m5"][tile] = pair * 2 + axis
+
+
+def with_station_type(data: bytes) -> bytes:
+    """List the type in `newgrf` at the station, behind the empty first place."""
+    chunk = savegame.parse_save(data)["STNN"]
+    header, body = chunk["header"], dict(chunk["elements"])[STATION_ID]
+    assert header is not None
+    keys = [field["key"] for field in header[-3:]]
+    if keys != ["speclist", "roadstopspeclist", "roadstoptiledata"] or body[
+        -3:
+    ] != bytes(3):
+        raise RuntimeError("the save's station has types or road stops")
+    types = struct.pack(">IHIH", 0, 0, int.from_bytes(GRFID, "little"), 0)
+    body = body[:-3] + savegame.gamma(2) + types + bytes(2)
+    return savegame.set_elements(data, "STNN", header, {STATION_ID: body})
 
 
 def depot_elements(scene: Scene, first: int) -> dict[int, bytes]:
@@ -1185,6 +1273,8 @@ def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
     data = patched.read_bytes()
     chunks = savegame.parse_save(data)
     scene = build(chunks, sight.parts, sight.seed)
+    if sight.newgrf:
+        own_stations(scene)
     census(scene, sight.claims)
     depots = depot_elements(scene, 1 + max(i for i, _ in chunks["DEPT"]["elements"]))
     header = chunks["DEPT"]["header"]
@@ -1194,7 +1284,7 @@ def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
     if sight.newgrf:
         md5sum = newgrf_drawing.md5sum(newgrf())
         row = savegame.NewGRFRow(FILENAME, GRFID, md5sum)
-        data = savegame.set_newgrfs(data, [row])
+        data = with_station_type(savegame.set_newgrfs(data, [row]))
     target = folder / "scene.sav"
     target.write_bytes(data)
     return target

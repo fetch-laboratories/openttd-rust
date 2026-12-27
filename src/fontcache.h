@@ -109,14 +109,6 @@ public:
 	 */
 	GlyphID MapCharToGlyph(char32_t key, bool fallback = true) const { return openttd_rust_map_char_to_glyph(this->fs, key, fallback); }
 
-#ifdef WITH_UNISCRIBE
-	/**
-	 * Get the native OS font handle, if there is one.
-	 * @return Opaque OS font handle.
-	 */
-	const void *GetOSHandle() const { return openttd_rust_get_font_os_handle(this->fs); }
-#endif /* WITH_UNISCRIBE */
-
 	/**
 	 * Get the name of this font.
 	 * @return The name of the font.
@@ -162,22 +154,6 @@ inline uint GetGlyphWidth(FontSize size, char32_t key)
 inline bool GetDrawGlyphShadow(FontSize size)
 {
 	return FontCache::Get(size)->GetDrawGlyphShadow();
-}
-
-/**
- * Get the settings of a given font size.
- * @param fs The font size to look up.
- * @return The settings.
- */
-inline FontCacheSubSetting *GetFontCacheSubSetting(FontSize fs)
-{
-	switch (fs) {
-		default: NOT_REACHED();
-		case FS_SMALL:  return &_fcsettings.small;
-		case FS_NORMAL: return &_fcsettings.medium;
-		case FS_LARGE:  return &_fcsettings.large;
-		case FS_MONO:   return &_fcsettings.mono;
-	}
 }
 
 /** Initialize the glyph map. */

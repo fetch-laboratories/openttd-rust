@@ -29,6 +29,7 @@ use crate::gfx_type::{Colours, Fill, FontSize};
 use crate::industrytype::NativeVec;
 use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
+use crate::querystring_gui::QueryStringRecord;
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
@@ -43,7 +44,8 @@ use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::widget_type::stacked_zero_size_planes::SZSP_HORIZONTAL;
 use crate::widget_type::{
-    NWidgetClass, NWidgetPart, WidgetLookup, WidgetRecord, WidgetRef, find_widget, lookup_widgets,
+    NWidgetClass, NWidgetPart, ScrollbarRef, WidgetLookup, WidgetRecord, WidgetRef, find_widget,
+    lookup_widgets,
 };
 use crate::window::desc::{WindowDesc, WindowDescRef};
 use crate::window::list;
@@ -250,6 +252,9 @@ impl WidgetDimensions {
     pub(crate) const WD_CAPTION_HEIGHT: u32 = 14;
     /// Minimum height of a drop down widget.
     pub(crate) const WD_DROPDOWN_HEIGHT: u32 = 12;
+
+    /// `ASPECT_LOCATION`: aspect ratio of a button that scrolls to a location.
+    pub(crate) const ASPECT_LOCATION: f32 = 12.0 / 14.0;
 }
 
 /// `WidgetDimensions::scaled`: widget dimensions scaled for current zoom level. C++ reads it in
@@ -822,6 +827,8 @@ crate::abi::service_table! {
         /// Click the edit box of a widget, if the window has one there: `GetQueryString(widget)`
         /// and `QueryString::ClickEditBox(w, pt, widget, click_count, focus_changed)`.
         pub click_edit_box: extern "C" fn(*mut WindowRecord, Point, WidgetID, i32, bool),
+        /// `delete query`.
+        pub delete_query_string: extern "C" fn(*mut QueryStringRecord),
         /// Draw the edit box of a widget, if the window has one there: `GetQueryString(widget)`
         /// and `QueryString::DrawEditBox(w, widget)`.
         pub draw_edit_box: extern "C" fn(*const WindowRecord, WidgetID),
@@ -840,8 +847,16 @@ crate::abi::service_table! {
         pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
         /// `NetworkDrawChatMessage()`.
         pub network_draw_chat_message: extern "C" fn(),
+        /// `new QueryString(size, chars)`.
+        pub new_query_string: extern "C" fn(u16, u16) -> *mut QueryStringRecord,
         /// `ProcessPendingPerformanceMeasurements()`.
         pub process_pending_performance_measurements: extern "C" fn(),
+        /// `query->text.Assign(text)`.
+        pub query_string_assign: extern "C" fn(*mut QueryStringRecord, ByteSpan),
+        /// `query->text.DeleteAll()`.
+        pub query_string_delete_all: extern "C" fn(*mut QueryStringRecord),
+        /// `query->text.GetText()`: a view of the text.
+        pub query_string_text: extern "C" fn(*const QueryStringRecord, *mut ByteSpan),
         /// Update the size of the text of a `QueryString`: `text.UpdateSize()`.
         pub update_text_size: extern "C" fn(*mut c_void),
     }
@@ -1053,6 +1068,20 @@ impl WindowRef {
         widget
     }
 
+    /// `GetScrollbar`: return the scrollbar to a widget index.
+    pub(crate) fn scrollbar(self, widnum: WidgetID) -> ScrollbarRef {
+        let widget = self.widget(widnum).expect("the window has the scrollbar");
+        native_assert!(widget.widget_class() == NWidgetClass::Scrollbar);
+        ScrollbarRef(widget)
+    }
+
+    /// `GetWidget<NWidgetCore>`, of a widget that the window has.
+    fn core_widget(self, widnum: WidgetID) -> WidgetRef {
+        let widget = self.widget(widnum).expect("the window has the widget");
+        native_assert!(widget.widget_class().is_core());
+        widget
+    }
+
     /// The widgets that have an ID, in the order of the IDs.
     #[expect(unsafe_code, reason = "names a member of the live record")]
     pub(crate) fn widgets(self) -> impl Iterator<Item = WidgetRef> {
@@ -1143,6 +1172,13 @@ impl WindowRef {
         unsafe { &(*self.as_ptr()).querystrings.entries }
             .get(position)
             .copied()
+    }
+
+    /// `w->querystrings[widget] = query`.
+    #[expect(unsafe_code, reason = "changes a member under a borrow of its own")]
+    pub(crate) fn set_query_string_entry(self, widget: WidgetID, query: *mut c_void) {
+        // SAFETY: As for `clear_querystrings`.
+        *unsafe { &mut (*self.as_ptr()).querystrings }.entry(widget) = query;
     }
 
     /// `w->querystrings.clear()`.
@@ -1508,6 +1544,26 @@ impl WindowRef {
     /// `DisableWidget`: sets a widget to disabled.
     pub(crate) fn disable_widget(self, widget_index: WidgetID) {
         self.set_widget_disabled_state(widget_index, true);
+    }
+
+    /// `IsWidgetDisabled`: gets the enabled/disabled status of a widget.
+    pub(crate) fn is_widget_disabled(self, widget_index: WidgetID) -> bool {
+        self.core_widget(widget_index).is_disabled()
+    }
+
+    /// `SetWidgetLoweredState`: sets the lowered/raised status of a widget.
+    pub(crate) fn set_widget_lowered_state(self, widget_index: WidgetID, lowered_stat: bool) {
+        self.core_widget(widget_index).set_lowered(lowered_stat);
+    }
+
+    /// `LowerWidget`: marks a widget as lowered.
+    pub(crate) fn lower_widget(self, widget_index: WidgetID) {
+        self.set_widget_lowered_state(widget_index, true);
+    }
+
+    /// `IsWidgetLowered`: gets the lowered state of a widget.
+    pub(crate) fn is_widget_lowered(self, widget_index: WidgetID) -> bool {
+        self.core_widget(widget_index).is_lowered()
     }
 
     /// `RaiseWidgetWhenLowered`: marks a widget as raised and dirty (redraw), when it is marked

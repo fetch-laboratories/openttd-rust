@@ -13,15 +13,12 @@ using OpenTTDPathSink = void (OPENTTD_RUST_CALL *)(void *target, const uint8_t *
 using OpenTTDScanFailed = void (OPENTTD_RUST_CALL *)(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept;
 /** Receives one file of a scan: its sub directory, name, base path length and tar; 0 or 1 is AddFile's result, and 2 stops the scan. */
 using OpenTTDScanAddFile = uint8_t (OPENTTD_RUST_CALL *)(void *target, Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) noexcept;
-/** Receives one path. */
-using OpenTTDPathCallback = void (OPENTTD_RUST_CALL *)(OpenTTDByteSpan path) noexcept;
 /** Returns writable memory of the asked length. */
 using OpenTTDAllocate = uint8_t *(OPENTTD_RUST_CALL *)(void *target, size_t length) noexcept;
 /* These records name the callbacks above. */
 #include "abi-record-file_scanner.h"
 #include "abi-record-path_setup.h"
 extern "C" {
-void openttd_rust_determine_paths(OpenTTDByteSpan exe, bool only_local_path, const OpenTTDPathSetup &setup);
 uint8_t openttd_rust_extract_tar(OpenTTDByteSpan tar_filename, Subdirectory subdir);
 uint8_t openttd_rust_file_exists(OpenTTDByteSpan filename);
 FILE *openttd_rust_file_open(OpenTTDByteSpan filename, OpenTTDByteSpan mode);
@@ -36,7 +33,6 @@ void openttd_rust_fio_get_directory(Searchpath sp, Subdirectory subdir, OpenTTDP
 uint8_t openttd_rust_fio_remove(OpenTTDByteSpan filename);
 OpenTTDByteSpan openttd_rust_fios_get_screenshot_dir();
 uint8_t openttd_rust_read_file_to_mem(OpenTTDByteSpan filename, size_t *length, size_t maxsize, OpenTTDAllocate allocate, void *target);
-void openttd_rust_set_searchpath(Searchpath sp, OpenTTDByteSpan path);
 uint8_t openttd_rust_tar_scanner_add_file(Subdirectory sd, OpenTTDByteSpan filename);
 uint32_t openttd_rust_tar_scanner_do_scan(uint8_t modes, OpenTTDScanFailed failed, void *target);
 }

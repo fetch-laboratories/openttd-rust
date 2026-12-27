@@ -5,6 +5,8 @@
 use super::with_entry;
 use super::{SpriteCache, SpriteData, allocate_sprite_cache, with_cache};
 use crate::gfx_type::{SpriteID, SpriteType};
+#[cfg(test)]
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 /// Put a loaded sprite with `data` in the entry `sprite`, without counting its bytes. It has no file,
 /// so it only exists at a `file_pos` other than 0.
@@ -30,4 +32,20 @@ pub(crate) fn set_sprite(sprite: SpriteID, r#type: SpriteType, file_pos: usize, 
 #[cfg(test)]
 pub(crate) fn is_loaded(sprite: SpriteID) -> bool {
     with_entry(sprite, |sc| !sc.ptr.is_null())
+}
+
+/// The number of [`SpriteData`] that are not freed.
+#[cfg(test)]
+static LIVE_DATA: AtomicIsize = AtomicIsize::new(0);
+
+/// Count a [`SpriteData`] that is made or freed.
+#[cfg(test)]
+pub(super) fn count_data(is_new: bool) {
+    LIVE_DATA.fetch_add(if is_new { 1 } else { -1 }, Ordering::Relaxed);
+}
+
+/// The number of sprites whose data is in memory, glyphs included.
+#[cfg(all(test, windows))]
+pub(crate) fn live_data() -> isize {
+    LIVE_DATA.load(Ordering::Relaxed)
 }

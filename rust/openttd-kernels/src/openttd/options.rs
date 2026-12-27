@@ -25,10 +25,10 @@ use crate::fios::{
 };
 use crate::genworld::GENERATE_NEW_SEED;
 use crate::geometry_type::Dimension;
-use crate::gfxinit::show_info;
 use crate::integer::parse_integer;
 use crate::newgrf_config::GRFConfigFlag;
 use crate::openttd::SwitchMode;
+use crate::os::show_info;
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::{Operation, file_to_saveload, save_or_load};
 use crate::script_info::ScriptInfoKind;
@@ -282,7 +282,7 @@ fn write_savegame_info(name: &[u8]) {
 
 /// `DeterminePaths(exe, only_local_path)`.
 pub(super) fn determine_paths(exe: &[u8], only_local_path: bool) {
-    (startup_services().determine_paths)(ByteSpan::of(exe), only_local_path);
+    crate::fileio_func::paths::determine_paths_of_build(exe, only_local_path, super::path_setup());
 }
 
 /// The options that `ShowHelp` lists before what the game found.
@@ -420,7 +420,7 @@ impl Options {
             },
             b'd' => {
                 #[cfg(windows)]
-                (startup_services().create_console)();
+                crate::os::create_console();
                 if !opt.is_empty() {
                     set_debug_string(opt, show_info);
                 }

@@ -138,6 +138,14 @@ pub(crate) fn set_left_button_clicked(clicked: bool) {
     unsafe { LEFT_BUTTON_CLICKED.get().write(clicked) };
 }
 
+/// `_left_button_down = down`, for the messages of Windows, which take the mouse from the game.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_left_button_down(down: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { LEFT_BUTTON_DOWN.get().write(down) };
+}
+
 /// `_right_button_clicked = clicked`.
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_right_button_clicked(clicked: bool) {

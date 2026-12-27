@@ -10,37 +10,24 @@
 //! Contract: as the font caches', [`crate::fontcache`]. A [`FreeTypeFont`] is loaded until
 //! [`FreeTypeFont::done`], after which nothing uses a copy of it.
 
-use super::truetypefontcache::{GlyphEntry, TrueTypeFontCache, UpperFont};
-use super::{
-    FontMetrics, GlyphID, get_default_font_height, get_font_cache_font_name,
-    get_font_cache_font_size, get_font_cache_sub_setting, spritefontcache,
+use super::truetypefontcache::{
+    GlyphBitmap, GlyphEntry, GlyphSize, TrueTypeFontCache, UpperFont, determine_font_size,
 };
-use crate::bitmath_func::has_bit;
+use super::{
+    FontMetrics, GlyphID, get_font_cache_font_name, get_font_cache_font_size,
+    get_font_cache_sub_setting, spritefontcache,
+};
 use crate::control_codes::{SCC_SPRITE_END, SCC_SPRITE_START};
 use crate::debug::{Bytes, debug, format};
 use crate::error_func::user_error;
 use crate::fileio_func::fio_find_full_path;
 use crate::fileio_type::Subdirectory;
 use crate::freetype::{self, Error, Face, c_str};
-use crate::gfx_type::{FontSize, SpriteType, font_size_to_name};
-use crate::gfxinit::show_info;
+use crate::gfx_type::{FontSize, font_size_to_name};
+use crate::os::show_info;
 use crate::services_assert::native_assert;
-use crate::spritecache::encode_sprite;
-use crate::spriteloader::{SpriteCollection, SpriteComponent, SpriteComponents};
 use crate::string_func::is_printable;
 use crate::zoom_func::scale_gui_trad;
-use crate::zoom_type::ZoomLevel;
-
-/// Maximum font size.
-const MAX_FONT_SIZE: i32 = 72;
-/// The palette index of a glyph's face.
-const FACE_COLOUR: u8 = 1;
-/// The palette index of a glyph's shadow.
-const SHADOW_COLOUR: u8 = 2;
-/// Maximum glyph dimensions.
-const MAX_GLYPH_DIM: u32 = 256;
-/// Upper limit for the recommended font size in case a font file contains nonsensical values.
-const MAX_FONT_MIN_REC_SIZE: i32 = 20;
 
 /// `FreeTypeFontCache`: a font face and the size it was asked for in.
 #[derive(Clone, Copy, Debug)]
@@ -54,23 +41,10 @@ pub(crate) struct FreeTypeFont {
 impl FreeTypeFont {
     /// `SetFontSize(req_size)`: give the face its size, and store its measures, with the size
     /// used as `font_size`. When both ways to do so fail, the other measures stay as they are.
-    pub(super) fn set_font_size(self, fs: FontSize, metrics: &mut FontMetrics) {
+    fn set_font_size(self, fs: FontSize, metrics: &mut FontMetrics) {
         let pixels = if self.req_size == 0 {
             // Try to determine a good height based on the minimal height recommended by the font.
-            let scaled_height = scale_gui_trad(get_default_font_height(fs));
-            self.face
-                .lowest_rec_ppem()
-                .map_or(scaled_height, |lowest_rec_ppem| {
-                    // Font height is minimum height plus the difference between the default
-                    // height for this font size and the small size.
-                    let small_height = scale_gui_trad(get_default_font_height(FontSize::FS_SMALL));
-                    let diff = scaled_height - small_height;
-                    // `clamp` is not used as `scaled_height` could be greater than
-                    // `MAX_FONT_SIZE`, which is not permitted in `clamp`.
-                    (i32::from(lowest_rec_ppem).min(MAX_FONT_MIN_REC_SIZE) + diff)
-                        .max(scaled_height)
-                        .min(MAX_FONT_SIZE)
-                })
+            determine_font_size(fs, self.face.lowest_rec_ppem().map(i32::from))
         } else {
             scale_gui_trad(self.req_size)
         };
@@ -117,11 +91,16 @@ impl FreeTypeFont {
         }
     }
 
+    /// `ClearFontCache` but for the glyphs.
+    pub(super) fn clear(self, fs: FontSize, metrics: &mut FontMetrics) {
+        self.set_font_size(fs, metrics);
+    }
+
     /// `InternalGetGlyph`, for a font with this `ascender`.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "the original's conversions to the fields of a sprite, whose size is checked, and to an 8-bit width"
+        reason = "the original's conversion to an 8-bit width"
     )]
     pub(super) fn internal_get_glyph(
         self,
@@ -135,66 +114,18 @@ impl FreeTypeFont {
         // Despite requesting a normal glyph, `FreeType` may have returned a bitmap
         let aa = glyph.is_gray;
 
-        // Add 1 scaled pixel for the shadow on the medium font. Our sprite must be at least 1x1 pixel
-        let shadow = if fs == FontSize::FS_NORMAL {
-            scale_gui_trad(1).cast_unsigned()
-        } else {
-            0
-        };
-        let width = glyph.width.wrapping_add(shadow).max(1);
-        let height = glyph.rows.wrapping_add(shadow).max(1);
-
-        // Limit glyph size to prevent overflows later on.
-        if width > MAX_GLYPH_DIM || height > MAX_GLYPH_DIM {
-            user_error(b"Font glyph is too large");
-        }
+        let size = GlyphSize::new(fs, glyph.width, glyph.rows);
 
         // `FreeType` has rendered the glyph, now we allocate a sprite and copy the image into it
-        let mut spritecollection = SpriteCollection::default();
-        let sprite = &mut spritecollection[ZoomLevel::Min];
-        sprite.width = width as u16;
-        sprite.height = height as u16;
-        sprite.allocate_data(ZoomLevel::Min);
-        sprite.colours = SpriteComponents::PALETTE;
-        if aa {
-            sprite.colours = sprite.colours.set(SpriteComponent::Alpha);
-        }
-        sprite.x_offs = glyph.left as i16;
-        sprite.y_offs = ascender.wrapping_sub(glyph.top) as i16;
-
-        let width = width as usize;
-        let data = sprite.pixels_mut();
-        // Whether the bit of a pixel is set in a row of a one-bit bitmap.
-        let is_set = |row: &[u8], x: usize| has_bit(row[x / 8], (7 - x % 8) as u8);
-
-        // Draw shadow for medium size
-        if fs == FontSize::FS_NORMAL && !aa {
-            let shadow = shadow as usize;
-            for (y, row) in glyph.bitmap_rows().enumerate() {
-                for x in 0..glyph.width as usize {
-                    if is_set(row, x) {
-                        let pixel = &mut data[shadow + x + (shadow + y) * width];
-                        pixel.m = SHADOW_COLOUR;
-                        pixel.a = 0xFF;
-                    }
-                }
-            }
-        }
-
-        for (y, row) in glyph.bitmap_rows().enumerate() {
-            for x in 0..glyph.width as usize {
-                if if aa { row[x] > 0 } else { is_set(row, x) } {
-                    let pixel = &mut data[x + y * width];
-                    pixel.m = FACE_COLOUR;
-                    pixel.a = if aa { row[x] } else { 0xFF };
-                }
-            }
-        }
-
-        GlyphEntry::new(
-            encode_sprite(SpriteType::Font, &spritecollection),
-            (glyph.advance >> 6) as u8,
-        )
+        let bitmap = GlyphBitmap {
+            width: glyph.width,
+            rows: glyph.bitmap_rows(),
+            left: glyph.left,
+            top: ascender.wrapping_sub(glyph.top),
+            aa,
+            alpha: |value| value,
+        };
+        GlyphEntry::render(&size, bitmap, (glyph.advance >> 6) as u8)
     }
 
     /// `MapCharToGlyph`; a sprite character that the face lacks is
@@ -342,7 +273,7 @@ pub(super) use crate::font_unix::font_config_find_fallback_font as find_fallback
 #[cfg(not(feature = "fontconfig"))]
 pub(super) const fn find_fallback_font(
     _language_isocode: &[u8],
-    _searcher: &crate::strings::MissingGlyphSearcher<'_>,
+    _searcher: crate::strings::MissingGlyphSearcher<'_>,
 ) -> bool {
     false
 }

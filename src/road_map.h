@@ -227,16 +227,6 @@ inline Axis GetCrossingRailAxis(Tile t)
 	return OtherAxis((Axis)GetCrossingRoadAxis(t));
 }
 
-/**
- * Get the rail track bits of a level crossing.
- * @param tile The tile to query.
- * @return The rail track bits.
- */
-inline TrackBits GetCrossingRailBits(Tile tile)
-{
-	return AxisToTrackBits(GetCrossingRailAxis(tile));
-}
-
 
 /**
  * Get the reservation state of the rail crossing

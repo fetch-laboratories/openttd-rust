@@ -672,6 +672,12 @@ impl World<'_> {
         assign_bit8(&mut m3, 1, b);
         self.types.set_m3(t, m3);
     }
+    /// `CanStationTileHaveWires`: can the rail station tile have catenary wires?
+    #[inline]
+    pub(crate) fn can_station_tile_have_wires(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.has_station_rail(t));
+        has_bit(Self::byte(self.types.m3(t)), 1)
+    }
     /// `SetStationTileHavePylons`: set the catenary pylon state of the rail station.
     #[inline]
     pub(crate) fn set_station_tile_have_pylons(&self, t: TileIndex, b: bool) {
@@ -679,6 +685,12 @@ impl World<'_> {
         let mut m3 = Self::byte(self.types.m3(t));
         assign_bit8(&mut m3, 2, b);
         self.types.set_m3(t, m3);
+    }
+    /// `CanStationTileHavePylons`: can the rail station tile have catenary pylons?
+    #[inline]
+    pub(crate) fn can_station_tile_have_pylons(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.has_station_rail(t));
+        has_bit(Self::byte(self.types.m3(t)), 2)
     }
     /// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
     #[inline]

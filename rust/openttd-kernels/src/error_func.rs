@@ -2,25 +2,10 @@
 //! `error_func.h`: fatal errors, with `UserErrorI` and `FatalErrorI` of `openttd.cpp`.
 //!
 //! An error can come on any thread and before `main`, from the constructor of another static, when
-//! C++ has not bound its tables yet. There is no video driver then, and the text goes to the
-//! standard error instead of an error box.
+//! C++ has not bound its tables yet. There is no video driver then, so none is asked.
 
-use crate::openttd::bound_startup_services;
+use crate::os::show_os_error_box;
 use crate::services::ByteSpan;
-
-/// `ShowOSErrorBox(message, system)`, or the text on the standard error before the table is bound.
-fn show_os_error_box(message: &[u8], system: bool) {
-    match bound_startup_services() {
-        Some(s) => (s.show_os_error_box)(ByteSpan::of(message), system),
-        None => {
-            // Nothing can report that the standard error does not take the text.
-            let _ = crate::stdio::print(
-                crate::stdio::stderr(),
-                &[b"Error: ", message, b"\n"].concat(),
-            );
-        }
-    }
-}
 
 /// `UserErrorI`: error handling for fatal user errors. `message` is the text to print. It does
 /// NEVER return.
@@ -31,7 +16,7 @@ pub(crate) fn user_error(message: &[u8]) -> ! {
             pub(super) fn _exit(status: std::ffi::c_int) -> !;
         }
     }
-    show_os_error_box(message, false);
+    show_os_error_box(message);
     crate::driver::stop_video_driver();
 
     // SAFETY: It has no precondition: nothing of the process runs after it.
@@ -47,7 +32,7 @@ pub(crate) fn fatal_error(message: &str) -> ! {
 /// [`fatal_error`] of a text that need not be UTF-8.
 fn fatal_error_bytes(message: &[u8]) -> ! {
     if crate::video_driver::no_driver_or_has_gui() {
-        show_os_error_box(message, true);
+        show_os_error_box(message);
     }
 
     /* Set the error message for the crash log and then invoke it. */

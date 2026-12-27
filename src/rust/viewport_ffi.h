@@ -16,6 +16,7 @@ struct OpenTTDBaseStation;
 struct OpenTTDWindow;
 struct SpriteBounds;
 struct SubSprite;
+struct TileInfo;
 struct Town;
 struct ViewportRecord;
 
@@ -33,6 +34,10 @@ void OPENTTD_RUST_CALL openttd_rust_add_sortable_sprite(uint32_t image, uint32_t
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq(const Coord3D<int32_t> *ti, const std::span<const DrawTileSeqStruct> *seq, uint8_t to, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq_in_gui(int32_t x, int32_t y, const std::span<const DrawTileSeqStruct> *seq, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_ground_sprite_at(uint32_t image, uint32_t pal, const Coord3D<int32_t> *offset, const SubSprite *sub, int32_t extra_offs_x, int32_t extra_offs_y);
+/** Draw the wires and pylons of electrified rail, for the C++ tile procedures (`elrail/draw.rs`). */
+void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary(const TileInfo *ti);
+void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_bridge(const TileInfo *ti);
+void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_tunnel(const TileInfo *ti);
 void OPENTTD_RUST_CALL openttd_rust_end_sprite_combine();
 uint8_t OPENTTD_RUST_CALL openttd_rust_mark_all_viewports_dirty(int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_mark_tile_dirty(uint32_t tile);
@@ -47,6 +52,8 @@ void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, u
 /** The place on the map under the cursor, or (-1, -1) for none. */
 void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
+/** Press or release the button of a window that places something: whether it is pressed now. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
 /** Update the status of the zoom-buttons according to the zoom-level of the viewport. */
 void OPENTTD_RUST_CALL openttd_rust_handle_zoom_message(OpenTTDWindow *w, const ViewportRecord *vp, int32_t widget_zoom_in, int32_t widget_zoom_out);
 uint8_t OPENTTD_RUST_CALL openttd_rust_is_pt_in_viewport(const ViewportRecord *vp, int32_t x, int32_t y);

@@ -50,34 +50,6 @@
 
 #include "safeguards.h"
 
-/**
- * This code is shared for the majority of the pushbuttons.
- * Handles e.g. the pressing of a button (to build things), playing of click sound and sets certain parameters
- *
- * @param w Window which called the function
- * @param widget ID of the widget (=button) that called this function
- * @param cursor How should the cursor image change? E.g. cursor with depot image in it
- * @param mode Tile highlighting mode, e.g. drawing a rectangle or a dot on the ground
- * @return true if the button is clicked, false if it's unclicked
- */
-bool HandlePlacePushButton(Window *w, WidgetID widget, CursorID cursor, HighLightStyle mode)
-{
-	if (w->IsWidgetDisabled(widget)) return false;
-
-	SndClickBeep();
-	w->SetDirty();
-
-	if (w->IsWidgetLowered(widget)) {
-		ResetObjectToPlace();
-		return false;
-	}
-
-	SetObjectToPlace(cursor, PAL_NONE, mode, w->window_class, w->window_number);
-	w->LowerWidget(widget);
-	return true;
-}
-
-
 void CcPlaySound_EXPLOSION(Commands, const CommandCost &result, TileIndex tile)
 {
 	if (result.Succeeded() && _settings_client.sound.confirm) SndPlayTileFx(SND_12_EXPLOSION, tile);

@@ -37,9 +37,6 @@
 void MusicLoop();
 bool HandleBootstrap();
 
-extern void OSOpenBrowser(const std::string &url);
-extern void ShowOSErrorBox(std::string_view buf, bool system);
-
 /**
  * Error handling for fatal user errors.
  * @param str the string to print.
@@ -132,6 +129,25 @@ void GameLoop()
 	frame.Rethrow();
 }
 
+/** The folders of the build. */
+static const OpenTTDPathSetup _rust_path_setup{
+#if defined(WITH_PERSONAL_DIR)
+	.personal = RustByteSpan(PERSONAL_DIR),
+#else
+	.personal = {},
+#endif
+#if defined(WITH_SHARED_DIR)
+	.shared = RustByteSpan(SHARED_DIR),
+#else
+	.shared = {},
+#endif
+#if defined(GLOBAL_DATA_DIR)
+	.global_data = RustByteSpan(GLOBAL_DATA_DIR),
+#else
+	.global_data = {},
+#endif
+};
+
 static const OpenTTDStartupServices _rust_startup_services{
 #if defined(ALLOW_INVALID_SIGNATURE)
 	.allow_invalid_signature = true,
@@ -141,21 +157,14 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.ask_exit_game = []() noexcept { AskExitGame(); },
 	.claim_mouse_pointer = []() noexcept { VideoDriver::GetInstance()->ClaimMousePointer(); },
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
-#if defined(_WIN32)
-	.create_console = []() noexcept { CreateConsole(); },
-#else
-	.create_console = []() noexcept {}, // Only Windows has a console to create.
-#endif
-	.determine_paths = [](OpenTTDByteSpan exe, bool only_local_path) noexcept { DeterminePaths(RustByteSpanView(exe), only_local_path); },
 	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },
 	.initialize_gui = []() noexcept { InitializeGUI(); },
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.main_loop = []() noexcept { VideoDriver::GetInstance()->MainLoop(); },
 	.music_set_volume = [](uint8_t vol) noexcept { MusicDriver::GetInstance()->SetVolume(vol); },
 	.network_client_connect_game = [](OpenTTDByteSpan connection_string, OpenTTDByteSpan join_server_password) noexcept { NetworkClientConnectGame(RustByteSpanView(connection_string), COMPANY_NEW_COMPANY, std::string{RustByteSpanView(join_server_password)}); },
-	.os_open_browser = [](OpenTTDByteSpan url) noexcept { OSOpenBrowser(std::string{RustByteSpanView(url)}); },
+	.path_setup = &_rust_path_setup,
 	.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
-	.show_os_error_box = [](OpenTTDByteSpan buf, bool system) noexcept { ShowOSErrorBox(RustByteSpanView(buf), system); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true); },
 	.video_has_gui = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->HasGUI(); },
 };

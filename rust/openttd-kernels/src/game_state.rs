@@ -21,6 +21,9 @@ impl<T> GameState<T> {
     pub(crate) const fn get(&self) -> *mut T {
         self.0.get()
     }
+    pub(crate) const fn get_mut(&mut self) -> &mut T {
+        self.0.get_mut()
+    }
 }
 
 /// Canonical global slot for an immutable native service table that outlives every call
@@ -43,14 +46,6 @@ impl<T> GameState<*const T> {
     pub(crate) unsafe fn table<'a>(&self) -> &'a T {
         // SAFETY: The caller's installation contract; the slot read is serialized.
         unsafe { &**self.get() }
-    }
-    /// The installed table, or `None` before one is.
-    ///
-    /// # Safety
-    /// An installed table outlives the returned borrow.
-    pub(crate) unsafe fn bound<'a>(&self) -> Option<&'a T> {
-        // SAFETY: The caller's contract; the slot read is serialized.
-        unsafe { (*self.get()).as_ref() }
     }
 }
 
