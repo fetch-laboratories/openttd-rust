@@ -407,7 +407,7 @@ mod tests {
                 r"(?m)^\t*(?:static (?:inline )?)?"
                 # `NetworkAddressList` and `ErrorList` are the original's names for a
                 # `std::vector` and a `std::list`.
-                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+(?: \*)?>|NetworkAddressList|ErrorList|std::string) {name};",
+                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+(?: \*)?>|NetworkAddressList|ErrorList|std::string) {name}(?:\[\w+\] = [^;]*)?;",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:
@@ -825,6 +825,11 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(
             self.rows(f"impl List {{ {made} }}\n"), {("unsuffixed adapter", "default")}
         )
+
+    def test_an_array_of_vectors_is_a_pool(self) -> None:
+        source = "static OLD: GameState<[Vec<u8>; 2]> = GameState::new(NONE);\n"
+        found = [(s.kind, s.detail) for s in INVENTORY.residue(RUST, source)]
+        self.assertEqual(found, [("scratch pool", "OLD")])
 
     def test_an_original_static_is_no_listed_pool(self) -> None:
         source = "static OLD: GameState<Vec<u8>> = GameState::new(Vec::new());\n"
