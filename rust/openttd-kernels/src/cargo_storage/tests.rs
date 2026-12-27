@@ -82,7 +82,7 @@ pub(crate) fn services() -> Services {
 /// A new packet of the pool; the test holds [`packets`].
 fn cargo(count: u16, first: u16, feeder: i64) -> *mut CargoPacket {
     assert!(CARGOPACKET_POOL.can_allocate(1));
-    CARGOPACKET_POOL.allocate(&crate::test_tables::SHARED, |index| CargoPacket {
+    CARGOPACKET_POOL.allocate(|index| CargoPacket {
         index,
         feeder_share: feeder,
         source_xy: 5,
@@ -255,7 +255,6 @@ fn split_denied_preserves_packet_before_share_arithmetic() {
     // 14ec60f248547d4d062a1160f0fc26d742319888 using the retiring
     // cargo-split-reference.cpp reference branch, before its deletion.
     let _pool = packets();
-    let service = services();
     let held = cargo(1, 10, 0);
     let mut cases = 0;
     for row in include_str!("split-denied-oracle.txt").lines() {
@@ -271,15 +270,10 @@ fn split_denied_preserves_packet_before_share_arithmetic() {
         let tests = Cell::new(0);
         // SAFETY: The stack packet and synchronous fixture table remain live.
         let part = while_full(|| unsafe {
-            CargoPacket::split(
-                &raw mut packet,
-                &service,
-                u32::try_from(amount).unwrap(),
-                || {
-                    tests.set(tests.get() + 1);
-                    CARGOPACKET_POOL.can_allocate(1)
-                },
-            )
+            CargoPacket::split(&raw mut packet, u32::try_from(amount).unwrap(), || {
+                tests.set(tests.get() + 1);
+                CARGOPACKET_POOL.can_allocate(1)
+            })
         });
         assert!(part.is_null());
         assert_eq!(i64::from(packet.count), count);
@@ -362,9 +356,9 @@ fn cargo_packet_preconditions_call_the_native_check_once() {
         let source = (*p).get_source();
         let station = StationID::Invalid;
         let create: [&dyn Fn() -> *mut CargoPacket; 3] = [
-            &|| CargoPacket::split(p, &service, 0, || CARGOPACKET_POOL.can_allocate(1)),
-            &|| CargoPacket::create(shared, station, 0, source),
-            &|| openttd_rust_cargo_packet_new(shared, 0, 0, station.base(), at, 0),
+            &|| CargoPacket::split(p, 0, || CARGOPACKET_POOL.can_allocate(1)),
+            &|| CargoPacket::create(station, 0, source),
+            &|| openttd_rust_cargo_packet_new(0, 0, station.base(), at, 0),
         ];
         for create in create {
             let made = Cell::new(std::ptr::null_mut());
@@ -481,7 +475,6 @@ fn check_return_and_reroute_list_assertions(s: &Services) {
         // `AssertCountConsistency` pass: one failure, `count <= action_counts[action]`.
         VehicleCargoList::reassign(
             vehicle(rerouted),
-            s,
             MoveToAction::MTA_KEEP,
             MoveToAction::MTA_DELIVER,
             5,
@@ -767,7 +760,7 @@ mod payment {
             (*front).last_station_visited = StationID::from_base(200);
         }
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let state = CargoPayment::create(shared, VehicleRef::of(front));
+        let state = CargoPayment::create(VehicleRef::of(front));
         (Services { payment, shared }, state, front, registry)
     }
     /// The finances' delivered count of cargo 0.

@@ -126,6 +126,5 @@ inline uint ApplyPixelFoundationToSlope(Foundation f, Slope &s)
 	return ApplyFoundationToSlope(f, s) * TILE_HEIGHT;
 }
 
-void InitializeLandscape();
 
 #endif /* LANDSCAPE_H */

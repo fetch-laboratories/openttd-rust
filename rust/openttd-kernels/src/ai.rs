@@ -404,13 +404,6 @@ pub(crate) fn initialize(unwind: *mut ScriptUnwind) -> Unwound {
     Ok(())
 }
 
-/// [`initialize`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_initialize(unwind: *mut ScriptUnwind) {
-    let _ = initialize(unwind);
-}
-
 /// `AI::Uninitialize`: uninitialize the AI system; `keep_config` keeps the configurations.
 #[expect(unsafe_code, reason = "the process-wide core")]
 pub(crate) fn uninitialize(unwind: *mut ScriptUnwind, keep_config: bool) -> Unwound {
@@ -439,13 +432,6 @@ pub(crate) fn uninitialize(unwind: *mut ScriptUnwind, keep_config: bool) -> Unwo
         crate::ai_config::reset_all();
     }
     Ok(())
-}
-
-/// [`uninitialize`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_uninitialize(unwind: *mut ScriptUnwind, keep_config: bool) {
-    let _ = uninitialize(unwind, keep_config);
 }
 
 /// `AI::ResetConfig`: reset all `AIConfig`s, and make them reload their `AIInfo`.

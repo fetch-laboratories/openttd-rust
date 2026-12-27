@@ -80,7 +80,8 @@ fn with_state<R>(access: impl FnOnce(&mut CursorState) -> R) -> R {
 
 /// `_cursor`.
 #[expect(unsafe_code, reason = "borrows the process-wide record")]
-pub(crate) fn cursor() -> &'static CursorVarsRecord {
+#[must_use]
+pub fn cursor() -> &'static CursorVarsRecord {
     // SAFETY: The contract of `gfx_func`: every member is in a cell, so a shared reference
     // permits the writes of both languages.
     unsafe { &*CURSOR.get() }

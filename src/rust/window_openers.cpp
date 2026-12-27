@@ -5,7 +5,6 @@
 #include "../console_func.h"
 #include "../console_gui.h"
 #include "../depot_func.h"
-#include "../dropdown_func.h"
 #include "../error.h"
 #include "../industry_type.h"
 #include "../network/network_func.h"
@@ -59,9 +58,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
-	.show_drop_down_menu = [](OpenTTDWindow *w, const uint32_t *strings, size_t count, int32_t selected, int32_t button, uint32_t disabled_mask, uint32_t hidden_mask, uint32_t width) noexcept {
-		ShowDropDownMenu(static_cast<Window *>(w), std::span<const StringID>(strings, count), selected, button, disabled_mask, hidden_mask, width);
-	},
 	.show_first_error = []() noexcept { ShowFirstError(); },
 	.show_industry_view_window = [](uint16_t industry) noexcept { ShowIndustryViewWindow(IndustryID{industry}); },
 	.show_query_string = [](OpenTTDByteSpan str, uint32_t caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags) noexcept {

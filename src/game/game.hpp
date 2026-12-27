@@ -21,11 +21,6 @@
 class Game {
 public:
 	/**
-	 * Initialize the Game system.
-	 */
-	static void Initialize();
-
-	/**
 	 * Start up a new GameScript.
 	 */
 	static void StartNew();
@@ -67,8 +62,6 @@ public:
 
 	static void Rescan();
 
-	/** Wrapper function for GameScanner::GetConsoleList */
-	static void GetConsoleList(std::string &output, bool newest_only);
 	/** Wrapper function for GameScanner::GetInfoList */
 	static const ScriptInfoList *GetInfoList();
 	/** Wrapper function for GameScanner::GetUniqueInfoList */

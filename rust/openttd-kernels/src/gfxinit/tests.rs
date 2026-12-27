@@ -8,9 +8,8 @@ use super::testing::{
 use super::*;
 use crate::gfx_type::SpriteType;
 use crate::spritecache::testing::{is_loaded, set_sprite};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
-static AUTODETECTED: AtomicBool = AtomicBool::new(true);
 /// How many of the next calls of `AfterBlitterChange` fail.
 static REFUSALS: AtomicU32 = AtomicU32::new(0);
 
@@ -26,30 +25,17 @@ extern "C" fn after_blitter_change() -> u8 {
     REFUSALS.store(refusals.saturating_sub(1), Ordering::Relaxed);
     u8::from(refusals == 0)
 }
-extern "C" fn user_error(message: *const u8, size: usize) {
-    eprintln!(
-        "{}",
-        text(ByteSpan {
-            data: message,
-            size
-        })
-    );
-    std::process::exit(3);
-}
-
 fn install_tables() {
     record_layout_resets();
+    crate::driver::set_blitter_autodetected(true);
     install(
         &Services {
             after_blitter_change,
-            blitter_autodetected: AUTODETECTED.as_ptr(),
             select_blitter,
             ..table()
         },
         &crate::test_tables::SHARED,
-        |grf| {
-            grf.user_error = user_error;
-        },
+        |_| {},
     );
 }
 
@@ -186,7 +172,7 @@ fn grfs_and_fonts_raise_the_depth() {
 fn a_chosen_or_null_blitter_stays() {
     install_tables();
     assert_eq!(switch(BASE8, "null"), (false, vec![]));
-    AUTODETECTED.store(false, Ordering::Relaxed);
+    crate::driver::set_blitter_autodetected(false);
     assert_eq!(switch(BASE8, "32bpp-simple"), (false, vec![]));
 }
 
@@ -236,8 +222,8 @@ fn a_change_the_driver_refuses_returns_to_the_old_blitter() {
 fn a_driver_that_refuses_both_blitters_ends_the_game() {
     crate::services_assert::isolate_test!(
         isolate_test_ends,
-        3,
-        "Failed to reinitialize video driver. Specify a fixed blitter in the config",
+        1,
+        "Error: Failed to reinitialize video driver. Specify a fixed blitter in the config",
     );
     install_tables();
     bind_blitters(false, false);

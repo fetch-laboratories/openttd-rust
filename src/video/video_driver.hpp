@@ -28,7 +28,6 @@
 extern std::vector<Dimension> _resolutions;
 /* Rust's statics (driver.rs, video_driver.rs), read and written in place. */
 extern "C" {
-extern RustVector<uint8_t> _ini_videodriver; ///< The video driver as stored in the configuration file.
 extern Dimension _cur_resolution; ///< The current resolution.
 extern bool _rightclick_emulate; ///< Whether right clicking is emulated.
 extern bool _video_hw_accel; ///< Whether to consider hardware accelerated video drivers on startup.

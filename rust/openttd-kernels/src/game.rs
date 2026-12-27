@@ -156,13 +156,6 @@ pub(crate) fn initialize(unwind: *mut ScriptUnwind) -> Unwound {
     Ok(())
 }
 
-/// [`initialize`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_initialize(unwind: *mut ScriptUnwind) {
-    let _ = initialize(unwind);
-}
-
 /// `Game::StartNew`: start up a new Game Script.
 #[expect(unsafe_code, reason = "the process-wide core and the configuration")]
 pub(crate) fn start_new(unwind: *mut ScriptUnwind) -> Unwound {

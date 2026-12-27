@@ -20,6 +20,7 @@ use crate::base_media_graphics::{
 use crate::base_media_sounds::SoundsSet;
 use crate::blitter::{BlitterKind, blitter_of, get_blitter_factory, get_current_blitter};
 use crate::debug::{Bytes, debug, format};
+use crate::error_func::user_error;
 use crate::fileio_type::Subdirectory;
 use crate::fontcache::spritefontcache::initialize_unicode_glyph_map;
 use crate::fontcache::{clear_font_caches, get_font_aa_state};
@@ -55,8 +56,6 @@ crate::abi::service_table! {
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
         /// `VideoDriver::GetInstance()->AfterBlitterChange()`.
         pub after_blitter_change: extern "C" fn() -> u8,
-        /// `_blitter_autodetected`: was the blitter autodetected or specified by the user?
-        pub blitter_autodetected: *const bool,
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
         pub clear_system_sprites: extern "C" fn(),
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
@@ -90,13 +89,6 @@ pub(crate) fn services() -> &'static Services {
 pub(crate) fn grf_services() -> &'static crate::newgrf_loading::Services {
     // SAFETY: C++ returns its static table.
     unsafe { &*(services().grf)() }
-}
-
-/// `UserError` of a formatted message, which ends the game.
-pub(crate) fn user_error(message: &[u8]) -> ! {
-    (grf_services().user_error)(message.as_ptr(), message.len());
-    /* The native UserErrorI is [[noreturn]]. */
-    std::process::abort()
 }
 
 /// `_missing_extra_graphics`: number of sprites provided by the fallback extra GRF, i.e. missing
@@ -491,11 +483,9 @@ fn get_depth_wanted_by_grf() -> u8 {
 
 /// `SwitchNewGRFBlitter`: check blitter needed by `NewGRF` config and switch if needed. Returns
 /// false when nothing changed, true otherwise.
-#[expect(unsafe_code, reason = "one load of the native flag")]
 fn switch_new_grf_blitter() -> bool {
     // Never switch if the blitter was specified by the user.
-    // SAFETY: The table names the process-wide flag.
-    if !unsafe { services().blitter_autodetected.read() } {
+    if !crate::driver::blitter_autodetected() {
         return false;
     }
 

@@ -562,10 +562,7 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
             if crate::network_frame::frame_counter() > (*cp).frame {
                 /* If we reach here, it means for whatever reason, we've already executed
                  * past the command we need to execute. */
-                crate::error_func::fatal_error(
-                    session.shared(),
-                    "[net] Trying to execute a packet in the past!",
-                );
+                crate::error_func::fatal_error("[net] Trying to execute a packet in the past!");
             }
 
             /* We can execute this command */

@@ -29,7 +29,7 @@ use openttd_core::string_consumer::StringConsumer;
 const ICON_MAX_RECURSE: u32 = 10;
 
 /// `IConsoleInit`.
-fn iconsole_init() {
+pub(crate) fn iconsole_init() {
     console::set_iconsole_output_file(None);
     console::reset_redirects();
 
@@ -41,7 +41,7 @@ fn iconsole_init() {
 }
 
 /// `IConsoleFree`.
-fn iconsole_free() {
+pub(crate) fn iconsole_free() {
     (console::services().gui_free)();
     console::close_console_log_if_active();
 }
@@ -321,20 +321,6 @@ pub(crate) fn iconsole_cmd_exec(
 }
 
 /* Exports for the C++ functions of console_func.h. */
-
-/// `IConsoleInit`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_console_init() {
-    iconsole_init();
-}
-
-/// `IConsoleFree`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_console_free() {
-    iconsole_free();
-}
 
 /// `IConsolePrint`.
 ///

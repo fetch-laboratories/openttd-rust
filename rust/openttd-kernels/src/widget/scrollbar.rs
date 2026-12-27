@@ -77,7 +77,8 @@ fn button_dimension(vertical: bool) -> Dimension {
 }
 
 /// `NWidgetScrollbar::GetVerticalDimension`: the size of a button of a vertical scrollbar.
-pub(super) fn get_vertical_dimension() -> Dimension {
+#[must_use]
+pub fn get_vertical_dimension() -> Dimension {
     button_dimension(true)
 }
 
@@ -251,7 +252,7 @@ fn clamp_to_size_type(value: usize) -> i32 {
 /// `Scrollbar`.
 impl ScrollbarRef {
     /// `SetStepSize`: set the distance to scroll when using the buttons or the wheel.
-    pub(crate) fn set_step_size(self, stepsize: usize) {
+    pub fn set_step_size(self, stepsize: usize) {
         native_assert!(stepsize > 0);
 
         self.store_stepsize(clamp_to_size_type(stepsize));
@@ -271,7 +272,7 @@ impl ScrollbarRef {
     /// `SetCapacity`: set the capacity of visible elements.
     ///
     /// Note: updates the position if needed.
-    pub(crate) fn set_capacity(self, capacity: usize) {
+    pub fn set_capacity(self, capacity: usize) {
         native_assert!(capacity < MAX_SIZE_TYPE as usize);
 
         self.store_cap(clamp_to_size_type(capacity));
@@ -312,7 +313,7 @@ impl ScrollbarRef {
     /// `UpdatePosition`: updates the position of the first visible element by the given amount of
     /// a stepping unit. If the position would be too low or high it will be clamped appropriately.
     /// Returns true iff the position has changed.
-    pub(crate) fn update_position(self, difference: i32, unit: ScrollbarStepping) -> bool {
+    pub fn update_position(self, difference: i32, unit: ScrollbarStepping) -> bool {
         if difference == 0 {
             return false;
         }

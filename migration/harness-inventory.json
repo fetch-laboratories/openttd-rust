@@ -214,6 +214,7 @@
   "gui-config-errors",
   "gui-depots",
   "gui-drawing",
+  "gui-drop-down",
   "gui-editor-split",
   "gui-editor-toolbar",
   "gui-extra-viewport",

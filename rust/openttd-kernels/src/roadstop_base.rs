@@ -12,7 +12,6 @@
 //! which every access here relies on.
 
 use crate::pool::{PoolCore, RecordPool, pool_record};
-use crate::services::Services;
 use crate::station_type::RoadStopID;
 use crate::tile_type::TileIndex;
 
@@ -92,8 +91,8 @@ impl RoadStop {
     }
 
     /// `new RoadStop(tile)`.
-    pub(crate) fn create(shared: &Services, tile: TileIndex) -> *mut Self {
-        ROADSTOP_POOL.allocate(shared, |index| Self::new(index, tile))
+    pub(crate) fn create(tile: TileIndex) -> *mut Self {
+        ROADSTOP_POOL.allocate(|index| Self::new(index, tile))
     }
 
     /// `delete this`: the stop is dead afterwards.

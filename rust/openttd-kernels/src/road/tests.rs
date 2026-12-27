@@ -644,7 +644,7 @@ mod controller {
             let previous_animation = crate::animated_tile::exchange(animation);
 
             assert!(ROADSTOP_POOL.can_allocate(1));
-            let stop = RoadStop::create(&SHARED, TILE);
+            let stop = RoadStop::create(TILE);
             // SAFETY: The fresh stop.
             unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
             base_station_base::set_bus_stops(station, stop);

@@ -798,7 +798,7 @@ pub(crate) fn start_new_game(s: &Services) {
 /// - `last_ottd_rev`: `OpenTTD` `NewGRF` version from the binary that saved the savegame last.
 /// - `ever_modified`: max value of 'modified' from all binaries that ever saved this savegame.
 /// - `removed_newgrfs`: set to true if any `NewGRFs` have been removed.
-fn info(last_ottd_rev: &mut u32, ever_modified: &mut u8, removed_newgrfs: &mut bool) {
+pub(crate) fn info(last_ottd_rev: &mut u32, ever_modified: &mut u8, removed_newgrfs: &mut bool) {
     for lc in changes() {
         match lc {
             LoggedChange::Revision(rev) => {
@@ -856,13 +856,6 @@ pub extern "C" fn openttd_rust_gamelog_stop_any_action() {
     stop_any_action();
 }
 
-/// `_gamelog.Reset()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_reset() {
-    reset();
-}
-
 /// `_gamelog.Setting(name, oldval, newval)`.
 ///
 /// # Safety
@@ -885,17 +878,6 @@ pub unsafe extern "C" fn openttd_rust_gamelog_grf_update(
     newc: *const GRFConfigList,
 ) {
     grf_update(oldc, newc);
-}
-
-/// `_gamelog.Info(last_ottd_rev, ever_modified, removed_newgrfs)`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_info(
-    last_ottd_rev: &mut u32,
-    ever_modified: &mut u8,
-    removed_newgrfs: &mut bool,
-) {
-    info(last_ottd_rev, ever_modified, removed_newgrfs);
 }
 
 #[cfg(test)]

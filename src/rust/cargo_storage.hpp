@@ -17,7 +17,7 @@ bool CanAllocateCargoPacket(size_t count) { return openttd_rust_pool_can_allocat
 /** A new cargo packet of the pool, as loading an old save makes one. */
 CargoPacket *NewCargoPacket(uint16_t count, uint16_t periods_in_transit, StationID first_station, TileIndex source_xy, Money feeder_share)
 {
-	return openttd_rust_cargo_packet_new(&_rust_shared_services, count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
+	return openttd_rust_cargo_packet_new(count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
 }
 
 template <class Tinst, class Tcont>

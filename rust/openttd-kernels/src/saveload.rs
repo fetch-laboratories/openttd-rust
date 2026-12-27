@@ -1242,8 +1242,7 @@ fn write_uint64(x: u64) {
     write_uint32(x as u32);
 }
 
-/// `_sl_version`: the major savegame version identifier. C++ prints it.
-#[unsafe(export_name = "_sl_version")]
+/// `_sl_version`: the major savegame version identifier.
 static SL_VERSION: GameState<SaveLoadVersion> = GameState::new(SaveLoadVersion::SL_MIN_VERSION);
 /// `_sl_minor_version`: the minor savegame version, DO NOT USE!
 static SL_MINOR_VERSION: GameState<u8> = GameState::new(0);
@@ -1280,7 +1279,7 @@ fn set_minor_version(minor_version: u8) {
 }
 
 /// `_sl_version`.
-fn version() -> SaveLoadVersion {
+pub(crate) fn version() -> SaveLoadVersion {
     // SAFETY: As `set_version`.
     unsafe { *SL_VERSION.get() }
 }

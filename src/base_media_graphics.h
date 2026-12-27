@@ -35,6 +35,4 @@ struct GraphicsSet : BaseSet<OpenTTDGraphicsSet> {
 /** All data/functions related with replacing the base graphics. */
 class BaseGraphics : public BaseMedia<GraphicsSet, OpenTTDBaseSetKind::Graphics> {};
 
-extern "C" const OpenTTDBaseGraphicsIni _base_graphics_ini_data; ///< Values loaded from config file. Rust owns them (base_media_graphics.rs).
-
 #endif /* BASE_MEDIA_BASE_H */

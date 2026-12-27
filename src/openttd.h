@@ -11,7 +11,6 @@
 #define OPENTTD_H
 
 #include <atomic>
-#include <chrono>
 #include "core/enum_type.hpp"
 
 /** Mode which defines the state of the game. */
@@ -52,23 +51,6 @@ enum DisplayOptions : uint8_t {
 	DO_SHOW_COMPETITOR_SIGNS = 7, ///< Display signs, station names and waypoint names of opponent companies. Buoys and oilrig-stations are always shown, even if this option is turned off.
 };
 
-struct GameSessionStats {
-	std::chrono::steady_clock::time_point start_time; ///< Time when the current game was started.
-};
-
-extern GameSessionStats _game_session_stats;
-
-/* The unique ID of the savegame, _game_session_stats.savegame_id; Rust stores it (session.rs). */
-/* Size of the last saved savegame in bytes, _game_session_stats.savegame_size; 0 is returned if not saved yet. */
-extern "C" uint8_t openttd_rust_savegame_size(size_t *size);
-extern "C" const uint8_t *openttd_rust_savegame_id(size_t *length);
-/** @return The unique ID of the savegame. */
-inline std::string GetSavegameId()
-{
-	size_t length;
-	const uint8_t *data = openttd_rust_savegame_id(&length);
-	return std::string(reinterpret_cast<const char *>(data), length);
-}
 /* Rust's statics (session.rs and openttd.rs), which both languages read and write in place. Threads
  * besides the game's, and a signal handler, use _exit_game. */
 extern "C" std::atomic<bool> _exit_game;
@@ -97,8 +79,8 @@ extern "C" PauseModes _pause_mode; ///< The current pause mode; Rust's static (s
 void AskExitGame();
 void AskExitToGameMenu();
 
-int openttd_main(std::span<std::string_view> arguments);
-void StateGameLoop();
+struct OpenTTDByteSpan;
+int openttd_main(std::span<const OpenTTDByteSpan> arguments);
 void HandleExitGameRequest();
 
 void SwitchToMode(SwitchMode new_mode);

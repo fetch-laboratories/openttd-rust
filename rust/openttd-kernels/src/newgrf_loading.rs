@@ -347,8 +347,6 @@ crate::abi::service_table! {
         pub(crate) stations: *const crate::station_definitions::Services,
         /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
         pub(crate) update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
-        /// `UserError("{}", message)`, which does not return.
-        pub(crate) user_error: extern "C" fn(*const u8, usize),
     }
 }
 
@@ -2608,7 +2606,7 @@ pub(crate) fn load_new_grf_file(
             let name = unsafe { filename_view(config).bytes() };
             let message =
                 crate::debug::format(format_args!("File '{}' lost in cache.\n", Bytes(name)));
-            (s.user_error)(message.as_ptr(), message.len());
+            crate::error_func::user_error(&message);
         }
         // SAFETY: As above.
         if stage == GrfLoadingStage::GLS_RESERVE
