@@ -11,6 +11,7 @@
 //! are C++, and so are the depot and the inspect window, which show pictures through the exports.
 
 use crate::aircraft_gui::{draw_aircraft_details, draw_aircraft_image};
+use crate::dropdown::show_drop_down_menu;
 use crate::roadveh_gui::{draw_road_veh_details, draw_road_veh_image};
 use crate::ship_gui::{draw_ship_details, draw_ship_image};
 use crate::train_gui::{
@@ -38,8 +39,8 @@ use openttd_kernels::gui_api::{
     get_string_bounding_box, get_string_list_bounding_box, get_vehicle_palette, gui_show_tooltips,
     gui_zoom, is_valid_cargo_type, local_company, maxdim, move_cursor_sprites, new_window,
     pack_engine_name_d_param, pack_velocity, push_cursor_sprite, road, settings_game,
-    shift_pressed, show_drop_down_menu, to_percent16, train, update_cursor_size,
-    using_wallclock_units, widget_dimensions,
+    shift_pressed, to_percent16, train, update_cursor_size, using_wallclock_units,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{not_reached, shared};

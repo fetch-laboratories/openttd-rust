@@ -924,7 +924,7 @@ pub fn gui_show_tooltips(
     (openers().gui_show_tooltips)(parent, text.span(), close_tooltip.to_underlying());
 }
 
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
+pub(crate) static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The bound native table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
@@ -988,7 +988,11 @@ pub struct WindowRef(NonNull<WindowRecord>);
 
 impl WindowRef {
     /// The window at an address, which is not null.
-    pub(crate) const fn new(window: *mut WindowRecord) -> Self {
+    ///
+    /// # Panics
+    /// The address is null.
+    #[must_use]
+    pub const fn new(window: *mut WindowRecord) -> Self {
         Self::from_ptr(window).expect("a widget is sized, drawn and clicked in a window")
     }
 
@@ -1001,26 +1005,27 @@ impl WindowRef {
     }
 
     /// The address of the record.
-    pub(crate) const fn as_ptr(self) -> *mut WindowRecord {
+    #[must_use]
+    pub const fn as_ptr(self) -> *mut WindowRecord {
         self.0.as_ptr()
     }
 
     record_accessors! {
         self => self.0.as_ptr();
         /// x position of left edge of the window
-        both left, set_left: i32;
+        @public both left, set_left: i32;
         /// y position of top edge of the window
-        both top, set_top: i32;
+        @public both top, set_top: i32;
         /// width of the window (number of pixels to the right in x direction)
         both width, set_width: i32;
         /// Height of the window (number of pixels down in y direction)
-        both height, set_height: i32;
+        @public both height, set_height: i32;
         /// Window number within the window class
         @public both window_number, set_window_number: WindowNumber;
         /// Window class
         both window_class, set_window_class: WindowClass;
         /// Window flags
-        both flags, set_flags: WindowFlags;
+        @public both flags, set_flags: WindowFlags;
         /// Set if window has been resized.
         both scheduled_resize, set_scheduled_resize: bool;
         /// The owner of the content shown in this window.
@@ -1085,7 +1090,11 @@ impl WindowRef {
     }
 
     /// `GetWidget<NWidgetCore>`, of a widget that the window has.
-    fn core_widget(self, widnum: WidgetID) -> WidgetRef {
+    ///
+    /// # Panics
+    /// The window has no such widget.
+    #[must_use]
+    pub fn core_widget(self, widnum: WidgetID) -> WidgetRef {
         let widget = self.widget(widnum).expect("the window has the widget");
         native_assert!(widget.widget_class().is_core());
         widget
@@ -1118,13 +1127,28 @@ impl WindowRef {
 
     /// `w->parent`: the parent window, if there is one.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn parent(self) -> Option<Self> {
+    #[must_use]
+    pub fn parent(self) -> Option<Self> {
         read_field!(self.as_ptr(), parent).window()
     }
 
+    /// `w->parent = parent`.
+    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
+    pub fn set_parent(self, parent: Self) {
+        write_field!(
+            self.as_ptr(),
+            parent,
+            NativeWindow::from_window(Some(parent))
+        );
+    }
+
     /// `w->window_desc`: window description.
+    ///
+    /// # Panics
+    /// The window has no description.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn window_desc(self) -> WindowDescRef {
+    #[must_use]
+    pub fn window_desc(self) -> WindowDescRef {
         WindowDescRef::from_ptr(read_field!(self.as_ptr(), window_desc))
             .expect("every window has a description")
     }
@@ -1237,7 +1261,7 @@ impl WindowRef {
     }
 
     /// `DrawWidget`: draw the contents of a nested widget in its rectangle `r`.
-    pub(crate) fn draw_widget(self, r: Rect, widget: WidgetID) {
+    pub fn draw_widget(self, r: Rect, widget: WidgetID) {
         (self.callbacks().draw_widget)(self.as_ptr(), &raw const r, widget);
     }
 
@@ -1265,7 +1289,7 @@ impl WindowRef {
     }
 
     /// `OnMouseLoop`: called for every mouse loop run, which is at least once per (game) tick.
-    pub(crate) fn on_mouse_loop(self) {
+    pub fn on_mouse_loop(self) {
         (self.callbacks().on_mouse_loop)(self.as_ptr());
     }
 
@@ -1333,15 +1357,38 @@ impl WindowRef {
     /// `OnClick`: a click with the left mouse button has been made on the window. `pt` is the point
     /// inside the window that has been clicked, and `click_count` the number of fast consecutive
     /// clicks at same position.
-    pub(crate) fn on_click(self, pt: Point, widget: WidgetID, click_count: i32) {
+    pub fn on_click(self, pt: Point, widget: WidgetID, click_count: i32) {
         (self.callbacks().on_click)(self.as_ptr(), pt, widget, click_count);
     }
 
     /// `OnDropdownSelect`: a dropdown option associated to this window has been selected. `widget`
     /// is the button that the dropdown is associated with, and `index` the element that is
     /// selected.
-    pub(crate) fn on_dropdown_select(self, widget: WidgetID, index: i32, click_result: i32) {
+    pub fn on_dropdown_select(self, widget: WidgetID, index: i32, click_result: i32) {
         (self.callbacks().on_dropdown_select)(self.as_ptr(), widget, index, click_result);
+    }
+
+    /// `OnDropdownClose`: a dropdown window associated to this window has been closed. `pt` is the
+    /// point inside the window the mouse resides on after closure, and `instant_close` whether the
+    /// dropdown was configured to close on mouse up.
+    pub fn on_dropdown_close(
+        self,
+        pt: Point,
+        widget: WidgetID,
+        index: i32,
+        click_result: i32,
+        instant_close: bool,
+    ) {
+        let close = self.callbacks().on_dropdown_close;
+        let instant_close = instant_close.into();
+        close(
+            self.as_ptr(),
+            pt,
+            widget,
+            index,
+            click_result,
+            instant_close,
+        );
     }
 
     /// `UpdateWidgetSize`: update size and resize step of a widget in the window.
@@ -1369,7 +1416,7 @@ impl WindowRef {
 
     /// `FindWindowPlacementAndResize`: resize window towards the default size, and move it where
     /// it is visible.
-    pub(crate) fn find_window_placement_and_resize(
+    pub fn find_window_placement_and_resize(
         self,
         def_width: i32,
         def_height: i32,

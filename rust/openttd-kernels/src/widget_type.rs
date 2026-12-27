@@ -213,7 +213,8 @@ impl WidgetType {
     }
 
     /// `self & WWT_MASK`: the type that a pushable widget type is made from.
-    pub(crate) const fn masked(self) -> Self {
+    #[must_use]
+    pub const fn masked(self) -> Self {
         Self(self.0 & Self::WWT_MASK)
     }
 }
@@ -304,11 +305,13 @@ pub struct NWidContainerFlags(u8);
 impl_enum_bitset!(NWidContainerFlags, NWidContainerFlag, u8; EMPTY, from_element, test);
 
 /// `StackedZeroSizePlanes`: display planes with zero size for a stacked widget.
-pub(crate) mod stacked_zero_size_planes {
+pub mod stacked_zero_size_planes {
     /// Display plane with zero size horizontally, and filling and resizing vertically.
     pub(crate) const SZSP_VERTICAL: i32 = i32::MAX / 2;
     /// Display plane with zero size vertically, and filling and resizing horizontally.
     pub(crate) const SZSP_HORIZONTAL: i32 = SZSP_VERTICAL + 1;
+    /// Display plane with zero size in both directions (none filling and resizing).
+    pub const SZSP_NONE: i32 = SZSP_HORIZONTAL + 1;
     /// First zero-size plane.
     pub(crate) const SZSP_BEGIN: i32 = SZSP_VERTICAL;
 }
@@ -934,7 +937,7 @@ impl WidgetRef {
         /// Class of the widget.
         get widget_class: NWidgetClass;
         /// Type of the widget / nested widget.
-        get r#type: WidgetType;
+        @public get r#type: WidgetType;
         /// Index of the nested widget (`INVALID_WIDGET` means 'not used').
         get index: WidgetID;
         @private set parent, set_parent: *mut WidgetRecord;
@@ -997,7 +1000,7 @@ impl WidgetRef {
         /// Index of an attached scrollbar.
         both scrollbar_index, set_scrollbar_index: WidgetID;
         /// Colour of this widget.
-        get colour: Colours;
+        @public both colour, set_colour: Colours;
         /// Colour of highlight.
         get highlight_colour: TextColour;
         /// Colour of text within widget.
@@ -1063,7 +1066,7 @@ impl WidgetRef {
     }
 
     /// `disp_flags.Set`: set a flag.
-    pub(crate) fn set_disp_flag(self, flag: NWidgetDisplayFlag) {
+    pub fn set_disp_flag(self, flag: NWidgetDisplayFlag) {
         self.set_disp_flags(self.disp_flags().set(flag));
     }
 
@@ -1073,7 +1076,8 @@ impl WidgetRef {
     }
 
     /// `GetCurrentRect`: the place of the widget in its window.
-    pub(crate) fn get_current_rect(self) -> Rect {
+    #[must_use]
+    pub fn get_current_rect(self) -> Rect {
         let edge = |start: i32, size: u32| start.wrapping_add_unsigned(size).wrapping_sub(1);
         Rect {
             left: self.pos_x(),
@@ -1084,7 +1088,7 @@ impl WidgetRef {
     }
 
     /// `SetLowered`: lower or raise the widget.
-    pub(crate) fn set_lowered(self, lowered: bool) {
+    pub fn set_lowered(self, lowered: bool) {
         let flags = self.disp_flags();
         self.set_disp_flags(if lowered {
             flags.set(NWidgetDisplayFlag::Lowered)
@@ -1267,8 +1271,7 @@ impl ScrollbarRef {
         @public get cap: i32;
         set cap, store_cap: i32;
         /// `GetPosition`: index of first visible item of the list.
-        @public get pos: i32;
-        set pos, store_pos: i32;
+        @public both pos, store_pos: i32;
         /// Distance to scroll, when pressing the buttons or using the wheel.
         both stepsize, store_stepsize: i32;
         /// `IsVertical`: whether the scrollbar is vertical.

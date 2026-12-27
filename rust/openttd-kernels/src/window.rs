@@ -323,7 +323,8 @@ impl WindowRef {
 
     /// `FindChildWindow`: find the window whose parent pointer points to this window. `wc` is the
     /// window class of the window to find; `WC_INVALID` if class does not matter.
-    pub(crate) fn find_child_window(self, wc: WindowClass) -> Option<Self> {
+    #[must_use]
+    pub fn find_child_window(self, wc: WindowClass) -> Option<Self> {
         windows_from_back().find(|v| {
             (wc == WindowClass::WC_INVALID || wc == v.window_class()) && v.parent() == Some(self)
         })
@@ -357,7 +358,7 @@ impl WindowRef {
 
     /// `Window::Close`: hide the window and all its child windows, and mark them for a later
     /// deletion.
-    pub(crate) fn base_close(self) {
+    pub fn base_close(self) {
         // Don't close twice.
         if self.closed() {
             return;

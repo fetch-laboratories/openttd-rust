@@ -218,15 +218,6 @@ void VehicleEnterDepot(Vehicle *v)
 }
 
 /**
- * Update the position of the vehicle. This will update the hash that tells
- *  which vehicles are on a tile.
- */
-void Vehicle::UpdatePosition()
-{
-	openttd_rust_occupancy_update(&GetRustSharedServices(), RustVehicle(this), false);
-}
-
-/**
  * Call the tile callback function for a vehicle entering a tile
  * @param v    Vehicle entering the tile
  * @param tile Tile entered

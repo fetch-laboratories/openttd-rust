@@ -14,6 +14,7 @@
 mod aircraft_gui;
 #[cfg(test)]
 mod desc_text;
+mod dropdown;
 mod roadveh_gui;
 mod ship_gui;
 mod signs_gui;
@@ -27,6 +28,7 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 /// description among those of that file, from 0, and the description. Whoever ports a window adds
 /// its row. `desc_text.rs` compares each with the original's.
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
+    ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     (

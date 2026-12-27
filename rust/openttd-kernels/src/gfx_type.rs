@@ -168,6 +168,8 @@ impl TextColour {
     pub const TC_WHITE: Self = Self(0x0C);
     /// `TC_LIGHT_BLUE`.
     pub const TC_LIGHT_BLUE: Self = Self(0x0D);
+    /// `TC_GREY`.
+    pub const TC_GREY: Self = Self(0x0E);
     /// `TC_BLACK`.
     pub const TC_BLACK: Self = Self(0x10);
     /// `TC_END`: used for iterations.
@@ -190,6 +192,11 @@ impl TextColour {
     /// `HasFlag(self, flag)`: whether a flag is set.
     pub(crate) const fn has_flag(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
+    }
+
+    /// `self | flag`.
+    pub(crate) const fn with_flag(self, flag: Self) -> Self {
+        Self(self.0 | flag.0)
     }
 
     /// The colour without its three flags.
