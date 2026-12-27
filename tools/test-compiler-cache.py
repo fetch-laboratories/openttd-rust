@@ -401,15 +401,24 @@ class CompileCheckCacheTests(unittest.TestCase):
         (root / "overlay/record.h").write_text("#error the worktree's\n")
         self.enterContext(patch.dict(os.environ, PROBE_COMPILE_ONLY="fresh"))
         # Its re-check: CPLUS_INCLUDE_PATH, which GCC reads as -isystem folders.
+        # Its closure check: a host without ccache.
         for variable in ("CPATH", "CPLUS_INCLUDE_PATH"):
-            with self.subTest(variable=variable):
-                console_adapter.console_adapter(
-                    build,
-                    root / ".local/adapter",
-                    self.env | {variable: "overlay"},
-                    root / "tools/fixture.cpp",
-                    "fixture",
-                )
+            for ccache in (True, False):
+                with (
+                    self.subTest(variable=variable, ccache=ccache),
+                    patch.object(
+                        probe.shutil,
+                        "which",
+                        side_effect=shutil.which if ccache else lambda *_, **__: None,
+                    ),
+                ):
+                    console_adapter.console_adapter(
+                        build,
+                        root / ".local/adapter",
+                        self.env | {variable: "overlay"},
+                        root / "tools/fixture.cpp",
+                        "fixture",
+                    )
         # A relative path in the command itself keeps the build's folder too.
         self.assertEqual(
             probe.compile_folder(["ccache", "g++", "-Ioverlay", "/a.cpp"], build),
@@ -418,6 +427,9 @@ class CompileCheckCacheTests(unittest.TestCase):
         self.assertEqual(
             probe.compile_folder(["ccache", "g++", f"-I{build}", "/a.cpp"], build),
             root,
+        )
+        self.assertEqual(
+            probe.compile_folder(["g++", f"-I{build}", "/a.cpp"], build), build
         )
 
     def test_a_warning_is_replayed_on_a_hit(self) -> None:

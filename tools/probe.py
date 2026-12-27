@@ -177,16 +177,18 @@ VALUE_OPTIONS = ("-x", "-MT", "-MQ", "-Xpreprocessor", "-Xassembler")
 
 
 def compile_folder(argv: Sequence[str], cwd: Path) -> Path:
-    """Where a compile through ccache runs: from the worktree when it would run
-    outside it and names every path absolutely, so nothing it reads moves.
+    """Where a compile runs: through ccache, from the worktree when it would run
+    outside it and names every path absolutely, so nothing it reads moves;
+    otherwise where it was.
 
     ccache's base_dir writes the worktree's paths relative to the folder a
     compile runs in; from outside the worktree each one names the worktree, so
     no other worktree's entry ever matched (#1572)."""
-    if cwd.resolve().is_relative_to(ROOT.resolve()):
+    # Only ccache's key needs the move: a compile without it stays where it is.
+    if Path(argv[0]).name != "ccache" or cwd.resolve().is_relative_to(ROOT.resolve()):
         return cwd
     # The launcher and the compiler: PATH finds a bare name, the folder any other.
-    programs = 2 if Path(argv[0]).name == "ccache" else 1
+    programs = 2
     if any("/" in name and not os.path.isabs(name) for name in argv[:programs]):
         return cwd
     arguments = iter(argv[programs:])
