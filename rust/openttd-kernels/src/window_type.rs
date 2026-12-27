@@ -156,6 +156,8 @@ impl WindowClass {
     /// Build industry.
     pub const WC_BUILD_INDUSTRY: Self = Self(62);
     /// Landscape generation (in Scenario Editor).
+    pub const WC_SCEN_LAND_GEN: Self = Self(64);
+    /// Landscape generation (in Scenario Editor).
     pub const WC_GENERATE_LANDSCAPE: Self = Self(65);
     /// Progress report of landscape generation; window numbers: 0 =
     /// `GenerationProgressWidgets`, 1 = `ScanProgressWidgets`.
@@ -206,6 +208,8 @@ impl WindowClass {
     pub const WC_CUSTOM_CURRENCY: Self = Self(92);
     /// Console.
     pub const WC_CONSOLE: Self = Self(95);
+    /// Bootstrap.
+    pub const WC_BOOTSTRAP: Self = Self(96);
     /// Highscore.
     pub const WC_HIGHSCORE: Self = Self(97);
     /// Endscreen.

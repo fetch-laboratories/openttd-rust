@@ -9,8 +9,9 @@ and refuses a review beyond what docs/workflow.md's Review gives a PR: a second
 whole-PR review of one kind, a second re-check after an accepted one, or any
 review after the third round (ADR 0059). The first stage is one round and each
 later review another. A re-check waits for every first-stage report, and a
-closure check for its re-check's. --override passes any limit, logged with its
-reason.
+closure check for its re-check's. --override passes any other limit, logged
+with its reason; no review starts after the third round (ADR 0059), where root
+reads what is left and accepts pending cleanup records itself (#1574).
 
 A start holds its place until its report lands: --again prints the same call
 for a dispatch that failed, and --release frees a start whose reviewer ended
@@ -66,7 +67,7 @@ PROVIDERS = {
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
 HELP = """Print the delegate_task call that starts one reviewer of a PR, on the
 review row of docs/team.md with a fixed message for its kind, or refuse a
-review beyond the PR's limits (--override passes any limit).
+review beyond the PR's limits (--override passes any but the three rounds).
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
 records (the acceptance of any pending cleanup record or unsafe_code item at the head)."""
@@ -198,12 +199,16 @@ def round_refusal(
     kind: str, earlier: list[Review], required: tuple[str, ...] = FIRST_STAGE
 ) -> str | None:
     """Why a review after the third round is refused, or None. A required
-    first-stage review belongs to the first round whenever it starts."""
-    if kind in required or rounds((r.stage for r in earlier), required) < ROUNDS:
+    first-stage review that has yet to start belongs to the first round
+    whenever it starts; a second one of its kind is a later round."""
+    stages = [r.stage for r in earlier]
+    first = kind in required and kind not in stages
+    if first or rounds(stages, required) < ROUNDS:
         return None
     return (
         f"a review after its {ROUNDS} rounds ({', '.join(r.name for r in earlier)}): "
-        "fix the last findings, and root reads what is left (docs/workflow.md, Review)"
+        "fix the last findings, and root reads what is left and accepts any "
+        "pending cleanup record itself (docs/workflow.md, Review)"
     )
 
 
@@ -640,6 +645,12 @@ def again(
         if kind == "recheck"
         else recheck_open(kind, earlier)
     )
+    # A start reserved past the third round, as an older CLI allowed, is
+    # printed again by no override either (ADR 0059). Every other review and
+    # start counts, whatever order a report's posting time gives it.
+    others = [r for r in earlier if r.name != waiting[0]["name"]]
+    if late := round_refusal(kind, others, facts.required):
+        pass_limit(pr, waiting[0]["name"], facts.head, late, None)
     pass_limit(pr, waiting[0]["name"], facts.head, found, override)
     print(json.dumps(waiting[0]["call"], indent=1))
     print(
@@ -694,8 +705,12 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         ]
         asked = Start(kind, name, args.commits or [], findings)
         found = refusal(pr, kind, earlier, facts.required)
-        if found and args.override is None:
-            pass_limit(pr, name, facts.head, found, None)
+        # ADR 0059 holds whatever the reason: --override passes no round.
+        late = round_refusal(kind, earlier, facts.required)
+        if found and (args.override is None or late):
+            pass_limit(
+                pr, name, facts.head, found if args.override is None else late, None
+            )
         if kind == "recheck" and not findings:
             raise ValueError(
                 f"PR #{pr} has no first-stage report for a re-check to check"
@@ -762,8 +777,8 @@ def register(commands: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--override",
         metavar="REASON",
-        help="start past any review limit; logged with REASON. For root, or an "
-        "agent root authorizes",
+        help="start past a review limit other than the three rounds; logged "
+        "with REASON. For root, or an agent root authorizes",
     )
     parser.add_argument(
         "--again",

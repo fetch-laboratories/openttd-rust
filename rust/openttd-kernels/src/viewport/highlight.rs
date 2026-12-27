@@ -697,9 +697,7 @@ fn set_viewport_catchment_town(t: *mut Town, sel: bool) {
 }
 
 /// `TileHighlightData::Reset`: reset tile highlighting.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_tile_highlight_reset() {
+pub(crate) fn reset_tile_highlight() {
     THD.set_pos(Point { x: 0, y: 0 });
     THD.set_new_pos(Point { x: 0, y: 0 });
 }

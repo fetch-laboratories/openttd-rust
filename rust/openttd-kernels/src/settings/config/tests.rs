@@ -12,6 +12,7 @@ use crate::script_info::ScriptInfoKind;
 use crate::settings_table::{SERVICES, Services};
 use crate::stdio::ottd2fs;
 use crate::test_kit::{TestDir, leak};
+use crate::window_openers::{Openers, openttd_rust_window_openers_bind};
 use std::sync::atomic::Ordering;
 
 extern "C" fn revision() -> *const RevisionVariables {
@@ -23,14 +24,7 @@ extern "C" fn revision() -> *const RevisionVariables {
     }))
 }
 extern "C" fn session() -> &'static crate::session::Services {
-    extern "C" fn world() -> *const crate::genworld::WorldServices {
-        std::ptr::from_ref(leak(crate::genworld::WorldServices {
-            show_error,
-            ..crate::test_tables::WORLD
-        }))
-    }
     leak(crate::session::Services {
-        world,
         ..crate::test_tables::SESSION
     })
 }
@@ -40,7 +34,7 @@ extern "C" fn write(_: *mut IniLoadFile) {}
 extern "C" fn schedule(_: ByteSpan, detailed_msg: ByteSpan) {
     record(format!("schedule {}", text_of(detailed_msg)));
 }
-extern "C" fn show_error() {
+extern "C" fn show_first_error() {
     record("show the first error");
 }
 
@@ -50,6 +44,13 @@ fn install(dir: &TestDir) {
     crate::gfxinit::testing::install_default();
     crate::news_func::testing::take();
     crate::window_func::testing::bind();
+    // SAFETY: The table is leaked.
+    unsafe {
+        openttd_rust_window_openers_bind(leak(Openers {
+            show_first_error,
+            ..Openers::TEST_TABLE
+        }));
+    }
     for kind in [ScriptInfoKind::AI_INFO, ScriptInfoKind::GAME_INFO] {
         registry(kind, &[]);
     }

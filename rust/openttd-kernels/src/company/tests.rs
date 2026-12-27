@@ -1014,6 +1014,7 @@ mod startup_tests {
                 );
                 "chat"
             }
+            Effect::CloseConstructionWindows => "construction",
             Effect::InvalidateWindowClassesData(..) => "classes",
             _ => "window",
         };
@@ -1162,9 +1163,6 @@ mod startup_tests {
             tcp: std::ptr::null_mut(),
         }))
     }
-    extern "C" fn close_construction() {
-        trace("construction");
-    }
 
     use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
@@ -1230,7 +1228,6 @@ mod startup_tests {
             network_server: server,
             allocate_company: allocate,
             network_admin_company_new: admin_new,
-            close_construction_windows: close_construction,
             ..COMPANY
         });
         // Style 1 with valid bits of its own.

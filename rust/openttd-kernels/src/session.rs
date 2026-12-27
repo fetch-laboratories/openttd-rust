@@ -51,6 +51,7 @@ use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_WARNING_FALLBACK_SOUNDSET,
 };
+use crate::window::opening::reset_window_system;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
@@ -705,7 +706,7 @@ impl<'a> Session<'a> {
         }
 
         /* Setup main window */
-        (self.world().reset_windows)();
+        reset_window_system();
         (self.world().setup_windows)();
 
         /* Load the default opening screen savegame */
@@ -1135,7 +1136,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_LOAD_GAME => {
                 // Load game, Play Scenario
                 crate::newgrf_config::reset_grf_config(true);
-                (self.world().reset_windows)();
+                reset_window_system();
 
                 let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::GM_NORMAL) else {
                     self.actions().push(Resume::SwitchLoad(GameMode::GM_NORMAL));

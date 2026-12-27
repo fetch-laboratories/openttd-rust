@@ -174,7 +174,7 @@ pub(crate) fn remove_text_effect(te_id: TextEffectID) {
 }
 
 /// The callback of `move_all_text_effects_interval`: slowly move text effects upwards.
-fn move_all_text_effects(count: u32) {
+pub(crate) fn move_all_text_effects(count: u32) {
     if pause_mode().any()
         && game_mode() != GameMode::GM_EDITOR
         && settings_game().construction.command_pause_level.get()
@@ -345,13 +345,6 @@ pub unsafe extern "C" fn openttd_rust_add_rising_text(msg: ByteSpan, center: i32
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_init_text_effects() {
     init_text_effects();
-}
-
-/// The callback of `move_all_text_effects_interval`, a timer that C++ declares.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_move_all_text_effects(count: u32) {
-    move_all_text_effects(count);
 }
 
 /// What a test sees of the text effects.

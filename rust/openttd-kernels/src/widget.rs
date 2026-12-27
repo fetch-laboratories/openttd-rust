@@ -114,6 +114,7 @@ mod scrollbar;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use parts::make_window_nwidget_tree;
 pub(crate) use scrollbar::setting_button_size;
 
 /// `GetScaledSpriteSize`: scale sprite size for GUI. Offset is ignored.
@@ -206,14 +207,14 @@ static LEAF_DIMENSIONS: GameState<LeafDimensions> = GameState::new(LeafDimension
 
 /// The cached sizes.
 #[expect(unsafe_code, reason = "copies this module's variable")]
-fn leaf_dimensions() -> LeafDimensions {
+pub(crate) fn leaf_dimensions() -> LeafDimensions {
     // SAFETY: The contract of `widget_type.rs`; the copy takes no reference.
     unsafe { LEAF_DIMENSIONS.get().read() }
 }
 
 /// Replace the cached sizes.
 #[expect(unsafe_code, reason = "a store to this module's variable")]
-fn store_leaf_dimensions(dimensions: LeafDimensions) {
+pub(crate) fn store_leaf_dimensions(dimensions: LeafDimensions) {
     // SAFETY: The contract of `widget_type.rs`; the store takes no reference.
     unsafe { LEAF_DIMENSIONS.get().write(dimensions) };
 }
@@ -221,6 +222,12 @@ fn store_leaf_dimensions(dimensions: LeafDimensions) {
 /// `NWidgetLeaf::InvalidateDimensionCache`: reset the cached dimensions.
 fn invalidate_leaf_dimension_cache() {
     store_leaf_dimensions(LeafDimensions::UNKNOWN);
+}
+
+/// Reset the cached dimensions of the leaves and of the scrollbars.
+pub(crate) fn invalidate_dimension_caches() {
+    invalidate_leaf_dimension_cache();
+    scrollbar::invalidate_dimension_cache();
 }
 
 /// The cached size of a box, which is measured and padded first if its width is still zero.
@@ -661,7 +668,7 @@ impl WidgetRef {
     }
 
     /// `AdjustPaddingForZoom`: scale the unscaled sizes of the widget and of all widgets below it.
-    fn adjust_padding_for_zoom(self) {
+    pub(crate) fn adjust_padding_for_zoom(self) {
         match self.widget_class() {
             NWidgetClass::Horizontal
             | NWidgetClass::HorizontalLTR

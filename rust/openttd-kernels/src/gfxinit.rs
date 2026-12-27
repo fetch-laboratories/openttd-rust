@@ -48,7 +48,6 @@ use crate::table::landscape_sprite::{
     LANDSCAPE_SPRITEINDEXES_ARCTIC, LANDSCAPE_SPRITEINDEXES_TOYLAND, LANDSCAPE_SPRITEINDEXES_TROPIC,
 };
 use crate::transparency::is_displayed;
-use crate::zoom_type::ZoomLevel;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -69,11 +68,6 @@ crate::abi::service_table! {
         /// `VideoDriver::GetInstance()->QueueOnMainThread` of
         /// [`openttd_rust_real_change_blitter`] with the name, which lives for the process.
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),
-        /// `ReInitAllWindows(zoom_changed)`.
-        pub reinit_all_windows: extern "C" fn(u8),
-        /// Adjust all window sizes to match the new zoom level: the loop over the windows of
-        /// `AdjustGUIZoom(automatic)`, with the old values of `_gui_scale` and `_gui_zoom`.
-        pub rescale_windows: extern "C" fn(u8, i32, ZoomLevel),
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
@@ -391,7 +385,7 @@ fn current_blitter() -> BlitterKind {
 fn clear_caches() {
     clear_font_caches(FontSizes::ALL);
     gfx_clear_sprite_cache();
-    (services().reinit_all_windows)(0);
+    crate::window::opening::re_init_all_windows(false);
 }
 
 /// `RealChangeBlitter`.

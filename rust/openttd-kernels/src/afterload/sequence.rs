@@ -99,6 +99,7 @@ use crate::transport_type::TransportType;
 use crate::vehicle::VehicleServices;
 use crate::vehicle_type::AccelerationModel;
 use crate::viewport::kdtree::rebuild_viewport_kdtree;
+use crate::window::opening::reset_window_system;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
@@ -366,7 +367,7 @@ fn initialize_windows_and_caches(a: &Services) {
     let world = a.world();
 
     /* Initialize windows */
-    (world.reset_windows)();
+    reset_window_system();
     (world.setup_windows)();
 
     /* Update coordinates of the signs. */

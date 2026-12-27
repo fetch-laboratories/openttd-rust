@@ -59,6 +59,7 @@ use crate::table::strings::{
 };
 use crate::timer_game_calendar::CalendarTime;
 use crate::window_func::find_window_by_id;
+use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 
@@ -781,17 +782,9 @@ pub(crate) fn load_from_config(startup: bool) {
             (services().schedule_error_message)(summary_msg.span(), detailed_msg.span());
         }
         if find_window_by_id(WindowClass::WC_ERRMSG, WindowNumber::from_base(0)).is_none() {
-            show_first_error();
+            (openers().show_first_error)();
         }
     }
-}
-
-/// `ShowFirstError`.
-#[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-fn show_first_error() {
-    // SAFETY: The parent's contract: the session's table names the static world table.
-    let world = unsafe { &*((services().session)().world)() };
-    (world.show_error)();
 }
 
 /// `PrepareOldDiffCustom`, `IniLoadSettings` of `_old_gameopt_settings` and

@@ -14,12 +14,17 @@ runs:
       if: steps.archive.outputs.cache-hit != 'true'
       shell: bash
       run: |
+        # GitHub's own Windows image has no unzip (#1573); Python reads the archive there.
+        test_zip() {
+          if command -v unzip >/dev/null; then unzip -tq "$1"; else
+            python -c 'import sys, zipfile; sys.exit(zipfile.ZipFile(sys.argv[1]).testzip() is not None)' "$1"; fi
+        }
         archive="$RUNNER_TEMP/opengfx-0.6.0-all.zip"
         curl --fail --location --retry 3 --retry-all-errors \
           --connect-timeout 30 --speed-time 60 \
           https://cdn.openttd.org/opengfx-releases/0.6.0/opengfx-0.6.0-all.zip \
           --output "$archive"
-        unzip -tq "$archive"
+        test_zip "$archive"
 
     - name: Save validated OpenGFX archive
       if: steps.archive.outputs.cache-hit != 'true'
@@ -31,8 +36,13 @@ runs:
     - name: Validate and install OpenGFX
       shell: bash
       run: |
+        # GitHub's own Windows image has no unzip (#1573); Python reads the archive there.
+        test_zip() {
+          if command -v unzip >/dev/null; then unzip -tq "$1"; else
+            python -c 'import sys, zipfile; sys.exit(zipfile.ZipFile(sys.argv[1]).testzip() is not None)' "$1"; fi
+        }
         archive="$RUNNER_TEMP/opengfx-0.6.0-all.zip"
-        unzip -tq "$archive"
+        test_zip "$archive"
 
         case "$RUNNER_OS" in
           Linux) destination="$HOME/.local/share/openttd/baseset" ;;
@@ -42,4 +52,5 @@ runs:
         esac
 
         mkdir -p "$destination"
-        unzip -o "$archive" -d "$destination"
+        if command -v unzip >/dev/null; then unzip -o "$archive" -d "$destination"; else
+          python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$archive" "$destination"; fi

@@ -294,8 +294,6 @@ crate::abi::service_table! {
         pub admin_console_updates: extern "C" fn() -> bool,
         /// `IConsoleClearBuffer()`.
         pub clear_buffer: extern "C" fn(),
-        /// `IConsoleClose()`.
-        pub close: extern "C" fn(),
         /// `IConsoleGUIFree`.
         pub gui_free: extern "C" fn(),
         /// `IConsoleGUIInit`.

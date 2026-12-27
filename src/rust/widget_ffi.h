@@ -14,6 +14,7 @@
 #include "call_ffi.h"
 struct NWidgetPart;
 struct OpenTTDWindow;
+struct OpenTTDWindowDesc;
 struct OpenTTDWindowHandler;
 struct TextStyle;
 extern "C" {
@@ -88,6 +89,6 @@ void OPENTTD_RUST_CALL openttd_rust_window_destroy(OpenTTDWindow *window);
 void OPENTTD_RUST_CALL openttd_rust_window_draw_sort_button_state(const OpenTTDWindow *w, WidgetID widget, uint8_t state);
 void OPENTTD_RUST_CALL openttd_rust_window_draw_widgets(const OpenTTDWindow *w);
 int32_t OPENTTD_RUST_CALL openttd_rust_window_get_row_from_widget(const OpenTTDWindow *window, int32_t clickpos, WidgetID widget, int32_t padding, int32_t line_height);
-void OPENTTD_RUST_CALL openttd_rust_window_init(OpenTTDWindow *window, const OpenTTDWindowHandler *handler);
+void OPENTTD_RUST_CALL openttd_rust_window_init(OpenTTDWindow *window, const OpenTTDWindowHandler *handler, OpenTTDWindowDesc *window_desc);
 }
 #endif /* RUST_WIDGET_FFI_H */

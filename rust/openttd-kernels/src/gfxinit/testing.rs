@@ -9,6 +9,8 @@ use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::test_kit::leak;
+use crate::test_tables::noop0;
+use crate::window_func::testing::Effect;
 use std::sync::Mutex;
 
 /// The calls so far, each as its name and argument.
@@ -40,8 +42,11 @@ macro_rules! recorded {
     };
 }
 recorded!(clear_system_sprites, network_after_newgrf_scan);
-extern "C" fn reinit_all_windows(zoom_changed: u8) {
-    record(format!("reinit_all_windows {zoom_changed}"));
+/// Record each call of `ReInitAllWindows`, whose body does its work.
+fn window_call(effect: &Effect) {
+    if let Effect::ReInitAllWindows(zoom_changed) = effect {
+        record(format!("reinit_all_windows {}", u8::from(*zoom_changed)));
+    }
 }
 
 extern "C" fn queue_real_change_blitter(name: ByteSpan) {
@@ -78,8 +83,8 @@ pub(crate) fn table() -> Services {
         clear_system_sprites,
         network_after_newgrf_scan,
         queue_real_change_blitter,
-        reinit_all_windows,
         show_info,
+        undraw_chat_message: noop0,
         ..Services::TEST_TABLE
     }
 }
@@ -92,6 +97,8 @@ pub(crate) fn install(
     shared: &crate::services::Services,
     edit: impl FnOnce(&mut crate::newgrf_loading::Services),
 ) {
+    crate::window_func::testing::bind();
+    crate::window_func::testing::observe(Some(window_call));
     settings_client().gui.newgrf_default_palette.set(1);
     let shared = leak(*shared);
     let mut engine = crate::engine_loading::Services::TEST_TABLE;

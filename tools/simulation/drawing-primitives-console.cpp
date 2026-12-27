@@ -23,7 +23,10 @@
 #include "window_gui.h"
 #include "zoom_func.h"
 
-#ifndef WITH_RUST
+#ifdef WITH_RUST
+static void CursorTick() { openttd_rust_cursor_tick(); }
+static void DrawMouseCursor() { openttd_rust_draw_mouse_cursor(); }
+#else
 extern uint _dirty_block_colour;
 #endif
 

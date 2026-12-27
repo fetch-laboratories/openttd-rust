@@ -1,6 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
+#include "../console_func.h"
+#include "../console_gui.h"
+#include "../depot_func.h"
+#include "../error.h"
+#include "../network/network_func.h"
 #include "../signs_base.h"
 #include "../signs_func.h"
 #include "../smallmap_gui.h"
@@ -24,12 +29,18 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 		GuiShowTooltips(static_cast<Window *>(parent), RustEncodedString(text), static_cast<TooltipCloseCondition>(close_tooltip));
 	},
 	.handle_click_on_sign = [](uint16_t si) noexcept { HandleClickOnSign(_sign_pool.Get(si)); },
+	.iconsole_close = []() noexcept { IConsoleClose(); },
+	.iconsole_resize = [](OpenTTDWindow *w) noexcept { IConsoleResize(static_cast<Window *>(w)); },
+	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
+	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
+	.show_first_error = []() noexcept { ShowFirstError(); },
 	.show_station_view_window = [](uint16_t station) noexcept { ShowStationViewWindow(StationID{station}); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.show_vehicle_view_window = [](OpenTTDVehicle *v) noexcept { ShowVehicleViewWindow(Vehicle::FromRecord(v)); },
 	.show_waypoint_window = [](uint16_t wp) noexcept { ShowWaypointWindow(Waypoint::Get(StationID{wp})); },
 	.small_map_center_on_current_pos = []() noexcept { CenterSmallMapOnCurrentPos(); },
 	.start_stop_vehicle = [](OpenTTDVehicle *v, bool texteffect) noexcept { StartStopVehicle(Vehicle::FromRecord(v), texteffect); },
+	.unshow_critical_error = []() noexcept { UnshowCriticalError(); },
 	.vehicle_clicked = [](OpenTTDVehicle *v) noexcept -> uint8_t { return VehicleClicked(Vehicle::FromRecord(v)); },
 };
 [[maybe_unused]] static const bool _rust_window_openers_bound = (openttd_rust_window_openers_bind(&_rust_window_openers), true);
