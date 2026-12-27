@@ -20,7 +20,7 @@ use crate::industrytype::{NativeSpan, NativeVec};
 use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
 use crate::newgrf_spritegroup::SpriteGroup;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::sprites::SPR_CARGO_GOODS;
@@ -444,11 +444,6 @@ impl CargoSpecRef {
         write_field!(self.0, abbrev, abbrev);
     }
 
-    /// Store `CargoSpec::sprite`.
-    pub(crate) fn set_sprite(self, sprite: SpriteID) {
-        write_field!(self.0, sprite, sprite);
-    }
-
     /// Store `CargoSpec::grffile`.
     pub(crate) fn set_grffile(self, grffile: *const GRFFile) {
         write_field!(self.0, grffile, grffile);
@@ -466,11 +461,11 @@ impl CargoSpecRef {
 }
 
 impl CargoSpecRef {
-    /// `CargoSpec::sprite`: icon to display this cargo type, may be 0xFFFF (which means to resolve
-    /// an action123 chain).
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    fn sprite(self) -> SpriteID {
-        read_field!(self.0, sprite)
+    record_accessors! {
+        self => self.0;
+        /// `CargoSpec::sprite`: icon to display this cargo type, may be 0xFFFF (which means to
+        /// resolve an action123 chain).
+        both sprite, set_sprite: SpriteID;
     }
 
     /// `CargoSpec::GetCargoIcon`: get sprite for showing cargo of this type.

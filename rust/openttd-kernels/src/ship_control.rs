@@ -42,7 +42,7 @@ use crate::order_type::{
     OrderNonStopFlag, OrderNonStopFlags, OrderType,
 };
 use crate::random_func;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors};
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services;
 use crate::services_assert::native_assert;
@@ -144,42 +144,16 @@ impl Ship {
         native_assert!(v.r#type() == VehicleType::VEH_SHIP);
         Self::of(v)
     }
-    /// `Ship::state`.
-    #[allow(unsafe_code)]
-    pub(crate) fn state(self) -> TrackBits {
-        read_field!(self.s.as_ptr(), fields.state)
-    }
-    /// Store `Ship::state`.
-    #[allow(unsafe_code)]
-    pub(crate) fn set_state(self, state: TrackBits) {
-        write_field!(self.s.as_ptr(), fields.state, state);
-    }
-    /// `Ship::rotation`.
-    #[allow(unsafe_code)]
-    pub(crate) fn rotation(self) -> Direction {
-        read_field!(self.s.as_ptr(), fields.rotation)
-    }
-    /// `Ship::rotation_x_pos`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live owner")]
-    fn rotation_x_pos(self) -> i16 {
-        read_field!(self.s.as_ptr(), fields.rotation_x_pos)
-    }
-    /// `Ship::rotation_y_pos`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live owner")]
-    fn rotation_y_pos(self) -> i16 {
-        read_field!(self.s.as_ptr(), fields.rotation_y_pos)
-    }
-    #[allow(unsafe_code)]
-    pub(crate) fn set_rotation(self, rotation: Direction) {
-        write_field!(self.s.as_ptr(), fields.rotation, rotation);
-    }
-    #[allow(unsafe_code)]
-    pub(crate) fn set_rotation_x_pos(self, rotation_x_pos: i16) {
-        write_field!(self.s.as_ptr(), fields.rotation_x_pos, rotation_x_pos);
-    }
-    #[allow(unsafe_code)]
-    pub(crate) fn set_rotation_y_pos(self, rotation_y_pos: i16) {
-        write_field!(self.s.as_ptr(), fields.rotation_y_pos, rotation_y_pos);
+    record_accessors! {
+        self => self.s.as_ptr(), fields;
+        /// `Ship::state`: the "track" the ship is following.
+        both state, set_state: TrackBits;
+        /// `Ship::rotation`: visible direction.
+        both rotation, set_rotation: Direction;
+        /// `Ship::rotation_x_pos`: X position before rotation.
+        both rotation_x_pos, set_rotation_x_pos: i16;
+        /// `Ship::rotation_y_pos`: Y position before rotation.
+        both rotation_y_pos, set_rotation_y_pos: i16;
     }
     /// `f` over `Ship::path`, which `f` holds the only reference to for its call: it calls
     /// no service that reaches the controller or a ship's owner.
@@ -1485,7 +1459,7 @@ pub(crate) fn get_ship_sprite_size(
     reason = "the original's stores of an int difference to the int8_t members of a SpriteBounds"
 )]
 pub(crate) fn update_delta_xy(v: VehicleRef) {
-    static SHIP_BOUNDS: [SpriteBounds; 8] = [
+    static SHIP_BOUNDS: [SpriteBounds; Direction::DIR_END.to_underlying() as usize] = [
         SpriteBounds::new([-3, -3, 0], [6, 6, 6]),   // N
         SpriteBounds::new([-16, -3, 0], [32, 6, 6]), // NE
         SpriteBounds::new([-3, -3, 0], [6, 6, 6]),   // E

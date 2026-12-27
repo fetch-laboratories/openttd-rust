@@ -12,10 +12,10 @@
 //! `CheckClickOnVehicle`.
 //!
 //! The hash links are the record members `hash_viewport_next` and `hash_viewport_prev`. A
-//! record's address is stable while it is in the hash: the record is boxed, `~Vehicle` removes
-//! the vehicle from the hash, and the record is released after the whole base destructor. Every
-//! record pointer in the hash is live and serialized under the game-state mutex for each access
-//! here.
+//! record's address is stable while it is in the hash: the record is boxed, and
+//! `vehicle::lifecycle::delete_vehicle` removes the vehicle from the hash before it calls the
+//! shell's destructor, which releases the record. Every record pointer in the hash is live and
+//! serialized under the game-state mutex for each access here.
 //!
 //! No bucket is remembered: a vehicle's old and new place are hashed again and compared. A redraw
 //! can change `coord` and leave the vehicle in its bucket, so the bucket that the old place gives

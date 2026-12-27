@@ -13,23 +13,13 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::company_type::CompanyID;
 use crate::engine_type::{EngineID, EngineMiscFlag};
 use crate::gfx_type::PaletteID;
-use crate::livery::Livery;
+use crate::livery;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_vehicle::get_vehicle_callback;
-use crate::raw_field::read_field;
 use crate::settings_type::settings_client;
 use crate::sprites::{PAL_NONE, PALETTE_RECOLOUR_START, SPR_2CCMAP_BASE};
 use crate::vehicle::{VehicleRef, maintenance};
-
-/// The colours of a live livery.
-#[expect(unsafe_code, reason = "field-sized loads of a live livery")]
-fn colours(livery: *mut Livery) -> (PaletteID, PaletteID) {
-    (
-        read_field!(livery, colour1).to_underlying().into(),
-        read_field!(livery, colour2).to_underlying().into(),
-    )
-}
 
 /// `GetEngineColourMap`. `parent_engine_type` is the engine of the front vehicle, and `v` the
 /// vehicle, or `None` for an engine in a window.
@@ -96,18 +86,18 @@ fn get_engine_colour_map(
         return map;
     }
 
-    let (colour1, colour2) = colours(crate::company_identity::get_engine_livery(
+    let livery = crate::company_identity::get_engine_livery(
         identity,
         engine_type,
         company,
         parent_engine_type,
         v,
         settings_client().gui.liveries.get(),
-    ));
+    );
 
-    map += colour1;
+    map += PaletteID::from(livery::colour1(livery).to_underlying());
     if twocc {
-        map += colour2 * 16;
+        map += PaletteID::from(livery::colour2(livery).to_underlying()) * 16;
     }
 
     /* Update cache */
