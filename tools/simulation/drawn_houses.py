@@ -993,6 +993,8 @@ def check(
     result: dict[str, Any],
 ) -> None:
     # A file with a fault loads all the same, and draws less than it claims.
-    if complaints := [line for line in run["log"] if "[grf:" in line]:
-        raise RuntimeError(f"{run['dir']}: {complaints[0]}")
+    faults = (f"[{FILENAME}:", "FinaliseHouseArray")
+    for line in run["log"]:
+        if any(fault in line for fault in faults):
+            raise RuntimeError(f"{run['dir']}: {line}")
     drawn_tiles.check(scenario, run, mode, role, result)
