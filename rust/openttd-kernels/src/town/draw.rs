@@ -156,6 +156,13 @@ fn town_draw_house_lift(world: &World<'_>, ti: &TileInfo) {
     add_child_sprite_screen(SPR_LIFT, PAL_NONE, 14, 60 - position, false);
 }
 
+/// Ask a house on its tile, whose town `town` is, for a callback without parameters.
+#[expect(unsafe_code, reason = "passes the tile's live town")]
+fn ask_house(cbid: CallbackID, house_id: HouseID, town: *mut Town, tile: TileIndex) -> u16 {
+    // SAFETY: The town of a house tile is live.
+    unsafe { get_house_callback(cbid, 0, 0, house_id, town, tile, false) }
+}
+
 /// Whether the leveled foundation is drawn below a `NewGRF` house on a slope.
 #[expect(unsafe_code, reason = "field-sized loads of the house's spec")]
 fn draws_foundation(house_id: HouseID, town: *mut Town, tile: TileIndex) -> bool {
@@ -166,8 +173,7 @@ fn draws_foundation(house_id: HouseID, town: *mut Town, tile: TileIndex) -> bool
     }
     // Called to determine the type (if any) of foundation to draw for the house tile
     let cbid = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
-    // SAFETY: The town of a house tile is live.
-    let callback_res = unsafe { get_house_callback(cbid, 0, 0, house_id, town, tile, false) };
+    let callback_res = ask_house(cbid, house_id, town, tile);
     if callback_res == CALLBACK_FAILED {
         return true;
     }
@@ -196,11 +202,7 @@ fn draw_new_house_tile(world: &World<'_>, ti: &mut TileInfo, house_id: HouseID) 
         // `DrawTileLayout`. The registers are applied, so a callback may clear them.
         let variant = tile_hash_2bit(ti.x.cast_unsigned(), ti.y.cast_unsigned());
         let palette = house_palette(house_id, variant, |cbid| {
-            // SAFETY: The town of a house tile is live.
-            #[expect(unsafe_code, reason = "passes the tile's live town")]
-            unsafe {
-                get_house_callback(cbid, 0, 0, house_id, town, ti.tile, false)
-            }
+            ask_house(cbid, house_id, town, ti.tile)
         });
         if let Some(ground) = newgrf_ground_sprite(ground, stage, palette) {
             draw_tile_ground(ground.sprite, ground.pal);
@@ -266,6 +268,7 @@ fn draw_house_tile_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
 
 /// `DrawHouseInGUI`: draw a house that does not exist. `x` and `y` are the position of the image,
 /// `house_id` the house ID to draw and `view` the house's 'view'.
+#[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
 fn draw_house_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
     let draw = |x, y, part: HouseID| draw_house_tile_in_gui(x, y, house_id + part, view);
 
@@ -276,7 +279,6 @@ fn draw_house_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
 
     let hs = HouseSpec::get(house_id);
     // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-    #[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
     let building_flags = unsafe { (*hs).building_flags };
     if building_flags.test(BuildingFlag::Size2x2) {
         draw(x, y - y_delta - y_delta, 0); // North corner.

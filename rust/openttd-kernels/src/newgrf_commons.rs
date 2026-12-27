@@ -224,8 +224,8 @@ pub(crate) fn get_construction_stage_offset(construction_stage: u32, num_sprites
     match construction_stage {
         0 => 0,
         1 => u32::from(num_sprites > 2),
-        2 if num_sprites > 2 => num_sprites - 2,
-        2 => 0,
+        // 0 of up to two sprites.
+        2 => num_sprites.saturating_sub(2),
         3 => num_sprites.wrapping_sub(1),
         _ => not_reached(),
     }
@@ -241,11 +241,11 @@ pub(crate) fn needs_preprocessing(layout: &NewGRFSpriteLayout) -> bool {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SpriteLayoutOffsets {
     /// Offset to apply to non-action-1 sprites.
-    pub(crate) orig_offset: u32,
+    pub(crate) orig: u32,
     /// Offset to apply to action-1 ground sprites.
-    pub(crate) newgrf_ground_offset: u32,
+    pub(crate) newgrf_ground: u32,
     /// Offset to apply to action-1 non-ground sprites.
-    pub(crate) newgrf_offset: u32,
+    pub(crate) newgrf: u32,
 }
 
 /// `SpriteLayoutProcessor`: add dynamic register values to a sprite layout.
@@ -306,9 +306,9 @@ impl<'a> SpriteLayoutProcessor<'a> {
             let regs = raw_layout.registers.get(i);
             let flags = regs.map_or(TileLayoutFlags::TLF_NOTHING, |regs| regs.flags);
             let newgrf_offset = if i == 0 {
-                offsets.newgrf_ground_offset
+                offsets.newgrf_ground
             } else {
-                offsets.newgrf_offset
+                offsets.newgrf
             };
             let image = &mut result.image;
 
@@ -325,7 +325,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                         ));
                     }
                 } else {
-                    image.sprite = image.sprite.wrapping_add(offsets.orig_offset);
+                    image.sprite = image.sprite.wrapping_add(offsets.orig);
                 }
             }
 

@@ -1,0 +1,13 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_draw_house_in_gui": 1
+    },
+    "reason": "The face of DrawHouseInGUI for the C++ house picker: an inline call of one export under the original's name. The body reads the same table as the tile, which is Rust.",
+    "existing_alternatives": "The body and its table of 1,760 rows kept in C++ beside the Rust ones, or the table published to C++.",
+    "retirement_condition": "The house picker is Rust and calls the function directly.",
+    "retiring_owner": "#1513 PR 1b"
+  }
+]
