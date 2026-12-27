@@ -34,6 +34,7 @@ use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::EngineRef;
 use crate::vehicle_type::VehicleID;
+use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 
 /// The reasons for vehicle crashes (`ScriptEventVehicleCrashed::CrashReason`).
 #[repr(transparent)]
@@ -91,6 +92,12 @@ crate::abi::shared_records! {
         pub page: u16,
         /// A story page element.
         pub element: u16,
+        /// `ScriptWindow::WindowClass`: the class of a window.
+        pub window: WindowClass,
+        /// The number of a window within its class.
+        pub number: WindowNumber,
+        /// A widget of a window.
+        pub widget: WidgetID,
         /// A company.
         pub company: u8,
         /// A second company: `ScriptEventCompanyMerger`'s new owner.
@@ -135,6 +142,9 @@ impl ScriptEvent {
             unique_id: 0,
             page: 0,
             element: 0,
+            window: WindowClass::WC_MAIN_WINDOW,
+            number: WindowNumber::from_base(0),
+            widget: 0,
             company: 0,
             other_company: 0,
             value: 0,
@@ -385,6 +395,22 @@ impl ScriptEvent {
             company: company.base(),
             town: town.base(),
             ..Self::of(ScriptEventType::ET_ROAD_RECONSTRUCTION)
+        }
+    }
+
+    /// `ScriptEventWindowWidgetClick(window, number, widget)`: a user clicked on a highlighted
+    /// widget.
+    #[must_use]
+    pub const fn window_widget_click(
+        window: WindowClass,
+        number: WindowNumber,
+        widget: WidgetID,
+    ) -> Self {
+        Self {
+            window,
+            number,
+            widget,
+            ..Self::of(ScriptEventType::ET_WINDOW_WIDGET_CLICK)
         }
     }
 

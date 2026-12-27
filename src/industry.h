@@ -154,6 +154,5 @@ enum IndustryDirectoryInvalidateWindowData : uint8_t {
 };
 
 const OpenTTDIndustryServices &GetIndustryRustServices();
-const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices();
 
 #endif /* INDUSTRY_H */

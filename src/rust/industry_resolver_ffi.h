@@ -29,7 +29,6 @@ struct OpenTTDIndustryResolverContext {
 };
 struct OpenTTDIndustryResolverServices {
 	const OpenTTDSharedServices *shared;
-	const OpenTTDIndustryLifecycleServices *lifecycle;
 	const OpenTTDIndustryTileServices *tile;
 	void (*unhandled)(uint8_t, bool, bool, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(unhandled);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);

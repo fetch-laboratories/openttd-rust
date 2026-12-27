@@ -13,7 +13,7 @@ use super::{CUR_TI, SERVICES, Services, cur_ti, with_drawer, with_open_viewports
 use crate::geometry_type::Rect;
 use crate::services::ByteSpan;
 use crate::test_kit::leak;
-use crate::test_tables::noop0;
+use crate::test_tables::{noop0, noop1};
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
@@ -149,6 +149,14 @@ pub(crate) fn place_current_tile(ti: TileInfo) -> *mut TileInfo {
 /// `_cur_ti`.
 pub(crate) fn current_tile() -> TileInfo {
     cur_ti()
+}
+
+/// Bind a table for viewports that are scrolled: they have no overlay.
+pub(crate) fn bind_viewport_services() {
+    bind_slots(Services {
+        rebuild_viewport_overlay: noop1,
+        ..Services::TEST_TABLE
+    });
 }
 
 /// An open viewport of 100 by 400 pixels, whose view begins 800 above the map's north corner.
