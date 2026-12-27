@@ -36,7 +36,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, files, newgrf_drawing, preload, savegame
+from . import core, drawn_houses, files, newgrf_drawing, preload, savegame
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
@@ -348,6 +348,8 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # Whether the save has the first-party NewGRF for the window of `drawn_houses.py`.
+    picker_houses: bool = False
     # What the toolbars' scenarios add to the save (`toolbar_save`).
     additions: "Additions | None" = None
     # Whether a window shows the path of the game's folder, which no two games share.
@@ -2728,6 +2730,23 @@ industry_list = CTRL+SHIFT+J
     ),
     # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
     # of the file on flat land and on a slope, which the land information names with the file.
+    # The pictures of the house picker: houses of each size at each view, which the window turns
+    # to by itself, and houses of the file, of which one shows its view.
+    "gui-house-picker": Script(
+        "32bpp-optimized",
+        (
+            menu("towns"),
+            click("towns menu: open the house picker", 115, 48),
+            click("house picker: choose the house that shows its view", 184, 106),
+            pause("house picker: the houses show another view", 160),
+            pause("house picker: they show a third view", 160),
+            pause("house picker: they show the last view", 160),
+            pause("house picker: they show the first view again", 160),
+            click("house picker: choose the last class", 67, 120),
+        ),
+        additions=Additions(),
+        picker_houses=True,
+    ),
     "gui-newgrf-lookups": Script(
         "32bpp-optimized",
         (
@@ -3101,6 +3120,8 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         save = comparable_save(scenario, job)
         if script.newgrf_lookups:
             save = newgrf_drawing.lookup_save(save, save.parent)
+        if script.picker_houses:
+            save = drawn_houses.picker_save(save, save.parent)
         if script.additions:
             save = toolbar_save(save, script.additions)
         prepared["save"] = str(save)
@@ -3166,6 +3187,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         link.symlink_to(run_dir.absolute())
     if script.newgrf_lookups:
         newgrf_drawing.install_lookups(run_dir)
+    if script.picker_houses:
+        drawn_houses.install_picker(run_dir)
     for file, contents in script.files.items():
         (run_dir / file).parent.mkdir(exist_ok=True)
         (run_dir / file).write_text(contents)
@@ -3173,7 +3196,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
-    levels = "driver=1,grf=1" if script.newgrf_lookups else "driver=1"
+    has_newgrf = script.newgrf_lookups or script.picker_houses
+    levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
     # The last `-c` counts.
@@ -3433,7 +3457,7 @@ def original_differs(snapshots: Path, plain: Path) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
-    if SCRIPTS[name].newgrf_lookups:
+    if SCRIPTS[name].newgrf_lookups or SCRIPTS[name].picker_houses:
         newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [
