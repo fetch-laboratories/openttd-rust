@@ -34,17 +34,6 @@ const fn tile_seq_line(img: SpriteID, dx: i8, dy: i8, sx: u8, sy: u8) -> DrawTil
     }
 }
 
-/// A row of the tables: the ground sprite without palette, and the sequence of its child sprites.
-const fn row(sprite: SpriteID, seq: &'static [DrawTileSeqStruct]) -> DrawTileSprites {
-    DrawTileSprites {
-        ground: PalSpriteID {
-            sprite,
-            pal: PAL_NONE,
-        },
-        seq,
-    }
-}
-
 /// `_depot_gfx_NE`.
 static DEPOT_GFX_NE: [DrawTileSeqStruct; 1] = [tile_seq_line(SPR_RAIL_DEPOT_NE, 2, 13, 13, 1)];
 
@@ -68,16 +57,16 @@ type DepotTable = [DrawTileSprites; DiagDirection::DIAGDIR_END.to_underlying() a
 
 /// `_depot_gfx_table`.
 pub(crate) static DEPOT_GFX_TABLE: DepotTable = [
-    row(SPR_FLAT_GRASS_TILE, &DEPOT_GFX_NE),
-    row(SPR_RAIL_TRACK_Y, &DEPOT_GFX_SE),
-    row(SPR_RAIL_TRACK_X, &DEPOT_GFX_SW),
-    row(SPR_FLAT_GRASS_TILE, &DEPOT_GFX_NW),
+    DrawTileSprites::new(SPR_FLAT_GRASS_TILE, &DEPOT_GFX_NE),
+    DrawTileSprites::new(SPR_RAIL_TRACK_Y, &DEPOT_GFX_SE),
+    DrawTileSprites::new(SPR_RAIL_TRACK_X, &DEPOT_GFX_SW),
+    DrawTileSprites::new(SPR_FLAT_GRASS_TILE, &DEPOT_GFX_NW),
 ];
 
 /// `_depot_invisible_gfx_table`.
 pub(crate) static DEPOT_INVISIBLE_GFX_TABLE: DepotTable = [
-    row(SPR_RAIL_TRACK_X, &DEPOT_GFX_NE),
-    row(SPR_RAIL_TRACK_Y, &DEPOT_GFX_SE),
-    row(SPR_RAIL_TRACK_X, &DEPOT_GFX_SW),
-    row(SPR_RAIL_TRACK_Y, &DEPOT_GFX_NW),
+    DrawTileSprites::new(SPR_RAIL_TRACK_X, &DEPOT_GFX_NE),
+    DrawTileSprites::new(SPR_RAIL_TRACK_Y, &DEPOT_GFX_SE),
+    DrawTileSprites::new(SPR_RAIL_TRACK_X, &DEPOT_GFX_SW),
+    DrawTileSprites::new(SPR_RAIL_TRACK_Y, &DEPOT_GFX_NW),
 ];

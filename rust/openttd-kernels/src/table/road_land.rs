@@ -31,17 +31,6 @@ const fn tile_seq_line(sprite: SpriteID, dx: i8, dy: i8, sx: u8, sy: u8) -> Draw
     }
 }
 
-/// A row of the tables: the ground sprite without palette, and the sequence of its child sprites.
-const fn row(sprite: SpriteID, seq: &'static [DrawTileSeqStruct]) -> DrawTileSprites {
-    DrawTileSprites {
-        ground: PalSpriteID {
-            sprite,
-            pal: PAL_NONE,
-        },
-        seq,
-    }
-}
-
 /// `_road_depot_NE`.
 static ROAD_DEPOT_NE: [DrawTileSeqStruct; 1] = [tile_seq_line(
     0x584 | 1 << PALETTE_MODIFIER_COLOUR,
@@ -75,10 +64,10 @@ static ROAD_DEPOT_NW: [DrawTileSeqStruct; 1] = [tile_seq_line(
 /// `_road_depot`: a row for each `DiagDirection`.
 pub(crate) static ROAD_DEPOT: [DrawTileSprites;
     DiagDirection::DIAGDIR_END.to_underlying() as usize] = [
-    row(0xA4A, &ROAD_DEPOT_NE),
-    row(0xA4A, &ROAD_DEPOT_SE),
-    row(0xA4A, &ROAD_DEPOT_SW),
-    row(0xA4A, &ROAD_DEPOT_NW),
+    DrawTileSprites::new(0xA4A, &ROAD_DEPOT_NE),
+    DrawTileSprites::new(0xA4A, &ROAD_DEPOT_SE),
+    DrawTileSprites::new(0xA4A, &ROAD_DEPOT_SW),
+    DrawTileSprites::new(0xA4A, &ROAD_DEPOT_NW),
 ];
 
 /* Sprite layout for level crossings. The SpriteIDs are actually offsets
@@ -93,7 +82,7 @@ static CROSSING_LAYOUT_ALL: [DrawTileSeqStruct; 4] = [
 ];
 
 /// `_crossing_layout`.
-pub(crate) static CROSSING_LAYOUT: DrawTileSprites = row(0, &CROSSING_LAYOUT_ALL);
+pub(crate) static CROSSING_LAYOUT: DrawTileSprites = DrawTileSprites::new(0, &CROSSING_LAYOUT_ALL);
 
 /// `_crossing_layout_SW_ALL`.
 static CROSSING_LAYOUT_SW_ALL: [DrawTileSeqStruct; 2] = [
@@ -102,21 +91,24 @@ static CROSSING_LAYOUT_SW_ALL: [DrawTileSeqStruct; 2] = [
 ];
 
 /// `_crossing_layout_SW`.
-pub(crate) static CROSSING_LAYOUT_SW: DrawTileSprites = row(0, &CROSSING_LAYOUT_SW_ALL);
+pub(crate) static CROSSING_LAYOUT_SW: DrawTileSprites =
+    DrawTileSprites::new(0, &CROSSING_LAYOUT_SW_ALL);
 
 /// `_crossing_layout_NW_ALL`.
 static CROSSING_LAYOUT_NW_ALL: [DrawTileSeqStruct; 2] =
     [tile_seq_line(2, 0, 0, 3, 3), tile_seq_line(6, 13, 0, 3, 3)];
 
 /// `_crossing_layout_NW`.
-pub(crate) static CROSSING_LAYOUT_NW: DrawTileSprites = row(0, &CROSSING_LAYOUT_NW_ALL);
+pub(crate) static CROSSING_LAYOUT_NW: DrawTileSprites =
+    DrawTileSprites::new(0, &CROSSING_LAYOUT_NW_ALL);
 
 /// `_crossing_layout_NE_ALL`.
 static CROSSING_LAYOUT_NE_ALL: [DrawTileSeqStruct; 2] =
     [tile_seq_line(2, 0, 0, 3, 3), tile_seq_line(4, 0, 13, 3, 3)];
 
 /// `_crossing_layout_NE`.
-pub(crate) static CROSSING_LAYOUT_NE: DrawTileSprites = row(0, &CROSSING_LAYOUT_NE_ALL);
+pub(crate) static CROSSING_LAYOUT_NE: DrawTileSprites =
+    DrawTileSprites::new(0, &CROSSING_LAYOUT_NE_ALL);
 
 /// `_crossing_layout_SE_ALL`.
 static CROSSING_LAYOUT_SE_ALL: [DrawTileSeqStruct; 2] = [
@@ -125,7 +117,8 @@ static CROSSING_LAYOUT_SE_ALL: [DrawTileSeqStruct; 2] = [
 ];
 
 /// `_crossing_layout_SE`.
-pub(crate) static CROSSING_LAYOUT_SE: DrawTileSprites = row(0, &CROSSING_LAYOUT_SE_ALL);
+pub(crate) static CROSSING_LAYOUT_SE: DrawTileSprites =
+    DrawTileSprites::new(0, &CROSSING_LAYOUT_SE_ALL);
 
 /// `_road_backpole_sprites_1`: the poles behind a road, by its `RoadBits`.
 pub(crate) static ROAD_BACKPOLE_SPRITES_1: [SpriteID; 16] = [

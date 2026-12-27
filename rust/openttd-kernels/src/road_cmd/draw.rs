@@ -35,6 +35,7 @@ use crate::newgrf_railtype::get_custom_rail_sprite;
 use crate::newgrf_roadtype::get_custom_road_sprite;
 use crate::openttd::{DisplayOptions, GameMode};
 use crate::rail::{RailTypeInfoRef, RailTypeSpriteGroup, get_rail_type_info};
+use crate::raw_field::read_field;
 use crate::road::{
     RoadTypeFlag, RoadTypeInfo, RoadTypeInfoRef, RoadTypeSpriteGroup, get_road_tram_type,
     get_road_type_info, road_type_is_tram,
@@ -60,6 +61,7 @@ use crate::sprites::{
     SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK, SPR_TRAMWAY_FRONT_WIRES_SLOPED,
     SPR_TRAMWAY_OVERLAY, SPR_TRAMWAY_TRAM,
 };
+use crate::station_map::is_any_road_stop;
 use crate::table::road_land::{
     CROSSING_LAYOUT, CROSSING_LAYOUT_NE, CROSSING_LAYOUT_NW, CROSSING_LAYOUT_SE,
     CROSSING_LAYOUT_SW, ROAD_BACKPOLE_SPRITES_1, ROAD_DEPOT, ROAD_DISPLAY_TABLE,
@@ -167,12 +169,7 @@ fn draw_road_as_snow_or_desert(snow_or_desert: bool, roadside: Roadside) -> bool
 fn wired_pieces(world: &World<'_>, tile: TileIndex, rb: RoadBits) -> RoadBits {
     let has_catenary = |rt| rt != RoadType::INVALID_ROADTYPE && has_road_catenary(rt);
     let mut rb_new = RoadBits::ROAD_NONE;
-    for dir in [
-        DiagDirection::DIAGDIR_NE,
-        DiagDirection::DIAGDIR_SE,
-        DiagDirection::DIAGDIR_SW,
-        DiagDirection::DIAGDIR_NW,
-    ] {
+    for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
         if has_any(rb, diag_dir_to_road_bits(dir)) {
             let neighbour = world.dimensions.tile_add_by_diag_dir(tile, dir);
             if world.may_have_road(neighbour) {
@@ -195,10 +192,8 @@ fn wired_pieces(world: &World<'_>, tile: TileIndex, rb: RoadBits) -> RoadBits {
 /// `DrawRoadTypeCatenary`: draws the catenary for the `RoadType` of the given tile. `rt` is the
 /// road type to draw catenary for and `rb` the roadbits for the tram.
 fn draw_road_type_catenary(world: &World<'_>, ti: &TileInfo, rt: RoadType, mut rb: RoadBits) {
-    let transparent = is_transparency_set(TransparencyOption::TO_CATENARY);
-
     // Don't draw the catenary under a low bridge
-    if world.is_bridge_above(ti.tile) && !transparent {
+    if world.is_bridge_above(ti.tile) && !is_transparency_set(TransparencyOption::TO_CATENARY) {
         let height = world.get_bridge_height(world.get_northern_bridge_end(ti.tile));
 
         if height <= world.tile_max_z(ti.tile) + 1 {
@@ -240,12 +235,12 @@ fn draw_road_type_catenary(world: &World<'_>, ti: &TileInfo, rt: RoadType, mut r
     } else {
         get_company_palette(owner)
     };
-    draw_road_wires(ti, [back, front], pal, transparent);
+    draw_road_wires(ti, [back, front], pal);
 }
 
 /// Draw the pillars and wires of a road: the "back" and the "front" sprite, each of which may be 0
 /// for none.
-fn draw_road_wires(ti: &TileInfo, [back, front]: [SpriteID; 2], pal: PaletteID, transparent: bool) {
+fn draw_road_wires(ti: &TileInfo, [back, front]: [SpriteID; 2], pal: PaletteID) {
     /// Big number compared to sprite size.
     const INF: i32 = 1000;
     const fn part(left: i32, right: i32) -> SubSprite {
@@ -260,6 +255,10 @@ fn draw_road_wires(ti: &TileInfo, [back, front]: [SpriteID; 2], pal: PaletteID, 
     static NORTH: SubSprite = part(-12, 12);
     static EAST: SubSprite = part(12, INF);
 
+    let draw = |sprite, bounds: &SpriteBounds, sub| {
+        let transparent = is_transparency_set(TransparencyOption::TO_CATENARY);
+        add_sortable_sprite_to_draw(sprite, pal, ti.position(), bounds, transparent, sub);
+    };
     let mut z_wires = BB_HEIGHT_UNDER_BRIDGE;
     if ti.tileh != Slope::SLOPE_FLAT {
         z_wires += TILE_HEIGHT_EXTENT;
@@ -287,7 +286,7 @@ fn draw_road_wires(ti: &TileInfo, [back, front]: [SpriteID; 2], pal: PaletteID, 
                     z: -z,
                 },
             };
-            add_sortable_sprite_to_draw(back, pal, ti.position(), &bounds, transparent, Some(sub));
+            draw(back, &bounds, Some(sub));
         }
     }
     if front != 0 {
@@ -302,7 +301,7 @@ fn draw_road_wires(ti: &TileInfo, [back, front]: [SpriteID; 2], pal: PaletteID, 
             },
             offset: Coord3D { x: 0, y: 0, z: -z },
         };
-        add_sortable_sprite_to_draw(front, pal, ti.position(), &bounds, transparent, None);
+        draw(front, &bounds, None);
     }
 }
 
@@ -320,7 +319,8 @@ pub(crate) fn draw_road_catenary(world: &World<'_>, ti: &TileInfo) {
     let mut road = RoadBits::ROAD_NONE;
     let mut tram = RoadBits::ROAD_NONE;
 
-    match world.kind(ti.tile) {
+    let tile = ti.tile;
+    match world.kind(tile) {
         TileType::MP_ROAD => {
             if world.is_normal_road(ti.tile) {
                 road = world.get_road_bits(ti.tile, RoadTramType::RTT_ROAD);
@@ -331,7 +331,7 @@ pub(crate) fn draw_road_catenary(world: &World<'_>, ti: &TileInfo) {
             }
         }
         TileType::MP_STATION => {
-            if world.is_any_road_stop_tile(ti.tile) {
+            if world.asserted(move |m| is_any_road_stop(m, tile)) {
                 road = if world.is_drive_through_stop_tile(ti.tile) {
                     axis_to_road_bits(world.get_drive_through_stop_axis(ti.tile))
                 } else {
@@ -469,15 +469,16 @@ fn get_road_ground_sprite(
 /// their road type information, and `snow_or_desert` says whether to draw snow/desert ground
 /// sprites.
 pub(crate) fn draw_road_ground_sprites(
-    ti: &TileInfo,
+    tile: TileIndex,
+    tileh: Slope,
     [road, tram]: [RoadBits; 2],
     types: RoadAndTram,
     roadside: Roadside,
     snow_or_desert: bool,
 ) {
     // Determine sprite offsets
-    let road_offset = get_road_sprite_offset(ti.tileh, road);
-    let tram_offset = get_road_sprite_offset(ti.tileh, tram);
+    let road_offset = get_road_sprite_offset(tileh, road);
+    let tram_offset = get_road_sprite_offset(tileh, tram);
 
     // Draw baseset underlay
     let offset = if road == RoadBits::ROAD_NONE {
@@ -485,11 +486,10 @@ pub(crate) fn draw_road_ground_sprites(
     } else {
         road_offset
     };
-    let (image, pal) =
-        get_road_ground_sprite(ti.tileh, roadside, types.road, offset, snow_or_desert);
+    let (image, pal) = get_road_ground_sprite(tileh, roadside, types.road, offset, snow_or_desert);
     draw_tile_ground(image, pal);
 
-    draw_road_overlays(ti.tile, pal, types, [road_offset, tram_offset], true);
+    draw_road_overlays(tile, pal, types, [road_offset, tram_offset], true);
 }
 
 /// Draw one way: the arrows of a road of type `road_rti` with the bits `road`.
@@ -536,7 +536,14 @@ fn draw_road_bits(world: &World<'_>, ti: &mut TileInfo) {
 
     let roadside = world.get_roadside(ti.tile);
     let snow_or_desert = world.is_on_snow_or_desert(ti.tile);
-    draw_road_ground_sprites(ti, [road, tram], types, roadside, snow_or_desert);
+    draw_road_ground_sprites(
+        ti.tile,
+        ti.tileh,
+        [road, tram],
+        types,
+        roadside,
+        snow_or_desert,
+    );
 
     // Draw one way
     if let Some(road_rti) = types.road {
@@ -562,16 +569,12 @@ fn draw_road_bits(world: &World<'_>, ti: &mut TileInfo) {
         return;
     }
 
-    draw_road_details(world, ti, roadside, [road, tram]);
+    draw_road_details(world, ti, [road, tram]);
 }
 
 /// The street lights and trees of a road.
-fn draw_road_details(
-    world: &World<'_>,
-    ti: &TileInfo,
-    roadside: Roadside,
-    [road, tram]: [RoadBits; 2],
-) {
+fn draw_road_details(world: &World<'_>, ti: &TileInfo, [road, tram]: [RoadBits; 2]) {
+    let roadside = world.get_roadside(ti.tile);
     // What hides the details, or none if the roadside has none.
     let to = match roadside {
         Roadside::Trees => Some(TransparencyOption::TO_TREES),
@@ -897,11 +900,9 @@ pub unsafe extern "C" fn openttd_rust_draw_road_overlays(
     tram_offset: u32,
     draw_underlay: bool,
 ) {
-    // SAFETY: This function's contract.
-    let ti = unsafe { ti.read() };
     let types = RoadAndTram::from_pointers(road_rti, tram_rti);
     let offsets = [road_offset, tram_offset];
-    draw_road_overlays(ti.tile, pal, types, offsets, draw_underlay);
+    draw_road_overlays(read_field!(ti, tile), pal, types, offsets, draw_underlay);
 }
 
 /// `DrawRoadGroundSprites`, for the C++ drawing.
@@ -919,8 +920,7 @@ pub unsafe extern "C" fn openttd_rust_draw_road_ground_sprites(
     roadside: Roadside,
     snow_or_desert: bool,
 ) {
-    // SAFETY: This function's contract.
-    let ti = unsafe { ti.read() };
     let types = RoadAndTram::from_pointers(road_rti, tram_rti);
-    draw_road_ground_sprites(&ti, [road, tram], types, roadside, snow_or_desert);
+    let (tile, tileh) = (read_field!(ti, tile), read_field!(ti, tileh));
+    draw_road_ground_sprites(tile, tileh, [road, tram], types, roadside, snow_or_desert);
 }
