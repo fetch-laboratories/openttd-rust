@@ -13,8 +13,13 @@
 #include "rail_map.h"
 #include "slope_type.h"
 
-#include "rust/type_registry_ffi.h"
+#include "rust/command_cost_services.h"
+#include "rust/company_services.h"
+#include "rust/rail_command_table.h"
 #include "rust/services_rail.h"
+#include "rust/train_ffi.h"
+#include "rust/type_registry_ffi.h"
+#include "rust/vehicle_services.h"
 
 #include "safeguards.h"
 
@@ -26,11 +31,6 @@ RailTypes &_railtypes_hidden_mask = *reinterpret_cast<RailTypes *>(openttd_rust_
 /* Rust owns the rail track, depot and signal commands and the rail clear,
  * owner, terraform and build-above tile procs (rail_cmd.rs). Map, pools, company
  * counters and command results use typed native services. */
-#include "rust/rail_command_table.h"
-#include "rust/train_ffi.h"
-#include "rust/command_cost_services.h"
-#include "rust/company_services.h"
-#include "rust/vehicle_services.h"
 
 static_assert(PR_BUILD_SIGNALS == 3 && PR_BUILD_DEPOT_TRAIN == 5 && PR_CLEAR_ROUGH == 23 && PR_CLEAR_SIGNALS == 28);
 static_assert(PR_CLEAR_DEPOT_TRAIN == 30 && PR_CLEAR_WATER == 34 && PR_BUILD_FOUNDATION == 57);

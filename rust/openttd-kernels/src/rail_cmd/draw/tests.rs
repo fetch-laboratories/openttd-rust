@@ -68,7 +68,7 @@ fn a_junction_has_the_ground_of_the_sides_it_reaches() {
     load(rti.single_x(), 60);
     load(100, 40);
     let ti = tile_with(Slope::SLOPE_FLAT);
-    for tracks in (0..TrackBits::TRACK_BIT_ALL.to_underlying() + 1).filter(|t| !whole.contains(t)) {
+    for tracks in (0..=TrackBits::TRACK_BIT_ALL.to_underlying()).filter(|t| !whole.contains(t)) {
         let offset = (0..)
             .zip(&sides)
             .find_map(|(offset, junctions)| junctions.contains(&tracks).then_some(offset))
