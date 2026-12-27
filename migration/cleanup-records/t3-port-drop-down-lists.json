@@ -29,5 +29,30 @@
     "existing_alternatives": "None: C++ windows open the lists.",
     "retirement_condition": "With the last C++ window that opens a list.",
     "retiring_owner": "#1448 (the last shared headers)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-dropdown.h": 21,
+      "abi-table-dropdown_item.h": 10
+    },
+    "reason": "The members of an item, the arguments of the faces of lists and menus, and the table of the items' virtual methods, each declared once in Rust.",
+    "existing_alternatives": "None: the generator writes them from the declarations in `dropdown_type.rs`.",
+    "retirement_condition": "With the last list that a C++ window builds.",
+    "retiring_owner": "#1448 (the last shared headers)"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-dropdown.inc": 3,
+      "generated/abi-layout-dropdown_item.inc": 1,
+      "generated/abi-visit-OpenTTDDropDownItemServices.hpp": 10
+    },
+    "reason": "The generated checks of the layout of those records and of the completeness of the table.",
+    "existing_alternatives": "None: the generator writes them from the declarations in `dropdown_type.rs`.",
+    "retirement_condition": "With the last list that a C++ window builds.",
+    "retiring_owner": "#1448 (the last shared headers)"
   }
 ]
