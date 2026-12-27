@@ -194,9 +194,9 @@ impl TextColour {
         self.0 & flag.0 != 0
     }
 
-    /// The colour with a flag besides, `self | flag`.
+    /// `self | flag`.
     #[must_use]
-    pub const fn with(self, flag: Self) -> Self {
+    pub const fn with_flag(self, flag: Self) -> Self {
         Self(self.0 | flag.0)
     }
 

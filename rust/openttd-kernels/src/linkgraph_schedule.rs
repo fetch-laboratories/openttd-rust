@@ -171,7 +171,7 @@ fn spawn_next(s: &Services) {
     native_assert!(unsafe { s.graphs().pool().get((*next).index) } == next);
     access(|q| q.schedule.pop_front());
     if JOB_POOL.can_allocate(1) {
-        let job = JOB_POOL.allocate(s.shared, |index| {
+        let job = JOB_POOL.allocate(|index| {
             // SAFETY: The module's contract: a live graph, which the constructor only copies.
             Job::new(index, unsafe { &*next }, settings_game().linkgraph.get())
         });

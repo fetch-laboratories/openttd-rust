@@ -201,8 +201,6 @@ fn error_title(saving: bool) -> Vec<u8> {
         &[],
     )
 }
-extern "C" fn nothing() {}
-extern "C" fn nothing_bool(_: bool) {}
 extern "C" fn not_dedicated() -> bool {
     false
 }
@@ -235,11 +233,9 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         ..crate::test_tables::COMPANY
     });
     let services = Services {
-        shared,
         company,
+        shared,
         world,
-        autosave_frequency: nothing_bool,
-        reset_session_stats: nothing,
         ..crate::test_tables::SESSION
     };
     // A failed load resets the window system.
@@ -368,4 +364,53 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
     };
     assert_eq!(session.safe_load(input, GameMode::GM_NORMAL), Ok(false));
     assert!(crate::openttd::exit_game());
+}
+
+/// A request of a scan is refused while another waits or runs, whichever kind each is. The scan
+/// takes its callback once, and the next request is taken again.
+#[test]
+fn a_scan_request_waits_for_the_one_before_it() {
+    use super::{Frame, NewGRFScanCallback, ScanRequest, Session, request_newgrf_scan};
+    use crate::openttd::set_exit_game;
+    use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static SCANNED: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn scanned(_: *mut Frame, callback: *mut NewGRFScanCallback) -> bool {
+        assert_eq!(callback, NonNull::dangling().as_ptr());
+        assert!(!request_newgrf_scan(None), "the scan still runs");
+        SCANNED.fetch_add(1, Ordering::Relaxed);
+        // The loop then goes no further than the scan.
+        set_exit_game(true);
+        true
+    }
+    crate::services_assert::isolate_test!(isolate_test_record);
+    crate::gfxinit::testing::install_default();
+    let services = Services {
+        newgrfs_scanned: scanned,
+        ..crate::test_tables::SESSION
+    };
+    let session = Session::new(&services, std::ptr::null_mut());
+    super::set_game_mode(crate::openttd::GameMode::GM_MENU);
+
+    // The callback of Rust checks and counts what `scanned` does.
+    let rust = || {
+        ScanRequest::Rust(Box::new(|session: &Session<'_>| {
+            super::complete(scanned(session.frame(), NonNull::dangling().as_ptr()))
+        }))
+    };
+    let native = || ScanRequest::Native(NonNull::dangling());
+    for (count, request) in [(1, native()), (2, rust()), (3, native())] {
+        set_exit_game(false);
+        assert!(request_newgrf_scan(Some(request)));
+        assert!(!request_newgrf_scan(Some(rust())));
+        assert!(!request_newgrf_scan(Some(native())));
+        assert!(!request_newgrf_scan(None));
+        assert_eq!(session.game_loop(), Ok(()));
+        assert_eq!(SCANNED.load(Ordering::Relaxed), count);
+    }
+    // A scan without a callback runs none of those before it.
+    set_exit_game(true);
+    assert!(request_newgrf_scan(None));
+    assert_eq!(session.game_loop(), Ok(()));
+    assert_eq!(SCANNED.load(Ordering::Relaxed), 3);
 }

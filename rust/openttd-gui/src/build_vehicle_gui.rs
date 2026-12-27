@@ -16,6 +16,7 @@
 //! with a name of their own in place. An exported function borrows what its C++ caller passes
 //! during the call alone, and no window changes its list while it sorts or draws it.
 
+use crate::dropdown::show_drop_down_menu;
 use crate::engine_gui::{
     EngListSortTypeFunction, eng_list_sort, eng_list_sort_partial,
     get_total_capacity_of_articulated_parts, is_maglev, money, number, rail_type_names, velocity,
@@ -48,8 +49,8 @@ use openttd_kernels::gui_api::{
     get_scaled_sprite_size, get_sprite_size, get_string, get_string_bounding_box,
     get_vehicle_callback, get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
     is_articulated_vehicle_refittable, iterate_sorted_cargo_specs, local_company,
-    pack_engine_name_d_param, settings_client, settings_game, show_drop_down_menu,
-    str_natural_compare, to_percent16, using_wallclock_units, vehicle_resolver, widget_dimensions,
+    pack_engine_name_d_param, settings_client, settings_game, str_natural_compare, to_percent16,
+    using_wallclock_units, vehicle_resolver, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
@@ -1275,8 +1276,8 @@ fn draw_engine_list_item(
         TextColour::TC_WHITE
     } else if hidden || shaded {
         TextColour::TC_GREY
-            .with(TextColour::TC_FORCED)
-            .with(TextColour::TC_NO_SHADE)
+            .with_flag(TextColour::TC_FORCED)
+            .with_flag(TextColour::TC_NO_SHADE)
     } else {
         TextColour::TC_BLACK
     };

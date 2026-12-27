@@ -1240,26 +1240,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_name(config: *const GRFConfig) 
     unsafe { &*config }.get_name()
 }
 
-/// `GRFConfig::SetParams`.
-///
-/// # Safety
-/// `config` names a live config, and `pars` live parameters outside it.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "export over the caller's live config and parameters"
-)]
-pub unsafe extern "C" fn openttd_rust_grf_config_set_params(
-    config: *mut GRFConfig,
-    pars: *const u32,
-    count: usize,
-) {
-    // SAFETY: This function's contract.
-    let pars = unsafe { crate::game_state::ffi_slice(pars, count) };
-    // SAFETY: As above.
-    unsafe { &mut *config }.set_params(pars);
-}
-
 /// `GRFConfig::CopyParams`.
 ///
 /// # Safety
@@ -1550,18 +1530,16 @@ pub extern "C" fn openttd_rust_grf_build_param_list(
     sink(target, result.as_ptr(), result.len());
 }
 
-/// `UpdateNewGRFConfigPalette`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_update_newgrf_config_palette() {
-    update_newgrf_config_palette();
-}
-
 /// `_skip_all_newgrf_scanning`: set this flag to prevent any `NewGRF` scanning from being done, 1
 /// for the next scan alone. The command line raises it.
-#[unsafe(export_name = "_skip_all_newgrf_scanning")]
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 static SKIP_ALL_NEWGRF_SCANNING: GameState<i32> = GameState::new(0);
+
+/// `_skip_all_newgrf_scanning += 1`.
+#[expect(unsafe_code, reason = "the serialized skip flag")]
+pub(crate) fn skip_newgrf_scanning_once_more() {
+    // SAFETY: The module's contract; the borrow ends with the statement.
+    unsafe { *SKIP_ALL_NEWGRF_SCANNING.get() += 1 };
+}
 
 /// `GRFFileScanner`: helper for scanning for files with GRF as extension.
 struct GRFFileScanner<'a> {

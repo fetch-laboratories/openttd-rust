@@ -47,9 +47,9 @@ pub enum GetOpt {
 
 /// Data storage for parsing command line options.
 #[derive(Debug)]
-pub struct GetOptData<'a> {
+pub struct GetOptData<'a, A> {
     /// Remaining command line arguments.
-    pub arguments: &'a [&'a [u8]],
+    pub arguments: &'a [A],
     /// Command line option descriptions.
     options: &'a [OptionData],
     /// Option value, if available (else empty).
@@ -58,11 +58,11 @@ pub struct GetOptData<'a> {
     cont: &'a [u8],
 }
 
-impl<'a> GetOptData<'a> {
+impl<'a, A: AsRef<[u8]>> GetOptData<'a, A> {
     /// Constructor of the data store, over the command line arguments, excluding the program
     /// name, and the command line option descriptions.
     #[must_use]
-    pub const fn new(arguments: &'a [&'a [u8]], options: &'a [OptionData]) -> Self {
+    pub const fn new(arguments: &'a [A], options: &'a [OptionData]) -> Self {
         Self {
             arguments,
             options,
@@ -76,11 +76,11 @@ impl<'a> GetOptData<'a> {
         let options = self.options;
         let mut s = self.cont;
         if s.is_empty() {
-            let Some((&first, rest)) = self.arguments.split_first() else {
+            let Some((first, rest)) = self.arguments.split_first() else {
                 return GetOpt::End; // No arguments left -> finished.
             };
 
-            s = first;
+            s = first.as_ref();
             let Some(short) = s.strip_prefix(b"-") else {
                 return GetOpt::End; // No leading '-' -> not an option -> finished.
             };
@@ -125,7 +125,7 @@ impl<'a> GetOptData<'a> {
             self.cont = b"";
             return GetOpt::Option(option.id);
         }
-        let Some((&next, rest)) = self.arguments.split_first() else {
+        let Some((next, rest)) = self.arguments.split_first() else {
             /* No more arguments, either return an error or a value-less option. */
             return if option.r#type == OptionDataType::ODF_HAS_VALUE {
                 GetOpt::Error
@@ -134,6 +134,7 @@ impl<'a> GetOptData<'a> {
             };
         };
 
+        let next = next.as_ref();
         /* Next argument looks like another option, let's not return it as option value. */
         if option.r#type == OptionDataType::ODF_OPTIONAL_VALUE && next.first() == Some(&b'-') {
             return GetOpt::Option(option.id);

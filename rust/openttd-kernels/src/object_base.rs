@@ -139,7 +139,7 @@ pub(crate) mod fixture {
         /// A new object in the lowest free slot, changed by `edit`.
         pub(crate) fn add(&self, edit: impl FnOnce(&mut Object)) -> ObjectRef {
             assert!(self.0.can_allocate(1));
-            ObjectRef(self.0.allocate(&crate::test_tables::SHARED, |index| {
+            ObjectRef(self.0.allocate(|index| {
                 let mut o = Object::new(index);
                 edit(&mut o);
                 o

@@ -470,7 +470,7 @@ fn event_enter_map(shared: &Shared, func: fn(&PluginApi) -> Option<MapEvent>) {
 /// `SocialIntegration::Shutdown`: shutdown the social integration system, and all social
 /// integration plugins that are loaded.
 #[expect(unsafe_code, reason = "takes the static's list and frees its plugins")]
-fn shutdown() {
+pub(crate) fn shutdown() {
     for plugin in plugins() {
         plugin_call(plugin, |api| api.shutdown);
     }
@@ -562,31 +562,19 @@ pub(crate) fn update_social_integration(
     }
 }
 
-/// `SocialIntegration::Initialize`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_social_integration_initialize(
-    shared: &'static Shared,
-    allow_invalid_signature: bool,
-) {
+/// `SocialIntegration::Initialize`, with the plugins of this system.
+pub(crate) fn initialize_plugins(shared: &'static Shared, allow_invalid_signature: bool) {
     initialize(shared, &SYSTEM_LOADER, allow_invalid_signature);
 }
 
 /// The plugin at an index of `SocialIntegration::GetPlugins()`, or null past the last one. It
-/// lives until [`openttd_rust_social_integration_shutdown`].
+/// lives until [`shutdown`].
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export")]
 pub extern "C" fn openttd_rust_social_integration_plugin(
     index: usize,
 ) -> *mut SocialIntegrationPlugin {
     get_plugins().nth(index).unwrap_or(std::ptr::null_mut())
-}
-
-/// `SocialIntegration::Shutdown`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_social_integration_shutdown() {
-    shutdown();
 }
 
 #[cfg(test)]

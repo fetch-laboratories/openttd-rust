@@ -489,7 +489,6 @@ fn old_packet_lists_and_loading_queues_load_as_references_and_resolve() {
         .map(|count| {
             assert!(CARGOPACKET_POOL.can_allocate(1));
             CargoPacket::create_loaded(
-                &crate::test_tables::SHARED,
                 count,
                 0,
                 StationID::from_base(count),

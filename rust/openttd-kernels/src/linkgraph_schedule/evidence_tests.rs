@@ -226,8 +226,7 @@ fn delete_graph(shell: *mut GraphShell) {
 #[expect(unsafe_code, reason = "reads a live fixture graph and its record")]
 fn new_job(graph: *const GraphShell) -> *mut Job {
     assert!(JOB_POOL.can_allocate(1));
-    let s = services();
-    let job = JOB_POOL.allocate(s.shared, |index| {
+    let job = JOB_POOL.allocate(|index| {
         // SAFETY: The live graph's record.
         Job::new(
             index,

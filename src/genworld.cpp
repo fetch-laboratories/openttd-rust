@@ -146,12 +146,6 @@ bool RustWorldFrameEnd(OpenTTDSessionFrame *parent, OpenTTDWorldFrame *frame, ui
 	std::destroy_at(frame);
 	return result != 2;
 }
-void GenerateWorld(GenWorldMode mode, uint size_x, uint size_y, bool reset_settings, GWDoneProc *const *callback)
-{
-	OpenTTDSessionFrame frame;
-	openttd_rust_generate_world(&GetRustSessionServices(), &frame, mode, size_x, size_y, reset_settings, callback);
-	frame.Rethrow();
-}
 void AbortGeneratingWorld() { openttd_rust_world_request_abort(); }
 bool IsGeneratingWorldAborted() { return openttd_rust_world_aborted(); }
 void HandleGeneratingWorldAbortion()

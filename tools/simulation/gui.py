@@ -189,6 +189,22 @@ def hold(label: str, x: int, y: int, rounds: int, wait: int = 10) -> Step:
     return replace(step, what=f"hold {x},{y} for {rounds}", act=act)
 
 
+def carry(
+    label: str, start: tuple[int, int], *stops: tuple[int, int, int], wait: int = 10
+) -> Step:
+    """Press the button, carry it from stop to stop, at each of which it stays held for a
+    number of rounds, and let it go at the last."""
+    step = click(label, *start, wait)
+    path = [
+        line
+        for x, y, rounds in stops
+        for line in (f"motion {x} {y}", f"round {rounds}")
+    ]
+    act = (*step.act[:2], *path, f"button up {LEFT} {stops[-1][0]} {stops[-1][1]}")
+    places = " by ".join(f"{x},{y}" for x, y, _ in stops)
+    return replace(step, what=f"carry {start[0]},{start[1]} to {places}", act=act)
+
+
 def sweep(
     label: str, start: tuple[int, int], end: tuple[int, int], *widths: int
 ) -> Step:
@@ -1987,6 +2003,62 @@ giant_screenshot = SHIFT+X
     ),
     # Where a new window goes, by each attempt of the original to place one, and what moves and
     # sizes a window later.
+    # Drop-down lists: how each opens, scrolls, chooses and closes.
+    "gui-drop-down": Script(
+        "32bpp-optimized",
+        (
+            carry(
+                "settings menu: let the button go beside it", (52, 11), (320, 300, 4)
+            ),
+            carry("settings menu: let it go on an entry", (52, 11), (80, 28, 4)),
+            carry(
+                "currencies: hold the button below the list, above it and on one",
+                (500, 205),
+                (300, 475, 60),
+                (300, 206, 20),
+                (300, 300, 4),
+            ),
+            carry(
+                "currencies: let the button go beside them", (500, 205), (60, 300, 4)
+            ),
+            wheel("currencies: scroll by the wheel", 300, 300, -2),
+            click("currencies: scroll by the arrow", 501, 460),
+            drag("currencies: scroll by the bar", (501, 260), (501, 300)),
+            click("currencies: pick one", 200, 300),
+            click("game options: open the currencies again", 500, 205),
+            click("currencies: close them by a click elsewhere", 560, 300),
+            drag("game options: move it down", (320, 56), (320, 113)),
+            click("game options: open the currencies upwards", 500, 256),
+            wheel("currencies: scroll up", 300, 150, 2),
+            click("currencies: close them by their button", 500, 256),
+            click("game options: open the currencies once more", 500, 256),
+            click("game options: close it with its list", 121, 113),
+            click("stations menu: let the button go, which opens them", 157, 11),
+            click("stations: open the cargoes", 207, 44),
+            with_ctrl(hold("cargoes: take one out", 207, 100, 8)),
+            click("cargoes: show more, which replaces the list", 207, 166),
+            with_ctrl(hold("cargoes: put another in or out", 207, 110, 8)),
+            click("cargoes: choose one alone", 207, 100),
+            key("close the stations", "delete"),
+            click("trains menu: let the button go, which opens them", 325, 11),
+            click("trains: open what to do with the list", 529, 249),
+            click("the list: replace the vehicles", 529, 262),
+            click("vehicle replacement: open the kinds", 232, 70),
+            click("kinds: choose the wagons", 232, 92),
+            click("vehicle replacement: choose a wagon", 380, 95),
+            click("vehicle replacement: open the ways to start", 150, 345),
+            unseen(click("ways to start: a disabled one", 80, 368)),
+            click("ways to start: the other one", 80, 358),
+            click("vehicle replacement: close it", 19, 44),
+            click("trains: open one", 445, 90),
+            click("train: open its orders", 241, 335),
+            click("orders: choose the first", 200, 292),
+            click("orders: open the ways to load, of which one is hidden", 236, 354),
+            click("ways to load: a full load of all", 185, 376),
+        ),
+        ("CmdSetAutoReplace", "CmdModifyOrder"),
+        settings={"gui": {"toolbar_dropdown_autoselect": "true"}},
+    ),
     "gui-window-places": Script(
         "32bpp-optimized",
         (

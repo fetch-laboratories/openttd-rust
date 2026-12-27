@@ -16,12 +16,13 @@
 #include "../../string_func.h"
 #include "../../crashlog.h"
 #include "../../debug.h"
+#include "../../rust/string_services.h"
 
 #include "../../safeguards.h"
 
 static auto ParseCommandLine(std::string_view line)
 {
-	std::vector<std::string_view> arguments;
+	std::vector<OpenTTDByteSpan> arguments;
 
 	StringConsumer consumer{line};
 	while (consumer.AnyBytesLeft()) {
@@ -36,7 +37,7 @@ static auto ParseCommandLine(std::string_view line)
 			argument = consumer.ReadUntilCharIn(StringConsumer::WHITESPACE_NO_NEWLINE);
 		}
 
-		arguments.push_back(argument);
+		arguments.push_back(RustByteSpan(argument));
 	};
 
 	return arguments;

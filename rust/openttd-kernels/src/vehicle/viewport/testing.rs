@@ -52,7 +52,7 @@ pub(crate) fn observe(entry: Entry, v: VehicleRef) {
 /// for each number that a vehicle without a `NewGRF` has.
 fn bind(network_dedicated: bool) {
     console::bind(leak(console::Services {
-        network_dedicated: leak(network_dedicated),
+        network_dedicated: std::ptr::from_mut(Box::leak(Box::new(network_dedicated))),
         ..console::Services::TEST_TABLE
     }));
     for sprite in 0..5000 {

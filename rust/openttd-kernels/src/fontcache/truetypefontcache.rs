@@ -77,9 +77,9 @@ impl GlyphEntry {
 mod render {
     use super::{FontSize, GlyphEntry};
     use crate::bitmath_func::has_bit;
+    use crate::error_func::user_error;
     use crate::fontcache::get_default_font_height;
     use crate::gfx_type::SpriteType;
-    use crate::gfxinit::user_error;
     use crate::spritecache::encode_sprite;
     use crate::spriteloader::{SpriteCollection, SpriteComponent, SpriteComponents};
     use crate::zoom_func::scale_gui_trad;

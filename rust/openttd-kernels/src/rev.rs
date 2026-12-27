@@ -10,6 +10,10 @@ crate::abi::shared_records! {
     fn abi_record;
     /// The variables of `rev.h` that Rust reads.
     "OpenTTDRevision" ["rev"] => pub struct RevisionVariables {
+        /// `_openttd_build_date`: the date of the build.
+        pub build_date: ByteSpan => "OpenTTDByteSpan",
+        /// `_openttd_content_version`: the version of the content that the online content fits.
+        pub content_version: ByteSpan => "OpenTTDByteSpan",
         /// `_openttd_newgrf_version`: the `NewGRF` revision of `OpenTTD`.
         pub newgrf_version: u32,
         /// `_openttd_revision`: the text version of `OpenTTD`'s revision.
@@ -50,6 +54,20 @@ impl RevisionVariables {
     pub(crate) fn revision_hash(&self) -> &'static [u8] {
         // SAFETY: As `revision`.
         unsafe { self.revision_hash.bytes() }
+    }
+
+    /// `_openttd_build_date`.
+    #[expect(unsafe_code, reason = "the bytes of a process-lifetime constant")]
+    pub(crate) fn build_date(&self) -> &'static [u8] {
+        // SAFETY: As `revision`.
+        unsafe { self.build_date.bytes() }
+    }
+
+    /// `_openttd_content_version`.
+    #[expect(unsafe_code, reason = "the bytes of a process-lifetime constant")]
+    pub(crate) fn content_version(&self) -> &'static [u8] {
+        // SAFETY: As `revision`.
+        unsafe { self.content_version.bytes() }
     }
 
     /// `IsReleasedVersion`: is this version a release version?

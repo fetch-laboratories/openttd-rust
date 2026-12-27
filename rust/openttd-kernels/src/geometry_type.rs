@@ -71,7 +71,8 @@ pub struct Rect {
 /// The operations of `Rect`, each of which gives a new one.
 impl Rect {
     /// `Width`: get width of `Rect`.
-    pub(crate) fn width(self) -> i32 {
+    #[must_use]
+    pub fn width(self) -> i32 {
         rect_width(self.left, self.right)
     }
 
@@ -155,12 +156,6 @@ impl Rect {
         }
     }
 
-    /// `CentreToHeight`: centre a vertical dimension within this `Rect`.
-    pub(crate) const fn centre_to_height(self, height: i32) -> Self {
-        let top = centre_bounds(self.top, self.bottom, height);
-        self.with_y(top, top.wrapping_add(height).wrapping_sub(1))
-    }
-
     /// `Translate`: copy and translate `Rect` by `x`,`y` pixels.
     #[must_use]
     pub const fn translate(self, x: i32, y: i32) -> Self {
@@ -170,6 +165,17 @@ impl Rect {
             right: self.right.wrapping_add(x),
             bottom: self.bottom.wrapping_add(y),
         }
+    }
+
+    /// `Contains`: test if a point falls inside this `Rect`.
+    pub(crate) fn contains(self, pt: Point) -> bool {
+        rect_contains(self.left, self.top, self.right, self.bottom, pt.x, pt.y)
+    }
+
+    /// `CentreToHeight`: centre a vertical dimension within this `Rect`.
+    pub(crate) const fn centre_to_height(self, height: i32) -> Self {
+        let top = centre_bounds(self.top, self.bottom, height);
+        self.with_y(top, top.wrapping_add(height).wrapping_sub(1))
     }
 
     /// `WithX`: create a new `Rect`, replacing the left and right coordinates.

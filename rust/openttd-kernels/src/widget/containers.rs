@@ -21,6 +21,7 @@ use crate::widget_type::{
     NWidContainerFlag, NWidgetClass, ScrollOffsets, SizingType, WidgetLookup, WidgetRef,
 };
 use crate::window_gui::{WidgetSize, WindowRef};
+use crate::window_type::WidgetID;
 use crate::zoom_func::scale_gui_trad;
 use openttd_core::strings_type::TextDirection;
 
@@ -237,6 +238,18 @@ impl WidgetRef {
         self.set_shown_plane(plane);
         self.fill_shown_plane(self.widget_lookup());
         true
+    }
+}
+
+impl WindowRef {
+    /// `GetWidget<NWidgetStacked>(widnum)->SetDisplayedPlane(plane)`.
+    ///
+    /// # Panics
+    /// The window has no such widget.
+    pub fn set_displayed_plane(self, widnum: WidgetID, plane: i32) {
+        let widget = self.widget(widnum).expect("the window has the widget");
+        native_assert!(widget.widget_class() == NWidgetClass::Stacked);
+        widget.set_displayed_plane(plane);
     }
 }
 

@@ -11,6 +11,7 @@
 //! What stands in a public module is imported from there.
 
 pub use crate::autoreplace_func::engine_has_replacement_for_company;
+pub use crate::backup_type::with_cur_dpi;
 pub use crate::cargo_registry::{cargo_mask, get_cargo_type_by_label, iterate_sorted_cargo_specs};
 pub use crate::command::PostedCommand;
 pub use crate::command_post::groups;
@@ -20,6 +21,19 @@ pub use crate::company_gui::draw_company_icon;
 pub use crate::debug::debug;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{level as debug_level, print as debug_print};
+pub use crate::dropdown_common_type::{
+    DropDownCheck, DropDownDivider, DropDownIcon, DropDownIndent, DropDownListCheckedItem,
+    DropDownListDividerItem, DropDownListIconItem, DropDownListStringItem, DropDownSpacer,
+    DropDownString, DropDownToggle, DropDownUnselectable,
+};
+pub use crate::dropdown_func::{
+    make_drop_down_list_checked_item, make_drop_down_list_divider_item,
+    make_drop_down_list_icon_item, make_drop_down_list_string_item,
+};
+pub use crate::dropdown_type::{
+    DropDownList, DropDownListItem, DropDownListItemBase, DropDownOption, DropDownOptions,
+    NativeItems, NativeMenu,
+};
 pub use crate::engine::{CmdWantEnginePreview, get_aircraft_type_text};
 pub use crate::engine_capabilities::{
     engine_capabilities, get_capacity_of_articulated_parts, get_cost, get_display_default_capacity,
@@ -40,8 +54,11 @@ pub use crate::fontcache::get_height;
 pub use crate::game_state::{GameState, ffi_slice, ffi_slice_mut};
 pub use crate::geometry_func::maxdim;
 pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding, centre_bounds};
-pub use crate::gfx_func::screen::{ctrl_pressed, gui_zoom, shift_pressed};
-pub use crate::gfx_func::shapes::gfx_draw_line;
+pub use crate::gfx_func::cursor::cursor;
+pub use crate::gfx_func::screen::{
+    ctrl_pressed, fill_draw_pixel_info, gui_zoom, left_button_clicked, shift_pressed,
+};
+pub use crate::gfx_func::shapes::{gfx_draw_line, gfx_fill_rect};
 pub use crate::gfx_func::sprites::{draw_sprite_ignore_padding, get_sprite_size};
 pub use crate::gfx_func::text::{
     TextStyle, draw_string, draw_string_multi_line, get_string_bounding_box, get_string_height,
@@ -55,13 +72,14 @@ pub use crate::newgrf_spritegroup::RegisterSpan;
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
 pub use crate::palette::get_colour_gradient;
-pub use crate::palette_func::ColourShade;
+pub use crate::palette_func::{ColourShade, PC_BLACK};
 pub use crate::querystring_gui::QueryString;
 pub use crate::rail::get_rail_type_info;
 pub use crate::session::game_mode;
 pub use crate::settings_type::{ScrollWheelScrollingSetting, settings_client, settings_game};
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
 pub use crate::sortlist_type::GUIList;
+pub use crate::sound::snd_click_beep;
 pub use crate::sprites::{
     PAL_NONE, PALETTE_CRASH, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON,
     SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
@@ -86,29 +104,41 @@ pub use crate::viewport::movement::{
 pub use crate::viewport::placing::{handle_place_push_button, tile_virt_xy};
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
-pub use crate::widget::get_scaled_sprite_size;
+pub use crate::widget::{get_scaled_sprite_size, get_vertical_dimension};
+pub use crate::widget_type::stacked_zero_size_planes::SZSP_NONE;
 pub use crate::widget_type::{
-    ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags, NWidgetPart,
-    ScrollbarRef, WidgetRef, WidgetType,
+    ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags,
+    NWidgetDisplayFlag, NWidgetPart, ScrollbarRef, ScrollbarStepping, WidgetRef, WidgetType,
 };
 pub use crate::window::desc::{
     RustWindowDesc, WindowDefaultFlag, WindowDefaultFlags, WindowDescRef, WindowPosition,
 };
 pub use crate::window::handler::WindowHandler;
 pub use crate::window::installed::{RustWindows, install};
+pub use crate::window::placing::{get_main_view_bottom, get_main_view_top};
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
 pub use crate::window_func::{close_window_by_class, find_window_by_id, get_main_window};
 pub use crate::window_gui::{
     WidgetDimensions, WidgetSize, WindowFlag, WindowRecord, WindowRef, widget_dimensions,
 };
 pub use crate::window_openers::{
-    draw_badge_column, draw_badge_name_list, get_vehicle_image_cell_size, show_drop_down_menu,
+    draw_badge_column, draw_badge_name_list, get_vehicle_image_cell_size,
 };
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
 };
+pub use crate::zoom_func::scale_gui_trad;
 
 // For the tests of windows alone.
+#[cfg(feature = "test-kit")]
+pub use crate::{
+    dropdown_type::{
+        DropDownListItemRecord, Services as DropDownItemServices, openttd_rust_drop_down_item_bind,
+    },
+    gfx_func::screen::set_left_button_clicked,
+    window::list::delete_closed_windows,
+    window::rust_window::testing::install_windows,
+};
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{
     engine_capabilities::fixture::{Train, install_trains},

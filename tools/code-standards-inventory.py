@@ -1060,6 +1060,11 @@ ORIGINAL_STATICS = (
         "src/blitter/8bpp_optimized.cpp: temp_buffer",
     ),
     OriginalStatic(
+        f"{RUST}/dedicated.rs",
+        "LOG_FILE",
+        "src/dedicated.cpp: _log_file",
+    ),
+    OriginalStatic(
         f"{RUST}/highscore.rs",
         "HIGHSCORE_FILE",
         "src/highscore.cpp: _highscore_file",

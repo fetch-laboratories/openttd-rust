@@ -39,7 +39,7 @@ impl Fill {
 
 /// `GfxFillRect`: applies a certain operation to a rectangle [left, right] x [top, bottom] on the
 /// screen, whose edges are all inclusive.
-pub(crate) fn gfx_fill_rect(rect: Rect, fill: Fill) {
+pub fn gfx_fill_rect(rect: Rect, fill: Fill) {
     let blitter = current_blitter();
     let dpi = cur_dpi();
     let Rect {

@@ -180,11 +180,7 @@ struct OpenTTDHotkeyList;
 struct WindowDesc;
 #include "abi-record-window_desc.h"
 extern "C" {
-int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_height(const OpenTTDWindowDesc *desc);
-int16_t OPENTTD_RUST_CALL openttd_rust_window_desc_get_default_width(const OpenTTDWindowDesc *desc);
-void OPENTTD_RUST_CALL openttd_rust_window_desc_load_from_config();
 void OPENTTD_RUST_CALL openttd_rust_window_desc_register(WindowDesc *desc, OpenTTDByteSpan file);
-void OPENTTD_RUST_CALL openttd_rust_window_desc_save_to_config();
 void OPENTTD_RUST_CALL openttd_rust_window_desc_unregister(WindowDesc *desc);
 const RustVector<OpenTTDWindowDescEntry> *OPENTTD_RUST_CALL openttd_rust_window_descs(); ///< List of the descriptions of both languages, valid until the next call.
 }
@@ -200,9 +196,6 @@ struct WindowDesc : OpenTTDWindowDesc {
 			const std::source_location location = std::source_location::current());
 
 	~WindowDesc() { openttd_rust_window_desc_unregister(this); }
-
-	static void LoadFromConfig() { openttd_rust_window_desc_load_from_config(); }
-	static void SaveToConfig() { openttd_rust_window_desc_save_to_config(); }
 
 private:
 	/**
@@ -309,21 +302,6 @@ private:
 	friend bool CheckAbi_window();
 
 protected:
-	/**
-	 * Set the position and smallest size of the window.
-	 * @param x          Offset in pixels from the left of the screen of the new window.
-	 * @param y          Offset in pixels from the top of the screen of the new window.
-	 * @param sm_width   Smallest width in pixels of the window.
-	 * @param sm_height  Smallest height in pixels of the window.
-	 */
-	void InitializePositionSize(int x, int y, int sm_width, int sm_height)
-	{
-		this->left = x;
-		this->top = y;
-		this->width = sm_width;
-		this->height = sm_height;
-	}
-
 	/**
 	 * Resize window towards the default size.
 	 * @param def_width default width in pixels of the window
@@ -618,13 +596,6 @@ public:
 	 * @return Width of space required by sort button arrow.
 	 */
 	static int SortButtonWidth() { return NWidgetScrollbar::GetVerticalDimension().width + 1; }
-
-	/**
-	 * Find the Window whose parent pointer points to this window
-	 * @param wc Window class of the window to find; #WC_INVALID if class does not matter
-	 * @return a Window pointer that is the child of this window, or \c nullptr otherwise
-	 */
-	Window *FindChildWindow(WindowClass wc = WC_INVALID) const { return openttd_rust_window_find_child_window(this, wc); }
 
 	/**
 	 * Close all children a window might have in a head-recursive manner
@@ -1201,20 +1172,6 @@ inline void RelocateAllWindows(int neww, int newh) { openttd_rust_relocate_all_w
 inline void ResizeWindow(Window *w, int delta_x, int delta_y, bool clamp_to_screen = true, bool schedule_resize = true) { openttd_rust_resize_window(w, delta_x, delta_y, clamp_to_screen, schedule_resize); }
 
 void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition close_tooltip);
-
-/**
- * Returns the index for the widget located at the given position
- * relative to the window. It includes all widget-corner pixels as well.
- * @param *w Window to look inside
- * @param  x The Window client X coordinate
- * @param  y The Window client y coordinate
- * @return A widget index, or \c INVALID_WIDGET if no widget was found.
- */
-inline WidgetID GetWidgetFromPos(const Window *w, int x, int y)
-{
-	NWidgetCore *nw = w->nested_root->GetWidgetFromPos(x, y);
-	return (nw != nullptr) ? nw->GetIndex() : INVALID_WIDGET;
-}
 
 extern "C" bool _draw_widget_outlines; ///< Whether to outline all widgets.
 extern "C" bool _scrolling_viewport; ///< A viewport is being scrolled with the mouse.

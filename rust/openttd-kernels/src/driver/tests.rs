@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::fileio_func::fixture::TestSearchPaths;
+use crate::news_func::Sink;
 use crate::test_kit::{TestDir, leak};
 use std::path::Path;
 use std::sync::Mutex;

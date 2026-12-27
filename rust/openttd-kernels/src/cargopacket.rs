@@ -74,13 +74,8 @@ impl CargoPacket {
     pub const MAX_COUNT: u16 = u16::MAX;
 
     /// `new CargoPacket(first_station, count, source)`: creates a new cargo packet.
-    pub(crate) fn create(
-        shared: &crate::services::Services,
-        first_station: StationID,
-        count: u16,
-        source: Source,
-    ) -> *mut Self {
-        CARGOPACKET_POOL.allocate(shared, |index| {
+    pub(crate) fn create(first_station: StationID, count: u16, source: Source) -> *mut Self {
+        CARGOPACKET_POOL.allocate(|index| {
             native_assert!(count != 0);
             Self {
                 count,
@@ -96,14 +91,13 @@ impl CargoPacket {
     /// creates a new cargo packet. Initializes the fields that cannot be changed later. Used when
     /// loading or splitting packets.
     pub(crate) fn create_loaded(
-        shared: &crate::services::Services,
         count: u16,
         periods_in_transit: u16,
         first_station: StationID,
         source_xy: TileIndex,
         feeder_share: i64,
     ) -> *mut Self {
-        CARGOPACKET_POOL.allocate(shared, |index| {
+        CARGOPACKET_POOL.allocate(|index| {
             native_assert!(count != 0);
             Self {
                 count,
@@ -135,7 +129,6 @@ impl CargoPacket {
 #[expect(unsafe_code, reason = "the exported symbol and the caller's table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_cargo_packet_new(
-    shared: *const crate::services::Services,
     count: u16,
     periods_in_transit: u16,
     first_station: u16,
@@ -143,8 +136,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_new(
     feeder_share: i64,
 ) -> *mut CargoPacket {
     CargoPacket::create_loaded(
-        // SAFETY: The caller's live table.
-        unsafe { &*shared },
         count,
         periods_in_transit,
         StationID::from_base(first_station),

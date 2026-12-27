@@ -22,10 +22,10 @@ use super::{
 use crate::byte_strings::native_str_contains_ignore_case;
 use crate::control_codes::{SCC_SPRITE_END, SCC_SPRITE_START};
 use crate::debug::{Bytes, debug, format};
+use crate::error_func::user_error;
 use crate::fileio_func::{file_exists, fio_find_full_path};
 use crate::fileio_type::Subdirectory;
 use crate::gfx_type::{FontSize, font_size_to_name};
-use crate::gfxinit::user_error;
 use crate::library_loader::{get_symbol, open_library};
 use crate::math::align;
 use crate::services_assert::native_assert;

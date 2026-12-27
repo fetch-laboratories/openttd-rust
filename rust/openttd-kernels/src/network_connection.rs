@@ -1041,7 +1041,7 @@ pub(crate) fn receive_identify(
 
     native_assert!(ClientInfoRef::can_allocate_item());
     let client_id = ClientID::from_underlying((f.dispatch.client_id)(socket));
-    let ci = ClientInfoRef::allocate(f.command.company.shared, client_id);
+    let ci = ClientInfoRef::allocate(client_id);
     socket::set_info(socket, ci);
     ci.set_join_date(economy_date());
     ci.set_client_name(client_name);
