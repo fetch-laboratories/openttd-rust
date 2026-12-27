@@ -68,7 +68,7 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
-   "tools/simulation/engine-record-fixture.hpp": 5
+   "tools/simulation/engine-record-fixture.hpp": 10
   },
   "reason": "The engine loading and NewGRF loading consoles check the capacity and the life length of an engine through members of Engine that the game no longer calls, so the members go from src/ and the fixture asks the Rust function or the original member.",
   "existing_alternatives": "Keeping an unused member in src/, which orphan-exports refuses; or dropping the assertion.",
