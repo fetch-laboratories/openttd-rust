@@ -159,16 +159,16 @@ fn draw_single_signal(
     #[rustfmt::skip]
     static SIGNAL_POSITIONS: [[(u32, u32); 12]; 2] = [
         [ // Signals on the left side
-            // LEFT  LEFT     RIGHT    RIGHT    UPPER   UPPER
-            (8, 5),  (14, 1),  (1, 14), (9, 11), (1, 0), (3, 10),
-            // LOWER LOWER    X        X        Y       Y
-            (11, 4), (14, 14), (11, 3), (4, 13), (3, 4), (11, 13),
+            // LEFT   LEFT      RIGHT     RIGHT     UPPER     UPPER
+            ( 8,  5), (14,  1), ( 1, 14), ( 9, 11), ( 1,  0), ( 3, 10),
+            // LOWER  LOWER     X         X         Y         Y
+            (11,  4), (14, 14), (11,  3), ( 4, 13), ( 3,  4), (11, 13),
         ],
         [ // Signals on the right side
-            // LEFT  LEFT     RIGHT     RIGHT    UPPER    UPPER
-            (14, 1),  (12, 10), (4, 6),   (1, 14), (10, 4), (0, 1),
-            // LOWER LOWER    X         X        Y        Y
-            (14, 14), (5, 12),  (11, 13), (4, 3),  (13, 4), (3, 11),
+            // LEFT   LEFT      RIGHT     RIGHT     UPPER     UPPER
+            (14,  1), (12, 10), ( 4,  6), ( 1, 14), (10,  4), ( 0,  1),
+            // LOWER  LOWER     X         X         Y         Y
+            (14, 14), ( 5, 12), (11, 13), ( 4,  3), (13,  4), ( 3, 11),
         ],
     ];
     static BOUNDS: SpriteBounds = SpriteBounds {
@@ -189,9 +189,7 @@ fn draw_single_signal(
     let variant = world.get_signal_variant(tile, track);
 
     let mut sprite = get_custom_signal_sprite(rti, tile, r#type, variant, condition, false);
-    if sprite != 0 {
-        sprite += image.to_underlying();
-    } else {
+    if sprite == 0 {
         // Normal electric signals are stored in a different sprite block than all other signals.
         sprite = if r#type == SignalType::SIGTYPE_BLOCK && variant == SignalVariant::SIG_ELECTRIC {
             SPR_ORIGINAL_SIGNALS_BASE
@@ -207,6 +205,8 @@ fn draw_single_signal(
             } else {
                 0
             };
+    } else {
+        sprite += image.to_underlying();
     }
 
     let at = Coord3D {
@@ -449,8 +449,8 @@ static HALFTILE_SUB_SPRITE: [SubSprite; 4] = [
 ];
 
 /// `&_halftile_sub_sprite[corner]`.
-fn halftile_sub_sprite(corner: Corner) -> Option<&'static SubSprite> {
-    Some(&HALFTILE_SUB_SPRITE[usize::from(corner.to_underlying())])
+fn halftile_sub_sprite(corner: Corner) -> &'static SubSprite {
+    &HALFTILE_SUB_SPRITE[usize::from(corner.to_underlying())]
 }
 
 /// `DrawTrackSprite`: draw a sprite of a track in a corner of the tile, higher where the slope `s`
@@ -701,7 +701,7 @@ fn draw_upper_halftile_overlay(
 
     image += slope_to_sprite_offset(fake_slope);
 
-    let sub = halftile_sub_sprite(halftile_corner);
+    let sub = Some(halftile_sub_sprite(halftile_corner));
     draw_ground_sprite(image, PAL_NONE, sub, Point::default());
 
     let track = corner_to_track_bits(halftile_corner);
@@ -789,10 +789,7 @@ fn draw_combined_track(ti: &TileInfo, track: TrackBits, rgt: RailGroundType, rti
     let mut junction = false;
 
     // Select the sprite to use.
-    let mut image = if ti.tileh != Slope::SLOPE_FLAT {
-        // track on non-flat ground
-        track_sloped_sprite(ti.tileh) + rti.track_y()
-    } else {
+    let mut image = if ti.tileh == Slope::SLOPE_FLAT {
         // track on flat ground
         match track {
             // single track, select combined track + ground sprite
@@ -814,6 +811,9 @@ fn draw_combined_track(ti: &TileInfo, track: TrackBits, rgt: RailGroundType, rti
                 rti.ground() + get_junction_ground_sprite_offset(track)
             }
         }
+    } else {
+        // track on non-flat ground
+        track_sloped_sprite(ti.tileh) + rti.track_y()
     };
 
     match rgt {
@@ -822,7 +822,7 @@ fn draw_combined_track(ti: &TileInfo, track: TrackBits, rgt: RailGroundType, rti
         RailGroundType::HalfTileWater => {
             // three-corner-raised slope
             draw_shore_tile(ti.tileh);
-            sub = halftile_sub_sprite(three_corner_track_corner(ti.tileh));
+            sub = Some(halftile_sub_sprite(three_corner_track_corner(ti.tileh)));
         }
         _ => {}
     }
@@ -902,7 +902,7 @@ fn draw_upper_halftile(
         RailGroundType::SnowOrDesert | RailGroundType::HalfTileSnow => image += rti.snow_offset(),
         _ => {}
     }
-    let sub = halftile_sub_sprite(halftile_corner);
+    let sub = Some(halftile_sub_sprite(halftile_corner));
     draw_ground_sprite(image, pal, sub, Point::default());
 
     if is_reservation_shown()
@@ -927,31 +927,29 @@ fn draw_signals(world: &World<'_>, tile: TileIndex, rails: TrackBits, rti: RailT
         }
     };
 
-    if !has_any(rails, TrackBits::TRACK_BIT_Y) {
-        if !has_any(rails, TrackBits::TRACK_BIT_X) {
-            if has_any(rails, TrackBits::TRACK_BIT_LEFT) {
-                maybe_draw_signal(2, O::SIGNAL_TO_NORTH, 0, Track::TRACK_LEFT);
-                maybe_draw_signal(3, O::SIGNAL_TO_SOUTH, 1, Track::TRACK_LEFT);
-            }
-            if has_any(rails, TrackBits::TRACK_BIT_RIGHT) {
-                maybe_draw_signal(0, O::SIGNAL_TO_NORTH, 2, Track::TRACK_RIGHT);
-                maybe_draw_signal(1, O::SIGNAL_TO_SOUTH, 3, Track::TRACK_RIGHT);
-            }
-            if has_any(rails, TrackBits::TRACK_BIT_UPPER) {
-                maybe_draw_signal(3, O::SIGNAL_TO_WEST, 4, Track::TRACK_UPPER);
-                maybe_draw_signal(2, O::SIGNAL_TO_EAST, 5, Track::TRACK_UPPER);
-            }
-            if has_any(rails, TrackBits::TRACK_BIT_LOWER) {
-                maybe_draw_signal(1, O::SIGNAL_TO_WEST, 6, Track::TRACK_LOWER);
-                maybe_draw_signal(0, O::SIGNAL_TO_EAST, 7, Track::TRACK_LOWER);
-            }
-        } else {
-            maybe_draw_signal(3, O::SIGNAL_TO_SOUTHWEST, 8, Track::TRACK_X);
-            maybe_draw_signal(2, O::SIGNAL_TO_NORTHEAST, 9, Track::TRACK_X);
-        }
-    } else {
+    if has_any(rails, TrackBits::TRACK_BIT_Y) {
         maybe_draw_signal(3, O::SIGNAL_TO_SOUTHEAST, 10, Track::TRACK_Y);
         maybe_draw_signal(2, O::SIGNAL_TO_NORTHWEST, 11, Track::TRACK_Y);
+    } else if has_any(rails, TrackBits::TRACK_BIT_X) {
+        maybe_draw_signal(3, O::SIGNAL_TO_SOUTHWEST, 8, Track::TRACK_X);
+        maybe_draw_signal(2, O::SIGNAL_TO_NORTHEAST, 9, Track::TRACK_X);
+    } else {
+        if has_any(rails, TrackBits::TRACK_BIT_LEFT) {
+            maybe_draw_signal(2, O::SIGNAL_TO_NORTH, 0, Track::TRACK_LEFT);
+            maybe_draw_signal(3, O::SIGNAL_TO_SOUTH, 1, Track::TRACK_LEFT);
+        }
+        if has_any(rails, TrackBits::TRACK_BIT_RIGHT) {
+            maybe_draw_signal(0, O::SIGNAL_TO_NORTH, 2, Track::TRACK_RIGHT);
+            maybe_draw_signal(1, O::SIGNAL_TO_SOUTH, 3, Track::TRACK_RIGHT);
+        }
+        if has_any(rails, TrackBits::TRACK_BIT_UPPER) {
+            maybe_draw_signal(3, O::SIGNAL_TO_WEST, 4, Track::TRACK_UPPER);
+            maybe_draw_signal(2, O::SIGNAL_TO_EAST, 5, Track::TRACK_UPPER);
+        }
+        if has_any(rails, TrackBits::TRACK_BIT_LOWER) {
+            maybe_draw_signal(1, O::SIGNAL_TO_WEST, 6, Track::TRACK_LOWER);
+            maybe_draw_signal(0, O::SIGNAL_TO_EAST, 7, Track::TRACK_LOWER);
+        }
     }
 }
 
@@ -1034,10 +1032,10 @@ fn draw_depot(
 
     // Adjust ground tile for desert and snow.
     if world.is_snow_rail_ground(ti.tile) {
-        if image != SPR_FLAT_GRASS_TILE {
-            image += rti.snow_offset(); // tile with tracks
-        } else {
+        if image == SPR_FLAT_GRASS_TILE {
             image = SPR_FLAT_SNOW_DESERT_TILE; // flat ground
+        } else {
+            image += rti.snow_offset(); // tile with tracks
         }
     }
 
@@ -1103,10 +1101,10 @@ fn draw_depot(
 /// The distance from the sprites of a depot in the table to those of a rail type, whose custom
 /// sprite is `depot_sprite` or 0.
 fn depot_relocation(rti: RailTypeInfoRef, depot_sprite: SpriteID) -> i32 {
-    let relocation = if depot_sprite != 0 {
-        depot_sprite.wrapping_sub(SPR_RAIL_DEPOT_SE_1)
-    } else {
+    let relocation = if depot_sprite == 0 {
         rti.get_railtype_sprite_offset()
+    } else {
+        depot_sprite.wrapping_sub(SPR_RAIL_DEPOT_SE_1)
     };
     relocation.cast_signed()
 }
