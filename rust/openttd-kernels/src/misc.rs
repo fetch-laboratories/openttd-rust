@@ -17,7 +17,7 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{self, CalendarYear};
 use crate::timer_game_common::{Day, Month};
 use crate::timer_game_economy::{self, EconomyDate, EconomyYear};
-use crate::window_openers::openers;
+use crate::window_openers::{init_news_item_structs, openers};
 
 /// `std::chrono::steady_clock::now().time_since_epoch()` in nanoseconds.
 #[cfg(unix)]
@@ -159,7 +159,7 @@ pub(crate) fn initialize_game(
 
     initialize_vehicles(session);
 
-    (openers().init_news_item_structs)();
+    init_news_item_structs();
     // SAFETY: The process-lifetime table the world generation's table names.
     unsafe { crate::landscape_generation::initialize_landscape(session.world().landscape()) };
     (openers().initialize_rail_gui)();

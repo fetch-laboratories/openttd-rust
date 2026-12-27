@@ -17,6 +17,7 @@ mod arrangement;
 
 use crate::console_gui::iconsole_switch;
 use crate::dropdown::show_drop_down_list;
+use crate::league_gui::show_first_league_table;
 use crate::rail_gui::get_rail_type_drop_down_list;
 use crate::road_gui::{get_road_type_drop_down_list, get_scen_road_type_drop_down_list};
 use crate::signs_gui::show_sign_list;
@@ -49,16 +50,17 @@ use openttd_kernels::gui_api::{
     WindowHandler, WindowNumber, WindowPosition, WindowRef, ZoomStateChange, ask_exit_to_game_menu,
     change_game_speed, check_blitter, convert_ymd_to_date, ctrl_pressed, delete_all_messages,
     do_zoom_in_out_window, draw_string, facility_display_opt, game_mode, game_speed,
-    get_company_palette, get_height, get_main_window, get_mask_for_road_tram_type, get_road_types,
+    get_company_palette, get_height, get_league_table_title, get_main_window,
+    get_mask_for_road_tram_type, get_num_league_tables, get_road_types,
     get_square_scaled_sprite_size, get_string, get_string_bounding_box, handle_exit_game_request,
     handle_zoom_message, invalidate_window_classes_data, is_displayed, is_transparency_set,
-    league_table_titles, league_table_with_number, local_company, make_drop_down_list_checked_item,
-    make_drop_down_list_divider_item, make_drop_down_list_icon_item,
-    make_drop_down_list_string_item, make_leaf, make_nwidgets, make_screenshot_with_confirm,
-    make_spacer, mark_whole_screen_dirty, maxdim, network_can_join_company,
-    network_client_request_move, network_server, network_server_do_move, networking, new_window,
-    num_goals, num_story_pages, parse_integer_clamped, pause_mode, place_proc_sign,
-    position_main_toolbar, reset_object_to_place, set_facility_display_opt,
+    iterate_league_tables, league_table_with_number, local_company,
+    make_drop_down_list_checked_item, make_drop_down_list_divider_item,
+    make_drop_down_list_icon_item, make_drop_down_list_string_item, make_leaf, make_nwidgets,
+    make_screenshot_with_confirm, make_spacer, mark_whole_screen_dirty, maxdim,
+    network_can_join_company, network_client_request_move, network_server, network_server_do_move,
+    networking, new_window, num_goals, num_story_pages, parse_integer_clamped, pause_mode,
+    place_proc_sign, position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
     settings_game, show_about_window, show_ai_config_window, show_build_air_toolbar,
     show_build_docks_scen_toolbar, show_build_docks_toolbar, show_build_house_picker,
@@ -66,25 +68,25 @@ use openttd_kernels::gui_api::{
     show_build_road_toolbar, show_build_trees_toolbar, show_cargo_payment_rates, show_cheat_window,
     show_client_list, show_company, show_company_finances, show_company_stations,
     show_company_value_graph, show_delivered_cargo_graph, show_editor_terraform_toolbar,
-    show_first_league_table, show_found_town_window, show_framerate_window, show_game_options,
-    show_goals_list, show_gs_config_window, show_help_window, show_highscore_table,
-    show_income_graph, show_industry_cargoes_window, show_industry_directory, show_land_info,
-    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
-    show_newgrf_settings, show_operating_profit_graph, show_performance_history_graph,
-    show_performance_league_table, show_performance_rating_detail, show_query_string,
-    show_save_load_dialog, show_screenshot_window, show_script_debug_window,
-    show_script_league_table, show_small_map, show_sprite_aligner_window, show_story_book,
-    show_subsidies_list, show_terraform_toolbar, show_town_directory, show_transparency_toolbar,
-    show_vehicle_list_window, snd_click_beep, snd_confirm_beep, sprite_exists,
-    toggle_bounding_boxes, toggle_dirty_blocks, toggle_display_opt, toggle_transparency,
-    toggle_widget_outlines, toolbar_width, type_availability, user_is_allowed_to_change_newgrfs,
+    show_found_town_window, show_framerate_window, show_game_options, show_goals_list,
+    show_gs_config_window, show_help_window, show_highscore_table, show_income_graph,
+    show_industry_cargoes_window, show_industry_directory, show_land_info, show_last_news_message,
+    show_link_graph_legend, show_message_history, show_music_window, show_newgrf_settings,
+    show_operating_profit_graph, show_performance_history_graph, show_performance_league_table,
+    show_performance_rating_detail, show_query_string, show_save_load_dialog,
+    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
+    show_sprite_aligner_window, show_story_book, show_subsidies_list, show_terraform_toolbar,
+    show_town_directory, show_transparency_toolbar, show_vehicle_list_window, snd_click_beep,
+    snd_confirm_beep, sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks,
+    toggle_display_opt, toggle_transparency, toggle_widget_outlines, toolbar_width,
+    type_availability, user_is_allowed_to_change_newgrfs,
 };
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::openttd::{DisplayOptions, GameMode, PauseMode};
 use openttd_kernels::rail_type::RailType;
 use openttd_kernels::road_type::{RoadTramType, RoadTramTypes, RoadType};
 use openttd_kernels::services_assert::{not_reached, shared};
-use openttd_kernels::station_type::{STATION_FACILITY_GHOST, StationFacility};
+use openttd_kernels::station_type::StationFacility;
 use openttd_kernels::story_type::StoryPageID;
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::{StringID, StringParameterData};
@@ -206,6 +208,37 @@ impl CallBackFunction {
     const CBF_PLACE_LANDINFO: Self = Self(2);
 }
 
+/// An enum of the original, whose enumerators count from 0. It becomes the `int` of an entry in a
+/// menu, and is made from the one that the window gets back.
+macro_rules! original_enum {
+    ($(#[$doc:meta])* $name:ident: $repr:ty = $($entry:ident),+ $(,)?;) => {
+        $(#[$doc])*
+        #[repr(transparent)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        struct $name($repr);
+
+        impl $name {
+            original_enum!(@from $repr, 0; $($entry,)+);
+
+            /// The entry or the hotkey with a number, if the underlying type has the number.
+            fn from_int(value: i32) -> Option<Self> {
+                <$repr>::try_from(value).ok().map(Self)
+            }
+        }
+
+        impl From<$name> for i32 {
+            fn from(entry: $name) -> Self {
+                Self::from(entry.0)
+            }
+        }
+    };
+    (@from $repr:ty, $value:expr; $entry:ident, $($rest:ident,)*) => {
+        const $entry: Self = Self($value);
+        original_enum!(@from $repr, $value + 1; $($rest,)*);
+    };
+    (@from $repr:ty, $value:expr;) => {};
+}
+
 /// `_last_started_action`: last started user action.
 static LAST_STARTED_ACTION: GameState<CallBackFunction> = GameState::new(Cbf::CBF_NONE);
 /// `_toolbar_mode`.
@@ -285,8 +318,8 @@ fn make_drop_down_list_company_item(company: CompanyID, shaded: bool) -> DropDow
 }
 
 /// `MakeDropDownListStringItem(string, value)`.
-fn string_item(string: StringID, value: i32) -> DropDownListStringItem {
-    make_drop_down_list_string_item(get_string(string, []), value, false, false)
+fn string_item(string: StringID, value: impl Into<i32>) -> DropDownListStringItem {
+    make_drop_down_list_string_item(get_string(string, []), value.into(), false, false)
 }
 
 /// `MakeDropDownListIconItem(sprite, PAL_NONE, string, value)`.
@@ -442,126 +475,124 @@ fn toolbar_fast_forward_click(_w: WindowRef) -> CallBackFunction {
     Cbf::CBF_NONE
 }
 
-// `OptionMenuEntries`: game Option button menu entries.
-const OME_GAMEOPTIONS: i32 = 0;
-const OME_AI_SETTINGS: i32 = 1;
-const OME_GAMESCRIPT_SETTINGS: i32 = 2;
-const OME_NEWGRFSETTINGS: i32 = 3;
-const OME_SANDBOX: i32 = 4;
-const OME_TRANSPARENCIES: i32 = 5;
-const OME_SHOW_TOWNNAMES: i32 = 6;
-const OME_SHOW_STATIONNAMES: i32 = 7;
-const OME_SHOW_STATIONNAMES_TRAIN: i32 = 8;
-const OME_SHOW_STATIONNAMES_LORRY: i32 = 9;
-const OME_SHOW_STATIONNAMES_BUS: i32 = 10;
-const OME_SHOW_STATIONNAMES_SHIP: i32 = 11;
-const OME_SHOW_STATIONNAMES_PLANE: i32 = 12;
-const OME_SHOW_STATIONNAMES_GHOST: i32 = 13;
-const OME_SHOW_WAYPOINTNAMES: i32 = 14;
-const OME_SHOW_SIGNS: i32 = 15;
-const OME_SHOW_COMPETITOR_SIGNS: i32 = 16;
-const OME_FULL_ANIMATION: i32 = 17;
-const OME_FULL_DETAILS: i32 = 18;
-const OME_TRANSPARENTBUILDINGS: i32 = 19;
-const OME_SHOW_STATIONSIGNS: i32 = 20;
+original_enum! {
+    /// `OptionMenuEntries`: game Option button menu entries.
+    OptionMenuEntries: u8 = OME_GAMEOPTIONS, OME_AI_SETTINGS, OME_GAMESCRIPT_SETTINGS, OME_NEWGRFSETTINGS, OME_SANDBOX, OME_TRANSPARENCIES, OME_SHOW_TOWNNAMES, OME_SHOW_STATIONNAMES, OME_SHOW_STATIONNAMES_TRAIN, OME_SHOW_STATIONNAMES_LORRY, OME_SHOW_STATIONNAMES_BUS, OME_SHOW_STATIONNAMES_SHIP, OME_SHOW_STATIONNAMES_PLANE, OME_SHOW_STATIONNAMES_GHOST, OME_SHOW_WAYPOINTNAMES, OME_SHOW_SIGNS, OME_SHOW_COMPETITOR_SIGNS, OME_FULL_ANIMATION, OME_FULL_DETAILS, OME_TRANSPARENTBUILDINGS, OME_SHOW_STATIONSIGNS;
+}
+
+/// Add an entry of the Options menu with a tick.
+fn add_checked_option(
+    list: &mut DropDownList,
+    checked: bool,
+    string: StringID,
+    value: OptionMenuEntries,
+    indent: u32,
+) {
+    let text = get_string(string, []);
+    list.push(make_drop_down_list_checked_item(
+        checked,
+        text,
+        value.into(),
+        false,
+        false,
+        indent,
+    ));
+}
 
 /// The entries of the Options menu with a tick, for what is drawn.
 fn add_display_options(list: &mut DropDownList) {
-    let mut checked = |checked: bool, string: StringID, value: i32, indent: u32| {
-        let text = get_string(string, []);
-        list.push(make_drop_down_list_checked_item(
-            checked, text, value, false, false, indent,
-        ));
+    let mut checked = |checked, string, value, indent| {
+        add_checked_option(list, checked, string, value, indent);
     };
     let facility = |facility: StationFacility| facility_display_opt().test(facility);
     checked(
         is_displayed(DisplayOptions::DO_SHOW_TOWN_NAMES),
         STR_SETTINGS_MENU_TOWN_NAMES_DISPLAYED,
-        OME_SHOW_TOWNNAMES,
+        OptionMenuEntries::OME_SHOW_TOWNNAMES,
         0,
     );
     checked(
         is_displayed(DisplayOptions::DO_SHOW_STATION_NAMES),
         STR_SETTINGS_MENU_STATION_NAMES_DISPLAYED,
-        OME_SHOW_STATIONNAMES,
+        OptionMenuEntries::OME_SHOW_STATIONNAMES,
         0,
     );
     checked(
         facility(StationFacility::Train),
         STR_SETTINGS_MENU_STATION_NAMES_TRAIN,
-        OME_SHOW_STATIONNAMES_TRAIN,
+        OptionMenuEntries::OME_SHOW_STATIONNAMES_TRAIN,
         1,
     );
     checked(
         facility(StationFacility::TruckStop),
         STR_SETTINGS_MENU_STATION_NAMES_LORRY,
-        OME_SHOW_STATIONNAMES_LORRY,
+        OptionMenuEntries::OME_SHOW_STATIONNAMES_LORRY,
         1,
     );
     checked(
         facility(StationFacility::BusStop),
         STR_SETTINGS_MENU_STATION_NAMES_BUS,
-        OME_SHOW_STATIONNAMES_BUS,
+        OptionMenuEntries::OME_SHOW_STATIONNAMES_BUS,
         1,
     );
     checked(
         facility(StationFacility::Dock),
         STR_SETTINGS_MENU_STATION_NAMES_SHIP,
-        OME_SHOW_STATIONNAMES_SHIP,
+        OptionMenuEntries::OME_SHOW_STATIONNAMES_SHIP,
         1,
     );
     checked(
         facility(StationFacility::Airport),
         STR_SETTINGS_MENU_STATION_NAMES_PLANE,
-        OME_SHOW_STATIONNAMES_PLANE,
+        OptionMenuEntries::OME_SHOW_STATIONNAMES_PLANE,
         1,
     );
     checked(
-        facility(STATION_FACILITY_GHOST),
+        facility(StationFacility::STATION_FACILITY_GHOST),
         STR_SETTINGS_MENU_STATION_NAMES_GHOST,
-        OME_SHOW_STATIONNAMES_GHOST,
+        OptionMenuEntries::OME_SHOW_STATIONNAMES_GHOST,
         1,
     );
     checked(
         is_displayed(DisplayOptions::DO_SHOW_WAYPOINT_NAMES),
         STR_SETTINGS_MENU_WAYPOINTS_DISPLAYED,
-        OME_SHOW_WAYPOINTNAMES,
+        OptionMenuEntries::OME_SHOW_WAYPOINTNAMES,
         0,
     );
     checked(
         is_displayed(DisplayOptions::DO_SHOW_SIGNS),
         STR_SETTINGS_MENU_SIGNS_DISPLAYED,
-        OME_SHOW_SIGNS,
+        OptionMenuEntries::OME_SHOW_SIGNS,
         0,
     );
     checked(
         is_displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS),
         STR_SETTINGS_MENU_SHOW_COMPETITOR_SIGNS,
-        OME_SHOW_COMPETITOR_SIGNS,
+        OptionMenuEntries::OME_SHOW_COMPETITOR_SIGNS,
         0,
     );
     checked(
         is_displayed(DisplayOptions::DO_FULL_ANIMATION),
         STR_SETTINGS_MENU_FULL_ANIMATION,
-        OME_FULL_ANIMATION,
+        OptionMenuEntries::OME_FULL_ANIMATION,
         0,
     );
     checked(
         is_displayed(DisplayOptions::DO_FULL_DETAIL),
         STR_SETTINGS_MENU_FULL_DETAIL,
-        OME_FULL_DETAILS,
+        OptionMenuEntries::OME_FULL_DETAILS,
         0,
     );
     checked(
         is_transparency_set(TransparencyOption::TO_HOUSES),
         STR_SETTINGS_MENU_TRANSPARENT_BUILDINGS,
-        OME_TRANSPARENTBUILDINGS,
+        OptionMenuEntries::OME_TRANSPARENTBUILDINGS,
         0,
     );
     checked(
         is_transparency_set(TransparencyOption::TO_SIGNS),
         STR_SETTINGS_MENU_TRANSPARENT_SIGNS,
-        OME_SHOW_STATIONSIGNS,
+        OptionMenuEntries::OME_SHOW_STATIONSIGNS,
         0,
     );
 }
@@ -569,27 +600,36 @@ fn add_display_options(list: &mut DropDownList) {
 /// `ToolbarOptionsClick`: handle click on Options button in toolbar.
 fn toolbar_options_click(w: WindowRef) -> CallBackFunction {
     let mut list = DropDownList::new();
-    list.push(string_item(STR_SETTINGS_MENU_GAME_OPTIONS, OME_GAMEOPTIONS));
+    list.push(string_item(
+        STR_SETTINGS_MENU_GAME_OPTIONS,
+        OptionMenuEntries::OME_GAMEOPTIONS,
+    ));
     // Changes to the per-AI settings don't get send from the server to the clients. Clients get
     // the settings once they join but never update it. As such don't show the window at all
     // to network clients.
     if !networking() || network_server() {
-        list.push(string_item(STR_SETTINGS_MENU_AI_SETTINGS, OME_AI_SETTINGS));
+        list.push(string_item(
+            STR_SETTINGS_MENU_AI_SETTINGS,
+            OptionMenuEntries::OME_AI_SETTINGS,
+        ));
         list.push(string_item(
             STR_SETTINGS_MENU_GAMESCRIPT_SETTINGS,
-            OME_GAMESCRIPT_SETTINGS,
+            OptionMenuEntries::OME_GAMESCRIPT_SETTINGS,
         ));
     }
     list.push(string_item(
         STR_SETTINGS_MENU_NEWGRF_SETTINGS,
-        OME_NEWGRFSETTINGS,
+        OptionMenuEntries::OME_NEWGRFSETTINGS,
     ));
     if !in_editor() && !networking() {
-        list.push(string_item(STR_SETTINGS_MENU_SANDBOX_OPTIONS, OME_SANDBOX));
+        list.push(string_item(
+            STR_SETTINGS_MENU_SANDBOX_OPTIONS,
+            OptionMenuEntries::OME_SANDBOX,
+        ));
     }
     list.push(string_item(
         STR_SETTINGS_MENU_TRANSPARENCY_OPTIONS,
-        OME_TRANSPARENCIES,
+        OptionMenuEntries::OME_TRANSPARENCIES,
     ));
     list.push(make_drop_down_list_divider_item());
     add_display_options(&mut list);
@@ -603,68 +643,90 @@ fn menu_click_settings(index: i32) -> CallBackFunction {
     let toggle_facility = |facility: StationFacility| {
         set_facility_display_opt(facility_display_opt().flip(facility));
     };
-    match index {
-        OME_GAMEOPTIONS => {
+    match OptionMenuEntries::from_int(index) {
+        Some(OptionMenuEntries::OME_GAMEOPTIONS) => {
             show_game_options();
             return Cbf::CBF_NONE;
         }
-        OME_AI_SETTINGS => {
+        Some(OptionMenuEntries::OME_AI_SETTINGS) => {
             show_ai_config_window();
             return Cbf::CBF_NONE;
         }
-        OME_GAMESCRIPT_SETTINGS => {
+        Some(OptionMenuEntries::OME_GAMESCRIPT_SETTINGS) => {
             show_gs_config_window();
             return Cbf::CBF_NONE;
         }
-        OME_NEWGRFSETTINGS => {
+        Some(OptionMenuEntries::OME_NEWGRFSETTINGS) => {
             let editable =
                 !networking() && user_is_allowed_to_change_newgrfs(&settings_client().gui);
             show_newgrf_settings(editable, true, true);
             return Cbf::CBF_NONE;
         }
-        OME_SANDBOX => show_cheat_window(),
-        OME_TRANSPARENCIES => show_transparency_toolbar(),
+        Some(OptionMenuEntries::OME_SANDBOX) => show_cheat_window(),
+        Some(OptionMenuEntries::OME_TRANSPARENCIES) => show_transparency_toolbar(),
 
-        OME_SHOW_TOWNNAMES => toggle_display_opt(DisplayOptions::DO_SHOW_TOWN_NAMES),
-        OME_SHOW_STATIONNAMES => toggle_display_opt(DisplayOptions::DO_SHOW_STATION_NAMES),
-        OME_SHOW_STATIONNAMES_TRAIN => toggle_facility(StationFacility::Train),
-        OME_SHOW_STATIONNAMES_LORRY => toggle_facility(StationFacility::TruckStop),
-        OME_SHOW_STATIONNAMES_BUS => toggle_facility(StationFacility::BusStop),
-        OME_SHOW_STATIONNAMES_SHIP => toggle_facility(StationFacility::Dock),
-        OME_SHOW_STATIONNAMES_PLANE => toggle_facility(StationFacility::Airport),
-        OME_SHOW_STATIONNAMES_GHOST => toggle_facility(STATION_FACILITY_GHOST),
-        OME_SHOW_WAYPOINTNAMES => toggle_display_opt(DisplayOptions::DO_SHOW_WAYPOINT_NAMES),
-        OME_SHOW_SIGNS => toggle_display_opt(DisplayOptions::DO_SHOW_SIGNS),
-        OME_SHOW_COMPETITOR_SIGNS => {
+        Some(OptionMenuEntries::OME_SHOW_TOWNNAMES) => {
+            toggle_display_opt(DisplayOptions::DO_SHOW_TOWN_NAMES);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONNAMES) => {
+            toggle_display_opt(DisplayOptions::DO_SHOW_STATION_NAMES);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONNAMES_TRAIN) => {
+            toggle_facility(StationFacility::Train);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONNAMES_LORRY) => {
+            toggle_facility(StationFacility::TruckStop);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONNAMES_BUS) => {
+            toggle_facility(StationFacility::BusStop);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONNAMES_SHIP) => {
+            toggle_facility(StationFacility::Dock);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONNAMES_PLANE) => {
+            toggle_facility(StationFacility::Airport);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONNAMES_GHOST) => {
+            toggle_facility(StationFacility::STATION_FACILITY_GHOST);
+        }
+        Some(OptionMenuEntries::OME_SHOW_WAYPOINTNAMES) => {
+            toggle_display_opt(DisplayOptions::DO_SHOW_WAYPOINT_NAMES);
+        }
+        Some(OptionMenuEntries::OME_SHOW_SIGNS) => {
+            toggle_display_opt(DisplayOptions::DO_SHOW_SIGNS);
+        }
+        Some(OptionMenuEntries::OME_SHOW_COMPETITOR_SIGNS) => {
             toggle_display_opt(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS);
             invalidate_window_classes_data(WindowClass::WC_SIGN_LIST, -1, false);
         }
-        OME_FULL_ANIMATION => {
+        Some(OptionMenuEntries::OME_FULL_ANIMATION) => {
             toggle_display_opt(DisplayOptions::DO_FULL_ANIMATION);
             check_blitter();
         }
-        OME_FULL_DETAILS => toggle_display_opt(DisplayOptions::DO_FULL_DETAIL),
-        OME_TRANSPARENTBUILDINGS => toggle_transparency(TransparencyOption::TO_HOUSES),
-        OME_SHOW_STATIONSIGNS => toggle_transparency(TransparencyOption::TO_SIGNS),
+        Some(OptionMenuEntries::OME_FULL_DETAILS) => {
+            toggle_display_opt(DisplayOptions::DO_FULL_DETAIL);
+        }
+        Some(OptionMenuEntries::OME_TRANSPARENTBUILDINGS) => {
+            toggle_transparency(TransparencyOption::TO_HOUSES);
+        }
+        Some(OptionMenuEntries::OME_SHOW_STATIONSIGNS) => {
+            toggle_transparency(TransparencyOption::TO_SIGNS);
+        }
         _ => {}
     }
     mark_whole_screen_dirty();
     Cbf::CBF_NONE
 }
 
-// `SaveLoadEditorMenuEntries`: `SaveLoad` entries in scenario editor mode.
-const SLEME_SAVE_SCENARIO: i32 = 0;
-const SLEME_LOAD_SCENARIO: i32 = 1;
-const SLEME_SAVE_HEIGHTMAP: i32 = 2;
-const SLEME_LOAD_HEIGHTMAP: i32 = 3;
-const SLEME_EXIT_TOINTRO: i32 = 4;
-const SLEME_EXIT_GAME: i32 = 5;
+original_enum! {
+    /// `SaveLoadEditorMenuEntries`: `SaveLoad` entries in scenario editor mode.
+    SaveLoadEditorMenuEntries: u8 = SLEME_SAVE_SCENARIO, SLEME_LOAD_SCENARIO, SLEME_SAVE_HEIGHTMAP, SLEME_LOAD_HEIGHTMAP, SLEME_EXIT_TOINTRO, SLEME_EXIT_GAME;
+}
 
-// `SaveLoadNormalMenuEntries`: `SaveLoad` entries in normal game mode.
-const SLNME_SAVE_GAME: i32 = 0;
-const SLNME_LOAD_GAME: i32 = 1;
-const SLNME_EXIT_TOINTRO: i32 = 2;
-const SLNME_EXIT_GAME: i32 = 3;
+original_enum! {
+    /// `SaveLoadNormalMenuEntries`: `SaveLoad` entries in normal game mode.
+    SaveLoadNormalMenuEntries: u8 = SLNME_SAVE_GAME, SLNME_LOAD_GAME, SLNME_EXIT_TOINTRO, SLNME_EXIT_GAME;
+}
 
 /// `ToolbarSaveClick`: handle click on Save button in toolbar in normal game mode.
 fn toolbar_save_click(w: WindowRef) -> CallBackFunction {
@@ -706,21 +768,33 @@ fn menu_click_save_load(index: i32) -> CallBackFunction {
     use AbstractFileType as Type;
     use SaveLoadOperation as Operation;
     if in_editor() {
-        match index {
-            SLEME_SAVE_SCENARIO => show_save_load_dialog(Type::FT_SCENARIO, Operation::SLO_SAVE),
-            SLEME_LOAD_SCENARIO => show_save_load_dialog(Type::FT_SCENARIO, Operation::SLO_LOAD),
-            SLEME_SAVE_HEIGHTMAP => show_save_load_dialog(Type::FT_HEIGHTMAP, Operation::SLO_SAVE),
-            SLEME_LOAD_HEIGHTMAP => show_save_load_dialog(Type::FT_HEIGHTMAP, Operation::SLO_LOAD),
-            SLEME_EXIT_TOINTRO => ask_exit_to_game_menu(),
-            SLEME_EXIT_GAME => handle_exit_game_request(),
+        match SaveLoadEditorMenuEntries::from_int(index) {
+            Some(SaveLoadEditorMenuEntries::SLEME_SAVE_SCENARIO) => {
+                show_save_load_dialog(Type::FT_SCENARIO, Operation::SLO_SAVE);
+            }
+            Some(SaveLoadEditorMenuEntries::SLEME_LOAD_SCENARIO) => {
+                show_save_load_dialog(Type::FT_SCENARIO, Operation::SLO_LOAD);
+            }
+            Some(SaveLoadEditorMenuEntries::SLEME_SAVE_HEIGHTMAP) => {
+                show_save_load_dialog(Type::FT_HEIGHTMAP, Operation::SLO_SAVE);
+            }
+            Some(SaveLoadEditorMenuEntries::SLEME_LOAD_HEIGHTMAP) => {
+                show_save_load_dialog(Type::FT_HEIGHTMAP, Operation::SLO_LOAD);
+            }
+            Some(SaveLoadEditorMenuEntries::SLEME_EXIT_TOINTRO) => ask_exit_to_game_menu(),
+            Some(SaveLoadEditorMenuEntries::SLEME_EXIT_GAME) => handle_exit_game_request(),
             _ => {}
         }
     } else {
-        match index {
-            SLNME_SAVE_GAME => show_save_load_dialog(Type::FT_SAVEGAME, Operation::SLO_SAVE),
-            SLNME_LOAD_GAME => show_save_load_dialog(Type::FT_SAVEGAME, Operation::SLO_LOAD),
-            SLNME_EXIT_TOINTRO => ask_exit_to_game_menu(),
-            SLNME_EXIT_GAME => handle_exit_game_request(),
+        match SaveLoadNormalMenuEntries::from_int(index) {
+            Some(SaveLoadNormalMenuEntries::SLNME_SAVE_GAME) => {
+                show_save_load_dialog(Type::FT_SAVEGAME, Operation::SLO_SAVE);
+            }
+            Some(SaveLoadNormalMenuEntries::SLNME_LOAD_GAME) => {
+                show_save_load_dialog(Type::FT_SAVEGAME, Operation::SLO_LOAD);
+            }
+            Some(SaveLoadNormalMenuEntries::SLNME_EXIT_TOINTRO) => ask_exit_to_game_menu(),
+            Some(SaveLoadNormalMenuEntries::SLNME_EXIT_GAME) => handle_exit_game_request(),
             _ => {}
         }
     }
@@ -729,27 +803,30 @@ fn menu_click_save_load(index: i32) -> CallBackFunction {
 
 // --- Map button menu ---
 
-// `MapMenuEntries`.
-const MME_SHOW_SMALLMAP: i32 = 0;
-const MME_SHOW_EXTRAVIEWPORTS: i32 = 1;
-const MME_SHOW_LINKGRAPH: i32 = 2;
-const MME_SHOW_SIGNLISTS: i32 = 3;
-const MME_SHOW_TOWNDIRECTORY: i32 = 4;
-const MME_SHOW_INDUSTRYDIRECTORY: i32 = 5;
+original_enum! {
+    /// `MapMenuEntries`.
+    MapMenuEntries: u8 = MME_SHOW_SMALLMAP, MME_SHOW_EXTRAVIEWPORTS, MME_SHOW_LINKGRAPH, MME_SHOW_SIGNLISTS, MME_SHOW_TOWNDIRECTORY, MME_SHOW_INDUSTRYDIRECTORY;
+}
 
 /// `ToolbarMapClick`.
 fn toolbar_map_click(w: WindowRef) -> CallBackFunction {
     let mut list = DropDownList::new();
-    list.push(string_item(STR_MAP_MENU_MAP_OF_WORLD, MME_SHOW_SMALLMAP));
+    list.push(string_item(
+        STR_MAP_MENU_MAP_OF_WORLD,
+        MapMenuEntries::MME_SHOW_SMALLMAP,
+    ));
     list.push(string_item(
         STR_MAP_MENU_EXTRA_VIEWPORT,
-        MME_SHOW_EXTRAVIEWPORTS,
+        MapMenuEntries::MME_SHOW_EXTRAVIEWPORTS,
     ));
     list.push(string_item(
         STR_MAP_MENU_LINGRAPH_LEGEND,
-        MME_SHOW_LINKGRAPH,
+        MapMenuEntries::MME_SHOW_LINKGRAPH,
     ));
-    list.push(string_item(STR_MAP_MENU_SIGN_LIST, MME_SHOW_SIGNLISTS));
+    list.push(string_item(
+        STR_MAP_MENU_SIGN_LIST,
+        MapMenuEntries::MME_SHOW_SIGNLISTS,
+    ));
     popup_main_toolbar_menu(w, WID_TN_SMALL_MAP, list, 0);
     Cbf::CBF_NONE
 }
@@ -757,19 +834,25 @@ fn toolbar_map_click(w: WindowRef) -> CallBackFunction {
 /// `ToolbarScenMapTownDir`.
 fn toolbar_scen_map_town_dir(w: WindowRef) -> CallBackFunction {
     let mut list = DropDownList::new();
-    list.push(string_item(STR_MAP_MENU_MAP_OF_WORLD, MME_SHOW_SMALLMAP));
+    list.push(string_item(
+        STR_MAP_MENU_MAP_OF_WORLD,
+        MapMenuEntries::MME_SHOW_SMALLMAP,
+    ));
     list.push(string_item(
         STR_MAP_MENU_EXTRA_VIEWPORT,
-        MME_SHOW_EXTRAVIEWPORTS,
+        MapMenuEntries::MME_SHOW_EXTRAVIEWPORTS,
     ));
-    list.push(string_item(STR_MAP_MENU_SIGN_LIST, MME_SHOW_SIGNLISTS));
+    list.push(string_item(
+        STR_MAP_MENU_SIGN_LIST,
+        MapMenuEntries::MME_SHOW_SIGNLISTS,
+    ));
     list.push(string_item(
         STR_TOWN_MENU_TOWN_DIRECTORY,
-        MME_SHOW_TOWNDIRECTORY,
+        MapMenuEntries::MME_SHOW_TOWNDIRECTORY,
     ));
     list.push(string_item(
         STR_INDUSTRY_MENU_INDUSTRY_DIRECTORY,
-        MME_SHOW_INDUSTRYDIRECTORY,
+        MapMenuEntries::MME_SHOW_INDUSTRYDIRECTORY,
     ));
     popup_main_toolbar_menu(w, WID_TE_SMALL_MAP, list, 0);
     Cbf::CBF_NONE
@@ -777,15 +860,17 @@ fn toolbar_scen_map_town_dir(w: WindowRef) -> CallBackFunction {
 
 /// `MenuClickMap`: handle click on one of the entries in the Map menu.
 fn menu_click_map(index: i32) -> CallBackFunction {
-    match index {
-        MME_SHOW_SMALLMAP => show_small_map(),
-        MME_SHOW_EXTRAVIEWPORTS => show_extra_viewport_window(TileIndex::INVALID_TILE),
-        MME_SHOW_LINKGRAPH => show_link_graph_legend(),
-        MME_SHOW_SIGNLISTS => {
+    match MapMenuEntries::from_int(index) {
+        Some(MapMenuEntries::MME_SHOW_SMALLMAP) => show_small_map(),
+        Some(MapMenuEntries::MME_SHOW_EXTRAVIEWPORTS) => {
+            show_extra_viewport_window(TileIndex::INVALID_TILE);
+        }
+        Some(MapMenuEntries::MME_SHOW_LINKGRAPH) => show_link_graph_legend(),
+        Some(MapMenuEntries::MME_SHOW_SIGNLISTS) => {
             show_sign_list();
         }
-        MME_SHOW_TOWNDIRECTORY => show_town_directory(),
-        MME_SHOW_INDUSTRYDIRECTORY => show_industry_directory(),
+        Some(MapMenuEntries::MME_SHOW_TOWNDIRECTORY) => show_town_directory(),
+        Some(MapMenuEntries::MME_SHOW_INDUSTRYDIRECTORY) => show_industry_directory(),
         _ => {}
     }
     Cbf::CBF_NONE
@@ -793,10 +878,10 @@ fn menu_click_map(index: i32) -> CallBackFunction {
 
 // --- Town button menu ---
 
-// `TownMenuEntries`.
-const TME_SHOW_DIRECTORY: i32 = 0;
-const TME_SHOW_FOUND_TOWN: i32 = 1;
-const TME_SHOW_PLACE_HOUSES: i32 = 2;
+original_enum! {
+    /// `TownMenuEntries`.
+    TownMenuEntries: i32 = TME_SHOW_DIRECTORY, TME_SHOW_FOUND_TOWN, TME_SHOW_PLACE_HOUSES;
+}
 
 /// Whether the game's settings let a player found towns.
 fn may_found_town() -> bool {
@@ -813,15 +898,18 @@ fn toolbar_town_click(w: WindowRef) -> CallBackFunction {
     let mut list = DropDownList::new();
     list.push(string_item(
         STR_TOWN_MENU_TOWN_DIRECTORY,
-        TME_SHOW_DIRECTORY,
+        TownMenuEntries::TME_SHOW_DIRECTORY,
     ));
     if may_found_town() {
-        list.push(string_item(STR_TOWN_MENU_FOUND_TOWN, TME_SHOW_FOUND_TOWN));
+        list.push(string_item(
+            STR_TOWN_MENU_FOUND_TOWN,
+            TownMenuEntries::TME_SHOW_FOUND_TOWN,
+        ));
     }
     if may_place_houses() {
         list.push(string_item(
             STR_SCENEDIT_TOWN_MENU_PACE_HOUSE,
-            TME_SHOW_PLACE_HOUSES,
+            TownMenuEntries::TME_SHOW_PLACE_HOUSES,
         ));
     }
 
@@ -832,12 +920,14 @@ fn toolbar_town_click(w: WindowRef) -> CallBackFunction {
 
 /// `MenuClickTown`: handle click on one of the entries in the Town menu.
 fn menu_click_town(index: i32) -> CallBackFunction {
-    match index {
-        TME_SHOW_DIRECTORY => show_town_directory(),
+    match TownMenuEntries::from_int(index) {
+        Some(TownMenuEntries::TME_SHOW_DIRECTORY) => show_town_directory(),
         // Setting could be changed when the dropdown was open
-        TME_SHOW_FOUND_TOWN if may_found_town() => show_found_town_window(),
+        Some(TownMenuEntries::TME_SHOW_FOUND_TOWN) if may_found_town() => show_found_town_window(),
         // Setting could be changed when the dropdown was open
-        TME_SHOW_PLACE_HOUSES if may_place_houses() => show_build_house_picker(),
+        Some(TownMenuEntries::TME_SHOW_PLACE_HOUSES) if may_place_houses() => {
+            show_build_house_picker();
+        }
         _ => {}
     }
     Cbf::CBF_NONE
@@ -985,10 +1075,10 @@ const LTMN_HIGHSCORE: i32 = -9;
 
 /// `AddDropDownLeagueTableOptions`.
 fn add_drop_down_league_table_options(list: &mut DropDownList) {
-    let mut tables = league_table_titles().peekable();
-    if tables.peek().is_some() {
-        for (index, title) in tables {
-            let item = make_drop_down_list_string_item(title, index.base().into(), false, false);
+    if get_num_league_tables() > 0 {
+        for lt in iterate_league_tables() {
+            let title = get_league_table_title(lt);
+            let item = make_drop_down_list_string_item(title, lt.base().into(), false, false);
             list.push(item);
         }
     } else {
@@ -1804,73 +1894,97 @@ impl WindowHandler for MainToolbarWindow {
     fn on_hotkey(&self, w: WindowRef, hotkey: i32) -> EventState {
         let mut cbf = Cbf::CBF_NONE;
         let local_company = || local_company(shared());
-        match hotkey {
-            MTHK_PAUSE => {
+        match MainToolbarHotkeys::from_int(hotkey) {
+            Some(MainToolbarHotkeys::MTHK_PAUSE) => {
                 toolbar_pause_click(w);
             }
-            MTHK_FASTFORWARD => {
+            Some(MainToolbarHotkeys::MTHK_FASTFORWARD) => {
                 toolbar_fast_forward_click(w);
             }
-            MTHK_SETTINGS => show_game_options(),
-            MTHK_SAVEGAME => {
+            Some(MainToolbarHotkeys::MTHK_SETTINGS) => show_game_options(),
+            Some(MainToolbarHotkeys::MTHK_SAVEGAME) => {
                 menu_click_save_load(0);
             }
-            MTHK_LOADGAME => {
+            Some(MainToolbarHotkeys::MTHK_LOADGAME) => {
                 show_save_load_dialog(AbstractFileType::FT_SAVEGAME, SaveLoadOperation::SLO_LOAD);
             }
-            MTHK_SMALLMAP => show_small_map(),
-            MTHK_TOWNDIRECTORY => show_town_directory(),
-            MTHK_SUBSIDIES => show_subsidies_list(),
-            MTHK_STATIONS => show_company_stations(local_company()),
-            MTHK_FINANCES => show_company_finances(local_company()),
-            MTHK_COMPANIES => show_company(local_company()),
-            MTHK_STORY => show_story_book(local_company(), StoryPageID::Invalid, false),
-            MTHK_GOAL => show_goals_list(local_company()),
-            MTHK_GRAPHS => show_operating_profit_graph(),
-            MTHK_LEAGUE => show_first_league_table(),
-            MTHK_INDUSTRIES => show_build_industry_window(),
-            MTHK_TRAIN_LIST => show_vehicle_list_window(local_company(), VehicleType::VEH_TRAIN),
-            MTHK_ROADVEH_LIST => show_vehicle_list_window(local_company(), VehicleType::VEH_ROAD),
-            MTHK_SHIP_LIST => show_vehicle_list_window(local_company(), VehicleType::VEH_SHIP),
-            MTHK_AIRCRAFT_LIST => {
+            Some(MainToolbarHotkeys::MTHK_SMALLMAP) => show_small_map(),
+            Some(MainToolbarHotkeys::MTHK_TOWNDIRECTORY) => show_town_directory(),
+            Some(MainToolbarHotkeys::MTHK_SUBSIDIES) => show_subsidies_list(),
+            Some(MainToolbarHotkeys::MTHK_STATIONS) => show_company_stations(local_company()),
+            Some(MainToolbarHotkeys::MTHK_FINANCES) => show_company_finances(local_company()),
+            Some(MainToolbarHotkeys::MTHK_COMPANIES) => show_company(local_company()),
+            Some(MainToolbarHotkeys::MTHK_STORY) => {
+                show_story_book(local_company(), StoryPageID::Invalid, false);
+            }
+            Some(MainToolbarHotkeys::MTHK_GOAL) => show_goals_list(local_company()),
+            Some(MainToolbarHotkeys::MTHK_GRAPHS) => show_operating_profit_graph(),
+            Some(MainToolbarHotkeys::MTHK_LEAGUE) => show_first_league_table(),
+            Some(MainToolbarHotkeys::MTHK_INDUSTRIES) => show_build_industry_window(),
+            Some(MainToolbarHotkeys::MTHK_TRAIN_LIST) => {
+                show_vehicle_list_window(local_company(), VehicleType::VEH_TRAIN);
+            }
+            Some(MainToolbarHotkeys::MTHK_ROADVEH_LIST) => {
+                show_vehicle_list_window(local_company(), VehicleType::VEH_ROAD);
+            }
+            Some(MainToolbarHotkeys::MTHK_SHIP_LIST) => {
+                show_vehicle_list_window(local_company(), VehicleType::VEH_SHIP);
+            }
+            Some(MainToolbarHotkeys::MTHK_AIRCRAFT_LIST) => {
                 show_vehicle_list_window(local_company(), VehicleType::VEH_AIRCRAFT);
             }
-            MTHK_ZOOM_IN => {
+            Some(MainToolbarHotkeys::MTHK_ZOOM_IN) => {
                 toolbar_zoom_in_click(w);
             }
-            MTHK_ZOOM_OUT => {
+            Some(MainToolbarHotkeys::MTHK_ZOOM_OUT) => {
                 toolbar_zoom_out_click(w);
             }
-            MTHK_BUILD_RAIL => show_build_rail_toolbar(load(&LAST_BUILT_RAILTYPE)),
-            MTHK_BUILD_ROAD => show_build_road_toolbar(load(&LAST_BUILT_ROADTYPE)),
-            MTHK_BUILD_TRAM => show_build_road_toolbar(load(&LAST_BUILT_TRAMTYPE)),
-            MTHK_BUILD_DOCKS => show_build_docks_toolbar(),
-            MTHK_BUILD_AIRPORT => show_build_air_toolbar(),
-            MTHK_BUILD_TREES => show_build_trees_toolbar(),
-            MTHK_MUSIC => show_music_window(),
-            MTHK_SCRIPT_DEBUG => show_script_debug_window(CompanyID::Invalid, false),
-            MTHK_SMALL_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_VIEWPORT),
-            MTHK_ZOOMEDIN_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_ZOOMEDIN),
-            MTHK_DEFAULTZOOM_SCREENSHOT => {
+            Some(MainToolbarHotkeys::MTHK_BUILD_RAIL) => {
+                show_build_rail_toolbar(load(&LAST_BUILT_RAILTYPE));
+            }
+            Some(MainToolbarHotkeys::MTHK_BUILD_ROAD) => {
+                show_build_road_toolbar(load(&LAST_BUILT_ROADTYPE));
+            }
+            Some(MainToolbarHotkeys::MTHK_BUILD_TRAM) => {
+                show_build_road_toolbar(load(&LAST_BUILT_TRAMTYPE));
+            }
+            Some(MainToolbarHotkeys::MTHK_BUILD_DOCKS) => show_build_docks_toolbar(),
+            Some(MainToolbarHotkeys::MTHK_BUILD_AIRPORT) => show_build_air_toolbar(),
+            Some(MainToolbarHotkeys::MTHK_BUILD_TREES) => show_build_trees_toolbar(),
+            Some(MainToolbarHotkeys::MTHK_MUSIC) => show_music_window(),
+            Some(MainToolbarHotkeys::MTHK_SCRIPT_DEBUG) => {
+                show_script_debug_window(CompanyID::Invalid, false);
+            }
+            Some(MainToolbarHotkeys::MTHK_SMALL_SCREENSHOT) => {
+                make_screenshot_with_confirm(ScreenshotType::SC_VIEWPORT);
+            }
+            Some(MainToolbarHotkeys::MTHK_ZOOMEDIN_SCREENSHOT) => {
+                make_screenshot_with_confirm(ScreenshotType::SC_ZOOMEDIN);
+            }
+            Some(MainToolbarHotkeys::MTHK_DEFAULTZOOM_SCREENSHOT) => {
                 make_screenshot_with_confirm(ScreenshotType::SC_DEFAULTZOOM);
             }
-            MTHK_GIANT_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_WORLD),
-            MTHK_CHEATS => {
+            Some(MainToolbarHotkeys::MTHK_GIANT_SCREENSHOT) => {
+                make_screenshot_with_confirm(ScreenshotType::SC_WORLD);
+            }
+            Some(MainToolbarHotkeys::MTHK_CHEATS) => {
                 if !networking() {
                     show_cheat_window();
                 }
             }
-            MTHK_TERRAFORM => show_terraform_toolbar(),
-            MTHK_EXTRA_VIEWPORT => show_extra_viewport_window_for_tile_under_cursor(),
-            MTHK_CLIENT_LIST => {
+            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(),
+            Some(MainToolbarHotkeys::MTHK_EXTRA_VIEWPORT) => {
+                show_extra_viewport_window_for_tile_under_cursor();
+            }
+            Some(MainToolbarHotkeys::MTHK_CLIENT_LIST) => {
                 if networking() {
                     show_client_list();
                 }
             }
-            MTHK_SIGN_LIST => {
+            Some(MainToolbarHotkeys::MTHK_SIGN_LIST) => {
                 show_sign_list();
             }
-            MTHK_LANDINFO => cbf = place_land_block_info(),
+            Some(MainToolbarHotkeys::MTHK_LANDINFO) => cbf = place_land_block_info(),
             _ => return EventState::ES_NOT_HANDLED,
         }
         remember_action(cbf);
@@ -1894,47 +2008,10 @@ impl WindowHandler for MainToolbarWindow {
     }
 }
 
-// `MainToolbarHotkeys`: the hotkeys of the main toolbar.
-const MTHK_PAUSE: i32 = 0;
-const MTHK_FASTFORWARD: i32 = 1;
-const MTHK_SETTINGS: i32 = 2;
-const MTHK_SAVEGAME: i32 = 3;
-const MTHK_LOADGAME: i32 = 4;
-const MTHK_SMALLMAP: i32 = 5;
-const MTHK_TOWNDIRECTORY: i32 = 6;
-const MTHK_SUBSIDIES: i32 = 7;
-const MTHK_STATIONS: i32 = 8;
-const MTHK_FINANCES: i32 = 9;
-const MTHK_COMPANIES: i32 = 10;
-const MTHK_STORY: i32 = 11;
-const MTHK_GOAL: i32 = 12;
-const MTHK_GRAPHS: i32 = 13;
-const MTHK_LEAGUE: i32 = 14;
-const MTHK_INDUSTRIES: i32 = 15;
-const MTHK_TRAIN_LIST: i32 = 16;
-const MTHK_ROADVEH_LIST: i32 = 17;
-const MTHK_SHIP_LIST: i32 = 18;
-const MTHK_AIRCRAFT_LIST: i32 = 19;
-const MTHK_ZOOM_IN: i32 = 20;
-const MTHK_ZOOM_OUT: i32 = 21;
-const MTHK_BUILD_RAIL: i32 = 22;
-const MTHK_BUILD_ROAD: i32 = 23;
-const MTHK_BUILD_TRAM: i32 = 24;
-const MTHK_BUILD_DOCKS: i32 = 25;
-const MTHK_BUILD_AIRPORT: i32 = 26;
-const MTHK_BUILD_TREES: i32 = 27;
-const MTHK_MUSIC: i32 = 28;
-const MTHK_LANDINFO: i32 = 29;
-const MTHK_SCRIPT_DEBUG: i32 = 30;
-const MTHK_SMALL_SCREENSHOT: i32 = 31;
-const MTHK_ZOOMEDIN_SCREENSHOT: i32 = 32;
-const MTHK_DEFAULTZOOM_SCREENSHOT: i32 = 33;
-const MTHK_GIANT_SCREENSHOT: i32 = 34;
-const MTHK_CHEATS: i32 = 35;
-const MTHK_TERRAFORM: i32 = 36;
-const MTHK_EXTRA_VIEWPORT: i32 = 37;
-const MTHK_CLIENT_LIST: i32 = 38;
-const MTHK_SIGN_LIST: i32 = 39;
+original_enum! {
+    /// `MainToolbarHotkeys`: the hotkeys of the main toolbar.
+    MainToolbarHotkeys: i32 = MTHK_PAUSE, MTHK_FASTFORWARD, MTHK_SETTINGS, MTHK_SAVEGAME, MTHK_LOADGAME, MTHK_SMALLMAP, MTHK_TOWNDIRECTORY, MTHK_SUBSIDIES, MTHK_STATIONS, MTHK_FINANCES, MTHK_COMPANIES, MTHK_STORY, MTHK_GOAL, MTHK_GRAPHS, MTHK_LEAGUE, MTHK_INDUSTRIES, MTHK_TRAIN_LIST, MTHK_ROADVEH_LIST, MTHK_SHIP_LIST, MTHK_AIRCRAFT_LIST, MTHK_ZOOM_IN, MTHK_ZOOM_OUT, MTHK_BUILD_RAIL, MTHK_BUILD_ROAD, MTHK_BUILD_TRAM, MTHK_BUILD_DOCKS, MTHK_BUILD_AIRPORT, MTHK_BUILD_TREES, MTHK_MUSIC, MTHK_LANDINFO, MTHK_SCRIPT_DEBUG, MTHK_SMALL_SCREENSHOT, MTHK_ZOOMEDIN_SCREENSHOT, MTHK_DEFAULTZOOM_SCREENSHOT, MTHK_GIANT_SCREENSHOT, MTHK_CHEATS, MTHK_TERRAFORM, MTHK_EXTRA_VIEWPORT, MTHK_CLIENT_LIST, MTHK_SIGN_LIST;
+}
 
 /// `MainToolbarWindow::hotkeys`.
 static MAIN_TOOLBAR_HOTKEYS: HotkeyList = HotkeyList::new(
@@ -1943,58 +2020,86 @@ static MAIN_TOOLBAR_HOTKEYS: HotkeyList = HotkeyList::new(
         Hotkey::new(
             &[Key::WKC_F1.to_underlying(), Key::WKC_PAUSE.to_underlying()],
             "pause",
-            MTHK_PAUSE,
+            MainToolbarHotkeys::MTHK_PAUSE.0,
         ),
-        Hotkey::new(&[], "fastforward", MTHK_FASTFORWARD),
-        Hotkey::new(&[Key::WKC_F2.to_underlying()], "settings", MTHK_SETTINGS),
-        Hotkey::new(&[Key::WKC_F3.to_underlying()], "saveload", MTHK_SAVEGAME),
-        Hotkey::new(&[], "load_game", MTHK_LOADGAME),
+        Hotkey::new(&[], "fastforward", MainToolbarHotkeys::MTHK_FASTFORWARD.0),
+        Hotkey::new(
+            &[Key::WKC_F2.to_underlying()],
+            "settings",
+            MainToolbarHotkeys::MTHK_SETTINGS.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F3.to_underlying()],
+            "saveload",
+            MainToolbarHotkeys::MTHK_SAVEGAME.0,
+        ),
+        Hotkey::new(&[], "load_game", MainToolbarHotkeys::MTHK_LOADGAME.0),
         Hotkey::new(
             &[Key::WKC_F4.to_underlying(), b'M' as u16],
             "smallmap",
-            MTHK_SMALLMAP,
+            MainToolbarHotkeys::MTHK_SMALLMAP.0,
         ),
         Hotkey::new(
             &[Key::WKC_F5.to_underlying()],
             "town_list",
-            MTHK_TOWNDIRECTORY,
+            MainToolbarHotkeys::MTHK_TOWNDIRECTORY.0,
         ),
-        Hotkey::new(&[Key::WKC_F6.to_underlying()], "subsidies", MTHK_SUBSIDIES),
+        Hotkey::new(
+            &[Key::WKC_F6.to_underlying()],
+            "subsidies",
+            MainToolbarHotkeys::MTHK_SUBSIDIES.0,
+        ),
         Hotkey::new(
             &[Key::WKC_F7.to_underlying()],
             "station_list",
-            MTHK_STATIONS,
+            MainToolbarHotkeys::MTHK_STATIONS.0,
         ),
-        Hotkey::new(&[Key::WKC_F8.to_underlying()], "finances", MTHK_FINANCES),
-        Hotkey::new(&[Key::WKC_F9.to_underlying()], "companies", MTHK_COMPANIES),
-        Hotkey::new(&[], "story_book", MTHK_STORY),
-        Hotkey::new(&[], "goal_list", MTHK_GOAL),
-        Hotkey::new(&[Key::WKC_F10.to_underlying()], "graphs", MTHK_GRAPHS),
-        Hotkey::new(&[Key::WKC_F11.to_underlying()], "league", MTHK_LEAGUE),
+        Hotkey::new(
+            &[Key::WKC_F8.to_underlying()],
+            "finances",
+            MainToolbarHotkeys::MTHK_FINANCES.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F9.to_underlying()],
+            "companies",
+            MainToolbarHotkeys::MTHK_COMPANIES.0,
+        ),
+        Hotkey::new(&[], "story_book", MainToolbarHotkeys::MTHK_STORY.0),
+        Hotkey::new(&[], "goal_list", MainToolbarHotkeys::MTHK_GOAL.0),
+        Hotkey::new(
+            &[Key::WKC_F10.to_underlying()],
+            "graphs",
+            MainToolbarHotkeys::MTHK_GRAPHS.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F11.to_underlying()],
+            "league",
+            MainToolbarHotkeys::MTHK_LEAGUE.0,
+        ),
         Hotkey::new(
             &[Key::WKC_F12.to_underlying()],
             "industry_list",
-            MTHK_INDUSTRIES,
+            MainToolbarHotkeys::MTHK_INDUSTRIES.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F1).to_underlying()],
             "train_list",
-            MTHK_TRAIN_LIST,
+            MainToolbarHotkeys::MTHK_TRAIN_LIST.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F2).to_underlying()],
             "roadveh_list",
-            MTHK_ROADVEH_LIST,
+            MainToolbarHotkeys::MTHK_ROADVEH_LIST.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F3).to_underlying()],
             "ship_list",
-            MTHK_SHIP_LIST,
+            MainToolbarHotkeys::MTHK_SHIP_LIST.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F4).to_underlying()],
             "aircraft_list",
-            MTHK_AIRCRAFT_LIST,
+            MainToolbarHotkeys::MTHK_AIRCRAFT_LIST.0,
         ),
         Hotkey::new(
             &[
@@ -2004,7 +2109,7 @@ static MAIN_TOOLBAR_HOTKEYS: HotkeyList = HotkeyList::new(
                 Key::WKC_SHIFT.with(Key::WKC_F5).to_underlying(),
             ],
             "zoomin",
-            MTHK_ZOOM_IN,
+            MainToolbarHotkeys::MTHK_ZOOM_IN.0,
         ),
         Hotkey::new(
             &[
@@ -2014,69 +2119,81 @@ static MAIN_TOOLBAR_HOTKEYS: HotkeyList = HotkeyList::new(
                 Key::WKC_SHIFT.with(Key::WKC_F6).to_underlying(),
             ],
             "zoomout",
-            MTHK_ZOOM_OUT,
+            MainToolbarHotkeys::MTHK_ZOOM_OUT.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F7).to_underlying()],
             "build_rail",
-            MTHK_BUILD_RAIL,
+            MainToolbarHotkeys::MTHK_BUILD_RAIL.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F8).to_underlying()],
             "build_road",
-            MTHK_BUILD_ROAD,
+            MainToolbarHotkeys::MTHK_BUILD_ROAD.0,
         ),
-        Hotkey::new(&[], "build_tram", MTHK_BUILD_TRAM),
+        Hotkey::new(&[], "build_tram", MainToolbarHotkeys::MTHK_BUILD_TRAM.0),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F9).to_underlying()],
             "build_docks",
-            MTHK_BUILD_DOCKS,
+            MainToolbarHotkeys::MTHK_BUILD_DOCKS.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F10).to_underlying()],
             "build_airport",
-            MTHK_BUILD_AIRPORT,
+            MainToolbarHotkeys::MTHK_BUILD_AIRPORT.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F11).to_underlying()],
             "build_trees",
-            MTHK_BUILD_TREES,
+            MainToolbarHotkeys::MTHK_BUILD_TREES.0,
         ),
         Hotkey::new(
             &[Key::WKC_SHIFT.with(Key::WKC_F12).to_underlying()],
             "music",
-            MTHK_MUSIC,
+            MainToolbarHotkeys::MTHK_MUSIC.0,
         ),
-        Hotkey::new(&[], "ai_debug", MTHK_SCRIPT_DEBUG),
+        Hotkey::new(&[], "ai_debug", MainToolbarHotkeys::MTHK_SCRIPT_DEBUG.0),
         Hotkey::new(
             &[Key::WKC_CTRL.with_character(b'S').to_underlying()],
             "small_screenshot",
-            MTHK_SMALL_SCREENSHOT,
+            MainToolbarHotkeys::MTHK_SMALL_SCREENSHOT.0,
         ),
         Hotkey::new(
             &[Key::WKC_CTRL.with_character(b'P').to_underlying()],
             "zoomedin_screenshot",
-            MTHK_ZOOMEDIN_SCREENSHOT,
+            MainToolbarHotkeys::MTHK_ZOOMEDIN_SCREENSHOT.0,
         ),
         Hotkey::new(
             &[Key::WKC_CTRL.with_character(b'D').to_underlying()],
             "defaultzoom_screenshot",
-            MTHK_DEFAULTZOOM_SCREENSHOT,
+            MainToolbarHotkeys::MTHK_DEFAULTZOOM_SCREENSHOT.0,
         ),
-        Hotkey::new(&[], "giant_screenshot", MTHK_GIANT_SCREENSHOT),
+        Hotkey::new(
+            &[],
+            "giant_screenshot",
+            MainToolbarHotkeys::MTHK_GIANT_SCREENSHOT.0,
+        ),
         Hotkey::new(
             &[Key::WKC_CTRL
                 .with(Key::WKC_ALT)
                 .with_character(b'C')
                 .to_underlying()],
             "cheats",
-            MTHK_CHEATS,
+            MainToolbarHotkeys::MTHK_CHEATS.0,
         ),
-        Hotkey::new(&[b'L' as u16], "terraform", MTHK_TERRAFORM),
-        Hotkey::new(&[b'V' as u16], "extra_viewport", MTHK_EXTRA_VIEWPORT),
-        Hotkey::new(&[], "client_list", MTHK_CLIENT_LIST),
-        Hotkey::new(&[], "sign_list", MTHK_SIGN_LIST),
-        Hotkey::new(&[], "land_info", MTHK_LANDINFO),
+        Hotkey::new(
+            &[b'L' as u16],
+            "terraform",
+            MainToolbarHotkeys::MTHK_TERRAFORM.0,
+        ),
+        Hotkey::new(
+            &[b'V' as u16],
+            "extra_viewport",
+            MainToolbarHotkeys::MTHK_EXTRA_VIEWPORT.0,
+        ),
+        Hotkey::new(&[], "client_list", MainToolbarHotkeys::MTHK_CLIENT_LIST.0),
+        Hotkey::new(&[], "sign_list", MainToolbarHotkeys::MTHK_SIGN_LIST.0),
+        Hotkey::new(&[], "land_info", MainToolbarHotkeys::MTHK_LANDINFO.0),
     ],
     None,
 );
@@ -2258,30 +2375,10 @@ static SCEN_TOOLBAR_BUTTON_PROCS: [ToolbarButtonProc; 23] = [
     toolbar_switch_click,
 ];
 
-// `MainToolbarEditorHotkeys`: the hotkeys of the toolbar of the scenario editor.
-const MTEHK_PAUSE: i32 = 0;
-const MTEHK_FASTFORWARD: i32 = 1;
-const MTEHK_SETTINGS: i32 = 2;
-const MTEHK_SAVEGAME: i32 = 3;
-const MTEHK_GENLAND: i32 = 4;
-const MTEHK_GENTOWN: i32 = 5;
-const MTEHK_GENINDUSTRY: i32 = 6;
-const MTEHK_BUILD_ROAD: i32 = 7;
-const MTEHK_BUILD_TRAM: i32 = 8;
-const MTEHK_BUILD_DOCKS: i32 = 9;
-const MTEHK_BUILD_TREES: i32 = 10;
-const MTEHK_SIGN: i32 = 11;
-const MTEHK_MUSIC: i32 = 12;
-const MTEHK_LANDINFO: i32 = 13;
-const MTEHK_SMALL_SCREENSHOT: i32 = 14;
-const MTEHK_ZOOMEDIN_SCREENSHOT: i32 = 15;
-const MTEHK_DEFAULTZOOM_SCREENSHOT: i32 = 16;
-const MTEHK_GIANT_SCREENSHOT: i32 = 17;
-const MTEHK_ZOOM_IN: i32 = 18;
-const MTEHK_ZOOM_OUT: i32 = 19;
-const MTEHK_TERRAFORM: i32 = 20;
-const MTEHK_SMALLMAP: i32 = 21;
-const MTEHK_EXTRA_VIEWPORT: i32 = 22;
+original_enum! {
+    /// `MainToolbarEditorHotkeys`: the hotkeys of the toolbar of the scenario editor.
+    MainToolbarEditorHotkeys: i32 = MTEHK_PAUSE, MTEHK_FASTFORWARD, MTEHK_SETTINGS, MTEHK_SAVEGAME, MTEHK_GENLAND, MTEHK_GENTOWN, MTEHK_GENINDUSTRY, MTEHK_BUILD_ROAD, MTEHK_BUILD_TRAM, MTEHK_BUILD_DOCKS, MTEHK_BUILD_TREES, MTEHK_SIGN, MTEHK_MUSIC, MTEHK_LANDINFO, MTEHK_SMALL_SCREENSHOT, MTEHK_ZOOMEDIN_SCREENSHOT, MTEHK_DEFAULTZOOM_SCREENSHOT, MTEHK_GIANT_SCREENSHOT, MTEHK_ZOOM_IN, MTEHK_ZOOM_OUT, MTEHK_TERRAFORM, MTEHK_SMALLMAP, MTEHK_EXTRA_VIEWPORT;
+}
 
 /// `ScenarioEditorToolbarWindow`.
 struct ScenarioEditorToolbarWindow {
@@ -2409,56 +2506,64 @@ impl WindowHandler for ScenarioEditorToolbarWindow {
 
     fn on_hotkey(&self, w: WindowRef, hotkey: i32) -> EventState {
         let mut cbf = Cbf::CBF_NONE;
-        match hotkey {
-            MTEHK_PAUSE => {
+        match MainToolbarEditorHotkeys::from_int(hotkey) {
+            Some(MainToolbarEditorHotkeys::MTEHK_PAUSE) => {
                 toolbar_pause_click(w);
             }
-            MTEHK_FASTFORWARD => {
+            Some(MainToolbarEditorHotkeys::MTEHK_FASTFORWARD) => {
                 toolbar_fast_forward_click(w);
             }
-            MTEHK_SETTINGS => show_game_options(),
-            MTEHK_SAVEGAME => {
+            Some(MainToolbarEditorHotkeys::MTEHK_SETTINGS) => show_game_options(),
+            Some(MainToolbarEditorHotkeys::MTEHK_SAVEGAME) => {
                 menu_click_save_load(0);
             }
-            MTEHK_GENLAND => {
+            Some(MainToolbarEditorHotkeys::MTEHK_GENLAND) => {
                 toolbar_scen_gen_land(w);
             }
-            MTEHK_GENTOWN => {
+            Some(MainToolbarEditorHotkeys::MTEHK_GENTOWN) => {
                 toolbar_scen_gen_town_click(w);
             }
-            MTEHK_GENINDUSTRY => {
+            Some(MainToolbarEditorHotkeys::MTEHK_GENINDUSTRY) => {
                 toolbar_scen_gen_industry(w);
             }
-            MTEHK_BUILD_ROAD => {
+            Some(MainToolbarEditorHotkeys::MTEHK_BUILD_ROAD) => {
                 toolbar_scen_build_road_click(w);
             }
-            MTEHK_BUILD_TRAM => {
+            Some(MainToolbarEditorHotkeys::MTEHK_BUILD_TRAM) => {
                 toolbar_scen_build_tram_click(w);
             }
-            MTEHK_BUILD_DOCKS => {
+            Some(MainToolbarEditorHotkeys::MTEHK_BUILD_DOCKS) => {
                 toolbar_scen_build_docks(w);
             }
-            MTEHK_BUILD_TREES => {
+            Some(MainToolbarEditorHotkeys::MTEHK_BUILD_TREES) => {
                 toolbar_scen_plant_trees(w);
             }
-            MTEHK_SIGN => cbf = toolbar_scen_place_sign(w),
-            MTEHK_MUSIC => show_music_window(),
-            MTEHK_LANDINFO => cbf = place_land_block_info(),
-            MTEHK_SMALL_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_VIEWPORT),
-            MTEHK_ZOOMEDIN_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_ZOOMEDIN),
-            MTEHK_DEFAULTZOOM_SCREENSHOT => {
+            Some(MainToolbarEditorHotkeys::MTEHK_SIGN) => cbf = toolbar_scen_place_sign(w),
+            Some(MainToolbarEditorHotkeys::MTEHK_MUSIC) => show_music_window(),
+            Some(MainToolbarEditorHotkeys::MTEHK_LANDINFO) => cbf = place_land_block_info(),
+            Some(MainToolbarEditorHotkeys::MTEHK_SMALL_SCREENSHOT) => {
+                make_screenshot_with_confirm(ScreenshotType::SC_VIEWPORT);
+            }
+            Some(MainToolbarEditorHotkeys::MTEHK_ZOOMEDIN_SCREENSHOT) => {
+                make_screenshot_with_confirm(ScreenshotType::SC_ZOOMEDIN);
+            }
+            Some(MainToolbarEditorHotkeys::MTEHK_DEFAULTZOOM_SCREENSHOT) => {
                 make_screenshot_with_confirm(ScreenshotType::SC_DEFAULTZOOM);
             }
-            MTEHK_GIANT_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_WORLD),
-            MTEHK_ZOOM_IN => {
+            Some(MainToolbarEditorHotkeys::MTEHK_GIANT_SCREENSHOT) => {
+                make_screenshot_with_confirm(ScreenshotType::SC_WORLD);
+            }
+            Some(MainToolbarEditorHotkeys::MTEHK_ZOOM_IN) => {
                 toolbar_zoom_in_click(w);
             }
-            MTEHK_ZOOM_OUT => {
+            Some(MainToolbarEditorHotkeys::MTEHK_ZOOM_OUT) => {
                 toolbar_zoom_out_click(w);
             }
-            MTEHK_TERRAFORM => show_editor_terraform_toolbar(),
-            MTEHK_SMALLMAP => show_small_map(),
-            MTEHK_EXTRA_VIEWPORT => show_extra_viewport_window_for_tile_under_cursor(),
+            Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => show_editor_terraform_toolbar(),
+            Some(MainToolbarEditorHotkeys::MTEHK_SMALLMAP) => show_small_map(),
+            Some(MainToolbarEditorHotkeys::MTEHK_EXTRA_VIEWPORT) => {
+                show_extra_viewport_window_for_tile_under_cursor();
+            }
             _ => return EventState::ES_NOT_HANDLED,
         }
         remember_action(cbf);
@@ -2513,53 +2618,93 @@ static SCENARIO_EDITOR_TOOLBAR_HOTKEYS: HotkeyList = HotkeyList::new(
         Hotkey::new(
             &[Key::WKC_F1.to_underlying(), Key::WKC_PAUSE.to_underlying()],
             "pause",
-            MTEHK_PAUSE,
+            MainToolbarEditorHotkeys::MTEHK_PAUSE.0,
         ),
-        Hotkey::new(&[], "fastforward", MTEHK_FASTFORWARD),
-        Hotkey::new(&[Key::WKC_F2.to_underlying()], "settings", MTEHK_SETTINGS),
-        Hotkey::new(&[Key::WKC_F3.to_underlying()], "saveload", MTEHK_SAVEGAME),
-        Hotkey::new(&[Key::WKC_F4.to_underlying()], "gen_land", MTEHK_GENLAND),
-        Hotkey::new(&[Key::WKC_F5.to_underlying()], "gen_town", MTEHK_GENTOWN),
+        Hotkey::new(
+            &[],
+            "fastforward",
+            MainToolbarEditorHotkeys::MTEHK_FASTFORWARD.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F2.to_underlying()],
+            "settings",
+            MainToolbarEditorHotkeys::MTEHK_SETTINGS.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F3.to_underlying()],
+            "saveload",
+            MainToolbarEditorHotkeys::MTEHK_SAVEGAME.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F4.to_underlying()],
+            "gen_land",
+            MainToolbarEditorHotkeys::MTEHK_GENLAND.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F5.to_underlying()],
+            "gen_town",
+            MainToolbarEditorHotkeys::MTEHK_GENTOWN.0,
+        ),
         Hotkey::new(
             &[Key::WKC_F6.to_underlying()],
             "gen_industry",
-            MTEHK_GENINDUSTRY,
+            MainToolbarEditorHotkeys::MTEHK_GENINDUSTRY.0,
         ),
         Hotkey::new(
             &[Key::WKC_F7.to_underlying()],
             "build_road",
-            MTEHK_BUILD_ROAD,
+            MainToolbarEditorHotkeys::MTEHK_BUILD_ROAD.0,
         ),
-        Hotkey::new(&[], "build_tram", MTEHK_BUILD_TRAM),
+        Hotkey::new(
+            &[],
+            "build_tram",
+            MainToolbarEditorHotkeys::MTEHK_BUILD_TRAM.0,
+        ),
         Hotkey::new(
             &[Key::WKC_F8.to_underlying()],
             "build_docks",
-            MTEHK_BUILD_DOCKS,
+            MainToolbarEditorHotkeys::MTEHK_BUILD_DOCKS.0,
         ),
         Hotkey::new(
             &[Key::WKC_F9.to_underlying()],
             "build_trees",
-            MTEHK_BUILD_TREES,
+            MainToolbarEditorHotkeys::MTEHK_BUILD_TREES.0,
         ),
-        Hotkey::new(&[Key::WKC_F10.to_underlying()], "build_sign", MTEHK_SIGN),
-        Hotkey::new(&[Key::WKC_F11.to_underlying()], "music", MTEHK_MUSIC),
-        Hotkey::new(&[Key::WKC_F12.to_underlying()], "land_info", MTEHK_LANDINFO),
+        Hotkey::new(
+            &[Key::WKC_F10.to_underlying()],
+            "build_sign",
+            MainToolbarEditorHotkeys::MTEHK_SIGN.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F11.to_underlying()],
+            "music",
+            MainToolbarEditorHotkeys::MTEHK_MUSIC.0,
+        ),
+        Hotkey::new(
+            &[Key::WKC_F12.to_underlying()],
+            "land_info",
+            MainToolbarEditorHotkeys::MTEHK_LANDINFO.0,
+        ),
         Hotkey::new(
             &[Key::WKC_CTRL.with_character(b'S').to_underlying()],
             "small_screenshot",
-            MTEHK_SMALL_SCREENSHOT,
+            MainToolbarEditorHotkeys::MTEHK_SMALL_SCREENSHOT.0,
         ),
         Hotkey::new(
             &[Key::WKC_CTRL.with_character(b'P').to_underlying()],
             "zoomedin_screenshot",
-            MTEHK_ZOOMEDIN_SCREENSHOT,
+            MainToolbarEditorHotkeys::MTEHK_ZOOMEDIN_SCREENSHOT.0,
         ),
         Hotkey::new(
             &[Key::WKC_CTRL.with_character(b'D').to_underlying()],
             "defaultzoom_screenshot",
-            MTEHK_DEFAULTZOOM_SCREENSHOT,
+            MainToolbarEditorHotkeys::MTEHK_DEFAULTZOOM_SCREENSHOT.0,
         ),
-        Hotkey::new(&[], "giant_screenshot", MTEHK_GIANT_SCREENSHOT),
+        Hotkey::new(
+            &[],
+            "giant_screenshot",
+            MainToolbarEditorHotkeys::MTEHK_GIANT_SCREENSHOT.0,
+        ),
         Hotkey::new(
             &[
                 Key::WKC_NUM_PLUS.to_underlying(),
@@ -2568,7 +2713,7 @@ static SCENARIO_EDITOR_TOOLBAR_HOTKEYS: HotkeyList = HotkeyList::new(
                 Key::WKC_SHIFT.with(Key::WKC_F5).to_underlying(),
             ],
             "zoomin",
-            MTEHK_ZOOM_IN,
+            MainToolbarEditorHotkeys::MTEHK_ZOOM_IN.0,
         ),
         Hotkey::new(
             &[
@@ -2578,11 +2723,23 @@ static SCENARIO_EDITOR_TOOLBAR_HOTKEYS: HotkeyList = HotkeyList::new(
                 Key::WKC_SHIFT.with(Key::WKC_F6).to_underlying(),
             ],
             "zoomout",
-            MTEHK_ZOOM_OUT,
+            MainToolbarEditorHotkeys::MTEHK_ZOOM_OUT.0,
         ),
-        Hotkey::new(&[b'L' as u16], "terraform", MTEHK_TERRAFORM),
-        Hotkey::new(&[b'M' as u16], "smallmap", MTEHK_SMALLMAP),
-        Hotkey::new(&[b'V' as u16], "extra_viewport", MTEHK_EXTRA_VIEWPORT),
+        Hotkey::new(
+            &[b'L' as u16],
+            "terraform",
+            MainToolbarEditorHotkeys::MTEHK_TERRAFORM.0,
+        ),
+        Hotkey::new(
+            &[b'M' as u16],
+            "smallmap",
+            MainToolbarEditorHotkeys::MTEHK_SMALLMAP.0,
+        ),
+        Hotkey::new(
+            &[b'V' as u16],
+            "extra_viewport",
+            MainToolbarEditorHotkeys::MTEHK_EXTRA_VIEWPORT.0,
+        ),
     ],
     None,
 );

@@ -439,12 +439,3 @@ void ShowScriptLeagueTable(LeagueTableID table)
 	if (!_league_table_pool.IsValidID(table.base())) return;
 	AllocateWindowDescFront<ScriptLeagueWindow>(_script_league_desc, table);
 }
-
-void ShowFirstLeagueTable()
-{
-	if (_league_table_pool.GetNumItems() != 0) {
-		ShowScriptLeagueTable((*_league_table_pool.Iterate().begin())->index);
-	} else {
-		ShowPerformanceLeagueTable();
-	}
-}

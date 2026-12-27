@@ -445,33 +445,35 @@ pub(super) fn main_arrangement(
     mode: ToolbarMode,
 ) -> ButtonArrangement {
     const SMALLEST_ARRANGEMENT: u32 = 14;
+    const BIGGEST_ARRANGEMENT: u32 = 20;
+    static ARRANGEMENTS: [&[WidgetID]; 7] = [
+        &MAIN_ARRANGE_14,
+        &MAIN_ARRANGE_15,
+        &MAIN_ARRANGE_16,
+        &MAIN_ARRANGE_17,
+        &MAIN_ARRANGE_18,
+        &MAIN_ARRANGE_19,
+        &MAIN_ARRANGE_20,
+    ];
 
     // The number of buttons of each row of the toolbar should match the number of items which we
     // want to be visible. The total number of buttons should be equal to arrangeable_count * 2.
     // No bad things happen, but we could see strange behaviours if we have buttons <
     // (arrangeable_count * 2) like a pause button appearing on the right of the lower toolbar and
     // weird resizing of the widgets even if there is enough space.
+    // If at least BIGGEST_ARRANGEMENT fit, just spread all the buttons nicely
     let full_buttons = ceil_div(width, smallest_x).max(SMALLEST_ARRANGEMENT);
-    let rows: &'static [WidgetID] = match full_buttons {
-        // Introduce the split toolbar
-        14 => &MAIN_ARRANGE_14,
-        15 => &MAIN_ARRANGE_15,
-        16 => &MAIN_ARRANGE_16,
-        17 => &MAIN_ARRANGE_17,
-        18 => &MAIN_ARRANGE_18,
-        19 => &MAIN_ARRANGE_19,
-        20 => &MAIN_ARRANGE_20,
-        // If at least BIGGEST_ARRANGEMENT fit, just spread all the buttons nicely
-        _ => {
-            return ButtonArrangement {
-                row: &MAIN_ARRANGE_ALL,
-                button_count: length_of(&MAIN_ARRANGE_ALL),
-                spacer_count: spacers,
-                width,
-            };
-        }
-    };
+    if full_buttons > BIGGEST_ARRANGEMENT {
+        return ButtonArrangement {
+            row: &MAIN_ARRANGE_ALL,
+            button_count: length_of(&MAIN_ARRANGE_ALL),
+            spacer_count: spacers,
+            width,
+        };
+    }
 
+    // Introduce the split toolbar
+    let rows = ARRANGEMENTS[(full_buttons - SMALLEST_ARRANGEMENT) as usize];
     ButtonArrangement {
         row: shown_row(rows, mode),
         button_count: full_buttons,

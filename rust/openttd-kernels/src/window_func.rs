@@ -17,12 +17,13 @@
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
+use crate::statusbar_gui::StatusBarInvalidate;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowFlag, WindowRef};
-use crate::window_openers::openers;
+use crate::window_openers::init_news_item_structs;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 #[cfg(test)]
 use testing::{Effect, note};
@@ -299,10 +300,25 @@ pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
         .map(ViewportRef::get)
 }
 
-/// `DeleteAllMessages` (`window_func.h`): delete all messages and close their window. It goes with
-/// #1510.
+/// `DeleteAllMessages` (`news_gui.cpp`): delete all messages and close their corresponding window (if
+/// any).
 pub fn delete_all_messages() {
-    (openers().delete_all_messages)();
+    let first = WindowNumber::from_base(0);
+    init_news_item_structs();
+    // invalidate the statusbar
+    let deleted = StatusBarInvalidate::SBI_NEWS_DELETED.to_underlying().into();
+    invalidate_window_data(WindowClass::WC_STATUS_BAR, first, deleted, false);
+    // invalidate the message history
+    invalidate_window_data(WindowClass::WC_MESSAGE_HISTORY, first, 0, false);
+    // close newspaper or general message window if shown
+    close_window_by_id(WindowClass::WC_NEWS_WINDOW, first, true, 0);
+}
+
+/// `DeleteAllMessages`, for the main window.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_delete_all_messages() {
+    delete_all_messages();
 }
 
 /// What tests see of the calls of this module, and windows for them. Shared by the tests of every

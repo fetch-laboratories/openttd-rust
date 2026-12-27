@@ -60,7 +60,6 @@ void InitializeRoadGui();
 
 static const OpenTTDWindowOpeners _rust_window_openers{
 	.ask_exit_to_game_menu = []() noexcept { AskExitToGameMenu(); },
-	.delete_all_messages = []() noexcept { DeleteAllMessages(); },
 	.do_zoom_in_out_window = [](uint8_t how, OpenTTDWindow *w) noexcept -> uint8_t { return DoZoomInOutWindow(static_cast<ZoomStateChange>(how), static_cast<Window *>(w)); },
 	.gui_show_tooltips = [](OpenTTDWindow *parent, OpenTTDByteSpan text, uint8_t close_tooltip) noexcept {
 		GuiShowTooltips(static_cast<Window *>(parent), RustEncodedString(text), static_cast<TooltipCloseCondition>(close_tooltip));
@@ -100,7 +99,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_editor_terraform_toolbar = []() noexcept { ShowEditorTerraformToolbar(); },
 	.show_first_error = []() noexcept { ShowFirstError(); },
-	.show_first_league_table = []() noexcept { ShowFirstLeagueTable(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_goals_list = [](uint8_t company) noexcept { ShowGoalsList(CompanyID{company}); },

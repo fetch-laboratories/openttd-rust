@@ -4,7 +4,6 @@
     "counter": "callback_slots",
     "added": {
       "rust/expanded.rs | window_openers::Openers.ask_exit_to_game_menu": 1,
-      "rust/expanded.rs | window_openers::Openers.delete_all_messages": 1,
       "rust/expanded.rs | window_openers::Openers.show_about_window": 1,
       "rust/expanded.rs | window_openers::Openers.show_ai_config_window": 1,
       "rust/expanded.rs | window_openers::Openers.show_build_air_toolbar": 1,
@@ -24,7 +23,6 @@
       "rust/expanded.rs | window_openers::Openers.show_company_value_graph": 1,
       "rust/expanded.rs | window_openers::Openers.show_delivered_cargo_graph": 1,
       "rust/expanded.rs | window_openers::Openers.show_editor_terraform_toolbar": 1,
-      "rust/expanded.rs | window_openers::Openers.show_first_league_table": 1,
       "rust/expanded.rs | window_openers::Openers.show_found_town_window": 1,
       "rust/expanded.rs | window_openers::Openers.show_game_options": 1,
       "rust/expanded.rs | window_openers::Openers.show_goals_list": 1,
@@ -60,7 +58,7 @@
     "reason": "One row of the shared opener table for each function of a C++ window that the toolbars and their menus call. Three slots of other tables (the story book, the finances and the client list) moved here, and the slot of the toolbar's image size is gone.",
     "existing_alternatives": "Keeping both toolbars in C++ until every window that they open is Rust.",
     "retirement_condition": "When the window of the row is ported.",
-    "retiring_owner": "Each row with its window: #1508 (3), #1509 PR 2 (3), #1510 (6), #1511 (1), #1513 (7), #1514 (9), #1515 (13), #1516 (3), #1517 (2), #1518 (5), #1519 (1)"
+    "retiring_owner": "Each row with its window: #1508 (3), #1509 PR 2 (3), #1510 (5), #1511 (1), #1513 (7), #1514 (9), #1515 (12), #1516 (3), #1517 (2), #1518 (5), #1519 (1)"
   },
   {
     "kind": "growth",
@@ -70,36 +68,40 @@
       "rust/expanded.rs | _last_built_roadtype": 1,
       "rust/expanded.rs | _last_built_tramtype": 1,
       "rust/expanded.rs | openttd_rust_allocate_toolbar": 1,
+      "rust/expanded.rs | openttd_rust_delete_all_messages": 1,
       "rust/expanded.rs | openttd_rust_place_proc_sign": 1,
+      "rust/expanded.rs | openttd_rust_snd_confirm_beep": 1,
       "rust/expanded.rs | openttd_rust_toggle_bounding_boxes": 1,
       "rust/expanded.rs | openttd_rust_toggle_dirty_blocks": 1,
-      "rust/expanded.rs | openttd_rust_toggle_widget_outlines": 1
+      "rust/expanded.rs | openttd_rust_toggle_transparency": 1,
+      "rust/expanded.rs | openttd_rust_toggle_widget_outlines": 1,
+      "rust/expanded.rs | openttd_rust_user_is_allowed_to_change_newgrfs": 1
     },
-    "reason": "What C++ still calls of the toolbars: `AllocateToolbar` and the three toggles (the main window), `PlaceProc_Sign` (the terraforming toolbar), and the three `_last_built_*` variables, which the rail and road toolbars read and store. Six exports go.",
+    "reason": "What C++ still calls: `AllocateToolbar`, the three toggles, `DeleteAllMessages` and `ToggleTransparency` (the main window), `PlaceProc_Sign` (the terraforming toolbar), `SndConfirmBeep` (the tree and world generation windows), `UserIsAllowedToChangeNewGRFs` (the load window), and the three `_last_built_*` variables, which the rail and road toolbars read and store. The C++ bodies go, so each function has one body. Six exports go.",
     "existing_alternatives": "Porting the main window and the construction toolbars in the same PR.",
     "retirement_condition": "With the last C++ caller.",
-    "retiring_owner": "`openttd_rust_allocate_toolbar` and the toggles: #1509 PR 2; `openttd_rust_place_proc_sign`: #1514; `_last_built_*`: #1513 PRs 2 and 3"
+    "retiring_owner": "`openttd_rust_allocate_toolbar`, the three toggles of `toolbar_gui.rs`, `openttd_rust_delete_all_messages` and `openttd_rust_toggle_transparency`: #1509 PR 2; `openttd_rust_place_proc_sign`: #1514; `openttd_rust_snd_confirm_beep`: #1514 and #1517, with the later of its two callers; `openttd_rust_user_is_allowed_to_change_newgrfs`: #1517; `_last_built_*`: #1513 PRs 2 and 3"
   },
   {
     "kind": "growth",
     "counter": "generated_records",
     "added": {
-      "abi-table-window_openers.h": 53
+      "abi-table-window_openers.h": 51
     },
     "reason": "The generated C++ declaration of the opener table's new rows.",
     "existing_alternatives": "Keeping both toolbars in C++ until every window that they open is Rust.",
     "retirement_condition": "When the window of the row is ported.",
-    "retiring_owner": "Each row with its window: #1508 (3), #1509 PR 2 (3), #1510 (6), #1511 (1), #1513 (7), #1514 (9), #1515 (13), #1516 (3), #1517 (2), #1518 (5), #1519 (1)"
+    "retiring_owner": "Each row with its window: #1508 (3), #1509 PR 2 (3), #1510 (5), #1511 (1), #1513 (7), #1514 (9), #1515 (12), #1516 (3), #1517 (2), #1518 (5), #1519 (1)"
   },
   {
     "kind": "growth",
     "counter": "outside_cpp",
     "added": {
-      "generated/abi-visit-OpenTTDWindowOpeners.hpp": 53
+      "generated/abi-visit-OpenTTDWindowOpeners.hpp": 51
     },
     "reason": "The generated check that every new row of the opener table is filled.",
     "existing_alternatives": "Keeping both toolbars in C++ until every window that they open is Rust.",
     "retirement_condition": "When the window of the row is ported.",
-    "retiring_owner": "Each row with its window: #1508 (3), #1509 PR 2 (3), #1510 (6), #1511 (1), #1513 (7), #1514 (9), #1515 (13), #1516 (3), #1517 (2), #1518 (5), #1519 (1)"
+    "retiring_owner": "Each row with its window: #1508 (3), #1509 PR 2 (3), #1510 (5), #1511 (1), #1513 (7), #1514 (9), #1515 (12), #1516 (3), #1517 (2), #1518 (5), #1519 (1)"
   }
 ]

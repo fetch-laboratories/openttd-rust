@@ -14,6 +14,5 @@
 
 void ShowPerformanceLeagueTable();
 void ShowScriptLeagueTable(LeagueTableID table);
-void ShowFirstLeagueTable();
 
 #endif /* LEAGUE_GUI_H */

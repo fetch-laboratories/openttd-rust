@@ -17,4 +17,6 @@ impl StatusBarInvalidate {
     pub(crate) const SBI_SAVELOAD_START: Self = Self(0);
     /// Finished saving.
     pub(crate) const SBI_SAVELOAD_FINISH: Self = Self(1);
+    /// Abort current news display (active news were deleted).
+    pub(crate) const SBI_NEWS_DELETED: Self = Self(4);
 }

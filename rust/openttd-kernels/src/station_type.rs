@@ -104,9 +104,6 @@ impl StationFacility {
     pub const Waypoint: Self = Self(7);
 }
 
-/// Fake 'facility' to allow toggling display of recently-removed station signs.
-pub const STATION_FACILITY_GHOST: StationFacility = StationFacility(6);
-
 /// Native `StationHadVehicleOfType`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

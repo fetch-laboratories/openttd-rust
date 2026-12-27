@@ -60,7 +60,9 @@ pub use crate::highscore::show_highscore_table;
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::house::show_build_house_picker;
 pub use crate::integer::parse_integer_clamped;
-pub use crate::league_base::{league_table_titles, league_table_with_number};
+pub use crate::league_base::{
+    get_league_table_title, get_num_league_tables, iterate_league_tables, league_table_with_number,
+};
 pub use crate::math::ceil_div;
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
@@ -181,14 +183,13 @@ pub use crate::window_openers::{
     show_build_road_scen_toolbar, show_build_road_toolbar, show_build_trees_toolbar,
     show_cargo_payment_rates, show_cheat_window, show_client_list, show_company,
     show_company_value_graph, show_delivered_cargo_graph, show_editor_terraform_toolbar,
-    show_first_league_table, show_found_town_window, show_game_options, show_goals_list,
-    show_gs_config_window, show_help_window, show_income_graph, show_industry_cargoes_window,
-    show_industry_directory, show_land_info, show_last_news_message, show_link_graph_legend,
-    show_message_history, show_music_window, show_operating_profit_graph,
-    show_performance_history_graph, show_performance_league_table, show_performance_rating_detail,
-    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
-    show_story_book, show_subsidies_list, show_terraform_toolbar, show_town_directory,
-    show_transparency_toolbar,
+    show_found_town_window, show_game_options, show_goals_list, show_gs_config_window,
+    show_help_window, show_income_graph, show_industry_cargoes_window, show_industry_directory,
+    show_land_info, show_last_news_message, show_link_graph_legend, show_message_history,
+    show_music_window, show_operating_profit_graph, show_performance_history_graph,
+    show_performance_league_table, show_performance_rating_detail, show_screenshot_window,
+    show_script_debug_window, show_script_league_table, show_small_map, show_story_book,
+    show_subsidies_list, show_terraform_toolbar, show_town_directory, show_transparency_toolbar,
 };
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,

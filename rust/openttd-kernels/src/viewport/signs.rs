@@ -30,7 +30,7 @@ use crate::services_assert::native_assert;
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
 use crate::signs_base::SignRef;
-use crate::station_type::{STATION_FACILITY_GHOST, StationFacilities};
+use crate::station_type::{StationFacilities, StationFacility};
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
@@ -402,7 +402,7 @@ impl ShownSigns {
         // If no facilities are present the station is a ghost station.
         let mut facilities = base_station_base::facilities(st);
         if facilities == StationFacilities::EMPTY {
-            facilities = StationFacilities::from_element(STATION_FACILITY_GHOST);
+            facilities = StationFacilities::from_element(StationFacility::STATION_FACILITY_GHOST);
         }
 
         facilities.any(facility_display_opt())

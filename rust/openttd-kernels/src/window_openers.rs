@@ -40,8 +40,6 @@ crate::abi::service_table! {
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
         /// `AskExitToGameMenu()`.
         pub ask_exit_to_game_menu: extern "C" fn(),
-        /// `DeleteAllMessages()`.
-        pub delete_all_messages: extern "C" fn(),
         /// `DoZoomInOutWindow(how, w)`.
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
         /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
@@ -116,8 +114,6 @@ crate::abi::service_table! {
         pub show_editor_terraform_toolbar: extern "C" fn(),
         /// `ShowFirstError()`.
         pub show_first_error: extern "C" fn(),
-        /// `ShowFirstLeagueTable()`.
-        pub show_first_league_table: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGameOptions()`.
@@ -358,12 +354,6 @@ pub fn show_editor_terraform_toolbar() {
     (openers().show_editor_terraform_toolbar)();
 }
 
-/// `ShowFirstLeagueTable` (`league_gui.h`): open the first league table, of a script or of the
-/// game. It goes with #1515.
-pub fn show_first_league_table() {
-    (openers().show_first_league_table)();
-}
-
 /// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
 pub fn show_found_town_window() {
     (openers().show_found_town_window)();
@@ -505,4 +495,10 @@ pub fn show_town_directory() {
 /// #1509.
 pub fn show_transparency_toolbar() {
     (openers().show_transparency_toolbar)();
+}
+
+/// `InitNewsItemStructs` (`news_func.h`): initialize the news-items data structures. It goes with
+/// #1510.
+pub(crate) fn init_news_item_structs() {
+    (openers().init_news_item_structs)();
 }
