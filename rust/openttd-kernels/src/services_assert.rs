@@ -638,16 +638,22 @@ pub(crate) fn isolate_test_ends(name: &str, code: i32, marker: &str) -> bool {
 /// execute the test body.
 #[cfg(test)]
 pub(crate) fn isolate_test_terminates(name: &str, what: &str) -> bool {
+    isolate_test_aborts(name, &format!("what():  {what}\n"))
+}
+
+/// Run a test in a separate process that must end the program itself after writing `message` to
+/// standard error. Return true in the parent; the child, which binds nothing, returns false to
+/// execute the test body.
+#[cfg(test)]
+pub(crate) fn isolate_test_aborts(name: &str, message: &str) -> bool {
     const CHILD: &str = "OPENTTD_TERMINATING_TEST_CHILD";
     if std::env::var(CHILD).ok().as_deref() == Some(name) {
         return false;
     }
     let (status, stdout, stderr) = run_isolated_child(CHILD, name);
     assert!(
-        !status.success()
-            && stdout.contains("running 1 test")
-            && stderr.contains(&format!("what():  {what}\n")),
-        "isolated test {name} did not run and terminate with {what:?}: \
+        !status.success() && stdout.contains("running 1 test") && stderr.contains(message),
+        "isolated test {name} did not run and terminate with {message:?}: \
          {status:?}\n{stdout}{stderr}",
     );
     true
@@ -689,7 +695,7 @@ pub(crate) fn isolate_test_not_reached(name: &str, failures: usize) -> bool {
 }
 
 /// Run the one test `name` in a child of this test binary, with `variable` naming it, and
-/// return its status and output. A child that does not end within a minute is killed.
+/// return its status and output. A child that does not end within a minute is killed, and fails.
 #[cfg(test)]
 fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, String, String) {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -705,8 +711,14 @@ fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, 
     while child.try_wait().unwrap().is_none() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    let ended = child.try_wait().unwrap().is_some();
     let _ = child.kill();
     let output = child.wait_with_output().unwrap();
+    assert!(
+        ended,
+        "isolated test {name} did not end within a minute:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     (
         output.status,
         String::from_utf8_lossy(&output.stdout).into_owned(),

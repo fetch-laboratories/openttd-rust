@@ -424,20 +424,15 @@ impl VehicleSpriteSeq {
     pub(crate) const fn clear(&mut self) {
         self.count = 0;
     }
-    /// Store the count and the entries in use to a C++ caller's sequence, which may be
-    /// uninitialised, as the original's lookups leave the other entries.
+    /// Store the whole sequence to a C++ caller's, which may be uninitialised: `UpdateViewport`
+    /// and `ViewportAddVehicles` copy theirs into the vehicle's record, which Rust reads.
     ///
     /// # Safety
     /// `result` is writable.
     #[expect(unsafe_code, reason = "stores to the caller's sequence")]
     pub(crate) unsafe fn store(&self, result: *mut Self) {
-        // SAFETY: The caller's contract; the stores form no reference.
-        unsafe {
-            for (i, entry) in self.seq[..self.count as usize].iter().enumerate() {
-                (&raw mut (*result).seq[i]).write(*entry);
-            }
-            (&raw mut (*result).count).write(self.count);
-        }
+        // SAFETY: The caller's contract; the store forms no reference.
+        unsafe { result.write(*self) };
     }
     /// `seq[count] = {sprite, pal}; count++`, of a sequence with a free entry.
     pub(crate) fn push(&mut self, sprite: SpriteID, pal: PaletteID) {
@@ -449,15 +444,6 @@ impl VehicleSpriteSeq {
         self.count = 1;
         self.seq[0].sprite = sprite;
         self.seq[0].pal = 0;
-    }
-    /// `VehicleSpriteSeq::CopyWithoutPalette`: copy data from another sprite sequence, while
-    /// dropping all recolouring information.
-    fn copy_without_palette(&mut self, src: &Self) {
-        self.count = src.count;
-        for i in 0..src.count as usize {
-            self.seq[i].sprite = src.seq[i].sprite;
-            self.seq[i].pal = 0;
-        }
     }
 }
 /// `Vehicle::GetImage`: gets the sprite to show for the given direction. `direction` is the
@@ -485,12 +471,11 @@ pub(crate) fn get_image(
 }
 
 /// `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
-#[expect(unsafe_code, reason = "borrows the live record's sequence")]
+/// No borrow of the record lives through the lookup, whose callbacks reach it.
 pub(crate) fn update_image(s: &crate::newgrf_vehicle::Services, v: crate::vehicle::VehicleRef) {
-    // SAFETY: The live record's sequence, which no lookup reads: a resolver reaches the record
-    // by field-sized loads and stores of its other fields.
-    let result = unsafe { &mut (*v.0.as_ptr()).sprite_seq };
-    get_image(s, v, v.direction(), EngineImageType::EIT_ON_MAP, result);
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_image(s, v, v.direction(), EngineImageType::EIT_ON_MAP, &mut seq);
+    v.store_sprite_seq(seq);
 }
 
 /// `Vehicle::GetImage`, for the C++ drawing.
@@ -1768,13 +1753,16 @@ impl crate::vehicle::VehicleRef {
         // SAFETY: The live record's sequence; the borrow ends with the store.
         unsafe { (*self.0.as_ptr()).sprite_seq.set(sprite) };
     }
-    /// `v->sprite_cache.sprite_seq.CopyWithoutPalette(src->sprite_cache.sprite_seq)`.
-    #[expect(unsafe_code, reason = "copies between two live records' sequences")]
+    /// `v->sprite_cache.sprite_seq.CopyWithoutPalette(src->sprite_cache.sprite_seq)`: copy data
+    /// from another vehicle's sprite sequence, while dropping all recolouring information.
+    #[expect(unsafe_code, reason = "field-sized copies between two live records")]
     pub(crate) fn copy_sprite_seq_without_palette(self, src: Self) {
-        // SAFETY: The live records' sequences; the source is copied out, so the two may be one.
-        unsafe {
-            let src = (*src.0.as_ptr()).sprite_seq;
-            (*self.0.as_ptr()).sprite_seq.copy_without_palette(&src);
+        let (v, src) = (self.0.as_ptr(), src.0.as_ptr());
+        let count = read_field!(src, sprite_seq.count);
+        write_field!(v, sprite_seq.count, count);
+        for i in 0..count as usize {
+            let sprite = read_field!(src, sprite_seq.seq[i].sprite);
+            write_field!(v, sprite_seq.seq[i], PalSpriteID { sprite, pal: 0 });
         }
     }
 }
@@ -1829,6 +1817,23 @@ mod record_tests {
         assert_ne!(fresh, reused);
         fresh.push(701, 1);
         assert_ne!(fresh, reused);
+    }
+
+    /// The C++ caller's sequence is uninitialised, and the caller copies all of it into the
+    /// vehicle's record, so the store leaves none of its bytes as they were.
+    #[test]
+    #[expect(unsafe_code, reason = "stores to and reads the test's own sequence")]
+    fn a_stored_sequence_initialises_the_entries_not_in_use() {
+        let mut image = VehicleSpriteSeq::EMPTY;
+        image.push(700, 5);
+        let mut result = std::mem::MaybeUninit::<VehicleSpriteSeq>::uninit();
+        // SAFETY: The test's own sequence, whose every byte the first call sets.
+        let result = unsafe {
+            result.as_mut_ptr().write_bytes(0xA5, 1);
+            image.store(result.as_mut_ptr());
+            result.assume_init()
+        };
+        assert_eq!((result.count, result.seq), (1, image.seq));
     }
 
     /// A private train chain of `subtypes`, linked in order.

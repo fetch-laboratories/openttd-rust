@@ -33,7 +33,8 @@ fn get_load_error() -> Vec<u8> {
 fn get_load_error() -> Vec<u8> {
     // SAFETY: The module's contract.
     let error_code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
-    crate::os_abstraction::error_text(error_code.cast_signed())
+    crate::os_abstraction::system_message(error_code)
+        .unwrap_or_else(|| format!("Unknown error {error_code}").into_bytes())
 }
 
 /// `LibraryLoader::OpenLibrary`: open the library with the given filename, or its error.
@@ -158,6 +159,17 @@ mod tests {
     } else {
         (b"libm.so.6", b"cosf")
     };
+
+    /// `Unknown error {}` of the `DWORD` that `GetLastError` returns. Bit 29 marks a code that the
+    /// system defines no text for.
+    #[cfg(windows)]
+    #[test]
+    #[expect(unsafe_code, reason = "stores this thread's last error")]
+    fn an_error_without_a_text_has_its_unsigned_number() {
+        // SAFETY: The call takes a number.
+        unsafe { windows_sys::Win32::Foundation::SetLastError(0xE000_0001) };
+        assert_eq!(get_load_error(), b"Unknown error 3758096385");
+    }
 
     #[test]
     fn a_library_opens_and_what_is_missing_has_the_text_of_the_system() {
