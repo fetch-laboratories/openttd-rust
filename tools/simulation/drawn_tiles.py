@@ -918,7 +918,8 @@ CASES: dict[str, set[Case]] = {
         for types in ("both" if pieces and tram else "road" if pieces else "tram",)
     },
     "road and tram": product("road and tram", range(1, 16), range(1, 16)),
-    # The game starts works only where two pieces of road or tram track lie flat.
+    # The game starts works where road and tram have at least two pieces together, on a flat
+    # foundation surface.
     "roadside": product("roadside", ROADSIDES, range(2), ROADS, (False, True))
     | product("roadside", WORKS, range(2), ROADS, (False,)),
     "road works": product("road works", WORKS, (False, True)),
