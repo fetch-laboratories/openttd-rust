@@ -630,8 +630,8 @@ class BaseCoverageTests(BaseReviewRepo):
 
     def test_only_an_accepted_report_on_the_pr_judges_its_items(self) -> None:
         reviewed = self.add({self.PATH: self.text(read=1)})
-        ctx, _ = self.facts(reviewed, [], (self.SITE,))
-        *_, report = ctx.reports or ()
+        ctx, found_reviews = self.facts(reviewed, [], (self.SITE,))
+        report = found_reviews.reports[-1]
         for name, changed, judged in (
             ("simulation", {"agent": "/root/review-170-simulation"}, {self.SITE}),
             ("findings", {"disposition": "findings to remediate"}, set()),
