@@ -176,13 +176,13 @@ StringID GetNetworkErrorMsg(NetworkErrorCode err)
  * @param s The socket of the new connection.
  * @param address The address of the peer.
  */
-/* static */ void ServerNetworkGameSocketHandler::AcceptConnection(SOCKET s, const NetworkAddress &address, uint32_t client_id)
+/* static */ void ServerNetworkGameSocketHandler::AcceptConnection(SOCKET s, const OpenTTDNetworkAddress &address, uint32_t client_id)
 {
 	/* Register the login */
 	_network_clients_connected++;
 
 	ServerNetworkGameSocketHandler *cs = new ServerNetworkGameSocketHandler(s, client_id);
-	cs->client_address = address; // Save the IP of the client
+	cs->client_address = NetworkAddress(address); // Save the IP of the client
 
 	InvalidateWindowData(WC_CLIENT_LIST, 0);
 }
@@ -421,7 +421,7 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.lifecycle = &GetRustNetworkLifecycleServices(),
 		.query_close = [](void *game, uint8_t result) noexcept -> uint8_t { return static_cast<NetworkGameSocketHandler *>(game)->CloseConnection(static_cast<NetworkRecvStatus>(result)); },
 		.replay_commands = []() noexcept { NetworkReplayCommands(); },
-		.server_accept = [](intptr_t s, const OpenTTDNetworkAddress *address, uint32_t client_id) noexcept { NetworkClientSocket::AcceptConnection(static_cast<SOCKET>(s), static_cast<const NetworkAddress &>(*address), client_id); },
+		.server_accept = [](intptr_t s, const OpenTTDNetworkAddress *address, uint32_t client_id) noexcept { NetworkClientSocket::AcceptConnection(static_cast<SOCKET>(s), *address, client_id); },
 		.socket_delete = RustDeleteNetworkSocket,
 	};
 	return services;

@@ -56,7 +56,7 @@ public:
 
 	NetworkRecvStatus SendError(NetworkErrorCode error, std::string_view reason = {});
 
-	static void AcceptConnection(SOCKET s, const NetworkAddress &address, uint32_t client_id);
+	static void AcceptConnection(SOCKET s, const OpenTTDNetworkAddress &address, uint32_t client_id);
 	static bool ValidateClient(SOCKET s, NetworkAddress &address);
 
 	/**
