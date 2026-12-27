@@ -1409,13 +1409,6 @@ pub fn get_aircraft_type_text(e: EngineRef) -> StringID {
     }
 }
 
-/// `Engine::GetAircraftTypeText`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_aircraft_type_text(e: EngineRef) -> u32 {
-    get_aircraft_type_text(e).base()
-}
-
 /// `CalcEngineReliability`.
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]

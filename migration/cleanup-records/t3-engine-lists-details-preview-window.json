@@ -19,7 +19,6 @@
    "rust/expanded.rs | _engine_sort_last_criteria": 1,
    "rust/expanded.rs | _engine_sort_last_order": 1,
    "rust/expanded.rs | _engine_sort_show_hidden_engines": 1,
-   "rust/expanded.rs | openttd_rust_aircraft_type_text": 1,
    "rust/expanded.rs | openttd_rust_display_vehicle_sort_drop_down": 1,
    "rust/expanded.rs | openttd_rust_draw_engine_list": 1,
    "rust/expanded.rs | openttd_rust_draw_vehicle_purchase_info": 1,
@@ -36,7 +35,7 @@
   "reason": "The faces of the ported lists for C++ windows: the purchase and autoreplace windows call them by the original names, and read the three remembered sort settings by their symbols. Exports of the engine kernel that only the C++ drawing used go in the same change.",
   "existing_alternatives": "The bodies kept in C++ beside the Rust ones, or callback tables, which would run the other way.",
   "retirement_condition": "Each with the last C++ window that calls it.",
-  "retiring_owner": "the later of #1512 PR 2 and PR 3 (the lists, the sorting, the purchase details and the three settings); #1510 (the category name and the info string, in the news window); #1511 (the aircraft type, in the vehicle details)"
+  "retiring_owner": "the later of #1512 PR 2 and PR 3 (the lists, the sorting, the purchase details and the three settings); #1510 (the category name and the info string, in the news window)"
  },
  {
   "kind": "growth",
