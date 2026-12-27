@@ -735,8 +735,7 @@ pub(crate) fn receive_server_map_data(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
-/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE` up to its `SafeLoad`; a native map
-/// save requested during the load resumes in `map_loaded`.
+/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE`.
 pub(crate) fn receive_server_map_done(
     s: &Services,
     f: &FrameServices,
@@ -776,26 +775,9 @@ pub(crate) fn receive_server_map_done(
         crate::session::LoadInput::Filter(MapReader::new(map)),
         crate::openttd::GameMode::GM_NORMAL,
     ) else {
-        let work = unsafe {
-            crate::network_action::Actions::from_storage((session.network_actions)(frame))
-        };
-        work.push(crate::network_action::Resume::MapLoaded(game));
-        return if work.pending() {
-            NetworkRecvStatus::NETWORK_RECV_STATUS_SAVEGAME
-        } else {
-            NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
-        };
+        // The frame holds what the load threw, which the caller's caller rethrows.
+        return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
     };
-    map_loaded(s, f, game, load_success)
-}
-
-/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE` after its `SafeLoad`.
-pub(crate) fn map_loaded(
-    s: &Services,
-    f: &FrameServices,
-    game: *mut socket::GameSocket,
-    load_success: bool,
-) -> NetworkRecvStatus {
     (s.map_release)(socket::shell(game));
 
     /* Long savegame loads shouldn't affect the lag calculation! */
@@ -1755,11 +1737,7 @@ pub(crate) fn client_error(
 
 /// `ClientNetworkGameSocketHandler::CheckConnection`: check the connection's state, i.e. is
 /// the connection still up? Durations are `steady_clock` nanoseconds.
-pub(crate) fn check_connection(
-    f: &FrameServices,
-    game: *mut socket::GameSocket,
-    work: crate::network_action::Actions,
-) {
+pub(crate) fn check_connection(f: &FrameServices, game: *mut socket::GameSocket) {
     /// `std::chrono::seconds(1)` in `steady_clock` nanoseconds.
     const SECONDS: i64 = 1_000_000_000;
 
@@ -1777,7 +1755,7 @@ pub(crate) fn check_connection(
     /* 20 seconds are (way) more than 4 game days after which
      * the server will forcefully disconnect you. */
     if lag > 20 * SECONDS {
-        socket::close_connection(f, game, work);
+        socket::close_connection(f, game);
         return;
     }
 

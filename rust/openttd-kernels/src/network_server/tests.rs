@@ -1,6 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! What no scenario reaches of the server's clients: the cleaning of companies, the restart of the
-//! map, the limits of a unique name, and chat to a destination that no console command sends.
+//! map, the limits of a unique name, and chat to a destination that no console command sends. The
+//! map's writer: its packets, both orders in which it and its save end, and a client whose end
+//! hands the map to two others in turn.
 
 use super::*;
 use crate::command_type::Commands;
@@ -102,7 +104,7 @@ extern "C" fn network() -> &'static crate::network_frame::Services {
         ..tt::NETWORK_FRAME
     })
 }
-/// The socket's `tcp` is the address of its own record.
+/// The socket's `tcp`, `game` and `server` are the address of its own record.
 #[expect(unsafe_code, reason = "reads the test's leaked tables and packets")]
 extern "C" fn packet_enqueue(
     tcp: *mut crate::network_tcp::NetworkTCPSocketHandler,
@@ -188,7 +190,21 @@ fn connect(clients: &[(&[u8], CompanyID)]) {
         .zip(clients)
         .map(|(id, &(name, playas))| {
             let mut cs = GameSocket {
+                outgoing: Box::into_raw(Box::new(crate::network_command::CommandQueue {
+                    data: std::ptr::null_mut(),
+                    size: 0,
+                    capacity: 0,
+                })),
                 status: ClientStatus::STATUS_ACTIVE.0,
+                sync: Box::into_raw(Box::new(crate::network_frame::SocketSync {
+                    receive_limit: 0,
+                    last_frame: 0,
+                    last_frame_server: 0,
+                    last_token_frame: 0,
+                    lag_test: 0,
+                    last_token: 0,
+                    token: 0,
+                })),
                 ..socket::test_socket()
             };
             socket::set_info(&raw mut cs, client(id, name, playas));
@@ -197,6 +213,8 @@ fn connect(clients: &[(&[u8], CompanyID)]) {
         .collect();
     let sockets: &[Cell<GameSocket>] = Vec::leak(sockets);
     for cs in sockets {
+        crate::raw_field::write_field!(cs.as_ptr(), game, cs.as_ptr().cast());
+        crate::raw_field::write_field!(cs.as_ptr(), server, cs.as_ptr().cast());
         crate::raw_field::write_field!(cs.as_ptr(), tcp, cs.as_ptr().cast());
     }
     SOCKETS.set(sockets);
@@ -597,4 +615,268 @@ fn chat_keeps_the_original_destinations() {
         say(team, 1, 2),
         (vec![chat(2, 2, 0), chat(3, 2, 0)], Vec::new(), 0)
     );
+}
+
+/// `PACKET_SERVER_*` of a map, as in the original's enumeration.
+const WAIT: u8 = 19;
+const BEGIN: u8 = 20;
+const SIZE: u8 = 21;
+const DATA: u8 = 22;
+const DONE: u8 = 23;
+
+/// The `n`th socket of [`connect`].
+fn nth(n: usize) -> *mut GameSocket {
+    SOCKETS.get()[n].as_ptr()
+}
+
+/// Type and content of what the server queued, behind a MAC that `streams` checks.
+#[expect(unsafe_code, reason = "decrypts with the test's own stream")]
+fn opened(receive: *mut crate::auth::Stream) -> Vec<(u8, Vec<u8>)> {
+    SENT.take()
+        .into_iter()
+        .map(|(_, mut packet)| {
+            if !receive.is_null() {
+                let mac = packet.drain(..16).collect::<Vec<_>>();
+                // SAFETY: The test's live stream.
+                let valid = unsafe { &mut *receive }.decrypt(&mac.try_into().unwrap(), &mut packet);
+                assert!(valid, "the packets come in the order of their encryption");
+            }
+            (packet[0], packet[1..].to_vec())
+        })
+        .collect()
+}
+
+/// A packet of the map holds as many bytes as `TCP_MTU` leaves beside its size, its type and a
+/// MAC. The size of the whole goes first, and the end last. The save has ended by then, which
+/// leaves the writer to the socket.
+#[test]
+fn a_map_fills_its_packets_and_its_size_goes_first() {
+    server(&[]);
+    connect(&[(b"a", CompanyID::COMPANY_SPECTATOR)]);
+    let cs = nth(0);
+    let [send, receive] = crate::auth::test_streams();
+    for (send, receive, full) in [
+        (std::ptr::null_mut(), std::ptr::null_mut(), 32764),
+        (send, receive, 32748),
+    ] {
+        crate::network_core::enable_encryption(socket::base(cs), std::ptr::null_mut(), send);
+        let mut filter = create_savegame(cs);
+        assert!(!transfer_to_network_queue(network(), cs));
+        let map: Vec<u8> = (0..=250).cycle().take(3 * full + 5).collect();
+        // One write fills a packet to its last byte, and the next one crosses two.
+        let (first, second) = map.split_at(full);
+        assert_eq!(filter.write(first), Ok(()));
+        assert_eq!(filter.write(second), Ok(()));
+        assert_eq!(filter.finish(), Ok(()));
+        assert_eq!(Arc::strong_count(&filter), 2);
+        drop(filter);
+
+        assert!(transfer_to_network_queue(network(), cs));
+        let size = u32::try_from(map.len()).unwrap().to_le_bytes().to_vec();
+        let data = map.chunks(full).map(|data| (DATA, data.to_vec()));
+        let expected: Vec<_> = std::iter::once((SIZE, size))
+            .chain(data)
+            .chain([(DONE, Vec::new())])
+            .collect();
+        assert_eq!(opened(receive), expected);
+        assert!(!transfer_to_network_queue(network(), cs));
+        destroy_savegame(cs);
+        assert!(socket::savegame(cs).is_null());
+    }
+}
+
+/// A client that leaves cancels its save: the save thread, which is about to write, gets the lost
+/// connection, and has ended before the socket gives its writer up.
+#[test]
+fn a_client_that_leaves_ends_its_save() {
+    static WRITTEN: Mutex<Vec<(Result<(), SaveLoadError>, usize)>> = Mutex::new(Vec::new());
+    /// A writer whose first write waits for the end of its socket.
+    struct Late(Arc<PacketWriter>);
+    impl SaveFilter for Late {
+        fn write(&mut self, buf: &[u8]) -> Result<(), SaveLoadError> {
+            let limit = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while self.0.lock().open && std::time::Instant::now() < limit {
+                std::thread::yield_now();
+            }
+            // The game thread now waits for this one, or goes on without it.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let result = self.0.write(buf);
+            let references = Arc::strong_count(&self.0);
+            WRITTEN.lock().unwrap().push((result.clone(), references));
+            result
+        }
+        fn finish(&mut self) -> Result<(), SaveLoadError> {
+            unreachable!("the write failed")
+        }
+    }
+    server(&[]);
+    crate::gfx_func::cursor::set_test_cursor();
+    connect(&[(b"a", CompanyID::COMPANY_SPECTATOR)]);
+    let filter = create_savegame(nth(0));
+    crate::saveload::control::testing::save_on_thread(Box::new(Late(filter)));
+    destroy_savegame(nth(0));
+    assert_eq!(
+        *WRITTEN.lock().unwrap(),
+        [(
+            Err(SaveLoadError::new(STR_NETWORK_ERROR_LOSTCONNECTION, "")),
+            2
+        )]
+    );
+}
+
+#[cfg(test)] // As above.
+thread_local! {
+    static EVENTS: RefCell<Vec<(&'static str, u32)>> = const { RefCell::new(Vec::new()) };
+    static SAVES: RefCell<Vec<Box<dyn SaveFilter>>> = const { RefCell::new(Vec::new()) };
+    static CONNECTED: Cell<*mut u8> = const { Cell::new(std::ptr::null_mut()) };
+}
+fn event(name: &'static str, cs: *mut c_void) {
+    let id = socket::info(cs.cast()).unwrap().client_id().to_underlying();
+    EVENTS.with_borrow_mut(|events| events.push((name, id)));
+}
+/// `_network_game_info.clients_on` and `_network_clients_connected`.
+#[expect(unsafe_code, reason = "reads the test's leaked counter")]
+fn counters() -> (u8, u8) {
+    // SAFETY: The leaked counter of this test.
+    let connected = unsafe { CONNECTED.get().read() };
+    (crate::network_game_info::clients_on(), connected)
+}
+extern "C" fn enqueue(tcp: *mut crate::network_tcp::NetworkTCPSocketHandler, p: *mut PacketState) {
+    packet_enqueue(tcp, p);
+    let (_, packet) = SENT.with_borrow_mut(Vec::pop).unwrap();
+    let name = match packet[0] {
+        BEGIN => "begin",
+        SIZE => "size",
+        DONE => "done",
+        WAIT => {
+            assert_eq!(packet[1], 1, "the one that waits is the next");
+            "wait"
+        }
+        other => panic!("packet {other}"),
+    };
+    event(name, tcp.cast());
+}
+extern "C" fn admin_error(cs: *mut c_void, error: u8) {
+    assert_eq!(
+        error,
+        NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying()
+    );
+    event("admin error", cs);
+}
+extern "C" fn writable(tcp: *const crate::network_tcp::NetworkTCPSocketHandler) -> bool {
+    event("send", tcp.cast_mut().cast());
+    true
+}
+extern "C" fn nothing_to_send(
+    _: *mut crate::network_tcp::NetworkTCPSocketHandler,
+) -> *mut PacketState {
+    std::ptr::null_mut()
+}
+extern "C" fn delete(cs: *mut c_void) {
+    event("delete", cs);
+}
+/// The first map is written at once, and the second one stays unfinished.
+fn save(mut writer: Box<dyn SaveFilter>) {
+    assert!(socket::savegame(nth(0)).is_null(), "the first save is over");
+    assert_eq!(counters(), (4, 4), "no connection has closed");
+    let saves = SAVES.with_borrow(Vec::len);
+    EVENTS.with_borrow_mut(|events| events.push(("save", 0)));
+    if saves == 1 {
+        assert_eq!(writer.finish(), Ok(()));
+    }
+    SAVES.with_borrow_mut(|saves| saves.push(writer));
+}
+
+/// The tables of a server on which client 2 downloads the map, and 3 to 5 wait for it.
+fn downloading() -> &'static crate::network_frame::Services {
+    server(&[]);
+    connect(&[(b"" as &[u8], CompanyID::COMPANY_SPECTATOR); 4]);
+    for (n, status) in [
+        ClientStatus::STATUS_MAP,
+        ClientStatus::STATUS_MAP_WAIT,
+        ClientStatus::STATUS_MAP_WAIT,
+        ClientStatus::STATUS_MAP_WAIT,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cs = nth(n);
+        set_status(cs, status);
+    }
+    CONNECTED.set(Box::into_raw(Box::new(4)));
+    crate::network_game_info::set_clients_on(4);
+    let base = network();
+    let connection = leak(crate::network_connection::Services {
+        admin_error,
+        clients_connected: CONNECTED.get(),
+        ..tt::NETWORK_CONNECTION
+    });
+    leak(crate::network_frame::Services {
+        command: network_command(),
+        connection,
+        dispatch: base.dispatch,
+        socket_delete: delete,
+        tcp: leak(crate::network_tcp::Services {
+            packet_enqueue: enqueue,
+            send_front: nothing_to_send,
+            valid: tt::const_true1,
+            writable,
+            ..crate::network_tcp::Services::TEST_TABLE
+        }),
+        ..tt::NETWORK_FRAME
+    })
+}
+
+/// A client leaves during its download while three wait. The first one's map is done at once, so
+/// its transfer starts the second one's save from inside, and the third hears twice that it still
+/// waits. Only then the connection closes, once.
+#[test]
+fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
+    use crate::saveload::control::testing::observe_saves;
+    let f = downloading();
+    observe_saves(save);
+    SAVES.with_borrow_mut(|saves| saves.push(Box::new(create_savegame(nth(0)))));
+
+    let quit = NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
+    let close = || crate::network_connection::close_connection(f.connection, f, nth(0), quit);
+    assert_eq!(close(), quit);
+    let expected = [
+        ("begin", 3),
+        ("save", 0),
+        ("size", 3),
+        ("done", 3),
+        ("begin", 4),
+        ("save", 0),
+        ("wait", 5),
+        ("wait", 5),
+        ("admin error", 2),
+        ("send", 2),
+    ];
+    assert_eq!(EVENTS.take(), expected);
+    assert_eq!(counters(), (3, 3));
+    assert_eq!(
+        [0, 1, 2, 3].map(|n| status(nth(n))),
+        [
+            ClientStatus::STATUS_MAP,
+            ClientStatus::STATUS_DONE_MAP,
+            ClientStatus::STATUS_MAP,
+            ClientStatus::STATUS_MAP_WAIT,
+        ]
+    );
+    // Of the three saves only the one of the client that still downloads may go on.
+    let written = SAVES.with_borrow_mut(|saves| {
+        saves
+            .iter_mut()
+            .map(|writer| writer.write(b"map").is_ok())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(written, [false, false, true]);
+
+    // The socket still lives, and a second close does nothing.
+    assert_eq!(close(), quit);
+    assert_eq!(counters(), (3, 3));
+    assert_eq!(EVENTS.take(), []);
+    socket::process_deferred(f);
+    assert_eq!(EVENTS.take(), [("delete", 2)]);
+    destroy_savegame(nth(2));
 }

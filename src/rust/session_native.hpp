@@ -22,9 +22,6 @@ static_assert(FT_SAVEGAME == 1 && FT_SCENARIO == 2 && FT_HEIGHTMAP == 3 && SL_OK
  * slot every road vehicle's tick reuses; a built context is rebuilt at each use. */
 struct RustSessionVehicleCosts { CommandCost refit, temporary; OpenTTDRoadCommandSlot road; };
 struct OpenTTDSessionFrame {
-	OpenTTDNetworkActionsStorage network_actions;
-	OpenTTDSessionFrame() { openttd_rust_network_actions_init(&this->network_actions); }
-	~OpenTTDSessionFrame() { openttd_rust_network_actions_drop(&this->network_actions); }
 	std::optional<std::pair<fd_set, fd_set>> socket_poll;
 	std::optional<std::pair<SOCKET, NetworkAddress>> socket_accept;
 	size_t socket_listener = 0;
@@ -32,7 +29,7 @@ struct OpenTTDSessionFrame {
 	std::exception_ptr exception;
 	std::optional<RustSessionVehicleCosts> vehicle;
 	std::optional<RustRoadCommandContext> road;
-	void Rethrow() { RustNetworkCompleteActions(this); if (this->exception) std::rethrow_exception(this->exception); }
+	void Rethrow() { if (this->exception) std::rethrow_exception(this->exception); }
 };
 static_assert(sizeof(OpenTTDSessionFrame) <= sizeof(OpenTTDSessionFrameStorage));
 static_assert(alignof(OpenTTDSessionFrame) <= alignof(OpenTTDSessionFrameStorage));

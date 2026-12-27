@@ -25,7 +25,6 @@ use crate::console_type::{CC_DEFAULT, CC_INFO, CC_WARNING};
 use crate::debug::{Bytes, SignedHex, debug, format};
 use crate::fileio_type::AbstractFileType;
 use crate::gfx_type::TextColour;
-use crate::network_action::Actions;
 use crate::network_base::ClientInfoRef;
 use crate::network_command::{CommandCallback, next_client};
 use crate::network_config::{
@@ -685,6 +684,7 @@ impl PacketWriter {
     /// `TransferToNetworkQueue`: transfer all packets from here to the network's queue while
     /// holding the lock on our mutex. `cs` is the network socket we're writing to. True iff the
     /// last packet of the map has been sent.
+    #[expect(unsafe_code, reason = "reads a packet's type behind its MAC")]
     fn transfer_to_network_queue(&self, f: &FrameServices, cs: *mut GameSocket) -> bool {
         /* Unsafe check for the queue being empty or not. */
         if self.queued.load(Ordering::Relaxed) == 0 {
@@ -697,7 +697,6 @@ impl PacketWriter {
             self.queued.store(savegame.packets.len(), Ordering::Relaxed);
             p.socket = socket::base(cs);
             // SAFETY: The packet is live, and its socket is the caller's.
-            #[expect(unsafe_code, reason = "reads the type behind the socket's MAC")]
             let packet_type = unsafe { packet::get_type(&raw const p) };
             let last_packet = PacketGameType::from_underlying(packet_type)
                 == PacketGameType::PACKET_SERVER_MAP_DONE;
@@ -720,6 +719,53 @@ impl PacketWriter {
             Err(SaveLoadError::new(STR_NETWORK_ERROR_LOSTCONNECTION, ""))
         }
     }
+
+    /// `Write`: write a given number of bytes into the packets.
+    fn write(&self, mut buf: &[u8]) -> Result<(), SaveLoadError> {
+        let mut guard = self.lock_open()?;
+        let savegame = &mut *guard;
+
+        let data = || self.packet(PacketGameType::PACKET_SERVER_MAP_DATA, TCP_MTU);
+        savegame.current.get_or_insert_with(data);
+
+        savegame.total_size = savegame.total_size.wrapping_add(buf.len());
+        while !buf.is_empty() {
+            let current = savegame.current.get_or_insert_with(data);
+            buf = current.send_bytes(buf);
+
+            if !current.can_write(1) {
+                savegame.packets.extend(savegame.current.take());
+            }
+        }
+        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// `Finish`: prepare everything to finish writing the savegame.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the original's `(uint32_t)this->total_size`"
+    )]
+    fn finish(&self) -> Result<(), SaveLoadError> {
+        let mut savegame = self.lock_open()?;
+
+        /* Make sure the last packet is flushed. */
+        if let Some(current) = savegame.current.take() {
+            savegame.packets.push_back(current);
+        }
+
+        /* Add a packet stating that this is the end to the queue. */
+        savegame
+            .packets
+            .push_back(self.packet(PacketGameType::PACKET_SERVER_MAP_DONE, COMPAT_MTU));
+
+        /* Fast-track the size to the client. */
+        let mut p = self.packet(PacketGameType::PACKET_SERVER_MAP_SIZE, COMPAT_MTU);
+        p.send_uint32(savegame.total_size as u32);
+        savegame.packets.push_front(p);
+        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 impl Drop for PacketWriter {
@@ -741,50 +787,14 @@ impl Drop for PacketWriter {
     }
 }
 
+/// The save's reference to the writer.
 impl SaveFilter for Arc<PacketWriter> {
-    fn write(&mut self, mut buf: &[u8]) -> Result<(), SaveLoadError> {
-        let mut guard = self.lock_open()?;
-        let savegame = &mut *guard;
-
-        let data = || self.packet(PacketGameType::PACKET_SERVER_MAP_DATA, TCP_MTU);
-        savegame.current.get_or_insert_with(data);
-
-        savegame.total_size = savegame.total_size.wrapping_add(buf.len());
-        while !buf.is_empty() {
-            let current = savegame.current.get_or_insert_with(data);
-            buf = current.send_bytes(buf);
-
-            if !current.can_write(1) {
-                savegame.packets.extend(savegame.current.take());
-            }
-        }
-        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
-        Ok(())
+    fn write(&mut self, buf: &[u8]) -> Result<(), SaveLoadError> {
+        PacketWriter::write(self, buf)
     }
 
     fn finish(&mut self) -> Result<(), SaveLoadError> {
-        let mut savegame = self.lock_open()?;
-
-        /* Make sure the last packet is flushed. */
-        if let Some(current) = savegame.current.take() {
-            savegame.packets.push_back(current);
-        }
-
-        /* Add a packet stating that this is the end to the queue. */
-        savegame
-            .packets
-            .push_back(self.packet(PacketGameType::PACKET_SERVER_MAP_DONE, COMPAT_MTU));
-
-        /* Fast-track the size to the client. */
-        let mut p = self.packet(PacketGameType::PACKET_SERVER_MAP_SIZE, COMPAT_MTU);
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the original narrows the size to uint32_t"
-        )]
-        p.send_uint32(savegame.total_size as u32);
-        savegame.packets.push_front(p);
-        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
-        Ok(())
+        PacketWriter::finish(self)
     }
 }
 
@@ -847,11 +857,10 @@ pub(crate) unsafe fn receive_client_chat(
     f: &FrameServices,
     cs: *mut GameSocket,
     p: *mut PacketState,
-    work: Actions,
 ) -> NetworkRecvStatus {
     if status(cs) < ClientStatus::STATUS_PRE_ACTIVE {
         /* Illegal call, return error and ignore the packet */
-        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_AUTHORIZED, work);
+        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_AUTHORIZED);
     }
 
     // SAFETY: This function's contract.
@@ -901,21 +910,15 @@ pub(crate) unsafe fn receive_client_chat(
                 // SAFETY: The socket is live, and its address does not change.
                 Bytes(unsafe { get_client_ip(f, cs) })
             );
-            return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED, work);
+            return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
         }
     }
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
 /// `this->SendError(error)`.
-fn refuse(
-    f: &FrameServices,
-    cs: *mut GameSocket,
-    error: NetworkErrorCode,
-    work: Actions,
-) -> NetworkRecvStatus {
-    work.network(f);
-    send_error(f.connection, f, cs, error, EMPTY_TEXT, work)
+fn refuse(f: &FrameServices, cs: *mut GameSocket, error: NetworkErrorCode) -> NetworkRecvStatus {
+    send_error(f.connection, f, cs, error, EMPTY_TEXT)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_SET_NAME`.
@@ -927,11 +930,10 @@ pub(crate) unsafe fn receive_client_set_name(
     f: &FrameServices,
     cs: *mut GameSocket,
     p: *mut PacketState,
-    work: Actions,
 ) -> NetworkRecvStatus {
     if status(cs) != ClientStatus::STATUS_ACTIVE {
         /* Illegal call, return error and ignore the packet */
-        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED, work);
+        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
     debug!(
@@ -954,12 +956,7 @@ pub(crate) unsafe fn receive_client_set_name(
             /* An invalid client name was given. However, the client ensures the name
              * is valid before it is sent over the network, so something went horribly
              * wrong. This is probably someone trying to troll us. */
-            return refuse(
-                f,
-                cs,
-                NetworkErrorCode::NETWORK_ERROR_INVALID_CLIENT_NAME,
-                work,
-            );
+            return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_INVALID_CLIENT_NAME);
         }
 
         /* Display change */
@@ -999,10 +996,9 @@ pub(crate) unsafe fn receive_client_rcon(
     cs: *mut GameSocket,
     p: *mut PacketState,
     frame: *mut crate::session::Frame,
-    work: Actions,
 ) -> NetworkRecvStatus {
     if status(cs) != ClientStatus::STATUS_ACTIVE {
-        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED, work);
+        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
     let client_id = socket_client_id(f, cs);
@@ -1080,10 +1076,9 @@ pub(crate) unsafe fn receive_client_move(
     f: &FrameServices,
     cs: *mut GameSocket,
     p: *mut PacketState,
-    work: Actions,
 ) -> NetworkRecvStatus {
     if status(cs) != ClientStatus::STATUS_ACTIVE {
-        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED, work);
+        return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
     // SAFETY: This function's contract.

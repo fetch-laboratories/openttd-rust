@@ -58,18 +58,15 @@ static_assert(std::is_same_v<std::chrono::steady_clock::duration, std::chrono::n
  */
 NetworkRecvStatus NetworkGameSocketHandler::CloseConnection(bool)
 {
-	OpenTTDSessionFrame frame;
-	auto result = openttd_rust_network_game_close(&GetRustNetworkFrameServices(), this, &frame.network_actions);
-	frame.Rethrow();
-	return static_cast<NetworkRecvStatus>(result);
+	return static_cast<NetworkRecvStatus>(openttd_rust_network_game_close(&GetRustNetworkFrameServices(), this));
 }
 
 NetworkRecvStatus NetworkGameSocketHandler::ReceivePackets()
 {
 	OpenTTDSessionFrame frame;
-	openttd_rust_network_receive_packets(&GetRustSessionServices(), &GetRustNetworkFrameServices(), this, &frame, &frame.network_actions);
+	auto result = openttd_rust_network_receive_packets(&GetRustSessionServices(), &GetRustNetworkFrameServices(), this, &frame);
 	frame.Rethrow();
-	return static_cast<NetworkRecvStatus>(openttd_rust_network_actions_result(&frame.network_actions));
+	return static_cast<NetworkRecvStatus>(result);
 }
 
 /* static */ void NetworkGameSocketHandler::ProcessDeferredDeletions()

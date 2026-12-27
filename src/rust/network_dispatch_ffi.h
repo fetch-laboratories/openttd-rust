@@ -9,6 +9,6 @@ struct Packet;
 struct OpenTTDNetworkDispatchServices;
 const OpenTTDNetworkDispatchServices &GetRustNetworkDispatchServices() noexcept;
 extern "C" {
-void openttd_rust_network_receive_packets(const OpenTTDSessionServices *, const OpenTTDNetworkFrameServices *, OpenTTDNetworkGameSocket *, OpenTTDSessionFrame *, OpenTTDNetworkActionsStorage *);
+uint8_t openttd_rust_network_receive_packets(const OpenTTDSessionServices *, const OpenTTDNetworkFrameServices *, OpenTTDNetworkGameSocket *, OpenTTDSessionFrame *);
 }
 #endif

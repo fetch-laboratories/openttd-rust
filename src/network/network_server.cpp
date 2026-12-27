@@ -18,7 +18,6 @@
 #include "../rust/network_auth_ffi.h"
 #include "../rust/network_connection_ffi.h"
 #include "abi-table-network_connection.h"
-#include "../rust/session_native.hpp"
 #include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
@@ -67,10 +66,7 @@ ServerNetworkGameSocketHandler::~ServerNetworkGameSocketHandler()
 
 NetworkRecvStatus ServerNetworkGameSocketHandler::CloseConnection(NetworkRecvStatus status)
 {
-	OpenTTDSessionFrame frame;
-	auto result = openttd_rust_network_server_close(&GetRustNetworkConnectionServices(), &GetRustNetworkFrameServices(), static_cast<OpenTTDNetworkGameSocket *>(this), status, &frame.network_actions);
-	frame.Rethrow();
-	return static_cast<NetworkRecvStatus>(result);
+	return static_cast<NetworkRecvStatus>(openttd_rust_network_server_close(&GetRustNetworkConnectionServices(), &GetRustNetworkFrameServices(), static_cast<OpenTTDNetworkGameSocket *>(this), status));
 }
 
 /**
@@ -100,10 +96,7 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::CloseConnection(NetworkRecvSta
  */
 NetworkRecvStatus ServerNetworkGameSocketHandler::SendError(NetworkErrorCode error, std::string_view reason)
 {
-	OpenTTDSessionFrame frame;
-	auto result = openttd_rust_network_send_error(&GetRustNetworkConnectionServices(), &GetRustNetworkFrameServices(), static_cast<OpenTTDNetworkGameSocket *>(this), error, {reinterpret_cast<const uint8_t *>(reason.data()), reason.size()}, &frame.network_actions);
-	frame.Rethrow();
-	return static_cast<NetworkRecvStatus>(result);
+	return static_cast<NetworkRecvStatus>(openttd_rust_network_send_error(&GetRustNetworkConnectionServices(), &GetRustNetworkFrameServices(), static_cast<OpenTTDNetworkGameSocket *>(this), error, {reinterpret_cast<const uint8_t *>(reason.data()), reason.size()}));
 }
 
 /**
@@ -231,5 +224,3 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDNetworkConnectionServices.hpp"
 bool CheckAbi_network_connection() { return AbiServicesComplete(GetRustNetworkConnectionServices()); }
-
-void RustNetworkCompleteActions(OpenTTDSessionFrame *) {}

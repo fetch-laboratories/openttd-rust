@@ -13,7 +13,6 @@ use crate::console_type::CC_WARNING;
 use crate::debug::{Bytes, SignedHex, debug};
 use crate::game_state::GameState;
 use crate::gfx_type::MILLISECONDS_PER_TICK;
-use crate::network_action::{Actions, Resume};
 use crate::network_client::ServerStatus;
 use crate::network_command::next_client;
 use crate::network_core;
@@ -277,18 +276,11 @@ pub(crate) unsafe fn receive_ack(
     socket: *mut socket::GameSocket,
     p: *mut PacketState,
     session_frame: *mut Frame,
-    work: Actions,
 ) -> NetworkRecvStatus {
-    work.network(s);
     let sync = socket::sync(socket);
     if server::status(socket) < ClientStatus::STATUS_AUTHORIZED {
         /* Illegal call, return error and ignore the packet */
-        return send_error(
-            s,
-            socket,
-            NetworkErrorCode::NETWORK_ERROR_NOT_AUTHORIZED,
-            work,
-        );
+        return send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_NOT_AUTHORIZED);
     }
 
     let frame = unsafe { packet::recv_uint32(p) };
@@ -516,7 +508,6 @@ fn send_error(
     s: &Services,
     socket: *mut socket::GameSocket,
     error: NetworkErrorCode,
-    work: Actions,
 ) -> NetworkRecvStatus {
     crate::network_connection::send_error(
         s.connection,
@@ -524,12 +515,15 @@ fn send_error(
         socket,
         error,
         crate::network_connection::EMPTY_TEXT,
-        work,
     )
 }
 
 /// `NetworkServer_Tick`: this is called every tick if this is a `_network_server`.
-fn server_tick(s: &Services, send_frame: bool, work: Actions) {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one original body, NetworkServer_Tick's switch"
+)]
+fn server_tick(s: &Services, send_frame: bool) {
     let mut send_sync = false;
 
     if frame_counter()
@@ -540,20 +534,9 @@ fn server_tick(s: &Services, send_frame: bool, work: Actions) {
         send_sync = true;
     }
 
-    server_tick_clients(s, send_frame, send_sync, 0, work);
-}
-
-/// `NetworkServer_Tick`'s client loop from `cursor`, resumed after a deferred close.
-#[allow(clippy::too_many_lines)]
-pub(crate) fn server_tick_clients(
-    s: &Services,
-    send_frame: bool,
-    send_sync: bool,
-    mut cursor: usize,
-    work: Actions,
-) {
     /* Now we are done with the frame, inform the clients that they can
      *  do their frame! */
+    let mut cursor = 0;
     while let Some(client) = next_client(s.command, &mut cursor) {
         let socket = client.socket;
         let game = socket;
@@ -570,10 +553,13 @@ pub(crate) fn server_tick_clients(
         write_field!(sync, receive_limit, limit);
 
         /* Check if the speed of the client is what we can expect from a client */
+        // SAFETY: The record of a live socket.
         let lag = unsafe { calculate_lag(sync) };
         let within = |milliseconds: u32| {
             last_packet + i64::from(milliseconds) * NANOSECONDS_PER_MILLISECOND > (s.tcp.now)()
         };
+        // SAFETY: The socket is live, and its address does not change.
+        let client_ip = || Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) });
         match status {
             ClientStatus::STATUS_ACTIVE => {
                 if lag > u32::from(settings_client().network.max_lag_time.get()) {
@@ -585,7 +571,7 @@ pub(crate) fn server_tick_clients(
                             CC_WARNING,
                             "Client #{} (IP: {}) is dropped because the client's game state is more than {} ticks behind.",
                             (s.dispatch.client_id)(socket),
-                            Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
+                            client_ip(),
                             lag
                         );
                     } else {
@@ -594,20 +580,11 @@ pub(crate) fn server_tick_clients(
                             CC_WARNING,
                             "Client #{} (IP: {}) is dropped because the client did not respond for more than {} ticks.",
                             (s.dispatch.client_id)(socket),
-                            Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
+                            client_ip(),
                             lag
                         );
                     }
-                    send_error(
-                        s,
-                        socket,
-                        NetworkErrorCode::NETWORK_ERROR_TIMEOUT_COMPUTER,
-                        work,
-                    );
-                    if work.pending() {
-                        work.push(Resume::ServerTick(cursor, send_frame, send_sync));
-                        return;
-                    }
+                    send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_COMPUTER);
                     continue;
                 }
 
@@ -634,18 +611,9 @@ pub(crate) fn server_tick_clients(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it fails to send valid acks.",
                         (s.dispatch.client_id)(socket),
-                        Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) })
+                        client_ip()
                     );
-                    send_error(
-                        s,
-                        socket,
-                        NetworkErrorCode::NETWORK_ERROR_TIMEOUT_COMPUTER,
-                        work,
-                    );
-                    if work.pending() {
-                        work.push(Resume::ServerTick(cursor, send_frame, send_sync));
-                        return;
-                    }
+                    send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_COMPUTER);
                     continue;
                 }
             }
@@ -661,19 +629,10 @@ pub(crate) fn server_tick_clients(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to start the joining process.",
                         (s.dispatch.client_id)(socket),
-                        Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
+                        client_ip(),
                         settings_client().network.max_init_time.get()
                     );
-                    send_error(
-                        s,
-                        socket,
-                        NetworkErrorCode::NETWORK_ERROR_TIMEOUT_COMPUTER,
-                        work,
-                    );
-                    if work.pending() {
-                        work.push(Resume::ServerTick(cursor, send_frame, send_sync));
-                        return;
-                    }
+                    send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_COMPUTER);
                     continue;
                 }
             }
@@ -700,14 +659,10 @@ pub(crate) fn server_tick_clients(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to download the map.",
                         (s.dispatch.client_id)(socket),
-                        Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
+                        client_ip(),
                         settings_client().network.max_download_time.get()
                     );
-                    send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_MAP, work);
-                    if work.pending() {
-                        work.push(Resume::ServerTick(cursor, send_frame, send_sync));
-                        return;
-                    }
+                    send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_MAP);
                     continue;
                 }
             }
@@ -719,19 +674,10 @@ pub(crate) fn server_tick_clients(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to join.",
                         (s.dispatch.client_id)(socket),
-                        Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
+                        client_ip(),
                         settings_client().network.max_join_time.get()
                     );
-                    send_error(
-                        s,
-                        socket,
-                        NetworkErrorCode::NETWORK_ERROR_TIMEOUT_JOIN,
-                        work,
-                    );
-                    if work.pending() {
-                        work.push(Resume::ServerTick(cursor, send_frame, send_sync));
-                        return;
-                    }
+                    send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_JOIN);
                     continue;
                 }
             }
@@ -743,19 +689,10 @@ pub(crate) fn server_tick_clients(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to enter the password.",
                         (s.dispatch.client_id)(socket),
-                        Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
+                        client_ip(),
                         settings_client().network.max_password_time.get()
                     );
-                    send_error(
-                        s,
-                        socket,
-                        NetworkErrorCode::NETWORK_ERROR_TIMEOUT_PASSWORD,
-                        work,
-                    );
-                    if work.pending() {
-                        work.push(Resume::ServerTick(cursor, send_frame, send_sync));
-                        return;
-                    }
+                    send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_PASSWORD);
                     continue;
                 }
             }
@@ -771,6 +708,7 @@ pub(crate) fn server_tick_clients(
 
         if status >= ClientStatus::STATUS_PRE_ACTIVE {
             /* Check if we can send command, and if we have anything in the queue */
+            // SAFETY: The live socket and its own queue.
             unsafe {
                 crate::network_command::handle_command_queue(
                     s.command,
@@ -781,6 +719,7 @@ pub(crate) fn server_tick_clients(
 
             /* Send an updated _frame_counter_max to the client */
             if send_frame {
+                // SAFETY: The live socket and its record.
                 unsafe { self::send_frame(s, game, sync) };
             }
 
@@ -790,24 +729,6 @@ pub(crate) fn server_tick_clients(
             }
         }
     }
-}
-
-/// `NetworkGameLoop`, entered from the session loop while networking.
-pub(crate) fn game_loop(
-    session: &crate::session::Services,
-    s: &Services,
-    frame: *mut Frame,
-    work: Actions,
-) -> Result<(), ()> {
-    if !(unsafe { &*session.company }.finance.networking)() {
-        return Ok(());
-    }
-    let result = socket::receive_all(session, s, frame, work);
-    if work.pending() {
-        work.push(Resume::FrameReceived);
-        return Err(());
-    }
-    game_loop_received(session, s, frame, result?, work)
 }
 
 /// `last_log` of `NetworkSyncLog`.
@@ -836,15 +757,20 @@ fn network_sync_log() {
     }
 }
 
-/// `NetworkGameLoop` after `NetworkReceive`, resumed after a deferred close.
-pub(crate) fn game_loop_received(
+/// `NetworkGameLoop`: the main loop called from the game loop; it also runs for a client that
+/// waits for the server. `Err` is a recorded exception.
+#[expect(unsafe_code, reason = "reads the process-lifetime company table")]
+pub(crate) fn game_loop(
     session: &crate::session::Services,
     s: &Services,
     frame: *mut Frame,
-    received: bool,
-    work: Actions,
 ) -> Result<(), ()> {
-    if !received {
+    // SAFETY: The session table's company services live for the process.
+    if !(unsafe { &*session.company }.finance.networking)() {
+        return Ok(());
+    }
+
+    if !socket::receive_all(session, s, frame)? {
         return Ok(());
     }
 
@@ -882,11 +808,7 @@ pub(crate) fn game_loop_received(
 
         state!(sync_seed_1 = random_state(0));
 
-        server_tick(s, send_frame, work);
-        if work.pending() {
-            work.push(Resume::FrameSend);
-            return Err(());
-        }
+        server_tick(s, send_frame);
     } else {
         /* Client */
 
@@ -909,12 +831,7 @@ pub(crate) fn game_loop_received(
         }
     }
 
-    send(s, frame, work)
-}
-
-/// `NetworkSend`.
-pub(crate) fn send(s: &Services, frame: *mut Frame, work: Actions) -> Result<(), ()> {
-    socket::send_all(s, frame, work)
+    socket::send_all(s, frame)
 }
 
 #[cfg(test)]

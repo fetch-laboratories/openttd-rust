@@ -19,17 +19,11 @@ enum class OpenTTDNetworkPoll : uint8_t { Error, Ready, Exception };
 /** Native leaves of the frame protocol: `game` is a NetworkGameSocketHandler, `socket` a NetworkClientSocket, packets are owned until sent. */
 struct OpenTTDNetworkFrameServices;
 const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept;
-void RustNetworkCompleteActions(OpenTTDSessionFrame *);
 extern "C" {
-uint8_t openttd_rust_network_game_close(const OpenTTDNetworkFrameServices *, OpenTTDNetworkGameSocket *, OpenTTDNetworkActionsStorage *);
+uint8_t openttd_rust_network_game_close(const OpenTTDNetworkFrameServices *, OpenTTDNetworkGameSocket *);
 void openttd_rust_network_process_deferred(const OpenTTDNetworkFrameServices *);
 void RustDeleteNetworkSocket(void *) noexcept;
 void openttd_rust_network_deferred_shutdown(void (*)(void *) noexcept);
-void openttd_rust_network_actions_init(OpenTTDNetworkActionsStorage *);
-void *openttd_rust_network_actions_save(OpenTTDNetworkActionsStorage *);
-void openttd_rust_network_actions_resume(OpenTTDNetworkActionsStorage *);
-void openttd_rust_network_actions_drop(OpenTTDNetworkActionsStorage *);
-uint8_t openttd_rust_network_actions_result(const OpenTTDNetworkActionsStorage *);
 OpenTTDNetworkFrameState *openttd_rust_network_frame_storage();
 }
 /** The Rust frame state. */
