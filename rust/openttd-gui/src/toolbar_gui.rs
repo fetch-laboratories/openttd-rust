@@ -2665,3 +2665,6 @@ fn allocate_toolbar() {
 pub extern "C" fn openttd_rust_allocate_toolbar() {
     allocate_toolbar();
 }
+
+#[cfg(test)]
+mod tests;
