@@ -906,7 +906,7 @@ fn fill_default_capacities(this: &mut TestedEngineDetails, e: EngineRef) {
             this.mail_capacity = 0;
         }
     }
-    if get_count(&this.all_capacities) == 0 {
+    if get_count(this.all_capacities) == 0 {
         this.cargo = CargoType::INVALID_CARGO;
     }
 }

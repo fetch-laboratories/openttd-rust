@@ -22,11 +22,15 @@ pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32
 
 /// `CargoArray::GetCount`: get the amount of cargos that have an amount.
 #[must_use]
-pub fn get_count(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> usize {
-    amounts.iter().filter(|amount| **amount != 0).count()
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "GetCount's conversion of a count of at most NUM_CARGO to uint"
+)]
+pub fn get_count(amounts: impl IntoIterator<Item = u32>) -> u32 {
+    amounts.into_iter().filter(|amount| *amount != 0).count() as u32
 }
 
-/// Original `CargoArray::GetCount` over the native stack array's actual `data()`.
+/// [`get_count`] over the native stack array's actual `data()`.
 ///
 /// # Safety
 /// `data` is a live `CargoArray`'s `data()`, as the module states.
@@ -34,15 +38,9 @@ pub fn get_count(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> usize
     unsafe_code,
     reason = "reads the elements of a native CargoArray through its data() pointer"
 )]
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "GetCount's conversion of a count of at most NUM_CARGO to uint"
-)]
 pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
-    (0..usize::from(CargoType::NUM_CARGO.0))
-        // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
-        .filter(|i| unsafe { data.add(*i).read() != 0 })
-        .count() as u32
+    // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
+    get_count((0..usize::from(CargoType::NUM_CARGO.0)).map(|i| unsafe { data.add(i).read() }))
 }
 
 /// `MixedCargoType`: mixed cargo types for definitions with cargo that can vary depending on
