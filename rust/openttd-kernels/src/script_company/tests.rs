@@ -66,8 +66,8 @@ fn with_company(
     with_active_host(COMPANY, || body(&s, finances));
 }
 
-/// The delivered cargo is the true total, held at `i32::MAX`. The original gets the last three
-/// wrong (docs/adr/0002-original-game-is-the-specification.md).
+/// The delivered cargo is the true total, held at `i32::MAX`. The original, built with
+/// libstdc++, gets the last three wrong (docs/adr/0002-original-game-is-the-specification.md).
 #[test]
 #[expect(unsafe_code, reason = "writes the fixture's live finances")]
 fn the_delivered_cargo_saturates_at_the_limit() {
