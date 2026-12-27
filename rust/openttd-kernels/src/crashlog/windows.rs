@@ -18,7 +18,6 @@
 
 use super::{
     CURRENT, CrashLog, after_crash_log_cleanup, dump, make_crash_log, print_crashed_section,
-    services,
 };
 use crate::afterload::signals::{SIGABRT, install_handler, saveload_crash_with_missing_newgrfs};
 use crate::console::close_console_log_if_active;

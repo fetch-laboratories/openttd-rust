@@ -240,6 +240,7 @@ fn show_savegame(exe: &[u8], only_local_path: bool, name: &[u8]) -> i32 {
 }
 
 /// `WriteSavegameInfo`.
+#[expect(unsafe_code, reason = "a borrow of the list's configurations")]
 fn write_savegame_info(name: &[u8]) {
     let mut last_ottd_rev = 0;
     let mut ever_modified = 0;
@@ -261,7 +262,6 @@ fn write_savegame_info(name: &[u8]) {
     load_check_data(|data| {
         for &c in data.grfconfig.iter() {
             // SAFETY: The list owns its live configurations; the borrow ends with the entry.
-            #[expect(unsafe_code, reason = "a borrow of the list's configuration")]
             let c = unsafe { &*c };
             let md5sum = if c.flags.test(GRFConfigFlag::Compatible) {
                 &c.original_md5sum

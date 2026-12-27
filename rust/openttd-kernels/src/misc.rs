@@ -40,7 +40,7 @@ pub(crate) fn steady_clock_nanoseconds() -> i64 {
 /// counter, its whole seconds first so that the product does not overflow.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "reads the system's performance counter")]
-fn steady_clock_nanoseconds() -> i64 {
+pub(crate) fn steady_clock_nanoseconds() -> i64 {
     use windows_sys::Win32::System::Performance::{
         QueryPerformanceCounter, QueryPerformanceFrequency,
     };

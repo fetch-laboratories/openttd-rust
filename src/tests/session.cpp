@@ -61,8 +61,7 @@ TEST_CASE("Session pause - native callback sees live state and can reenter")
 	AutoRestoreBackup<PauseModes> paused(_pause_mode, {});
 	SessionPauseServices services; session_nested = false;
 	session_pause_services.pause_change = [](uint8_t previous, uint8_t changed) noexcept {
-		const PauseMode mode{changed};
-		if (session_nested) { CHECK(previous == 1); CHECK(mode == PauseMode::GameScript); return; }
+		if (session_nested) { CHECK(previous == 1); CHECK(PauseMode{changed} == PauseMode::GameScript); return; }
 		CHECK(previous == 0); CHECK(_pause_mode == PauseMode::Normal);
 		session_nested = true;
 		CHECK(SessionPause(PauseMode::GameScript, true));

@@ -27,6 +27,12 @@ pub struct PoolType(u8);
 impl PoolType {
     /// Normal pool containing game objects.
     pub const Normal: Self = Self(0);
+    /// Network client pools.
+    pub const NetworkClient: Self = Self(1);
+    /// Network admin pool.
+    pub const NetworkAdmin: Self = Self(2);
+    /// `NewGRF` or other data, that is not reset together with normal pools.
+    pub const Data: Self = Self(3);
 }
 /// `PoolTypes`, `EnumBitSet<PoolType, uint8_t>`.
 #[repr(transparent)]
@@ -35,9 +41,13 @@ pub struct PoolTypes(u8);
 crate::strong_typedef_type::impl_base!(PoolTypes, u8);
 impl PoolTypes {
     /// `PT_ALL`.
-    pub(crate) const ALL: Self = Self(0x0F);
+    pub(crate) const ALL: Self = Self::EMPTY
+        .set(PoolType::Normal)
+        .set(PoolType::NetworkClient)
+        .set(PoolType::NetworkAdmin)
+        .set(PoolType::Data);
 }
-crate::base_bitset_type::impl_enum_bitset!(PoolTypes, PoolType, u8; from_element);
+crate::base_bitset_type::impl_enum_bitset!(PoolTypes, PoolType, u8; EMPTY, from_element, set);
 
 crate::abi::shared_records! {
     fn abi_record;
