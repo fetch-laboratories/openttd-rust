@@ -22,6 +22,7 @@ use crate::owned_bytes;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
+use crate::strings_type::EncodedStr;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -114,6 +115,46 @@ pub(crate) static LEAGUE_TABLE_POOL: RecordPool<LeagueTable> = RecordPool::new()
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_league_table_pool() -> *mut PoolCore {
     LEAGUE_TABLE_POOL.core()
+}
+
+/// `_league_table_pool.GetNumItems()`: how many league tables there are.
+#[must_use]
+pub fn get_num_league_tables() -> usize {
+    LEAGUE_TABLE_POOL.num_items()
+}
+
+/// A live [`LeagueTable`] that a walk of the pool has reached, for the windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeagueTableRef(*mut LeagueTable);
+
+impl LeagueTableRef {
+    /// `lt->index`.
+    #[must_use]
+    pub fn index(self) -> LeagueTableID {
+        league_table_index(self.0)
+    }
+
+    /// `lt->title.GetDecodedString()`.
+    #[expect(unsafe_code, reason = "borrows one member of a live record")]
+    #[must_use]
+    pub fn title(self) -> Vec<u8> {
+        // SAFETY: The pool's contract: the record is live. Decoding a text deletes and changes no
+        // table, and the borrow ends with it.
+        EncodedStr(unsafe { &(*self.0).title }.as_slice()).get_decoded_string()
+    }
+}
+
+/// `_league_table_pool.Iterate()`: each league table.
+pub fn iterate_league_tables() -> impl Iterator<Item = LeagueTableRef> {
+    LEAGUE_TABLE_POOL.iter().map(LeagueTableRef)
+}
+
+/// The league table with a number, if `_league_table_pool.IsValidID(index)`. A number that no
+/// `LeagueTableID` has is none of the pool's.
+#[must_use]
+pub fn league_table_with_number(index: i32) -> Option<LeagueTableID> {
+    let index = LeagueTableID::from_base(u8::try_from(index).ok()?);
+    LEAGUE_TABLE_POOL.get_if_valid(index).map(|_| index)
 }
 
 /// A live [`LeagueTableElement`], read and written in place.

@@ -70,6 +70,12 @@ pub extern "C" fn openttd_rust_goal_pool() -> *mut PoolCore {
     GOAL_POOL.core()
 }
 
+/// `_goal_pool.GetNumItems()`: how many goals there are.
+#[must_use]
+pub fn num_goals() -> usize {
+    GOAL_POOL.num_items()
+}
+
 /// `Goal::Iterate()`: every goal in ascending index order. A body may delete the goal it visits.
 pub(crate) fn iterate_goals() -> impl Iterator<Item = GoalRef> {
     GOAL_POOL.iter().map(GoalRef)

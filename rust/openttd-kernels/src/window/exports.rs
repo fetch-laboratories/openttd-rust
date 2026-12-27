@@ -21,8 +21,8 @@ use super::opening::{
 };
 use super::placing::{
     align_initial_construction_toolbar, get_main_view_bottom, get_main_view_top,
-    get_toolbar_aligned_window_position, position_main_toolbar, position_network_chat_window,
-    position_news_message, position_statusbar, relocate_all_windows, resize_window,
+    get_toolbar_aligned_window_position, position_network_chat_window, position_news_message,
+    position_statusbar, relocate_all_windows, resize_window,
 };
 use super::update::{can_continue_realtime_tick, update_windows};
 use super::{edit_box_in_global_focus, find_window_from_pt, set_focused_window};
@@ -520,13 +520,6 @@ pub extern "C" fn openttd_rust_relocate_all_windows(new_width: i32, new_height: 
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_window_init_nested(w: *mut WindowRecord, window_number: i32) {
     WindowRef::new(w).init_nested(WindowNumber::from_base(window_number));
-}
-
-/// `PositionMainToolbar`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_position_main_toolbar(w: *mut WindowRecord) {
-    position_main_toolbar(WindowRef::from_ptr(w));
 }
 
 /// `PositionStatusbar`.

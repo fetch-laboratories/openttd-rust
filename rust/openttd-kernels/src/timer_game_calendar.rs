@@ -78,6 +78,7 @@ pub fn convert_date_to_ymd(date: CalendarDate) -> YearMonthDay {
 
 /// `TimerGameCalendar::ConvertYMDToDate`: converts a tuple of Year, Month and Day to a Date. The
 /// year is a number between `0..MAX_YEAR`, the month between 0..11 and the day between 1..31.
+#[must_use]
 pub fn convert_ymd_to_date(year: CalendarYear, month: Month, day: Day) -> CalendarDate {
     // This wrapper function only exists because economy time sometimes does things differently,
     // when using wallclock units.

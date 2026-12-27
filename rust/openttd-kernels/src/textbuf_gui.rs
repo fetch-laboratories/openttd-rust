@@ -16,10 +16,8 @@ use openttd_core::impl_enum_bitset;
 /// `QueryStringFlag`: flags used in `ShowQueryString()` call.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "#1508 to #1519: the windows that ask for a text")]
 pub struct QueryStringFlag(u8);
 
-#[expect(dead_code, reason = "#1508 to #1519: the windows that ask for a text")]
 impl QueryStringFlag {
     /// return success even when the text didn't change
     pub const AcceptUnchanged: Self = Self(0);
@@ -43,8 +41,7 @@ impl_enum_bitset!(QueryStringFlags, QueryStringFlag, u8; EMPTY, set);
 /// `str` is the text shown in the textbox, `caption` the text shown in the caption of the window,
 /// `maxsize` the maximum size in bytes or characters (including terminating '\0') depending on the
 /// flags, and `afilter` filters out unwanted character input.
-#[expect(dead_code, reason = "#1508 to #1519: the windows that ask for a text")]
-pub(crate) fn show_query_string(
+pub fn show_query_string(
     str: &[u8],
     caption: StringID,
     maxsize: u32,

@@ -8,6 +8,7 @@ use super::testing::{
 use super::*;
 use crate::gfx_type::SpriteType;
 use crate::spritecache::testing::{is_loaded, set_sprite};
+use crate::window::installed::{NO_WINDOWS, install as install_windows};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// How many of the next calls of `AfterBlitterChange` fail.
@@ -191,6 +192,8 @@ const CLEARED: [&str; 7] = [
 #[test]
 fn a_change_the_driver_refuses_returns_to_the_old_blitter() {
     install_tables();
+    // The new blitter has the interface measured again.
+    install_windows(&NO_WINDOWS);
     bind_blitters(false, false);
     select("8bpp-simple");
     take();

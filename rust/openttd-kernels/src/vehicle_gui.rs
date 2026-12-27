@@ -9,6 +9,7 @@
 //! draw, and the windows, are in `vehicle_gui.rs` of `openttd-gui`.
 
 use crate::cargo_type::CargoType;
+use crate::company_type::CompanyID;
 use crate::engine_capabilities::can_carry_cargo;
 use crate::game_state::GameState;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
@@ -255,6 +256,12 @@ pub(crate) fn get_window_class_for_vehicle_type(vt: VehicleType) -> WindowClass 
         VehicleType::VEH_AIRCRAFT => WindowClass::WC_AIRCRAFT_LIST,
         _ => crate::services_assert::not_reached(),
     }
+}
+
+/// `ShowVehicleListWindow` (`vehicle_gui.h`): open the list of the vehicles of a company. It goes
+/// with #1511.
+pub fn show_vehicle_list_window(company: CompanyID, vehicle_type: VehicleType) {
+    (openers().show_vehicle_list_window)(company, vehicle_type);
 }
 
 #[cfg(test)]

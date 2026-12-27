@@ -114,7 +114,7 @@ crate::base_bitset_type::impl_enum_bitset!(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlags(u16);
-crate::strong_typedef_type::impl_base!(CommandFlags, u16; #[cfg(test)] base, from_base);
+crate::strong_typedef_type::impl_base!(CommandFlags, u16; #[cfg(any(test, feature = "test-kit"))] base, from_base);
 
 crate::base_bitset_type::impl_enum_bitset!(
     CommandFlags, CommandFlag, u16;

@@ -350,7 +350,7 @@ impl WindowRef {
     ///
     /// `def_width` and `def_height` are the default size in pixels of the window, and
     /// `allow_resize` is set if resizing is permitted.
-    pub(crate) fn base_find_window_placement_and_resize(
+    pub fn base_find_window_placement_and_resize(
         self,
         def_width: i32,
         def_height: i32,
@@ -632,7 +632,8 @@ fn position_window(w: Option<WindowRef>, clss: WindowClass, setting: u8) -> i32 
 }
 
 /// `PositionMainToolbar`: (re)position main toolbar window at the screen.
-pub(crate) fn position_main_toolbar(w: Option<WindowRef>) -> i32 {
+#[must_use]
+pub fn position_main_toolbar(w: Option<WindowRef>) -> i32 {
     debug!(misc, 5, "Repositioning Main Toolbar...");
     let setting = settings_client().gui.toolbar_pos.get();
     position_window(w, WindowClass::WC_MAIN_TOOLBAR, setting)

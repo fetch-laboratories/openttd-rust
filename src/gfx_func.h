@@ -122,19 +122,6 @@ inline Dimension GetScaledSpriteSize(SpriteID sprid)
 }
 
 /**
- * Scale sprite size for GUI, as a square.
- * Offset is ignored.
- * @param sprid The sprite to get the size from.
- * @return The square scaled dimension of the sprite.
- */
-inline Dimension GetSquareScaledSpriteSize(SpriteID sprid)
-{
-	Dimension size;
-	openttd_rust_get_square_scaled_sprite_size(sprid, &size);
-	return size;
-}
-
-/**
  * Draw a sprite in a viewport.
  * @param img  Image number to draw
  * @param pal  Palette to use.

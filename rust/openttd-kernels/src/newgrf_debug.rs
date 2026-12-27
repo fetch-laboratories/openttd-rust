@@ -21,6 +21,7 @@ use crate::industrytype::NativeVec;
 use crate::newgrf::GrfSpecFeature;
 use crate::raw_field::{read_field, write_field};
 use crate::vehicle_type::VehicleType;
+use crate::window_openers::openers;
 use std::ffi::c_void;
 
 /// `NewGrfDebugSpritePickerMode`: current state of spritepicker
@@ -157,4 +158,10 @@ pub(crate) fn invalidate_newgrf_inspect_window(feature: GrfSpecFeature, index: u
         feature.to_underlying(),
         index,
     );
+}
+
+/// `ShowSpriteAlignerWindow` (`newgrf_debug.h`): open the window for aligning sprites. It goes with
+/// #1518.
+pub fn show_sprite_aligner_window() {
+    (openers().show_sprite_aligner_window)();
 }

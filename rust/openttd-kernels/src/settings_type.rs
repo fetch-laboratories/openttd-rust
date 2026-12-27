@@ -1311,6 +1311,20 @@ impl ParticipateSurvey {
     pub const PS_YES: Self = Self(2);
 }
 
+/// `UserIsAllowedToChangeNewGRFs`: returns true when the user has sufficient privileges to edit
+/// newgrfs on a running game.
+#[must_use]
+pub fn user_is_allowed_to_change_newgrfs(gui: &GUISettings) -> bool {
+    gui.scenario_developer.get() || gui.newgrf_developer_tools.get()
+}
+
+/// `UserIsAllowedToChangeNewGRFs`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_user_is_allowed_to_change_newgrfs(gui: &GUISettings) -> u8 {
+    user_is_allowed_to_change_newgrfs(gui).into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

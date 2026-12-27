@@ -66,7 +66,7 @@ pub(super) fn post_main_loop(session: &Session<'_>) -> Outcome {
 }
 
 /// `HandleExitGameRequest`.
-fn handle_exit_game_request() {
+pub fn handle_exit_game_request() {
     if game_mode() == GameMode::GM_MENU || game_mode() == GameMode::GM_BOOTSTRAP {
         // do not ask to quit on the main screen
         set_exit_game(true);

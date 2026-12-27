@@ -343,6 +343,13 @@ pub fn snd_click_beep() {
     }
 }
 
+/// `SndConfirmBeep`: play a beep sound for a confirm event if enabled in settings.
+pub fn snd_confirm_beep() {
+    if settings_client().sound.confirm.get() {
+        snd_play_fx(SoundFx::SND_15_BEEP.into());
+    }
+}
+
 /// `Vehicle::PlayLeaveStationSound`: play the sound associated with leaving the station. `force`
 /// is whether we should play the sound even if sound effects are muted (horn hotkey). Only trains
 /// and ships have one.
@@ -385,6 +392,13 @@ extern "C" fn openttd_rust_snd_click_beep() {
     snd_click_beep();
 }
 
+/// `SndConfirmBeep`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+extern "C" fn openttd_rust_snd_confirm_beep() {
+    snd_confirm_beep();
+}
+
 /// `SndPlayFx`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
@@ -412,6 +426,37 @@ pub extern "C" fn openttd_rust_vehicle_play_leave_station_sound(
     force: bool,
 ) {
     play_leave_station_sound(vs, v, force);
+}
+
+/// The beeps of windows, for the tests of windows. The test's own thread mixes them.
+#[cfg(any(test, feature = "test-kit"))]
+pub mod beeps {
+    use crate::newgrf_sound::testing::fill;
+    use crate::settings_type::settings_client;
+    use crate::sound_type::{SoundEntry, SoundFx, SoundID};
+    use std::sync::Arc;
+
+    /// How many beeps `play` makes with these settings of `sound.click_beep` and `sound.confirm`.
+    ///
+    /// # Panics
+    /// Another sound was played.
+    pub fn beeps_of(click_beep: bool, confirm: bool, play: impl FnOnce()) -> usize {
+        let beep = SoundID::from(SoundFx::SND_15_BEEP).base();
+        fill((0..=beep).map(|id| SoundEntry {
+            data: Some(Arc::new(vec![u8::from(id == beep), 0])),
+            rate: 11025,
+            bits_per_sample: 8,
+            channels: 1,
+            volume: 128,
+            ..SoundEntry::new()
+        }));
+        settings_client().sound.click_beep.set(click_beep);
+        settings_client().sound.confirm.set(confirm);
+        play();
+        let sounds = crate::mixer::testing::take();
+        assert!(sounds.iter().all(|(data, _)| data[0] == 1));
+        sounds.len()
+    }
 }
 
 /// Sounds a test can hear, shared by the tests of every caller.
@@ -617,8 +662,11 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    use super::beeps::beeps_of;
     use super::testing::{heard, listen, set_custom, viewport, with_event_sounds};
-    use super::{play_leave_station_sound, snd_play_screen_coord_fx};
+    use super::{
+        play_leave_station_sound, snd_click_beep, snd_confirm_beep, snd_play_screen_coord_fx,
+    };
     use crate::engine_type::{EngineClass, EngineID};
     use crate::sound_type::SoundID;
     use crate::vehicle::{EngineRef, VehicleRef};
@@ -628,6 +676,15 @@ mod tests {
     use crate::zoom_type::ZoomLevel;
 
     const ENGINE: EngineID = EngineID::from_base(7);
+
+    /// `SndClickBeep` and `SndConfirmBeep` (`sound.cpp`): the same sound, each by its own setting.
+    #[test]
+    fn each_beep_goes_by_its_own_setting() {
+        for (click, confirm) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert_eq!(beeps_of(click, confirm, snd_click_beep), click.into());
+            assert_eq!(beeps_of(click, confirm, snd_confirm_beep), confirm.into());
+        }
+    }
 
     /// The sounds of `PlayLeaveStationSound` for a vehicle of type `kind`, whose engine `prepare`
     /// changes and whose file has a sound for the event where `custom`.

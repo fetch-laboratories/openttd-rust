@@ -45,6 +45,7 @@ use crate::vehicle_type::VehicleID;
 use crate::window_func::{
     close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
 };
+use crate::window_openers::show_story_book;
 use crate::window_type::{WindowClass, WindowNumber};
 
 /// The native operations the objectives commands use.
@@ -59,8 +60,6 @@ pub struct Services {
     /// `Industry::IsValidID(index)`, with the full `uint32_t` the callers pass.
     /// `ShowGoalQuestion(id, type, button_mask, question)`.
     pub question_show: extern "C" fn(u16, GoalQuestionType, u32, ByteSpan),
-    /// `ShowStoryBook(company, page_id, true)`.
-    pub story_show: extern "C" fn(CompanyID, StoryPageID),
 }
 
 crate::abi::layouts! {
@@ -70,7 +69,6 @@ crate::abi::layouts! {
         scheduler,
         shared,
         question_show,
-        story_show,
     };
 }
 
@@ -1169,7 +1167,7 @@ pub(crate) fn cmd_show_story_page(
         if (company != CompanyID::Invalid && company == local_company(s.shared))
             || (company == CompanyID::Invalid && company_is_valid_id(s, local_company(s.shared)))
         {
-            (s.story_show)(local_company(s.shared), page_id);
+            show_story_book(local_company(s.shared), page_id, true);
         }
     }
 

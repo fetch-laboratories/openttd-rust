@@ -4,7 +4,6 @@
 
 use super::{SERVICES, Services};
 use crate::blitter::{Services as BlitterServices, select_blitter};
-use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::{resize_dirty_blocks, screen_address};
 use crate::services_assert::native_check;
 use crate::window::desc::WindowDesc;
@@ -33,7 +32,6 @@ extern "C" fn delete_window(w: *mut WindowRecord) {
 }
 
 extern "C" fn no_edit_box() {}
-extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
 
 static WINDOWS: Services = Services {
     delete_window,
@@ -43,7 +41,6 @@ static WINDOWS: Services = Services {
 static SYSTEM: SystemServices = SystemServices {
     edit_box_gained_focus: no_edit_box,
     edit_box_lost_focus: no_edit_box,
-    get_toolbar_maximal_image_size,
     ..SystemServices::TEST_TABLE
 };
 

@@ -3,6 +3,7 @@
 //! on a button with a drop-down, texts that need a wider widget, and scrolling in the directions
 //! that no window of the scenarios uses.
 
+use super::custom::{CustomWidgetClass, make_custom_widget};
 use super::*;
 use crate::fontcache::spritefontcache::set_unicode_glyph;
 use crate::gfx_func::load_string_width_table;
@@ -12,6 +13,7 @@ use crate::language::testing::set_right_to_left;
 use crate::spritecache::testing::set_sprite;
 use crate::test_alloc::frees_during;
 use crate::widget_type::ScrollbarRef;
+use crate::window_gui::WindowRecord;
 use crate::window_type::EventState;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -96,6 +98,51 @@ fn deleting_a_tree_frees_each_widget_once() {
         assert_eq!(frees, 1, "widget {watched}");
         assert_eq!(DESTROYED.load(Ordering::Relaxed), 1);
     }
+}
+
+/// The data of a widget class that is Rust, which counts how often it is dropped.
+struct CountedClass;
+
+impl Drop for CountedClass {
+    fn drop(&mut self) {
+        DESTROYED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// It overrides the smallest size alone.
+impl CustomWidgetClass for CountedClass {
+    fn setup_smallest_size(&self, nwid: WidgetRef, _w: WindowRef) {
+        nwid.set_smallest_x(7);
+    }
+}
+
+/// A widget of a class that is Rust, in a tree: the method that the class has runs in place of the
+/// base's, one that it leaves out runs the base's, and freeing the tree drops the class's data once.
+#[test]
+fn a_class_of_rust_overrides_and_inherits_and_is_dropped_once() {
+    let root = container(NWidgetClass::Vertical);
+    let tp = WidgetType::NWID_VERTICAL;
+    let custom = make_custom_widget(NWidgetClass::Vertical, tp, CountedClass);
+    let child = leaf(WidgetType::WWT_EMPTY);
+    root.add(custom);
+    custom.add(child);
+
+    let mut window = WindowRecord::new(std::ptr::null(), std::ptr::null_mut());
+    custom.setup_smallest_size(WindowRef::new(&raw mut window));
+    assert_eq!((custom.smallest_x(), child.smallest_x()), (7, 0));
+
+    // The column of the base gives its child the place that it gets itself.
+    custom.assign_size_position(SizingType::ST_SMALLEST, 3, 4, 20, 10, false);
+    assert_eq!((custom.current_x(), custom.current_y()), (20, 10));
+    assert_eq!((child.pos_x(), child.pos_y()), (3, 4));
+    assert_eq!(
+        custom.get_widget_from_pos(3, 4),
+        child.get_widget_from_pos(3, 4)
+    );
+
+    DESTROYED.store(0, Ordering::Relaxed);
+    let frees = frees_during(custom.as_ptr(), || root.delete());
+    assert_eq!((frees, DESTROYED.load(Ordering::Relaxed)), (1, 1));
 }
 
 /// `UpdateListPositionOnKeyPress` (`widget.cpp`) at both ends of a list of ten, with a page that

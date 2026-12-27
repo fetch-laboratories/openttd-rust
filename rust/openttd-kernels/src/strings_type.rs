@@ -193,6 +193,16 @@ impl Eq for EncodedBytes {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EncodedStr<'a>(pub(crate) &'a [u8]);
 
+impl EncodedStr<'_> {
+    /// `EncodedString::GetDecodedString` (`strings.cpp`): decode the encoded string.
+    pub(crate) fn get_decoded_string(self) -> Vec<u8> {
+        crate::strings_func::get_string(
+            crate::table::strings::STR_JUST_RAW_STRING,
+            [StringParameterData::String(self.0)],
+        )
+    }
+}
+
 /// Native `EncodedString`: a string with its parameters encoded, which can be stored and
 /// decoded later without storing the parameters separately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -218,10 +228,7 @@ impl EncodedString {
     }
     /// `EncodedString::GetDecodedString` (`strings.cpp`): decode the encoded string.
     pub(crate) fn get_decoded_string(&self) -> Vec<u8> {
-        crate::strings_func::get_string(
-            crate::table::strings::STR_JUST_RAW_STRING,
-            [StringParameterData::String(self.as_bytes())],
-        )
+        self.as_encoded_str().get_decoded_string()
     }
     /// The encoded bytes, borrowed as a span for a synchronous native call.
     pub(crate) fn span(&self) -> crate::services::ByteSpan {

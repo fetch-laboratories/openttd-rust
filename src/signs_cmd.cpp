@@ -49,14 +49,3 @@ void CcPlaceSign(Commands, const CommandCost &result, SignID new_sign)
 	ShowRenameSignWindow(new_sign);
 	ResetObjectToPlace();
 }
-
-/**
- *
- * PlaceProc function, called when someone pressed the button if the
- *  sign-tool is selected
- * @param tile on which to place the sign
- */
-void PlaceProc_Sign(TileIndex tile)
-{
-	Command<CMD_PLACE_SIGN>::Post(STR_ERROR_CAN_T_PLACE_SIGN_HERE, CcPlaceSign, tile, {});
-}

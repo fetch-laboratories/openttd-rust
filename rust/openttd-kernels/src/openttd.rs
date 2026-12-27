@@ -78,6 +78,7 @@ use crate::session::Services;
 use crate::timer_game_common::{
     ConsoleException, IntervalTimer, Priority, TPeriod, Trigger, economy_month,
 };
+use crate::window_openers::openers;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -423,6 +424,12 @@ impl PauseModes {
 pub unsafe extern "C" fn openttd_rust_show_info(str: ByteSpan) {
     // SAFETY: This function's contract.
     crate::os::show_info(unsafe { str.bytes() });
+}
+
+/// `AskExitToGameMenu` (`openttd.h`): ask whether to leave the game for the title screen. It goes
+/// with #1509.
+pub fn ask_exit_to_game_menu() {
+    (openers().ask_exit_to_game_menu)();
 }
 
 #[cfg(test)]

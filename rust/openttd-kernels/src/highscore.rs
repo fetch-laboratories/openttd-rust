@@ -28,6 +28,7 @@ use crate::table::strings::{
     STR_HIGHSCORE_PERFORMANCE_TITLE_INDUSTRIALIST, STR_HIGHSCORE_PERFORMANCE_TITLE_MAGNATE,
     STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL, STR_HIGHSCORE_PERFORMANCE_TITLE_TYCOON_OF_THE_CENTURY,
 };
+use crate::window_openers::openers;
 use openttd_core::string_validation::str_make_valid;
 
 /// `HighScore`.
@@ -326,6 +327,12 @@ pub extern "C" fn openttd_rust_highscore_save_value(c: CompanyRef) -> i8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_highscore_save_value_network(shared: &Services) -> i8 {
     save_high_score_value_network(shared)
+}
+
+/// `ShowHighscoreTable` (`highscore.h`): show the highscore table for the current difficulty. It
+/// goes with #1510.
+pub fn show_highscore_table() {
+    (openers().show_highscore_table)();
 }
 
 #[cfg(test)]

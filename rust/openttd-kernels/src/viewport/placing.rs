@@ -553,7 +553,7 @@ fn place_sizing_drag(mode: SpecialMouseMode) -> bool {
 ///
 /// `icon` is the new shape of the mouse cursor, `pal` the palette to use, `mode` the mode to
 /// perform, and `window_class` and `window_num` those of the window requesting the mode change.
-pub(crate) fn set_object_to_place(
+pub fn set_object_to_place(
     icon: CursorID,
     pal: PaletteID,
     mut mode: Style,
@@ -610,7 +610,7 @@ pub(crate) fn set_object_to_place(
 
 /// `ResetObjectToPlace`: reset the cursor and mouse mode handling back to default (normal
 /// cursor, only clicking in windows).
-pub(crate) fn reset_object_to_place() {
+pub fn reset_object_to_place() {
     set_object_to_place(
         SPR_CURSOR_MOUSE,
         PAL_NONE,

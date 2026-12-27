@@ -18,12 +18,14 @@ mod console_gui;
 mod desc_text;
 mod dropdown;
 mod engine_gui;
+mod league_gui;
 mod newgrf_badge_gui;
 mod rail_gui;
 mod road_gui;
 mod roadveh_gui;
 mod ship_gui;
 mod signs_gui;
+mod toolbar_gui;
 mod train_gui;
 mod vehicle_gui;
 mod viewport_gui;
@@ -39,6 +41,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
+    ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     (
         "vehicle_gui.cpp",
         5,
@@ -56,6 +60,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
+    get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
     handle_click_on_sign: signs_gui::handle_click_on_sign,
     iconsole_clear_buffer: console_gui::iconsole_clear_buffer,
     iconsole_close: console_gui::iconsole_close,

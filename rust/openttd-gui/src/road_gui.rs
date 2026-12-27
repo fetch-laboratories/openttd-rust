@@ -198,21 +198,3 @@ pub unsafe extern "C" fn openttd_rust_show_road_type_drop_down_list(
     let list = get_road_type_drop_down_list(rtts, for_replacement, for_replacement);
     show_drop_down_list(WindowRef::new(w), list, selected, button, width, options);
 }
-
-/// `ShowDropDownList(w, GetScenRoadTypeDropDownList(rtts), ...)`, for the C++ toolbar.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_scen_road_type_drop_down_list(
-    w: *mut WindowRecord,
-    rtts: RoadTramTypes,
-    selected: i32,
-    button: WidgetID,
-    width: u32,
-    options: DropDownOptions,
-) {
-    let list = get_scen_road_type_drop_down_list(rtts);
-    show_drop_down_list(WindowRef::new(w), list, selected, button, width, options);
-}

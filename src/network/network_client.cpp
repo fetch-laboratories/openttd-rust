@@ -134,7 +134,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.map_create = [](void *game) noexcept { ClientFromGame(game)->savegame.emplace(); },
 		.map_release = [](void *game) noexcept { ClientFromGame(game)->savegame.reset(); },
 		.reconnect = &_network_reconnect,
-		.show_client_list = []() noexcept { ShowClientList(); },
 		.show_join_window = []() noexcept { ShowJoinStatusWindow(); },
 
 		.wait_for_quit_packets = []() noexcept { CSleep(3 * MILLISECONDS_PER_TICK); },

@@ -113,15 +113,12 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
 pub(crate) extern "C" fn noop0() {}
 
 /// No-op stub for 1-argument callbacks.
-#[cfg(test)]
 pub(crate) extern "C" fn noop1<A>(_: A) {}
 
 /// No-op stub for 2-argument callbacks.
-#[cfg(test)]
 pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
 
 /// Constant `false` stub for 0-argument predicate callbacks.
-#[cfg(test)]
 pub(crate) extern "C" fn const_false0() -> bool {
     false
 }
@@ -133,7 +130,6 @@ pub(crate) extern "C" fn const_true0() -> bool {
 }
 
 /// Constant `true` stub for 1-argument predicate callbacks.
-#[cfg(test)]
 pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
     true
 }
@@ -362,7 +358,6 @@ pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
     crate::network_dispatch::Services::TEST_TABLE;
 
 /// `crate::command_post::Services` with every callback unreachable.
-#[cfg(test)]
 pub(crate) const COMMAND_POST: crate::command_post::Services =
     crate::command_post::Services::TEST_TABLE;
 
@@ -382,7 +377,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
     question_show: unreachable4,
-    story_show: unreachable2,
 };
 
 /// `crate::cargo_payment::Services` with every callback unreachable.
@@ -402,7 +396,6 @@ pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_st
 };
 
 /// `crate::session::Services` with every callback unreachable.
-#[cfg(test)]
 pub(crate) const SESSION: crate::session::Services = crate::session::Services::TEST_TABLE;
 
 /// `crate::genworld::WorldServices` with every callback unreachable.

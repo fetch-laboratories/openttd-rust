@@ -14,6 +14,7 @@
 #include "openttd.h"
 #include "core/bitmath_func.hpp"
 #include "station_type.h"
+#include "rust/call_ffi.h"
 
 /**
  * Transparency option bits: which position in _transparency_opt stands for which transparency.
@@ -41,6 +42,8 @@ extern TransparencyOptionBits _transparency_lock; ///< Prevent these bits from f
 extern TransparencyOptionBits _invisibility_opt;  ///< The bits that should be invisible.
 extern uint8_t _display_opt;                      ///< What do we want to draw/do?
 extern StationFacilities _facility_display_opt;   ///< What station facilities to draw.
+
+void OPENTTD_RUST_CALL openttd_rust_toggle_transparency(uint8_t to);
 }
 
 /**
@@ -72,7 +75,7 @@ inline bool IsInvisibilitySet(TransparencyOption to)
  */
 inline void ToggleTransparency(TransparencyOption to)
 {
-	ToggleBit(_transparency_opt, to);
+	openttd_rust_toggle_transparency(to);
 }
 
 /**

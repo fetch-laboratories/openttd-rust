@@ -45,6 +45,7 @@ use crate::table::strings::{
 use crate::tar_type::with_tar_filelist;
 use crate::tcp_content_type::ContentInfo;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime, CalendarYear};
+use crate::window_openers::openers;
 use openttd_core::string_consumer::StringConsumer;
 use std::cell::OnceCell;
 use std::ffi::c_void;
@@ -1212,6 +1213,12 @@ pub extern "C" fn openttd_rust_scan_scenarios() {
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_find_scenario(ci: &ContentInfo, md5sum: bool) -> ByteSpan {
     find_scenario(ci, md5sum).unwrap_or(ByteSpan::EMPTY)
+}
+
+/// `ShowSaveLoadDialog` (`fios.h`): launch the save or load dialogue in the given mode. It goes
+/// with #1517.
+pub fn show_save_load_dialog(abstract_filetype: AbstractFileType, fop: SaveLoadOperation) {
+    (openers().show_save_load_dialog)(abstract_filetype, fop);
 }
 
 #[cfg(test)]

@@ -369,7 +369,7 @@ pub(crate) fn sounds() -> *mut NativeVec<SoundEntry> {
 }
 
 /// The pool, for the tests that listen to sounds.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) mod testing {
     use crate::sound_type::SoundEntry;
 

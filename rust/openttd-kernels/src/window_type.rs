@@ -121,6 +121,8 @@ impl WindowClass {
     pub const WC_TOWN_DIRECTORY: Self = Self(32);
     /// Subsidies list.
     pub const WC_SUBSIDIES_LIST: Self = Self(33);
+    /// News history list.
+    pub const WC_MESSAGE_HISTORY: Self = Self(35);
     /// Sign list.
     pub const WC_SIGN_LIST: Self = Self(36);
     /// Scripts list.

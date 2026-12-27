@@ -1323,6 +1323,78 @@ pub const PALETTE_TO_RED: PaletteID = 779;
 pub const PALETTE_TO_WHITE: PaletteID = 790;
 /// `PALETTE_TO_YELLOW`.
 pub const PALETTE_TO_YELLOW: PaletteID = 778;
+
+// The images of the toolbars and of their menus.
+/// `SPR_IMG_AIRPLANESLIST`.
+pub const SPR_IMG_AIRPLANESLIST: SpriteID = 734;
+/// `SPR_IMG_AIRPORT`.
+pub const SPR_IMG_AIRPORT: SpriteID = 744;
+/// `SPR_IMG_BUILDAIR`.
+pub const SPR_IMG_BUILDAIR: SpriteID = 730;
+/// `SPR_IMG_BUILDRAIL`.
+pub const SPR_IMG_BUILDRAIL: SpriteID = 727;
+/// `SPR_IMG_BUILDROAD`.
+pub const SPR_IMG_BUILDROAD: SpriteID = 728;
+/// `SPR_IMG_BUILDTRAMS`.
+pub const SPR_IMG_BUILDTRAMS: SpriteID = SPR_OPENTTD_BASE + 179;
+/// `SPR_IMG_BUILDWATER`.
+pub const SPR_IMG_BUILDWATER: SpriteID = 729;
+/// `SPR_IMG_BUILD_CANAL`.
+pub const SPR_IMG_BUILD_CANAL: SpriteID = SPR_OPENTTD_BASE + 88;
+/// `SPR_IMG_COMPANY_FINANCE`.
+pub const SPR_IMG_COMPANY_FINANCE: SpriteID = 737;
+/// `SPR_IMG_COMPANY_GENERAL`.
+pub const SPR_IMG_COMPANY_GENERAL: SpriteID = 743;
+/// `SPR_IMG_COMPANY_LEAGUE`.
+pub const SPR_IMG_COMPANY_LEAGUE: SpriteID = 684;
+/// `SPR_IMG_COMPANY_LIST`.
+pub const SPR_IMG_COMPANY_LIST: SpriteID = 1299;
+/// `SPR_IMG_FASTFORWARD`.
+pub const SPR_IMG_FASTFORWARD: SpriteID = SPR_OPENTTD_BASE + 90;
+/// `SPR_IMG_GOAL`.
+pub const SPR_IMG_GOAL: SpriteID = SPR_OPENTTD_BASE + 171;
+/// `SPR_IMG_GRAPHS`.
+pub const SPR_IMG_GRAPHS: SpriteID = 745;
+/// `SPR_IMG_INDUSTRY`.
+pub const SPR_IMG_INDUSTRY: SpriteID = 741;
+/// `SPR_IMG_LANDSCAPING`.
+pub const SPR_IMG_LANDSCAPING: SpriteID = 4083;
+/// `SPR_IMG_MESSAGES`.
+pub const SPR_IMG_MESSAGES: SpriteID = 680;
+/// `SPR_IMG_MUSIC`.
+pub const SPR_IMG_MUSIC: SpriteID = 713;
+/// `SPR_IMG_PAUSE`.
+pub const SPR_IMG_PAUSE: SpriteID = 726;
+/// `SPR_IMG_PLANTTREES`.
+pub const SPR_IMG_PLANTTREES: SpriteID = 742;
+/// `SPR_IMG_SAVE`.
+pub const SPR_IMG_SAVE: SpriteID = 724;
+/// `SPR_IMG_SETTINGS`.
+pub const SPR_IMG_SETTINGS: SpriteID = 751;
+/// `SPR_IMG_SHIPLIST`.
+pub const SPR_IMG_SHIPLIST: SpriteID = 733;
+/// `SPR_IMG_SIGN`.
+pub const SPR_IMG_SIGN: SpriteID = 4082;
+/// `SPR_IMG_SMALLMAP`.
+pub const SPR_IMG_SMALLMAP: SpriteID = 708;
+/// `SPR_IMG_STORY_BOOK`.
+pub const SPR_IMG_STORY_BOOK: SpriteID = SPR_OPENTTD_BASE + 169;
+/// `SPR_IMG_SUBSIDIES`.
+pub const SPR_IMG_SUBSIDIES: SpriteID = 679;
+/// `SPR_IMG_SWITCH_TOOLBAR`.
+pub const SPR_IMG_SWITCH_TOOLBAR: SpriteID = SPR_OPENTTD_BASE + 144;
+/// `SPR_IMG_TOWN`.
+pub const SPR_IMG_TOWN: SpriteID = 4077;
+/// `SPR_IMG_TRAINLIST`.
+pub const SPR_IMG_TRAINLIST: SpriteID = 731;
+/// `SPR_IMG_TRUCKLIST`.
+pub const SPR_IMG_TRUCKLIST: SpriteID = 732;
+/// `SPR_EMPTY`: empty (transparent blue) sprite.
+pub const SPR_EMPTY: SpriteID = 4078;
+/// `SPR_LOCK`: lock icon (for password protected servers).
+pub const SPR_LOCK: SpriteID = SPR_OPENTTD_BASE + 40;
+/// `SPR_CURSOR_QUERY`.
+pub const SPR_CURSOR_QUERY: CursorID = 719;
 /// Recolour sprite for reddish churches (`PALETTE_CHURCH_RED`), used only by the church.
 pub const PALETTE_CHURCH_RED: PaletteID = 1438;
 /// Recolour sprite for white churches (`PALETTE_CHURCH_CREAM`), used only by the church.

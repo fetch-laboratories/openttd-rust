@@ -5,8 +5,9 @@ tools/oracle-recipes/ that turns it into an original-only capture program, the
 pinned bodies it includes, and the conversion of its printed stream into the
 committed oracle. The program is built at -O0 and at -O2 -DNDEBUG against the
 pinned sources only; both streams must match before conversion. No candidate
-header, archive or library is compiled or linked. The recipe `window_descs` builds nothing:
-gdb reads the descriptions of windows from the reference build.
+header, archive or library is compiled or linked. The recipes `window_descs` and
+`toolbar_arrangements` build nothing: gdb reads the descriptions of windows from the reference
+build, and calls its functions that choose the buttons of a toolbar.
 
     python3 tools/oracle-capture.py [name ...]
 
@@ -1007,6 +1008,12 @@ RECIPE: dict[str, Recipe] = {
         fixture=None,
         convert=list,
         debugger="window_descs.py",
+    ),
+    "toolbar_arrangements": Recipe(
+        oracle=GUI / "toolbar_gui/arrangement/toolbar-oracle.txt",
+        fixture=None,
+        convert=list,
+        debugger="toolbar_arrangements.py",
     ),
 }
 

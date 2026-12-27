@@ -169,7 +169,7 @@ pub(crate) fn con_print_framerate() {
 }
 
 /// `ShowFramerateWindow`: open the general framerate window.
-pub(crate) fn show_framerate_window() {
+pub fn show_framerate_window() {
     (services().show_framerate_window)();
 }
 

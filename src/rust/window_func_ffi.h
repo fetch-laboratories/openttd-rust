@@ -18,6 +18,7 @@ enum TextColour : uint16_t;
 extern "C" {
 extern Window *_focused_window; ///< Window that currently has focus.
 
+void OPENTTD_RUST_CALL openttd_rust_delete_all_messages();
 void OPENTTD_RUST_CALL openttd_rust_align_initial_construction_toolbar(int32_t window_width, Point &pt);
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
 uint8_t OPENTTD_RUST_CALL openttd_rust_can_continue_realtime_tick();
@@ -41,7 +42,6 @@ void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_input_loop();
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass cls, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
-void OPENTTD_RUST_CALL openttd_rust_position_main_toolbar(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_network_chat_window(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_news_message(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_statusbar(OpenTTDWindow *w);

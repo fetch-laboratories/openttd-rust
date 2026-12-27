@@ -333,7 +333,8 @@ pub(crate) fn skip_sprite_data(file: SpriteFileRef, r#type: u8, mut num: u16) ->
 }
 
 /// `SpriteExists`: check if the given Sprite ID exists.
-pub(crate) fn sprite_exists(id: SpriteID) -> bool {
+#[must_use]
+pub fn sprite_exists(id: SpriteID) -> bool {
     with_cache(|cache| {
         if id >= cache.len() {
             return false;

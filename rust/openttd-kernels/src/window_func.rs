@@ -17,6 +17,7 @@
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
+use crate::statusbar_gui::StatusBarInvalidate;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
 use crate::viewport::highlight::THD;
@@ -24,6 +25,7 @@ use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowFlag, WindowRef};
+use crate::window_openers::init_news_item_structs;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 #[cfg(test)]
 use testing::{Effect, note};
@@ -142,7 +144,7 @@ pub(crate) fn invalidate_window_data(
 /// `InvalidateWindowClassesData`: mark window data of all windows of a given class as invalid (in
 /// need of re-computing). See [`invalidate_window_data`] for details on GUI-scope vs.
 /// command-scope.
-pub(crate) fn invalidate_window_classes_data(cls: WindowClass, data: i32, gui_scope: bool) {
+pub fn invalidate_window_classes_data(cls: WindowClass, data: i32, gui_scope: bool) {
     #[cfg(test)]
     note(Effect::InvalidateWindowClassesData(cls, data, gui_scope));
     assert_none_borrowed();
@@ -338,13 +340,34 @@ pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
         .map(ViewportRef::get)
 }
 
+/// `DeleteAllMessages` (`news_gui.cpp`): delete all messages and close their corresponding window (if
+/// any).
+pub fn delete_all_messages() {
+    let first = WindowNumber::from_base(0);
+    init_news_item_structs();
+    // invalidate the statusbar
+    let deleted = StatusBarInvalidate::SBI_NEWS_DELETED.to_underlying().into();
+    invalidate_window_data(WindowClass::WC_STATUS_BAR, first, deleted, false);
+    // invalidate the message history
+    invalidate_window_data(WindowClass::WC_MESSAGE_HISTORY, first, 0, false);
+    // close newspaper or general message window if shown
+    close_window_by_id(WindowClass::WC_NEWS_WINDOW, first, true, 0);
+}
+
+/// `DeleteAllMessages`, for the main window.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_delete_all_messages() {
+    delete_all_messages();
+}
+
 /// What tests see of the calls of this module, and windows for them. Shared by the tests of every
 /// caller.
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{Services, openttd_rust_window_bind};
     use crate::company_type::{CompanyID, Owner};
-    use crate::geometry_type::{Dimension, Rect};
+    use crate::geometry_type::Rect;
     use crate::newgrf::GrfSpecFeature;
     use crate::services::ByteSpan;
     use crate::settings_internal::WindowPreferences;
@@ -540,12 +563,10 @@ pub(crate) mod testing {
         invalidate_newgrf_inspect_window,
     };
 
-    extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
     /// The window system's calls to C++ do nothing.
     static SYSTEM: SystemServices = SystemServices {
         edit_box_gained_focus: noop0,
         edit_box_lost_focus: noop0,
-        get_toolbar_maximal_image_size,
         ..SystemServices::TEST_TABLE
     };
 

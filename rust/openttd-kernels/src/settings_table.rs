@@ -142,12 +142,14 @@ pub extern "C" fn openttd_rust_settings_bind(table: *const Services) {
 }
 
 /// `_networking`.
-pub(crate) fn networking() -> bool {
+#[must_use]
+pub fn networking() -> bool {
     (services().company.finance.networking)()
 }
 
 /// `_network_server`.
-pub(crate) fn network_server() -> bool {
+#[must_use]
+pub fn network_server() -> bool {
     (services().company.network_server)()
 }
 
@@ -282,7 +284,7 @@ pub(crate) fn service_interval_settings_value_text(
 /// `v_PositionMainToolbar`: reposition the main toolbar as the setting changed.
 pub(crate) fn v_position_main_toolbar(_: i32) {
     if game_mode() != GameMode::GM_MENU {
-        placing::position_main_toolbar(None);
+        let _ = placing::position_main_toolbar(None);
     }
 }
 

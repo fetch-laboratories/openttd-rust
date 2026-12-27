@@ -421,7 +421,7 @@ pub extern "C" fn openttd_rust_set_effect_volume(volume: u8) {
 }
 
 /// What the mixing thread would play, for the tests of every caller.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) mod testing {
     use super::{ACTIVE_CHANNELS, CHANNELS, mx_close_channel};
     use crate::bitmath_func::SetBitIterator;

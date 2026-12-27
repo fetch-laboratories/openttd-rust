@@ -49,6 +49,7 @@ use crate::widget_type::{
     lookup_widgets,
 };
 use crate::window::desc::{WindowDesc, WindowDescRef};
+use crate::window::installed::get_toolbar_maximal_image_size;
 use crate::window::list;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_openers::openers;
@@ -338,8 +339,7 @@ pub(crate) fn setup_widget_dimensions() {
     // SAFETY: The module's contract; the store takes no reference.
     unsafe { SCALED.get().write(scaled) };
 
-    let mut size = Dimension::default();
-    (services().get_toolbar_maximal_image_size)(&raw mut size);
+    let size = get_toolbar_maximal_image_size();
     // SAFETY: As above.
     unsafe { TOOLBAR_IMAGE_SIZE.get().write(size) };
 }
@@ -833,8 +833,6 @@ crate::abi::service_table! {
         pub edit_box_gained_focus: extern "C" fn(),
         /// `VideoDriver::GetInstance()->EditBoxLostFocus()`.
         pub edit_box_lost_focus: extern "C" fn(),
-        /// `GetToolbarMaximalImageSize()`.
-        pub get_toolbar_maximal_image_size: extern "C" fn(*mut Dimension),
         /// Call the function of a part of type `WPT_FUNCTION`. Rust owns the widget that it
         /// returns, or gets null.
         pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
@@ -1024,7 +1022,7 @@ impl WindowRef {
         /// Last known unshaded size (only valid while shaded).
         both unshaded_size, set_unshaded_size: Dimension;
         /// Timer value of the `WindowFlag::Timeout` for flags.
-        both timeout_timer, set_timeout_timer: u8;
+        @public both timeout_timer, set_timeout_timer: u8;
         /// Timer value of the `WindowFlag::WhiteBorder` for flags.
         both white_border_timer, set_white_border_timer: u8;
         /// The own data of a window that is Rust, or null.
@@ -1629,7 +1627,8 @@ impl WindowRef {
     }
 
     /// `IsWidgetDisabled`: gets the enabled/disabled status of a widget.
-    pub(crate) fn is_widget_disabled(self, widget_index: WidgetID) -> bool {
+    #[must_use]
+    pub fn is_widget_disabled(self, widget_index: WidgetID) -> bool {
         self.core_widget(widget_index).is_disabled()
     }
 
@@ -1638,13 +1637,34 @@ impl WindowRef {
         self.core_widget(widget_index).set_lowered(lowered_stat);
     }
 
+    /// `ToggleWidgetLoweredState`: invert the lowered/raised status of a widget.
+    pub fn toggle_widget_lowered_state(self, widget_index: WidgetID) {
+        let lowered_state = self.is_widget_lowered(widget_index);
+        self.set_widget_lowered_state(widget_index, !lowered_state);
+    }
+
+    /// `SetWidgetsDisabledState`: sets the enabled/disabled status of a list of widgets.
+    pub fn set_widgets_disabled_state(self, disab_stat: bool, widgets: &[WidgetID]) {
+        for &widget in widgets {
+            self.set_widget_disabled_state(widget, disab_stat);
+        }
+    }
+
+    /// `SetWidgetsLoweredState`: sets the lowered/raised status of a list of widgets.
+    pub fn set_widgets_lowered_state(self, lowered_stat: bool, widgets: &[WidgetID]) {
+        for &widget in widgets {
+            self.set_widget_lowered_state(widget, lowered_stat);
+        }
+    }
+
     /// `LowerWidget`: marks a widget as lowered.
     pub fn lower_widget(self, widget_index: WidgetID) {
         self.set_widget_lowered_state(widget_index, true);
     }
 
     /// `IsWidgetLowered`: gets the lowered state of a widget.
-    pub(crate) fn is_widget_lowered(self, widget_index: WidgetID) -> bool {
+    #[must_use]
+    pub fn is_widget_lowered(self, widget_index: WidgetID) -> bool {
         self.core_widget(widget_index).is_lowered()
     }
 

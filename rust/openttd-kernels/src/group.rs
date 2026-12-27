@@ -275,14 +275,15 @@ impl GroupRef {
 
 /// A live [`GroupStatistics`], a member of its group or company, read and written in place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct GroupStatisticsRef(pub(crate) *mut GroupStatistics);
+pub struct GroupStatisticsRef(pub(crate) *mut GroupStatistics);
 
 impl GroupStatisticsRef {
     record_accessors! {
         self => self.0;
         both profit_last_year, set_profit_last_year: i64;
         both profit_last_year_min_age, set_profit_last_year_min_age: i64;
-        both num_vehicle, set_num_vehicle: u16;
+        /// Number of vehicles within the group.
+        @public both num_vehicle, set_num_vehicle: u16;
         both num_vehicle_min_age, set_num_vehicle_min_age: u16;
         both autoreplace_defined, set_autoreplace_defined: bool;
         set autoreplace_finished, set_autoreplace_finished: bool;

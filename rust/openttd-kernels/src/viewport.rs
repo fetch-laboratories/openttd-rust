@@ -186,8 +186,6 @@ static CUR_TI: GameState<TileInfo> = GameState::new(TileInfo::new());
 static DRAW_BOUNDING_BOXES: GameState<bool> = GameState::new(false);
 
 /// `_draw_dirty_blocks`.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_draw_dirty_blocks")]
 static DRAW_DIRTY_BLOCKS: GameState<bool> = GameState::new(false);
 
 /// The viewports of the open windows, from their creation until `Window::Close` takes their
@@ -214,6 +212,27 @@ fn with_drawer<R>(access: impl FnOnce(&mut ViewportDrawer) -> R) -> R {
 pub(crate) fn draw_bounding_boxes() -> bool {
     // SAFETY: The module's contract; one load.
     unsafe { DRAW_BOUNDING_BOXES.get().read() }
+}
+
+/// Store `_draw_bounding_boxes`.
+#[expect(unsafe_code, reason = "a store to the module's static")]
+pub(crate) fn set_draw_bounding_boxes(value: bool) {
+    // SAFETY: The module's contract; one store.
+    unsafe { DRAW_BOUNDING_BOXES.get().write(value) };
+}
+
+/// `_draw_dirty_blocks`.
+#[expect(unsafe_code, reason = "a load of the module's static")]
+pub(crate) fn draw_dirty_blocks() -> bool {
+    // SAFETY: The module's contract; one load.
+    unsafe { DRAW_DIRTY_BLOCKS.get().read() }
+}
+
+/// Store `_draw_dirty_blocks`.
+#[expect(unsafe_code, reason = "a store to the module's static")]
+pub(crate) fn set_draw_dirty_blocks(value: bool) {
+    // SAFETY: The module's contract; one store.
+    unsafe { DRAW_DIRTY_BLOCKS.get().write(value) };
 }
 
 /// A copy of `_cur_ti` as the last write left it.
@@ -661,8 +680,7 @@ pub(crate) fn viewport_do_draw(viewport: *const Viewport, part: Rect, of_window:
         }
         vd.clear();
     });
-    // SAFETY: The module's contract; one load.
-    if unsafe { DRAW_DIRTY_BLOCKS.get().read() } {
+    if draw_dirty_blocks() {
         viewport_draw_dirty_blocks();
     }
 

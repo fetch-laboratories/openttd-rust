@@ -33,7 +33,7 @@ void InvalidateWindowClassesData(WindowClass cls, ConvertibleThroughBase auto da
 
 inline void CloseNonVitalWindows() { openttd_rust_close_non_vital_windows(); }
 inline void CloseAllNonVitalWindows() { openttd_rust_close_all_non_vital_windows(); }
-void DeleteAllMessages();
+inline void DeleteAllMessages() { openttd_rust_delete_all_messages(); }
 inline void HideVitalWindows() { openttd_rust_hide_vital_windows(); }
 void ShowVitalWindows();
 

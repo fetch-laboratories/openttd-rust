@@ -12,10 +12,7 @@ use super::parts::{
     CompanyButtonRows, is_container_widget_type, make_company_button_rows, make_nwidgets,
     make_window_nwidget_tree,
 };
-use super::{
-    get_scaled_sprite_size, get_square_scaled_sprite_size, invalidate_leaf_dimension_cache,
-    scrollbar,
-};
+use super::{get_scaled_sprite_size, invalidate_leaf_dimension_cache, scrollbar};
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
 use crate::services::{ByteSpan, ffi_slice};
@@ -538,20 +535,6 @@ pub unsafe extern "C" fn openttd_rust_get_scaled_sprite_size(
 ) {
     // SAFETY: This function's contract.
     unsafe { size.write(get_scaled_sprite_size(sprid)) };
-}
-
-/// `GetSquareScaledSpriteSize`.
-///
-/// # Safety
-/// `size` is writable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_get_square_scaled_sprite_size(
-    sprid: SpriteID,
-    size: *mut Dimension,
-) {
-    // SAFETY: This function's contract.
-    unsafe { size.write(get_square_scaled_sprite_size(sprid)) };
 }
 
 /// `NWidgetLeaf::InvalidateDimensionCache`.

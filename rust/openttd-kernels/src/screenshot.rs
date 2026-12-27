@@ -51,23 +51,23 @@ use std::ffi::c_void;
 /// `ScreenshotType`: type of requested screenshot.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ScreenshotType(u8);
+pub struct ScreenshotType(u8);
 crate::enum_type::impl_underlying!(ScreenshotType, u8);
 impl ScreenshotType {
     /// Screenshot of viewport.
-    pub(crate) const SC_VIEWPORT: Self = Self(0);
+    pub const SC_VIEWPORT: Self = Self(0);
     /// Raw screenshot from blitter buffer.
-    pub(crate) const SC_CRASHLOG: Self = Self(1);
+    pub const SC_CRASHLOG: Self = Self(1);
     /// Fully zoomed in screenshot of the visible area.
-    pub(crate) const SC_ZOOMEDIN: Self = Self(2);
+    pub const SC_ZOOMEDIN: Self = Self(2);
     /// Zoomed to default zoom level screenshot of the visible area.
-    pub(crate) const SC_DEFAULTZOOM: Self = Self(3);
+    pub const SC_DEFAULTZOOM: Self = Self(3);
     /// World screenshot.
-    pub(crate) const SC_WORLD: Self = Self(4);
+    pub const SC_WORLD: Self = Self(4);
     /// Heightmap of the world.
-    pub(crate) const SC_HEIGHTMAP: Self = Self(5);
+    pub const SC_HEIGHTMAP: Self = Self(5);
     /// Minimap screenshot.
-    pub(crate) const SC_MINIMAP: Self = Self(6);
+    pub const SC_MINIMAP: Self = Self(6);
 }
 
 crate::abi::service_table! {
@@ -597,7 +597,7 @@ pub extern "C" fn openttd_rust_screenshot_confirmation(confirmed: u8) {
 
 /// `MakeScreenshotWithConfirm`: make a screenshot.
 /// Ask for confirmation first if the screenshot will be huge.
-fn make_screenshot_with_confirm(t: ScreenshotType) {
+pub fn make_screenshot_with_confirm(t: ScreenshotType) {
     let vp = setup_screenshot_viewport(t, 0, 0);
 
     let (width, height) = if t == ScreenshotType::SC_HEIGHTMAP || t == ScreenshotType::SC_MINIMAP {

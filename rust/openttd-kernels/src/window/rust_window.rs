@@ -27,6 +27,9 @@
 //! - The description is a [`RustWindowDesc`](super::desc::RustWindowDesc) in a `static`, with its
 //!   parts in a `const` slice, and has a row in `RUST_WINDOW_DESCS` (`openttd-gui/src/lib.rs`).
 //!
+//! A part that the original makes by a function is `nwidget_function` of a function that returns the
+//! widget. A widget class of the window's file is a [`CustomWidgetClass`](crate::widget::custom).
+//!
 //! # Opening it
 //!
 //! [`new_window`] does what the original's constructor does, in two closures:

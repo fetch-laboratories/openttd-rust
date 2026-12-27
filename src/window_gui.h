@@ -1116,7 +1116,6 @@ Twindow *AllocateWindowDescFront(WindowDesc &desc, WindowNumber window_number, T
 	return new Twindow(desc, window_number, std::forward<Targs>(extra_arguments)...);
 }
 
-inline void PositionMainToolbar(Window *w) { openttd_rust_position_main_toolbar(w); }
 inline void PositionNetworkChatWindow(Window *w) { openttd_rust_position_network_chat_window(w); }
 inline void PositionNewsMessage(Window *w) { openttd_rust_position_news_message(w); }
 inline void PositionStatusbar(Window *w) { openttd_rust_position_statusbar(w); }
@@ -1140,7 +1139,6 @@ inline void ResizeWindow(Window *w, int delta_x, int delta_y, bool clamp_to_scre
 
 void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition close_tooltip);
 
-extern "C" bool _draw_widget_outlines; ///< Whether to outline all widgets.
 extern "C" bool _scrolling_viewport; ///< A viewport is being scrolled with the mouse.
 extern "C" bool _mouse_hovering;     ///< The mouse is hovering over the same point.
 
@@ -1178,7 +1176,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
 
 inline void ZoomInOrOutToCursorWindow(bool in, Window *w) { openttd_rust_zoom_in_or_out_to_cursor_window(in, w); }
-inline void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out) { openttd_rust_handle_zoom_message(w, &vp, widget_zoom_in, widget_zoom_out); }
 
 /**
  * Is a xy position inside the viewport of the window?
