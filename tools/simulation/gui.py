@@ -4248,6 +4248,24 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
+def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
+    """The scenario's save, with everything that its script changes in it."""
+    save = comparable_save(scenario, job)
+    if script.newgrf_lookups:
+        save = newgrf_drawing.lookup_save(save, save.parent)
+    if script.pickers:
+        save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
+    if script.changes:
+        changed = save.with_name("changed.sav")
+        core.patch(save, changed, script.changes)
+        save = changed
+    if script.additions:
+        save = toolbar_save(save, script.additions)
+    if script.changed_by:
+        save = script.changed_by(save)
+    return save
+
+
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     libraries = [
         str(
@@ -4269,20 +4287,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if script.shows_folder:
         prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
     if scenario["kind"] == "save":
-        save = comparable_save(scenario, job)
-        if script.newgrf_lookups:
-            save = newgrf_drawing.lookup_save(save, save.parent)
-        if script.pickers:
-            save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
-        if script.changes:
-            changed = save.with_name("changed.sav")
-            core.patch(save, changed, script.changes)
-            save = changed
-        if script.additions:
-            save = toolbar_save(save, script.additions)
-        if script.changed_by:
-            save = script.changed_by(save)
-        prepared["save"] = str(save)
+        prepared["save"] = str(prepared_save(scenario, script, job))
     elif scenario["kind"] == "generate":
         check_base_graphics(job)
     return prepared
