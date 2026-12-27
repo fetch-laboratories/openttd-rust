@@ -1606,9 +1606,11 @@ def unsuffixed_adapter(node: Node, data: bytes) -> str | None:
         return None
     holder = node.parent and node.parent.parent
     trait = holder.child_by_field_name("trait") if holder else None
-    if (name, text(trait, data).removeprefix("std::ops::")) in (
+    if (name, text(trait, data)) in (
         ("default", "Default"),
+        ("default", "std::default::Default"),
         ("drop", "Drop"),
+        ("drop", "std::ops::Drop"),
     ):
         return None  # The language's name for it.
     statements = [c for c in body.named_children if c.type not in COMMENTS]
