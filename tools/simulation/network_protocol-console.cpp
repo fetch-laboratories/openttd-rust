@@ -28,23 +28,18 @@ static bool armed, held_map, saved, awaiting_key;
 static uint connections;
 static uint64_t stop_tick;
 
-static void ObservePacket(NetworkTCPSocketHandler *socket, Packet *packet)
+/** Log a packet that a socket of the game received, and hold the map's last one where the file hold-map asks for it. */
+static void ObservePacket(uint32_t client_id, std::span<const uint8_t> payload)
 {
-	if (packet == nullptr) return;
-	auto *game = dynamic_cast<NetworkGameSocketHandler *>(socket);
-	if (game == nullptr) return;
-	Packet copy(*packet);
-	std::vector<uint8_t> payload(copy.RemainingBytesToTransfer());
-	for (auto &byte : payload) byte = copy.Recv_uint8();
 	if (payload.empty()) return;
 	if (payload[0] == PACKET_SERVER_MAP_DATA) {
 		/* The builds compress differently, so the bytes themselves are not compared. */
-		fmt::print(stderr, "NET574 data {} {}\n", game->client_id, payload.size() - 1);
+		fmt::print(stderr, "NET574 data {} {}\n", client_id, payload.size() - 1);
 		return;
 	}
 	std::string hex;
 	for (auto byte : payload) fmt::format_to(std::back_inserter(hex), "{:02x}", byte);
-	fmt::print(stderr, "NET574 packet {} {} {} {} {}\n", _network_server, game->client_id, _frame_counter, payload[0], hex);
+	fmt::print(stderr, "NET574 packet {} {} {} {} {}\n", _network_server, client_id, _frame_counter, payload[0], hex);
 	if (!held_map && payload[0] == PACKET_SERVER_MAP_DONE && std::ifstream("hold-map").good()) {
 		held_map = true;
 		/* The peer keeps receiving commands while this joiner awaits its map completion. */
@@ -55,31 +50,26 @@ static void ObservePacket(NetworkTCPSocketHandler *socket, Packet *packet)
 }
 
 #ifdef WITH_RUST
-#include "rust/network_tcp_ffi.h"
-#include "abi-table-network_tcp.h"
-extern "C" const OpenTTDNetworkTcpServices &__real__Z25GetRustNetworkTcpServicesv();
-extern "C" const OpenTTDNetworkTcpServices &__wrap__Z25GetRustNetworkTcpServicesv()
+/** Observe each packet before its handler runs (native_test_support.rs). */
+extern "C" void openttd_test_observe_game_packets(void (*)(uint32_t client_id, const uint8_t *data, size_t size) noexcept) noexcept;
+static void ObserveGamePackets()
 {
-	static const auto &original = __real__Z25GetRustNetworkTcpServicesv();
-	static const auto services = [] {
-		auto result = original;
-		result.receive_take = [](NetworkTCPSocketHandler *socket) noexcept {
-			auto *packet = original.receive_take(socket);
-			ObservePacket(socket, packet);
-			return packet;
-		};
-		return result;
-	}();
-	return services;
+	openttd_test_observe_game_packets([](uint32_t client_id, const uint8_t *data, size_t size) noexcept { ObservePacket(client_id, {data, size}); });
 }
 #else
 extern "C" std::unique_ptr<Packet> __real__ZN23NetworkTCPSocketHandler13ReceivePacketEv(NetworkTCPSocketHandler *);
 extern "C" std::unique_ptr<Packet> __wrap__ZN23NetworkTCPSocketHandler13ReceivePacketEv(NetworkTCPSocketHandler *socket)
 {
 	auto packet = __real__ZN23NetworkTCPSocketHandler13ReceivePacketEv(socket);
-	ObservePacket(socket, packet.get());
+	if (auto *game = dynamic_cast<NetworkGameSocketHandler *>(socket); game != nullptr && packet != nullptr) {
+		Packet copy(*packet);
+		std::vector<uint8_t> payload(copy.RemainingBytesToTransfer());
+		for (auto &byte : payload) byte = copy.Recv_uint8();
+		ObservePacket(game->client_id, payload);
+	}
 	return packet;
 }
+static void ObserveGamePackets() {}
 #endif
 
 extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands, const CommandCost &, TileIndex);
@@ -199,6 +189,7 @@ extern "C" void __real__Z22IConsoleStdLibRegisterv();
 extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
+	ObserveGamePackets();
 	IConsole::CmdRegister("network574", ProtocolCommand);
 	IConsole::CmdRegister("talk574", ProtocolCommand);
 }

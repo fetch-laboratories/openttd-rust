@@ -1,20 +1,20 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file network_tcp_ffi.h Common TCP transfer leaves and native continuation results. */
+/** @file network_tcp_ffi.h Rust TCP sockets; os_abstraction.h includes the system's types first. */
 #ifndef RUST_NETWORK_TCP_FFI_H
 #define RUST_NETWORK_TCP_FFI_H
-#include "byte_span_ffi.h"
+#include <array>
 #include "packet_ffi.h"
-#include "../newgrf_badge_type.h"
-#include "abi-record-probe.h"
-class NetworkTCPSocketHandler;
-struct Packet;
-/** Defined in the generated table header, which only the C++ that fills or calls it includes. */
-struct OpenTTDNetworkTcpServices;
-enum class OpenTTDTcpSend : uint8_t { Closed, None, Partly, All, Close };
-enum class OpenTTDTcpReceive : uint8_t { None, Close, Ready };
-const OpenTTDNetworkTcpServices &GetRustNetworkTcpServices() noexcept;
+#include "abi-record-network_tcp.h"
+/** The answer of a sending or a receipt that asks for the virtual CloseConnection. */
+static constexpr uint8_t RUST_TCP_CLOSE_CONNECTION = UINT8_MAX;
 extern "C" {
-OpenTTDTcpSend openttd_rust_tcp_send(const OpenTTDNetworkTcpServices *, NetworkTCPSocketHandler *, bool);
-OpenTTDTcpReceive openttd_rust_tcp_receive(const OpenTTDNetworkTcpServices *, NetworkTCPSocketHandler *);
+void openttd_rust_tcp_socket_new(OpenTTDNetworkTCPSocketHandler *, SOCKET s) noexcept;
+void openttd_rust_tcp_socket_free(OpenTTDNetworkTCPSocketHandler *) noexcept;
+uint8_t openttd_rust_tcp_can_send_receive(OpenTTDNetworkTCPSocketHandler *) noexcept;
+void openttd_rust_tcp_close_connection(OpenTTDNetworkTCPSocketHandler *) noexcept;
+void openttd_rust_tcp_close_socket(OpenTTDNetworkTCPSocketHandler *) noexcept;
+uint8_t openttd_rust_tcp_receive_packet(OpenTTDNetworkTCPSocketHandler *, OpenTTDPacketState *packet) noexcept;
+void openttd_rust_tcp_send_packet(OpenTTDNetworkTCPSocketHandler *, OpenTTDPacketState *packet) noexcept;
+uint8_t openttd_rust_tcp_send_packets(OpenTTDNetworkTCPSocketHandler *, bool closing_down) noexcept;
 }
 #endif /* RUST_NETWORK_TCP_FFI_H */

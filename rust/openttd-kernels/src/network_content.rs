@@ -1,11 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The content client from `network_content.cpp` and `tcp_content.cpp`: metadata, dependency
 //! resolution, request/cancellation/completion and download state, packet dispatch and the
-//! HTTP transfers. Native leaves keep the socket shell, `ContentInfo` text and lists,
-//! files, decompression, timers and windows.
+//! HTTP transfers. Native leaves keep the `ContentInfo` text and lists, files, decompression,
+//! timers and windows.
 //!
 //! The process-wide state is borrowed only inside `with`; every leaf runs after that borrow
-//! ends, because sockets, callbacks and errors can reenter these entries. Record pointers are
+//! ends, because sockets, callbacks and errors can reenter these entries. The socket is a static of
+//! its own, which only the functions of `network_tcp.rs` reach, by its address. Record pointers are
 //! the `ContentInfo` base records the native owner allocates and deletes through leaves.
 #![allow(unsafe_code)]
 
@@ -19,13 +20,14 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::fios::has_scenario;
 use crate::game_state::GameState;
 use crate::http::{self, HttpCallback};
+use crate::misc::steady_clock_nanoseconds;
 use crate::network_config::{
     NETWORK_CONTENT_DESC_LENGTH, NETWORK_CONTENT_FILENAME_LENGTH, NETWORK_CONTENT_NAME_LENGTH,
     NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH, NETWORK_CONTENT_VERSION_LENGTH,
     TCP_MTU, network_content_mirror_uri_string,
 };
-use crate::network_core::{self, NetworkSocketHandler};
-use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
+use crate::network_core;
+use crate::network_tcp::{self as tcp, CloseConnection, NetworkTCPSocketHandler};
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
 use crate::os_abstraction::Socket;
 use crate::packet::{self, State as PacketState};
@@ -120,18 +122,13 @@ crate::abi::shared_records! {
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The socket shell, the records' text and lists, files and timers, which are
-    /// native.
+    /// The records' text and lists, files and timers, which are native.
     "OpenTTDContentServices" ["network_content"] => pub struct Services {
         pub callback_complete: extern "C" fn(*mut ContentCallback, u32),
         pub callback_connect: extern "C" fn(*mut ContentCallback, bool),
         pub callback_disconnect: extern "C" fn(*mut ContentCallback),
         pub callback_progress: extern "C" fn(*mut ContentCallback, *const ContentInfo, i32),
         pub callback_receive: extern "C" fn(*mut ContentCallback, *const ContentInfo),
-        /// `_network_content_client`.
-        pub client: *mut NetworkTCPSocketHandler,
-        /// `CloseSocket`.
-        pub close_socket: extern "C" fn(),
         /// `_openttd_content_version`.
         pub content_version: extern "C" fn() -> ByteSpan,
         pub dependencies: extern "C" fn(*const ContentInfo) -> IdSpan,
@@ -158,27 +155,14 @@ crate::abi::service_table! {
         pub name: extern "C" fn(*mut ContentInfo) -> *mut c_void,
         /// `_request_queue_timeout.Reset()`.
         pub queue_reset: extern "C" fn(),
-        /// Take the open socket `(intptr_t)sock`, and `Reopen()`.
-        pub socket_open: extern "C" fn(isize),
         pub string_assign: extern "C" fn(*mut c_void, *const c_void),
         pub string_empty: extern "C" fn(*const c_void) -> u8,
         /// Append an empty tag and return it.
         pub tag: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-        /// Only [`Services::tcp`] dereferences it.
-        pub tcp: *const tcp::Services,
-        /// `NetworkTCPSocketHandler::CloseConnection`.
-        pub tcp_close: extern "C" fn(),
         /// Append a record to a `ConstContentVector`.
         pub tree_push: extern "C" fn(*mut c_void, *const ContentInfo),
         pub url: extern "C" fn(*mut ContentInfo) -> *mut c_void,
         pub version: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    }
-}
-impl Services {
-    /// The TCP layer's table.
-    fn tcp(&self) -> &'static tcp::Services {
-        // SAFETY: C++ fills the field with the process-lifetime table.
-        unsafe { &*self.tcp }
     }
 }
 
@@ -221,6 +205,9 @@ static CLIENT: GameState<Client> = GameState::new(Client {
     is_connecting: false,
     last_activity: 0,
 });
+/// The `NetworkContentSocketHandler` of `_network_content_client`.
+static SOCKET: GameState<NetworkTCPSocketHandler> =
+    GameState::new(NetworkTCPSocketHandler::new(Socket::INVALID_SOCKET));
 /// `is_cancelled`, which [`HttpHandler`] gives the HTTP client.
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
@@ -239,8 +226,9 @@ fn info_mut<'a>(ci: *mut ContentInfo) -> &'a mut ContentInfo {
     unsafe { ci.as_mut() }.expect("content record")
 }
 
-fn socket(s: &Services) -> *mut NetworkSocketHandler {
-    (s.tcp().base_socket)(s.client)
+/// `_network_content_client` as a `NetworkTCPSocketHandler`.
+fn socket() -> *mut NetworkTCPSocketHandler {
+    SOCKET.get()
 }
 
 impl Client {
@@ -288,12 +276,11 @@ fn on_download_complete(s: &Services, cid: ContentID) {
     notify(|cb| (s.callback_complete)(cb, cid.base()));
 }
 
-fn new_packet(s: &Services, kind: PacketContentType, limit: usize) -> PacketState {
-    unsafe { packet::new_outgoing(socket(s), kind.to_underlying(), limit) }
+fn new_packet(kind: PacketContentType, limit: usize) -> PacketState {
+    unsafe { packet::new_outgoing(tcp::handler(socket()), kind.to_underlying(), limit) }
 }
-fn send_packet(s: &Services, mut p: PacketState) {
-    unsafe { packet::prepare_to_send(&raw mut p) };
-    (s.tcp().packet_enqueue)(s.client, &raw mut p);
+fn send_packet(p: PacketState) {
+    tcp::send_packet(socket(), p);
 }
 
 fn recv_string(
@@ -310,7 +297,7 @@ fn recv_string(
 }
 
 fn connect(s: &Services) {
-    if (s.tcp().valid)(s.client) || with(|c| c.is_connecting) {
+    if tcp::is_connected(socket()) || with(|c| c.is_connecting) {
         return;
     }
     CANCELLED.store(false, Ordering::Relaxed);
@@ -319,17 +306,17 @@ fn connect(s: &Services) {
 }
 
 fn close_connection(s: &Services) {
-    (s.tcp_close)();
-    if !(s.tcp().valid)(s.client) {
+    tcp::close_connection(socket());
+    if !tcp::is_connected(socket()) {
         return;
     }
-    (s.close_socket)();
+    tcp::close_socket(socket());
     on_disconnect(s);
 }
 
 fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
     let kind = PacketContentType::from_underlying(unsafe { packet::recv_uint8(p) });
-    let quit = network_core::has_client_quit(socket(s));
+    let quit = network_core::has_client_quit(tcp::handler(socket()));
     match if quit {
         PacketContentType::PACKET_CONTENT_END
     } else {
@@ -366,30 +353,13 @@ fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
     }
 }
 
-/// `NetworkTCPSocketHandler::ReceivePacket` using the integrated TCP and packet owners.
-fn receive_packet(s: &Services) -> *mut Packet {
-    match unsafe {
-        tcp::receive_packet(tcp::Context {
-            services: s.tcp(),
-            socket: s.client,
-        })
-    } {
-        tcp::Receive::None => std::ptr::null_mut(),
-        tcp::Receive::Close => {
+/// `ReceivePacket`, with this owner's virtual close.
+fn receive_packet(s: &Services) -> Option<PacketState> {
+    match tcp::receive_packet(socket()) {
+        Ok(p) => p,
+        Err(CloseConnection) => {
             close_connection(s);
-            std::ptr::null_mut()
-        }
-        tcp::Receive::Ready => {
-            let p = (s.tcp().receive_packet)(s.client);
-            if !unsafe { packet::prepare_to_read(p) } {
-                debug!(
-                    net,
-                    0, "Invalid packet received (too small / decryption error)"
-                );
-                close_connection(s);
-                return std::ptr::null_mut();
-            }
-            (s.tcp().receive_take)(s.client)
+            None
         }
     }
 }
@@ -408,13 +378,10 @@ fn receive_packets(s: &Services) -> bool {
         if i == 0 {
             break;
         }
-        let p = receive_packet(s);
-        if p.is_null() {
+        let Some(mut p) = receive_packet(s) else {
             break;
-        }
-        let cont = handle_packet(s, (s.tcp().packet_record)(p));
-        tcp::destroy_packet(s.tcp(), p);
-        if !cont {
+        };
+        if !handle_packet(s, &raw mut p) {
             return true;
         }
     }
@@ -546,7 +513,6 @@ fn request_content_list_type(s: &Services, kind: ContentType) {
     connect(s);
 
     let mut p = new_packet(
-        s,
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_LIST,
         crate::network_config::COMPAT_MTU,
     );
@@ -559,7 +525,7 @@ fn request_content_list_type(s: &Services, kind: ContentType) {
     // metadata compatibility list filters that branch; web-interface listing is
     // requested through an issue at https://github.com/OpenTTD/bananas-api.
     // For example: Send_string("patchpack"), Send_string(patchpack_content_version).
-    send_packet(s, p);
+    send_packet(p);
 }
 
 fn request_content_list_ids(s: &Services, content_ids: &[ContentID]) {
@@ -570,13 +536,13 @@ fn request_content_list_ids(s: &Services, content_ids: &[ContentID]) {
     connect(s);
 
     for chunk in content_ids.chunks(MAX_CONTENT_IDS_PER_PACKET) {
-        let mut p = new_packet(s, PacketContentType::PACKET_CONTENT_CLIENT_INFO_ID, TCP_MTU);
+        let mut p = new_packet(PacketContentType::PACKET_CONTENT_CLIENT_INFO_ID, TCP_MTU);
         #[allow(clippy::cast_possible_truncation)]
         p.send_uint16(chunk.len() as u16);
         for &id in chunk {
             p.send_uint32(id.base());
         }
-        send_packet(s, p);
+        send_packet(p);
     }
 }
 
@@ -606,7 +572,7 @@ fn request_content_list_vector(s: &Services, cv: *mut c_void, send_md5sum: bool)
     } else {
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_EXTID
     };
-    let mut p = new_packet(s, kind, TCP_MTU);
+    let mut p = new_packet(kind, TCP_MTU);
     #[allow(clippy::cast_possible_truncation)]
     p.send_uint8(count as u8);
     for i in 0..count {
@@ -617,7 +583,7 @@ fn request_content_list_vector(s: &Services, cv: *mut c_void, send_md5sum: bool)
             p.send_bytes(&ci.md5sum);
         }
     }
-    send_packet(s, p);
+    send_packet(p);
 
     for i in 0..count {
         let ci = info((s.list_get)(cv, i));
@@ -686,13 +652,13 @@ fn download_selected_content_fallback(s: &Services, content: &[ContentID]) {
     connect(s);
 
     for chunk in content.chunks(MAX_CONTENT_IDS_PER_PACKET) {
-        let mut p = new_packet(s, PacketContentType::PACKET_CONTENT_CLIENT_CONTENT, TCP_MTU);
+        let mut p = new_packet(PacketContentType::PACKET_CONTENT_CLIENT_CONTENT, TCP_MTU);
         #[allow(clippy::cast_possible_truncation)]
         p.send_uint16(chunk.len() as u16);
         for &id in chunk {
             p.send_uint32(id.base());
         }
-        send_packet(s, p);
+        send_packet(p);
     }
 }
 
@@ -1112,7 +1078,7 @@ fn request_queued_content_info(s: &Services) {
     }
 
     // Wait until data briefly stops arriving before making the request.
-    if (s.tcp().now)() <= with(|c| c.last_activity).wrapping_add(CONTENT_QUEUE_TIMEOUT) {
+    if steady_clock_nanoseconds() <= with(|c| c.last_activity).wrapping_add(CONTENT_QUEUE_TIMEOUT) {
         (s.queue_reset)();
         return;
     }
@@ -1298,14 +1264,21 @@ fn check_dependency_state(s: &Services, ci: *mut ContentInfo) {
 }
 
 /// Construction of `_network_content_client`.
-fn init(s: &Services) {
-    let now = (s.tcp().now)();
+fn init() {
+    let now = steady_clock_nanoseconds();
     with(|c| c.last_activity = now);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_init(s: &Services) {
-    init(s);
+pub extern "C" fn openttd_rust_content_init() {
+    init();
+}
+
+/// Destruction of `_network_content_client`: the socket is closed, and no callback hears of it.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_content_end() {
+    SOCKET.put(NetworkTCPSocketHandler::new(Socket::INVALID_SOCKET));
 }
 
 #[unsafe(no_mangle)]
@@ -1334,8 +1307,10 @@ impl NetworkContentConnecter {
     /// `OnConnect`.
     pub(crate) fn on_connect(&self, sock: Socket) {
         let s = self.services();
-        (s.socket_open)(sock.to_service());
-        let now = (s.tcp().now)();
+        native_assert!(!tcp::is_connected(socket()));
+        tcp::set_sock(socket(), sock);
+        network_core::reopen(tcp::handler(socket()));
+        let now = steady_clock_nanoseconds();
         with(|c| {
             c.last_activity = now;
             c.is_connecting = false;
@@ -1360,32 +1335,23 @@ pub extern "C" fn openttd_rust_content_cancel(s: &Services) {
 }
 
 fn send_receive(s: &Services) {
-    if !(s.tcp().valid)(s.client) || with(|c| c.is_connecting) {
+    if !tcp::is_connected(socket()) || with(|c| c.is_connecting) {
         return;
     }
 
     // Close the connection after inactivity; HTTP downloads can still be pending.
-    if (s.tcp().now)() > with(|c| c.last_activity).wrapping_add(IDLE_TIMEOUT) {
+    if steady_clock_nanoseconds() > with(|c| c.last_activity).wrapping_add(IDLE_TIMEOUT) {
         close_connection(s);
         return;
     }
 
     // Activity counts once a packet arrives, not on every attempt.
-    if (s.tcp().can_send_receive)(s.client) && receive_packets(s) {
-        let now = (s.tcp().now)();
+    if tcp::can_send_receive(socket()) && receive_packets(s) {
+        let now = steady_clock_nanoseconds();
         with(|c| c.last_activity = now);
     }
 
-    if unsafe {
-        tcp::send_packets(
-            tcp::Context {
-                services: s.tcp(),
-                socket: s.client,
-            },
-            false,
-        )
-    } == tcp::Send::Close
-    {
+    if tcp::send_packets(socket(), false) == Err(CloseConnection) {
         close_connection(s);
     }
 }

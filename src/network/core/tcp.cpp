@@ -10,17 +10,10 @@
  */
 
 #include "../../stdafx.h"
-#include "../../debug.h"
 
 #include "tcp.h"
-#include "abi-table-network_tcp.h"
 
 #include "../../safeguards.h"
-
-NetworkTCPSocketHandler::~NetworkTCPSocketHandler()
-{
-	this->CloseSocket();
-}
 
 /**
  * Close the actual socket of the connection.
@@ -29,8 +22,7 @@ NetworkTCPSocketHandler::~NetworkTCPSocketHandler()
  */
 void NetworkTCPSocketHandler::CloseSocket()
 {
-	if (this->sock != INVALID_SOCKET) closesocket(this->sock);
-	this->sock = INVALID_SOCKET;
+	openttd_rust_tcp_close_socket(this);
 }
 
 /**
@@ -41,12 +33,7 @@ void NetworkTCPSocketHandler::CloseSocket()
  */
 NetworkRecvStatus NetworkTCPSocketHandler::CloseConnection([[maybe_unused]] bool error)
 {
-	this->MarkClosed();
-	this->writable = false;
-
-	this->packet_queue.clear();
-	this->packet_recv = nullptr;
-
+	openttd_rust_tcp_close_connection(this);
 	return NETWORK_RECV_STATUS_OKAY;
 }
 
@@ -60,8 +47,8 @@ void NetworkTCPSocketHandler::SendPacket(std::unique_ptr<Packet> &&packet)
 {
 	assert(packet != nullptr);
 
-	packet->PrepareToSend();
-	this->packet_queue.push_back(std::move(packet));
+	openttd_rust_tcp_send_packet(this, packet->Record());
+	packet.reset();
 }
 
 /**
@@ -76,8 +63,8 @@ void NetworkTCPSocketHandler::SendPacket(std::unique_ptr<Packet> &&packet)
  */
 SendPacketsState NetworkTCPSocketHandler::SendPackets(bool closing_down)
 {
-	auto result = openttd_rust_tcp_send(&GetRustNetworkTcpServices(), this, closing_down);
-	if (result == OpenTTDTcpSend::Close) {
+	uint8_t result = openttd_rust_tcp_send_packets(this, closing_down);
+	if (result == RUST_TCP_CLOSE_CONNECTION) {
 		this->CloseConnection();
 		return SPS_CLOSED;
 	}
@@ -90,18 +77,13 @@ SendPacketsState NetworkTCPSocketHandler::SendPackets(bool closing_down)
  */
 std::unique_ptr<Packet> NetworkTCPSocketHandler::ReceivePacket()
 {
-	auto result = openttd_rust_tcp_receive(&GetRustNetworkTcpServices(), this);
-	if (result == OpenTTDTcpReceive::Close) {
+	OpenTTDPacketState packet{};
+	uint8_t result = openttd_rust_tcp_receive_packet(this, &packet);
+	if (result == RUST_TCP_CLOSE_CONNECTION) {
 		this->CloseConnection();
 		return nullptr;
 	}
-	if (result == OpenTTDTcpReceive::None) return nullptr;
-	if (!this->packet_recv->PrepareToRead()) {
-		Debug(net, 0, "Invalid packet received (too small / decryption error)");
-		this->CloseConnection();
-		return nullptr;
-	}
-	return std::move(this->packet_recv);
+	return result == 0 ? nullptr : std::make_unique<Packet>(packet);
 }
 
 /**
@@ -111,45 +93,5 @@ std::unique_ptr<Packet> NetworkTCPSocketHandler::ReceivePacket()
  */
 bool NetworkTCPSocketHandler::CanSendReceive()
 {
-	assert(this->sock != INVALID_SOCKET);
-
-	fd_set read_fd, write_fd;
-	struct timeval tv;
-
-	FD_ZERO(&read_fd);
-	FD_ZERO(&write_fd);
-
-	FD_SET(this->sock, &read_fd);
-	FD_SET(this->sock, &write_fd);
-
-	tv.tv_sec = tv.tv_usec = 0; // don't block at all.
-	if (select(FD_SETSIZE, &read_fd, &write_fd, nullptr, &tv) < 0) return false;
-
-	this->writable = !!FD_ISSET(this->sock, &write_fd);
-	return FD_ISSET(this->sock, &read_fd) != 0;
+	return openttd_rust_tcp_can_send_receive(this) != 0;
 }
-
-const OpenTTDNetworkTcpServices &GetRustNetworkTcpServices() noexcept
-{
-	static const OpenTTDNetworkTcpServices services{
-		.base_socket = [](NetworkTCPSocketHandler *s) noexcept -> OpenTTDNetworkSocketHandler * { return s; },
-		.can_send_receive = [](NetworkTCPSocketHandler *s) noexcept { return s->CanSendReceive(); },
-		.now = []() noexcept -> int64_t { return std::chrono::steady_clock::now().time_since_epoch().count(); },
-		.packet_delete_shell = Packet::DeleteShell,
-		.packet_enqueue = [](NetworkTCPSocketHandler *s, OpenTTDPacketState *p) noexcept { s->SendPreparedPacket(*p); },
-		.packet_record = [](Packet *p) noexcept { return p->Record(); },
-		.receive_bytes = [](NetworkTCPSocketHandler *s, uint8_t *data, size_t size) noexcept -> intptr_t { return SocketReceiver{s->sock}(std::span(data, size)); },
-		.receive_create = [](NetworkTCPSocketHandler *s, OpenTTDPacketState *state) noexcept { s->packet_recv = std::make_unique<Packet>(*state); return s->packet_recv->Record(); },
-		.receive_packet = [](NetworkTCPSocketHandler *s) noexcept -> OpenTTDPacketState * { return s->packet_recv == nullptr ? nullptr : s->packet_recv->Record(); },
-		.receive_take = [](NetworkTCPSocketHandler *s) noexcept { return s->packet_recv.release(); },
-		.send_bytes = [](NetworkTCPSocketHandler *s, const uint8_t *data, size_t size) noexcept -> intptr_t { return SocketSender{s->sock}(std::span(data, size)); },
-		.send_front = [](NetworkTCPSocketHandler *s) noexcept -> OpenTTDPacketState * { return s->packet_queue.empty() ? nullptr : s->packet_queue.front()->Record(); },
-		.send_pop = [](NetworkTCPSocketHandler *s) noexcept { Packet::DeleteShell(s->packet_queue.front().release()); s->packet_queue.pop_front(); },
-		.valid = [](const NetworkTCPSocketHandler *s) noexcept { return s->IsConnected(); },
-		.writable = [](const NetworkTCPSocketHandler *s) noexcept { return s->writable; },
-	};
-	return services;
-}
-#include "../../rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDNetworkTcpServices.hpp"
-bool CheckAbi_network_tcp() { return AbiServicesComplete(GetRustNetworkTcpServices()); }

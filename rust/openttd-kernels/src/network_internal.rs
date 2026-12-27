@@ -105,6 +105,23 @@ impl NetworkJoinStatus {
     pub const NETWORK_JOIN_STATUS_END: Self = Self(7);
 }
 
+/// `GetBindAddresses`: get the addresses to bind to. `port` is the port to bind to.
+#[expect(unsafe_code, reason = "reads the process-wide list")]
+pub(crate) fn get_bind_addresses(port: u16) -> Vec<NetworkAddress> {
+    // SAFETY: The game-state mutex serializes the static; the borrow ends with the copies.
+    let bind_list = unsafe { &*NETWORK_BIND_LIST.get() };
+    let mut addresses: Vec<_> = bind_list
+        .iter()
+        .map(|iter| NetworkAddress::new(iter, port, AF_UNSPEC))
+        .collect();
+
+    /* No address, so bind to everything. */
+    if addresses.is_empty() {
+        addresses.push(NetworkAddress::new(b"", port, AF_UNSPEC));
+    }
+    addresses
+}
+
 /// `ShowNetworkError` (`network.cpp`): there was a non-recoverable error, drop back to the main
 /// menu with a nice error.
 pub(crate) fn show_network_error(error_string: StringID) {

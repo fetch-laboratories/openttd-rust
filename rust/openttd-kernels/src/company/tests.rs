@@ -1137,12 +1137,15 @@ mod startup_tests {
         unsafe_code,
         reason = "reads the packet and the fixture's live vehicle record"
     )]
-    extern "C" fn enqueue(
+    fn queued(
         _: *mut crate::network_tcp::NetworkTCPSocketHandler,
-        p: *mut crate::packet::State,
+        event: &crate::network_tcp::testing::Event<'_>,
     ) {
-        // SAFETY: The live packet the sender passes.
-        let packet = unsafe { std::slice::from_raw_parts((*p).data, (*p).size) };
+        let crate::network_tcp::testing::Event::Queued(p) = event else {
+            panic!("no connection closes");
+        };
+        // SAFETY: The live packet's initialized bytes.
+        let packet = unsafe { std::slice::from_raw_parts(p.data, p.size) };
         if packet[4] == Commands::CMD_CHANGE_COMPANY_SETTING.to_underlying() {
             // `SyncCompanySettings` sends the one setting whose client value is no default.
             assert_eq!(packet[3], ID);
@@ -1262,13 +1265,10 @@ mod startup_tests {
             ..NETWORK_COMMAND
         });
         NETWORK.set(command);
+        crate::network_tcp::testing::observe(queued);
         FRAME.set(leak(crate::network_frame::Services {
             command,
             client_game,
-            tcp: leak(crate::network_tcp::Services {
-                packet_enqueue: enqueue,
-                ..crate::network_tcp::Services::TEST_TABLE
-            }),
             ..NETWORK_FRAME
         }));
         crate::command_post::bind(leak(crate::command_post::Services {

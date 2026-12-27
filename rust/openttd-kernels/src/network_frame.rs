@@ -13,6 +13,7 @@ use crate::console_type::CC_WARNING;
 use crate::debug::{Bytes, SignedHex, debug};
 use crate::game_state::GameState;
 use crate::gfx_type::MILLISECONDS_PER_TICK;
+use crate::misc::steady_clock_nanoseconds;
 use crate::network_client::ServerStatus;
 use crate::network_command::next_client;
 use crate::network_core;
@@ -93,20 +94,11 @@ crate::abi::service_table! {
         pub query_close: extern "C" fn(*mut c_void, u8) -> u8,
         /// The developer-only `DEBUG_DUMP_COMMANDS` replay.
         pub replay_commands: extern "C" fn(),
-        /// Accept the connection `server_accept_next` found, under the given client ID.
-        pub server_accept: extern "C" fn(*mut crate::session::OpenTTDSessionFrame, u32) -> bool,
-        /// Whether another connection waits on the listener.
-        pub server_accept_next: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> socket::Poll,
-        /// `NetworkClientSocket::SelectReceive`: whether any socket is ready.
-        pub server_poll: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> socket::Poll,
-        /// Whether `SelectReceive` found this client readable; stores whether it is writable.
-        pub server_poll_client: extern "C" fn(*mut crate::session::OpenTTDSessionFrame, *mut socket::GameSocket) -> bool,
-        /// Release the frame's poll results.
-        pub server_poll_end: extern "C" fn(*mut crate::session::OpenTTDSessionFrame),
+        /// `ServerNetworkGameSocketHandler::AcceptConnection(s, address)`, for the client that gets
+        /// the given ID.
+        pub server_accept: extern "C" fn(isize, *const crate::address::NetworkAddress, u32),
         /// Delete a native socket handler.
         pub socket_delete: extern "C" fn(*mut c_void),
-        /// The TCP table.
-        pub tcp: &'static crate::network_tcp::Services = &crate::network_tcp::Services::TEST_TABLE,
     }
 }
 
@@ -132,11 +124,9 @@ pub(crate) fn packet_new(game: *mut socket::GameSocket, kind: PacketGameType) ->
         )
     }
 }
-pub(crate) fn packet_send(s: &Services, game: *mut socket::GameSocket, p: &mut PacketState) {
-    unsafe {
-        packet::prepare_to_send(p);
-    }
-    (s.tcp.packet_enqueue)(socket::tcp(game), p);
+/// `SendPacket(p)`.
+pub(crate) fn packet_send(game: *mut socket::GameSocket, p: PacketState) {
+    crate::network_tcp::send_packet(socket::tcp(game), p);
 }
 pub(crate) fn packet_send_string(p: &mut PacketState, text: crate::services::ByteSpan) {
     let bytes = unsafe { crate::utf8::borrow(text.data, text.size) };
@@ -228,7 +218,6 @@ pub(crate) unsafe fn calculate_lag(sync: *const SocketSync) -> u32 {
 /// # Safety
 /// `game` is a live server-side socket and `sync` its record.
 pub(crate) unsafe fn send_frame(
-    s: &Services,
     game: *mut socket::GameSocket,
     sync: *mut SocketSync,
 ) -> NetworkRecvStatus {
@@ -245,7 +234,7 @@ pub(crate) unsafe fn send_frame(
         p.send_uint8(read_field!(sync, last_token));
     }
 
-    packet_send(s, game, &mut p);
+    packet_send(game, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -262,7 +251,7 @@ pub(crate) fn send_sync(s: &Services, game: *mut socket::GameSocket) -> NetworkR
     let mut p = packet_new(game, PacketGameType::PACKET_SERVER_SYNC);
     p.send_uint32(frame_counter());
     p.send_uint32(state!(sync_seed_1));
-    packet_send(s, game, &mut p);
+    packet_send(game, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -354,7 +343,7 @@ fn send_ack(s: &Services) -> NetworkRecvStatus {
     p.send_uint32(frame_counter());
     let sync = socket::sync((s.client_game)());
     p.send_uint8(read_field!(sync, token));
-    packet_send(s, game, &mut p);
+    packet_send(game, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -556,7 +545,8 @@ fn server_tick(s: &Services, send_frame: bool) {
         // SAFETY: The record of a live socket.
         let lag = unsafe { calculate_lag(sync) };
         let within = |milliseconds: u32| {
-            last_packet + i64::from(milliseconds) * NANOSECONDS_PER_MILLISECOND > (s.tcp.now)()
+            last_packet + i64::from(milliseconds) * NANOSECONDS_PER_MILLISECOND
+                > steady_clock_nanoseconds()
         };
         // SAFETY: The socket is live, and its address does not change.
         let client_ip = || Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) });
@@ -641,14 +631,14 @@ fn server_tick(s: &Services, send_frame: bool) {
                 /* Send every two seconds a packet to the client, to make sure
                  * it knows the server is still there; just someone else is
                  * still receiving the map. */
-                if (s.tcp.now)() > last_packet + 2000 * NANOSECONDS_PER_MILLISECOND {
+                if steady_clock_nanoseconds() > last_packet + 2000 * NANOSECONDS_PER_MILLISECOND {
                     crate::network_connection::send_wait(s, socket);
                     /* We need to reset the timer, as otherwise we will be
                      * spamming the client. Strictly speaking this variable
                      * tracks when we last received a packet from the client,
                      * but as it is waiting, it will not send us any till we
                      * start sending them data. */
-                    socket::set_last_packet(socket, (s.tcp.now)());
+                    socket::set_last_packet(socket, steady_clock_nanoseconds());
                 }
             }
 
@@ -720,7 +710,7 @@ fn server_tick(s: &Services, send_frame: bool) {
             /* Send an updated _frame_counter_max to the client */
             if send_frame {
                 // SAFETY: The live socket and its record.
-                unsafe { self::send_frame(s, game, sync) };
+                unsafe { self::send_frame(game, sync) };
             }
 
             /* Send a sync-check packet */

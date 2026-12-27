@@ -46,7 +46,7 @@ static struct DeferredNetworkSockets {
  */
 NetworkGameSocketHandler::NetworkGameSocketHandler(SOCKET s, uint8_t role) : NetworkTCPSocketHandler(s),
 		OpenTTDNetworkSocketSync{.receive_limit = 0, .last_frame = _frame_counter, .last_frame_server = _frame_counter, .last_token_frame = 0, .lag_test = 0, .last_token = 0, .token = 0},
-		OpenTTDNetworkGameSocket{.base = this, .game = this, .incoming = &this->incoming_queue, .info = nullptr, .last_packet_ns = std::chrono::steady_clock::now().time_since_epoch().count(), .outgoing = nullptr, .pending = false, .role = role, .savegame = nullptr, .server = nullptr, .status = 0, .sync = this, .tcp = this} {}
+		OpenTTDNetworkGameSocket{.base = &this->handler, .game = this, .incoming = &this->incoming_queue, .info = nullptr, .last_packet_ns = std::chrono::steady_clock::now().time_since_epoch().count(), .outgoing = nullptr, .pending = false, .role = role, .savegame = nullptr, .server = nullptr, .status = 0, .sync = this, .tcp = this} {}
 static_assert(std::is_same_v<std::chrono::steady_clock::duration, std::chrono::nanoseconds>);
 
 /**
@@ -75,10 +75,11 @@ NetworkRecvStatus NetworkGameSocketHandler::ReceivePackets()
 }
 
 template <typename T, NetworkRecvStatus (T::*Handler)(Packet &)>
-static uint8_t ReceiveGamePacket(OpenTTDNetworkGameSocket *socket, Packet *packet, OpenTTDSessionFrame *frame) noexcept
+static uint8_t ReceiveGamePacket(OpenTTDNetworkGameSocket *socket, OpenTTDPacketState *state, OpenTTDSessionFrame *frame) noexcept
 {
+	Packet packet(*state);
 	NetworkRecvStatus result = NETWORK_RECV_STATUS_OKAY;
-	SessionException(frame, [&] { result = (static_cast<T *>(static_cast<NetworkGameSocketHandler *>(socket->game))->*Handler)(*packet); });
+	SessionException(frame, [&] { result = (static_cast<T *>(static_cast<NetworkGameSocketHandler *>(socket->game))->*Handler)(packet); });
 	return result;
 }
 

@@ -184,8 +184,8 @@ static NETWORK_SERVER_NAME: GameState<NativeVec<u8>> = GameState::new(NativeVec:
 /// A packet of `kind` with no payload, sent to the server.
 fn send_empty(f: &FrameServices, kind: PacketGameType) -> NetworkRecvStatus {
     let my_client = (f.client_game)();
-    let mut p = packet_new(my_client, kind);
-    packet_send(f, my_client, &mut p);
+    let p = packet_new(my_client, kind);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -208,7 +208,7 @@ pub(crate) fn send_join(s: &Services, f: &FrameServices) -> NetworkRecvStatus {
         f.command.company.shared,
     ));
     p.send_uint32(crate::rev::revision(f.command.company.shared).newgrf_version);
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -224,7 +224,7 @@ pub(crate) fn send_identify(s: &Services, f: &FrameServices) -> NetworkRecvStatu
         crate::owned_bytes::span(&settings_client().network.client_name),
     ); // Client name
     p.send_uint8(join_company(s).base()); // PlayAs
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -268,7 +268,7 @@ pub(crate) fn send_error(f: &FrameServices, errorno: NetworkErrorCode) -> Networ
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_ERROR);
 
     p.send_uint8(errorno.to_underlying());
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -306,7 +306,7 @@ fn send_chat(
     p.send_string(msg);
     p.send_uint64(data.cast_unsigned());
 
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -319,7 +319,7 @@ fn send_set_name(f: &FrameServices, name: &[u8]) -> NetworkRecvStatus {
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_SET_NAME);
 
     p.send_string(name);
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -332,7 +332,7 @@ fn send_rcon(f: &FrameServices, pass: &[u8], command: &[u8]) -> NetworkRecvStatu
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_RCON);
     p.send_string(pass);
     p.send_string(command);
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -344,7 +344,7 @@ fn send_move(f: &FrameServices, company: CompanyID) -> NetworkRecvStatus {
     let my_client = (f.client_game)();
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_MOVE);
     p.send_uint8(company.base());
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -781,7 +781,7 @@ pub(crate) fn receive_server_map_done(
     (s.map_release)(socket::shell(game));
 
     /* Long savegame loads shouldn't affect the lag calculation! */
-    socket::set_last_packet(game, (f.tcp.now)());
+    socket::set_last_packet(game, crate::misc::steady_clock_nanoseconds());
 
     if !load_success {
         show_error_message(
@@ -1620,7 +1620,7 @@ pub(crate) fn close_connection(
         return status;
     }
 
-    native_assert!((f.tcp.valid)(socket::tcp(game)));
+    native_assert!(crate::network_tcp::is_connected(socket::tcp(game)));
 
     if !crate::network_frame::socket_has_quit(game) {
         debug!(
@@ -1630,7 +1630,7 @@ pub(crate) fn close_connection(
             (f.dispatch.client_id)(game)
         );
 
-        socket::send_closing(f, game);
+        socket::send_closing(game);
 
         /* Wait a number of ticks so our leave message can reach the server.
          * This is especially needed for Windows servers as they seem to get
@@ -1742,7 +1742,7 @@ pub(crate) fn check_connection(f: &FrameServices, game: *mut socket::GameSocket)
     }
 
     /* 5 seconds are roughly twice the server's "you're slow" threshold (1 game day). */
-    let lag = (f.tcp.now)().wrapping_sub(socket::last_packet(game));
+    let lag = crate::misc::steady_clock_nanoseconds().wrapping_sub(socket::last_packet(game));
     if lag < 5 * SECONDS {
         return;
     }

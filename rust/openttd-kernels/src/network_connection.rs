@@ -83,6 +83,9 @@ crate::abi::service_table! {
         /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
         /// changes.
         pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
+        /// `ServerNetworkGameSocketHandler::CanAllocateItem()`, which also arms the assertion of
+        /// the allocation that follows.
+        pub server_can_allocate: extern "C" fn() -> u8,
     }
 }
 
@@ -233,7 +236,7 @@ pub(crate) fn send_welcome(
 
     let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_WELCOME);
     p.send_uint32((f.dispatch.client_id)(socket));
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
 
     /* Transmit info about all the active clients */
     let mut cursor = 0;
@@ -278,7 +281,7 @@ pub(crate) fn send_wait(f: &FrameServices, socket: *mut socket::GameSocket) -> N
     let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_WAIT);
     #[allow(clippy::cast_possible_truncation)]
     p.send_uint8(waiting as u8);
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -362,7 +365,7 @@ pub(crate) fn send_map(
         /* Now send the _frame_counter and how many packets are coming */
         let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_MAP_BEGIN);
         p.send_uint32(crate::network_frame::frame_counter());
-        packet_send(f, socket, &mut p);
+        packet_send(socket, p);
 
         unsafe {
             crate::network_command::sync_command_queue(socket::outgoing(socket));
@@ -384,7 +387,7 @@ pub(crate) fn send_map(
     }
 
     if server::status(socket) == ClientStatus::STATUS_MAP
-        && server::transfer_to_network_queue(f, socket)
+        && server::transfer_to_network_queue(socket)
     {
         debug!(
             net,
@@ -518,7 +521,7 @@ pub(crate) fn receive_map_ok(
                 socket::outgoing(socket),
             );
         };
-        unsafe { crate::network_frame::send_frame(f, socket, socket::sync(socket)) };
+        unsafe { crate::network_frame::send_frame(socket, socket::sync(socket)) };
         crate::network_frame::send_sync(f, socket);
 
         /* This is the frame the client receives
@@ -622,7 +625,7 @@ pub(crate) fn send_newgrf_check(
         }
     }
 
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -687,7 +690,7 @@ fn send_game_info(f: &FrameServices, socket: *mut socket::GameSocket) -> Network
     };
     network_game_info::serialize_current_network_game_info(f, &mut p, true);
 
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -925,7 +928,7 @@ pub(crate) fn send_error(
     if reason.size != 0 {
         packet_send_string(&mut p, reason);
     }
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
 
     let strid = get_network_error_msg(error);
 
@@ -1047,7 +1050,7 @@ pub(crate) fn send_error_quit(
     p.send_uint32(client_id.to_underlying());
     p.send_uint8(errorno.to_underlying());
 
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -1070,7 +1073,7 @@ pub(crate) fn send_quit(
 
     p.send_uint32(client_id.to_underlying());
 
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -1093,7 +1096,7 @@ pub(crate) fn send_join(
 
     p.send_uint32(client_id.to_underlying());
 
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -1109,8 +1112,8 @@ pub(crate) fn send_shutdown(
         (f.dispatch.client_id)(socket)
     );
 
-    let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_SHUTDOWN);
-    packet_send(f, socket, &mut p);
+    let p = packet_new(socket, PacketGameType::PACKET_SERVER_SHUTDOWN);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -1126,8 +1129,8 @@ pub(crate) fn send_new_game(
         (f.dispatch.client_id)(socket)
     );
 
-    let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_NEWGAME);
-    packet_send(f, socket, &mut p);
+    let p = packet_new(socket, PacketGameType::PACKET_SERVER_NEWGAME);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -1278,7 +1281,7 @@ pub(crate) fn close_connection(
      * connection. This handles that case gracefully without having to make
      * that code any more complex or more aware of the validity of the socket.
      */
-    if socket::pending(socket) || !(f.tcp.valid)(socket::tcp(socket)) {
+    if socket::pending(socket) || !crate::network_tcp::is_connected(socket::tcp(socket)) {
         return status;
     }
 
@@ -1348,7 +1351,7 @@ pub(crate) fn close_connection(
             .write(s.clients_connected.read().wrapping_sub(1));
     };
 
-    socket::send_closing(f, socket);
+    socket::send_closing(socket);
 
     socket::defer(socket);
 

@@ -13,10 +13,9 @@
 //! handlers live from [`network_udp_initialize`] to the next [`network_udp_close`], and nothing
 //! that handles a packet reaches either. Each `SAFETY` line below cites this contract.
 
-use crate::address::NetworkAddress;
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
-use crate::os_abstraction::system::AF_UNSPEC;
+use crate::network_internal::get_bind_addresses;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::udp::{self, NetworkUDPSocketHandler, PacketUDPType, Side};
@@ -90,23 +89,6 @@ fn network_udp_search_game() {
     network_udp_broad_cast(handler(&UDP_CLIENT));
     // SAFETY: The module's contract; one store.
     unsafe { *NETWORK_UDP_BROADCAST.get() = 300 }; // Stay searching for 300 ticks
-}
-
-/// `GetBindAddresses`: get the addresses to bind to. `port` is the port to bind to.
-#[expect(unsafe_code, reason = "reads the process-wide list")]
-fn get_bind_addresses(port: u16) -> Vec<NetworkAddress> {
-    // SAFETY: The module's contract; the borrow ends with the copies.
-    let bind_list = unsafe { &*crate::network_internal::NETWORK_BIND_LIST.get() };
-    let mut addresses: Vec<_> = bind_list
-        .iter()
-        .map(|iter| NetworkAddress::new(iter, port, AF_UNSPEC))
-        .collect();
-
-    /* No address, so bind to everything. */
-    if addresses.is_empty() {
-        addresses.push(NetworkAddress::new(b"", port, AF_UNSPEC));
-    }
-    addresses
 }
 
 /// `NetworkUDPInitialize`: initialize the whole UDP bit.

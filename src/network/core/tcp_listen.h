@@ -37,7 +37,7 @@ public:
 		/* Check if the client is banned. */
 		for (const auto &entry : _network_ban_list) {
 			if (address.IsInNetmask(RustBytesView(entry))) {
-				Packet p(nullptr, Tban_packet);
+				Packet p(static_cast<NetworkSocketHandler *>(nullptr), Tban_packet);
 				p.PrepareToSend();
 
 				Debug(net, 2, "[{}] Banned ip tried to join ({}), refused", Tsocket::GetName(), RustBytesView(entry));
@@ -54,7 +54,7 @@ public:
 		if (!Tsocket::AllowConnection()) {
 			/* No more clients allowed?
 			 * Send to the client that we are full! */
-			Packet p(nullptr, Tfull_packet);
+			Packet p(static_cast<NetworkSocketHandler *>(nullptr), Tfull_packet);
 			p.PrepareToSend();
 
 			if (p.TransferOut(SocketSender{s}) < 0) {
@@ -72,49 +72,33 @@ public:
 	 * Accepts clients from the sockets.
 	 * @param ls Socket to accept clients from.
 	 */
-	static SOCKET AcceptOne(SOCKET ls, NetworkAddress &address)
+	static void AcceptClient(SOCKET ls)
 	{
 		for (;;) {
 			struct sockaddr_storage sin{};
 			socklen_t sin_len = sizeof(sin);
 			SOCKET s = accept(ls, (struct sockaddr*)&sin, &sin_len);
-			if (s == INVALID_SOCKET) return s;
+			if (s == INVALID_SOCKET) return;
+
 			SetNonBlocking(s); // XXX error handling?
-			address = NetworkAddress(sin, sin_len);
+
+			NetworkAddress address(sin, sin_len);
 			Debug(net, 3, "[{}] Client connected from {} on frame {}", Tsocket::GetName(), address.GetHostname(), _frame_counter);
+
 			SetNoDelay(s); // XXX error handling?
-			if (Tsocket::ValidateClient(s, address)) return s;
-		}
-	}
 
-	static void AcceptClient(SOCKET ls)
-	{
-		NetworkAddress address;
-		for (SOCKET s; (s = AcceptOne(ls, address)) != INVALID_SOCKET;) Tsocket::AcceptConnection(s, address);
-	}
-
-	/** Resume ready listeners after the caller allocates each accepted client's identity. */
-	static SOCKET AcceptReady(fd_set &read_fd, size_t &listener, NetworkAddress &address)
-	{
-		auto it = sockets.begin();
-		std::advance(it, listener);
-		while (it != sockets.end()) {
-			if (FD_ISSET(it->first, &read_fd)) {
-				SOCKET s = AcceptOne(it->first, address);
-				if (s != INVALID_SOCKET) return s;
-			}
-			++it;
-			++listener;
+			if (!Tsocket::ValidateClient(s, address)) continue;
+			Tsocket::AcceptConnection(s, address);
 		}
-		return INVALID_SOCKET;
 	}
 
 	/**
-	 * Build descriptor sets, select and accept ready listener sockets.
+	 * Handle the receiving of packets.
 	 * @return true if everything went okay.
 	 */
-	static bool SelectReceive(fd_set &read_fd, fd_set &write_fd)
+	static bool Receive()
 	{
+		fd_set read_fd, write_fd;
 		struct timeval tv;
 
 		FD_ZERO(&read_fd);
@@ -134,26 +118,10 @@ public:
 		tv.tv_sec = tv.tv_usec = 0; // don't block at all.
 		if (select(FD_SETSIZE, &read_fd, &write_fd, nullptr, &tv) < 0) return false;
 
-		return true;
-	}
-
-	static bool PrepareReceive(fd_set &read_fd, fd_set &write_fd)
-	{
-		if (!SelectReceive(read_fd, write_fd)) return false;
-
 		/* accept clients.. */
 		for (auto &s : sockets) {
 			if (FD_ISSET(s.first, &read_fd)) AcceptClient(s.first);
 		}
-
-		return true;
-	}
-
-	/** Handle the receiving of admin packets. */
-	static bool Receive()
-	{
-		fd_set read_fd, write_fd;
-		if (!PrepareReceive(read_fd, write_fd)) return false;
 
 		/* read stuff from clients */
 		for (Tsocket *cs : Tsocket::Iterate()) {

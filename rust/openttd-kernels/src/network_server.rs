@@ -10,6 +10,7 @@
 //! the client list; a borrowed name ends before its client is renamed. The filter end of
 //! [`PacketWriter`] alone runs without the game-state mutex, on the thread that saves.
 
+use crate::address::{NetworkAddress, SocketList};
 use crate::command::PostedCommand;
 use crate::company::{CmdCompanyAllowListCtrl, CmdCompanyCtrl, CompanyRef};
 use crate::company_base;
@@ -24,6 +25,7 @@ use crate::console_func::{iconsole_cmd_exec, iconsole_print};
 use crate::console_type::{CC_DEFAULT, CC_INFO, CC_WARNING};
 use crate::debug::{Bytes, SignedHex, debug, format};
 use crate::fileio_type::AbstractFileType;
+use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::network_base::ClientInfoRef;
 use crate::network_command::{CommandCallback, next_client};
@@ -37,12 +39,14 @@ use crate::network_frame::{
 };
 use crate::network_internal::{MessageName, network_text_message};
 use crate::network_socket::{self as socket, GameSocket};
+use crate::network_tcp::NetworkTCPSocketHandler;
 use crate::network_type::{
     ClientID, DestType, MAX_CLIENTS, NetworkAction, NetworkErrorCode, NetworkRecvStatus,
     NetworkVehicleType, authorized_keys_contain,
 };
 use crate::openttd::SwitchMode;
-use crate::packet::{self, State as PacketState};
+use crate::os_abstraction::Socket;
+use crate::packet::{self, PacketType, State as PacketState};
 use crate::saveload::control::wait_till_saved;
 use crate::saveload::saveload_filter::{SaveFilter, SaveLoadError};
 use crate::services::ByteSpan;
@@ -56,6 +60,7 @@ use crate::table::strings::{
 };
 use crate::tcp_admin::AdminUpdateFrequency;
 use crate::tcp_game::PacketGameType;
+use crate::tcp_listen::TCPListenHandler;
 use crate::timer_game_common::{
     ConsoleException, IntervalTimer, Priority, TPeriod, Trigger, calendar_year, economy_date,
     economy_date_fract,
@@ -180,7 +185,7 @@ pub(crate) fn send_client_info(
         packet_send_string(&mut p, ci.client_name());
         packet_send_string(&mut p, ci.public_key());
 
-        packet_send(f, cs, &mut p);
+        packet_send(cs, p);
     }
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -222,7 +227,7 @@ pub(crate) fn send_chat(
     p.send_string(msg);
     p.send_uint64(data.cast_unsigned());
 
-    packet_send(f, cs, &mut p);
+    packet_send(cs, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -258,7 +263,7 @@ fn send_external_chat(
     p.send_string(user);
     p.send_string(msg);
 
-    packet_send(f, cs, &mut p);
+    packet_send(cs, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -281,7 +286,7 @@ fn send_rcon_result(
 
     p.send_uint16(colour.to_underlying());
     p.send_string(command);
-    packet_send(f, cs, &mut p);
+    packet_send(cs, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -305,7 +310,7 @@ fn send_move(
 
     p.send_uint32(client_id.to_underlying());
     p.send_uint8(company_id.base());
-    packet_send(f, cs, &mut p);
+    packet_send(cs, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -324,7 +329,7 @@ pub(crate) fn send_config_update(f: &FrameServices, cs: *mut GameSocket) -> Netw
 
     p.send_uint8(network.max_companies.get());
     packet_send_string(&mut p, crate::owned_bytes::span(&network.server_name));
-    packet_send(f, cs, &mut p);
+    packet_send(cs, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -683,7 +688,7 @@ impl PacketWriter {
     /// holding the lock on our mutex. `cs` is the network socket we're writing to. True iff the
     /// last packet of the map has been sent.
     #[expect(unsafe_code, reason = "reads a packet's type behind its MAC")]
-    fn transfer_to_network_queue(&self, f: &FrameServices, cs: *mut GameSocket) -> bool {
+    fn transfer_to_network_queue(&self, cs: *mut GameSocket) -> bool {
         /* Check for the queue being empty or not, without the lock on our mutex. */
         if self.queued.load(Ordering::Relaxed) == 0 {
             return false;
@@ -698,7 +703,7 @@ impl PacketWriter {
             let packet_type = unsafe { packet::get_type(&raw const p) };
             let last_packet = PacketGameType::from_underlying(packet_type)
                 == PacketGameType::PACKET_SERVER_MAP_DONE;
-            packet_send(f, cs, &mut p);
+            packet_send(cs, p);
 
             if last_packet {
                 return true;
@@ -809,11 +814,11 @@ pub(crate) fn create_savegame(cs: *mut GameSocket) -> Arc<PacketWriter> {
 
 /// `this->savegame->TransferToNetworkQueue()`.
 #[expect(unsafe_code, reason = "borrows the socket's writer")]
-pub(crate) fn transfer_to_network_queue(f: &FrameServices, cs: *mut GameSocket) -> bool {
+pub(crate) fn transfer_to_network_queue(cs: *mut GameSocket) -> bool {
     // SAFETY: A socket whose map is being sent holds its reference, which ends in
     // `destroy_savegame` alone; the transfer only appends to the socket's send queue.
     let savegame = unsafe { &*socket::savegame(cs) };
-    savegame.transfer_to_network_queue(f, cs)
+    savegame.transfer_to_network_queue(cs)
 }
 
 /// `this->savegame->Destroy()`, then `this->savegame = nullptr`.
@@ -824,6 +829,70 @@ pub(crate) fn destroy_savegame(cs: *mut GameSocket) {
     // The socket keeps its reference until the save has ended.
     savegame.destroy();
     socket::set_savegame(cs, std::ptr::null());
+}
+
+/// `TCPListenHandler<ServerNetworkGameSocketHandler, PACKET_SERVER_FULL, PACKET_SERVER_BANNED>`:
+/// the listener for the clients of the game.
+#[derive(Debug)]
+pub(crate) struct ServerNetworkGameSocketHandler<'a>(pub(crate) &'a FrameServices);
+
+impl TCPListenHandler for ServerNetworkGameSocketHandler<'_> {
+    type Client = *mut GameSocket;
+    const FULL_PACKET: PacketType = PacketGameType::PACKET_SERVER_FULL.to_underlying();
+    const BAN_PACKET: PacketType = PacketGameType::PACKET_SERVER_BANNED.to_underlying();
+
+    fn sockets() -> &'static GameState<SocketList> {
+        static SOCKETS: GameState<SocketList> = GameState::new(SocketList::new());
+        &SOCKETS
+    }
+
+    fn get_name() -> &'static str {
+        get_name()
+    }
+
+    /// `AllowConnection`: whether an connection is allowed or not at this moment.
+    #[expect(unsafe_code, reason = "reads the counter that C++ shares")]
+    fn allow_connection(&self) -> bool {
+        let connection = self.0.connection;
+        // SAFETY: The process-lifetime counter, which the game-state mutex serializes.
+        let accept = u32::from(unsafe { connection.clients_connected.read() }) < MAX_CLIENTS;
+
+        /* We can't go over the MAX_CLIENTS limit here. However, the
+         * pool must have place for all clients and ourself. */
+        native_assert!(!accept || (connection.server_can_allocate)() != 0);
+        accept
+    }
+
+    fn accept_connection(&self, s: Socket, address: &NetworkAddress) {
+        let client_id = crate::network_connection::next_client_id();
+        (self.0.server_accept)(s.to_service(), address, client_id.to_underlying());
+    }
+
+    fn next(&self, cursor: &mut usize) -> Option<*mut GameSocket> {
+        next_client(self.0.command, cursor).map(|client| client.socket)
+    }
+
+    fn tcp(client: *mut GameSocket) -> *mut NetworkTCPSocketHandler {
+        socket::tcp(client)
+    }
+}
+
+/// `ServerNetworkGameSocketHandler::ValidateClient` for C++: whether the client may join. If not,
+/// `s` is closed.
+///
+/// # Safety
+/// `address` is live, and nothing else borrows it.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_network_server_validate_client(
+    f: &FrameServices,
+    s: Socket,
+    address: *mut NetworkAddress,
+) -> u8 {
+    // SAFETY: The caller's contract.
+    let address = unsafe { &mut *address };
+    let handler = ServerNetworkGameSocketHandler(f);
+    crate::tcp_listen::validate_client(&handler, s, address).into()
 }
 
 /// `~ServerNetworkGameSocketHandler`: clear everything related to this client.

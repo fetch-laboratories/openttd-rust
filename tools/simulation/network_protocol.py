@@ -127,14 +127,19 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         "network_protocol",
         wraps=(
             CALLBACK,
-            "_Z25GetRustNetworkTcpServicesv"
-            if candidate
-            else "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
             "pthread_setname_np",
-            "pthread_join" if candidate else "_ZNSt6thread4joinEv",
+            *(
+                ("pthread_join",)
+                if candidate
+                else (
+                    "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
+                    "_ZNSt6thread4joinEv",
+                )
+            ),
             *RESOLVER_ORDER,
         ),
         replace_objects=replaced,
+        native_test_support=True,
     )
 
 

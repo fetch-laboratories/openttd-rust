@@ -29,8 +29,7 @@
 #include "../rust/fleet_table.h"
 #include "../rust/network_command_table.h"
 #include "../rust/network_frame_table.h"
-#include "../rust/network_tcp_ffi.h"
-#include "abi-table-network_tcp.h"
+#include "../network/core/tcp.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
@@ -97,7 +96,14 @@ static OpenTTDCommandPostServices fixture_post;
 static OpenTTDCommandServices fixture_command;
 static OpenTTDNetworkCommandServices fixture_network_command;
 static OpenTTDNetworkFrameServices fixture_network_frame;
-static OpenTTDNetworkTcpServices fixture_network_tcp;
+/** The client's TCP socket, which queues what the client sends. */
+static NetworkTCPSocketHandler &FixtureNetworkTcp()
+{
+	static NetworkTCPSocketHandler tcp;
+	return tcp;
+}
+/** Observe each packet that a TCP socket queues (native_test_support.rs). */
+extern "C" void openttd_test_observe_queued_packets(void (*)(const OpenTTDPacketState *) noexcept) noexcept;
 static OpenTTDNetworkGameSocket fixture_network_socket;
 static OpenTTDCompanyServices fixture_network_company;
 static OpenTTDCompanyIdentityServices fixture_identity;
@@ -132,7 +138,7 @@ static void FixtureReset(bool networking, bool server)
 	fixture_command.shared = &fixture_shared;
 	fixture_command.company = []() noexcept -> const OpenTTDCompanyServices * { return &fixture_services; };
 	fixture_post.command = []() noexcept -> const OpenTTDCommandServices * { return &fixture_command; };
-	/* Observe the production send decision using a mock transport sink. */
+	/* Observe the production send decision at the queue of a socket that is not connected. */
 	fixture_network_company = fixture_services;
 	fixture_network_company.network_server = []() noexcept { return false; };
 	fixture_network_command = GetRustNetworkCommandServices();
@@ -140,16 +146,16 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_frame = GetRustNetworkFrameServices();
 	fixture_network_frame.command = &fixture_network_command;
 	fixture_network_frame.client_game = []() noexcept { return &fixture_network_socket; };
-	fixture_network_tcp = GetRustNetworkTcpServices();
+	fixture_network_socket.base = &FixtureNetworkTcp().handler;
+	fixture_network_socket.tcp = &FixtureNetworkTcp();
 	/* Each sent packet holds its header (size and type), the company, the command and the
 	 * error message, then the arguments' two-byte length and bytes: CmdCompanyCtrl's
 	 * company_id follows its action. */
-	fixture_network_tcp.packet_enqueue = [](NetworkTCPSocketHandler *, OpenTTDPacketState *packet) noexcept {
+	openttd_test_observe_queued_packets([](const OpenTTDPacketState *packet) noexcept {
 		if (packet->size <= 11 || (packet->data[8] | packet->data[9] << 8) < 2) { FAIL_CHECK("the packet or its arguments are too short to hold the target company"); return; }
 		CHECK((packet->data[4] | packet->data[5] << 8) == CMD_COMPANY_CTRL);
 		fixture_trace.push_back(fmt::format("post {}", packet->data[11]));
-	};
-	fixture_network_frame.tcp = &fixture_network_tcp;
+	});
 	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices * { return &fixture_network_frame; };
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices * { return &fixture_network_command; };
 	fixture_identity = GetRustCompanyIdentityServices();

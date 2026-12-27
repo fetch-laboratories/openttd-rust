@@ -9,6 +9,7 @@ use crate::command_type::Commands;
 use crate::gfx_type::Colours;
 use crate::network_base::testing::client;
 use crate::network_internal::testing::{installed, shown};
+use crate::network_tcp::testing::Event;
 use crate::news_func::testing::{Effect, take};
 use crate::palette_func::ColourShade;
 use crate::test_kit::{TestCompanies, leak, valid_companies};
@@ -98,22 +99,23 @@ extern "C" fn network() -> &'static crate::network_frame::Services {
             client_id,
             ..tt::NETWORK_DISPATCH
         }),
-        tcp: leak(crate::network_tcp::Services {
-            packet_enqueue,
-            ..crate::network_tcp::Services::TEST_TABLE
-        }),
         ..tt::NETWORK_FRAME
     })
 }
-/// The socket's `tcp`, `game` and `server` are the address of its own record.
+/// The socket of [`connect`] that has this TCP socket.
+fn socket_of(tcp: *mut NetworkTCPSocketHandler) -> *mut GameSocket {
+    let mut sockets = SOCKETS.get().iter().map(Cell::as_ptr);
+    sockets.find(|&cs| socket::tcp(cs) == tcp).unwrap()
+}
+/// Keep a packet that the server queues, for the client of its socket.
 #[expect(unsafe_code, reason = "reads the test's leaked tables and packets")]
-extern "C" fn packet_enqueue(
-    tcp: *mut crate::network_tcp::NetworkTCPSocketHandler,
-    p: *mut PacketState,
-) {
-    let receiver = socket::info(tcp.cast()).unwrap().client_id();
-    // SAFETY: The live packet the sender passes.
-    let packet = unsafe { std::slice::from_raw_parts((*p).data, (*p).size) }[2..].to_vec();
+fn record_sent(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
+    let Event::Queued(p) = event else {
+        return;
+    };
+    let receiver = socket::info(socket_of(tcp)).unwrap().client_id();
+    // SAFETY: The live packet's initialized bytes.
+    let packet = unsafe { std::slice::from_raw_parts(p.data, p.size) }[2..].to_vec();
     SENT.with_borrow_mut(|sent| sent.push((receiver.to_underlying(), packet)));
 }
 #[expect(unsafe_code, reason = "reads the test's leaked tables and packets")]
@@ -216,9 +218,9 @@ fn connect(clients: &[(&[u8], CompanyID)]) {
     for cs in sockets {
         crate::raw_field::write_field!(cs.as_ptr(), game, cs.as_ptr().cast());
         crate::raw_field::write_field!(cs.as_ptr(), server, cs.as_ptr().cast());
-        crate::raw_field::write_field!(cs.as_ptr(), tcp, cs.as_ptr().cast());
     }
     SOCKETS.set(sockets);
+    crate::network_tcp::testing::observe(record_sent);
 }
 
 /// The lines on the console, and nothing else.
@@ -662,7 +664,7 @@ fn a_map_fills_its_packets_and_its_size_goes_first() {
     ] {
         crate::network_core::enable_encryption(socket::base(cs), std::ptr::null_mut(), send);
         let mut filter = create_savegame(cs);
-        assert!(!transfer_to_network_queue(network(), cs));
+        assert!(!transfer_to_network_queue(cs));
         let map: Vec<u8> = (0..=250).cycle().take(3 * full + 5).collect();
         // One write fills a packet to its last byte, and the next one crosses two.
         let (first, second) = map.split_at(full);
@@ -672,7 +674,7 @@ fn a_map_fills_its_packets_and_its_size_goes_first() {
         assert_eq!(Arc::strong_count(&filter), 2);
         drop(filter);
 
-        assert!(transfer_to_network_queue(network(), cs));
+        assert!(transfer_to_network_queue(cs));
         let size = u32::try_from(map.len()).unwrap().to_le_bytes().to_vec();
         let data = map.chunks(full).map(|data| (DATA, data.to_vec()));
         let expected: Vec<_> = std::iter::once((SIZE, size))
@@ -680,7 +682,7 @@ fn a_map_fills_its_packets_and_its_size_goes_first() {
             .chain([(DONE, Vec::new())])
             .collect();
         assert_eq!(opened(receive), expected);
-        assert!(!transfer_to_network_queue(network(), cs));
+        assert!(!transfer_to_network_queue(cs));
         destroy_savegame(cs);
         assert!(socket::savegame(cs).is_null());
     }
@@ -749,8 +751,12 @@ fn counters() -> (u8, u8) {
     let connected = unsafe { CONNECTED.get().read() };
     (crate::network_game_info::clients_on(), connected)
 }
-extern "C" fn enqueue(tcp: *mut crate::network_tcp::NetworkTCPSocketHandler, p: *mut PacketState) {
-    packet_enqueue(tcp, p);
+fn observe_download(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
+    if matches!(event, Event::ClosingDown) {
+        self::event("send", socket_of(tcp).cast());
+        return;
+    }
+    record_sent(tcp, event);
     let (_, packet) = SENT.with_borrow_mut(Vec::pop).unwrap();
     let name = match packet[0] {
         BEGIN => "begin",
@@ -763,7 +769,7 @@ extern "C" fn enqueue(tcp: *mut crate::network_tcp::NetworkTCPSocketHandler, p: 
         }
         other => panic!("packet {other}"),
     };
-    event(name, tcp.cast());
+    self::event(name, socket_of(tcp).cast());
 }
 extern "C" fn admin_error(cs: *mut c_void, error: u8) {
     assert_eq!(
@@ -771,15 +777,6 @@ extern "C" fn admin_error(cs: *mut c_void, error: u8) {
         NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying()
     );
     event("admin error", cs);
-}
-extern "C" fn writable(tcp: *const crate::network_tcp::NetworkTCPSocketHandler) -> bool {
-    event("send", tcp.cast_mut().cast());
-    true
-}
-extern "C" fn nothing_to_send(
-    _: *mut crate::network_tcp::NetworkTCPSocketHandler,
-) -> *mut PacketState {
-    std::ptr::null_mut()
 }
 extern "C" fn delete(cs: *mut c_void) {
     event("delete", cs);
@@ -827,7 +824,9 @@ fn downloading() -> &'static crate::network_frame::Services {
     {
         let cs = nth(n);
         set_status(cs, status);
+        crate::network_tcp::set_sock(socket::tcp(cs), crate::network_tcp::testing::connection().0);
     }
+    crate::network_tcp::testing::observe(observe_download);
     CONNECTED.set(Box::into_raw(Box::new(4)));
     crate::network_game_info::set_clients_on(4);
     let base = network();
@@ -841,13 +840,6 @@ fn downloading() -> &'static crate::network_frame::Services {
         connection,
         dispatch: base.dispatch,
         socket_delete: delete,
-        tcp: leak(crate::network_tcp::Services {
-            packet_enqueue: enqueue,
-            send_front: nothing_to_send,
-            valid: tt::const_true1,
-            writable,
-            ..crate::network_tcp::Services::TEST_TABLE
-        }),
         ..tt::NETWORK_FRAME
     })
 }
@@ -904,10 +896,10 @@ fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
     assert_eq!(EVENTS.take(), [("delete", 2)]);
 
     // The save of the client that still downloads goes on to its end.
-    assert!(!transfer_to_network_queue(f, nth(2)));
+    assert!(!transfer_to_network_queue(nth(2)));
     RELEASED.store(true, Ordering::Relaxed);
     assert_eq!(wait_till_saved(), Ok(()));
-    assert!(transfer_to_network_queue(f, nth(2)));
+    assert!(transfer_to_network_queue(nth(2)));
     assert_eq!(EVENTS.take(), [("size", 4), ("data", 4), ("done", 4)]);
     destroy_savegame(nth(2));
 }
