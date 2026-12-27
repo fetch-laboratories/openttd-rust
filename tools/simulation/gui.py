@@ -2728,8 +2728,6 @@ industry_list = CTRL+SHIFT+J
         files={"scripts/autoexec.scr": "clear\n"},
         screenshots=("shot.bmp",),
     ),
-    # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
-    # of the file on flat land and on a slope, which the land information names with the file.
     # The pictures of the house picker: houses of each size at each view, which the window turns
     # to by itself, and houses of the file, of which one shows its view.
     "gui-house-picker": Script(
@@ -2754,6 +2752,8 @@ industry_list = CTRL+SHIFT+J
         additions=Additions(),
         picker_houses=True,
     ),
+    # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
+    # of the file on flat land and on a slope, which the land information names with the file.
     "gui-newgrf-lookups": Script(
         "32bpp-optimized",
         (
