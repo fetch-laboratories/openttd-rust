@@ -201,6 +201,7 @@ fn fragmented_headers_resume_and_invalid_sizes_request_close() {
 
 /// An encrypted packet arrives as it was sent; one whose MAC is wrong closes the connection.
 #[test]
+#[expect(unsafe_code, reason = "encrypts the test's own packets")]
 fn a_wrong_mac_closes_with_a_message() {
     take();
     let [send, receive] = crate::auth::test_streams();
@@ -210,10 +211,7 @@ fn a_wrong_mac_closes_with_a_message() {
     for wire in &mut wire {
         let mut p = packet(sender);
         // SAFETY: The test's own packet and record.
-        #[expect(unsafe_code, reason = "encrypts the test's own packet")]
-        unsafe {
-            packet::prepare_to_send(&raw mut p);
-        };
+        unsafe { packet::prepare_to_send(&raw mut p) };
         wire.extend(bytes(&p));
     }
     let last = wire[1].last_mut().unwrap();
@@ -231,17 +229,18 @@ fn a_wrong_mac_closes_with_a_message() {
     );
 }
 
+/// End a record that nothing reads any more.
+#[expect(unsafe_code, reason = "ends the test's own record")]
+fn drop_record(socket: *mut NetworkTCPSocketHandler) {
+    // SAFETY: The record that `record` made, which nothing else drops.
+    unsafe { std::ptr::drop_in_place(socket) };
+}
+
 /// `CloseConnection` drops both kinds of packets and leaves the socket of the system open, which
 /// `CloseSocket` closes, and so does the end of the record.
 #[test]
 fn a_closed_connection_keeps_its_socket_until_that_is_closed() {
-    for end in [close_socket, |socket| {
-        // SAFETY: The test's own record, which nothing reads after this.
-        #[expect(unsafe_code, reason = "ends the test's own record")]
-        unsafe {
-            std::ptr::drop_in_place(socket);
-        };
-    }] {
+    for end in [close_socket, drop_record] {
         let (sock, mut peer) = testing::connection();
         let socket = record(sock);
         // No byte of a packet waits, and the system takes some.

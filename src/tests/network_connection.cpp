@@ -88,7 +88,7 @@ TEST_CASE("Network authentication - server adapters report usability and the act
 }
 
 /* What throws nothing is a Rust test (network_dispatch.rs). */
-TEST_CASE("Network game receive - a console exception leaves the handler of an encrypted packet")
+TEST_CASE("Network game receive - encrypted dispatch preserves consumption and native unwind")
 {
 	NetworkSocketHandler handshake;
 	/* #658: the key-exchange-only handlers come from the production factories with a one-method mask. */
