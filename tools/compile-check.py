@@ -864,7 +864,7 @@ def checked(base: str) -> int:
     statistics.unlink(missing_ok=True)
     clang_statistics.unlink(missing_ok=True)
     env["CCACHE_STATSLOG"] = linked["CCACHE_STATSLOG"] = str(statistics)
-    for folder in ("logs", "clang", "adapters", "probes", "queues", "listings"):
+    for folder in ("logs", "clang", "adapters", "probes", "queues"):
         shutil.rmtree(OUT / folder, ignore_errors=True)
         (OUT / folder).mkdir()
     started = time.monotonic()
