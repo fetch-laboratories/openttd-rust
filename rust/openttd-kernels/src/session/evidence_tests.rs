@@ -225,8 +225,8 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         ..crate::test_tables::COMPANY
     });
     let services = Services {
-        shared,
         company,
+        shared,
         world,
         ..crate::test_tables::SESSION
     };

@@ -944,7 +944,7 @@ impl ScopeResolver {
         unsafe {
             match self.scope_class {
                 ScopeClass::INDUSTRIES => {
-                    crate::industry::resolver::store_psa(*self.data.industry, reg, value)
+                    crate::industry::resolver::store_psa(*self.data.industry, reg, value);
                 }
                 ScopeClass::TOWN => {
                     crate::town::resolver::town_store_psa(

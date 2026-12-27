@@ -2285,7 +2285,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `AircraftEventHandler_General`.
-    fn aircraft_event_handler_general(&self) -> ! {
+    fn aircraft_event_handler_general() -> ! {
         crate::error_func::fatal_error("OK, you shouldn't be here, check your Airport Scheme!")
     }
 
@@ -2470,7 +2470,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 self.aircraft_event_handler_heli_end_landing(v, apc);
             }
             /* TO_ALL, the table's first entry. */
-            _ => self.aircraft_event_handler_general(),
+            _ => Self::aircraft_event_handler_general(),
         }
     }
 

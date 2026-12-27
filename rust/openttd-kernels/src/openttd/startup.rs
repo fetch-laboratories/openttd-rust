@@ -255,21 +255,20 @@ fn select_blitter(blitter: Vec<u8>) {
     driver::set_blitter_autodetected(blitter.is_empty());
     // SAFETY: No set of a list is freed; the borrow makes no call.
     let used_set = unsafe { GraphicsSet::media().get_used_set().as_ref() };
-    if !blitter.is_empty()
+    if (!blitter.is_empty()
         || (crate::gfx_func::screen::support8bpp() != Support8bpp::S8BPP_NONE
             && used_set.is_none_or(|set| set.blitter == BlitterType::BLT_8BPP))
-        || !select(b"32bpp-anim")
+        || !select(b"32bpp-anim"))
+        && !select(&blitter)
     {
-        if !select(&blitter) {
-            user_error(&if blitter.is_empty() {
-                b"Failed to autoprobe blitter".to_vec()
-            } else {
-                format(format_args!(
-                    "Failed to select requested blitter '{}'; does it exist?",
-                    Bytes(&blitter)
-                ))
-            });
-        }
+        user_error(&if blitter.is_empty() {
+            b"Failed to autoprobe blitter".to_vec()
+        } else {
+            format(format_args!(
+                "Failed to select requested blitter '{}'; does it exist?",
+                Bytes(&blitter)
+            ))
+        });
     }
 }
 

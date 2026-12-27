@@ -1,7 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `openttd.h`: some generic types; and `openttd.cpp`: how the game starts ([`startup`], with its
-//! command line in [`options`]) and ends ([`shutdown`]), its simulation's timers and [`autosave`].
-//! The modes, the game loop and the state loop are in `session.rs`.
+//! `openttd.h`: some generic types; and `openttd.cpp`: how the game starts and ends.
+//!
+//! The start is in [`startup`], its command line in [`options`], the end in [`shutdown`] and the
+//! timer of the autosaves in [`autosave`]. The modes, the game loop and the state loop are in
+//! `session.rs`.
 //!
 //! Start and exit run on the main thread. No borrow and no lock spans the video driver's main loop,
 //! as its game thread enters the game loop meanwhile. No static here has a destructor: C++ statics

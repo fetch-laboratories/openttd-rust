@@ -260,7 +260,7 @@ fn write_savegame_info(name: &[u8]) {
 
     message.extend_from_slice(b"NewGRFs:\n");
     load_check_data(|data| {
-        for &c in data.grfconfig.iter() {
+        for &c in &data.grfconfig {
             // SAFETY: The list owns its live configurations; the borrow ends with the entry.
             let c = unsafe { &*c };
             let md5sum = if c.flags.test(GRFConfigFlag::Compatible) {

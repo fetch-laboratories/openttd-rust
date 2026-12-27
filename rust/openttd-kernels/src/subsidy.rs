@@ -217,7 +217,7 @@ impl Services {
         })
     }
     /// Creates a subsidy with the given parameters.
-    fn create_subsidy(&self, cargo_type: CargoType, src: Source, dst: Source) {
+    fn create_subsidy(cargo_type: CargoType, src: Source, dst: Source) {
         let s = SUBSIDY_POOL.allocate(|index| Subsidy {
             cargo_type,
             remaining: SUBSIDY_OFFER_MONTHS,
@@ -318,7 +318,7 @@ impl Services {
         {
             return false;
         }
-        self.create_subsidy(cargo_type, a, b);
+        Self::create_subsidy(cargo_type, a, b);
         true
     }
     /// Adds the produced (`AddProducedCargo`) or accepted (`AddAcceptedCargo`) cargo of the
@@ -514,7 +514,7 @@ impl Services {
         if Self::check_subsidy_duplicate(cargo_type, src, dst) {
             return false;
         }
-        self.create_subsidy(cargo_type, src, dst);
+        Self::create_subsidy(cargo_type, src, dst);
         true
     }
 }
@@ -798,7 +798,7 @@ impl Services {
             return false;
         }
         if flags.test(DoCommandFlag::Execute) {
-            self.create_subsidy(cargo_type, src, dst);
+            Self::create_subsidy(cargo_type, src, dst);
         }
         true
     }
@@ -885,7 +885,7 @@ mod tests {
         let _names = cargo_names(&[4]);
         take();
         assert!(SUBSIDY_POOL.can_allocate(1));
-        s.create_subsidy(
+        Services::create_subsidy(
             CargoType::from_base(4),
             Source::industry(crate::industry_type::IndustryID::from_base(8)),
             Source::town(crate::town_type::TownID::from_base(9)),
@@ -1004,7 +1004,7 @@ mod tests {
         );
         let game = crate::game::tests::running();
         assert!(SUBSIDY_POOL.can_allocate(1));
-        services().create_subsidy(
+        Services::create_subsidy(
             CargoType::from_base(4),
             Source::industry(crate::industry_type::IndustryID::from_base(8)),
             Source::town(crate::town_type::TownID::from_base(9)),
