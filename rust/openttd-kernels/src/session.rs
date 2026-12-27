@@ -444,7 +444,7 @@ pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut NewGRFScanCallbac
 }
 
 /// Arguments of `CmdPause`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdPause {
     /// The pause mode to change.
     pub mode: PauseMode,

@@ -388,6 +388,7 @@ macro_rules! timer_game {
         }
 
         /// `TimerGameConst<T>`: time constants shared by both Calendar and Economy time.
+        #[derive(Debug)]
         pub struct $time;
         impl $time {
             $($crate::timer_game_common::timer_game_const!($constant, $date, $year);)*
