@@ -124,6 +124,16 @@ static IntervalTimer<TimerGameTick> stop_timer({TimerGameTick::NONE, 1}, [](auto
 static bool ProtocolCommand(std::span<std::string_view> argv)
 {
 	if (argv.size() != 2) return false;
+	if (argv[0] == "talk574") {
+		auto stats = NetworkGetCompanyStats();
+		for (const Company *c : Company::Iterate()) {
+			std::string line = fmt::format("stats {}:", c->index);
+			for (uint count : stats[c->index].num_vehicle) fmt::format_to(std::back_inserter(line), " {}", count);
+			for (uint count : stats[c->index].num_station) fmt::format_to(std::back_inserter(line), " {}", count);
+			IConsolePrint(CC_INFO, "{}", line);
+		}
+		return true;
+	}
 	armed = true;
 	stop_tick = ParseInteger<uint64_t>(std::getenv("OPENTTD_PROTOCOL_STOP")).value();
 	if (_network_server) {
@@ -143,4 +153,5 @@ extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
 	IConsole::CmdRegister("network574", ProtocolCommand);
+	IConsole::CmdRegister("talk574", ProtocolCommand);
 }
