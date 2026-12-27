@@ -195,6 +195,26 @@ impl Drop for TestDir {
     }
 }
 
+/// A directory that a process with this one's number left is passed over, not deleted: whose it
+/// is cannot be told (#1599).
+#[test]
+fn a_test_directory_passes_over_a_name_that_is_taken() {
+    crate::services_assert::isolate_test!(isolate_test_record);
+    let first = TestDir::new();
+    let path = first.path().to_str().expect("a UTF-8 path");
+    let (stem, count) = path.rsplit_once('-').expect("a count");
+    let count: u32 = count.parse().expect("a count");
+    let left = TestDir(format!("{stem}-{}", count + 1).into());
+    std::fs::create_dir(left.path()).expect("the name is free");
+    left.write("file", b"kept");
+    let next = TestDir::new();
+    assert_ne!(next.path(), left.path());
+    assert_eq!(
+        std::fs::read(left.path().join("file")).expect("the file"),
+        b"kept"
+    );
+}
+
 /// Leak `value` into `'static` storage for test fixtures that install borrowed service tables.
 #[must_use]
 pub(crate) fn leak<T>(value: T) -> &'static T {
@@ -917,24 +937,4 @@ pub(crate) fn valid_companies(ids: &[u8]) -> &'static mut TestCompanies {
     }
     set_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
     companies
-}
-
-/// A directory that a process with this one's number left is passed over, not deleted: whose it
-/// is cannot be told (#1599).
-#[test]
-fn a_test_directory_passes_over_a_name_that_is_taken() {
-    crate::services_assert::isolate_test!(isolate_test_record);
-    let first = TestDir::new();
-    let path = first.path().to_str().expect("a UTF-8 path");
-    let (stem, count) = path.rsplit_once('-').expect("a count");
-    let count: u32 = count.parse().expect("a count");
-    let left = TestDir(format!("{stem}-{}", count + 1).into());
-    std::fs::create_dir(left.path()).expect("the name is free");
-    left.write("file", b"kept");
-    let next = TestDir::new();
-    assert_ne!(next.path(), left.path());
-    assert_eq!(
-        std::fs::read(left.path().join("file")).expect("the file"),
-        b"kept"
-    );
 }
