@@ -37,7 +37,6 @@ int32_t OPENTTD_RUST_CALL openttd_rust_get_main_view_top();
 Window *OPENTTD_RUST_CALL openttd_rust_get_main_window();
 void OPENTTD_RUST_CALL openttd_rust_get_toolbar_aligned_window_position(int32_t window_width, Point &pt);
 void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
-void OPENTTD_RUST_CALL openttd_rust_init_window_system();
 void OPENTTD_RUST_CALL openttd_rust_input_loop();
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass cls, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
@@ -51,7 +50,6 @@ void OPENTTD_RUST_CALL openttd_rust_resize_window(OpenTTDWindow *w, int32_t delt
 void OPENTTD_RUST_CALL openttd_rust_set_focused_window(Window *w);
 void OPENTTD_RUST_CALL openttd_rust_set_window_classes_dirty(WindowClass cls);
 void OPENTTD_RUST_CALL openttd_rust_set_window_dirty(WindowClass cls, int32_t number);
-void OPENTTD_RUST_CALL openttd_rust_uninit_window_system();
 
 /* The methods of a window. "base" marks the body of Window itself, which its classes override. */
 void OPENTTD_RUST_CALL openttd_rust_window_base_close(OpenTTDWindow *w);

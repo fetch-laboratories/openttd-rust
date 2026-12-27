@@ -34,7 +34,7 @@ static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile 
 /* The candidate's scopes answer in Rust, without the original's virtual member. */
 #ifdef WITH_RUST
 static void FixtureStorePSA(TownScopeResolver &scope, uint pos, int32_t value) { openttd_rust_town_scope_store(&GetHouseResolverServices(), &scope.context, scope.ro.CommonState(), pos, value); }
-static void FixtureStorePSA(IndustriesScopeResolver &scope, uint pos, int32_t value) { openttd_rust_storage_industry(&GetRustSharedServices(), &scope.context, pos, value); }
+static void FixtureStorePSA(IndustriesScopeResolver &scope, uint pos, int32_t value) { openttd_rust_storage_industry(&scope.context, pos, value); }
 static void FixtureStorePSA(AirportScopeResolver &scope, uint pos, int32_t value) { openttd_rust_storage_airport(&scope.state, scope.ro.CommonState(), pos, value); }
 #else
 static void FixtureStorePSA(ScopeResolver &scope, uint pos, int32_t value) { scope.StorePSA(pos, value); }

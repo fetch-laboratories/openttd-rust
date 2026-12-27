@@ -43,7 +43,6 @@
 #include "newgrf_roadtype.h"
 #include "waypoint_base.h"
 #include "waypoint_func.h"
-#include "pbs.h"
 #include "debug.h"
 #include "core/random_func.hpp"
 #include "core/container_func.hpp"

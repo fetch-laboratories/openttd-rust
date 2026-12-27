@@ -58,13 +58,10 @@ use std::ptr;
 /// # Safety
 /// The module's contract.
 #[expect(unsafe_code, reason = "the sprite-group pool's allocation")]
-unsafe fn new_group<T: SpriteGroupRecord>(
-    s: &LoadingServices,
-    init: impl FnOnce(SpriteGroup) -> T,
-) -> *mut T {
+unsafe fn new_group<T: SpriteGroupRecord>(init: impl FnOnce(SpriteGroup) -> T) -> *mut T {
     native_assert!(newgrf_spritegroup::can_allocate_item(1));
     // SAFETY: The caller's contract.
-    unsafe { newgrf_spritegroup::allocate_group(s.shared(), init) }
+    unsafe { newgrf_spritegroup::allocate_group(init) }
 }
 
 /// `vector.emplace_back(value)`: the new element's address, used until the vector next grows.
@@ -621,7 +618,7 @@ fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const Spri
     // Result value is not present, so make it and add to cache.
     // SAFETY: The module's contract.
     let group = unsafe {
-        new_group(s, |base| CallbackResultSpriteGroup {
+        new_group(|base| CallbackResultSpriteGroup {
             base,
             result: value,
         })
@@ -708,7 +705,7 @@ fn create_group_from_group_id(
 
     // SAFETY: The module's contract.
     unsafe {
-        new_group(s, |base| ResultSpriteGroup {
+        new_group(|base| ResultSpriteGroup {
             base,
             num_sprites: num_sprites as u8,
             sprite: spriteset_start,
@@ -778,7 +775,7 @@ pub(crate) fn new_sprite_group(
             | 0x89 // Self scope, dword
             | 0x8A // Parent scope, dword
             => {
-                let group = new_group(s, DeterministicSpriteGroup::new);
+                let group = new_group(DeterministicSpriteGroup::new);
                 (*group).base.nfo_line = (*cur_gps()).nfo_line;
                 act_group = group.cast();
                 (*group).var_scope = if has_bit(r#type, 1) {
@@ -952,7 +949,7 @@ pub(crate) fn new_sprite_group(
             | 0x83 // Parent scope
             | 0x84 // Relative scope
             => {
-                let group = new_group(s, RandomizedSpriteGroup::new);
+                let group = new_group(RandomizedSpriteGroup::new);
                 (*group).base.nfo_line = (*cur_gps()).nfo_line;
                 act_group = group.cast();
                 (*group).var_scope = if has_bit(r#type, 1) {
@@ -1092,7 +1089,7 @@ pub(crate) fn new_sprite_group(
                             break 'real;
                         }
 
-                        let group = new_group(s, RealSpriteGroup::new);
+                        let group = new_group(RealSpriteGroup::new);
                         (*group).base.nfo_line = (*cur_gps()).nfo_line;
                         act_group = group.cast();
 
@@ -1122,7 +1119,7 @@ pub(crate) fn new_sprite_group(
                     | GrfSpecFeature::GSF_ROADSTOPS => {
                         let num_building_sprites = r#type.max(1);
 
-                        let group = new_group(s, TileLayoutSpriteGroup::new);
+                        let group = new_group(TileLayoutSpriteGroup::new);
                         (*group).base.nfo_line = (*cur_gps()).nfo_line;
                         act_group = group.cast();
 
@@ -1152,7 +1149,7 @@ pub(crate) fn new_sprite_group(
                             break 'production;
                         }
 
-                        let group = new_group(s, IndustryProductionSpriteGroup::new);
+                        let group = new_group(IndustryProductionSpriteGroup::new);
                         (*group).base.nfo_line = (*cur_gps()).nfo_line;
                         act_group = group.cast();
                         let production = ProductionGroup::new(group.cast());

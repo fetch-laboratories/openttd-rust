@@ -15,7 +15,7 @@ use super::list::delete_closed_windows;
 use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
     bring_window_to_front_by_id, close_all_non_vital_windows, close_non_vital_windows,
-    init_window_system, re_init_all_windows, uninit_window_system,
+    re_init_all_windows,
 };
 use super::placing::{
     align_initial_construction_toolbar, get_main_view_bottom, get_main_view_top,
@@ -353,20 +353,6 @@ pub extern "C" fn openttd_rust_get_toolbar_aligned_window_position(
     pt: &mut Point,
 ) {
     *pt = get_toolbar_aligned_window_position(window_width);
-}
-
-/// `InitWindowSystem`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_init_window_system() {
-    init_window_system();
-}
-
-/// `UnInitWindowSystem`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_uninit_window_system() {
-    uninit_window_system();
 }
 
 /// `ReInitAllWindows`.

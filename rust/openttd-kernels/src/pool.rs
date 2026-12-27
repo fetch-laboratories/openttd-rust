@@ -27,13 +27,27 @@ pub struct PoolType(u8);
 impl PoolType {
     /// Normal pool containing game objects.
     pub const Normal: Self = Self(0);
+    /// Network client pools.
+    pub const NetworkClient: Self = Self(1);
+    /// Network admin pool.
+    pub const NetworkAdmin: Self = Self(2);
+    /// `NewGRF` or other data, that is not reset together with normal pools.
+    pub const Data: Self = Self(3);
 }
 /// `PoolTypes`, `EnumBitSet<PoolType, uint8_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PoolTypes(u8);
 crate::strong_typedef_type::impl_base!(PoolTypes, u8);
-crate::base_bitset_type::impl_enum_bitset!(PoolTypes, PoolType, u8; from_element);
+impl PoolTypes {
+    /// `PT_ALL`.
+    pub(crate) const ALL: Self = Self::EMPTY
+        .set(PoolType::Normal)
+        .set(PoolType::NetworkClient)
+        .set(PoolType::NetworkAdmin)
+        .set(PoolType::Data);
+}
+crate::base_bitset_type::impl_enum_bitset!(PoolTypes, PoolType, u8; EMPTY, from_element, set);
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -1107,14 +1121,10 @@ impl<T: PoolRecord> RecordPool<T> {
     /// `new T(...)`: take the lowest free slot, then have `init` build the record from its
     /// index, then bind it. `FatalError` when the pool is full.
     #[expect(unsafe_code, reason = "allocates and initialises a pool item")]
-    pub(crate) fn allocate(
-        &self,
-        shared: &crate::services::Services,
-        init: impl FnOnce(T::Index) -> T,
-    ) -> *mut T {
+    pub(crate) fn allocate(&self, init: impl FnOnce(T::Index) -> T) -> *mut T {
         // SAFETY: The module's contract.
         let Ok(item) = (unsafe { PoolCore::allocate(self.core(), size_of::<T>()) }) else {
-            crate::error_func::fatal_error(shared, &format!("{}: no more free items", T::NAME));
+            crate::error_func::fatal_error(&format!("{}: no more free items", T::NAME));
         };
         self.construct(item.cast(), init)
     }

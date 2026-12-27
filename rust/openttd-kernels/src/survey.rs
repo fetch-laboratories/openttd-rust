@@ -76,6 +76,50 @@ fn script_name(info: *const Info) -> Value {
     Value::String(name)
 }
 
+/// `SurveyOpenTTD`: convert generic `OpenTTD` information to JSON.
+pub(crate) fn survey_openttd(survey: &mut Value, shared: &Services) {
+    let revision = crate::rev::revision(shared);
+    let text = |bytes: &[u8]| Value::String(bytes.to_vec());
+    if let Some(version) = survey.member(b"version") {
+        version.set("revision", text(revision.revision()));
+        version.set("modified", u32::from(revision.revision_modified).into());
+        version.set("tagged", u32::from(revision.revision_tagged).into());
+        version.set("hash", text(revision.revision_hash()));
+        version.set("newgrf", format!("{:X}", revision.newgrf_version).into());
+        version.set("content", text(revision.content_version()));
+    }
+    survey.set("build_date", text(revision.build_date()));
+    survey.set("bits", usize::BITS.into());
+    survey.set(
+        "endian",
+        if cfg!(target_endian = "little") {
+            "little"
+        } else {
+            "big"
+        }
+        .into(),
+    );
+    survey.set(
+        "dedicated_build",
+        if cfg!(openttd_dedicated) { "yes" } else { "no" }.into(),
+    );
+}
+
+/// `SurveyGameSession`: convert game session information to JSON.
+#[expect(unsafe_code, reason = "a borrow of the serialized savegame ID")]
+pub(crate) fn survey_game_session(survey: &mut Value) {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    let id = unsafe { &*crate::session::savegame_id() }.clone();
+    survey.set("id", Value::String(id));
+    survey.set(
+        "seconds",
+        Value::NumberInteger(crate::session::session_seconds()),
+    );
+    if let Some(savegame_size) = crate::session::savegame_size() {
+        survey.set("savegame_size", Value::NumberUnsigned(savegame_size as u64));
+    }
+}
+
 /// `SurveyFont`: convert font information to JSON.
 pub(crate) fn survey_font(survey: &mut Value) {
     for (key, fs) in [
@@ -457,6 +501,28 @@ pub unsafe extern "C" fn openttd_rust_survey_companies(
 pub unsafe extern "C" fn openttd_rust_survey_font(survey: *mut Value) {
     // SAFETY: The module's contract.
     survey_font(unsafe { &mut *survey });
+}
+
+/// `SurveyGameSession`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_game_session(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_game_session(unsafe { &mut *survey });
+}
+
+/// `SurveyOpenTTD`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_openttd(survey: *mut Value, shared: &Services) {
+    // SAFETY: The module's contract.
+    survey_openttd(unsafe { &mut *survey }, shared);
 }
 
 /// `SurveyGameScript`.

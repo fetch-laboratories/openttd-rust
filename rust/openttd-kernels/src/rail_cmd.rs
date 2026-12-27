@@ -18,6 +18,9 @@
     clippy::too_many_lines,
     reason = "the native command tables, cost slots and train records; the original's long command bodies"
 )]
+
+pub(crate) mod draw;
+
 use crate::autoslope::autoslope_check_for_entrance_edge;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit, set_bit8, toggle_bit8};
 use crate::command::{PostedCommand, with_costs};
@@ -1638,7 +1641,7 @@ impl<'a> Ctx<'a> {
                 self.world.set_rail_depot_exit_direction(tile, dir);
             } else {
                 w::hit(w::RAIL_CMD_DEPOT_BUILD);
-                let d = DepotRef::allocate(self.shared, tile);
+                let d = DepotRef::allocate(tile);
 
                 self.world
                     .make_rail_depot(tile, current_company(), d.index(), dir, railtype);

@@ -832,7 +832,6 @@ impl AirportScopeResolver {
             let grfid =
                 unsafe { GRFFileRef::new(s.shared(), (*ro).grffile) }.map_or(0, GRFFileRef::grfid);
             let psa = PersistentStorageRef::new(
-                s.shared(),
                 grfid,
                 crate::newgrf::GrfSpecFeature::GSF_AIRPORTS,
                 Airport::tile(st),

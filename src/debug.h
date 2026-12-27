@@ -56,10 +56,6 @@ extern int _debug_desync_level;
 extern int _debug_console_level;
 }
 
-void DumpDebugFacilityNames(std::back_insert_iterator<std::string> &output_iterator);
-using SetDebugStringErrorFunc = void(std::string_view);
-void SetDebugString(std::string_view s, SetDebugStringErrorFunc error_func);
-
 /** TicToc profiling.
  * Usage for max_count based output:
  * static TicToc::State state("A name", 1);

@@ -16,15 +16,6 @@
 #include "safeguards.h"
 
 /**
- * Update the palettes of the graphics from the config file.
- * Called when changing the default palette in advanced settings.
- */
-void UpdateNewGRFConfigPalette(int32_t)
-{
-	openttd_rust_update_newgrf_config_palette();
-}
-
-/**
  * Find the GRFID of a given grf, and calculate its md5sum.
  * @param config    grf to fill.
  * @param is_static grf is static.

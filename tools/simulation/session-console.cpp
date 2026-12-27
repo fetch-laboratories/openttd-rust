@@ -59,6 +59,21 @@ static bool SafeLoad(const std::string &filename, SaveLoadOperation fop, Detaile
 	frame.Rethrow();
 	return result;
 }
+/** One state loop in a frame of its own. */
+static void StateGameLoop()
+{
+	OpenTTDSessionFrame frame;
+	openttd_rust_session_state_loop_abi(&GetRustSessionServices(), &frame);
+	frame.Rethrow();
+}
+/** The title of an old savegame. */
+static std::string SessionTitle(const std::string &file, std::string_view ext)
+{
+	FiosType type;
+	std::string title;
+	openttd_rust_fios_get_savegame_list_callback(SLO_LOAD, RustByteSpan(file), RustByteSpan(ext), &type, RustStringAppend, &title);
+	return title;
+}
 static EncodedString GetSaveLoadErrorMessage()
 {
 	std::string message;
@@ -67,6 +82,7 @@ static EncodedString GetSaveLoadErrorMessage()
 }
 #else
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
+static std::string SessionTitle(const std::string &file, std::string_view ext) { return std::get<1>(FiosGetSavegameListCallback(SLO_LOAD, file, ext)); }
 #endif
 extern bool _in_modal_progress;
 static bool session_active = false;
@@ -440,7 +456,7 @@ static bool SessionScenario(std::span<std::string_view> args)
 	_settings_game.game_creation.generation_seed = 1;
 	const std::string tto = std::string(std::getenv("HOME")) + "/oldloader-tto.sv1";
 	SessionCheck("oldloader-tto", SafeLoad(tto, SLO_LOAD, DFT_OLD_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
-	fmt::print(stderr, "SESSION title oldloader-tto {}\n", std::get<1>(FiosGetSavegameListCallback(SLO_LOAD, tto, ".sv1")));
+	fmt::print(stderr, "SESSION title oldloader-tto {}\n", SessionTitle(tto, ".sv1"));
 	SessionSave(folder, "oldloader-tto");
 	/* The loaded TTO world runs once the console unpauses it: no other pause cause holds it, and a day of ticks advances its economy date (the calendar may be frozen by the settings it keeps). */
 	const TimerGameEconomy::Date tto_date = TimerGameEconomy::date;

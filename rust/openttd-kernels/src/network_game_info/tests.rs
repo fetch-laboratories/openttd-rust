@@ -117,6 +117,8 @@ fn a_received_date_is_clamped_as_an_int() {
 /// `GetNetworkRevisionString` of a build.
 fn revision(revision: &'static [u8], hash: &'static [u8], modified: u8, tagged: bool) -> Vec<u8> {
     let network_revision = make_network_revision(&RevisionVariables {
+        build_date: ByteSpan::EMPTY,
+        content_version: ByteSpan::EMPTY,
         newgrf_version: 0,
         revision: ByteSpan::of(revision),
         revision_hash: ByteSpan::of(hash),

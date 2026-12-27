@@ -310,7 +310,7 @@ crate::abi::service_table! {
         /// `IsValidConsoleColour(c)`, which only an assertion asks.
         pub is_valid_console_colour: extern "C" fn(u16) -> bool,
         /// `_network_dedicated`.
-        pub network_dedicated: *const bool,
+        pub network_dedicated: *mut bool,
         /// `SlErrorCorrupt(msg)`, whose exception goes to the slot, a [`ConsoleException`].
         pub raise_corrupt: extern "C" fn(ByteSpan, *mut c_void),
         /// `proc(argv)` of a C++ command: 0 for false, 1 for true, and 2 when it threw, with the
@@ -341,6 +341,13 @@ impl Services {
     pub(crate) fn network_dedicated(&self) -> bool {
         // SAFETY: The table links the process-wide variable; one load.
         unsafe { self.network_dedicated.read() }
+    }
+
+    /// `_network_dedicated = false`.
+    #[expect(unsafe_code, reason = "a store of the process-wide variable")]
+    pub(crate) fn clear_network_dedicated(&self) {
+        // SAFETY: As for the load; one store.
+        unsafe { self.network_dedicated.write(false) }
     }
 }
 

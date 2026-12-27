@@ -17,7 +17,6 @@
 
 #include "safeguards.h"
 
-extern std::string _log_file;
 
 /* fileio_type.rs and fileio_func.rs number these. */
 static_assert(BASE_DIR == 0 && SAVE_DIR == 1 && AUTOSAVE_DIR == 2 && SCENARIO_DIR == 3 && HEIGHTMAP_DIR == 4 && OLD_GM_DIR == 5 && OLD_DATA_DIR == 6 && BASESET_DIR == 7 && NEWGRF_DIR == 8);
@@ -166,37 +165,6 @@ void AppendPathSeparator(std::string &buf)
 bool ExtractTar(const std::string &tar_filename, Subdirectory subdir)
 {
 	return openttd_rust_extract_tar(RustByteSpan(tar_filename), subdir) != 0;
-}
-
-/**
- * Acquire the base paths (personal dir and game data dir),
- * fill all other paths (save dir, autosave dir etc) and
- * make the save and scenario directories.
- * @param exe the path from the current path to the executable
- * @param only_local_path Whether we shouldn't fill searchpaths with global folders.
- */
-void DeterminePaths(std::string_view exe, bool only_local_path)
-{
-	const OpenTTDPathSetup setup{
-#if defined(WITH_PERSONAL_DIR)
-		.personal = RustByteSpan(PERSONAL_DIR),
-#else
-		.personal = {},
-#endif
-#if defined(WITH_SHARED_DIR)
-		.shared = RustByteSpan(SHARED_DIR),
-#else
-		.shared = {},
-#endif
-#if defined(GLOBAL_DATA_DIR)
-		.global_data = RustByteSpan(GLOBAL_DATA_DIR),
-#else
-		.global_data = {},
-#endif
-	};
-	openttd_rust_determine_paths(RustByteSpan(exe), only_local_path, setup);
-
-	_log_file = fmt::format("{}openttd.log", RustBytesView(_personal_dir));
 }
 
 /**

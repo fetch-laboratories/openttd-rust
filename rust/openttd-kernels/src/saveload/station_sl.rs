@@ -1027,7 +1027,7 @@ fn goods_entries(object: *mut c_void, count: usize) -> impl Iterator<Item = *mut
 
 /// What a save before `SLV_68` holds in place of the goods entry's status and packets.
 #[expect(unsafe_code, reason = "adds a new packet to the loaded entry's cargo")]
-fn convert_waiting_acceptance(services: &OpenTTDSaveLoadServices, ge: *mut GoodsEntry) {
+fn convert_waiting_acceptance(ge: *mut GoodsEntry) {
     let waiting_acceptance = with_staging(|staging| staging.waiting_acceptance);
     let mut status = GoodsEntry::status(ge);
     status.set_to(
@@ -1052,7 +1052,6 @@ fn convert_waiting_acceptance(services: &OpenTTDSaveLoadServices, ge: *mut Goods
         let old_invalid = version_before(SaveLoadVersion::SLV_7)
             && staging.cargo_source == StationID::from_base(0xFF);
         CargoPacket::create_loaded(
-            shared_services(services),
             count,
             u16::from(staging.cargo_periods),
             if old_invalid {
@@ -1097,12 +1096,8 @@ impl StructHandler for SlStationGoods {
             && base_station_base::facilities(st).test(StationFacility::Airport)
         {
             /* Store the old persistent storage. The GRFID will be added later. */
-            let psa = PersistentStorageRef::new(
-                shared_services(services),
-                0,
-                GrfSpecFeature::GSF_INVALID,
-                TileIndex::from_base(0),
-            );
+            let psa =
+                PersistentStorageRef::new(0, GrfSpecFeature::GSF_INVALID, TileIndex::from_base(0));
             Airport::set_psa(st, psa.as_ptr());
             psa.set_first_values(with_staging(|staging| staging.old_storage));
         }
@@ -1123,7 +1118,7 @@ impl StructHandler for SlStationGoods {
                 swap_packets(ge);
             }
             if version_before(SaveLoadVersion::SLV_68) {
-                convert_waiting_acceptance(services, ge);
+                convert_waiting_acceptance(ge);
             }
         }
         Ok(())

@@ -89,16 +89,6 @@ public:
 	static bool SetSet(const Tbase_set *set) { return openttd_rust_base_media_set_set(KIND, set == nullptr ? nullptr : &set->base) != 0; }
 	/** Set the set with the given name to be used, or the best one for an empty name; true if it could be loaded. */
 	static bool SetSetByName(std::string_view name) { return openttd_rust_base_media_set_set_by_name(KIND, RustByteSpan(name)) != 0; }
-	/** Set the set with the given short name to be used, or the best one for 0; true if it could be loaded. */
-	static bool SetSetByShortname(uint32_t shortname) { return openttd_rust_base_media_set_set_by_shortname(KIND, shortname) != 0; }
-
-	/** Returns a list with the sets. */
-	static void GetSetsList(std::back_insert_iterator<std::string> &output_iterator)
-	{
-		openttd_rust_base_media_get_sets_list(KIND, [](void *target, const uint8_t *bytes, size_t length) noexcept {
-			std::copy_n(reinterpret_cast<const char *>(bytes), length, *static_cast<std::back_insert_iterator<std::string> *>(target));
-		}, &output_iterator);
-	}
 
 	/** Count the number of available sets. */
 	static int GetNumSets() { return openttd_rust_base_media_get_num_sets(KIND); }

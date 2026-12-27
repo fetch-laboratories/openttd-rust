@@ -20,9 +20,7 @@ uint8_t openttd_rust_fios_browse_to(DetailedFileType detailed, OpenTTDByteSpan n
 OpenTTDByteSpan openttd_rust_fios_get_current_path();
 /** Whether the free bytes at the path are known; they are then in \a free_space. */
 uint8_t openttd_rust_fios_get_disk_free_space(OpenTTDByteSpan path, uint64_t *free_space);
-void openttd_rust_fios_get_heightmap_list_callback(SaveLoadOperation fop, OpenTTDByteSpan file, OpenTTDByteSpan ext, FiosType *type, OpenTTDRustStringSink sink, void *title);
 void openttd_rust_fios_get_savegame_list_callback(SaveLoadOperation fop, OpenTTDByteSpan file, OpenTTDByteSpan ext, FiosType *type, OpenTTDRustStringSink sink, void *title);
-void openttd_rust_fios_get_scenario_list_callback(SaveLoadOperation fop, OpenTTDByteSpan file, OpenTTDByteSpan ext, FiosType *type, OpenTTDRustStringSink sink, void *title);
 void openttd_rust_fios_make_heightmap_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_fios_make_savegame_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_fios_numbered_save_name_free(OpenTTDFiosNumberedSaveName *save_name);

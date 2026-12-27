@@ -261,7 +261,7 @@ fn setup_dimensions() {
 }
 
 /// `InitWindowSystem`: (re)initialize the windowing system.
-pub(super) fn init_window_system() {
+pub(crate) fn init_window_system() {
     (openers().iconsole_close)();
 
     store(&FOCUSED_WINDOW, None);

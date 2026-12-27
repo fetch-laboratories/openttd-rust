@@ -52,17 +52,6 @@ public:
 	static bool IsPaused(CompanyID company);
 
 	/**
-	 * Initialize the AI system.
-	 */
-	static void Initialize();
-
-	/**
-	 * Uninitialize the AI system
-	 * @param keepConfig Should we keep AIConfigs, or can we free that memory?
-	 */
-	static void Uninitialize(bool keepConfig);
-
-	/**
 	 * Queue a new event for an AI.
 	 */
 	static void NewEvent(CompanyID company, ScriptEvent *event);
@@ -81,8 +70,6 @@ public:
 	 */
 	static class AIInfo *GetInfo(CompanyID company);
 
-	/** Wrapper function for AIScanner::GetAIConsoleList */
-	static void GetConsoleList(std::string &output, bool newest_only);
 	/** Wrapper function for AIScanner::GetAIInfoList */
 	static const ScriptInfoList *GetInfoList();
 	/** Wrapper function for AIScanner::GetUniqueAIInfoList */

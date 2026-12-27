@@ -82,8 +82,6 @@ crate::abi::shared_records! {
 }
 
 /// `BaseGraphics::ini_data`, which C++ reads in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_base_graphics_ini_data")]
 pub(crate) static INI_DATA: GameState<Ini> = GameState::new(Ini {
     name: NativeVec::new(),
     shortname: 0,

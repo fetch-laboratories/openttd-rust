@@ -15,7 +15,6 @@
 
 extern "C" {
 SpriteID openttd_rust_custom_rail_sprite(const OpenTTDRailTypeInfo *, uint32_t, RailTypeSpriteGroup, TileContext, uint32_t *);
-SpriteID openttd_rust_custom_signal_sprite(const OpenTTDRailTypeInfo *, uint32_t, SignalType, SignalVariant, SignalState);
 uint32_t openttd_rust_inspect_rail_type(uint32_t, uint8_t, bool *);
 }
 
@@ -31,20 +30,6 @@ uint32_t openttd_rust_inspect_rail_type(uint32_t, uint8_t, bool *);
 inline SpriteID GetCustomRailSprite(const RailTypeInfo *rti, TileIndex tile, RailTypeSpriteGroup rtsg, TileContext context = TCX_NORMAL, uint *num_results = nullptr)
 {
 	return openttd_rust_custom_rail_sprite(rti, tile.base(), rtsg, context, num_results);
-}
-
-/**
- * Get the sprite to draw for a given signal on the map.
- * @param rti The rail type data (spec).
- * @param tile The tile to get the sprite for.
- * @param type Signal type.
- * @param var Signal variant.
- * @param state Signal state.
- * @return The sprite to draw.
- */
-inline SpriteID GetCustomSignalSprite(const RailTypeInfo *rti, TileIndex tile, SignalType type, SignalVariant var, SignalState state)
-{
-	return openttd_rust_custom_signal_sprite(rti, tile.base(), type, var, state);
 }
 
 RailType GetRailTypeTranslation(uint8_t railtype, const GRFFile *grffile);

@@ -204,7 +204,7 @@ fn save_high_score_value_network(shared: &Services) -> i8 {
 }
 
 /// `SaveToHighScore`: save `HighScore` table to file.
-fn save_to_high_score() {
+pub(crate) fn save_to_high_score() {
     let Some(mut fp) = FileHandle::open(&highscore_file(), b"wb") else {
         return;
     };
@@ -235,7 +235,7 @@ fn save_to_high_score() {
 
 /// `LoadFromHighScore`: initialize the highscore table to 0 and if any file exists, load in
 /// values.
-fn load_from_high_score() {
+pub(crate) fn load_from_high_score() {
     with_table(|table| *table = NO_HIGH_SCORES);
 
     let Some(mut fp) = FileHandle::open(&highscore_file(), b"rb") else {
@@ -307,24 +307,14 @@ pub extern "C" fn openttd_rust_highscore_get(difficulty: usize, rank: usize) -> 
         }
     })
 }
-/// `LoadFromHighScore`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_highscore_load() {
-    load_from_high_score();
-}
+
 /// `EndGameGetPerformanceTitleFromValue`.
 #[expect(unsafe_code, reason = "exports the entry under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_highscore_performance_title(value: u32) -> u32 {
     end_game_get_performance_title_from_value(value).base()
 }
-/// `SaveToHighScore`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_highscore_save() {
-    save_to_high_score();
-}
+
 /// `SaveHighScoreValue`, for the live company `c`.
 #[expect(unsafe_code, reason = "exports the entry under its C name")]
 #[unsafe(no_mangle)]

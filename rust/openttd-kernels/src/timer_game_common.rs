@@ -593,9 +593,11 @@ pub struct NativeClockTimer {
 }
 /// The native slot a callback stores a script's fatal error into.
 #[repr(C)]
-pub struct ConsoleException {
-    _opaque: [u8; 0],
+pub struct OpenTTDConsoleException {
+    _private: [u8; 0],
 }
+/// The modules' name for it.
+pub type ConsoleException = OpenTTDConsoleException;
 
 /// The callback of one timer: its `callback` member, called with the timer or table it was
 /// registered with. It returns 0 when a native exception stopped it.

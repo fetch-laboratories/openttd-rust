@@ -922,9 +922,7 @@ mod tests {
         assert!(JOB_POOL.can_allocate(2));
         // A job without a worker goes with the others.
         for _ in 0..2 {
-            JOB_POOL.allocate(&crate::test_tables::SHARED, |index| {
-                LinkGraphJob::new_empty(index, settings)
-            });
+            JOB_POOL.allocate(|index| LinkGraphJob::new_empty(index, settings));
         }
         let job = JOB_POOL.get(LinkGraphJobID::from_base(1));
         let (release, released) = std::sync::mpsc::channel::<()>();

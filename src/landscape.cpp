@@ -74,7 +74,6 @@
 static_assert(std::is_standard_layout_v<SnowLine> && std::is_trivially_copyable_v<SnowLine>);
 
 extern const TileTypeProcs
-	_tile_type_rail_procs,
 	_tile_type_road_procs,
 	_tile_type_town_procs,
 	_tile_type_station_procs,
@@ -89,7 +88,7 @@ extern const TileTypeProcs
  */
 const TileTypeProcs * const _tile_type_procs[16] = {
 	nullptr,                        ///< MP_CLEAR tiles
-	&_tile_type_rail_procs,         ///< Callback functions for MP_RAILWAY tiles
+	nullptr,                        ///< MP_RAILWAY tiles
 	&_tile_type_road_procs,         ///< Callback functions for MP_ROAD tiles
 	&_tile_type_town_procs,         ///< Callback functions for MP_HOUSE tiles
 	nullptr,                        ///< MP_TREES tiles

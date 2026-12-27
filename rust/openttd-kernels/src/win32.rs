@@ -43,9 +43,8 @@ use windows_sys::Win32::System::Threading::ExitProcess;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, ReleaseCapture};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DialogBoxParamW, MB_ICONINFORMATION, MB_ICONSTOP, MB_OK, MB_TASKMODAL, MessageBoxW,
-    SW_SHOWNORMAL, SendDlgItemMessageW, SetDlgItemTextW, ShowCursor, WM_CLOSE, WM_COMMAND,
-    WM_INITDIALOG, WM_SETFONT,
+    DialogBoxParamW, MB_ICONINFORMATION, MB_OK, MessageBoxW, SW_SHOWNORMAL, SendDlgItemMessageW,
+    SetDlgItemTextW, ShowCursor, WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_SETFONT,
 };
 use windows_sys::w;
 
@@ -77,8 +76,22 @@ fn my_show_cursor(show: bool, toggle: bool) -> bool {
 }
 
 /// `ShowOSErrorBox`: show an error message box with the operating system's own means.
-#[expect(unsafe_code, reason = "a system call over local strings")]
 pub(crate) fn show_os_error_box(buf: &[u8]) {
+    // Nobody can close the box of a test, so there the text goes where Unix writes it.
+    #[cfg(test)]
+    {
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(&[b"Error: ", buf, b"\n"].concat());
+    }
+    #[cfg(not(test))]
+    message_box(buf);
+}
+
+/// The box of [`show_os_error_box`].
+#[cfg(not(test))]
+#[expect(unsafe_code, reason = "a system call over local strings")]
+fn message_box(buf: &[u8]) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONSTOP, MB_TASKMODAL};
     my_show_cursor(true, false);
     let text = ottd2fs_terminated(buf);
     // SAFETY: Both strings are terminated and live for the call.
@@ -116,7 +129,7 @@ pub(crate) fn os_open_browser(url: &[u8]) {
     unsafe_code,
     reason = "system calls, and C runtime calls over its own streams"
 )]
-fn create_console() {
+pub(crate) fn create_console() {
     /// `_O_TEXT`.
     const O_TEXT: c_int = 0x4000;
     /// `_IONBF`.

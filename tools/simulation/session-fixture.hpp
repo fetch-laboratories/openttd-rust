@@ -243,7 +243,7 @@ struct SessionFixture {
 			BeginAnimation();
 			TimerGameTick::counter--;
 		}
-		const bool result = openttd_rust_session_state_loop(&services, nullptr);
+		const bool result = openttd_rust_session_state_loop_abi(&services, nullptr);
 		EndAnimation();
 		TimerGameTick::counter = tick;
 		// An injected phase failure intentionally leaves the production storage

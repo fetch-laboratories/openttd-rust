@@ -180,9 +180,7 @@ struct OpenTTDHotkeyList;
 struct WindowDesc;
 #include "abi-record-window_desc.h"
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_window_desc_load_from_config();
 void OPENTTD_RUST_CALL openttd_rust_window_desc_register(WindowDesc *desc, OpenTTDByteSpan file);
-void OPENTTD_RUST_CALL openttd_rust_window_desc_save_to_config();
 void OPENTTD_RUST_CALL openttd_rust_window_desc_unregister(WindowDesc *desc);
 const RustVector<OpenTTDWindowDescEntry> *OPENTTD_RUST_CALL openttd_rust_window_descs(); ///< List of the descriptions of both languages, valid until the next call.
 }
@@ -198,9 +196,6 @@ struct WindowDesc : OpenTTDWindowDesc {
 			const std::source_location location = std::source_location::current());
 
 	~WindowDesc() { openttd_rust_window_desc_unregister(this); }
-
-	static void LoadFromConfig() { openttd_rust_window_desc_load_from_config(); }
-	static void SaveToConfig() { openttd_rust_window_desc_save_to_config(); }
 
 private:
 	/**

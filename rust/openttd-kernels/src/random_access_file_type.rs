@@ -109,7 +109,7 @@ impl RandomAccessFile {
             Err(OpenError::CannotOpen) => "open",
             Err(OpenError::CannotRead) => "read",
         };
-        crate::gfxinit::user_error(&format(format_args!(
+        crate::error_func::user_error(&format(format_args!(
             "Cannot {action} file '{}'",
             Bytes(filename)
         )))

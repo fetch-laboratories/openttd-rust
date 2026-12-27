@@ -105,6 +105,7 @@
   "draw-tiles-invisible",
   "draw-tiles-land",
   "draw-tiles-newgrf",
+  "draw-tiles-newgrf-depots",
   "draw-tiles-rail",
   "draw-tiles-transparent",
   "draw-tiles-water",

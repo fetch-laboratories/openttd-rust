@@ -1145,7 +1145,6 @@ fn load_old_good(ls: State, st: *mut BaseStation, num: u8) -> Result<(), Threw> 
             StationID::from_base(u16::from(cargo_source))
         };
         let cp = CargoPacket::create_loaded(
-            ls.shared(),
             count,
             u16::from(cargo_periods),
             source,
@@ -2111,7 +2110,6 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
                 base_station_base::xy(Station::get(ls.shared(), source))
             };
             let cp = CargoPacket::create_loaded(
-                ls.shared(),
                 row.cargo_count,
                 u16::from(row.cargo_periods),
                 source,

@@ -86,27 +86,6 @@ pub unsafe extern "C" fn openttd_rust_authorized_keys_remove(
     u8::from(remove_authorized_key(keys, unsafe { key.bytes() }))
 }
 
-/// `list = items`: replace a list of strings with copies of `items`, duplicates included.
-///
-/// # Safety
-/// `list` is as in [`openttd_rust_authorized_keys_add`]; `items` is readable for `count` spans,
-/// each readable for its length and none a string of the list.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_string_list_assign(
-    list: &mut StringList,
-    items: *const ByteSpan,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    let items = unsafe { crate::services::ffi_slice(items, count) };
-    // SAFETY: As above.
-    let items = items
-        .iter()
-        .map(|&item| unsafe { crate::owned_bytes::copy(item) });
-    *list = NativeVec::from_vec(items.collect());
-}
-
 /// `list.emplace_back(item)`.
 ///
 /// # Safety

@@ -1306,7 +1306,7 @@ fn make_cargo_payments(s: &Services) {
              * assert() in Pool::GetNew() happy by calling CanAllocateItem(). */
             native_assert!(CARGO_PAYMENT_POOL.can_allocate(1));
             if v.cargo_payment().is_null() {
-                v.set_cargo_payment(CargoPayment::create(s, v));
+                v.set_cargo_payment(CargoPayment::create(v));
             }
             // SAFETY: As above.
             node = unsafe { loading_vehicles_next(node) };
@@ -1367,7 +1367,7 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
                     return false;
                 }
 
-                let o = ObjectRef(pool.allocate(s, Object::new));
+                let o = ObjectRef(pool.allocate(Object::new));
                 o.set_location(TileArea::new(t, size, size));
                 o.set_build_date(crate::timer_game_common::calendar_date());
                 o.set_town(if r#type == ObjectType::OBJECT_STATUE {
@@ -2421,7 +2421,7 @@ fn station_tiles(s: &Services) -> Result<(), &'static CStr> {
                     /* From this version on there can be multiple road stops of the
                      * same type per station. Convert the existing stops to the new
                      * internal data structure. */
-                    let rs = RoadStop::create(s, t);
+                    let rs = RoadStop::create(t);
 
                     if r#type == StationType::Truck {
                         base_station_base::set_truck_stops(st, rs);

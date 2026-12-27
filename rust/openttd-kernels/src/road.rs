@@ -2596,7 +2596,7 @@ impl<'a> Game<'a> {
 
             if dir == Trackdir::INVALID_TRACKDIR {
                 if !v.v.is_front_engine() {
-                    crate::error_func::fatal_error(self.ss, "Disconnecting road vehicle.");
+                    crate::error_func::fatal_error("Disconnecting road vehicle.");
                 }
                 v.v.set_cur_speed(0);
                 return false;

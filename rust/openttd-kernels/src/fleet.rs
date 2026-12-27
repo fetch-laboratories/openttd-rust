@@ -586,7 +586,7 @@ pub(crate) fn cmd_create_group(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let g = GroupRef::allocate(w.shared(), current_company, vt);
+        let g = GroupRef::allocate(current_company, vt);
 
         let c = CompanyRef::get(w.company(), g.owner());
         let freegroups = c.freegroups();

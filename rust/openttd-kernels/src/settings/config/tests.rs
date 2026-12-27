@@ -17,6 +17,8 @@ use std::sync::atomic::Ordering;
 
 extern "C" fn revision() -> *const RevisionVariables {
     std::ptr::from_ref(leak(RevisionVariables {
+        build_date: crate::services::ByteSpan::EMPTY,
+        content_version: crate::services::ByteSpan::EMPTY,
         newgrf_version: 0x1F38_0000,
         revision: ByteSpan::of(b"a test"),
         revision_hash: ByteSpan::of(b""),

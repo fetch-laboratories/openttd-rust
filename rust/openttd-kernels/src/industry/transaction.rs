@@ -848,7 +848,7 @@ impl Engine<'_> {
             return self.fail(STR_ERROR_TOO_MANY_INDUSTRIES);
         }
         if flags.test(DoCommandFlag::Execute) {
-            let i = INDUSTRY_POOL.allocate(self.s.shared(), |index| Industry::new(index, tile));
+            let i = INDUSTRY_POOL.allocate(|index| Industry::new(index, tile));
             // SAFETY: The caller's writable result.
             unsafe { *ip = i };
             if !custom_shape_check {
