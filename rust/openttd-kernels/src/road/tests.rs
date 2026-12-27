@@ -323,7 +323,6 @@ mod controller {
     /// each effect still sees unchanged; then the explosion, where the setting has it. Each case
     /// runs in a child, for its station index.
     #[test]
-    #[expect(unsafe_code, reason = "indexes the child's station")]
     fn road_veh_crash_reports_events_then_news_before_the_ratings() {
         const NAME: &str =
             "road::tests::controller::road_veh_crash_reports_events_then_news_before_the_ratings";
@@ -361,16 +360,13 @@ mod controller {
             .set(true);
         let (station_pool, st) = crate::test_kit::TestStations::rated(RATED, TILE, owner);
         RATED_STATION.set(st);
-        let mut f = Fixture::new(
-            owner,
-            &crate::services::Services {
-                map: crate::map_func::fixture::statics(),
-                station_pool,
-                ..SHARED
-            },
-        );
-        // SAFETY: The fixture's shared table; the child's station index is its own.
-        unsafe { crate::station::spatial::openttd_rust_station_rebuild_index(f.leaves.shared) };
+        let shared = crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            station_pool,
+            ..SHARED
+        };
+        let mut f = Fixture::new(owner, &shared);
+        crate::station::spatial::rebuild_station_kdtree(&shared);
         let ground = Box::leak(Box::new(GroundServices { physics }));
         let leaves = Leaves {
             ground,

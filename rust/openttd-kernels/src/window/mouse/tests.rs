@@ -400,7 +400,7 @@ fn a_click_keeps_its_widget() {
 }
 
 /// A click on a widget that a Game Script highlighted ends the highlight and sends the script an
-/// event with the window and the widget, before the window hears of the click.
+/// event with the window and the widget.
 #[test]
 fn a_click_on_a_highlighted_widget_tells_the_game_script() {
     isolate_test!(isolate_test_record);
