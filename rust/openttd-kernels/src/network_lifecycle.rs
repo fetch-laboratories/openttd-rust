@@ -508,13 +508,12 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     if !(f.command.company.network_server)() {
         return;
     }
+    // SAFETY: The session table's world services live for the process.
+    let dedicated = (unsafe { &*(session.world)() }.dedicated)();
     /* Update the static game info to set the values from the new game. */
-    network_game_info::fill_static_network_server_game_info(
-        f.command.company.shared,
-        (unsafe { &*(session.world)() }.dedicated)(),
-    );
+    network_game_info::fill_static_network_server_game_info(f.command.company.shared, dedicated);
     (s.change_restart_time)(1);
-    if (unsafe { &*(session.world)() }.dedicated)() {
+    if dedicated {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
         (s.admins_welcome)();
     } else {

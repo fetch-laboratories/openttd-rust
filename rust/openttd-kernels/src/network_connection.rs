@@ -950,6 +950,7 @@ fn send_game_info(f: &FrameServices, socket: *mut socket::GameSocket) -> Network
         (f.dispatch.client_id)(socket)
     );
 
+    // SAFETY: The entry's socket is live, and its base outlives the packet.
     let mut p = unsafe {
         packet::new_outgoing(
             socket::base(socket),
