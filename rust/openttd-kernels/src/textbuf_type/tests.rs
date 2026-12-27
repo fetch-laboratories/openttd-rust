@@ -20,6 +20,9 @@ use crate::spritecache::testing::set_sprite;
 /// Install a font in which each of these characters is 10 pixels wide.
 pub(crate) fn install_font(characters: &str) {
     install_default();
+    // Uniscribe asks for the language of a text.
+    #[cfg(windows)]
+    crate::language::testing::install_winlangid(0x0809);
     // A font sprite's height, width and offsets, and no pixels.
     let sprite: Vec<u8> = [1u16, 10, 0, 0]
         .into_iter()
