@@ -5,29 +5,20 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file driver.cpp Base for all driver handling. */
+/** @file driver.cpp The C++ side of the driver handling of Rust (driver.rs), and what changes the screen. */
 
 #include "stdafx.h"
-#include "core/string_consumer.hpp"
 #include "debug.h"
-#include "error.h"
-#include "error_func.h"
-#include "sound/sound_driver.hpp"
-#include "music/music_driver.hpp"
-#include "strings_func.h"
+#include "driver.h"
 #include "video/video_driver.hpp"
-#include "string_func.h"
-#include "fileio_func.h"
-#include "core/string_consumer.hpp"
-
-#include "table/strings.h"
+#include "rust/driver_table.h"
+#include "rust/service_table_check.hpp"
+#include "abi-visit-OpenTTDDriverServices.hpp"
 
 #include "safeguards.h"
 
 std::vector<Dimension> _resolutions; ///< List of resolutions.
 bool _blitter_autodetected;          ///< Was the blitter autodetected or specified by the user?
-
-static const std::string HWACCELERATION_TEST_FILE = "hwaccel.dat"; ///< Filename to test if we crashed last time we tried to use hardware acceleration.
 
 /**
  * Change the resolution of the screen, unless it is this one already.
@@ -58,6 +49,14 @@ void SortResolutions()
 	_resolutions.erase(last, _resolutions.end());
 }
 
+/** The parameters as Rust reads them, for one call. */
+static std::vector<OpenTTDByteSpan> DriverParamSpans(const StringList &parm)
+{
+	std::vector<OpenTTDByteSpan> spans;
+	for (const auto &p : parm) spans.push_back(RustByteSpan(p));
+	return spans;
+}
+
 /**
  * Get a string parameter the list of parameters.
  * @param parm The parameters.
@@ -66,16 +65,10 @@ void SortResolutions()
  */
 std::optional<std::string_view> GetDriverParam(const StringList &parm, std::string_view name)
 {
-	if (parm.empty()) return std::nullopt;
-
-	for (auto &p : parm) {
-		StringConsumer consumer{p};
-		if (consumer.ReadIf(name)) {
-			if (!consumer.AnyBytesLeft()) return "";
-			if (consumer.ReadIf("=")) return consumer.GetLeftData();
-		}
-	}
-	return std::nullopt;
+	auto spans = DriverParamSpans(parm);
+	OpenTTDByteSpan value = openttd_rust_driver_param(spans.data(), spans.size(), RustByteSpan(name));
+	if (value.data == nullptr) return std::nullopt;
+	return RustByteSpanView(value);
 }
 
 /**
@@ -98,140 +91,8 @@ bool GetDriverParamBool(const StringList &parm, std::string_view name)
  */
 int GetDriverParamInt(const StringList &parm, std::string_view name, int def)
 {
-	auto p = GetDriverParam(parm, name);
-	if (!p.has_value()) return def;
-	auto value = ParseInteger<int>(*p);
-	if (value.has_value()) return *value;
-	UserError("Invalid value for driver parameter {}: {}", name, *p);
-}
-
-/**
- * Find the requested driver and return its class.
- * @param name the driver to select.
- * @param type the type of driver to select
- * @post Sets the driver so GetCurrentDriver() returns it too.
- */
-void DriverFactoryBase::SelectDriver(const std::string &name, Driver::Type type)
-{
-	if (!DriverFactoryBase::SelectDriverImpl(name, type)) {
-		name.empty() ?
-			UserError("Failed to autoprobe {} driver", GetDriverTypeName(type)) :
-			UserError("Failed to select requested {} driver '{}'", GetDriverTypeName(type), name);
-	}
-}
-
-/**
- * Find the requested driver and return its class.
- * @param name the driver to select.
- * @param type the type of driver to select
- * @post Sets the driver so GetCurrentDriver() returns it too.
- * @return True upon success, otherwise false.
- */
-bool DriverFactoryBase::SelectDriverImpl(const std::string &name, Driver::Type type)
-{
-	if (GetDrivers().empty()) return false;
-
-	if (name.empty()) {
-		/* Probe for this driver, but do not fall back to dedicated/null! */
-		for (int priority = 10; priority > 0; priority--) {
-			for (auto &it : GetDrivers()) {
-				DriverFactoryBase *d = it.second;
-
-				/* Check driver type */
-				if (d->type != type) continue;
-				if (d->priority != priority) continue;
-
-				if (type == Driver::DT_VIDEO && !_video_hw_accel && d->UsesHardwareAcceleration()) continue;
-
-				if (type == Driver::DT_VIDEO && _video_hw_accel && d->UsesHardwareAcceleration()) {
-					/* Check if we have already tried this driver in last run.
-					 * If it is here, it most likely means we crashed. So skip
-					 * hardware acceleration. */
-					auto filename = FioFindFullPath(BASE_DIR, HWACCELERATION_TEST_FILE);
-					if (!filename.empty()) {
-						FioRemove(filename);
-
-						Debug(driver, 1, "Probing {} driver '{}' skipped due to earlier crash", GetDriverTypeName(type), d->name);
-
-						_video_hw_accel = false;
-						ErrorMessageData msg(GetEncodedString(STR_VIDEO_DRIVER_ERROR), GetEncodedString(STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH), true);
-						ScheduleErrorMessage(std::move(msg));
-						continue;
-					}
-
-					/* Write empty file to note we are attempting hardware acceleration. */
-					FioFOpenFile(HWACCELERATION_TEST_FILE, "w", BASE_DIR);
-				}
-
-				/* Keep old driver in case we need to switch back, or may still need to process an OS callback. */
-				auto oldd = std::move(GetActiveDriver(type));
-				auto newd = d->CreateInstance();
-
-				auto err = newd->Start({});
-				if (!err) {
-					Debug(driver, 1, "Successfully probed {} driver '{}'", GetDriverTypeName(type), d->name);
-					GetActiveDriver(type) = std::move(newd);
-					return true;
-				}
-
-				GetActiveDriver(type) = std::move(oldd);
-				Debug(driver, 1, "Probing {} driver '{}' failed with error: {}", GetDriverTypeName(type), d->name, *err);
-
-				if (type == Driver::DT_VIDEO && _video_hw_accel && d->UsesHardwareAcceleration()) {
-					_video_hw_accel = false;
-					ErrorMessageData msg(GetEncodedString(STR_VIDEO_DRIVER_ERROR), GetEncodedString(STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION), true);
-					ScheduleErrorMessage(std::move(msg));
-				}
-			}
-		}
-		UserError("Couldn't find any suitable {} driver", GetDriverTypeName(type));
-	} else {
-		/* Extract the driver name and put parameter list in parm */
-		std::istringstream buffer(name);
-		std::string dname;
-		std::getline(buffer, dname, ':');
-
-		std::string param;
-		std::vector<std::string> parms;
-		while (std::getline(buffer, param, ',')) {
-			parms.push_back(param);
-		}
-
-		/* Find this driver */
-		for (auto &it : GetDrivers()) {
-			DriverFactoryBase *d = it.second;
-
-			/* Check driver type */
-			if (d->type != type) continue;
-
-			/* Check driver name */
-			if (!StrEqualsIgnoreCase(dname, d->name)) continue;
-
-			/* Found our driver, let's try it */
-			auto newd = d->CreateInstance();
-			auto err = newd->Start(parms);
-			if (err) {
-				UserError("Unable to load driver '{}'. The error was: {}", d->name, *err);
-			}
-
-			Debug(driver, 1, "Successfully loaded {} driver '{}'", GetDriverTypeName(type), d->name);
-			GetActiveDriver(type) = std::move(newd);
-			return true;
-		}
-		UserError("No such {} driver: {}\n", GetDriverTypeName(type), dname);
-	}
-}
-
-/**
- * Mark the current video driver as operational.
- */
-void DriverFactoryBase::MarkVideoDriverOperational()
-{
-	/* As part of the detection whether the GPU driver crashes the game,
-	 * and as we are operational now, remove the hardware acceleration
-	 * test-file. */
-	auto filename = FioFindFullPath(BASE_DIR, HWACCELERATION_TEST_FILE);
-	if (!filename.empty()) FioRemove(filename);
+	auto spans = DriverParamSpans(parm);
+	return openttd_rust_driver_param_int(spans.data(), spans.size(), RustByteSpan(name), def);
 }
 
 /**
@@ -240,20 +101,9 @@ void DriverFactoryBase::MarkVideoDriverOperational()
  */
 void DriverFactoryBase::GetDriversInfo(std::back_insert_iterator<std::string> &output_iterator)
 {
-	for (Driver::Type type = Driver::DT_BEGIN; type != Driver::DT_END; type++) {
-		fmt::format_to(output_iterator, "List of {} drivers:\n", GetDriverTypeName(type));
-
-		for (int priority = 10; priority >= 0; priority--) {
-			for (auto &it : GetDrivers()) {
-				DriverFactoryBase *d = it.second;
-				if (d->type != type) continue;
-				if (d->priority != priority) continue;
-				fmt::format_to(output_iterator, "{:>18}: {}\n", d->name, d->GetDescription());
-			}
-		}
-
-		fmt::format_to(output_iterator, "\n");
-	}
+	openttd_rust_driver_list([](void *target, const uint8_t *bytes, size_t length) noexcept {
+		std::copy_n(bytes, length, *static_cast<std::back_insert_iterator<std::string> *>(target));
+	}, &output_iterator);
 }
 
 /**
@@ -264,27 +114,47 @@ void DriverFactoryBase::GetDriversInfo(std::back_insert_iterator<std::string> &o
  * @param description A long-ish description of the driver.
  */
 DriverFactoryBase::DriverFactoryBase(Driver::Type type, int priority, std::string_view name, std::string_view description) :
-	type(type), priority(priority), name(name), description(description)
+	type(type), name(name)
 {
-	/* Prefix the name with driver type to make it unique */
-	std::string typed_name = fmt::format("{}{}", GetDriverTypeName(type), name);
-
-	Drivers &drivers = GetDrivers();
-	assert(drivers.find(typed_name) == drivers.end());
-	drivers.insert(Drivers::value_type(typed_name, this));
+	[[maybe_unused]] bool is_new = openttd_rust_driver_register(type, priority, RustByteSpan(name), RustByteSpan(description), this) != 0;
+	assert(is_new);
 }
 
-/**
- * Frees memory used for this->name
- */
+/** Have Rust forget the factory. */
 DriverFactoryBase::~DriverFactoryBase()
 {
-	/* Prefix the name with driver type to make it unique */
-	std::string typed_name = fmt::format("{}{}", GetDriverTypeName(type), name);
-
-	Drivers::iterator it = GetDrivers().find(typed_name);
-	assert(it != GetDrivers().end());
-
-	GetDrivers().erase(it);
-	if (GetDrivers().empty()) delete &GetDrivers();
+	[[maybe_unused]] bool was_known = openttd_rust_driver_unregister(this->type, RustByteSpan(this->name)) != 0;
+	assert(was_known);
 }
+
+/** Has the end of the process destroy the active drivers, which it does before it destroys the factories, as they were constructed first. */
+struct ActiveDriversOwner {
+	~ActiveDriversOwner() { openttd_rust_driver_destroy_active(); }
+};
+
+/* static */ const OpenTTDDriverServices &DriverFactoryBase::GetRustServices() noexcept
+{
+	static const OpenTTDDriverServices services{
+		.create_instance = [](const void *factory) noexcept -> void * {
+			static ActiveDriversOwner owner;
+			return static_cast<const DriverFactoryBase *>(factory)->CreateInstance().release();
+		},
+		.destroy = [](void *driver) noexcept { delete static_cast<Driver *>(driver); },
+		.start = [](void *driver, const OpenTTDByteSpan *parm, size_t count, OpenTTDRustStringSink sink, void *target) noexcept -> uint8_t {
+			StringList list;
+			for (const auto &p : std::span(parm, count)) list.emplace_back(RustByteSpanView(p));
+			auto err = static_cast<Driver *>(driver)->Start(list);
+			if (!err) return true;
+			OpenTTDByteSpan message = RustByteSpan(*err);
+			sink(target, message.data, message.size);
+			return false;
+		},
+		.stop = [](void *driver) noexcept { static_cast<Driver *>(driver)->Stop(); },
+		.uses_hardware_acceleration = [](const void *factory) noexcept -> uint8_t { return static_cast<const DriverFactoryBase *>(factory)->UsesHardwareAcceleration(); },
+	};
+	return services;
+}
+/* Bound before main. */
+[[maybe_unused]] static const bool _rust_drivers_bound = (openttd_rust_driver_bind(&DriverFactoryBase::GetRustServices()), true);
+bool CheckAbi_driver() { return AbiServicesComplete(DriverFactoryBase::GetRustServices()); }
+static_assert(Driver::DT_MUSIC == 0 && Driver::DT_SOUND == 1 && Driver::DT_VIDEO == 2);

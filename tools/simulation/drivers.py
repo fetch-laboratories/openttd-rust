@@ -13,7 +13,7 @@ both games, but how much it writes depends on time.
 import re
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import core, files, ini_files
@@ -70,10 +70,9 @@ def sound(
     *,
     code: int = 0,
     env: Mapping[str, str] = DUMMY_SOUND,
-    misc: bytes = b"",
 ) -> Case:
     named = () if driver is None else (f"-s{driver}",)
-    return Case(name, (NULL_VIDEO, "-mnull", *named), prints, code, env, misc)
+    return Case(name, (NULL_VIDEO, "-mnull", *named), prints, code, env)
 
 
 def video(name: str, prints: tuple[str, ...], contents: Mapping[str, bytes]) -> Case:
@@ -111,10 +110,8 @@ CASES = (
         ),
         env={"SDL_AUDIODRIVER": "none-such"},
     ),
-    sound(
-        "sound-configured",
-        None,
-        (LOADED,),
+    replace(
+        sound("sound-configured", None, (LOADED,)),
         misc=b'sounddriver = "sdl:samples=2048"',
     ),
     sound(
@@ -129,9 +126,7 @@ CASES = (
         ("No such music driver: nosuch",),
         1,
     ),
-    Case(
-        "music-probed", (NULL_VIDEO, "-snull"), ("Successfully probed music driver",)
-    ),
+    Case("music-probed", (NULL_VIDEO, "-snull"), ("Successfully probed music driver",)),
     video(
         "video-probed",
         (

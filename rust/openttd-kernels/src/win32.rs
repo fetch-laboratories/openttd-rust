@@ -28,8 +28,9 @@ pub(crate) fn convert_to_fs(src: &[u8], dst_buf: &mut [u16]) -> *const u16 {
     dst_buf.as_ptr()
 }
 
-/// The function that [`guard`] enters: it calls `body(data)` and returns 0, or 1 if a structured
-/// exception that no frame below handled ended the call. The scope entry and its filter, the
+/// The function that [`guard`] enters: it calls `body(data)` and returns 0, or
+/// the code of a structured exception that no frame below handled and that ended the call, with
+/// bit 32 set. The scope entry and its filter, the
 /// constant `EXCEPTION_EXECUTE_HANDLER`, are what the compiler of the original makes of
 /// `__try` and `__except`; Rust has no form of them.
 macro_rules! define_seh_guard {
@@ -61,8 +62,10 @@ macro_rules! define_seh_guard {
                     "xor eax, eax",
                     "add rsp, 40",
                     "ret",
+                    // The unwinder leaves the exception's code in eax.
                     ".Lopenttd_seh_guard_except:",
-                    "mov eax, 1",
+                    "mov eax, eax",
+                    "bts rax, 32",
                     "add rsp, 40",
                     "ret",
                     ".seh_handler __C_specific_handler, @unwind, @except",
@@ -81,16 +84,20 @@ macro_rules! define_seh_guard {
 }
 define_seh_guard!();
 
-/// `__try { body(); } __except (EXCEPTION_EXECUTE_HANDLER) {}`: whether `body` returned. An
-/// exception that it raises, as by an access violation, ends it where it is, and nothing it
-/// owns is dropped.
+/// `__try { body(); } __except (EXCEPTION_EXECUTE_HANDLER) {}`: `body` returned, or what
+/// `GetExceptionCode()` gives in the handler. An exception that it raises, as by an access
+/// violation, ends it where it is, and nothing it owns is dropped.
 #[expect(unsafe_code, reason = "calls the body through the guard's frame")]
-pub(crate) fn guard<F: FnMut()>(mut body: F) -> bool {
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "GetExceptionCode()'s DWORD is the low half of what the frame returns"
+)]
+pub(crate) fn guard<F: FnMut()>(mut body: F) -> Result<(), u32> {
     unsafe extern "C-unwind" {
         fn openttd_seh_guard(
             body: unsafe extern "C-unwind" fn(*mut c_void),
             data: *mut c_void,
-        ) -> u32;
+        ) -> u64;
     }
     /// Call the closure at `data`.
     ///
@@ -101,7 +108,11 @@ pub(crate) fn guard<F: FnMut()>(mut body: F) -> bool {
         unsafe { (*data.cast::<F>())() }
     }
     // SAFETY: The guard passes the closure of this frame to the function of its type.
-    unsafe { openttd_seh_guard(call::<F>, (&raw mut body).cast()) == 0 }
+    let ended = unsafe { openttd_seh_guard(call::<F>, (&raw mut body).cast()) };
+    if ended == 0 {
+        return Ok(());
+    }
+    Err(ended as u32)
 }
 
 #[cfg(test)]
@@ -121,18 +132,21 @@ mod tests {
     fn a_guard_returns_from_every_exception_and_works_again() {
         const CPP_EXCEPTION: u32 = 0xE06D_7363;
         let mut calls = 0;
-        assert!(guard(|| calls += 1));
-        for code in [EXCEPTION_ACCESS_VIOLATION.cast_unsigned(), CPP_EXCEPTION] {
+        assert_eq!(guard(|| calls += 1), Ok(()));
+        // A code of 0 differs from a normal end too.
+        for code in [EXCEPTION_ACCESS_VIOLATION.cast_unsigned(), CPP_EXCEPTION, 0] {
             let mut returned = false;
-            assert!(!guard(|| {
+            let guarded = guard(|| {
                 raise(code);
                 returned = true;
-            }));
+            });
+            assert_eq!(guarded, Err(code));
             assert!(!returned);
             // An inner guard takes the exception, and the outer one sees a normal end.
-            assert!(guard(|| assert!(!guard(|| raise(code)))));
+            let inner = guard(|| assert_eq!(guard(|| raise(code)), Err(code)));
+            assert_eq!(inner, Ok(()));
         }
-        assert!(guard(|| calls += 1));
+        assert_eq!(guard(|| calls += 1), Ok(()));
         assert_eq!(calls, 2);
     }
 

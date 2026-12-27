@@ -779,7 +779,7 @@ pub(crate) fn load_from_config(startup: bool) {
         /* Display scheduled errors */
         for detailed_msg in take_errors() {
             let summary_msg = get_encoded_string(STR_CONFIG_ERROR, &[]);
-            (services().schedule_error_message)(summary_msg.span(), detailed_msg.span());
+            crate::error::schedule_error_message(&summary_msg, &detailed_msg, false);
         }
         if find_window_by_id(WindowClass::WC_ERRMSG, WindowNumber::from_base(0)).is_none() {
             (openers().show_first_error)();

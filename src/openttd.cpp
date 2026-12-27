@@ -10,7 +10,6 @@
 #include "stdafx.h"
 
 #include "blitter/factory.hpp"
-#include "sound/sound_driver.hpp"
 #include "music/music_driver.hpp"
 #include "video/video_driver.hpp"
 #include "mixer.h"

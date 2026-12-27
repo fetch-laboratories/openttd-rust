@@ -128,8 +128,9 @@ crate::abi::service_table! {
         pub reset_signal_variant: extern "C" fn(),
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
-        /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg})`, both encoded.
-        pub schedule_error_message: extern "C" fn(ByteSpan, ByteSpan),
+        /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg, is_critical})`, the
+        /// messages encoded.
+        pub schedule_error_message: extern "C" fn(ByteSpan, ByteSpan, bool),
         /// The session's table.
         pub session: extern "C" fn() -> &'static crate::session::Services,
         /// The shared table.

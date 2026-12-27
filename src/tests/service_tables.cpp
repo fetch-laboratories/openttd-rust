@@ -62,6 +62,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(ground_physics) \
 	X(company_adapter) \
 	X(crash_log) \
+	X(driver) \
 	X(command_post) \
 	X(autoreplace_cmd) \
 	X(network_client) \

@@ -31,7 +31,8 @@ extern "C" fn session() -> &'static crate::session::Services {
 extern "C" fn read(_: *const IniLoadFile) {}
 extern "C" fn write(_: *mut IniLoadFile) {}
 /// `ScheduleErrorMessage` and `ShowFirstError` join the calls that `gfxinit::testing` records.
-extern "C" fn schedule(_: ByteSpan, detailed_msg: ByteSpan) {
+extern "C" fn schedule(_: ByteSpan, detailed_msg: ByteSpan, is_critical: bool) {
+    assert!(!is_critical);
     record(format!("schedule {}", text_of(detailed_msg)));
 }
 extern "C" fn show_first_error() {
