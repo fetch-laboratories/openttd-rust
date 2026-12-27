@@ -521,29 +521,6 @@ class RequestTests(unittest.TestCase):
                     ci.verify_completion(record, run)
 
 
-class StaleMergeTests(unittest.TestCase):
-    def test_only_other_actions_at_the_merges_base_refuse(self) -> None:
-        trees = {PARENT: "old", "rust-migration": "new"}
-
-        def gh(*args: str) -> str:
-            path, revision = args[1].split("?ref=")
-            self.assertEqual(path, "repos/example/fork/contents/.github")
-            actions = {"name": "actions", "sha": trees[revision]}
-            return json.dumps([{"name": "workflows", "sha": revision}, actions])
-
-        commit = {"parents": [{"sha": PARENT}, {"sha": HEAD}]}
-        with (
-            patch.object(ci, "api", return_value=commit) as api,
-            patch.object(ci, "gh", side_effect=gh),
-        ):
-            with self.assertRaisesRegex(ValueError, f"is on {PARENT[:10]}, before"):
-                ci.refuse_stale_merge("example/fork", 170, MERGE)
-            api.assert_called_once_with("example/fork", f"commits/{MERGE}")
-            # A merge on an older base whose actions are the same runs as before.
-            trees[PARENT] = "new"
-            ci.refuse_stale_merge("example/fork", 170, MERGE)
-
-
 class RequestPathTests(unittest.TestCase):
     """request waits out pending mergeability; wait takes a PR number (P3)."""
 
@@ -654,7 +631,7 @@ class RequestPathTests(unittest.TestCase):
             self.request(PULL)
         self.assertEqual(self.calls, [])
         self.assertEqual(list(ci.REQUESTS.glob("*")), [])
-        self.assertEqual(self.stale_merge.call_args.args, ("example/fork", 170, MERGE))
+        self.assertEqual(self.stale_merge.call_args.args, (170, MERGE))
         # A bootstrap run takes its workflows from the test merge too, and `rust`
         # runs on free runners alone.
         with patch.object(ci, "label_request") as label:

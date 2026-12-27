@@ -517,6 +517,53 @@ class HoldTests(Stack):
         self.assertEqual(self.gate("pull_request", self.upper, event, self.base), 1)
 
 
+class StaleMergeTests(Stack):
+    """GitHub's test merge of a PR, kept while the base moved on (#1568)."""
+
+    MANIFEST = "rust/openttd-kernels/Cargo.toml"
+    WORKFLOW = ".github/workflows/ci-build.yml"
+    ACTION = ".github/actions/x/action.yml"
+
+    def setUp(self) -> None:
+        super().setUp()
+        for path in (self.MANIFEST, self.WORKFLOW, self.ACTION):
+            (self.root / path).parent.mkdir(parents=True)
+        self.commit(self.ACTION, self.base)
+        self.commit(self.MANIFEST, text="[features]\ncurl = []\n")
+        clippy = "run: cargo clippy --features openttd-kernels/curl"
+        self.base = self.commit(self.WORKFLOW, text=clippy)
+        self.tree = self.commit("own", self.base)
+        self.stale = self.merge(self.base, self.tree)
+        self.push(self.stale, "refs/pull/1/merge")
+
+    def refusal(self, tip: str, merge: str = "") -> str:
+        self.push(tip, TIP)
+        with patch.object(ci, "CHECKOUT", self.root):
+            try:
+                ci.refuse_stale_merge(1, merge or self.stale)
+            except ValueError as refusal:
+                return str(refusal)
+        return ""
+
+    def test_only_what_the_bases_workflows_rely_on_refuses(self) -> None:
+        self.assertEqual(self.refusal(self.base), "")
+        moved = self.commit("elsewhere", self.base)
+        self.assertEqual(self.refusal(moved), "")
+        # #1569: a composite action changed on the base alone.
+        action = self.commit(self.ACTION, moved, "new")
+        self.assertIn("rely on: its .github/actions/. Merge", self.refusal(action))
+        # The PR's own change of an action is no stale base.
+        own = self.merge(self.base, self.commit(self.ACTION, self.tree, "own"))
+        self.assertEqual(self.refusal(self.base, own), "")
+        # #1563: a feature that the base's workflow and manifest gained together.
+        both = "[features]\ncurl = []\nlzo = []\n"
+        manifest = self.commit(self.MANIFEST, moved, both)
+        named = "--features openttd-kernels/curl,openttd-kernels/lzo"
+        feature = self.commit(self.WORKFLOW, manifest, named)
+        self.assertIn("rely on: lzo. Merge", self.refusal(feature))
+        self.assertEqual(self.refusal(feature, self.merge(feature, self.tree)), "")
+
+
 class EnqueueTests(Stack):
     def test_the_lower_prs_commits_and_records_are_left_to_it(self) -> None:
         folder = self.root / cleanup_contract.RECORDS

@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -981,30 +982,32 @@ def requestable(repository: str, args: argparse.Namespace) -> tuple[dict, str] |
         raise
 
 
-def composite_actions(repository: str, revision: str) -> str | None:
-    """The tree of `.github/actions` at a commit or branch."""
-    listed = json.loads(
-        gh("api", f"repos/{repository}/contents/.github?ref={revision}")
-    )
-    return next((e["sha"] for e in listed if e["name"] == "actions"), None)
+# A Cargo feature as the workflows' commands name it.
+FEATURE = re.compile(r"\bopenttd-kernels/([a-z0-9-]+)")
 
 
-def refuse_stale_merge(repository: str, pr: int, merge: str) -> None:
-    """A requested run takes its workflows from the protected branch and its
-    composite actions from GitHub's test merge, which GitHub keeps as the base
-    moves. Where the merge's base has other actions the run fails minutes into a
-    paid build (#1569's `native`, #1568)."""
-    parent = api(repository, f"commits/{merge}")["parents"][0]["sha"]
-    if composite_actions(repository, parent) == composite_actions(
-        repository, PROTECTED_REF
-    ):
-        return
-    raise ValueError(
-        f"GitHub's test merge of PR #{pr} is on {parent[:10]}, before a change to "
-        f".github/actions/ that {PROTECTED_REF}'s workflows rely on. Merge "
-        f"origin/{PROTECTED_REF} into its branch (docs/workflow.md, Integration, "
-        "step 1), push and request again"
-    )
+def refuse_stale_merge(pr: int, merge: str) -> None:
+    """A requested run takes its workflows from the protected branch and all else
+    from GitHub's test merge, which GitHub keeps as the base moves. A merge whose
+    base has other composite actions, or that lacks a Cargo feature the workflows
+    name, fails minutes into a paid build (#1569's `native`, #1568)."""
+    run = partial(vcs.git, cwd=CHECKOUT)
+    tip = stacked_base.read_remote(run).tip
+    stacked_base.fetch(run, [tip, merge])
+    lacks = []
+    actions = run("rev-parse", *(f"{c}:.github/actions" for c in (tip, f"{merge}^1")))
+    if len(set(actions.split())) > 1:
+        lacks.append("its .github/actions/")
+    lines = run("grep", "-h", "-e", "--features", tip, "--", ".github/workflows")
+    manifest = run("show", f"{merge}:rust/openttd-kernels/Cargo.toml")
+    features = tomllib.loads(manifest)["features"]
+    lacks += sorted({*FEATURE.findall(lines)} - features.keys())
+    if lacks:
+        raise ValueError(
+            f"GitHub's test merge of PR #{pr} lacks what {PROTECTED_REF}'s workflows "
+            f"rely on: {', '.join(lacks)}. Merge origin/{PROTECTED_REF} into its branch "
+            "(docs/workflow.md, Integration, step 1), push and request again"
+        )
 
 
 def request(args: argparse.Namespace) -> Path | None:
@@ -1029,7 +1032,7 @@ def request(args: argparse.Namespace) -> Path | None:
     # A bootstrap run takes its workflows from the test merge too, and `rust` runs
     # Quick alone, on free runners.
     if not args.bootstrap and args.profile != "rust":
-        refuse_stale_merge(repository, args.pr, pull["merge_commit_sha"])
+        refuse_stale_merge(args.pr, pull["merge_commit_sha"])
     # The identifier ends with the head, so enqueue finds a head's requests (#922).
     request_id = f"{uuid.uuid4().hex}-{head}"
     record = {
