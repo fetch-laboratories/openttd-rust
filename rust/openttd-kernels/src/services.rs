@@ -192,7 +192,7 @@ impl ByteSpan {
             && unsafe { ffi_slice(self.data, self.size) == ffi_slice(other.data, other.size) }
     }
     /// `Utf8StringLength` of a live span.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "a slice over native bytes, live for the producing entry"
     )]
