@@ -929,7 +929,6 @@ pub(crate) fn receive_client(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
     p: *mut crate::packet::State,
-    work: crate::network_action::Actions,
 ) -> NetworkRecvStatus {
     use crate::company_type::CompanyCtrlAction;
     use crate::network_type::{DestType, NetworkAction};
@@ -940,7 +939,6 @@ pub(crate) fn receive_client(
             game,
             error,
             crate::network_connection::EMPTY_TEXT,
-            work,
         )
     };
     /* The client was never joined.. so this is impossible, right?
@@ -1228,9 +1226,7 @@ pub(crate) mod tests {
             p.send_bytes(&u16::try_from(data.len()).unwrap().to_le_bytes());
             p.send_bytes(data);
             p.send_bytes(&[0]);
-            // SAFETY: A null owner is never touched: no branch of this command errors.
-            let work = unsafe { crate::network_action::Actions::from_storage(null_mut()) };
-            let status = receive_client(&f, &raw mut game, &raw mut p, work);
+            let status = receive_client(&f, &raw mut game, &raw mut p);
             assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
             let size = queue.size;
             // SAFETY: The queue holds parts from this module.

@@ -498,8 +498,8 @@ int main()
  * original's in both modes. Rust tests (packet::comparison_tests) carry every Rust-routed value;
  * this section keeps the fork's C++ Packet glue:
  * 1. Move construction and assignment (inline in src/network/core/packet.h) leave the source
- *    empty with its cursor, and Send_bytes returns the unwritten suffix as a subspan of its
- *    input. Retire with the C++ Packet facade.
+ *    empty with its cursor, and Send_bytes tells the unwritten suffix of its input, in
+ *    the fork through its export. Retire with the C++ Packet facade.
  * 2. The TransferIn/TransferOutWithLimit templates (packet.h) call the C++ callback once with
  *    the planned span, propagate its exception uncommitted and commit a normal return to the
  *    live cursor after reentry. Retires with the last C++ transfer caller.
@@ -541,12 +541,16 @@ static void Move()
 	std::printf("move-result %u %zu %d %zu\n", assigned.Recv_uint32(), moved.Size(), moved.HasPacketSizeData(), moved.RemainingBytesToTransfer());
 }
 
-/* Send_bytes's facade returns a subspan aliasing its input. */
+/* Send_bytes leaves a suffix of its input unwritten; the fork's export, which has no facade, returns where it starts. */
 static void SendBytes()
 {
 	for (size_t limit : {size_t{3}, size_t{4}, size_t{8}}) {
 		Socket socket; Packet packet(&socket, PacketType{0}, limit); std::array<uint8_t, 8> bytes{1, 2, 3, 4, 5, 6, 7, 8};
+#ifdef WITH_RUST
+		auto suffix = std::span<const uint8_t>(bytes).subspan(openttd_rust_packet_send_bytes(packet.Record(), bytes.data(), bytes.size()));
+#else
 		auto suffix = packet.Send_bytes(bytes);
+#endif
 		std::printf("send-bytes %zu %zu %td\n", limit, suffix.size(), suffix.data() - bytes.data()); State("send-bytes-state", packet, socket);
 	}
 }

@@ -797,6 +797,12 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_enable(
 ) -> u8 {
     u8::from(unsafe { receive_enable(owner, packet) })
 }
+/// The two ends of an encryption with a fixed key, for the socket that a test sends to.
+#[cfg(test)]
+pub(crate) fn test_streams() -> [*mut Stream; 2] {
+    std::array::from_fn(|_| new_stream(&X25519Key::default(), &X25519Nonce::default()))
+}
+
 /// `X25519EncryptionHandler`: a stream over one derived key and the nonce.
 fn new_stream(key: &X25519Key, nonce: &X25519Nonce) -> *mut Stream {
     Box::into_raw(Box::new(Stream {

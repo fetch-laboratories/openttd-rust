@@ -144,21 +144,3 @@ void ScanScenarios()
 {
 	openttd_rust_scan_scenarios();
 }
-
-/**
- * Constructs FiosNumberedSaveName. Initial number is the most recent save, or -1 if not found.
- * @param prefix The prefix to use to generate a filename.
- */
-FiosNumberedSaveName::FiosNumberedSaveName(const std::string &prefix) : OpenTTDFiosNumberedSaveName{}
-{
-	openttd_rust_fios_numbered_save_name_init(this, RustByteSpan(prefix));
-}
-
-/**
- * Create an autosave or netsave.
- * @param counter A reference to the counter variable to be used for rotating the file name.
- */
-void DoAutoOrNetsave(FiosNumberedSaveName &counter)
-{
-	openttd_rust_do_auto_or_netsave(&counter);
-}

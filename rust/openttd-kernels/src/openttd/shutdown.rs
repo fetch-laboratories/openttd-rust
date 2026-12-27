@@ -8,7 +8,6 @@
 //! How `openttd.cpp` ends the game: `ShutdownGame`, `PostMainLoop` and `HandleExitGameRequest`.
 
 use super::{save_config, set_exit_game, startup_services};
-use crate::network_action::Resume;
 use crate::openttd::GameMode;
 use crate::pool::PoolTypes;
 use crate::saveload::control::{do_exit_save, wait_till_saved};
@@ -17,26 +16,14 @@ use crate::settings_type::settings_client;
 
 /// `ShutdownGame`: uninitializes drivers, frees allocated memory, cleans pools, ... Generally,
 /// prepares the game for shutting down.
-///
-/// `Err` where a map save interrupts the disconnect, behind which the frame's owner goes on with
-/// [`shutdown_game_offline`].
 pub(crate) fn shutdown_game(session: &Session<'_>) -> Outcome {
     crate::console_func::iconsole_free();
 
     if crate::network_lifecycle::network_available() {
         let network = session.services().network();
-        let work = session.actions();
-        crate::network_lifecycle::shut_down(network.lifecycle, network, work); // Shut down the network and close any open connections
-        if work.pending() {
-            work.push(Resume::ShutDownGame);
-            return Err(());
-        }
+        crate::network_lifecycle::shut_down(network.lifecycle, network); // Shut down the network and close any open connections
     }
-    shutdown_game_offline(session)
-}
 
-/// `ShutdownGame` from its `SocialIntegration::Shutdown()`.
-pub(crate) fn shutdown_game_offline(session: &Session<'_>) -> Outcome {
     crate::social_integration::shutdown();
     crate::driver::shutdown_drivers();
 
