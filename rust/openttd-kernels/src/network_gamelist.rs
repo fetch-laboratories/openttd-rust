@@ -130,16 +130,22 @@ pub(crate) fn network_game_list_add_item(connection_string: &[u8]) -> *mut Netwo
     reason = "shrinks the process-wide list and frees its items"
 )]
 fn remove_items(remove: impl Fn(*mut NetworkGame) -> bool) -> bool {
-    // SAFETY: The module's contract; the borrow ends with the statement, and `remove` only reads
-    // the item it is given.
-    let removed: Vec<_> = unsafe {
-        (*NETWORK_GAME_LIST.get()).edit(|list| list.extract_if(.., |item| remove(*item)).collect())
-    };
-    for &item in &removed {
-        // SAFETY: `network_game_list_add_item` made the item, and the list gave it up.
-        drop(unsafe { Box::from_raw(item) });
+    // SAFETY: The module's contract; the borrow ends with the statement. `remove` only reads the
+    // item it is given, and the end of an item reaches neither the list nor a window.
+    unsafe {
+        (*NETWORK_GAME_LIST.get()).edit(|list| {
+            let len = list.len();
+            list.retain(|&item| {
+                let removed = remove(item);
+                if removed {
+                    // `network_game_list_add_item` made the item, and the list gives it up.
+                    drop(Box::from_raw(item));
+                }
+                !removed
+            });
+            list.len() != len
+        })
     }
-    !removed.is_empty()
 }
 
 /// `NetworkGameListRemoveItem`: remove an item from the gamelist linked list.
