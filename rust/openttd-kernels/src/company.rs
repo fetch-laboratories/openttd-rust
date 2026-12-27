@@ -714,7 +714,14 @@ pub(crate) fn cur_company_tick_index_storage() -> *mut u32 {
     &raw mut CUR_COMPANY_TICK_INDEX
 }
 
-/// `_cur_company_tick_index`, for the savegame and `InitializeCompanies`.
+/// `InitializeCompanies`.
+#[expect(unsafe_code, reason = "a store to the serialized static")]
+pub(crate) fn initialize_companies() {
+    // SAFETY: The module's contract: one store, serialized by the game-state mutex.
+    unsafe { CUR_COMPANY_TICK_INDEX = 0 };
+}
+
+/// `_cur_company_tick_index`, for the savegame.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,

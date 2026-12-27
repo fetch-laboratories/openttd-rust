@@ -8,13 +8,12 @@
 //! `misc.cpp`: misc functions that shouldn't be here.
 
 use crate::byte_strings::array_as_hex;
-use crate::cheat_type::Cheats;
-use crate::company::cur_company_tick_index_storage;
 use crate::crypto::generate_uid_hash;
 use crate::pool::{PoolType, PoolTypes};
 use crate::random_func::random_bytes_with_fallback;
 use crate::session::{Outcome, Session};
 use crate::settings_type::settings_game;
+use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{self, CalendarYear};
 use crate::timer_game_common::{Day, Month};
 use crate::timer_game_economy::{self, EconomyDate, EconomyYear};
@@ -114,10 +113,7 @@ fn initialize_vehicles(session: &Session<'_>) {
 /// `InitializeGame`: reset everything a game holds, for a map of `size_x` by `size_y`.
 /// `reset_date` also resets the date and the old names, and `reset_settings` makes the settings of
 /// a new game live. `Err` where a script raised: the frame then holds the exception.
-#[expect(
-    unsafe_code,
-    reason = "stores to serialized statics and the process-lifetime landscape table"
-)]
+#[expect(unsafe_code, reason = "the process-lifetime landscape table")]
 pub(crate) fn initialize_game(
     session: &Session<'_>,
     size_x: u32,
@@ -136,8 +132,7 @@ pub(crate) fn initialize_game(
     crate::gfx_func::screen::set_game_speed(100);
     crate::timer_game_tick::set_tick_counter(0);
     crate::timer_game_common::set_days_since_last_month(0);
-    // SAFETY: The serialized cursor's one store.
-    unsafe { crate::tile_loop::cur_tileloop_tile_storage().write(1) };
+    crate::tile_loop::set_cur_tileloop_tile(TileIndex::from_base(1));
     crate::viewport::placing::forget_red_error_square();
     if reset_settings {
         crate::session::make_newgame_settings_live();
@@ -179,12 +174,10 @@ pub(crate) fn initialize_game(
     crate::industry::initialize_industries();
     crate::objects::reset_type_counts();
 
-    // SAFETY: `InitializeCompanies`: the serialized index's one store.
-    unsafe { cur_company_tick_index_storage().write(0) };
+    crate::company::initialize_companies();
     session.script(crate::ai::initialize)?;
     session.script(crate::game::initialize)?;
-    // SAFETY: `InitializeCheats`: one store to the serialized static.
-    unsafe { crate::cheat::cheats().write(Cheats::NONE) };
+    crate::cheat::initialize_cheats();
 
     crate::texteff::init_text_effects();
     (openers().network_init_chat_message)();

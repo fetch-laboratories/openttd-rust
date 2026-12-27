@@ -47,6 +47,12 @@ const _: u32 = 2 * MIN_MAP_SIZE_BITS - TILE_UPDATE_FREQUENCY_LOG;
 /// save/load access occurs only at the original serial boundaries. Never form a Rust reference.
 static mut CUR_TILELOOP_TILE: TileIndex = TileIndex::from_base(0);
 
+/// `_cur_tileloop_tile = tile`.
+pub(crate) fn set_cur_tileloop_tile(tile: TileIndex) {
+    // SAFETY: The static's contract: one store.
+    unsafe { CUR_TILELOOP_TILE = tile };
+}
+
 /// Stable canonical storage for DATE, old-loader, reset and afterload repair, as the
 /// base integer of the `#[repr(transparent)]` tile.
 pub(crate) fn cur_tileloop_tile_storage() -> *mut u32 {
