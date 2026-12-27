@@ -970,21 +970,23 @@ mod comparison_tests {
     use super::*;
     use crate::oracle;
     use crate::string_type::StringValidationSetting;
+    use std::cell::UnsafeCell;
     use std::ffi::c_void;
     use std::fmt::Write as _;
     use std::mem::MaybeUninit;
 
     const ORACLE: &str = include_str!("packet/comparison-oracle.txt");
 
-    /// The socket of a case, which sets no encryption stream.
-    struct Socket(NetworkSocketHandler);
+    /// The socket of a case, which sets no encryption stream. A packet closes it through its own
+    /// pointer.
+    struct Socket(UnsafeCell<NetworkSocketHandler>);
 
     impl Socket {
         fn new() -> Self {
-            Self(NetworkSocketHandler::new())
+            Self(UnsafeCell::new(NetworkSocketHandler::new()))
         }
         fn handle(&self) -> *mut NetworkSocketHandler {
-            ptr::from_ref(&self.0).cast_mut()
+            self.0.get()
         }
         fn quit(&self) -> bool {
             network_core::has_client_quit(self.handle())
