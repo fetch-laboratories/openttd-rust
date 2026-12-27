@@ -78,10 +78,11 @@ Planned and reviewed; each waits only for a slot unless its line says otherwise:
 - **#1447 PR 3b** (rail; 2,300 to 2,900) after PR 3a (dispatched); 2b has merged (#1591).
 - **#730 PR 4** waits on PRs 2 (#1600) and 3 (merged, #1592). PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
 - **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) needs its plan, after #1400 PR 2b; PR 2 is dispatched.
-- **[#1588](https://github.com/fetch-laboratories/openttd-rust/issues/1588) stage B** (#1595): adopted ([decision](https://github.com/fetch-laboratories/openttd-rust/issues/1505#issuecomment-8112370607)). The window owners write their windows in `rust/openttd-gui/`. **First in line for the next free implementer place** (#1571 has merged). It moves the sign windows, changes the tools and guides, and needs a bootstrap Full. #1508 to #1519 start from it.
+- **[#1588](https://github.com/fetch-laboratories/openttd-rust/issues/1588) stage B** (#1595): adopted ([decision](https://github.com/fetch-laboratories/openttd-rust/issues/1505#issuecomment-8112370607)). The window owners write their windows in `rust/openttd-gui/`. dispatched. It moves the sign windows, changes the tools and guides, and needs a bootstrap Full. #1508 to #1519 start from it.
 - **#1508 PR 1a** (drop-down lists; about 2,400), after #1588 stage B; its scenario `gui-drop-down` waits for nothing. No reviewer has read the corrections made after its plan's review. It ends every window owner's wait on #1508 PR 1. **PR 1b** (text boxes, console) needs its plan, after #1523 PR 2. The [issue](https://github.com/fetch-laboratories/openttd-rust/issues/1508) says which builders of lists wait for which owner: rail and road lists (#1513 PRs 2 and 3) after #1509 PR 1 and #1512 PR 2, badge lists (#1513 PR 1) after #1512 PR 1 and those, the base set list (#1517 PR 1) after #1510 PR 2.
 - **#1509 scenarios** (seven `gui-*` scripts for the toolbars, about 500) waits for nothing. **#1509 PR 1** (both toolbars and their menus; about 6,200, of which 2,650 deletions) after them, #1588 stage B, #1508 PR 1a and #1600. No reviewer has read the corrections to decisions 7 and 8 and to `gui-toolbar-menus`. PR 2 (six files; about 4,000) needs its plan. The rail and road lists (#1513 PRs 2 and 3) wait for PR 1 and for #1512 PR 2.
-- **First PRs of the window owners** (#1508 to #1519) after #1588 stage B, as [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507)'s table says; each needs its plan (scenarios can be written any time). #1511 is being planned.
+- **#1511 PR 1** (vehicle pictures, details window, choice of cargo subtype; 4,000 to 4,700) after #1588 stage B and #1447 PR 7. No reviewer has read the corrections to decisions 3 and 8, Done, the rule for a train's highlight and the articulated bus. PRs 2 (lists, group; also after #1508 PR 1a), 3 (refit, view) and 4 (depot; also after #1448 PR 1) follow it side by side.
+- **First PRs of the window owners** (#1508 to #1519) after #1588 stage B, as [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507)'s table says; each needs its plan (scenarios can be written any time).
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file.
 
@@ -115,11 +116,11 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591, #1590, #1592 and #1571 (merges 408 to 419), which closed #1406, #1576, #1568, #1594, #1487 and #1507. The open ports merge as they finish.
+Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591, #1590, #1592, #1571 and #1593 (merges 408 to 420), which closed #1406, #1576, #1568, #1594, #1487 and #1507. The open ports merge as they finish.
 
 | Item | Next action |
 | --- | --- |
-| #1593, #1521 PR 1; #1598, #1523 PR 2; #1600, #730 PR 2; #1447 PRs 3a and 7; #1448 PR 1; #1400 PR 2b (ends phase 4) | Being written, or in review |
+| #1598, #1523 PR 2; #1600, #730 PR 2; #1447 PRs 3a and 7; #1448 PR 1; #1400 PR 2b (ends phase 4) | Being written, or in review |
 | Cadences | Platform passed at merge 415 ([52064554206](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52064554206)); next at 425. Stocktake taken at merge 407 (no game code since 401, so its counts and speed records stand); next at 418 |
 | Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) collects items; pick at the stocktake after merge 418 |
 
