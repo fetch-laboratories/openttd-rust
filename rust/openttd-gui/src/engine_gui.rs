@@ -486,3 +486,6 @@ pub extern "C" fn openttd_rust_get_engine_info_string(
     let text = get_engine_info_string(EngineID::from_base(engine));
     sink(target, text.as_ptr(), text.len());
 }
+
+#[cfg(test)]
+mod tests;

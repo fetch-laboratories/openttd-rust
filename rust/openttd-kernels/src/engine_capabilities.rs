@@ -1342,6 +1342,11 @@ pub mod fixture {
         ptr::with_exposed_provenance(*address)
     }
 
+    /// The local company is the first.
+    extern "C" fn local_company() -> u8 {
+        0
+    }
+
     /// Make each train an engine without a `NewGRF`, whose ID and place in the lists are its
     /// place here, and bind the tables that reach them for the rest of the process.
     ///
@@ -1397,7 +1402,11 @@ pub mod fixture {
         resolver.fill_over(capabilities);
         let address = ptr::from_ref(table).expose_provenance();
         VEHICLES.set(address).expect("one call in a process");
-        let shared = crate::services::Services { vehicles, ..SHARED };
+        let shared = crate::services::Services {
+            local_company,
+            vehicles,
+            ..SHARED
+        };
         crate::services_assert::bind_test_services(&shared, true);
     }
 }
