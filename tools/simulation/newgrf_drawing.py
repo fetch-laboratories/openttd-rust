@@ -208,9 +208,8 @@ ROAD_GROUPS = {
     1: 19,  # ROTSG_OVERLAY
     2: 19,  # ROTSG_GROUND
     3: 4,  # ROTSG_TUNNEL
-    # The wires of tunnels and of bridges stand behind the 19 of a road.
-    4: 29,  # ROTSG_CATENARY_FRONT
-    5: 29,  # ROTSG_CATENARY_BACK
+    4: 19,  # ROTSG_CATENARY_FRONT
+    5: 19,  # ROTSG_CATENARY_BACK
     6: 6,  # ROTSG_BRIDGE
     8: 8,  # ROTSG_DEPOT
     10: 8,  # ROTSG_ROADSTOP
