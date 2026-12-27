@@ -118,16 +118,20 @@ fn connected(peer: &TcpStream) -> (i32, String) {
     )
 }
 
-/// Two connections that wait are accepted in one pass. It leaves them unwritable and unread, though
-/// one has sent something; the next one reads that.
+/// How many connections can wait at one socket with the original's backlog of one: Windows refuses
+/// the second, and Linux holds one more than it is told.
+const WAITING: usize = if cfg!(windows) { 1 } else { 2 };
+
+/// All connections that wait are accepted in one pass. It leaves them unwritable and unread, though
+/// the last one has sent something; the next one reads that.
 #[test]
 fn a_pass_accepts_all_and_reads_them_only_in_the_next() {
     take();
     let port = listening_port();
-    let mut peers = connect::<2>(port);
-    peers[1].write_all(&[1]).unwrap();
+    let mut peers = connect::<WAITING>(port);
+    peers[WAITING - 1].write_all(&[1]).unwrap();
     let clients = Clients {
-        room: 2,
+        room: WAITING,
         ..Clients::default()
     };
     lines();
@@ -139,11 +143,11 @@ fn a_pass_accepts_all_and_reads_them_only_in_the_next() {
         .map(|peer| peer.local_addr().unwrap().to_string());
     assert_eq!(addresses.collect::<Vec<_>>(), expected);
     assert_eq!(lines(), peers.each_ref().map(connected));
-    let writable = || [0, 1].map(|n: usize| tcp::writable(accepted[n].0));
-    assert_eq!(writable(), [false; 2]);
+    let writable = || std::array::from_fn(|n| tcp::writable(accepted[n].0));
+    assert_eq!(writable(), [false; WAITING]);
 
-    assert_eq!(pass(&clients), [accepted[1].0]);
-    assert_eq!(writable(), [true; 2]);
+    assert_eq!(pass(&clients), [accepted[WAITING - 1].0]);
+    assert_eq!(writable(), [true; WAITING]);
     // An error ends the walk where it occurs.
     assert_eq!(receive(&clients, |_| Err::<(), _>("thrown")), Err("thrown"));
 
