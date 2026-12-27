@@ -33,6 +33,26 @@ fn tables() -> (&'static Session, &'static Network, *const u8) {
     extern "C" fn failed(_: *mut Frame) -> bool {
         false
     }
+    /// The table of commands, in which 255 is none.
+    extern "C" fn command() -> &'static crate::services::CommandServices {
+        extern "C" fn command_flags(_: u8) -> u16 {
+            0
+        }
+        extern "C" fn command_valid(command: u8) -> bool {
+            command != 255
+        }
+        leak(crate::services::CommandServices {
+            command_flags,
+            command_valid,
+            ..tt::COMMANDS
+        })
+    }
+    crate::command_post::bind(leak(crate::command_post::Services {
+        command,
+        ..tt::COMMAND_POST
+    }));
+    // The console prints the warnings of a dropped connection.
+    crate::news_func::testing::take();
     let waiting: *mut u8 = leak_mut(17);
     let network = leak(Network {
         client: leak(crate::network_client::Services {
@@ -42,6 +62,10 @@ fn tables() -> (&'static Session, &'static Network, *const u8) {
         }),
         command: leak(crate::network_command::Services {
             company: leak(crate::company::Services {
+                finance: leak(crate::company::FinanceServices {
+                    networking: tt::const_false0,
+                    ..tt::FINANCE
+                }),
                 network_server: tt::const_false0,
                 ..tt::COMPANY
             }),
