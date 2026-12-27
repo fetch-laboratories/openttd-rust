@@ -17,8 +17,6 @@
 extern IConsoleModes _iconsole_mode;
 
 /* console functions */
-void IConsoleInit();
-void IConsoleFree();
 void IConsoleClose();
 
 /* console output */

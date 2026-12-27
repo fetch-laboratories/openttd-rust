@@ -24,8 +24,6 @@ extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_hotkey_list_add(const OpenTTDHotkeyList &list, OpenTTDByteSpan name, int32_t num, const uint16_t *keycodes, size_t count);
 int32_t OPENTTD_RUST_CALL openttd_rust_hotkey_list_check_match(const OpenTTDHotkeyList &list, uint16_t keycode);
 size_t OPENTTD_RUST_CALL openttd_rust_hotkey_list_register(OpenTTDByteSpan ini_group, GlobalHotkeyHandlerFunc global_hotkey_handler);
-void OPENTTD_RUST_CALL openttd_rust_load_hotkeys_from_config();
-void OPENTTD_RUST_CALL openttd_rust_save_hotkeys_to_config();
 }
 
 /**
@@ -80,10 +78,5 @@ struct HotkeyList : OpenTTDHotkeyList {
 };
 
 bool IsQuitKey(uint16_t keycode);
-
-/** Load the hotkeys from the config file. */
-inline void LoadHotkeysFromConfig() { openttd_rust_load_hotkeys_from_config(); }
-/** Save the hotkeys to the config file. */
-inline void SaveHotkeysToConfig() { openttd_rust_save_hotkeys_to_config(); }
 
 #endif /* HOTKEYS_H */

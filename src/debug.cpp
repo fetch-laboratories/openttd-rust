@@ -15,17 +15,6 @@
 #include "safeguards.h"
 
 /**
- * Dump the available debug facility names in the help text.
- * @param output_iterator The iterator to write the string to.
- */
-void DumpDebugFacilityNames(std::back_insert_iterator<std::string> &output_iterator)
-{
-	openttd_rust_debug_facility_names([](void *target, const uint8_t *bytes, size_t length) noexcept {
-		std::copy_n(bytes, length, *static_cast<std::back_insert_iterator<std::string> *>(target));
-	}, &output_iterator);
-}
-
-/**
  * Internal function for outputting the debug line.
  * @param category Debug category, a string that lives for the process.
  * @param level Debug level.
@@ -34,20 +23,6 @@ void DumpDebugFacilityNames(std::back_insert_iterator<std::string> &output_itera
 void DebugPrint(std::string_view category, int level, std::string &&message)
 {
 	openttd_rust_debug_print(ConsoleSpan(category), level, ConsoleSpan(message));
-}
-
-/**
- * Set debugging levels by parsing the text in \a s.
- * For setting individual levels a string like \c "net=3,grf=6" should be used.
- * If the string starts with a number, the number is used as global debugging level.
- * @param s Text describing the wanted debugging levels.
- * @param error_func The function to call if a parse error occurs.
- */
-void SetDebugString(std::string_view s, SetDebugStringErrorFunc error_func)
-{
-	openttd_rust_set_debug_string(ConsoleSpan(s), [](void *target, const uint8_t *bytes, size_t length) noexcept {
-		(*static_cast<SetDebugStringErrorFunc **>(target))({reinterpret_cast<const char *>(bytes), length});
-	}, &error_func);
 }
 
 /**

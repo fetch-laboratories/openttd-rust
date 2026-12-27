@@ -28,6 +28,7 @@ pub(crate) enum Resume {
     RebootSend(usize),
     DisconnectEnd,
     ShutDownEnd,
+    ShutDownGame,
     JoinEnd,
     ServerStart,
     ReconnectEnd,
@@ -246,6 +247,14 @@ impl Actions {
                     crate::network_lifecycle::disconnect_end();
                 }
                 Resume::ShutDownEnd => crate::network_lifecycle::shut_down_end(),
+                Resume::ShutDownGame => {
+                    let _ = crate::openttd::shutdown::shutdown_game_offline(
+                        &crate::session::Session::new(
+                            session.expect("continuation binds session services"),
+                            frame,
+                        ),
+                    );
+                }
                 Resume::JoinEnd => crate::network_lifecycle::join_end(network.lifecycle, network),
                 Resume::ServerStart => {
                     let _ = crate::network_lifecycle::server_start_after_close(
@@ -290,13 +299,8 @@ impl Actions {
                     .switch_to_mode_load_failed(mode);
                 }
                 Resume::MapLoaded(game) => {
-                    let status = crate::network_client::map_loaded(
-                        network.client,
-                        network,
-                        session.expect("continuation binds session services"),
-                        game,
-                        false,
-                    );
+                    let status =
+                        crate::network_client::map_loaded(network.client, network, game, false);
                     self.set_status(status);
                 }
                 Resume::LoopSwitch => {

@@ -2,8 +2,6 @@ add_files(
     alternating_iterator.hpp
     autorelease.hpp
     endian_buffer.hpp
-    getoptdata.cpp
-    getoptdata.h
     history.cpp
     history_func.hpp
     history_type.hpp

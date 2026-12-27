@@ -1641,7 +1641,7 @@ impl<'a> Ctx<'a> {
                 self.world.set_rail_depot_exit_direction(tile, dir);
             } else {
                 w::hit(w::RAIL_CMD_DEPOT_BUILD);
-                let d = DepotRef::allocate(self.shared, tile);
+                let d = DepotRef::allocate(tile);
 
                 self.world
                     .make_rail_depot(tile, current_company(), d.index(), dir, railtype);

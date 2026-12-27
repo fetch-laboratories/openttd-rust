@@ -171,6 +171,8 @@ fn an_action_is_allocated_at_its_first_change() {
 #[test]
 fn test_revision_logs_a_revision_unlike_the_last() {
     const RELEASE: RevisionVariables = RevisionVariables {
+        build_date: ByteSpan::EMPTY,
+        content_version: ByteSpan::EMPTY,
         newgrf_version: 1 << 19,
         revision: ByteSpan::of(b"15.3"),
         revision_hash: ByteSpan::of(b"0123abcd"),

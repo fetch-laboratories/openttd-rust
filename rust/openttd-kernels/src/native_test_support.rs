@@ -462,7 +462,6 @@ pub unsafe extern "C" fn openttd_test_vector_assign(
 /// sprite-group pool. The caller sets a constructor's arguments.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_sprite_group_new(
-    shared: &Services,
     kind: crate::newgrf_spritegroup::SpriteGroupKind,
 ) -> *mut crate::newgrf_spritegroup::SpriteGroup {
     use crate::newgrf_spritegroup::{
@@ -473,25 +472,21 @@ pub unsafe extern "C" fn openttd_test_sprite_group_new(
     // SAFETY: Fixtures run serialized.
     unsafe {
         match kind {
-            SpriteGroupKind::REAL => allocate_group(shared, RealSpriteGroup::new).cast(),
-            SpriteGroupKind::DETERMINISTIC => {
-                allocate_group(shared, DeterministicSpriteGroup::new).cast()
-            }
-            SpriteGroupKind::RANDOMIZED => {
-                allocate_group(shared, RandomizedSpriteGroup::new).cast()
-            }
+            SpriteGroupKind::REAL => allocate_group(RealSpriteGroup::new).cast(),
+            SpriteGroupKind::DETERMINISTIC => allocate_group(DeterministicSpriteGroup::new).cast(),
+            SpriteGroupKind::RANDOMIZED => allocate_group(RandomizedSpriteGroup::new).cast(),
             SpriteGroupKind::CALLBACK => {
-                allocate_group(shared, |base| CallbackResultSpriteGroup { base, result: 0 }).cast()
+                allocate_group(|base| CallbackResultSpriteGroup { base, result: 0 }).cast()
             }
-            SpriteGroupKind::RESULT => allocate_group(shared, |base| ResultSpriteGroup {
+            SpriteGroupKind::RESULT => allocate_group(|base| ResultSpriteGroup {
                 base,
                 num_sprites: 0,
                 sprite: 0,
             })
             .cast(),
-            SpriteGroupKind::LAYOUT => allocate_group(shared, TileLayoutSpriteGroup::new).cast(),
+            SpriteGroupKind::LAYOUT => allocate_group(TileLayoutSpriteGroup::new).cast(),
             SpriteGroupKind::PRODUCTION => {
-                allocate_group(shared, IndustryProductionSpriteGroup::new).cast()
+                allocate_group(IndustryProductionSpriteGroup::new).cast()
             }
             _ => crate::services_assert::not_reached(),
         }
@@ -682,17 +677,11 @@ pub extern "C" fn openttd_test_grf_props_sprite(
 }
 /// `new Industry(tile)`, in the production pool's lowest free slot.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_industry_new(
-    shared: *const Services,
-    tile: u32,
-) -> *mut crate::industry::Industry {
+pub unsafe extern "C" fn openttd_test_industry_new(tile: u32) -> *mut crate::industry::Industry {
     let pool = &crate::industry::INDUSTRY_POOL;
     let fits = pool.can_allocate(1);
     crate::services_assert::native_assert!(fits);
-    // SAFETY: The module's contract: the live shared table.
-    pool.allocate(unsafe { &*shared }, |index| {
-        crate::industry::Industry::new(index, TileIndex::from_base(tile))
-    })
+    pool.allocate(|index| crate::industry::Industry::new(index, TileIndex::from_base(tile)))
 }
 /// `Industry{}` with no index, for a fixture's own storage, which holds no industry yet.
 #[unsafe(no_mangle)]
@@ -731,7 +720,6 @@ pub extern "C" fn openttd_test_industry_unregister(kind: u8, id: u16) {
 /// `new Subsidy(cargo_type, src, dst, remaining)`, in the production pool's lowest free slot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_subsidy_new(
-    shared: *const Services,
     cargo: u8,
     src: crate::source_type::Source,
     dst: crate::source_type::Source,
@@ -740,8 +728,7 @@ pub unsafe extern "C" fn openttd_test_subsidy_new(
     let pool = &crate::subsidy_base::SUBSIDY_POOL;
     let fits = pool.can_allocate(1);
     crate::services_assert::native_assert!(fits);
-    // SAFETY: The module's contract: the live shared table.
-    pool.allocate(unsafe { &*shared }, |index| crate::subsidy_base::Subsidy {
+    pool.allocate(|index| crate::subsidy_base::Subsidy {
         cargo_type: crate::cargo_type::CargoType::from_base(cargo),
         remaining,
         src,

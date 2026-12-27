@@ -5,9 +5,7 @@
 #include "byte_span_ffi.h"
 #include "string_sink_ffi.h"
 extern "C" {
-void openttd_rust_os_open_browser(OpenTTDByteSpan url);
 void openttd_rust_show_info(OpenTTDByteSpan str);
-void openttd_rust_show_os_error_box(OpenTTDByteSpan buf);
 
 /* Only on Windows. */
 void openttd_rust_create_console();

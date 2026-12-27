@@ -96,7 +96,6 @@ static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
 /** `FatalError` of a message Rust formatted. */
-static void RustFatalError(const uint8_t *message, size_t size) noexcept { FatalErrorI(std::string(reinterpret_cast<const char *>(message), size)); }
 
 /** `std::get` of an alternative the variant does not hold, which throws `std::bad_variant_access` with the standard library's own reason. Nothing catches it, so the game terminates. */
 static void RustBadVariantAccess() noexcept
@@ -109,7 +108,6 @@ static void RustBadVariantAccess() noexcept
 constinit const OpenTTDSharedServices _rust_shared_services{
 	.bad_variant_access = RustBadVariantAccess,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
-	.fatal_error = RustFatalError,
 	.local_company = RustLocalCompanyID,
 	.map = &_rust_map,
 	.movement = &_rust_movement_services,
@@ -117,6 +115,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.revision = []() noexcept {
 		static const OpenTTDRevision revision{
+			.build_date = RustByteSpan(_openttd_build_date),
+			.content_version = RustByteSpan(_openttd_content_version),
 			.newgrf_version = _openttd_newgrf_version,
 			.revision = {reinterpret_cast<const uint8_t *>(_openttd_revision.data()), _openttd_revision.size()},
 			.revision_hash = {reinterpret_cast<const uint8_t *>(_openttd_revision_hash.data()), _openttd_revision_hash.size()},

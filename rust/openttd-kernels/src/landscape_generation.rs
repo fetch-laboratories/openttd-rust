@@ -239,7 +239,7 @@ impl World<'_> {
             + crate::sprites::SPR_MAPGEN_BEGIN;
         let templ = crate::spritecache::get_sprite(index, SpriteType::MapGen);
         if templ.is_null() {
-            crate::gfxinit::user_error(b"Map generator sprites could not be loaded");
+            crate::error_func::user_error(b"Map generator sprites could not be loaded");
         }
 
         let view = self.view();

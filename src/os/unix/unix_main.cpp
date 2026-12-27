@@ -12,6 +12,7 @@
 #include "../../crashlog.h"
 #include "../../core/random_func.hpp"
 #include "../../string_func.h"
+#include "../../rust/string_services.h"
 
 #include <time.h>
 #include <signal.h>
@@ -21,10 +22,10 @@
 int CDECL main(int argc, char *argv[])
 {
 	/* Make sure our arguments contain only valid UTF-8 characters. */
-	std::vector<std::string_view> params;
+	std::vector<OpenTTDByteSpan> params;
 	for (int i = 0; i < argc; ++i) {
 		StrMakeValidInPlace(argv[i]);
-		params.emplace_back(argv[i]);
+		params.push_back(RustByteSpan(argv[i]));
 	}
 
 	CrashLog::InitialiseCrashLog();

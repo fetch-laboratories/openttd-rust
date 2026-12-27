@@ -76,7 +76,6 @@ enum GenWorldProgress : uint8_t {
 class AbortGenerateWorldSignal { };
 
 /* genworld.cpp */
-void GenerateWorld(GenWorldMode mode, uint size_x, uint size_y, bool reset_settings = true, GWDoneProc *const *callback = nullptr);
 void AbortGeneratingWorld();
 bool IsGeneratingWorldAborted();
 void HandleGeneratingWorldAbortion();

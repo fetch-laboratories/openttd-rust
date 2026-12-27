@@ -132,8 +132,8 @@ impl Delivery {
     fn pay(&self, cargo: CargoType, source: Source, count: u16, tile: TileIndex) -> (i64, i64) {
         let shared = self.map.shared();
         assert!(CARGOPACKET_POOL.can_allocate(1) && CARGO_PAYMENT_POOL.can_allocate(1));
-        let packet = CargoPacket::create(shared, STATION, count, source);
-        let payment = CargoPayment::create(shared, self.front);
+        let packet = CargoPacket::create(STATION, count, source);
+        let payment = CargoPayment::create(self.front);
         // SAFETY: The live payment and packet made above, each freed once.
         unsafe {
             (*packet).update_loading_tile(shared, SIGN);

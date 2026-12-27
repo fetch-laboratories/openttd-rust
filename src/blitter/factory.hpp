@@ -41,11 +41,6 @@ public:
 	{
 		return GetActiveBlitter().get();
 	}
-
-	static void GetBlittersInfo(std::back_insert_iterator<std::string> &output_iterator);
 };
-
-extern "C" RustVector<uint8_t> _ini_blitter; ///< The blitter as stored in the configuration file: Rust's static (driver.rs).
-extern bool _blitter_autodetected;
 
 #endif /* BLITTER_FACTORY_HPP */

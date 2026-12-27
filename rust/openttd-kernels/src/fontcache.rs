@@ -368,7 +368,7 @@ pub(crate) fn clear_font_caches(fontsizes: FontSizes) {
 }
 
 /// `FontCache::UninitializeFontCaches`: free everything allocated w.r.t. fonts.
-fn uninitialize_font_caches() {
+pub(crate) fn uninitialize_font_caches() {
     for fs in FontSizes::ALL.iter() {
         unload_upper(fs);
         with_caches(fs, |caches| caches.sprite = None);
@@ -445,13 +445,6 @@ pub extern "C" fn openttd_rust_load_font_caches(fontsizes: FontSizes) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_clear_font_caches(fontsizes: FontSizes) {
     clear_font_caches(fontsizes);
-}
-
-/// `FontCache::UninitializeFontCaches`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_uninitialize_font_caches() {
-    uninitialize_font_caches();
 }
 
 /// `FontCache::Get(fs)->GetFontName()`.

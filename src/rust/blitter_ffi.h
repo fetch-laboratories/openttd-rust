@@ -33,7 +33,6 @@ enum class OpenTTDBlitterKind : uint8_t {
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_blitter_bind(const OpenTTDBlitterServices *services);
 OpenTTDBlitterKind OPENTTD_RUST_CALL openttd_rust_blitter_select(OpenTTDByteSpan name);
-void OPENTTD_RUST_CALL openttd_rust_blitters_info(void *output);
 OpenTTDBlitterTraits OPENTTD_RUST_CALL openttd_rust_blitter_traits(OpenTTDBlitterKind kind);
 size_t OPENTTD_RUST_CALL openttd_rust_blitter_buffer_size(OpenTTDBlitterKind kind, uint32_t width, uint32_t height);
 void OPENTTD_RUST_CALL openttd_rust_blitter_copy_from_buffer(OpenTTDBlitterKind kind, void *video, const void *src, int32_t width, int32_t height);

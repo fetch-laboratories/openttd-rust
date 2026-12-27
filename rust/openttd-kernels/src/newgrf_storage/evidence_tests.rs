@@ -194,7 +194,7 @@ pub(crate) mod fixture {
             tile: u32,
         ) -> PersistentStorageRef {
             assert!(self.0.can_allocate(1));
-            let storage = self.0.allocate(&crate::test_tables::SHARED, |index| {
+            let storage = self.0.allocate(|index| {
                 PersistentStorage::new(index, grfid, feature, TileIndex::from_base(tile))
             });
             // SAFETY: The allocation's live item.

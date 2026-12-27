@@ -681,19 +681,14 @@ fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
     }
 }
 
-/// `DeterminePaths`. The facade sets `_log_file` from `_personal_dir` when this returns.
-///
-/// # Safety
-/// `exe` and the paths of `setup` view live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_determine_paths(
-    exe: ByteSpan,
-    only_local_path: bool,
-    setup: &PathSetup,
-) {
+/// `DeterminePaths`: acquire the base paths (personal dir and game data dir), fill all other paths
+/// (save dir, autosave dir etc) and make the save and scenario directories. `exe` is the path from
+/// the current path to the executable, `only_local_path` whether we shouldn't fill searchpaths with
+/// global folders, and `setup` what the build gives, whose paths live for the process.
+#[expect(unsafe_code, reason = "the build's own strings")]
+pub(crate) fn determine_paths_of_build(exe: &[u8], only_local_path: bool, setup: &PathSetup) {
     let optional = |path: ByteSpan| {
-        // SAFETY: This function's contract.
+        // SAFETY: C++ names its string constants.
         (!path.data.is_null()).then(|| unsafe { path.bytes() })
     };
     let setup = Setup {
@@ -704,8 +699,10 @@ pub unsafe extern "C" fn openttd_rust_determine_paths(
         global_data_dir: optional(setup.global_data),
         config_file: file_name(&CONFIG_FILE),
     };
-    // SAFETY: This function's contract.
-    determine_paths(unsafe { exe.bytes() }, only_local_path, &setup);
+    determine_paths(exe, only_local_path, &setup);
+
+    #[cfg(unix)]
+    crate::dedicated::set_log_file([super::personal_dir(), b"openttd.log"].concat());
 }
 
 #[cfg(test)]
