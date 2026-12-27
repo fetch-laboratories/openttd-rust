@@ -289,8 +289,8 @@ fn companies_without_clients_are_cleaned() {
 #[test]
 fn the_clocks_run_the_registered_timers() {
     use crate::timer_game_economy::{EconomyYear, convert_ymd_to_date, elapsed, set_date};
+    #[expect(unsafe_code, reason = "borrows the test's leaked table")]
     extern "C" fn is_client() -> *const crate::company::Services {
-        #[expect(unsafe_code, reason = "borrows the test's leaked table")]
         // SAFETY: Leaked by `company`.
         let table = unsafe { &*company() };
         leak(crate::company::Services {
