@@ -123,19 +123,30 @@ pub fn get_num_league_tables() -> usize {
     LEAGUE_TABLE_POOL.num_items()
 }
 
-/// `_league_table_pool.Iterate()`: the ID of each league table.
-pub fn iterate_league_tables() -> impl Iterator<Item = LeagueTableID> {
-    LEAGUE_TABLE_POOL.iter().map(league_table_index)
+/// A live [`LeagueTable`] that a walk of the pool has reached, for the windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeagueTableRef(*mut LeagueTable);
+
+impl LeagueTableRef {
+    /// `lt->index`.
+    #[must_use]
+    pub fn index(self) -> LeagueTableID {
+        league_table_index(self.0)
+    }
+
+    /// `lt->title.GetDecodedString()`.
+    #[expect(unsafe_code, reason = "borrows one member of a live record")]
+    #[must_use]
+    pub fn title(self) -> Vec<u8> {
+        // SAFETY: The pool's contract: the record is live. Decoding a text deletes and changes no
+        // table, and the borrow ends with it.
+        EncodedStr(unsafe { &(*self.0).title }.as_slice()).get_decoded_string()
+    }
 }
 
-/// `lt->title.GetDecodedString()`: the title of a live league table.
-#[expect(unsafe_code, reason = "borrows one member of a live record")]
-#[must_use]
-pub fn get_league_table_title(index: LeagueTableID) -> Vec<u8> {
-    let lt = LEAGUE_TABLE_POOL.get(index);
-    // SAFETY: The pool's contract: the record is live. Decoding a text deletes and changes no table,
-    // and the borrow ends with it.
-    EncodedStr(unsafe { &(*lt).title }.as_slice()).get_decoded_string()
+/// `_league_table_pool.Iterate()`: each league table.
+pub fn iterate_league_tables() -> impl Iterator<Item = LeagueTableRef> {
+    LEAGUE_TABLE_POOL.iter().map(LeagueTableRef)
 }
 
 /// The league table with a number, if `_league_table_pool.IsValidID(index)`. A number that no

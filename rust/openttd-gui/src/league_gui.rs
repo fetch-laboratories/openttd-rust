@@ -15,7 +15,7 @@ use openttd_kernels::gui_api::{
 /// none.
 pub(crate) fn show_first_league_table() {
     if let Some(table) = iterate_league_tables().next() {
-        show_script_league_table(table);
+        show_script_league_table(table.index());
     } else {
         show_performance_league_table();
     }

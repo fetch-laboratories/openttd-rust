@@ -90,7 +90,7 @@ pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::house::show_build_house_picker;
 pub use crate::integer::parse_integer_clamped;
 pub use crate::league_base::{
-    get_league_table_title, get_num_league_tables, iterate_league_tables, league_table_with_number,
+    LeagueTableRef, get_num_league_tables, iterate_league_tables, league_table_with_number,
 };
 pub use crate::math::{ceil_div, clamp_to_i32, to_percent16};
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
