@@ -20,10 +20,11 @@ A window goes in `rust/openttd-gui/src/`, in a file named after the original's. 
    - A record ends the game at 512 MiB, about 400 whole screens. Leave the game paused where you can, above all while a view follows a vehicle.
 2. **Description.** Copy the parts in the original's order and indentation, under `#[rustfmt::skip]`, with the functions of `widget/part_functions.rs`. `NWidget` and `SetPadding` have a name there for each of their forms. Import the widget IDs from `widgets`; the build writes them from `src/widgets/*.h`. Add the row to `RUST_WINDOW_DESCS` (`rust/openttd-gui/src/lib.rs`): source file, place among the descriptions of that file, description. Then run `cargo test -p openttd-gui`, which names the first line that differs from the original's. A window with a `HotkeyList` gets it by `.with_hotkeys(..)`.
 3. **State.** Plain values go in a `Cell`, everything else in a `WindowCell`. Use no `RefCell`, and store no widget, no scrollbar and no `WindowRef`. A `GUIList` holds IDs and not pointers. A `QueryString` needs no cell. A timer is an `IntervalTimer<Self>` or `TimeoutTimer<Self>` in the struct, made in the first closure of `new_window`.
-4. **Callbacks,** in the original's order. A call of the base class becomes `w.base_...`. A base class that several windows share, such as `PickerWindow`, becomes a struct that the window holds, with functions that take `w`.
-5. **Clicks.** Take a position or an ID out of the closure, then act on it.
-6. **Callers.** For each function you port, move its row from `window_openers.rs` to `RustWindows` if the core calls it, and keep its wrapper; otherwise delete both. Windows of Rust call each other directly. Leave an inline function of the original's name for callers that are C++, over an export. Turn each cast to the window's class into `with_state`.
-7. **Fail first.** One wrong widget, one wrong sort order and one missing repaint must each fail the scenario. Do not push them.
+4. **Widget classes.** A class that the file derives from `NWidgetCustom` becomes a struct with `CustomWidgetClass` ([`widget/custom.rs`](../rust/openttd-kernels/src/widget/custom.rs)); a part of `nwidget_function` makes the widget. The example is [`toolbar_gui/arrangement.rs`](../rust/openttd-gui/src/toolbar_gui/arrangement.rs).
+5. **Callbacks,** in the original's order. A call of the base class becomes `w.base_...`. A base class that several windows share, such as `PickerWindow`, becomes a struct that the window holds, with functions that take `w`.
+6. **Clicks.** Take a position or an ID out of the closure, then act on it.
+7. **Callers.** For each function you port, move its row from `window_openers.rs` to `RustWindows` if the core calls it, and keep its wrapper; otherwise delete both. Windows of Rust call each other directly. Leave an inline function of the original's name for callers that are C++, over an export. Turn each cast to the window's class into `with_state`.
+8. **Fail first.** One wrong widget, one wrong sort order and one missing repaint must each fail the scenario. Do not push them.
 
 ## Easy to miss
 

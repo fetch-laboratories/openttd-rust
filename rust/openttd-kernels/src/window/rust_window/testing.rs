@@ -4,7 +4,6 @@
 
 use super::{SERVICES, Services};
 use crate::blitter::{Services as BlitterServices, select_blitter};
-use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::{resize_dirty_blocks, screen_address};
 use crate::services_assert::native_check;
 use crate::window::desc::WindowDesc;

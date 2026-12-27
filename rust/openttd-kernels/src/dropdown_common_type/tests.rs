@@ -17,6 +17,7 @@ use crate::language::testing::{install_strings, set_right_to_left};
 use crate::palette::openttd_rust_set_colour_gradient;
 use crate::spritecache::testing::set_sprite;
 use crate::sprites::{PAL_NONE, SPR_ARROW_LEFT, SPR_ARROW_RIGHT};
+use crate::window::installed::{NO_WINDOWS, install as install_windows};
 use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_type::ZoomLevel;
 use std::collections::BTreeMap;
@@ -79,6 +80,7 @@ fn install() {
     }
     load_string_width_table(FontSizes::from_element(normal).set(small));
     install_strings(&[(STR_JUST_CHECKMARK, b"c".to_vec())]);
+    install_windows(&NO_WINDOWS);
     setup_widget_dimensions();
     for colour in (0..Colours::COLOUR_END.to_underlying()).map(Colours::from_underlying) {
         for s in [

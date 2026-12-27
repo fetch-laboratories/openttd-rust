@@ -21,8 +21,8 @@ use super::opening::{
 };
 use super::placing::{
     align_initial_construction_toolbar, get_main_view_bottom, get_main_view_top,
-    get_toolbar_aligned_window_position, position_main_toolbar, position_network_chat_window,
-    position_news_message, position_statusbar, relocate_all_windows, resize_window,
+    get_toolbar_aligned_window_position, position_network_chat_window, position_news_message,
+    position_statusbar, relocate_all_windows, resize_window,
 };
 use super::update::{can_continue_realtime_tick, update_windows};
 use super::{edit_box_in_global_focus, find_window_from_pt, set_focused_window};

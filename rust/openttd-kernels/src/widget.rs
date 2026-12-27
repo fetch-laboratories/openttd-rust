@@ -66,6 +66,7 @@
 //!
 //! Sizes are unsigned and positions signed; both wrap, as the original's arithmetic does.
 //!
+//! A window that is Rust makes a class of its own by `custom.rs`.
 //! An operation that a class of a window file may override (`custom`) comes in two functions: the
 //! one named after the original dispatches, and the one that starts with `base_` is the body of the
 //! widget's own class, which such an override may call.
@@ -647,7 +648,8 @@ impl WidgetRef {
     /// The methods of a class of a window file.
     #[expect(unsafe_code, reason = "borrows a table of the process")]
     fn custom_table(self) -> Option<&'static CustomWidget> {
-        // SAFETY: `NWidgetCustom` stored the address of a static table; any other widget has null.
+        // SAFETY: `NWidgetCustom` or `make_custom_widget` stored the address of a static table; any other
+        // widget has null.
         unsafe { self.custom().as_ref() }
     }
 }

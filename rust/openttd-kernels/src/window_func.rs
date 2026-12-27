@@ -311,7 +311,7 @@ pub fn delete_all_messages() {
 pub(crate) mod testing {
     use super::{Services, openttd_rust_window_bind};
     use crate::company_type::{CompanyID, Owner};
-    use crate::geometry_type::{Dimension, Rect};
+    use crate::geometry_type::Rect;
     use crate::newgrf::GrfSpecFeature;
     use crate::services::ByteSpan;
     use crate::settings_internal::WindowPreferences;
