@@ -28,7 +28,7 @@ import sys
 from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import NamedTuple, NotRequired, cast
+from typing import Any, NamedTuple, NotRequired, cast
 
 if __name__ == "__main__":
     sys.path[:0] = [str(Path(__file__).resolve().parents[1])]
@@ -101,12 +101,16 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def with_ctrl(step: Step) -> Step:
-    """The step, with Ctrl held during its input."""
-    scancode, keycode, mask = MODIFIER_KEYS["ctrl"]
+def with_key(step: Step, name: str) -> Step:
+    """The step, with a modifier key held during its input."""
+    scancode, keycode, mask = MODIFIER_KEYS[name]
     down = f"key down {scancode} {keycode} {mask}"
     act = (down, "round 1", *step.act, "round 1", f"key up {scancode} {keycode} 0")
-    return replace(step, what=f"ctrl+{step.what}", act=act)
+    return replace(step, what=f"{name}+{step.what}", act=act)
+
+
+def with_ctrl(step: Step) -> Step:
+    return with_key(step, "ctrl")
 
 
 def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
@@ -322,6 +326,8 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # Fields of the save's chunks to change, as `core.patch` takes them.
+    changes: Mapping[str, Mapping[int, Mapping[str, Any]]] = field(default_factory=dict)
     # What the toolbars' scenarios add to the save (`toolbar_save`).
     additions: "Additions | None" = None
     # Whether a window shows the path of the game's folder, which no two games share.
@@ -391,6 +397,44 @@ def opens(
     return (
         choose(entry, button, y),
         key(f"close what it opened: {entry}", by, 4),
+    )
+
+
+# The three classes of badges of `newgrf_drawing.py`, each in a column of its own.
+BADGE_COLUMNS = {"favs.cfg": "[badges_trains]\npower = 0\nmake = 1\nera = 2\n"}
+MAGLEV_ENGINE = 84
+# What the scenarios of engines change in the save: the realistic acceleration of trains, which
+# shows their tractive effort, and a maglev that is sold.
+ENGINE_CHANGES: dict[str, dict[int, dict[str, Any]]] = {
+    "PATS": {0: {"vehicle.train_acceleration_model": 1}},
+    "ENGN": {MAGLEV_ENGINE: {"company_avail": 0xFFFF, "flags": 1}},
+}
+# The same, with the realistic acceleration of road vehicles, whose details then tell their
+# weight and power.
+REALISTIC = {
+    **ENGINE_CHANGES,
+    "PATS": {
+        0: {
+            "vehicle.train_acceleration_model": 1,
+            "vehicle.roadveh_acceleration_model": 1,
+        }
+    },
+}
+# An electric train, a maglev, a bus, a ferry and a plane, which are not sold in the later save.
+PREVIEWED = (54, MAGLEV_ENGINE, 117, 206, 236)
+
+
+def sort_engines(where: str, order: str, place: int, right: int = 193) -> Step:
+    """Choose an order of a list of engines, by its place in the menu."""
+    return drag(f"{where}: sort by {order}", (right, 58), (right, 70 + 10 * place))
+
+
+def available(vehicles: str, name: str) -> Step:
+    """Close every window, and open the list of what a company can buy of a type."""
+    y = 248 if name in ("shift+f1", "shift+f2") else 260
+    return together(
+        f"open the available {vehicles}",
+        *(key("", "shift+delete"), key("", name), click("", 342, y)),
     )
 
 
@@ -2539,6 +2583,198 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    # Every order of the engines on sale, groups of variants, badges in three columns, hidden
+    # engines and the filter by an additional text; what replaces an engine in use; and a lorry
+    # that is still sorted by its old name.
+    "gui-engine-lists": Script(
+        "32bpp-optimized",
+        (
+            available("trains", "shift+f1"),
+            drag("available trains: make the window higher", (296, 297), (296, 460)),
+            sort_engines("available trains", "cost", 1),
+            sort_engines("available trains", "speed", 2),
+            click("available trains: reverse the order by speed", 49, 58),
+            sort_engines("available trains", "power, downwards", 3),
+            sort_engines("available trains", "tractive effort, downwards", 4),
+            click("available trains: sort upwards", 49, 58),
+            sort_engines("available trains", "introduction", 5),
+            sort_engines("available trains", "name", 6),
+            sort_engines("available trains", "running cost", 7),
+            click("available trains: reverse the order by running cost", 49, 58),
+            sort_engines("available trains", "power for the cost, downwards", 8),
+            click("available trains: sort upwards by it", 49, 58),
+            sort_engines("available trains", "reliability", 9),
+            sort_engines("available trains", "capacity", 10),
+            sort_engines("available trains", "their number", 0),
+            wheel("available trains: scroll to the wagons", 150, 140, -27),
+            click("available trains: open the group of the coal truck", 20, 276),
+            click("available trains: open the group inside it", 28, 308),
+            click("available trains: choose the wagon in it", 150, 324),
+            click("available trains: close the inner group", 28, 308),
+            click("available trains: hide a wagon", 150, 260, ctrl=True),
+            click("available trains: show what is hidden", 47, 70),
+            together(
+                "available trains: filter by an additional text",
+                *(click("", 140, 84), text("", "quiet", 1)),
+            ),
+            together(
+                "open the replacement of trains",
+                *(key("", "shift+delete"), key("", "shift+f1")),
+                *(click("", 535, 248), click("", 535, 262)),
+            ),
+            click("replacement: choose an engine in use", 131, 112),
+            click("replacement: open the group of an engine", 270, 96),
+            drag("replacement: sort by cost", (432, 70), (432, 92)),
+            click("replacement: choose an engine to buy", 400, 112),
+            click("replacement: start", 60, 337),
+            together(
+                "open the available oil lorries",
+                available("", "shift+f2"),
+                drag("", (185, 70), (185, 185)),
+            ),
+            sort_engines("available lorries", "name", 4),
+            together(
+                "available lorries: rename the second",
+                *(click("", 131, 116), click("", 182, 287)),
+                *(key("", "ctrl+backspace", 1),) * 3,
+                *(text("", "Alpha", 1), key("", "return")),
+            ),
+            click("available lorries: reverse the order, by its old name", 49, 58),
+            sort_engines("available lorries", "capacity", 7),
+            together(
+                "available ships: sort by capacity",
+                *(available("", "shift+f3"), sort_engines("", "", 7)),
+            ),
+            available("aircraft", "shift+f4"),
+            sort_engines("available aircraft", "capacity", 7),
+            sort_engines("available aircraft", "range", 8),
+        ),
+        ("CmdSetVehicleVisibility", "CmdRenameEngine", "CmdSetAutoReplace"),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=BADGE_COLUMNS,
+        changes=ENGINE_CHANGES,
+    ),
+    # The details of an engine of each type, as they are sold and refitted, with everything that
+    # a NewGRF adds to them.
+    "gui-engine-details": Script(
+        "32bpp-anim",
+        (
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            click("rail depot: open the new vehicles", 76, 155),
+            click("new vehicles: choose the wagon with power", 140, 274),
+            click("new vehicles: choose a wagon", 140, 290),
+            drag("new vehicles: only for goods", (168, 196), (168, 278)),
+            click("new vehicles: choose the coal truck", 140, 274),
+            key("close the windows of trains", "shift+delete"),
+            available("trains", "shift+f1"),
+            drag("available trains: for any cargo", (185, 70), (185, 82)),
+            click("available trains: choose the maglev", 150, 132),
+            key("close the windows of maglevs", "shift+delete"),
+            at_tile(click("main view: open the road depot", 320, 240), 54, 12),
+            click("road depot: open the new vehicles", 72, 125),
+            drag("new vehicles: only for goods", (494, 56), (494, 118)),
+            click("new vehicles: choose a lorry for goods alone", 466, 86),
+            key("close the windows of road vehicles", "shift+delete"),
+            at_tile(click("main view: open the ship depot", 320, 240), 122, 15),
+            click("ship depot: open the new ships", 72, 117),
+            click("new ships: choose the one that is slower on canals", 170, 264),
+            drag("new ships: only for mail", (176, 158), (176, 194)),
+            click("new ships: choose the first", 170, 192),
+            key("close the windows of ships", "shift+delete"),
+            at_tile(click("main view: open the hangar", 320, 240), 46, 93),
+            click("hangar: open the new aircraft", 76, 147),
+            click("new aircraft: choose one with mail", 460, 129),
+            wheel("new aircraft: scroll to the end", 460, 130, -20),
+            click("new aircraft: choose the helicopter", 460, 163),
+            drag("new aircraft: only for goods", (489, 56), (489, 118)),
+            click("new aircraft: choose the one with badges", 460, 129),
+        ),
+        files=CLEAR_CONSOLE,
+        settings={"gui": {"show_newgrf_name": "true"}},
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes=REALISTIC,
+    ),
+    # The same lists and details from right to left, with the original acceleration and minutes.
+    "gui-engine-right-to-left": Script(
+        "8bpp-optimized",
+        (
+            together(
+                "open the available trains", key("", "shift+f1"), click("", 298, 248)
+            ),
+            click("available trains: open the group of an engine", 633, 118),
+            click("available trains: choose the engine in it", 460, 150),
+            drag("available trains: sort by name", (496, 44), (496, 106)),
+            wheel("available trains: scroll to the other group", 460, 118, -7),
+            together(
+                "open the replacement of trains",
+                *(key("", "shift+delete"), key("", "shift+f1")),
+                *(click("", 104, 248), click("", 104, 262)),
+            ),
+            click("replacement: choose an engine in use", 508, 112),
+            click("replacement: choose an engine to buy", 240, 112),
+            key("close the windows of trains", "shift+delete"),
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            click("rail depot: open the new vehicles", 563, 155),
+            wheel("new vehicles: scroll to the wagons", 450, 290, -4),
+            click("new vehicles: choose a wagon", 450, 290),
+            key("close the windows of rails", "shift+delete"),
+            at_tile(click("main view: open the road depot", 320, 240), 54, 12),
+            click("road depot: open the new vehicles", 567, 125),
+            drag("new vehicles: only for goods", (170, 56), (170, 131)),
+            key("close the windows of road vehicles", "shift+delete"),
+            at_tile(click("main view: open the ship depot", 320, 240), 122, 15),
+            click("ship depot: open the new ships", 567, 117),
+            click("new ships: choose the one that is slower on canals", 430, 264),
+            key("close the windows of ships", "shift+delete"),
+            at_tile(click("main view: open the hangar", 320, 240), 46, 93),
+            click("hangar: open the new aircraft", 563, 147),
+            wheel("new aircraft: scroll to the end", 180, 130, -20),
+            click("new aircraft: choose the one with badges", 180, 129),
+        ),
+        files={**CLEAR_CONSOLE, **BADGE_COLUMNS},
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes={
+            "PATS": {0: {"economy.timekeeping_units": 1}},  # Minutes.
+        },
+    ),
+    # A manufacturer's offers, one above the other. A click with Shift closes none of them, nor
+    # does the key that closes other windows.
+    "gui-engine-preview": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: end the pause", 10, 11, 90),
+            click("main toolbar: pause", 10, 11),
+            with_key(click("plane: No with Shift, which keeps it", 286, 325), "shift"),
+            unseen(key("a key that closes other windows", "delete")),
+            drag("plane: move the window away", (300, 145), (180, 40)),
+            click("ferry: No", 286, 315),
+            click("bus: Yes", 354, 315),
+            with_key(
+                click("maglev: Yes with Shift, which only asks", 354, 320), "shift"
+            ),
+            click("maglev: Yes", 354, 320),
+            click("train: Yes", 354, 320),
+            key("close the windows", "shift+delete"),
+        ),
+        ("CmdWantEnginePreview",),
+        save=LATER_SAVE,
+        changes={
+            "PATS": {0: {"vehicle.train_acceleration_model": 1}},
+            "ENGN": {
+                engine: {
+                    "flags": 2,  # EngineFlag::ExclusivePreview.
+                    "company_avail": 0,
+                    "preview_asked": 0,
+                    "preview_company": 0xFF,
+                }
+                for engine in PREVIEWED
+            },
+        },
+    ),
     # The pictures of depots in the pickers of ships, two rail types and roads, with each
     # direction chosen. No tram type is available in the save's year.
     "gui-depots": Script(
@@ -2856,6 +3092,10 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         save = comparable_save(scenario, job)
         if script.newgrf_lookups:
             save = newgrf_drawing.lookup_save(save, save.parent)
+        if script.changes:
+            changed = save.with_name("changed.sav")
+            core.patch(save, changed, script.changes)
+            save = changed
         if script.additions:
             save = toolbar_save(save, script.additions)
         prepared["save"] = str(save)
