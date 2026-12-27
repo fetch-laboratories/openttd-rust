@@ -32,7 +32,7 @@ void openttd_rust_network_server_send_chat(uint8_t action, uint8_t desttype, int
 void openttd_rust_network_server_send_external_chat(OpenTTDByteSpan source, uint16_t colour, OpenTTDByteSpan user, OpenTTDByteSpan msg);
 void openttd_rust_network_server_show_status();
 
-void openttd_rust_network_update_server_game_type();
+/** Checks a name that its caller has trimmed. */
 /** Appends the trimmed name to the std::string. */
 uint8_t openttd_rust_network_validate_server_name(OpenTTDByteSpan server_name);
 }
