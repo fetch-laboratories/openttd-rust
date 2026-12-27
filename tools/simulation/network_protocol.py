@@ -123,6 +123,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             if candidate
             else "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
             "pthread_setname_np",
+            "pthread_join" if candidate else "_ZNSt6thread4joinEv",
             *RESOLVER_ORDER,
         ),
         replace_objects=replaced,

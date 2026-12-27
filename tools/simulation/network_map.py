@@ -16,6 +16,8 @@ SERVER_WELCOME, SERVER_WAIT = 16, 19
 MAP_BEGIN, MAP_SIZE, MAP_DONE = 20, 21, 23
 CLIENT_QUIT = 40
 HELD = "NET574 save held"
+# The game thread has cancelled the held save and waits for its end.
+AWAITED = "NET574 save awaited"
 # A line of the debug level `net`, without its date.
 NET_LINE = re.compile(r"dbg: \[net:\d\] (.*)")
 
@@ -100,7 +102,7 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
             lambda peer=waiting, count=waits: len(received(peer, SERVER_WAIT)) > count,
         )
     leaver.finish()
-    until(server, "the leaver's quit", lambda: quit_line(server) is not None)
+    server.wait(AWAITED)
     server.release("save")
     # The issuer stays in its download until the joiner has heard that it is the next, and the
     # joiner in its own until the issuer has joined.
@@ -172,14 +174,17 @@ def observe(server: "Peer", *clients: tuple["Peer", int]) -> Observed:
 
 
 def closing(server: "Peer", issuer: "Peer", joiner: "Peer") -> list[str]:
-    """The server's log of the leaver's end: the next client's save starts and the other one
-    hears its new place before the connection closes."""
+    """The server's log of the leaver's end: its save is cancelled while the thread is still
+    held, the next client's save starts, and the other one hears its new place, all before the
+    connection closes."""
     start = quit_line(server)
     if start is None:
         raise RuntimeError("the leaver's quit is not in the server's log")
     lines = []
     for line in server.lines[start:]:
-        if found := NET_LINE.search(line):
+        if line == AWAITED:
+            lines.append(line)
+        elif found := NET_LINE.search(line):
             lines.append(found[1])
             if lines[-1].endswith(f"Client #{leaver_id(server)} closed connection"):
                 break
@@ -190,6 +195,7 @@ def closing(server: "Peer", issuer: "Peer", joiner: "Peer") -> list[str]:
     places_in_log = [
         lines.index(line) if line in lines else -1
         for line in (
+            AWAITED,
             f"client[{first}] SendMap(): first_packet",
             f"client[{second}] SendWait()",
         )

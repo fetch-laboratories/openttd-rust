@@ -20,7 +20,9 @@
 #include "window_func.h"
 #include "window_gui.h"
 #include "resolver-order.hpp"
+#include <atomic>
 #include <fstream>
+#include <thread>
 
 static bool armed, held_map, saved, awaiting_key;
 static uint connections;
@@ -87,19 +89,40 @@ extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCos
 	__real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(cmd, result, tile);
 }
 
+static std::atomic<bool> save_held;
+
 /** Hold a save thread before its body where the file hold-save asks for it, once for each such file. */
 extern "C" int __real_pthread_setname_np(pthread_t, const char *);
 extern "C" int __wrap_pthread_setname_np(pthread_t thread, const char *name)
 {
 	int result = __real_pthread_setname_np(thread, name);
 	if (std::string_view(name) == "ottd:savegame" && std::remove("hold-save") == 0) {
+		save_held = true;
 		fmt::print(stderr, "NET574 save held\n");
 		std::ifstream release("save-release");
 		std::string line;
 		if (!std::getline(release, line) || line != "release") std::abort();
+		save_held = false;
 	}
 	return result;
 }
+
+/* A game that waits for a held save has cancelled it: PacketWriter::Destroy clears the socket before WaitTillSaved. */
+#ifdef WITH_RUST
+extern "C" int __real_pthread_join(pthread_t, void **);
+extern "C" int __wrap_pthread_join(pthread_t thread, void **value)
+{
+	if (save_held) fmt::print(stderr, "NET574 save awaited\n");
+	return __real_pthread_join(thread, value);
+}
+#else
+extern "C" void __real__ZNSt6thread4joinEv(std::thread *);
+extern "C" void __wrap__ZNSt6thread4joinEv(std::thread *thread)
+{
+	if (save_held) fmt::print(stderr, "NET574 save awaited\n");
+	__real__ZNSt6thread4joinEv(thread);
+}
+#endif
 
 /** Whether the company's allow list holds the key. */
 static bool CompanyAllows(const Company *c, std::string_view key)
