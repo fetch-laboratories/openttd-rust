@@ -88,6 +88,17 @@ fn marked_text_is_replaced_where_it_stands() {
     assert_eq!(seen(&textbuf), inserted);
 }
 
+/// A player's name with a tab, to which the original adds a typed letter: it saved `A?BZ`.
+#[test]
+fn a_control_character_becomes_a_question_mark() {
+    install_font("ABZ?");
+    let mut textbuf = Textbuf::new(20, u16::MAX);
+    textbuf.assign(b"A\tB");
+    assert_eq!(textbuf.text(), b"A?B");
+    assert!(textbuf.insert_char('Z'.into()));
+    assert_eq!(textbuf.text(), b"A?BZ");
+}
+
 /// The original cuts a text that is too long at an offset of the uncut text. That may be the end of
 /// what it kept, but behind it nothing catches the exception.
 #[test]

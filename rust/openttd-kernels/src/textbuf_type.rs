@@ -25,8 +25,8 @@ use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::string_base::{END, IterType, StringIterator};
 use crate::string_func::{is_valid_char, utf8_string_length, utf8_view};
-use crate::string_type::{CharSetFilter, StringValidationSettings};
-use crate::string_validation::make_valid;
+use crate::string_type::CharSetFilter;
+use crate::string_validation::str_make_valid;
 use crate::utf8;
 use crate::window::update::caret_timer;
 use openttd_core::strings_type::TextDirection;
@@ -217,7 +217,9 @@ impl Textbuf {
             /* Delete a single character. */
             if backspace {
                 /* Delete the last code point in front of the caret. */
+                native_assert!(caretpos <= self.buf.len());
                 let caret = utf8::at_byte(&self.buf, caretpos);
+                native_assert!(caret > 0);
                 (utf8::previous(&self.buf, caret), caretpos)
             } else {
                 /* Delete the complete character following the caret. */
@@ -537,7 +539,7 @@ impl Textbuf {
     /// lie behind the end, and the game ends as it does there.
     pub fn assign(&mut self, text: &[u8]) {
         let bytes = usize::from(self.max_bytes - 1).min(text.len());
-        self.buf = NativeVec::from_vec(make_valid(&text[..bytes], StringValidationSettings::EMPTY));
+        self.buf = NativeVec::from_vec(str_make_valid(&text[..bytes]));
 
         /* Make sure the name isn't too long for the text buffer in the number of
          * characters (not bytes). max_chars also counts the '\0' characters. */
