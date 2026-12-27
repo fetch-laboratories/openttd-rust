@@ -1,4 +1,4 @@
-"""What the original allows on a slope: tracks, foundations, grounds and depots, and the map
+"""What the original allows on a slope: tracks, roads, foundations, grounds and depots, and the map
 members of a tile of each kind. `drawn_tiles` builds its scenes from these rules (#1447).
 
 A slope is an int as in `Slope`, a foundation a kind with its axis or corner.
@@ -63,6 +63,20 @@ FENCES = {
     (0, 3): 11,
 }
 
+# RoadBits.
+ROAD_NW, ROAD_SW, ROAD_SE, ROAD_NE = 1, 2, 4, 8
+ROAD_X, ROAD_Y = ROAD_SW | ROAD_NE, ROAD_NW | ROAD_SE
+STRAIGHT_ROADS = (ROAD_X, ROAD_Y)  # By axis.
+# The piece that reaches each edge, by DiagDirection.
+EDGE_ROADS = (ROAD_NE, ROAD_SE, ROAD_SW, ROAD_NW)
+# The first half of `_invalid_tileh_slopes_road`: the pieces that no foundation levels.
+NOT_LEVELLED = (0, 12, 9, 8, 3, 0, 1, 0, 6, 4, 0, 0, 2, 0, 0)
+
+# Roadside; 4 is unused.
+ROAD_BARREN, ROAD_GRASS, PAVED, LAMPS, WOODED = 0, 1, 2, 3, 5
+WORKS = (6, 7)  # On grass and on pavement.
+ROADSIDES = (ROAD_BARREN, ROAD_GRASS, PAVED, LAMPS, WOODED)
+
 Foundation = tuple[str, int]
 NONE: Foundation = ("none", 0)
 FLAT: Foundation = ("levelled", 0)
@@ -115,6 +129,23 @@ def steep_foundation(slope: int, tracks: int) -> Foundation | None:
     if overlap(tracks | higher):
         return None
     return ("steep both" if tracks & higher else "steep lower", 0)
+
+
+@functools.cache
+def road_foundation(slope: int, roads: int) -> Foundation | None:
+    """`GetRoadFoundation`; None where `CheckRoadSlope` lets no road have these pieces."""
+    if slope == 0:
+        return NONE
+    if slope & STEEP:
+        slope = ONE_CORNER[highest_corner(slope)]
+    if not NOT_LEVELLED[slope] & roads:
+        return FLAT
+    if roads not in STRAIGHT_ROADS:
+        return None
+    axis = STRAIGHT_ROADS.index(roads)
+    if slope in ONE_CORNER:
+        return ("inclined", axis)
+    return NONE if slope in (INCLINED[axis], INCLINED[axis + 2]) else None
 
 
 @functools.cache
@@ -177,6 +208,26 @@ BY_FOUNDATION = {
         for foundation in sorted({rail_foundation(slope, t) or NONE for t in valid})
     ]
     for slope, valid in VALID_TRACKS.items()
+}
+
+
+# The pieces of road and of tram track, one of which may be none, that a tile can have together.
+VALID_ROADS = {
+    slope: tuple(
+        (road, tram)
+        for road, tram in itertools.product(range(16), repeat=2)
+        if road | tram
+        for foundation in (road_foundation(slope, road | tram),)
+        # Only what is levelled can have different pieces of both.
+        if foundation == FLAT
+        or slope == 0
+        or (
+            foundation is not None
+            and road in (0, tram, road | tram)
+            and tram in (0, road | tram)
+        )
+    )
+    for slope in SLOPES
 }
 
 
@@ -291,16 +342,64 @@ def with_signals(tile: Tile, rng: random.Random) -> Tile:
     return dict(tile, m2=m2, m3=m3, m4=m4, m5=tile["m5"] | 1 << 6)
 
 
-def crossing(road_axis: int, kind: int, reserved: bool) -> Tile:
-    """A town's road over a company's track."""
+# RoadType, of which the original has these two, and the owners of a road.
+NO_ROAD, ROAD_TYPE, TRAM_TYPE = 63, 0, 1
+TOWN = 15
+
+
+def road(
+    pieces: int,
+    tram: int = 0,
+    side: int = ROAD_GRASS,
+    snow: bool = False,
+    one_way: int = 0,
+    owner: int = COMPANY,
+    tram_owner: int = COMPANY,
+) -> Tile:
+    """A normal road, a tram track or both. No owner of a tram is saved as the town."""
+    return dict(
+        type=ROAD,
+        m1=owner,
+        m3=(TOWN if tram_owner == NOBODY else tram_owner) << 4 | tram,
+        m4=ROAD_TYPE if pieces else NO_ROAD,
+        m5=one_way << 4 | pieces,
+        m6=side << 3,
+        m7=snow << 5,
+        m8=(TRAM_TYPE if tram else NO_ROAD) << 6,
+    )
+
+
+def road_depot(direction: int, tram: bool) -> Tile:
     return dict(
         type=ROAD,
         m1=COMPANY,
-        m3=0xF0,
-        m5=1 << 6 | reserved << 4 | road_axis,
-        m6=1 << 3,
-        m7=15,
-        m8=0x3F << 6 | kind,
+        m4=NO_ROAD if tram else ROAD_TYPE,
+        m5=2 << 6 | direction,
+        m7=COMPANY,
+        m8=(TRAM_TYPE if tram else NO_ROAD) << 6,
+    )
+
+
+def crossing(
+    road_axis: int,
+    kind: int,
+    reserved: bool,
+    barred: bool = False,
+    side: int = ROAD_GRASS,
+    snow: bool = False,
+    has_road: bool = True,
+    has_tram: bool = False,
+) -> Tile:
+    """A town's road, a company's tram track or both over its track."""
+    return dict(
+        type=ROAD,
+        m1=COMPANY,
+        m3=(COMPANY if has_tram else TOWN) << 4,
+        m4=ROAD_TYPE if has_road else NO_ROAD,
+        m5=1 << 6 | barred << 5 | reserved << 4 | road_axis,
+        m6=side << 3,
+        m7=snow << 5 | (TOWN if has_road else COMPANY),
+        m8=(TRAM_TYPE if has_tram else NO_ROAD) << 6 | kind,
     )
 
 
