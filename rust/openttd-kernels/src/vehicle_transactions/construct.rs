@@ -28,7 +28,6 @@ use crate::vehicle_type::{VEHICLE_LENGTH, VehicleType};
 const HRS_ROTOR_STOPPED: u8 = 0;
 
 #[repr(C)]
-#[derive(Debug)]
 pub struct Services {
     pub articulated: &'static articulated::Services,
 }

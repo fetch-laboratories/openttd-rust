@@ -29,7 +29,6 @@ use crate::table::strings::{
 
 pub use crate::industrytype::IndustrySpec as SpecHandle;
 #[repr(C)]
-#[derive(Debug)]
 pub struct OpenTTDIndustryGenerationContext {
     _private: [u8; 0],
 }

@@ -63,7 +63,6 @@ crate::abi::service_table! {
     }
 }
 #[repr(C)]
-#[derive(Debug)]
 pub struct Tables {
     pub group: *const fleet::GroupServices,
     pub loading: *const station_service::Loading,

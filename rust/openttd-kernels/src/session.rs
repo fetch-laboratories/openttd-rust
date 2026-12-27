@@ -63,7 +63,6 @@ use std::time::Instant;
 /// The native exception and resource frame of one session entry. It lives on its native
 /// caller's stack; Rust only passes its address back to the services.
 #[repr(C)]
-#[derive(Debug)]
 pub struct OpenTTDSessionFrame {
     _private: [u8; 0],
 }
@@ -72,21 +71,18 @@ pub type Frame = OpenTTDSessionFrame;
 /// Uninterpreted native stack capacity for the state loop's nested frame; C++ checks that the
 /// frame fits its size and alignment.
 #[repr(C, align(16))]
-#[derive(Debug)]
 pub struct FrameStorage {
     /// The frame's bytes, which only C++ interprets.
     pub storage: [MaybeUninit<u8>; 4096],
 }
 /// Native world-generation frame capacity, which each phase uses in turn.
 #[repr(C, align(16))]
-#[derive(Debug)]
 pub struct WorldFrameStorage {
     /// The frame's bytes, which only C++ interprets.
     pub storage: [MaybeUninit<u8>; 8192],
 }
 /// The native `NewGRFScanCallback` a scan request passes on to the scan.
 #[repr(C)]
-#[derive(Debug)]
 pub struct ScanCallback {
     _opaque: [u8; 0],
 }
@@ -124,7 +120,6 @@ impl LoadInput {
 /// The session's native tables, addresses, leaves and frame services
 /// (`OpenTTDSessionServices`).
 #[repr(C)]
-#[derive(Debug)]
 pub struct Services {
     /// The clocks' table.
     pub clock: *const crate::timer_game_common::ClockServices,

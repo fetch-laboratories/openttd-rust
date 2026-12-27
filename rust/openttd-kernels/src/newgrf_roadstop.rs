@@ -134,7 +134,6 @@ impl crate::engine::bindings::CargoGrfPropsSpec for RoadStopSpec {
 
 /// The road-stop table, which C++ fills.
 #[repr(C)]
-#[derive(Debug)]
 pub struct Services {
     /// `RoadStopResolverObject::town_scope` of a C++ object: its scope, or null.
     pub(crate) existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,

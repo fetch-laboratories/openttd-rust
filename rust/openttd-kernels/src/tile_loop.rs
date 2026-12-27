@@ -86,7 +86,7 @@ crate::abi::service_table! {
 
 /// Each native handler remains separately typed; map reads use the shared table.
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Services {
     pub shared: *const services::Services,
     pub trees: *const trees::TreeServices,

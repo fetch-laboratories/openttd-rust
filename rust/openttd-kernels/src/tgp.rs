@@ -1410,7 +1410,7 @@ mod tests {
             _: *mut OpenTTDGenerationFrame,
             stage: GenWorldProgress,
         ) -> bool {
-            assert_eq!(stage, GenWorldProgress::GWP_LANDSCAPE);
+            assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
             progress()
         }
         crate::services_assert::isolate_test!(isolate_test_record);

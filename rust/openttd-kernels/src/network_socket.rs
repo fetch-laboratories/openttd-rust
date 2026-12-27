@@ -285,7 +285,7 @@ pub(crate) fn send_clients(s: &Services, mut cursor: usize, work: Actions) {
 
 /// `OpenTTDNetworkPoll`: the answer of a select callback, `Error`, `Exception` or else `Ready`.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Poll(u8);
 impl Poll {
     /// No socket is ready, or the select failed.

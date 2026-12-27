@@ -6,7 +6,6 @@
 //! to the password method. After authentication, the server can signal upgrading
 //! the connection to encryption with the shared secret.
 /// Native authentication shell, with virtual Rust-owner metadata.
-#[derive(Debug)]
 pub struct NetworkAuthenticationHandler {
     _private: [u8; 0],
 }

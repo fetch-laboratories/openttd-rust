@@ -9,11 +9,9 @@ use crate::os_abstraction::NetworkError;
 use crate::packet::{self, State};
 use std::convert::Infallible;
 
-#[derive(Debug)]
 pub struct NetworkTCPSocketHandler {
     _private: [u8; 0],
 }
-#[derive(Debug)]
 pub struct Packet {
     _private: [u8; 0],
 }
