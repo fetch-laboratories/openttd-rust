@@ -211,7 +211,6 @@ impl Fixture {
         let commands = leak(CommandServices {
             founding,
             objects,
-            subsidies: base.subsidies,
             assertions: true,
         });
         COMMANDS.set(commands);

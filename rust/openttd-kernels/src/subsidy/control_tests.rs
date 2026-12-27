@@ -249,7 +249,7 @@ impl World {
             src,
             dst,
         };
-        self.s.cmd_create_subsidy(flags, args)
+        Services::cmd_create_subsidy(flags, args)
     }
     fn check(&self, cargo: CargoType, company: CompanyID, src: Source) -> bool {
         self.s

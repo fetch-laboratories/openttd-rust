@@ -766,13 +766,13 @@ command_args!(CMD_CREATE_SUBSIDY: CmdCreateSubsidy { cargo_type, src, dst });
 
 impl PostedCommand for CmdCreateSubsidy {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        out.succeed_if(crate::command_post::subsidies().cmd_create_subsidy(flags, *self));
+        out.succeed_if(Services::cmd_create_subsidy(flags, *self));
     }
 }
 
 impl Services {
     /// `CmdCreateSubsidy`: create a new subsidy. Returns false for `CMD_ERROR`.
-    pub(crate) fn cmd_create_subsidy(&self, flags: DoCommandFlags, args: CmdCreateSubsidy) -> bool {
+    pub(crate) fn cmd_create_subsidy(flags: DoCommandFlags, args: CmdCreateSubsidy) -> bool {
         let CmdCreateSubsidy {
             cargo_type,
             src,
@@ -881,7 +881,7 @@ mod tests {
         for taken in [0, 2] {
             subsidies.add_at(taken, |_| ());
         }
-        let s = services();
+        let _ = services();
         let _names = cargo_names(&[4]);
         take();
         assert!(SUBSIDY_POOL.can_allocate(1));

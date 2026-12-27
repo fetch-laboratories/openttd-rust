@@ -331,7 +331,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 #endif
 		.founding = &GetRustTownFoundingServices(),
 		.objects = &GetRustObjectServices(),
-		.subsidies = &GetRustSubsidyServices(),
 	};
 	return services;
 }
