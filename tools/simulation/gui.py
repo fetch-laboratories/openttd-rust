@@ -2921,7 +2921,9 @@ industry_list = CTRL+SHIFT+J
             click("station name: choose to move it a third time", 417, 429),
             click("station name: choose not to", 417, 429),
             click("station name: choose to move it a last time", 417, 429),
-            key("station name: Escape, which closes it", "escape"),
+            # The caret may be in the dark half of its blinking.
+            unseen(click("station name: enter it, while the moving goes on", 300, 415)),
+            key("station name: Escape, which closes it and ends the moving", "escape"),
             click("station window: rename the station again", 19, 30),
             text("station name: type more", " Port"),
             click("station name: accept", 352, 255),
@@ -2946,8 +2948,9 @@ industry_list = CTRL+SHIFT+J
             click("buoy name: choose to move it again", 417, 429),
             click("main view: fail to move it away", 160, 300),
             click("error message: close it", 188, 216),
+            key("main view: Escape, which ends the moving of the buoy", "escape"),
+            click("buoy name: choose to move it a third time", 417, 429),
             click("buoy name: choose not to", 417, 429),
-            # The caret may be in the dark half of its blinking.
             unseen(click("buoy name: enter it again", 300, 415)),
             text("buoy name: type more", " 2"),
             click("buoy name: accept", 352, 429),
@@ -2981,7 +2984,7 @@ industry_list = CTRL+SHIFT+J
             click("main view: fail on a road, which replaces the message", 400, 345),
             right_click("main view: close the message by the right button", 500, 250),
             click("main view: fail on the road again", 400, 345),
-            key("close the message by its key", "space"),
+            key("close the message by its key", "f8"),
             with_held("shift", click("main view: estimate a cost", 60, 430)),
             click("rail toolbar: remove", 607, 48),
             with_held("shift", click("main view: estimate an income", 100, 400)),
@@ -2998,7 +3001,8 @@ industry_list = CTRL+SHIFT+J
         ),
         ("CmdBuildSingleRail",),
         save=ROOT / "migration/saves/community-arctic-1970.sav",
-        files=CLEAR_CONSOLE,
+        # By default the key that closes a message is that of the news, which takes it.
+        files={**CLEAR_CONSOLE, "hotkeys.cfg": "[global]\nclose_error = F8\n"},
     ),
     # Tips at two edges of the screen, by a resting mouse and by the right button, and the
     # buttons of the land information (`misc_gui.cpp`), one of which a setting adds, until
