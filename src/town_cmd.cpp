@@ -79,7 +79,6 @@
 #include "timer/timer_game_tick.h"
 
 #include "table/strings.h"
-#include "table/town_land.h"
 
 #include "rust/clock_ffi.h"
 
@@ -87,63 +86,6 @@
 
 /** The place of the pool of towns in PoolBase::Clean. */
 static RustRecordPoolBase _town_pool_base(PoolType::Normal, openttd_rust_town_pool());
-
-static void TownDrawHouseLift(const TileInfo *ti)
-{
-	AddChildSpriteScreen(SPR_LIFT, PAL_NONE, 14, 60 - GetLiftPosition(ti->tile));
-}
-
-typedef void TownDrawTileProc(const TileInfo *ti);
-static TownDrawTileProc * const _town_draw_tile_procs[1] = {
-	TownDrawHouseLift
-};
-
-
-/**
- * Draw a house and its tile. This is a tile callback routine.
- * @param ti TileInfo of the tile to draw
- */
-static void DrawTile_Town(TileInfo *ti)
-{
-	HouseID house_id = GetHouseType(ti->tile);
-
-	if (house_id >= NEW_HOUSE_OFFSET) {
-		/* Houses don't necessarily need new graphics. If they don't have a
-		 * spritegroup associated with them, then the sprite for the substitute
-		 * house id is drawn instead. */
-		if (GetHouseSpec(house_id)->grf_prop.HasSpriteGroups()) {
-			DrawNewHouseTile(ti, house_id);
-			return;
-		} else {
-			house_id = GetHouseSpec(house_id)->grf_prop.subst_id;
-		}
-	}
-
-	/* Retrieve pointer to the draw town tile struct */
-	const DrawBuildingsTileStruct *dcts = &_town_draw_tile_data[house_id << 4 | TileHash2Bit(ti->x, ti->y) << 2 | GetHouseBuildingStage(ti->tile)];
-
-	if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, FOUNDATION_LEVELED);
-
-	DrawGroundSprite(dcts->ground.sprite, dcts->ground.pal);
-
-	/* If houses are invisible, do not draw the upper part */
-	if (IsInvisibilitySet(TO_HOUSES)) return;
-
-	/* Add a house on top of the ground? */
-	SpriteID image = dcts->building.sprite;
-	if (image != 0) {
-		AddSortableSpriteToDraw(image, dcts->building.pal, *ti, *dcts, IsTransparencySet(TO_HOUSES));
-
-		if (IsTransparencySet(TO_HOUSES)) return;
-	}
-
-	{
-		int proc = dcts->draw_proc - 1;
-
-		if (proc >= 0) _town_draw_tile_procs[proc](ti);
-	}
-}
-
 
 /**
  * Get the total population, the sum of all towns in the world.
@@ -305,14 +247,6 @@ TownActions GetMaskOfTownActions(CompanyID cid, const Town *t)
 Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 {
 	return openttd_rust_town_closest(&GetRustSharedServices(), tile.base(), threshold);
-}
-
-/** Tile callback functions for a town */
-extern const TileTypeProcs _tile_type_town_procs = { DrawTile_Town };
-
-std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()
-{
-	return _town_draw_tile_data;
 }
 
 #include "rust/service_table_check.hpp"

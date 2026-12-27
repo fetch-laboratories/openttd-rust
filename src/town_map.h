@@ -74,16 +74,6 @@ inline bool IsHouseProtected(Tile t)
 }
 
 /**
- * Get the position of the lift on this animated house
- * @param t the tile
- * @return position, from 0 to 36
- */
-inline uint8_t GetLiftPosition(Tile t)
-{
-	return GB(t.m6(), 2, 6);
-}
-
-/**
  * Get the completion of this house
  * @param t the tile
  * @return true if it is, false if it is not

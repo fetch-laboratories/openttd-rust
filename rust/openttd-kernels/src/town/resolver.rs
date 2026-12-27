@@ -925,7 +925,7 @@ pub struct CallbackArgs {
 impl CallbackArgs {
     /// The constructor's arguments with its defaults: no callback, no parameters, a
     /// constructed house, no random bits, no watched cargo and view 0.
-    const fn new(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
+    pub(super) const fn new(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
         Self {
             town,
             watched_cargo_triggers: 0,
@@ -950,6 +950,21 @@ impl CallbackArgs {
             param1: u32::from(house_completed),
             callback: CallbackID::CBID_HOUSE_CUSTOM_NAME.to_underlying(),
             ..Self::new(house_id, tile, town)
+        }
+    }
+    /// The arguments for a house that a window shows, which stands nowhere. The original's window
+    /// passes the house's view in the place of `initial_random_bits`, and none as the view.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the original passes the int of the view to a uint8_t"
+    )]
+    pub(super) const fn in_gui(house_id: HouseID, callback: CallbackID, view: i32) -> Self {
+        Self {
+            callback: callback.to_underlying(),
+            initial_random_bits: view as u8,
+            not_yet_constructed: true,
+            ..Self::new(house_id, TileIndex::INVALID_TILE, std::ptr::null_mut())
         }
     }
 }
