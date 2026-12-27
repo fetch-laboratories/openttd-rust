@@ -76,9 +76,6 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Running beside the ports, without a slot: **#1507 PR 1a** (`widget-layout` scenario, #1537), approved under [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md) (#1577, closed); merge after `#1567`.
 
-CI & process queued behind prerequisites:
-- **#1586** (enable GitHub merge queue `HEADGREEN` batching with 10–15 min collection wait + workflow/`ci.py`/`stacked_base.py` support to cut queue Full runs ~13%–20%; approved by user), part of the tools batch **#1568**: #1573 has landed (#1584), and one PR then pays one bootstrap Full.
-
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
 - **#1400 PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a (dispatched) and #1406 PR 2 (#1563): it ends phase 4.
 - **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, on PR 2a's scenes (m391). **PR 3b** (rail; 2,300 to 2,900) after both.
@@ -101,7 +98,7 @@ Active changes & items for the next steering to judge:
 - **Phase 2 closed:** `#716` and `#1533` closed after independent verification; `#1440` closed (0 unrelated Rust-test queue removals).
 - **Partners deleted:** pooled OLS (n=10 vs 63) showed partners hurt on wall time (+25.5m), slot time (+55.7m) and writing time (+13.9m); removed from `team.md`, `planner-brief.md` and `implementer-brief.md`.
 - **Priority bugfix:** `#1576` fixes verified UB/soundness/ABI defects from Steering 48's Helium-XHigh fidelity audits across 186.7k changed lines.
-- **User decisions resolved (`#1577`, closed) & batching policy added:** `#1537` approved under ADR 0008 (sub-cent scenario additions `<$0.005/run` need not stall); paid `--profile platform` stays disallowed on routine PRs; Gemini Neon `xhigh` review override stays per-session (`docs/team.md` unchanged); small low-conflict batch PR rule added to `docs/root-workflow.md` / `docs/planning.md`; `#1586` (`HEADGREEN` queue batching) queued behind `#1573`.
+- **User decisions resolved (`#1577`, closed) & batching policy added:** `#1537` approved under ADR 0008 (sub-cent scenario additions `<$0.005/run` need not stall); paid `--profile platform` stays disallowed on routine PRs; Gemini Neon `xhigh` review override stays per-session (`docs/team.md` unchanged); small low-conflict batch PR rule added to `docs/root-workflow.md` / `docs/planning.md`; `#1586` (`HEADGREEN` queue batching) closed: GitHub's merge limits do not combine builds, so it would save none.
 - **Seven fathom cases active (3 sent back, 4 new, all launched):** `#1438` (build volume & `base-*` worktree builds), `#1442` (mid-draft conflicting base merges on hub files), `#1441` (lost handoffs & Phase-6 target), `#1572` (preflight regression: 644 s pass, 286 s Rust-fail, 484 s probes), `#1573` (Windows/Dedicated escapes & unauthorized `platform` spend), `#1574` (ADR 0059 breaches & `enqueue --override` on 53.6% of ports), `#1575` (467 `sleep` loops, 36 manual worktrees, 38 Stop hooks).
 - **Tools batch `#1568`:** includes 4 verified `housekeeping.py` bugs (pinning 171 dead worktrees), `ci-quick.yml` commit-checker `if:` regression, `test-simulation.py` in `checkerPaths`, `gui.py` original self-consistency check, `code-standards-inventory.py` false positives, `review_start.py` model flag, and `memcheck.py` XML check.
 
@@ -109,7 +106,7 @@ Active changes & items for the next steering to judge:
 
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement).
-- **Speed, CI & host:** #275 (speed), #1586 (`HEADGREEN` merge queue batching, after #1573), #710 and #724 (host reliability).
+- **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability).
 - **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PR 5b (#1571); #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1441, #1442, #1572, #1573, #1574, #1575), #939 (rules-to-checks candidates), #1568 (tools batch after merge 406).
 
@@ -133,7 +130,7 @@ Every PR opened before #1584 merges the base once before its `native`: the new W
 | #1537, #1507 PR 1a (`widget-layout`) | After #1567: update the base with `e74ad38515` (local branch `t3/widget-layout-adapter-for-rust-windows`) and queue |
 | #1576; #1400 PR 2a (closes #1487) | Dispatched |
 | Cadences | Platform passed at merge 407 ([52038058161](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52038058161)); next at 415. Stocktake taken at merge 407 (no game code since 401, so its counts and speed records stand); next at 418 |
-| Tools batch | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) with #1586; dispatch when an implementer place is free |
+| Tools batch | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) dispatched; needs a bootstrap Full |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
