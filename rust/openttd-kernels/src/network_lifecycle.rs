@@ -795,8 +795,8 @@ mod tests {
             ..crate::test_tables::NETWORK_FRAME
         };
         let session = crate::session::Services {
-            console_exception,
             world,
+            console_exception,
             ..crate::test_tables::SESSION
         };
         (s, f, session)

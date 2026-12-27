@@ -22,6 +22,7 @@ use crate::os_abstraction::system::{AF_INET, AF_INET6, SOCK_DGRAM};
 use crate::os_abstraction::{NetworkError, Socket, set_broadcast, set_non_blocking};
 use crate::packet::{self, State as Packet};
 use std::convert::Infallible;
+use std::ops::ControlFlow;
 
 /// `PacketUDPType`: enum with all types of UDP packets. The order MUST not be changed.
 #[repr(transparent)]
@@ -134,7 +135,8 @@ pub(crate) unsafe fn send_packet(
 ) {
     // SAFETY: The caller's contract: nothing below but these borrows reaches the addresses and
     // the sockets, and the packet's operations reach the base alone.
-    if unsafe { (&(*handler).sockets).is_empty() } {
+    let sockets = unsafe { &(*handler).sockets };
+    if sockets.is_empty() {
         // SAFETY: As above; the borrow ends with the statement.
         unsafe { (*handler).listen() };
     }
@@ -202,22 +204,16 @@ pub(crate) unsafe fn send_packet(
     }
 }
 
-/// What one read of a socket gives.
-enum Received {
-    /// No data, i.e. no packet.
-    Nothing,
-    /// Invalid data; try next packet.
-    Invalid,
-    /// A packet, ready to read, and its sender.
-    Packet(Packet, NetworkAddress),
-}
-
-/// Read one datagram of the handler's socket `s`.
+/// Read one datagram of the handler's socket `s`: a packet, ready to read, and its sender. A
+/// break ends the socket's turn.
 ///
 /// # Safety
 /// The module's contract, and the handler outlives the packet.
 #[expect(unsafe_code, reason = "fills a packet of a live handler")]
-unsafe fn receive_packet(handler: *mut NetworkUDPSocketHandler, s: Socket) -> Received {
+unsafe fn receive_packet(
+    handler: *mut NetworkUDPSocketHandler,
+    s: Socket,
+) -> ControlFlow<(), Option<(Packet, NetworkAddress)>> {
     /* The limit is UDP_MTU, but also allocate that much as we need to read the whole packet in one go. */
     // SAFETY: The caller's contract; only the address of the base is taken.
     let mut p = Packet::new_receive(UDP_MTU, UDP_MTU, unsafe { &raw mut (*handler).base });
@@ -238,10 +234,10 @@ unsafe fn receive_packet(handler: *mut NetworkUDPSocketHandler, s: Socket) -> Re
 
     /* Did we get the bytes for the base header of the packet? */
     if nbytes <= 0 {
-        return Received::Nothing;
+        return ControlFlow::Break(()); // No data, i.e. no packet
     }
     if nbytes <= 2 {
-        return Received::Invalid;
+        return ControlFlow::Continue(None); // Invalid data; try next packet
     }
 
     /* If the size does not match the packet must be corrupted.
@@ -253,7 +249,7 @@ unsafe fn receive_packet(handler: *mut NetworkUDPSocketHandler, s: Socket) -> Re
             "Received a packet with mismatching size from {}",
             Bytes(&address.get_address_as_string(true))
         );
-        return Received::Invalid;
+        return ControlFlow::Continue(None);
     }
     // SAFETY: The packet's socket is the live base of the handler.
     if !unsafe { packet::prepare_to_read(&raw mut p) } {
@@ -261,9 +257,9 @@ unsafe fn receive_packet(handler: *mut NetworkUDPSocketHandler, s: Socket) -> Re
             net,
             1, "Invalid packet received (too small / decryption error)"
         );
-        return Received::Invalid;
+        return ControlFlow::Continue(None);
     }
-    Received::Packet(p, address)
+    ControlFlow::Continue(Some((p, address)))
 }
 
 /// `ReceivePackets`: receive a packet at UDP level.
@@ -279,9 +275,9 @@ pub(crate) unsafe fn receive_packets(handler: *mut NetworkUDPSocketHandler) {
         for _ in 0..1000 {
             // SAFETY: The caller's contract; the packet does not leave the loop.
             match unsafe { receive_packet(handler, s) } {
-                Received::Nothing => break,
-                Received::Invalid => (),
-                Received::Packet(mut p, mut client_addr) => {
+                ControlFlow::Break(()) => break,
+                ControlFlow::Continue(None) => (),
+                ControlFlow::Continue(Some((mut p, mut client_addr))) => {
                     /* Handle the packet */
                     // SAFETY: The caller's contract.
                     unsafe { handle_udp_packet(handler, &raw mut p, &mut client_addr) };

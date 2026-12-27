@@ -2,6 +2,8 @@
 /** @file network_connection.cpp Admission behavior at the native packet boundary. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
+#include "../core/backup_type.hpp"
+#include "../network/core/network_game_info.h"
 #include "../network/core/packet.h"
 #include "../network/core/tcp.h"
 #include "../network/core/tcp_game.h"

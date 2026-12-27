@@ -34,10 +34,8 @@
 #define NETWORK_CRYPTO_H
 
 #include "network_type.h"
+#include "../rust/auth_ffi.h"
 #include "../rust/owned_bytes.h"
-
-struct OpenTTDAuthHandler;
-struct OpenTTDAuthStream;
 
 std::string FormatNetworkPublicKey(const uint8_t *key);
 
@@ -57,9 +55,6 @@ public:
 /**
  * Callback interface for client implementations to provide the handling of the password requests.
  */
-struct OpenTTDAuthHandlerServices;
-const OpenTTDAuthHandlerServices &GetAuthHandlerServices();
-
 class NetworkAuthenticationPasswordRequestHandler : public NetworkAuthenticationPasswordRequest {
 protected:
 	friend const OpenTTDAuthHandlerServices &GetAuthHandlerServices();

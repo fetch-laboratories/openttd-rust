@@ -75,11 +75,11 @@ fn lookup_ids_are_read_up_to_the_first_unknown_one() {
     assert_eq!(seven.ident.grfid, scanned.grfid);
     assert_eq!(seven.ident.md5sum, scanned.md5sum);
     assert_eq!(seven.filename.as_slice(), b"seven.grf");
-    assert!(seven.status == GRFStatus::GCS_UNKNOWN);
+    assert_eq!(seven.status, GRFStatus::GCS_UNKNOWN);
     assert_eq!(eight.ident.grfid, 0x0102_0305);
     assert_eq!(eight.ident.md5sum, [8; 16]);
     assert_eq!(eight.filename.as_slice(), b"");
-    assert!(eight.status == GRFStatus::GCS_NOT_FOUND);
+    assert_eq!(eight.status, GRFStatus::GCS_NOT_FOUND);
     // SAFETY: The name lives as long as the config.
     assert_eq!(unsafe { eight.get_name().bytes() }, b"Eight");
     assert!(seven.flags.test(GRFConfigFlag::Copy) && eight.flags.test(GRFConfigFlag::Copy));

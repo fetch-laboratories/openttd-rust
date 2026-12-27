@@ -1475,7 +1475,7 @@ mod tests {
         assert_eq!(take(), [shown(kick, detail(b"b?ye"))]);
     }
 
-    /// Two scanned NewGRFs have the same checksum. A checksum that the packet does not hold is not
+    /// Two scanned `NewGRFs` have the same checksum. A checksum that the packet does not hold is not
     /// the previous one's, so the second is not found.
     #[test]
     fn each_newgrf_checksum_starts_empty() {
