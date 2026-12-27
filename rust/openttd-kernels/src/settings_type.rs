@@ -857,6 +857,10 @@ crate::abi::shared_records! {
     }
     /// Default settings for vehicles.
     #[derive(Clone, Copy, Debug, Default)]
+    #[expect(
+        clippy::struct_field_names,
+        reason = "the original's member names, which the C++ declaration and the setting tables use"
+    )]
     "VehicleDefaultSettings" ["settings"] => pub struct VehicleDefaultSettings {
         /// Service intervals are in percents.
         pub servint_ispercent: bool,

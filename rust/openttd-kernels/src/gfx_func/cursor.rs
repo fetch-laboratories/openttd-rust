@@ -103,7 +103,7 @@ fn with_sprites(change: impl FnOnce(&mut NativeVec<CursorSprite>)) {
 
 /// `_cursor.sprites.clear()`. [`update_cursor_size`] follows once the new ones are there.
 pub fn clear_cursor_sprites() {
-    with_sprites(|sprites| sprites.clear());
+    with_sprites(NativeVec::clear);
 }
 
 /// `_cursor.sprites.emplace_back(image, pos)`.
