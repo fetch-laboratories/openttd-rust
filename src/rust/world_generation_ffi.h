@@ -17,42 +17,7 @@ struct OpenTTDWorldObject { OpenTTDCommandCost *out, *tmp, *aux; };
 /* All calls are serialized by the game-state mutex. Progress may yield; no map
  * descriptor or owner borrow spans it. Ordinary native exceptions stay in the
  * call-local frame; Rust returns before a non-abort exception is rethrown. */
-struct OpenTTDWorldServices {
-	/* Tables. */
-	const OpenTTDEngineServices *engines;
-	const OpenTTDIndustryServices *industry;
-	const OpenTTDIndustryGenerationServices *industry_generation;
-	const OpenTTDLandscapeGenerationServices *landscape;
-	const OpenTTDObjectServices *objects;
-	const OpenTTDTownFoundingServices *town;
-
-	/* Leaves: one call to a native body or one member operation on a C++ global. */
-	bool (*dedicated)() noexcept OPENTTD_SERVICE_DEFAULT(dedicated);
-	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
-	void (*setup_windows)() noexcept OPENTTD_SERVICE_DEFAULT(setup_windows);
-	void (*show_grf_error)() noexcept OPENTTD_SERVICE_DEFAULT(show_grf_error);
-	void (*show_progress)() noexcept OPENTTD_SERVICE_DEFAULT(show_progress);
-	void (*show_windows)() noexcept OPENTTD_SERVICE_DEFAULT(show_windows);
-
-	/* The frame's services, which catch into the frame or hold native storage for one phase. */
-	bool (*callback)(OpenTTDWorldFrame *, GWDoneProc *) noexcept OPENTTD_SERVICE_DEFAULT(callback);
-	uint8_t (*exception_kind)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(exception_kind);
-	bool (*increase_progress)(OpenTTDWorldFrame *, GenWorldProgress) noexcept OPENTTD_SERVICE_DEFAULT(increase_progress);
-	OpenTTDIndustryGenerationContext * (*industry_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(industry_begin);
-	void (*industry_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(industry_end);
-	OpenTTDGenerationFrame *(*landscape_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_begin);
-	bool (*landscape_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_end);
-	OpenTTDWorldObject (*object_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_begin);
-	void (*object_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_end);
-	bool (*save)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);
-	ScriptUnwind *(*script_unwind)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_unwind);
-	bool (*session_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(session_end);
-	OpenTTDSessionFrame *(*session_frame)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(session_frame);
-	bool (*set_progress)(OpenTTDWorldFrame *, GenWorldProgress, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_progress);
-	OpenTTDWorldTown (*town_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(town_begin);
-	bool (*town_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(town_end);
-	void (*tree_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(tree_end);
-};
+#include "abi-table-genworld.h"
 const OpenTTDWorldServices &GetRustWorldServices() noexcept;
 extern "C" {
 void openttd_rust_world_request_abort();

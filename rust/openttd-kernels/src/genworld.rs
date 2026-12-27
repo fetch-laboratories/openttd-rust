@@ -21,9 +21,12 @@ use crate::gfx_func::cursor::set_mouse_cursor_busy;
 use crate::gfx_func::load_string_width_table;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::FontSizes;
-use crate::landscape_generation;
+use crate::industry::OpenTTDIndustryGenerationContext;
+use crate::landscape_generation::{self, OpenTTDGenerationFrame};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
+use crate::script_instance::ScriptUnwind;
+use crate::session::OpenTTDSessionFrame;
 use crate::settings_type::settings_game;
 use crate::sprites::{PAL_NONE, SPR_CURSOR_ZZZ};
 use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileType};
@@ -199,9 +202,11 @@ pub(crate) fn set_generating(value: bool) {
 /// The native frame of one `_GenerateWorld`: its `Backup<CompanyID>`, its exception and the
 /// native storage of each phase.
 #[repr(C)]
-pub struct Frame {
+pub struct OpenTTDWorldFrame {
     _private: [u8; 0],
 }
+/// The module's name for it.
+pub type Frame = OpenTTDWorldFrame;
 
 /// The native storage of `GenerateTowns`.
 #[repr(C)]
@@ -222,71 +227,71 @@ pub struct ObjectCall {
     pub aux: *mut crate::services::CommandCost,
 }
 
-/// The tables, native leaves and frame services of world generation.
-#[repr(C)]
-pub struct WorldServices {
-    /// `StartupEngines`' table.
-    pub engines: *const crate::engine::Services,
-    /// `GenerateIndustries`' table.
-    pub industry: *const crate::industry::Services,
-    /// `GenerateIndustries`' generation table.
-    pub industry_generation: *const crate::industry::GenerationServices,
-    /// The landscape generation table.
-    pub landscape: *const landscape_generation::GenerationServices,
-    /// `GenerateObjects`' table.
-    pub objects: *const crate::objects::ObjectServices,
-    /// `GenerateTowns`' table.
-    pub town: *const crate::town::founding::FoundingServices,
-
-    /// `_network_dedicated`.
-    pub dedicated: extern "C" fn() -> bool,
-    /// `PrepareGenerateWorldProgress`.
-    pub prepare_progress: extern "C" fn(),
-    /// `SetupColoursAndInitialWindow`.
-    pub setup_windows: extern "C" fn(),
-    /// `ShowNewGRFError`.
-    pub show_grf_error: extern "C" fn(),
-    /// `ShowGenerateWorldProgress`.
-    pub show_progress: extern "C" fn(),
-    /// `ShowVitalWindows`.
-    pub show_windows: extern "C" fn(),
-
-    /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
-    pub callback: extern "C" fn(*mut Frame, extern "C" fn()) -> bool,
-    /// The frame's exception: 0 for none, 1 for `AbortGenerateWorldSignal`, 2 for any other.
-    pub exception_kind: extern "C" fn(*mut Frame) -> u8,
-    /// `IncreaseGeneratingWorldProgress(cls)`, in the frame; false when it threw.
-    pub increase_progress: extern "C" fn(*mut Frame, GenWorldProgress) -> bool,
-    /// Build `GenerateIndustries`' context in the frame.
-    pub industry_begin:
-        extern "C" fn(*mut Frame) -> *mut crate::industry::OpenTTDIndustryGenerationContext,
-    /// Release the industry generation context, moving its exception to the frame.
-    pub industry_end: extern "C" fn(*mut Frame),
-    /// Build `GenerateLandscape`'s native storage in the frame.
-    pub landscape_begin:
-        extern "C" fn(*mut Frame) -> *mut landscape_generation::OpenTTDGenerationFrame,
-    /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
-    pub landscape_end: extern "C" fn(*mut Frame) -> bool,
-    /// Build `GenerateObjects`' results in the frame.
-    pub object_begin: extern "C" fn(*mut Frame) -> ObjectCall,
-    /// Release `GenerateObjects`' results.
-    pub object_end: extern "C" fn(*mut Frame),
-    /// `SaveOrLoad` of the desync dump, in the frame.
-    pub save: extern "C" fn(*mut Frame) -> bool,
-    /// The frame's exception slot, for the Game Script core's frames.
-    pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
-    /// Release the session frame, moving its exception to the frame.
-    pub session_end: extern "C" fn(*mut Frame) -> bool,
-    /// Build a session frame in the frame, for a Rust `GWDoneProc` or `SwitchToMode`.
-    pub session_frame: extern "C" fn(*mut Frame) -> *mut crate::session::Frame,
-    /// `SetGeneratingWorldProgress(cls, total)`, in the frame; false when it threw.
-    pub set_progress: extern "C" fn(*mut Frame, GenWorldProgress, u32) -> bool,
-    /// Build `GenerateTowns`' native storage in the frame.
-    pub town_begin: extern "C" fn(*mut Frame) -> TownCall,
-    /// Release `GenerateTowns`' storage, moving its exception to the frame.
-    pub town_end: extern "C" fn(*mut Frame) -> bool,
-    /// Move `GenerateTrees`' exception to the frame.
-    pub tree_end: extern "C" fn(*mut Frame),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables, native leaves and frame services of world generation.
+    "OpenTTDWorldServices" ["genworld"] => pub struct WorldServices {
+        /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
+        pub callback: extern "C" fn(*mut OpenTTDWorldFrame, extern "C" fn()) -> bool,
+        /// `_network_dedicated`.
+        pub dedicated: extern "C" fn() -> bool,
+        /// `StartupEngines`' table.
+        pub engines: *const crate::engine::Services,
+        /// The frame's exception: 0 for none, 1 for `AbortGenerateWorldSignal`, 2 for any other.
+        pub exception_kind: extern "C" fn(*mut OpenTTDWorldFrame) -> u8,
+        /// `IncreaseGeneratingWorldProgress(cls)`, in the frame; false when it threw.
+        pub increase_progress: extern "C" fn(*mut OpenTTDWorldFrame, GenWorldProgress) -> bool,
+        /// `GenerateIndustries`' table.
+        pub industry: *const crate::industry::Services,
+        /// Build `GenerateIndustries`' context in the frame.
+        pub industry_begin:
+            extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDIndustryGenerationContext,
+        /// Release the industry generation context, moving its exception to the frame.
+        pub industry_end: extern "C" fn(*mut OpenTTDWorldFrame),
+        /// `GenerateIndustries`' generation table.
+        pub industry_generation: *const crate::industry::GenerationServices,
+        /// The landscape generation table.
+        pub landscape: *const crate::landscape_generation::GenerationServices,
+        /// Build `GenerateLandscape`'s native storage in the frame.
+        pub landscape_begin:
+            extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDGenerationFrame,
+        /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
+        pub landscape_end: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
+        /// Build `GenerateObjects`' results in the frame.
+        pub object_begin: extern "C" fn(*mut OpenTTDWorldFrame) -> ObjectCall,
+        /// Release `GenerateObjects`' results.
+        pub object_end: extern "C" fn(*mut OpenTTDWorldFrame),
+        /// `GenerateObjects`' table.
+        pub objects: *const crate::objects::ObjectServices,
+        /// `PrepareGenerateWorldProgress`.
+        pub prepare_progress: extern "C" fn(),
+        /// `SaveOrLoad` of the desync dump, in the frame.
+        pub save: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
+        /// The frame's exception slot, for the Game Script core's frames.
+        pub script_unwind: extern "C" fn(*mut OpenTTDWorldFrame) -> *mut ScriptUnwind,
+        /// Release the session frame, moving its exception to the frame.
+        pub session_end: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
+        /// Build a session frame in the frame, for a Rust `GWDoneProc` or `SwitchToMode`.
+        pub session_frame: extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDSessionFrame,
+        /// `SetGeneratingWorldProgress(cls, total)`, in the frame; false when it threw.
+        pub set_progress: extern "C" fn(*mut OpenTTDWorldFrame, GenWorldProgress, u32) -> bool,
+        /// `SetupColoursAndInitialWindow`.
+        pub setup_windows: extern "C" fn(),
+        /// `ShowNewGRFError`.
+        pub show_grf_error: extern "C" fn(),
+        /// `ShowGenerateWorldProgress`.
+        pub show_progress: extern "C" fn(),
+        /// `ShowVitalWindows`.
+        pub show_windows: extern "C" fn(),
+        /// `GenerateTowns`' table.
+        pub town: *const crate::town::founding::FoundingServices,
+        /// Build `GenerateTowns`' native storage in the frame.
+        pub town_begin: extern "C" fn(*mut OpenTTDWorldFrame) -> TownCall,
+        /// Release `GenerateTowns`' storage, moving its exception to the frame.
+        pub town_end: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
+        /// Move `GenerateTrees`' exception to the frame.
+        pub tree_end: extern "C" fn(*mut OpenTTDWorldFrame),
+    }
 }
 impl WorldServices {
     /// The landscape generation table.
@@ -966,39 +971,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWorldTown" ["genworld"] => TownCall { frame, road, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { out, tmp, aux, };
-    "OpenTTDWorldServices" ["genworld"] => WorldServices {
-        engines,
-        industry,
-        industry_generation,
-        landscape,
-        objects,
-        town,
-
-        dedicated,
-        prepare_progress,
-        setup_windows,
-        show_grf_error,
-        show_progress,
-        show_windows,
-
-        callback,
-        exception_kind,
-        increase_progress,
-        industry_begin,
-        industry_end,
-        landscape_begin,
-        landscape_end,
-        object_begin,
-        object_end,
-        save,
-        script_unwind,
-        session_end,
-        session_frame,
-        set_progress,
-        town_begin,
-        town_end,
-        tree_end,
-    };
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ static const OpenTTDTreeServices tree_probe_services{
 };
 static void Trees()
 {
-	OpenTTDSharedServices shared = OpenTTDFixtureSharedServices();
+	OpenTTDSharedServices shared{};
 	_current_company = CompanyID::Begin();
 	shared.local_company = []() noexcept -> uint8_t { return 0; };
 	/* No company: an empty company pool. */

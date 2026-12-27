@@ -1031,14 +1031,6 @@ pub extern "C" fn openttd_rust_road_saved_clear() {
     clear_road_type_label_list();
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRailTypeLabels" ["engine"] => RailTypeLabels { data, size };
-    "OpenTTDRoadTypeLabels" ["engine"] => RoadTypeLabels { data, size };
-    "OpenTTDRailTypeMap" ["engine"] => RailTypeMap { data, size };
-    "OpenTTDRoadTypeMap" ["engine"] => RoadTypeMap { data, size };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
