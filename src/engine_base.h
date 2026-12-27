@@ -80,7 +80,11 @@ public:
 	uint GetDisplayMaxTractiveEffort() const;
 	TimerGameCalendar::Date GetLifeLengthInDays() const;
 	uint16_t GetRange() const;
-	StringID GetAircraftTypeText() const;
+	/**
+	 * Get the name of the aircraft type for display purposes.
+	 * @return Aircraft type string.
+	 */
+	StringID GetAircraftTypeText() const { return StringID{openttd_rust_aircraft_type_text(this->record)}; }
 
 	/**
 	 * Check whether the engine is hidden in the GUI for the given company.

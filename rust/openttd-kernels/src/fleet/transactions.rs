@@ -56,6 +56,7 @@ use crate::table::strings::{
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehState;
+use crate::vehicle_gui::get_best_fitting_sub_type;
 use crate::vehicle_transactions::{TransactionServices, build, rail, refit};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -65,26 +66,19 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables of the autoreplace bodies and the native bodies they call that are not ported.
     "OpenTTDFleetTransactionServices" ["fleet_transaction"] => pub struct Services {
-        // Tables.
         /// The vehicle build table, which reaches the refit, common and base transaction tables
         /// and the group table; resolved at the call, since its initialiser reaches this table.
         pub(crate) build: extern "C" fn() -> &'static build::Services,
         /// The engine capabilities table.
         pub(crate) capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
-        /// The command table.
-        pub(crate) commands: *const CommandServices,
-        /// The base vehicle table.
-        pub(crate) vehicles: &'static crate::vehicle::VehicleServices = &crate::test_tables::VEHICLE,
-
-        // Unported native bodies.
         /// `ChangeVehicleNews(from_index, to_index)` (`news_gui.cpp`).
         pub(crate) change_vehicle_news: extern "C" fn(u32, u32),
-        /// `ChangeVehicleViewWindow(from_index, to_index)` (`vehicle_gui.cpp`).
-        pub(crate) change_vehicle_view_window: extern "C" fn(u32, u32),
-        /// `GetBestFittingSubType(v_from, v_for, dest_cargo_type)` (`vehicle_gui.cpp`).
-        pub(crate) get_best_fitting_sub_type: extern "C" fn(VehicleRef, VehicleRef, CargoType) -> u8,
+        /// The command table.
+        pub(crate) commands: *const CommandServices,
         /// `InvalidateAutoreplaceWindow(e, id_g)` (`autoreplace_gui.cpp`).
         pub(crate) invalidate_autoreplace_window: extern "C" fn(u16, u16),
+        /// The base vehicle table.
+        pub(crate) vehicles: &'static crate::vehicle::VehicleServices = &crate::test_tables::VEHICLE,
     }
 }
 
@@ -625,7 +619,7 @@ fn build_replacement_vehicle(
 
     /* Refit the vehicle if needed */
     if refit_cargo != CargoType::CARGO_NO_REFIT {
-        let subtype = (w.get_best_fitting_sub_type)(old_veh, new_veh, refit_cargo);
+        let subtype = get_best_fitting_sub_type(old_veh, new_veh, refit_cargo);
 
         let veh_id = new_veh.index();
         // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
@@ -885,10 +879,8 @@ fn copy_head_specific_things(
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
         crate::window_func::change_vehicle_viewports(old_head.index(), new_head.index());
-        let from_index = old_head.index().base();
-        let to_index = new_head.index().base();
-        (w.change_vehicle_view_window)(from_index, to_index);
-        (w.change_vehicle_news)(from_index, to_index);
+        crate::window_func::change_vehicle_view_window(old_head.index(), new_head.index());
+        (w.change_vehicle_news)(old_head.index().base(), new_head.index().base());
     }
 }
 

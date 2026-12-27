@@ -8,6 +8,7 @@
 #![deny(unsafe_code)]
 
 use crate::bitmath_func::SetBitIterator;
+use crate::company::CompanyRef;
 use crate::company_identity::company_colour;
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
 use crate::game_state::GameState;
@@ -17,6 +18,7 @@ use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
 use crate::services::Services;
 use crate::services_assert::{native_assert, shared};
+use crate::settings_type::VehicleDefaultSettings;
 use crate::sprite::get_colour_palette;
 use crate::strings_type::StringParameterData::{self, Empty, Integer};
 use crate::table::strings::{STR_COMPANY_NAME, STR_COMPANY_SOMEONE, STR_TOWN_NAME};
@@ -58,6 +60,16 @@ pub(crate) fn set_current_company(company: CompanyID) {
 #[must_use]
 pub fn local_company(s: &Services) -> CompanyID {
     CompanyID::from_base((s.local_company)())
+}
+
+/// `Company::Get(company)->settings.vehicle`: default settings for vehicles, of a company that
+/// exists.
+#[must_use]
+#[expect(unsafe_code, reason = "copies a member of the live company record")]
+pub fn company_vehicle_settings(company: CompanyID) -> VehicleDefaultSettings {
+    let company = CompanyRef::get(crate::services_assert::shared(), company);
+    // SAFETY: The company's live record; the copy takes no reference.
+    unsafe { company.vehicle_defaults().read() }
 }
 
 /// `GetCompanyPalette` (`company_cmd.cpp`): get the palette for recolouring with the colour of a

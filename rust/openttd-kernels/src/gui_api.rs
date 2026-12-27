@@ -64,6 +64,61 @@ pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
 };
 
+pub use crate::aircraft::{AircraftSubType, get_range as aircraft_range, is_normal_aircraft};
+pub use crate::cargo_registry::iterate_sorted_cargo_specs;
+pub use crate::cargo_type::is_valid_cargo_type;
+pub use crate::cargotype::{CargoSpecRef, cargo_spec_get, get_largest_cargo_icon_size};
+pub use crate::company_func::company_vehicle_settings;
+pub use crate::engine::get_aircraft_type_text;
+pub use crate::engine_capabilities::can_carry_cargo;
+pub use crate::engine_type::{
+    EngineNameContext, RailVehicleTypes, VehicleAccelerationModel, pack_engine_name_d_param,
+};
+pub use crate::geometry_type::{RectPadding, centre_bounds};
+pub use crate::gfx_func::cursor::{cursor, set_cursor_sprites};
+pub use crate::gfx_func::screen::{draw_clipped_to, shift_pressed};
+pub use crate::gfx_func::shapes::gfx_fill_rect;
+pub use crate::gfx_func::sprites::draw_sprite;
+pub use crate::gfx_func::text::get_string_list_bounding_box;
+pub use crate::gfx_type::PalSpriteID;
+pub use crate::gfx_type::{CursorSprite, Fill};
+pub use crate::math::to_percent16;
+pub use crate::newgrf_engine::VEHICLEINFO_FULL_VEHICLE_WIDTH;
+pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};
+pub use crate::palette::get_colour_gradient;
+pub use crate::palette_func::ColourShade;
+pub use crate::settings_type::{VehicleDefaultSettings, settings_game};
+pub use crate::sprites::{PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, SPR_ROTOR_STOPPED};
+pub use crate::strings::get_list_separator;
+pub use crate::strings_func::{get_encoded_string, pack_velocity};
+pub use crate::timer_game_calendar::{CalendarTime, date_to_year};
+pub use crate::timer_game_common::economy_date;
+pub use crate::timer_game_economy::{EconomyTime, date_at_start_of_year, using_wallclock_units};
+pub use crate::vehicle::palette::get_vehicle_palette;
+pub use crate::vehicle::{EngineRef, VehicleRef};
+pub use crate::vehicle_base::{GroundCacheRef, VehState, VehicleSpriteSeq};
+pub use crate::vehicle_gui::{VehicleInvalidateWindowData, get_cargo_subtype_text};
+pub use crate::vehicle_transactions::CmdChangeServiceInt;
+pub use crate::vehicle_type::{AccelerationModel, EngineImageType, VehicleType};
+pub use crate::window_func::close_window_by_id;
+pub use crate::window_gui::{
+    FrameFlag, FrameFlags, TooltipCloseCondition, draw_frame_rect, gui_show_tooltips,
+};
+pub use crate::window_openers::show_drop_down_menu;
+
+/// The functions of `roadveh.h` for windows. `train` has the same names.
+pub mod road {
+    pub use crate::road::get_display_image_width;
+}
+
+/// The functions of `train.h` for windows.
+pub mod train {
+    pub use crate::train::{
+        get_acceleration_type, get_cursor_image_offset, get_display_image_width,
+    };
+}
+pub use crate::train::freight_wagon_mult;
+
 // For the tests of windows alone.
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{

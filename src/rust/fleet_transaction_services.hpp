@@ -16,16 +16,12 @@
 /* The tables of the Rust autoreplace bodies and the native bodies they call that are not
  * ported. Every callback is noexcept and holds no Rust state across its call. */
 static void FleetTransaction_change_vehicle_news(uint32_t from_index, uint32_t to_index) noexcept { ChangeVehicleNews(VehicleID(from_index), VehicleID(to_index)); }
-static void FleetTransaction_change_vehicle_view_window(uint32_t from_index, uint32_t to_index) noexcept { ChangeVehicleViewWindow(VehicleID(from_index), VehicleID(to_index)); }
-static uint8_t FleetTransaction_get_best_fitting_sub_type(OpenTTDVehicle *v_from, OpenTTDVehicle *v_for, uint8_t dest_cargo_type) noexcept { return GetBestFittingSubType(VehicleOf(v_from), VehicleOf(v_for), CargoType(dest_cargo_type)); }
 static void FleetTransaction_invalidate_autoreplace_window(uint16_t e, uint16_t id_g) noexcept { InvalidateAutoreplaceWindow(EngineID(e), GroupID(id_g)); }
 static const OpenTTDFleetTransactionServices _fleet_transaction_services{
-	.build = GetRustVehicleBuildServices,
+	.build = []() noexcept { return &GetRustVehicleBuildServices(); },
 	.capabilities = &GetRustEngineCapabilitiesServices(),
-	.commands = &GetRustCommandServices(),
-	.vehicles = &GetRustVehicleServices(),
 	.change_vehicle_news = FleetTransaction_change_vehicle_news,
-	.change_vehicle_view_window = FleetTransaction_change_vehicle_view_window,
-	.get_best_fitting_sub_type = FleetTransaction_get_best_fitting_sub_type,
+	.commands = &GetRustCommandServices(),
 	.invalidate_autoreplace_window = FleetTransaction_invalidate_autoreplace_window,
+	.vehicles = &GetRustVehicleServices(),
 };

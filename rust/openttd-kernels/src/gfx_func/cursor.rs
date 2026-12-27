@@ -80,7 +80,8 @@ fn with_state<R>(access: impl FnOnce(&mut CursorState) -> R) -> R {
 
 /// `_cursor`.
 #[expect(unsafe_code, reason = "borrows the process-wide record")]
-pub(crate) fn cursor() -> &'static CursorVarsRecord {
+#[must_use]
+pub fn cursor() -> &'static CursorVarsRecord {
     // SAFETY: The contract of `gfx_func`: every member is in a cell, so a shared reference
     // permits the writes of both languages.
     unsafe { &*CURSOR.get() }
@@ -98,6 +99,14 @@ fn sprite(index: usize) -> Option<CursorSprite> {
 fn with_sprites(change: impl FnOnce(&mut NativeVec<CursorSprite>)) {
     // SAFETY: The contract of `gfx_func`; the borrow ends before anything else runs.
     change(unsafe { &mut *cursor().sprites.get() });
+}
+
+/// `_cursor.sprites` = these, which may be several, and `UpdateCursorSize`.
+#[expect(unsafe_code, reason = "assigns the record's vector")]
+pub fn set_cursor_sprites(sprites: &[CursorSprite]) {
+    // SAFETY: The contract of `gfx_func`: nothing borrows the vector.
+    unsafe { NativeVec::assign(cursor().sprites.get(), sprites.as_ptr(), sprites.len()) };
+    update_cursor_size();
 }
 
 /// Whether the video driver draws the cursor.
@@ -449,21 +458,6 @@ pub unsafe extern "C" fn openttd_rust_set_animated_mouse_cursor(
 ) {
     // SAFETY: This function's contract.
     set_animated_mouse_cursor(unsafe { ffi_slice(table, count) });
-}
-
-/// `_cursor.sprites` = these, which may be several, and `UpdateCursorSize`.
-///
-/// # Safety
-/// `sprites` has `count` elements that live for the call.
-#[expect(unsafe_code, reason = "a C ABI export that borrows its sprites")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_cursor_sprites(
-    sprites: *const CursorSprite,
-    count: usize,
-) {
-    // SAFETY: This function's contract, and that of `gfx_func`: nothing borrows the vector.
-    unsafe { NativeVec::assign(cursor().sprites.get(), sprites, count) };
-    update_cursor_size();
 }
 
 /// `SetMouseCursor`.

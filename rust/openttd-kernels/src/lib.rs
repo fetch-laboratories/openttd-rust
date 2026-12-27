@@ -530,6 +530,7 @@ mod townname_type;
 mod track_func;
 pub mod track_type;
 mod train;
+mod train_gui;
 mod train_reservation;
 mod train_state;
 mod transparency;

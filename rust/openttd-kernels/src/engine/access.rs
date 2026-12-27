@@ -70,7 +70,8 @@ impl EngineRef {
     }
 
     /// `VehInfo<RailVehicleInfo>()`, as `RailVehInfo` reads it.
-    pub(crate) fn rail_veh_info(self) -> RailVehicleInfoRef {
+    #[must_use]
+    pub fn rail_veh_info(self) -> RailVehicleInfoRef {
         // SAFETY: The record is live (the type's contract).
         RailVehicleInfoRef(unsafe { Lifecycle::rail(self.0.as_ptr()) })
     }
@@ -330,12 +331,12 @@ impl EngineInfoRef {
 /// `VehInfo<RailVehicleInfo>()` of a live train engine, under [`EngineRef`]'s contract:
 /// information about a rail vehicle.
 #[derive(Clone, Copy)]
-pub(crate) struct RailVehicleInfoRef(*const RailVehicleInfo);
+pub struct RailVehicleInfoRef(*const RailVehicleInfo);
 impl RailVehicleInfoRef {
     record_accessors! {
         self => self.0.cast_mut();
         both image_index, set_image_index: u8;
-        both railveh_type, set_railveh_type: RailVehicleTypes as underlying;
+        @public both railveh_type, set_railveh_type: RailVehicleTypes as underlying;
         /// `RailVehicleInfo::cost_factor`: purchase cost factor; for multiheaded engines the sum
         /// of both engine prices.
         both cost_factor, set_cost_factor: u8;

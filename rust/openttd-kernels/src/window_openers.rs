@@ -130,8 +130,7 @@ pub(crate) fn small_map_center_on_current_pos() {
 /// widget that wants the menu. An item whose bit is set in `disabled_mask` is displayed, but not
 /// selectable; one with its bit in `hidden_mask` is left out. `width` is the minimum width of the
 /// menu, 0 by default in the original.
-#[expect(dead_code, reason = "#1508 to #1519: the windows with a menu")]
-pub(crate) fn show_drop_down_menu(
+pub fn show_drop_down_menu(
     w: WindowRef,
     strings: &[StringID],
     selected: i32,

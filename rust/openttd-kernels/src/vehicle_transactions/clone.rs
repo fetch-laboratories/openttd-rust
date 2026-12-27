@@ -391,7 +391,7 @@ unsafe fn cmd_clone_vehicle(
                 // The assertion above, or the original's dereference, guards `w`.
                 let cw = w.unwrap_or_else(|| crate::services_assert::not_reached());
                 /* Find out what's the best sub type */
-                let subtype = (c.transactions.get_best_fitting_sub_type)(v, cw, v.cargo_type());
+                let subtype = crate::vehicle_gui::get_best_fitting_sub_type(v, cw, v.cargo_type());
                 if cw.cargo_type() != v.cargo_type() || cw.cargo_subtype() != subtype {
                     let id = cw.index();
                     let cargo = v.cargo_type();

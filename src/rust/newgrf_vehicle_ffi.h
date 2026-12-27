@@ -29,10 +29,7 @@ void openttd_rust_vehicle_get_image(const OpenTTDVehicleResolverServices *, cons
 void openttd_rust_draw_vehicle_engine(int left, int right, int preferred_x, int y, uint16_t engine, PaletteID, EngineImageType);
 void openttd_rust_get_engine_sprite_size(uint16_t engine, uint *width, uint *height, int *xoffs, int *yoffs, EngineImageType);
 PaletteID openttd_rust_get_engine_palette(uint16_t engine, uint8_t company);
-PaletteID openttd_rust_get_vehicle_palette(const OpenTTDVehicle *);
 int openttd_rust_ground_display_image_width(const OpenTTDVehicle *, Point *offset);
-int openttd_rust_train_cursor_image_offset(const OpenTTDVehicle *);
-void openttd_rust_custom_rotor_sprite(const OpenTTDVehicleResolverServices *, const OpenTTDVehicle *, EngineImageType, VehicleSpriteSeq *);
 void openttd_rust_vehicle_randomise(const OpenTTDVehicleResolverServices *, const OpenTTDVehicle *, uint8_t);
 }
 #endif /* RUST_NEWGRF_VEHICLE_FFI_H */

@@ -131,11 +131,6 @@ int Vehicle::GetDisplaySpeed() const
 	return openttd_rust_vehicle_display_speed(RustVehicle(this));
 }
 
-Money Vehicle::GetRunningCost() const
-{
-	return openttd_rust_vehicle_running_cost(&GetRustVehicleSchedulerServices(), RustVehicle(this));
-}
-
 /**
  * List of vehicles that should check for autoreplace this tick.
  * Mapping of vehicle -> leave depot immediately after autoreplace.
@@ -275,16 +270,6 @@ LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_
 	return openttd_rust_engine_livery_scheme(&GetRustCompanyIdentityServices(), engine_type.base(), parent_engine_type.base(), RustVehicle(const_cast<Vehicle *>(v)));
 }
 
-/**
- * Get the colour map for a vehicle.
- * @param v Vehicle to get colour map for
- * @return A ready-to-use palette modifier
- */
-PaletteID GetVehiclePalette(const Vehicle *v)
-{
-	return openttd_rust_get_vehicle_palette(RustVehicle(v));
-}
-
 void Vehicle::DeleteUnreachedImplicitOrders()
 {
 	openttd_rust_delete_implicit(this->record);
@@ -411,32 +396,6 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
 void GetVehicleSet(VehicleSet &set, Vehicle *v, uint8_t num_vehicles)
 {
 	openttd_rust_vehicle_selection_set(RustVehicle(v), num_vehicles, &set, [](void *set, uint32_t id) { include(*static_cast<VehicleSet *>(set), VehicleID(id)); });
-}
-
-/**
- * Calculates the maximum weight of the ground vehicle when loaded.
- * @return Weight in tonnes
- */
-uint32_t Vehicle::GetDisplayMaxWeight() const
-{
-	uint32_t max_weight = 0;
-
-	for (const Vehicle *u = this; u != nullptr; u = u->Next()) {
-		max_weight += u->GetMaxWeight();
-	}
-
-	return max_weight;
-}
-
-/**
- * Calculates the minimum power-to-weight ratio using the maximum weight of the ground vehicle
- * @return power-to-weight ratio in 10ths of hp(I) per tonne
- */
-uint32_t Vehicle::GetDisplayMinPowerToWeight() const
-{
-	uint32_t max_weight = GetDisplayMaxWeight();
-	if (max_weight == 0) return 0;
-	return GetGroundVehicleCache()->cached_power * 10u / max_weight;
 }
 
 /**

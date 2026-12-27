@@ -17,7 +17,9 @@
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
+use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
+use crate::viewport::highlight::THD;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
@@ -170,7 +172,7 @@ fn close_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
 
 /// `CloseWindowById`: close a window by its class and window number (if it is open). `force` forces
 /// closing; if false don't close when stickied.
-pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
+pub fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
     #[cfg(test)]
     note(Effect::CloseWindowById(cls, number, force, data));
     close_by_id(cls, number, force, data);
@@ -261,6 +263,44 @@ pub(crate) fn change_vehicle_viewports(from_index: VehicleID, to_index: VehicleI
             vp.set_follow_vehicle(to_index);
             w.set_dirty();
         }
+    }
+}
+
+/// `ChangeVehicleWindow`: assign a vehicle window of the class `window_class` a new vehicle.
+fn change_vehicle_window(window_class: WindowClass, from_index: VehicleID, to_index: VehicleID) {
+    let from = WindowNumber::from(from_index);
+    if let Some(w) = find_window_by_id(window_class, from) {
+        // Update window_number
+        let to = WindowNumber::from(to_index);
+        w.set_window_number(to);
+        if let Some(vp) = w.viewport() {
+            vp.set_follow_vehicle(to_index);
+        }
+
+        // Update vehicle drag data
+        if THD.window_class() == window_class && THD.window_number() == from {
+            THD.set_window_number(to);
+        }
+
+        // Notify the window.
+        w.invalidate_data(
+            VehicleInvalidateWindowData::VIWD_AUTOREPLACE.to_underlying(),
+            false,
+        );
+    }
+}
+
+/// `ChangeVehicleViewWindow` (`vehicle_gui.cpp`): report a change in vehicle IDs (due to autoreplace)
+/// to affected vehicle windows.
+pub(crate) fn change_vehicle_view_window(from_index: VehicleID, to_index: VehicleID) {
+    for window_class in [
+        WindowClass::WC_VEHICLE_VIEW,
+        WindowClass::WC_VEHICLE_ORDERS,
+        WindowClass::WC_VEHICLE_REFIT,
+        WindowClass::WC_VEHICLE_DETAILS,
+        WindowClass::WC_VEHICLE_TIMETABLE,
+    ] {
+        change_vehicle_window(window_class, from_index, to_index);
     }
 }
 

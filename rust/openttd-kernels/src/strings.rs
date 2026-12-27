@@ -324,6 +324,15 @@ fn format_with<const N: usize>(
     );
 }
 
+/// `GetListSeparator`: get the list separator string for the current language. A copy, as another
+/// language frees the pack's.
+#[expect(unsafe_code, reason = "a borrow of the language pack")]
+#[must_use]
+pub fn get_list_separator() -> Vec<u8> {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    unsafe { language::langpack() }.list_separator.to_vec()
+}
+
 /// `GetStringWithArgs(builder, string, MakeParameters(args...))`.
 pub(crate) fn append_string<const N: usize>(
     builder: &mut Vec<u8>,
