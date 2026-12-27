@@ -313,6 +313,13 @@ pub(crate) fn get_network_error_msg(mut err: NetworkErrorCode) -> StringID {
     NETWORK_ERROR_STRINGS[usize::from(err.to_underlying())]
 }
 
+/// The name in a text message: some text, or the name a client has when the text is made.
+#[derive(Clone, Copy)]
+pub(crate) enum MessageName<'a> {
+    Text(&'a [u8]),
+    Client(ClientInfoRef),
+}
+
 /* This puts a text-message to the console, or in the future, the chat-box,
  *  (to keep it all a bit more general)
  * If 'self_send' is true, this is the client who is sending the message */
@@ -320,12 +327,48 @@ pub(crate) fn get_network_error_msg(mut err: NetworkErrorCode) -> StringID {
 /// `StringParameterData::Empty` for the original's defaults of `str` and `data`.
 pub(crate) fn network_text_message(
     action: NetworkAction,
+    colour: TextColour,
+    self_send: bool,
+    name: MessageName<'_>,
+    str: &[u8],
+    data: StringParameterData<'_>,
+) {
+    let (colour, message) = match name {
+        MessageName::Text(name) => message_text(action, colour, self_send, name, str, data),
+        MessageName::Client(ci) => {
+            #[expect(unsafe_code, reason = "borrows a live name while the text is made")]
+            // SAFETY: The contract of `network_base`: making a text changes no client, and the
+            // borrow ends before anything is told of the message.
+            let name = unsafe { ci.client_name().bytes() };
+            message_text(action, colour, self_send, name, str, data)
+        }
+    };
+
+    debug!(
+        desync,
+        1,
+        "msg: {:08x}; {:02x}; {}",
+        SignedHex(economy_date().base()),
+        economy_date_fract(),
+        Bytes(&message)
+    );
+    iconsole_print(colour, &message);
+    (crate::news_func::services().network_add_chat_message)(
+        colour.to_underlying(),
+        u32::from(settings_client().gui.network_chat_timeout.get()),
+        ByteSpan::of(&message),
+    );
+}
+
+/// The colour and the text of a message of [`network_text_message`].
+fn message_text(
+    action: NetworkAction,
     mut colour: TextColour,
     self_send: bool,
     name: &[u8],
     str: &[u8],
     data: StringParameterData<'_>,
-) {
+) -> (TextColour, Vec<u8>) {
     let name = StringParameterData::String(name);
     let str = StringParameterData::String(str);
     /* All of these strings start with "***". These characters are interpreted as both left-to-right and
@@ -400,21 +443,7 @@ pub(crate) fn network_text_message(
         _ => get_string(STR_NETWORK_CHAT_ALL, [name, str]),
     };
     message.extend_from_slice(&text);
-
-    debug!(
-        desync,
-        1,
-        "msg: {:08x}; {:02x}; {}",
-        SignedHex(economy_date().base()),
-        economy_date_fract(),
-        Bytes(&message)
-    );
-    iconsole_print(colour, &message);
-    (crate::news_func::services().network_add_chat_message)(
-        colour.to_underlying(),
-        u32::from(settings_client().gui.network_chat_timeout.get()),
-        ByteSpan::of(&message),
-    );
+    (colour, message)
 }
 
 /// `NetworkHandlePauseChange`: handle the pause mode change so we send the right messages to the
@@ -495,7 +524,7 @@ pub(crate) fn network_handle_pause_change(prev_mode: PauseModes, changed_mode: P
         NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
         CC_DEFAULT,
         false,
-        b"",
+        MessageName::Text(b""),
         &str,
         StringParameterData::Empty,
     );
@@ -811,7 +840,14 @@ mod tests {
         let colour = crate::gfx_type::TextColour::from_underlying(0x0D);
         let text = |action, self_send, data| {
             take();
-            super::network_text_message(action, colour, self_send, b"n\xC3\xA4me", b"str", data);
+            super::network_text_message(
+                action,
+                colour,
+                self_send,
+                super::MessageName::Text(b"n\xC3\xA4me"),
+                b"str",
+                data,
+            );
         };
         let number = || StringParameterData::Integer(7);
         for (action, self_send, colour, string, params) in MESSAGE_CASES {

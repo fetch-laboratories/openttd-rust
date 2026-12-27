@@ -15,7 +15,9 @@ use crate::network_base::ClientInfoRef;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_recv_text, packet_send, packet_send_string};
 use crate::network_game_info;
-use crate::network_internal::{NetworkJoinStatus, get_network_error_msg, network_text_message};
+use crate::network_internal::{
+    MessageName, NetworkJoinStatus, get_network_error_msg, network_text_message,
+};
 use crate::network_server::{
     company_or_spectators, invalidate_client_list, network_make_client_name_unique,
     network_update_client_info, show_name_change,
@@ -868,21 +870,19 @@ pub(crate) fn receive_server_error_quit(
     );
 
     if let Some(ci) = ClientInfoRef::get_by_client_id(client_id) {
-        ci.with_name(|name| {
-            network_text_message(
-                NetworkAction::NETWORK_ACTION_LEAVE,
-                CC_DEFAULT,
-                false,
-                name,
-                b"",
-                StringParameterData::Integer(u64::from(
-                    get_network_error_msg(NetworkErrorCode::from_underlying(unsafe {
-                        packet::recv_uint8(p)
-                    }))
-                    .base(),
-                )),
-            );
-        });
+        network_text_message(
+            NetworkAction::NETWORK_ACTION_LEAVE,
+            CC_DEFAULT,
+            false,
+            MessageName::Client(ci),
+            b"",
+            StringParameterData::Integer(u64::from(
+                get_network_error_msg(NetworkErrorCode::from_underlying(unsafe {
+                    packet::recv_uint8(p)
+                }))
+                .base(),
+            )),
+        );
         ci.delete();
     }
 
@@ -910,16 +910,14 @@ pub(crate) fn receive_server_quit(
     );
 
     if let Some(ci) = ClientInfoRef::get_by_client_id(client_id) {
-        ci.with_name(|name| {
-            network_text_message(
-                NetworkAction::NETWORK_ACTION_LEAVE,
-                CC_DEFAULT,
-                false,
-                name,
-                b"",
-                StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
-            );
-        });
+        network_text_message(
+            NetworkAction::NETWORK_ACTION_LEAVE,
+            CC_DEFAULT,
+            false,
+            MessageName::Client(ci),
+            b"",
+            StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
+        );
         ci.delete();
     } else {
         debug!(
@@ -955,16 +953,14 @@ pub(crate) fn receive_server_join(
     );
 
     if let Some(ci) = ClientInfoRef::get_by_client_id(client_id) {
-        ci.with_name(|name| {
-            network_text_message(
-                NetworkAction::NETWORK_ACTION_JOIN,
-                CC_DEFAULT,
-                false,
-                name,
-                b"",
-                StringParameterData::Empty,
-            );
-        });
+        network_text_message(
+            NetworkAction::NETWORK_ACTION_JOIN,
+            CC_DEFAULT,
+            false,
+            MessageName::Client(ci),
+            b"",
+            StringParameterData::Empty,
+        );
     }
 
     invalidate_client_list();
@@ -1122,7 +1118,7 @@ pub(crate) unsafe fn receive_server_chat(
         match action {
             /* For speaking to client we need the client-name */
             NetworkAction::NETWORK_ACTION_CHAT_CLIENT => (
-                ci_to.with_name(<[u8]>::to_vec),
+                ci_to.copy_name(),
                 ClientInfoRef::get_by_client_id(own_client_id()),
             ),
 
@@ -1136,7 +1132,7 @@ pub(crate) unsafe fn receive_server_chat(
         }
     } else {
         /* Display message from somebody else */
-        (ci_to.with_name(<[u8]>::to_vec), Some(ci_to))
+        (ci_to.copy_name(), Some(ci_to))
     };
 
     if let Some(ci) = ci {
@@ -1144,7 +1140,7 @@ pub(crate) unsafe fn receive_server_chat(
             action,
             (f.command.company.draw_string_company_colour)(ci.client_playas()),
             self_send,
-            &name,
+            MessageName::Text(&name),
             &msg,
             StringParameterData::Integer(data),
         );
@@ -1196,7 +1192,7 @@ pub(crate) unsafe fn receive_server_external_chat(
         NetworkAction::NETWORK_ACTION_EXTERNAL_CHAT,
         colour,
         false,
-        &user,
+        MessageName::Text(&user),
         &msg,
         StringParameterData::String(&source),
     );
@@ -1336,16 +1332,14 @@ pub(crate) fn network_clients_to_spectators(s: &crate::company::Services, cid: C
         if ci.client_playas() != cid {
             continue;
         }
-        ci.with_name(|name| {
-            network_text_message(
-                NetworkAction::NETWORK_ACTION_COMPANY_SPECTATOR,
-                CC_DEFAULT,
-                false,
-                name,
-                b"",
-                StringParameterData::Empty,
-            );
-        });
+        network_text_message(
+            NetworkAction::NETWORK_ACTION_COMPANY_SPECTATOR,
+            CC_DEFAULT,
+            false,
+            MessageName::Client(ci),
+            b"",
+            StringParameterData::Empty,
+        );
         ci.set_client_playas(CompanyID::COMPANY_SPECTATOR);
     }
 

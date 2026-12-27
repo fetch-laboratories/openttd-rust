@@ -29,7 +29,7 @@ use crate::network_command::next_client;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_recv_text, packet_send, packet_send_string};
 use crate::network_game_info;
-use crate::network_internal::{get_network_error_msg, network_text_message};
+use crate::network_internal::{MessageName, get_network_error_msg, network_text_message};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
@@ -628,7 +628,7 @@ pub(crate) fn receive_map_ok(
             NetworkAction::NETWORK_ACTION_JOIN,
             CC_DEFAULT,
             false,
-            &client_name,
+            MessageName::Text(&client_name),
             b"",
             StringParameterData::Integer(u64::from((f.dispatch.client_id)(socket))),
         );
@@ -1112,7 +1112,7 @@ pub(crate) fn send_error(
                 NetworkAction::NETWORK_ACTION_KICKED,
                 CC_DEFAULT,
                 false,
-                &client_name,
+                MessageName::Text(&client_name),
                 // SAFETY: The caller's reason lives for this call.
                 unsafe { reason.bytes() },
                 StringParameterData::Integer(u64::from(strid.base())),
@@ -1122,7 +1122,7 @@ pub(crate) fn send_error(
                 NetworkAction::NETWORK_ACTION_LEAVE,
                 CC_DEFAULT,
                 false,
-                &client_name,
+                MessageName::Text(&client_name),
                 b"",
                 StringParameterData::Integer(u64::from(strid.base())),
             );
@@ -1350,7 +1350,7 @@ pub(crate) fn receive_error(
         NetworkAction::NETWORK_ACTION_LEAVE,
         CC_DEFAULT,
         false,
-        &client_name,
+        MessageName::Text(&client_name),
         b"",
         StringParameterData::Integer(u64::from(strid.base())),
     );
@@ -1412,7 +1412,7 @@ pub(crate) fn receive_quit(
         NetworkAction::NETWORK_ACTION_LEAVE,
         CC_DEFAULT,
         false,
-        &client_name,
+        MessageName::Text(&client_name),
         b"",
         StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
     );
@@ -1473,7 +1473,7 @@ pub(crate) fn close_connection(
             NetworkAction::NETWORK_ACTION_LEAVE,
             CC_DEFAULT,
             false,
-            &client_name,
+            MessageName::Text(&client_name),
             b"",
             StringParameterData::Integer(u64::from(
                 STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST.base(),

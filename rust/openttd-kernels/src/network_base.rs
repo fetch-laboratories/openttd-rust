@@ -18,6 +18,7 @@
 #![deny(unsafe_code)]
 
 use crate::company_type::CompanyID;
+use crate::debug::Bytes;
 use crate::industrytype::NativeVec;
 use crate::network_type::{ClientID, ClientPoolID, DestType};
 use crate::pool::{PoolCore, RecordPool, pool_record};
@@ -134,23 +135,6 @@ impl ClientInfoRef {
     pub(crate) fn get_by_client_id(client_id: ClientID) -> Option<Self> {
         Self::iterate().find(|ci| ci.client_id() == client_id)
     }
-
-    /// `client_name == name`.
-    pub(crate) fn has_name(self, name: &[u8]) -> bool {
-        self.with_name(|own| own == name)
-    }
-
-    /// `public_key == key`.
-    pub(crate) fn has_public_key(self, key: &[u8]) -> bool {
-        self.with_public_key(|own| own == key)
-    }
-
-    /// `NetworkClientInfo::CanJoinCompany`: returns whether the given company can be joined by
-    /// this client.
-    pub(crate) fn can_join_company(self, company_id: CompanyID) -> bool {
-        crate::company::CompanyRef::get_if_valid(crate::command_post::shared(), company_id)
-            .is_some_and(|c| self.with_public_key(|key| c.allow_list_contains(key)))
-    }
 }
 
 #[expect(unsafe_code, reason = "field-sized access to a live client info")]
@@ -161,10 +145,30 @@ impl ClientInfoRef {
         ByteSpan::of(unsafe { &(*self.0).client_name })
     }
 
-    /// Lend `client_name` to `use_name`, which neither renames nor deletes a client.
-    pub(crate) fn with_name<R>(self, use_name: impl FnOnce(&[u8]) -> R) -> R {
-        // SAFETY: The module's contract; the borrow ends with the call.
-        use_name(unsafe { self.client_name().bytes() })
+    /// A copy of `client_name`.
+    pub(crate) fn copy_name(self) -> Vec<u8> {
+        // SAFETY: The module's contract; the borrow ends with the copy.
+        unsafe { self.client_name().bytes() }.to_vec()
+    }
+
+    /// `client_name == name`.
+    pub(crate) fn has_name(self, name: &[u8]) -> bool {
+        // SAFETY: The module's contract; the borrow ends with the comparison.
+        unsafe { self.client_name().bytes() == name }
+    }
+
+    /// `public_key == key`.
+    pub(crate) fn has_public_key(self, key: &[u8]) -> bool {
+        // SAFETY: As for the name.
+        unsafe { self.public_key().bytes() == key }
+    }
+
+    /// `NetworkClientInfo::CanJoinCompany`: returns whether the given company can be joined by
+    /// this client.
+    pub(crate) fn can_join_company(self, company_id: CompanyID) -> bool {
+        crate::company::CompanyRef::get_if_valid(crate::command_post::shared(), company_id)
+            // SAFETY: The module's contract; the search of the list changes nothing.
+            .is_some_and(|c| c.allow_list_contains(unsafe { self.public_key().bytes() }))
     }
 
     /// `client_name = name`.
@@ -179,10 +183,10 @@ impl ClientInfoRef {
         ByteSpan::of(unsafe { &(*self.0).public_key })
     }
 
-    /// Lend `public_key` to `use_key`, which neither changes the key nor deletes a client.
-    pub(crate) fn with_public_key<R>(self, use_key: impl FnOnce(&[u8]) -> R) -> R {
+    /// A copy of `public_key`.
+    pub(crate) fn copy_public_key(self) -> Vec<u8> {
         // SAFETY: As for the name.
-        use_key(unsafe { self.public_key().bytes() })
+        unsafe { self.public_key().bytes() }.to_vec()
     }
 
     /// `public_key = key`.
@@ -195,6 +199,16 @@ impl ClientInfoRef {
     pub(crate) fn delete(self) {
         // SAFETY: The module's contract: a live item of the pool, not read after.
         unsafe { NETWORK_CLIENT_INFO_POOL.delete(self.0) };
+    }
+}
+
+/// A client's name, formatted with `{}`: it is read while the text is made, and no longer.
+pub(crate) struct ClientName(pub(crate) ClientInfoRef);
+#[expect(unsafe_code, reason = "borrows a live name for its formatting")]
+impl std::fmt::Display for ClientName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // SAFETY: The module's contract; a formatter changes no client.
+        Bytes(unsafe { self.0.client_name().bytes() }).fmt(f)
     }
 }
 

@@ -23,7 +23,7 @@ use crate::debug::{Bytes, SignedHex, debug, format};
 use crate::fileio_type::AbstractFileType;
 use crate::gfx_type::TextColour;
 use crate::network_action::Actions;
-use crate::network_base::ClientInfoRef;
+use crate::network_base::{ClientInfoRef, ClientName};
 use crate::network_command::{CommandCallback, next_client};
 use crate::network_config::{
     NETWORK_CHAT_LENGTH, NETWORK_CLIENT_NAME_LENGTH, NETWORK_PASSWORD_LENGTH,
@@ -33,7 +33,7 @@ use crate::network_connection::{EMPTY_TEXT, get_client_ip, send_error};
 use crate::network_frame::{
     Services as FrameServices, packet_new, packet_recv_text, packet_send, packet_send_string,
 };
-use crate::network_internal::network_text_message;
+use crate::network_internal::{MessageName, network_text_message};
 use crate::network_socket::{self as socket, GameSocket};
 use crate::network_type::{
     ClientID, DestType, MAX_CLIENTS, NetworkAction, NetworkErrorCode, NetworkRecvStatus,
@@ -361,7 +361,7 @@ impl Chat<'_> {
     }
 
     /// `NetworkTextMessage` in the colour of `ci`'s company.
-    fn show(&self, ci: ClientInfoRef, self_send: bool, name: &[u8]) {
+    fn show(&self, ci: ClientInfoRef, self_send: bool, name: MessageName<'_>) {
         network_text_message(
             self.action,
             client_colour(self.f, ci),
@@ -390,7 +390,7 @@ impl Chat<'_> {
         if dest == ClientID::CLIENT_ID_SERVER {
             /* Display the text locally, and that is it */
             if let Some(ci) = ClientInfoRef::get_by_client_id(self.from_id) {
-                ci.with_name(|name| self.show(ci, false, name));
+                self.show(ci, false, MessageName::Client(ci));
 
                 if settings_client().network.server_admin_chat.get() {
                     self.show_admins();
@@ -407,7 +407,7 @@ impl Chat<'_> {
                 if let Some(ci) = ClientInfoRef::get_by_client_id(self.from_id)
                     && let Some(ci_to) = ClientInfoRef::get_by_client_id(dest)
                 {
-                    ci_to.with_name(|name| self.show(ci, true, name));
+                    self.show(ci, true, MessageName::Client(ci_to));
                 }
             } else {
                 self.send_to(self.from_id, dest, true, true);
@@ -456,7 +456,7 @@ impl Chat<'_> {
             && let Some(ci_own) = ci_own
             && usize::from(ci_own.client_playas().base()) == dest as usize
         {
-            ci.with_name(|name| self.show(ci, false, name));
+            self.show(ci, false, MessageName::Client(ci));
             if self.from_id == ClientID::CLIENT_ID_SERVER {
                 show_local = false;
             }
@@ -474,7 +474,11 @@ impl Chat<'_> {
         {
             if self.from_id == ClientID::CLIENT_ID_SERVER {
                 // The sender is the server, so `ci` is `ci_own`.
-                self.show(ci, true, &company_or_spectators(f, ci_to.client_playas()));
+                self.show(
+                    ci,
+                    true,
+                    MessageName::Text(&company_or_spectators(f, ci_to.client_playas())),
+                );
             } else {
                 self.send_to(self.from_id, ci_to.client_id(), true, false);
             }
@@ -493,7 +497,7 @@ impl Chat<'_> {
         self.show_admins();
 
         if let Some(ci) = ClientInfoRef::get_by_client_id(self.from_id) {
-            ci.with_name(|name| self.show(ci, false, name));
+            self.show(ci, false, MessageName::Client(ci));
         }
     }
 }
@@ -572,7 +576,7 @@ fn network_server_send_external_chat(source: &[u8], colour: TextColour, user: &[
         NetworkAction::NETWORK_ACTION_EXTERNAL_CHAT,
         colour,
         false,
-        user,
+        MessageName::Text(user),
         msg,
         Text(source),
     );
@@ -714,16 +718,14 @@ pub(crate) unsafe fn receive_client_set_name(
 
 /// `NetworkTextMessage(NETWORK_ACTION_NAME_CHANGE, CC_DEFAULT, self_send, ci->client_name, name)`.
 pub(crate) fn show_name_change(ci: ClientInfoRef, self_send: bool, name: &[u8]) {
-    ci.with_name(|old_name| {
-        network_text_message(
-            NetworkAction::NETWORK_ACTION_NAME_CHANGE,
-            CC_DEFAULT,
-            self_send,
-            old_name,
-            name,
-            crate::strings_type::StringParameterData::Empty,
-        );
-    });
+    network_text_message(
+        NetworkAction::NETWORK_ACTION_NAME_CHANGE,
+        CC_DEFAULT,
+        self_send,
+        MessageName::Client(ci),
+        name,
+        crate::strings_type::StringParameterData::Empty,
+    );
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_RCON`. What the command throws stays in the
@@ -1330,19 +1332,17 @@ fn network_server_show_status_to_console() {
             .get(usize::from(status(cs).0))
             .copied()
             .unwrap_or("unknown");
-        ci.with_name(|name| {
-            iconsole_print!(
-                CC_INFO,
-                "Client #{}  name: '{}'  status: '{}'  frame-lag: {}  company: {}  IP: {}",
-                socket_client_id(f, cs).to_underlying(),
-                Bytes(name),
-                status,
-                lag,
-                company_number(f, ci),
-                // SAFETY: The socket is live, and its address does not change.
-                Bytes(unsafe { get_client_ip(f, cs) })
-            );
-        });
+        iconsole_print!(
+            CC_INFO,
+            "Client #{}  name: '{}'  status: '{}'  frame-lag: {}  company: {}  IP: {}",
+            socket_client_id(f, cs).to_underlying(),
+            ClientName(ci),
+            status,
+            lag,
+            company_number(f, ci),
+            // SAFETY: The socket is live, and its address does not change.
+            Bytes(unsafe { get_client_ip(f, cs) })
+        );
     }
 }
 
@@ -1456,26 +1456,22 @@ fn network_print_clients() {
                 // SAFETY: The socket is live, and its address does not change.
                 unsafe { get_client_ip(f, cs) }
             };
-            ci.with_name(|name| {
-                iconsole_print!(
-                    CC_INFO,
-                    "Client #{}  name: '{}'  company: {}  IP: {}",
-                    client_id.to_underlying(),
-                    Bytes(name),
-                    company_number(f, ci),
-                    Bytes(ip)
-                );
-            });
+            iconsole_print!(
+                CC_INFO,
+                "Client #{}  name: '{}'  company: {}  IP: {}",
+                client_id.to_underlying(),
+                ClientName(ci),
+                company_number(f, ci),
+                Bytes(ip)
+            );
         } else {
-            ci.with_name(|name| {
-                iconsole_print!(
-                    CC_INFO,
-                    "Client #{}  name: '{}'  company: {}",
-                    client_id.to_underlying(),
-                    Bytes(name),
-                    company_number(f, ci)
-                );
-            });
+            iconsole_print!(
+                CC_INFO,
+                "Client #{}  name: '{}'  company: {}",
+                client_id.to_underlying(),
+                ClientName(ci),
+                company_number(f, ci)
+            );
         }
     }
 }
@@ -1484,7 +1480,7 @@ fn network_print_clients() {
 /// did not send it yet, Client ID is used.
 pub(crate) fn get_client_name(f: &FrameServices, cs: *mut GameSocket) -> Vec<u8> {
     if let Some(ci) = socket::info(cs) {
-        let name = ci.with_name(<[u8]>::to_vec);
+        let name = ci.copy_name();
         if !name.is_empty() {
             return name;
         }
@@ -1519,14 +1515,16 @@ pub(crate) fn new_company(c: CompanyRef, ci: Option<ClientInfoRef>) {
          * different state/president/company name in the different clients, we need to
          * circumvent the normal ::Post logic and go directly to sending the command.
          */
-        ci.with_public_key(|public_key| {
-            CmdCompanyAllowListCtrl {
-                action: CompanyAllowListCtrlAction::CALCA_ADD,
-                public_key,
-            }
-            .send_net(STR_NULL, index);
-        });
-        ci.with_name(|text| CmdRenamePresident { text }.send_net(STR_NULL, index));
+        // `SendNet` takes its arguments by value.
+        CmdCompanyAllowListCtrl {
+            action: CompanyAllowListCtrlAction::CALCA_ADD,
+            public_key: ci.copy_public_key().as_slice(),
+        }
+        .send_net(STR_NULL, index);
+        CmdRenamePresident {
+            text: &ci.copy_name(),
+        }
+        .send_net(STR_NULL, index);
 
         network_server_send_chat(
             NetworkAction::NETWORK_ACTION_COMPANY_NEW,

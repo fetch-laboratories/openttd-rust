@@ -2097,7 +2097,7 @@ pub(crate) fn cmd_give_money(
                 NetworkAction::NETWORK_ACTION_GIVE_MONEY,
                 (s.draw_string_company_colour)(current),
                 false,
-                &from_company_name,
+                crate::network_internal::MessageName::Text(&from_company_name),
                 &dest_company_name,
                 Integer(amount.cast_unsigned()),
             );
