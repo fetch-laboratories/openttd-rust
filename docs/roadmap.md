@@ -76,7 +76,7 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
 - **#1447 PR 3b** (rail; 2,300 to 2,900) waits for #1448 PR 1 only, which edits the same `rail_cmd.cpp`: 2b (#1591) and 3a (#1601) have merged.
-- **#730 PR 4** waits on PRs 2 (#1600) and 3 (merged, #1592). PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
+- **#730 PR 4a** (map transfer; 2,500 to 3,000) after #1600 and #1602. No reviewer has read the seven corrections made after its plan's review. **PR 4b** (game sockets, listener) needs its plan when 4a is about to merge; #1199 and #668 wait on 4b. PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
 - **#1521 PR 2a** (MIDI reader, `dumpsmf`, `null`, `extmidi`, `fluidsynth` and `allegro` music; about 4,900) once #1602 has queued. No reviewer has read the corrections to decisions 6 to 9 and 14 and the siblings list. **PR 2b** (`win32_m.cpp`, `dmusic.cpp`; about 4,000, outlined only) needs its plan, after 2a and #1598.
 - **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) needs its plan, after #1400 PR 2b; PR 2 is dispatched.
 - **[#1588](https://github.com/fetch-laboratories/openttd-rust/issues/1588) stage B** (#1595): adopted ([decision](https://github.com/fetch-laboratories/openttd-rust/issues/1505#issuecomment-8112370607)). The window owners write their windows in `rust/openttd-gui/`. dispatched. It moves the sign windows, changes the tools and guides, and needs a bootstrap Full. #1508 to #1519 start from it.
