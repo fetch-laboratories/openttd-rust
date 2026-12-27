@@ -467,7 +467,7 @@ thread_local! {
     static PARTS: std::cell::RefCell<(Vec<crate::vehicle::VehicleRef>, Vec<&'static str>)> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
-extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
+fn resolver() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.get()
 }
 #[expect(unsafe_code, reason = "reads the evaluating record")]
@@ -530,7 +530,7 @@ fn fly_tables(shared: &'static Services) -> Leaves {
     leaves.shared = shared;
     leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
         engine_pool: pool,
-        newgrf: resolver,
+        newgrf: resolver(),
         orders: crate::vehicle::lifecycle::tests::tables::orders,
         ..crate::test_tables::VEHICLE
     });
@@ -736,7 +736,7 @@ fn helicopter_tables(
     ));
     leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
         engine_pool: pool,
-        newgrf: resolver,
+        newgrf: resolver(),
         ..crate::test_tables::VEHICLE
     });
     leaves

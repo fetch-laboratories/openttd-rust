@@ -166,10 +166,11 @@ impl Fixture {
         let shared = leak(crate::services::Services {
             ..crate::test_tables::SHARED
         });
+        let resolver = crate::newgrf_vehicle::LateTable::new();
         let vehicles = leak(crate::vehicle::VehicleServices {
             engine_pool: pool,
             new_vehicle,
-            newgrf: resolver,
+            newgrf: resolver.address(),
             ..*tables::vehicles(&tables::Parts::new(shared, slot))
         });
         let s: &'static Services = leak(Services {
@@ -182,11 +183,11 @@ impl Fixture {
         LOADING.set(leak(
             crate::engine_loading::Services::TEST_TABLE.with_shared(shared),
         ));
-        RESOLVER.set(leak(
+        resolver.fill(
             crate::newgrf_vehicle::TEST_TABLE
                 .with_capabilities(s)
                 .with_sprite_groups(groups),
-        ));
+        );
         CURRENT.set(ANSWERS);
         // Deleting the temporary vehicle calls both tables, which these bind.
         crate::news_func::testing::take();

@@ -22,8 +22,9 @@
 //! need not be the one that the vehicle is in. Unlinking goes through `hash_viewport_prev`, which
 //! is right from any bucket.
 //!
-//! An update runs for each moving vehicle in the game loop. It allocates nothing, and a lookup of
-//! an image, whose callbacks reach the record, writes to a sequence of its own.
+//! An update runs for each moving vehicle in the game loop. It allocates nothing, and
+//! loads the address of the resolver's table without a call. A lookup of an image, whose callbacks
+//! reach the record, writes to a sequence of its own.
 
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;

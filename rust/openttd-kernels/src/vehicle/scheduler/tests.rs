@@ -554,10 +554,6 @@ mod pool {
         // SAFETY: The test's live pool owner outlives each walk.
         unsafe { Pool::from_descriptor(view()) }
     }
-    /// The test's resolver table, which no vehicle of these tests reaches.
-    extern "C" fn resolver() -> *const newgrf_vehicle::Services {
-        &newgrf_vehicle::TEST_TABLE
-    }
     /// `BreakdownSmokeTick`'s viewport update, which runs before the effect's expiry: the
     /// test's script for the visit, then its script for the update.
     fn see_update(entry: Entry, vehicle: VehicleRef) {
@@ -596,7 +592,7 @@ mod pool {
     /// services `BreakdownSmokeTick` calls.
     const VEHICLES: VehicleServices = VehicleServices {
         destroy: destroy_effect,
-        newgrf: resolver,
+        newgrf: &newgrf_vehicle::TEST_TABLE,
         ..VEHICLE
     };
     #[expect(
@@ -1147,7 +1143,7 @@ mod pool {
         }
         day(Day::Dirty(v.0.as_ptr()));
     }
-    extern "C" fn day_resolver() -> *const newgrf_vehicle::Services {
+    fn day_resolver() -> *const newgrf_vehicle::Services {
         #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
         thread_local! {
             static RESOLVER: &'static newgrf_vehicle::Services =
@@ -1215,7 +1211,7 @@ mod pool {
         VehicleServices {
             engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
             maintenance: &crate::test_tables::MAINTENANCE,
-            newgrf: day_resolver,
+            newgrf: day_resolver(),
             ..VEHICLE
         }
     }
@@ -1466,7 +1462,7 @@ mod pool {
         // Day counter 0 and an engine type: the 32-day callback runs first and fails. A front
         // engine is primary, so `EconomyAgeVehicle` counts it at its minimum age.
         let vehicle = VehicleServices {
-            newgrf: failing_callback_resolver,
+            newgrf: failing_callback_resolver(),
             ..economy_age_vehicles()
         };
         day_arm(
@@ -1489,7 +1485,7 @@ mod pool {
     fn economy_day_dispatches_an_aircraft() {
         crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
-            newgrf: failing_callback_resolver,
+            newgrf: failing_callback_resolver(),
             ..economy_age_vehicles()
         };
         day_arm(VehicleType::VEH_AIRCRAFT, NORMAL_AIRCRAFT, false, vehicle);
@@ -1506,7 +1502,7 @@ mod pool {
     }
     /// The economy arms' resolver: the 32-day callback, which a fresh train or aircraft asks
     /// first, fails.
-    extern "C" fn failing_callback_resolver() -> *const newgrf_vehicle::Services {
+    fn failing_callback_resolver() -> *const newgrf_vehicle::Services {
         ANSWER.set(CALLBACK_FAILED);
         day_resolver()
     }

@@ -1009,7 +1009,7 @@ mod tests {
             observe(|o| o.viewports += 1);
         }
     }
-    extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
+    fn resolver() -> *const crate::newgrf_vehicle::Services {
         &crate::newgrf_vehicle::TEST_TABLE
     }
 
@@ -1044,7 +1044,7 @@ mod tests {
         }));
         Tables {
             vehicles: Box::leak(Box::new(VehicleServices {
-                newgrf: resolver,
+                newgrf: resolver(),
                 ..crate::test_tables::VEHICLE
             })),
             shared: Box::leak(Box::new(shared)),

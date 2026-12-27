@@ -130,7 +130,7 @@ mod controller {
         }
     }
 
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services =
                 Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
@@ -157,7 +157,7 @@ mod controller {
         #[allow(unsafe_code, reason = "stores to the fixture's fresh record")]
         fn new(owner: Owner, shared: &crate::services::Services) -> Self {
             let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
-                newgrf,
+                newgrf: newgrf(),
                 ..VEHICLE
             }));
             let ground = Box::leak(Box::new(GroundServices {
@@ -479,7 +479,7 @@ mod controller {
         };
         let mut f = Fixture::new(LOCAL, &shared);
         let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
-            newgrf,
+            newgrf: newgrf(),
             ..VEHICLE
         }));
         f.leaves = Box::leak(Box::new(Leaves {
@@ -500,7 +500,7 @@ mod controller {
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler() {
         crate::services_assert::isolate_test!(isolate_test_exit);
-        extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
+        fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
             Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE))
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -514,7 +514,7 @@ mod controller {
         };
         let mut f = Fixture::new(LOCAL, &shared);
         let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
-            newgrf: newgrf_with_cache,
+            newgrf: newgrf_with_cache(),
             ..VEHICLE
         }));
         f.leaves = Box::leak(Box::new(Leaves {
@@ -1390,7 +1390,7 @@ mod controller {
         static LENGTH_ERRORS: std::cell::RefCell<Vec<u16>> =
             const { std::cell::RefCell::new(Vec::new()) };
     }
-    extern "C" fn cache_resolver() -> *const crate::newgrf_vehicle::Services {
+    fn cache_resolver() -> *const crate::newgrf_vehicle::Services {
         RESOLVER.get()
     }
     extern "C" fn length_error(
@@ -1518,7 +1518,7 @@ mod controller {
                 f.leaves = Box::leak(Box::new(Leaves {
                     vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                         engine_pool: engines.slot(),
-                        newgrf: cache_resolver,
+                        newgrf: cache_resolver(),
                         show_newgrf_vehicle_error: length_error,
                         ..VEHICLE
                     })),

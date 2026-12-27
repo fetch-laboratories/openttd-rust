@@ -62,7 +62,7 @@ extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultVa
 extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(answer))
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
 extern "C" fn error(_: u16, _: u32, _: u32, _: GRFBug, _: bool) {
@@ -131,7 +131,7 @@ impl Fixture {
         let vs = leak(VehicleServices {
             engine_pool: pool,
             new_vehicle,
-            newgrf,
+            newgrf: newgrf(),
             show_newgrf_vehicle_error: error,
             ..crate::test_tables::VEHICLE
         });

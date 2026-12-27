@@ -77,7 +77,7 @@ mod bodies {
         static ARRIVAL: Cell<*const (Vec<Effect>, Handle)> = const { Cell::new(std::ptr::null()) };
     }
 
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services =
                 Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
@@ -137,7 +137,7 @@ mod bodies {
             }));
             let leaves = Box::leak(Box::new(Leaves {
                 vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
-                    newgrf,
+                    newgrf: newgrf(),
                     ..*vehicle
                 })),
                 ..TRAIN_LEAVES

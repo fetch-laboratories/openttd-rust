@@ -912,18 +912,22 @@ mod tests {
         assert_eq!(native().breakdowns_since_last_service, 255);
         assert!(!DIRTIED.get(), "the sound precedes MarkDirty");
     }
-    extern "C" fn newgrf() -> *const newgrf_vehicle::Services {
+    /// The resolver's table, which its own vehicle table names.
+    fn newgrf() -> *const newgrf_vehicle::Services {
         thread_local! {
-            static TABLE: &'static newgrf_vehicle::Services = {
-                let mut t = newgrf_vehicle::TEST_TABLE
-                    .with_shared(shared())
-                    .with_sprite_groups(resolver_common);
-                t.vehicle = resolver_vehicles();
-                t.capabilities = capabilities();
-                Box::leak(Box::new(t))
-            };
+            static TABLE: Cell<*const newgrf_vehicle::Services> = const { Cell::new(ptr::null()) };
         }
-        TABLE.with(|t| ptr::from_ref(*t))
+        if TABLE.get().is_null() {
+            let late = newgrf_vehicle::LateTable::new();
+            TABLE.set(late.address());
+            let mut t = newgrf_vehicle::TEST_TABLE
+                .with_shared(shared())
+                .with_sprite_groups(resolver_common);
+            t.vehicle = resolver_vehicles();
+            t.capabilities = capabilities();
+            late.fill(t);
+        }
+        TABLE.get()
     }
 
     use crate::test_kit::leak;
@@ -935,7 +939,10 @@ mod tests {
     }
     /// The vehicle table the property callback resolves through.
     fn resolver_vehicles() -> &'static crate::vehicle::VehicleServices {
-        leak(crate::vehicle::VehicleServices { newgrf, ..VEHICLE })
+        leak(crate::vehicle::VehicleServices {
+            newgrf: newgrf(),
+            ..VEHICLE
+        })
     }
     fn shared() -> &'static services::Services {
         thread_local! {
@@ -953,7 +960,7 @@ mod tests {
         crate::vehicle::VehicleServices {
             engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
             maintenance: leak(maintenance()),
-            newgrf,
+            newgrf: newgrf(),
             orders: tables::orders,
             ..VEHICLE
         }

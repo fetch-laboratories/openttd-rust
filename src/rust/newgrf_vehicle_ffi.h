@@ -13,6 +13,8 @@ struct VehicleSpriteSeq;
 /* The scope record, defined once in Rust (`newgrf_vehicle.rs`); the C++ VehicleScopeResolver
  * embeds it. Calls hold the game-state mutex. */
 #include "abi-record-vehicle_resolver.h"
+/** The one immutable process-wide table of the vehicle resolver, whose address the vehicle table holds. */
+extern const OpenTTDVehicleResolverServices _rust_vehicle_resolver_services;
 const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept;
 extern "C" {
 void openttd_rust_vehicle_invalidate_newgrf_cache(const OpenTTDVehicle *);

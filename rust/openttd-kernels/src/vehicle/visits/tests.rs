@@ -63,7 +63,7 @@ fn calls() -> Vec<Call> {
 }
 use crate::test_kit::leak;
 
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.get()
 }
 
@@ -171,7 +171,7 @@ fn visits(
     let vehicles = leak(crate::vehicle::VehicleServices {
         engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
         maintenance: &crate::test_tables::MAINTENANCE,
-        newgrf,
+        newgrf: newgrf(),
         orders: vehicle_orders,
         ..crate::test_tables::VEHICLE
     });

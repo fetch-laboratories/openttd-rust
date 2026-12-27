@@ -37,7 +37,7 @@ thread_local! {
         ..crate::test_tables::COMMAND_POST
     });
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.with(|r| *r)
 }
 
@@ -46,7 +46,7 @@ use crate::test_kit::leak;
 /// The vehicle table of the disaster vehicles.
 fn vehicles() -> &'static crate::vehicle::VehicleServices {
     leak(crate::vehicle::VehicleServices {
-        newgrf,
+        newgrf: newgrf(),
         maintenance: leak(crate::vehicle::maintenance::Services {
             ..crate::test_tables::MAINTENANCE
         }),

@@ -37,7 +37,7 @@ extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
 extern "C" fn vehicles() -> *const VehicleServices {
     VEHICLES.get()
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
 
@@ -74,7 +74,7 @@ fn a_map_without_a_company_is_kept_only_if_the_callback_gives_it_whole() {
             company: &crate::test_tables::COMPANY_IDENTITY,
             ..crate::test_tables::MAINTENANCE
         }),
-        newgrf,
+        newgrf: newgrf(),
         ..crate::test_tables::VEHICLE
     }));
     crate::services_assert::bind_test_services(shared, true);

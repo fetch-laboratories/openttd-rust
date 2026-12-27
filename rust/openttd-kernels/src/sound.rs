@@ -566,7 +566,7 @@ pub(crate) mod testing {
     extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
         leak(crate::newgrf_spritegroup::native_table(event_sound))
     }
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         NEWGRF.get()
     }
 
@@ -604,7 +604,7 @@ pub(crate) mod testing {
         ));
         leak(VehicleServices {
             engine_pool: pool,
-            newgrf,
+            newgrf: newgrf(),
             ..*vs
         })
     }

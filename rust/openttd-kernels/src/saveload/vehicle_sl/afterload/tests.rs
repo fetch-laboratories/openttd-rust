@@ -81,7 +81,7 @@ fn see_update(entry: Entry, v: VehicleRef) {
         Entry::UpdateViewport { .. } => log("full viewport", v),
     }
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
 
@@ -168,7 +168,7 @@ fn vehicle_table(
     let vehicles = tables::vehicles(&tables::Parts {
         base: VehicleServices {
             engine_pool: engines,
-            newgrf,
+            newgrf: newgrf(),
             ..tt::VEHICLE
         },
         scheduler: SchedulerServices {

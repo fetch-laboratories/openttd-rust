@@ -82,8 +82,9 @@ crate::abi::service_table! {
         pub maintenance: *const maintenance::Services,
         /// `new Train()` and so on for the type's class, or `new Vehicle()` for `VEH_INVALID`.
         pub new_vehicle: extern "C" fn(VehicleType) -> VehicleRef,
-        /// Immutable process-wide vehicle resolver services.
-        pub newgrf: extern "C" fn() -> *const crate::newgrf_vehicle::Services,
+        /// Immutable process-wide vehicle resolver services. An update of a vehicle on the
+        /// viewports loads the address, so that it calls no service.
+        pub newgrf: *const crate::newgrf_vehicle::Services,
         /// The same canonical orders table used by visits/refit.
         pub orders: extern "C" fn() -> *const crate::orders::Leaves,
         /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
@@ -103,8 +104,10 @@ fn table<T>(getter: extern "C" fn() -> *const T) -> &'static T {
 
 impl VehicleServices {
     /// The immutable process-wide vehicle resolver services.
+    #[expect(unsafe_code, reason = "a reference to the process-wide table")]
     pub(crate) fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
-        table(self.newgrf)
+        // SAFETY: The field addresses a table that lives for the process.
+        unsafe { &*self.newgrf }
     }
     /// The immutable process-wide station and depot visit table.
     pub(crate) fn visits(&self) -> &'static visits::Services {

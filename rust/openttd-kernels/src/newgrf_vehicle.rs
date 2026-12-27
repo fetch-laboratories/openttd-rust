@@ -2907,6 +2907,32 @@ impl Services {
     }
 }
 
+/// A resolver table that a test fills after the tables that name it: the vehicle table names the
+/// resolver's, which names that of the engines, which names the vehicle table.
+#[cfg(test)]
+pub(crate) struct LateTable(*mut Services);
+
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "a leaked table that is written before it is read"
+)]
+impl LateTable {
+    /// A table that no one may read before [`LateTable::fill`].
+    pub(crate) fn new() -> Self {
+        Self(Box::leak(Box::new(std::mem::MaybeUninit::uninit())).as_mut_ptr())
+    }
+    /// The address for `VehicleServices::newgrf`.
+    pub(crate) fn address(&self) -> *const Services {
+        self.0
+    }
+    /// Store the table.
+    pub(crate) fn fill(self, table: Services) {
+        // SAFETY: The leaked allocation of `new`, which nothing has a reference to yet.
+        unsafe { self.0.write(table) };
+    }
+}
+
 /// Give the test engine `engine` the stand-in default sprite group, so its vehicle callbacks
 /// resolve through the table's `common`, a `newgrf_spritegroup::native_table`.
 #[cfg(test)]

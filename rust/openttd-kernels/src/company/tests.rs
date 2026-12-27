@@ -1926,7 +1926,7 @@ mod evidence_tests {
             };
         std::ptr::from_ref(&TABLE)
     }
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
         std::ptr::from_ref(&TABLE)
     }
@@ -1997,7 +1997,7 @@ mod evidence_tests {
                 movement: leak(crate::movement::MovementServices {
                     vehicle: tables::vehicles(&tables::Parts {
                         base: crate::vehicle::VehicleServices {
-                            newgrf,
+                            newgrf: newgrf(),
                             ..VEHICLE
                         },
                         identity: leak(crate::company_identity::Services {
@@ -2850,7 +2850,7 @@ mod evidence_tests {
     fn takeover_services() -> TakeoverFixture {
         let base = services();
         let vehicles = leak(crate::vehicle::VehicleServices {
-            newgrf: takeover_newgrf,
+            newgrf: takeover_newgrf(),
             orders: takeover_orders,
             maintenance: leak(crate::vehicle::maintenance::Services {
                 ..crate::test_tables::MAINTENANCE
@@ -2932,7 +2932,7 @@ mod evidence_tests {
             _pool: pool,
         }
     }
-    extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services = {
                 let table = crate::newgrf_vehicle::TEST_TABLE;

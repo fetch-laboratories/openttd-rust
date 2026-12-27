@@ -140,7 +140,7 @@ pub(crate) mod tables {
         static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
             const { Cell::new(std::ptr::null()) };
     }
-    extern "C" fn plain_newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn plain_newgrf() -> *const crate::newgrf_vehicle::Services {
         RESOLVER.get()
     }
     /// The engine of [`train_leaves`]: a road engine without a `NewGRF`.
@@ -176,7 +176,7 @@ pub(crate) mod tables {
                 capabilities,
                 vehicle: leak(VehicleServices {
                     engine_pool: pool,
-                    newgrf: plain_newgrf,
+                    newgrf: plain_newgrf(),
                     ..tt::VEHICLE
                 }),
                 ..tt::GROUND_VEHICLE

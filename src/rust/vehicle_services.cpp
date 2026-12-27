@@ -110,7 +110,7 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.engine_pool = &_engine_pool.descriptor,
 	.maintenance = &_rust_vehicle_maintenance_services,
 	.new_vehicle = VehicleSvcNew,
-	.newgrf = []() noexcept { return &GetRustVehicleResolverServices(); },
+	.newgrf = &_rust_vehicle_resolver_services,
 	.orders = VehicleOrders,
 	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, uint8_t bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), static_cast<GRFBug>(bug), critical); },
 	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },
