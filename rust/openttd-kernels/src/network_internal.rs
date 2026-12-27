@@ -325,6 +325,7 @@ pub(crate) enum MessageName<'a> {
  * If 'self_send' is true, this is the client who is sending the message */
 /// `NetworkTextMessage(action, colour, self_send, name, str, data)`; pass `b""` and
 /// `StringParameterData::Empty` for the original's defaults of `str` and `data`.
+#[expect(unsafe_code, reason = "borrows a live name while the text is made")]
 pub(crate) fn network_text_message(
     action: NetworkAction,
     colour: TextColour,
@@ -336,7 +337,6 @@ pub(crate) fn network_text_message(
     let (colour, message) = match name {
         MessageName::Text(name) => message_text(action, colour, self_send, name, str, data),
         MessageName::Client(ci) => {
-            #[expect(unsafe_code, reason = "borrows a live name while the text is made")]
             // SAFETY: The contract of `network_base`: making a text changes no client, and the
             // borrow ends before anything is told of the message.
             let name = unsafe { ci.client_name().bytes() };
