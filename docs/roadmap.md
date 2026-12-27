@@ -25,16 +25,16 @@ Counted at merge 430 (`ed3aea2266`, #1602). Phase 5 is current; phases 1, 2 (#71
 
 ### Speed
 
-Counted at merge 418 (`245a5d480c`), six of six scenarios equal. No scenario moved by 1% since merge 401 (−0.54% to +0.83%). Nothing is near its band (all six sit 4.2% to 7.1% below the merge-235 anchors) and no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale only through libraries that run in no counted loop, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Counted at merge 430 (`ed3aea2266`), six of six scenarios equal. Since merge 418 they moved by −1.73% to +0.18%. Nothing is near its band (all six sit 4.1% to 8.4% below the merge-235 anchors) and no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale only through libraries that run in no counted loop, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 418 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 430 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,524,480,149 | −4.25% | 1.114 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 22,913,138,267 | −6.84% | 1.052 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 22,030,133,759 | −6.51% | 1.051 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 4,019,290,964 | −4.84% | 1.115 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,564,262,214 | −5.73% | 1.086 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 11,992,312,043 | −7.10% | 1.057 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,529,006,627 | −4.08% | 1.116 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 22,773,574,930 | −7.41% | 1.046 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 21,923,965,698 | −6.96% | 1.046 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 3,974,846,169 | −5.90% | 1.102 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,450,835,963 | −7.36% | 1.068 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 11,831,662,402 | −8.35% | 1.043 | 1.2562x | 1.52x |
 
 "Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. The map view that `get_slope_pixel_z` (`movement.rs`) builds on every call (2.9% of Opus and Grok at merge 277) is still tracked on #275.
 
@@ -123,7 +123,7 @@ Running since 2026-12-27 01:23 UTC; the state of each PR is in its status commen
 | Item | Next action |
 | --- | --- |
 | #1508 PRs 1a (#1610) and 1b (#1611); #1447 PR 4a; #1511 PR 1; #1512 PR 1; #730 PR 4a; #1515 PR 0 | Queued, in CI, or being written |
-| Cadences | Platform passed at merge 425 ([52092815602](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52092815602)); next at 435. Stocktake taken at merge 430; next at 442. Housekeeping runs at 430 |
+| Cadences | Platform passed at merge 425 ([52092815602](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52092815602)); next at 435. Stocktake taken at merge 430; next at 442. Housekeeping ran at 430 |
 | Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) merged as #1605. [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; none is dispatched, since the 12 merges since 418 had one failed CI run, in a test of #1602, and no item has a measured cost |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
