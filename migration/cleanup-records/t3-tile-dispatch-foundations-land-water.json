@@ -1,0 +1,53 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_draw_clear_land_tile": 1,
+      "rust/expanded.rs | openttd_rust_draw_foundation": 1,
+      "rust/expanded.rs | openttd_rust_draw_ship_depot_sprite": 1,
+      "rust/expanded.rs | openttd_rust_draw_shore_tile": 1,
+      "rust/expanded.rs | openttd_rust_draw_water_class_ground": 1,
+      "rust/expanded.rs | openttd_rust_get_slope_pixel_z_on_edge": 1,
+      "rust/expanded.rs | openttd_rust_has_foundation_ne": 1,
+      "rust/expanded.rs | openttd_rust_has_foundation_nw": 1
+    },
+    "reason": "The drawing functions of clear land, water and foundations that the C++ procedures of rail, road, houses, stations, industries, objects, tunnels and bridges still call, and the ship depot's picture in the dock window, each under one inline face with the original's name. openttd_rust_canal_sprite_offset and openttd_rust_is_watered_tile go.",
+    "existing_alternatives": "None: the bodies are Rust, and a C++ copy beside them would keep the deleted tables.",
+    "retirement_condition": "Each export with its last C++ caller, as the table 'Faces and slots' of #1447 lists.",
+    "retiring_owner": "#1447 PRs 4b, 5 and 6b; #1513 (the dock window)"
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | viewport::Services.draw_bridge_middle": 1
+    },
+    "reason": "DrawBridgeMiddle (tunnelbridge_cmd.cpp), which the procedures of clear land and water call for a tile below a bridge. It needs the sprite tables of bridge_land.h, the road overlays and the catenary, which are C++.",
+    "existing_alternatives": "Porting bridges before land: they need the catenary and the road overlays first (decision 3 of the plan in #1447).",
+    "retirement_condition": "When the body of DrawBridgeMiddle is Rust.",
+    "retiring_owner": "#1447 PR 4b"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-table-viewport.h": 1
+    },
+    "reason": "The declaration of the slot draw_bridge_middle in the generated table.",
+    "existing_alternatives": "None: the slot needs its declaration.",
+    "retirement_condition": "With the slot.",
+    "retiring_owner": "#1447 PR 4b"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-visit-OpenTTDViewportServices.hpp": 1
+    },
+    "reason": "The generated check that C++ fills the slot draw_bridge_middle.",
+    "existing_alternatives": "None: every slot is checked.",
+    "retirement_condition": "With the slot.",
+    "retiring_owner": "#1447 PR 4b"
+  }
+]
