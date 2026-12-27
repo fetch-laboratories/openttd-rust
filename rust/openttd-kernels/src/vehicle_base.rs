@@ -1935,7 +1935,7 @@ impl crate::vehicle::VehicleRef {
 
 /// The `GroundVehicle::gcache` of a live train or road vehicle part. Each accessor is one
 /// field-sized load from the cache in place; the handle lives no longer than the part.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct GroundCacheRef(*mut crate::ground_vehicle::GroundCache);
 impl GroundCacheRef {
     /// The cache of a live train or road vehicle's resolved ground owner.

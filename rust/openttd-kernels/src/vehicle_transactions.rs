@@ -159,7 +159,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
 }
 
 /// `CmdChangeServiceInt`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdChangeServiceInt {
     /// Vehicle ID that is being service-interval-changed.
     pub veh_id: VehicleID,

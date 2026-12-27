@@ -168,7 +168,7 @@ pub extern "C" fn openttd_rust_cargo_spec_lists() -> *mut CargoSpecLists {
 
 /// A `CargoSpec *`: an element of `CargoSpec::array`, which lives for the process, so that a
 /// handle may be kept across any call. What a member holds is read again at each call.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CargoSpecRef(*mut CargoSpec);
 
 /// `CargoSpec::Get`: retrieve cargo details for the given cargo type.

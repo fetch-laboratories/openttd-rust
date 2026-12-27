@@ -330,7 +330,7 @@ impl EngineInfoRef {
 
 /// `VehInfo<RailVehicleInfo>()` of a live train engine, under [`EngineRef`]'s contract:
 /// information about a rail vehicle.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RailVehicleInfoRef(*const RailVehicleInfo);
 impl RailVehicleInfoRef {
     record_accessors! {
