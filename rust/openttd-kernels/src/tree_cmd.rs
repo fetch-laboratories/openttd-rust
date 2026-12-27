@@ -58,6 +58,11 @@ fn take_farthest(te: &mut [TreeListEnt]) -> TreeListEnt {
     farthest
 }
 
+/// `tree_type << 2`: the first of the four layouts of a tree type.
+const fn layouts(tree_type: TreeType) -> usize {
+    (tree_type.to_underlying() as usize) << 2
+}
+
 /// `DrawTile_Trees`.
 #[inline(never)] // Callgrind names it.
 pub(crate) fn draw_tile_trees(world: &World<'_>, ti: &TileInfo) {
@@ -84,10 +89,6 @@ pub(crate) fn draw_tile_trees(world: &World<'_>, ti: &TileInfo) {
         .wrapping_add_signed(ti.x)
         .wrapping_add_signed(ti.y)
         .count_ones();
-    /// The first layout of a tree type.
-    const fn layouts(tree_type: TreeType) -> usize {
-        (tree_type.to_underlying() as usize) << 2
-    }
     let tree_type = world.asserted(move |m| get_tree_type(m, tile));
     let mut index = gb(tmp, 0, 2) as usize + layouts(tree_type);
 
