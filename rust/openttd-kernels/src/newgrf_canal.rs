@@ -153,6 +153,14 @@ pub struct CanalScopeResolver<'w> {
     pub(crate) world: &'w World<'w>,
 }
 
+impl std::fmt::Debug for CanalScopeResolver<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CanalScopeResolver")
+            .field("tile", &self.tile)
+            .finish_non_exhaustive()
+    }
+}
+
 impl CanalScopeResolver<'_> {
     /// `CanalScopeResolver::GetRandomBits`.
     pub(crate) fn get_random_bits(self) -> u32 {
