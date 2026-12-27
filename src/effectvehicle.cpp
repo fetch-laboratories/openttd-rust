@@ -44,18 +44,3 @@ EffectVehicle *CreateEffectVehicleAbove(int x, int y, int z, EffectVehicleType t
 {
 	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create_above(x, y, z, type)));
 }
-
-void EffectVehicle::UpdateDeltaXY()
-{
-	this->bounds = {{}, {1, 1, 1}, {}};
-}
-
-/**
- * Determines the transparency option affecting the effect.
- * @return Transparency option, or TO_INVALID if none.
- */
-TransparencyOption EffectVehicle::GetTransparencyOption() const
-{
-	static const std::array<TransparencyOption, EV_END> transparency{TO_INDUSTRIES, TO_INVALID, TO_INVALID, TO_INVALID, TO_INVALID, TO_INVALID, TO_INVALID, TO_INVALID, TO_INVALID, TO_INDUSTRIES, TO_INVALID, TO_INDUSTRIES};
-	return transparency[this->Record().subtype];
-}

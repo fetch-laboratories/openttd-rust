@@ -171,17 +171,17 @@ pub(crate) unsafe fn reset_vehicle_tile_hash(pool: &crate::vehicle_base::Pool) {
 pub(crate) unsafe fn reset_vehicle_hash(pool: crate::vehicle_base::Pool) {
     // SAFETY: The caller's contract.
     unsafe { reset_vehicle_tile_hash(&pool) };
-    (crate::openttd::startup_services().reset_vehicle_viewport_hash)();
+    super::viewport::reset_vehicle_viewport_hash();
 }
-/// [`reset_vehicle_tile_hash`] for the C++ `ResetVehicleHash`.
+/// [`reset_vehicle_hash`] for the C++ `ResetVehicleHash`.
 ///
 /// # Safety
-/// As [`reset_vehicle_tile_hash`], for the scheduler table's pool.
+/// As [`reset_vehicle_hash`], for the scheduler table's pool.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_occupancy_reset(s: &super::scheduler::SchedulerServices) {
     // SAFETY: The caller's contract.
-    unsafe { reset_vehicle_tile_hash(&s.pool()) };
+    unsafe { reset_vehicle_hash(s.pool()) };
 }
 
 /// `VehiclesOnTile::Iterator`: iterate over all vehicles on a tile.
@@ -744,8 +744,13 @@ mod index_tests {
         pool.push((&raw const shells[1]).cast_mut(), b.0.as_ptr());
         let mut scheduler = crate::vehicle::scheduler::SchedulerServices::TEST_TABLE;
         scheduler.pool = pool.descriptor_slot();
+        // The reset empties the viewport hash too.
+        crate::vehicle::viewport::testing::bind_dedicated();
+        crate::vehicle::viewport::update_place_on_viewport(a, false);
+        assert!(!crate::vehicle::viewport::testing::is_hash_empty());
         // SAFETY: The test's live descriptor, read through the scheduler table.
         unsafe { openttd_rust_occupancy_reset(&scheduler) };
+        assert!(crate::vehicle::viewport::testing::is_hash_empty());
         assert!(a.hash_tile_current().is_null());
         assert_eq!(b.hash_tile_next(), a.0.as_ptr());
         // Reinsertion makes the later vehicle the tile's first again.

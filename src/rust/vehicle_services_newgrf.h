@@ -22,16 +22,17 @@
 #include "cargo_storage_ffi.h"
 #include "services_station.h"
 
+const OpenTTDVehicleResolverServices _rust_vehicle_resolver_services{
+	.aircraft = []() noexcept { return &GetRustAircraftLeaves(); },
+	.capabilities = &GetRustEngineCapabilitiesServices(),
+	.cargo_storage = []() noexcept { return CargoStorageServices(); },
+	.shared = &GetRustSharedServices(),
+	.vehicle = &GetRustVehicleServices(),
+};
+
 const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 {
-	static const OpenTTDVehicleResolverServices services{
-		.aircraft = []() noexcept { return &GetRustAircraftLeaves(); },
-		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.cargo_storage = []() noexcept { return CargoStorageServices(); },
-		.shared = &GetRustSharedServices(),
-		.vehicle = &GetRustVehicleServices(),
-	};
-	return services;
+	return _rust_vehicle_resolver_services;
 }
 
 #endif /* RUST_VEHICLE_SERVICES_NEWGRF_H */

@@ -59,6 +59,25 @@ pub struct SpriteBounds {
     pub offset: Coord3D<i8>,
 }
 
+impl SpriteBounds {
+    /// `{{origin}, {extent}, {}}`: a box with its sprite at its northern corner.
+    pub(crate) const fn new(origin: [i8; 3], extent: [u8; 3]) -> Self {
+        Self {
+            origin: Coord3D {
+                x: origin[0],
+                y: origin[1],
+                z: origin[2],
+            },
+            extent: Coord3D {
+                x: extent[0],
+                y: extent[1],
+                z: extent[2],
+            },
+            offset: Coord3D { x: 0, y: 0, z: 0 },
+        }
+    }
+}
+
 /// `DrawTileSeqStruct`: a tile child sprite and palette to draw for stations etc, with 3D
 /// bounding box. The members of its `SpriteBounds` base come first, as in the native layout.
 #[repr(C)]

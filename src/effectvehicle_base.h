@@ -11,7 +11,6 @@
 #define EFFECTVEHICLE_BASE_H
 
 #include "vehicle_base.h"
-#include "transparency.h"
 #include "rust/effect_ffi.h"
 
 /**
@@ -28,9 +27,6 @@ struct EffectVehicle final : public SpecializedVehicle<EffectVehicle, VEH_EFFECT
 protected:
 	/** We want to 'destruct' the right class. */
 	~EffectVehicle() override = default;
-public:
-	void UpdateDeltaXY() override;
-	TransparencyOption GetTransparencyOption() const;
 };
 
 #endif /* EFFECTVEHICLE_BASE_H */

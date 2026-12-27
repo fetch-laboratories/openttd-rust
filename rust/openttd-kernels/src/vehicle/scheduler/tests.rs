@@ -60,6 +60,7 @@ mod post_tick {
                 (*part).tick_counter = 1;
             }
             VehicleRef::of(part).set_subtype(FRONT);
+            crate::vehicle::viewport::testing::place(VehicleRef::of(part));
             Self { part, front }
         }
         #[expect(
@@ -268,6 +269,7 @@ mod pool {
     use crate::pool::{NativeOps, PoolConfig, PoolCore};
     use crate::test_tables::{FLEET_GROUPS, FLEET_TRANSACTIONS, VEHICLE};
     use crate::vehicle::lifecycle::tests::tables;
+    use crate::vehicle::viewport::testing::{Entry, bind_with_screen, observe_updates};
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
@@ -522,6 +524,7 @@ mod pool {
         reason = "invokes the pool destroy callback on a live shell"
     )]
     fn delete_vehicle(index: usize) {
+        crate::vehicle::viewport::remove_from_viewport_hash(VehicleRef::of(record(index)));
         // SAFETY: A live shell of this pool.
         unsafe { destroy(null_mut(), slot(index).shell) };
     }
@@ -551,13 +554,12 @@ mod pool {
         // SAFETY: The test's live pool owner outlives each walk.
         unsafe { Pool::from_descriptor(view()) }
     }
-    /// The test's resolver table, which no vehicle of these tests reaches.
-    extern "C" fn resolver() -> *const newgrf_vehicle::Services {
-        &newgrf_vehicle::TEST_TABLE
-    }
     /// `BreakdownSmokeTick`'s viewport update, which runs before the effect's expiry: the
     /// test's script for the visit, then its script for the update.
-    extern "C" fn viewport(vehicle: VehicleRef) {
+    fn see_update(entry: Entry, vehicle: VehicleRef) {
+        if entry != (Entry::UpdatePlace { dirty: true }) {
+            return;
+        }
         VISIT.get()(vehicle);
         VIEWPORT.get()(vehicle);
     }
@@ -589,11 +591,8 @@ mod pool {
     /// `VEHICLE` with the resolver table the tick entry resolves before its loop and the
     /// services `BreakdownSmokeTick` calls.
     const VEHICLES: VehicleServices = VehicleServices {
-        base_viewport: viewport,
         destroy: destroy_effect,
-        mark_all_viewports_dirty: crate::test_tables::noop1,
-        newgrf: resolver,
-        remove_from_viewport_hash: crate::test_tables::noop1,
+        newgrf: &newgrf_vehicle::TEST_TABLE,
         ..VEHICLE
     };
     #[expect(
@@ -696,6 +695,8 @@ mod pool {
         reason = "calls the unsafe ticks entry with synchronous test tables"
     )]
     fn run_ticks_with(vehicle: &VehicleServices, road: *const road::Leaves) {
+        bind_with_screen();
+        observe_updates(see_update);
         let mut shared = crate::services::fixture();
         shared.station_pool = STATION_POOL.get();
         let station = crate::station_service::World {
@@ -1124,8 +1125,14 @@ mod pool {
         }
     }
     /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`.
-    extern "C" fn dirty_viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
-        assert!(force_update && !update_delta);
+    fn see_dirty(entry: Entry, v: VehicleRef) {
+        let mark_dirty = Entry::UpdateViewport {
+            force_update: true,
+            update_delta: false,
+        };
+        if entry != mark_dirty {
+            return;
+        }
         // The randomisation's store precedes the marking; take it, so the next result starts
         // from none.
         let part = VehicleRef::of(record(0));
@@ -1136,7 +1143,7 @@ mod pool {
         }
         day(Day::Dirty(v.0.as_ptr()));
     }
-    extern "C" fn day_resolver() -> *const newgrf_vehicle::Services {
+    fn day_resolver() -> *const newgrf_vehicle::Services {
         #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
         thread_local! {
             static RESOLVER: &'static newgrf_vehicle::Services =
@@ -1175,6 +1182,7 @@ mod pool {
     fn day_scheduler(vehicle: VehicleServices) -> SchedulerServices {
         let shared = day_shared();
         let vehicle: &'static VehicleServices = Box::leak(Box::new(vehicle));
+        observe_updates(see_dirty);
         SchedulerServices {
             aircraft: Box::leak(Box::new(aircraft::Leaves {
                 shared,
@@ -1191,13 +1199,9 @@ mod pool {
                 ..crate::test_tables::ROAD_LEAVES
             })),
             shared,
-            ship: Box::leak(Box::new(ship_control::Leaves {
-                vehicle,
-                ..crate::test_tables::SHIP_LEAVES
-            })),
             train: Box::leak(Box::new(train::Leaves {
                 vehicle,
-                ..*tables::train_leaves(dirty_viewport)
+                ..*tables::train_leaves()
             })),
             vehicle,
         }
@@ -1207,7 +1211,7 @@ mod pool {
         VehicleServices {
             engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
             maintenance: &crate::test_tables::MAINTENANCE,
-            newgrf: day_resolver,
+            newgrf: day_resolver(),
             ..VEHICLE
         }
     }
@@ -1458,7 +1462,7 @@ mod pool {
         // Day counter 0 and an engine type: the 32-day callback runs first and fails. A front
         // engine is primary, so `EconomyAgeVehicle` counts it at its minimum age.
         let vehicle = VehicleServices {
-            newgrf: failing_callback_resolver,
+            newgrf: failing_callback_resolver(),
             ..economy_age_vehicles()
         };
         day_arm(
@@ -1481,7 +1485,7 @@ mod pool {
     fn economy_day_dispatches_an_aircraft() {
         crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
-            newgrf: failing_callback_resolver,
+            newgrf: failing_callback_resolver(),
             ..economy_age_vehicles()
         };
         day_arm(VehicleType::VEH_AIRCRAFT, NORMAL_AIRCRAFT, false, vehicle);
@@ -1498,7 +1502,7 @@ mod pool {
     }
     /// The economy arms' resolver: the 32-day callback, which a fresh train or aircraft asks
     /// first, fails.
-    extern "C" fn failing_callback_resolver() -> *const newgrf_vehicle::Services {
+    fn failing_callback_resolver() -> *const newgrf_vehicle::Services {
         ANSWER.set(CALLBACK_FAILED);
         day_resolver()
     }

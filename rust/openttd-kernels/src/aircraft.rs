@@ -27,6 +27,7 @@ use crate::direction_func::{
 };
 use crate::direction_type::{DiagDirection, DirDiff, Direction};
 use crate::effectvehicle_func::EffectVehicleType;
+use crate::engine_gui::{EnginePicture, EngineSpriteSize};
 use crate::engine_type::AircraftSubTypeBits;
 use crate::engine_type::EngineID;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
@@ -36,7 +37,8 @@ use crate::newgrf_properties::PropertyID;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::newgrf_sound::play_vehicle_sound;
 use crate::newgrf_vehicle::{
-    get_custom_rotor_sprite, get_custom_vehicle_icon, get_custom_vehicle_sprite,
+    get_custom_rotor_icon, get_custom_rotor_sprite, get_custom_vehicle_icon,
+    get_custom_vehicle_sprite,
 };
 use crate::news_func::{
     add_tile_news_item, add_vehicle_advice_news_item, add_vehicle_news_item, delete_vehicle_news,
@@ -53,6 +55,7 @@ use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::{settings_client, settings_game};
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
+use crate::sprite::{Coord3D, SpriteBounds};
 use crate::sprites::SPR_ROTOR_STOPPED;
 use crate::station_base::{Airport, airport_has_hangar, station_airport_get_fta};
 use crate::station_type::StationHadVehicleOfType;
@@ -65,6 +68,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
 use crate::vehicle::maintenance;
+use crate::vehicle::viewport::{update_position_and_viewport, update_viewport};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehState;
 use crate::vehicle_base::VehicleRecord;
@@ -74,6 +78,7 @@ use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::zoom_func::scale_sprite_trad;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
@@ -360,8 +365,6 @@ crate::abi::service_table! {
         pub mass: *const crate::vehicle_transactions::mass::Services,
         pub shared: *const Services,
         pub vehicle: *const VehicleServices,
-        /// `v->UpdateViewport(true, false)`.
-        pub viewport: unsafe extern "C" fn(Vehicle),
     }
 }
 
@@ -505,15 +508,15 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `v->UpdatePosition()` and `v->UpdateViewport(true, false)`.
     fn update_position_and_full_viewport(&self, v: Vehicle) {
         crate::vehicle::occupancy::update_position(v.base(), self.dims());
-        Self::call(|| unsafe { (self.leaves.viewport)(v) });
+        Self::call(|| update_viewport(self.vs, v.base(), true, false));
     }
     /// `u->UpdatePositionAndViewport()`.
     fn update_position_and_viewport(&self, u: VehicleRef) {
-        Self::call(|| self.vs.update_position_and_viewport(u, || self.dims()));
+        Self::call(|| update_position_and_viewport(u, || self.dims()));
     }
     /// `v->UpdateDeltaXY()`.
     fn update_delta_xy(&self, v: Vehicle) {
-        Self::call(|| (self.vs.update_delta)(v.base()));
+        Self::call(|| crate::vehicle_base::update_delta_xy(self.vs, v.base()));
     }
 
     /// `Command<CMD_SEND_VEHICLE_TO_DEPOT>::Do(DoCommandFlag::Execute, v->index, depot_cmd, {})`
@@ -1865,8 +1868,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `Aircraft::MarkDirty`.
     fn mark_dirty(&self, v: Vehicle) {
         v.base().set_colourmap(crate::sprites::PAL_NONE);
-        // SAFETY: The live aircraft and the process-lifetime table.
-        Self::call(|| unsafe { (self.leaves.viewport)(v) });
+        Self::call(|| update_viewport(self.vs, v.base(), true, false));
         if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
             update_rotor_image(self.vs.newgrf(), v.base());
         }
@@ -3176,22 +3178,69 @@ fn get_aircraft_icon(
     );
 }
 
-/// `GetAircraftIcon`, for the C++ purchase lists.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_icon(
+/// `DrawAircraftEngine`: draw an aircraft engine.
+pub(crate) fn draw_aircraft_engine(s: &crate::newgrf_vehicle::Services, picture: &EnginePicture) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_aircraft_icon(s, picture.engine, picture.image_type, &mut seq);
+    let preferred_x = picture.draw_within(&seq, picture.y);
+
+    let e = crate::engine_capabilities::get(s.capabilities, picture.engine);
+    if e.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.to_underlying() == 0 {
+        let mut rotor_seq = VehicleSpriteSeq::EMPTY;
+        get_custom_rotor_icon(s, picture.engine, picture.image_type, &mut rotor_seq);
+        if !rotor_seq.is_valid() {
+            rotor_seq.set(SPR_ROTOR_STOPPED);
+        }
+        rotor_seq.draw(
+            preferred_x,
+            picture.y.wrapping_sub(scale_sprite_trad(5)),
+            crate::sprites::PAL_NONE,
+            false,
+        );
+    }
+}
+
+/// `GetAircraftSpriteSize`: get the size of the sprite of an aircraft sprite heading west (used for lists).
+pub(crate) fn get_aircraft_sprite_size(
     s: &crate::newgrf_vehicle::Services,
     engine: EngineID,
     image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
+) -> EngineSpriteSize {
     let mut seq = VehicleSpriteSeq::EMPTY;
     get_aircraft_icon(s, engine, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
+    EngineSpriteSize::of(seq.get_bounds())
+}
+
+/// `Aircraft::UpdateDeltaXY`.
+pub(crate) fn update_delta_xy(v: VehicleRef) {
+    let mut bounds = SpriteBounds::new([-1, -1, 0], [2, 2, 0]);
+
+    match AircraftSubType::from_underlying(v.subtype()) {
+        AircraftSubType::AIR_AIRCRAFT | AircraftSubType::AIR_HELICOPTER => {
+            if matches!(
+                AirportMovementStates::from_underlying(Vehicle::of(v).state()),
+                AirportMovementStates::ENDTAKEOFF
+                    | AirportMovementStates::LANDING
+                    | AirportMovementStates::HELILANDING
+                    | AirportMovementStates::FLYING
+            ) {
+                /* Bounds are not centred on the aircraft. */
+                bounds.extent.x = 24;
+                bounds.extent.y = 24;
+            }
+            bounds.extent.z = 5;
+        }
+
+        AircraftSubType::AIR_SHADOW => {
+            bounds.extent.z = 1;
+            bounds.origin = Coord3D::default();
+        }
+
+        AircraftSubType::AIR_ROTOR => bounds.extent.z = 1,
+
+        _ => crate::services_assert::not_reached(),
+    }
+    v.set_bounds(bounds);
 }
 
 /// `Aircraft::GetRunningCost`: the aircraft's yearly running cost.

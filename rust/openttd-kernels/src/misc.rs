@@ -247,10 +247,7 @@ pub(crate) mod testing {
         }));
         // SAFETY: Both tables are leaked.
         unsafe {
-            openttd_rust_startup_bind(leak(StartupServices {
-                clean_pools,
-                reset_vehicle_viewport_hash: noop0,
-            }));
+            openttd_rust_startup_bind(leak(StartupServices { clean_pools }));
             openttd_rust_window_openers_bind(leak(Openers {
                 init_news_item_structs: noop0,
                 initialize_airport_gui: noop0,

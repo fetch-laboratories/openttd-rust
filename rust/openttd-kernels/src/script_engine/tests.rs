@@ -28,16 +28,12 @@ use std::ptr;
 thread_local! {
     static COMPANIES: Cell<*const crate::company::Services> = const { Cell::new(ptr::null()) };
     static ENGINES: Cell<*const engine::Services> = const { Cell::new(ptr::null()) };
-    static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> = const { Cell::new(ptr::null()) };
 }
 extern "C" fn companies() -> *const crate::company::Services {
     COMPANIES.get()
 }
 extern "C" fn engines() -> *const engine::Services {
     ENGINES.get()
-}
-extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
-    RESOLVER.get()
 }
 
 /// The fixture's engine ID.
@@ -76,8 +72,9 @@ pub(crate) fn host_with(
         .landscape
         .set(LandscapeType::Temperate);
     let shared = leak(*fixture.shared);
+    let resolver = crate::newgrf_vehicle::LateTable::new();
     let vehicles = leak(crate::vehicle::VehicleServices {
-        newgrf: resolver,
+        newgrf: resolver.address(),
         engine_pool: pool,
         orders,
         ..crate::test_tables::VEHICLE
@@ -87,11 +84,11 @@ pub(crate) fn host_with(
     capabilities.shared = shared;
     let capabilities = leak(capabilities);
     // The engines have no sprite group, so every callback fails.
-    RESOLVER.set(leak(
+    resolver.fill(
         crate::newgrf_vehicle::TEST_TABLE
             .with_capabilities(capabilities)
             .with_inert_randomisation(),
-    ));
+    );
     let company = leak(crate::company::Services {
         // SAFETY: The fixture's table is leaked.
         identity: unsafe { &*(shared.company_identity)() },

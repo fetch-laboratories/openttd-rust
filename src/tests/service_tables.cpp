@@ -41,7 +41,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(order_cmd) \
 	X(tree_cmd) \
 	X(economy) \
-	X(ship_cmd) \
 	X(group_cmd) \
 	X(vehicle) \
 	X(vehicle_cmd) \

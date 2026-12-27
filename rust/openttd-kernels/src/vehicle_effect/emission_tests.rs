@@ -61,7 +61,7 @@ extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultVa
 extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(answer))
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
 extern "C" fn new_vehicle(kind: VehicleType) -> VehicleRef {
@@ -69,7 +69,6 @@ extern "C" fn new_vehicle(kind: VehicleType) -> VehicleRef {
     CREATED.with_borrow_mut(|created| created.push(v));
     v
 }
-extern "C" fn ignore(_: VehicleRef) {}
 extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     std::process::abort();
 }
@@ -126,14 +125,13 @@ impl Fixture {
                 .with_sprite_groups(groups),
         ));
         let vs = leak(VehicleServices {
-            base_viewport: ignore,
             engine_pool: pool,
             new_vehicle,
-            newgrf,
-            update_delta: ignore,
+            newgrf: newgrf(),
             ..crate::test_tables::VEHICLE
         });
         crate::effect::bind_for_test(shared, vs);
+        crate::vehicle::viewport::testing::bind_with_screen();
         // No station stands on the map, so only the table's shared one is read.
         crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
         let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
@@ -146,6 +144,7 @@ impl Fixture {
         v.set_direction(crate::direction_type::Direction::DIR_NE);
         v.gcache().set_cached_veh_length(5);
         v.set_cached_vis_effect(ADVANCED);
+        crate::vehicle::viewport::testing::place(v);
         Self {
             map,
             vs,

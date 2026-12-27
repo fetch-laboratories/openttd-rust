@@ -259,8 +259,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     v.set_subtype(subtype);
     u.set_subtype(AircraftSubType::AIR_SHADOW.to_underlying());
     crate::orders::consist(v).set_vehicle_flags(crate::base_consist::VehicleFlags::from_base(0));
-    (c.vehicles.update_delta)(v);
-    (c.vehicles.update_delta)(u);
+    crate::vehicle_base::update_delta_xy(c.vehicles, v);
+    crate::vehicle_base::update_delta_xy(c.vehicles, u);
     v.set_reliability(engine.reliability());
     v.set_reliability_spd_dec(engine.reliability_spd_dec());
     v.set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
@@ -321,7 +321,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         let hw = crate::aircraft::Vehicle::of(w);
         /* Use rotor's air.state to store the rotor animation frame */
         hw.set_state(HRS_ROTOR_STOPPED);
-        (c.vehicles.update_delta)(w);
+        crate::vehicle_base::update_delta_xy(c.vehicles, w);
         // SAFETY: The shadow and the new rotor records are live.
         unsafe { crate::vehicle_base::set_next(u.0.as_ptr(), w.0.as_ptr()) };
         a.position(w);

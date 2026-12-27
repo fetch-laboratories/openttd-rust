@@ -28,6 +28,7 @@
 #include "../sortlist_type.h"
 #include "../company_func.h"
 #include "../company_base.h"
+#include "../company_gui.h"
 #include "../command_func.h"
 #include "../core/geometry_func.hpp"
 #include "../genworld.h"
@@ -1188,8 +1189,6 @@ static void ShowNetworkStartServerWindow()
 
 /* The window below gives information about the connected clients
  * and also makes able to kick them (if server) and stuff like that. */
-
-extern void DrawCompanyIcon(CompanyID cid, int x, int y);
 
 static constexpr std::initializer_list<NWidgetPart> _nested_client_list_widgets = {
 	NWidget(NWID_HORIZONTAL),

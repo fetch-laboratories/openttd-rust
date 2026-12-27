@@ -88,7 +88,7 @@ pub(super) fn file() -> *const crate::newgrf::GRFFile {
         Err(existing) => existing,
     }
 }
-extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
+fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
 
@@ -113,7 +113,7 @@ pub(super) fn fixture(
     settings.vehicle.dynamic_engines.set(false);
     let shared: &'static Shared = Box::leak(Box::new(crate::test_tables::SHARED));
     let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
-        newgrf: vehicle_resolver,
+        newgrf: vehicle_resolver(),
         ..crate::test_tables::VEHICLE
     }));
     let mut capabilities = crate::engine_capabilities::TEST_TABLE;
