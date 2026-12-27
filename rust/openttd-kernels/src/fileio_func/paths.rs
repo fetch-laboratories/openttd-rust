@@ -15,30 +15,24 @@ use crate::services::ByteSpan;
 use crate::settings::config::{CONFIG_FILE, FAVS_FILE, PRIVATE_FILE, SECRETS_FILE, file_name};
 use crate::window::desc::set_windows_file;
 
-/// Receives one path.
-pub type PathCallback = extern "C" fn(ByteSpan);
-
 crate::abi::shared_records! {
     fn abi_record;
-    /// What the build and the native side give `DeterminePaths`.
+    /// What the build gives `DeterminePaths`.
     #[derive(Clone, Copy, Debug)]
     "OpenTTDPathSetup" ["path_setup"] => pub struct PathSetup {
         /// `PERSONAL_DIR`; null where the build has no `WITH_PERSONAL_DIR`.
-        pub personal_dir: ByteSpan => "OpenTTDByteSpan",
+        pub personal: ByteSpan => "OpenTTDByteSpan",
         /// `SHARED_DIR`; null where the build has no `WITH_SHARED_DIR`.
-        pub shared_dir: ByteSpan => "OpenTTDByteSpan",
+        pub shared: ByteSpan => "OpenTTDByteSpan",
         /// `GLOBAL_DATA_DIR`; null where the build does not define it.
-        pub global_data_dir: ByteSpan => "OpenTTDByteSpan",
-        /// The `DetermineBasePaths` of `win32.cpp`, which stores its paths through
-        /// `openttd_rust_set_searchpath`; unused where Rust has the body.
-        pub determine_base_paths: PathCallback => "OpenTTDPathCallback",
+        pub global_data: ByteSpan => "OpenTTDByteSpan",
     }
 }
 
 /// [`PathSetup`] with its paths borrowed.
 struct Setup<'a> {
     personal_dir: Option<&'a [u8]>,
-    /// `win32.cpp` reads the macro itself.
+    /// The original's Windows body asks the system for the folder instead.
     #[cfg(unix)]
     shared_dir: Option<&'a [u8]>,
     /// No Windows path uses it.
@@ -46,9 +40,6 @@ struct Setup<'a> {
     global_data_dir: Option<&'a [u8]>,
     /// `_config_file` at entry.
     config_file: Vec<u8>,
-    /// Rust has the Unix body.
-    #[cfg(windows)]
-    determine_base_paths: PathCallback,
 }
 
 /// `IsValidSearchPath`: whether the given search path is a valid search path.
@@ -419,6 +410,132 @@ mod unix {
     }
 }
 
+/// The original's `DetermineBasePaths` for Windows, and what only it uses.
+#[cfg(windows)]
+mod windows {
+    use super::super::{PATHSEPCHAR, append_path_separator, set_searchpath};
+    use super::{Searchpath, Setup};
+    use crate::win32::{convert_to_fs, debug_last_error, from_wide, until_nul};
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::MAX_PATH;
+    use windows_sys::Win32::Storage::FileSystem::GetFullPathNameW;
+    use windows_sys::Win32::System::Environment::GetCurrentDirectoryW;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW;
+    use windows_sys::Win32::UI::Shell::{
+        CSIDL_COMMON_DOCUMENTS, CSIDL_PERSONAL, SHGFP_TYPE_CURRENT, SHGetFolderPathW,
+    };
+
+    /// `wchar_t[MAX_PATH]`.
+    type PathBuffer = [u16; MAX_PATH as usize];
+    /// An empty buffer.
+    const EMPTY: PathBuffer = [0; _];
+
+    /// `SHGetFolderPath(folder)` with `personal_dir` in it, which ends in a separator.
+    #[expect(unsafe_code, reason = "a system call over a local buffer")]
+    fn folder_path(folder: u32, personal_dir: &[u8]) -> Option<Vec<u8>> {
+        let mut path = EMPTY;
+        // SAFETY: The buffer has the length that the call expects.
+        let result = unsafe {
+            SHGetFolderPathW(
+                null_mut(),
+                folder.cast_signed(),
+                null_mut(),
+                SHGFP_TYPE_CURRENT.cast_unsigned(),
+                path.as_mut_ptr(),
+            )
+        };
+        if result < 0 {
+            return None;
+        }
+        let mut tmp = from_wide(until_nul(&path));
+        append_path_separator(&mut tmp);
+        tmp.extend_from_slice(personal_dir);
+        append_path_separator(&mut tmp);
+        Some(tmp)
+    }
+
+    /// `getcwd` into a buffer of `MAX_PATH` bytes; empty when the folder does not fit.
+    #[expect(unsafe_code, reason = "a system call over a local buffer")]
+    fn getcwd() -> Vec<u8> {
+        let mut path = EMPTY;
+        // SAFETY: The buffer is longer than the length given.
+        unsafe { GetCurrentDirectoryW(MAX_PATH - 1, path.as_mut_ptr()) };
+        let mut cwd = from_wide(until_nul(&path));
+        if cwd.len() >= path.len() {
+            cwd.clear();
+        }
+        cwd
+    }
+
+    /// The folder of the file `name`, with its separator, or nothing when the system refuses the
+    /// name. One that is longer than a buffer is empty for the system.
+    #[expect(unsafe_code, reason = "a system call over local buffers")]
+    fn folder_of(name: &[u8]) -> Vec<u8> {
+        let mut path = EMPTY;
+        let mut full = EMPTY;
+        convert_to_fs(name, &mut path);
+        // SAFETY: The name is terminated, and the result has the length given.
+        let length =
+            unsafe { GetFullPathNameW(path.as_ptr(), MAX_PATH, full.as_mut_ptr(), null_mut()) };
+        if length == 0 {
+            debug_last_error("GetFullPathName");
+            return Vec::new();
+        }
+        let mut tmp = from_wide(until_nul(&full));
+        if let Some(pos) = tmp.iter().rposition(|&c| c == PATHSEPCHAR) {
+            tmp.truncate(pos + 1);
+        }
+        tmp
+    }
+
+    /// `DetermineBasePaths`: determine the base (personal dir and game data dir) paths. `exe` is
+    /// the path to the executable.
+    #[expect(unsafe_code, reason = "a system call over a local buffer")]
+    pub(super) fn determine_base_paths(exe: &[u8], setup: &Setup) {
+        let personal = setup
+            .personal_dir
+            .and_then(|personal_dir| folder_path(CSIDL_PERSONAL, personal_dir));
+        if let Some(mut tmp) = personal {
+            set_searchpath(Searchpath::SP_PERSONAL_DIR, tmp.clone());
+
+            tmp.extend_from_slice(b"content_download");
+            append_path_separator(&mut tmp);
+            set_searchpath(Searchpath::SP_AUTODOWNLOAD_PERSONAL_DIR, tmp);
+        } else {
+            set_searchpath(Searchpath::SP_PERSONAL_DIR, Vec::new());
+        }
+
+        let shared = setup
+            .personal_dir
+            .and_then(|personal_dir| folder_path(CSIDL_COMMON_DOCUMENTS, personal_dir));
+        set_searchpath(Searchpath::SP_SHARED_DIR, shared.unwrap_or_default());
+
+        let working_dir = if setup.config_file.is_empty() {
+            let mut cwd = getcwd();
+            append_path_separator(&mut cwd);
+            cwd
+        } else {
+            // Use the folder of the config file as working directory.
+            folder_of(&setup.config_file)
+        };
+        set_searchpath(Searchpath::SP_WORKING_DIR, working_dir);
+
+        let mut path = EMPTY;
+        // SAFETY: The buffer has the length given, and a null means this program.
+        let length = unsafe { GetModuleFileNameW(null_mut(), path.as_mut_ptr(), MAX_PATH) };
+        let binary_dir = if length == 0 {
+            debug_last_error("GetModuleFileName");
+            Vec::new()
+        } else {
+            folder_of(exe)
+        };
+        set_searchpath(Searchpath::SP_BINARY_DIR, binary_dir);
+
+        set_searchpath(Searchpath::SP_INSTALLATION_DIR, Vec::new());
+        set_searchpath(Searchpath::SP_APPLICATION_BUNDLE_DIR, Vec::new());
+    }
+}
+
 /// Name the configuration files in `config_dir`, which ends in a separator unless it is empty;
 /// `_config_file` only where it has no name yet.
 #[expect(unsafe_code, reason = "stores to the configuration files' statics")]
@@ -445,7 +562,7 @@ fn set_config_files(config_dir: &[u8], without_config_file: bool) {
 #[expect(unsafe_code, reason = "a store to the personal directory's static")]
 fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
     #[cfg(windows)]
-    (setup.determine_base_paths)(ByteSpan::of(exe));
+    windows::determine_base_paths(exe, setup);
     #[cfg(unix)]
     unix::determine_base_paths(exe, setup);
     fill_valid_search_paths(only_local_path);
@@ -583,28 +700,15 @@ pub unsafe extern "C" fn openttd_rust_determine_paths(
         (!path.data.is_null()).then(|| unsafe { path.bytes() })
     };
     let setup = Setup {
-        personal_dir: optional(setup.personal_dir),
+        personal_dir: optional(setup.personal),
         #[cfg(unix)]
-        shared_dir: optional(setup.shared_dir),
+        shared_dir: optional(setup.shared),
         #[cfg(unix)]
-        global_data_dir: optional(setup.global_data_dir),
+        global_data_dir: optional(setup.global_data),
         config_file: file_name(&CONFIG_FILE),
-        #[cfg(windows)]
-        determine_base_paths: setup.determine_base_paths,
     };
     // SAFETY: This function's contract.
     determine_paths(unsafe { exe.bytes() }, only_local_path, &setup);
-}
-
-/// `_searchpaths[sp] = path`, for the `DetermineBasePaths` of `win32.cpp`.
-///
-/// # Safety
-/// `path` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_set_searchpath(sp: Searchpath, path: ByteSpan) {
-    // SAFETY: This function's contract.
-    set_searchpath(sp, unsafe { path.bytes() }.to_vec());
 }
 
 #[cfg(test)]

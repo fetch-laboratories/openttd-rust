@@ -9,14 +9,16 @@
 //! cache of the paragraphs laid out last.
 //!
 //! A paragraph, the text up to a newline, is laid out by the first of the layouts that can: ICU
-//! with `HarfBuzz` ([`crate::gfx_layout_icu`]), the platform's own
-//! ([`crate::gfx_layout_native`]), and the fallback ([`crate::gfx_layout_fallback`]).
+//! with `HarfBuzz` ([`crate::gfx_layout_icu`]), Uniscribe of Windows
+//! (`string_uniscribe.rs`), and the fallback ([`crate::gfx_layout_fallback`]).
 //!
 //! C++ reads the lines in place. Contract: as the font caches', [`crate::fontcache`]. Laying out a
-//! paragraph reads the fonts and calls the platform's layout, and neither asks for a layout or
+//! paragraph reads the fonts and calls the layout's library, and neither asks for a layout or
 //! resets a font, so the one borrow of the line cache may last while it does. A line is shared
 //! between the cache and the [`Layouter`]s that show it, and does not change once it is made.
 
+#[cfg(test)]
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +30,6 @@ use crate::game_state::GameState;
 use crate::gfx_layout_fallback::FallbackParagraphLayout;
 #[cfg(feature = "harfbuzz")]
 use crate::gfx_layout_icu::{self, ICUParagraphLayout};
-use crate::gfx_layout_native::{self, NativeParagraphLayout};
 use crate::gfx_type::{FontSize, TextColour};
 use crate::industrytype::NativeVec;
 use crate::language::current_text_dir;
@@ -37,6 +38,8 @@ use crate::math::is_inside_mm;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::string_func::{is_printable, is_text_direction_char, utf8_view};
+#[cfg(windows)]
+use crate::string_uniscribe::{self, UniscribeParagraphLayout};
 use openttd_core::strings_type::TextDirection;
 use openttd_core::utf8;
 use std::borrow::Borrow;
@@ -52,14 +55,6 @@ crate::abi::shared_records! {
         pub size: FontSize => "FontSize",
         /// The colour this font has to be.
         pub colour: TextColour => "TextColour",
-    }
-    /// An entry of `FontMap`: the font of the text from the end of the entry before.
-    #[derive(Clone, Copy, Debug)]
-    "LayoutFontRun" ["gfx_layout"] => pub struct FontRun {
-        /// Where the font ends, as an index into the layout's buffer.
-        pub end: usize,
-        /// The font.
-        pub font: Font,
     }
     /// `ParagraphLayouter::Position`: position of a glyph within a visual run.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +91,15 @@ crate::abi::shared_records! {
         /// Whether the character indices count UTF-16 units, and not characters.
         pub is_utf16: bool,
     }
+}
+
+/// An entry of `FontMap`: the font of the text from the end of the entry before.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FontRun {
+    /// Where the font ends, as an index into the layout's buffer.
+    pub(crate) end: usize,
+    /// The font.
+    pub(crate) font: Font,
 }
 
 /// `FontMap`: mapping from index to font.
@@ -285,8 +289,9 @@ enum Paragraph {
     /// ICU's and `HarfBuzz`'s.
     #[cfg(feature = "harfbuzz")]
     Icu(ICUParagraphLayout),
-    /// The platform's own.
-    Native(NativeParagraphLayout),
+    /// Uniscribe's.
+    #[cfg(windows)]
+    Uniscribe(UniscribeParagraphLayout),
 }
 
 impl Paragraph {
@@ -302,12 +307,13 @@ impl Paragraph {
             }
         }
 
-        if let Some(services) = gfx_layout_native::services() {
+        #[cfg(windows)]
+        {
             let mut state = state_before.clone();
             let (buff, fonts) =
-                map_fonts(str, &mut state, true, gfx_layout_native::append_to_buffer);
-            if let Some(layout) = NativeParagraphLayout::new(services, buff, &fonts) {
-                return (Self::Native(layout), state);
+                map_fonts(str, &mut state, true, string_uniscribe::append_to_buffer);
+            if let Some(layout) = string_uniscribe::get_paragraph_layout(buff, &fonts) {
+                return (Self::Uniscribe(layout), state);
             }
         }
 
@@ -323,7 +329,8 @@ impl Paragraph {
             Self::Fallback(layout) => layout.reflow(),
             #[cfg(feature = "harfbuzz")]
             Self::Icu(layout) => layout.reflow(),
-            Self::Native(layout) => layout.reflow(),
+            #[cfg(windows)]
+            Self::Uniscribe(layout) => layout.reflow(),
         }
     }
 
@@ -334,7 +341,8 @@ impl Paragraph {
             Self::Fallback(layout) => layout.next_line(max_width),
             #[cfg(feature = "harfbuzz")]
             Self::Icu(layout) => layout.next_line(max_width),
-            Self::Native(layout) => layout.next_line(max_width),
+            #[cfg(windows)]
+            Self::Uniscribe(layout) => layout.next_line(max_width),
         }
     }
 }
@@ -419,7 +427,7 @@ static LINECACHE: GameState<Option<LRUCache<LineCacheKey, LineCacheItem>>> = Gam
 /// `Layouter::ResetLineCache`: clear line cache.
 #[expect(unsafe_code, reason = "a borrow of the module's static")]
 fn reset_line_cache() {
-    // SAFETY: The module's contract; dropping a paragraph calls at most the platform's layout.
+    // SAFETY: The module's contract; dropping a paragraph calls nothing.
     if let Some(linecache) = unsafe { &mut *LINECACHE.get() } {
         linecache.clear();
     }
@@ -430,9 +438,12 @@ pub(crate) fn reset_font_cache(size: FontSize) {
     // We must reset the linecache since it references the fonts.
     reset_line_cache();
 
-    if let Some(services) = gfx_layout_native::services() {
-        (services.reset_script_cache)(size);
-    }
+    #[cfg(windows)]
+    string_uniscribe::uniscribe_reset_script_cache(size);
+    #[cfg(test)]
+    testing::observe_reset(size);
+    #[cfg(not(any(windows, test)))]
+    let _ = size;
 }
 
 /// `Layouter`: the layouter performs all the layout work. It holds the lines of the text, each a

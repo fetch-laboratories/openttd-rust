@@ -44,8 +44,6 @@
 #include "rust/consumer_ffi.h"
 #include "rust/encoded_ffi.h"
 #include "rust/ffi.h"
-#include "rust/fontcache_table.h"
-#include "rust/gfx_layout_table.h"
 #include "rust/gfxinit_table.h"
 #include "rust/glyph_search_ffi.h"
 #include "rust/history_ffi.h"

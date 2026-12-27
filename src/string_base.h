@@ -10,8 +10,15 @@
 
 #include "string_type.h"
 
-/** Class for iterating over different kind of parts of a string. */
+/** A text cursor, which only Rust reads. */
+struct OpenTTDStringIterator;
+
+/** Class for iterating over different kind of parts of a string. Rust owns the iterator (`string_base.rs`). */
 class StringIterator {
+	OpenTTDStringIterator *iterator;
+
+	StringIterator();
+
 public:
 	/** Type of the iterator. */
 	enum IterType : uint8_t {
@@ -28,14 +35,16 @@ public:
 	 */
 	static std::unique_ptr<StringIterator> Create();
 
-	virtual ~StringIterator() = default;
+	StringIterator(const StringIterator &) = delete;
+	StringIterator &operator=(const StringIterator &) = delete;
+	~StringIterator();
 
 	/**
 	 * Set a new iteration string. Must also be called if the string contents
 	 * changed. The cursor is reset to the start of the string.
 	 * @param s New string.
 	 */
-	virtual void SetString(std::string_view s) = 0;
+	void SetString(std::string_view s);
 
 	/**
 	 * Change the current string cursor.
@@ -43,22 +52,19 @@ public:
 	 * @return Actual new cursor position at the next valid character boundary.
 	 * @pre pos has to be inside the current string.
 	 */
-	virtual size_t SetCurPosition(size_t pos) = 0;
+	size_t SetCurPosition(size_t pos);
 
 	/**
 	 * Advance the cursor by one iteration unit.
 	 * @return New cursor position (in bytes) or #END if the cursor is already at the end of the string.
 	 */
-	virtual size_t Next(IterType what = ITER_CHARACTER) = 0;
+	size_t Next(IterType what = ITER_CHARACTER);
 
 	/**
 	 * Move the cursor back by one iteration unit.
 	 * @return New cursor position (in bytes) or #END if the cursor is already at the start of the string.
 	 */
-	virtual size_t Prev(IterType what = ITER_CHARACTER) = 0;
-
-protected:
-	StringIterator() {}
+	size_t Prev(IterType what = ITER_CHARACTER);
 };
 
 #endif /* STRING_BASE_H */

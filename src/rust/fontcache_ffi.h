@@ -17,8 +17,6 @@ void OPENTTD_RUST_CALL openttd_rust_clear_font_caches(uint8_t fontsizes);
 uint8_t OPENTTD_RUST_CALL openttd_rust_get_character_width(FontSize size, uint32_t key);
 uint8_t OPENTTD_RUST_CALL openttd_rust_get_digit_width(FontSize size);
 uint8_t OPENTTD_RUST_CALL openttd_rust_get_draw_glyph_shadow(FontSize fs);
-void OPENTTD_RUST_CALL openttd_rust_get_font_cache_font_name(FontSize fs, OpenTTDRustStringSink sink, void *target);
-uint32_t OPENTTD_RUST_CALL openttd_rust_get_font_cache_font_size(FontSize fs);
 void OPENTTD_RUST_CALL openttd_rust_get_font_name(FontSize fs, OpenTTDRustStringSink sink, void *target);
 const Sprite *OPENTTD_RUST_CALL openttd_rust_get_glyph(FontSize fs, uint32_t key);
 uint32_t OPENTTD_RUST_CALL openttd_rust_get_glyph_width(FontSize fs, uint32_t key);
@@ -28,8 +26,5 @@ void OPENTTD_RUST_CALL openttd_rust_load_string_width_table(uint8_t fontsizes);
 uint32_t OPENTTD_RUST_CALL openttd_rust_map_char_to_glyph(FontSize fs, uint32_t key, bool allow_fallback);
 uint32_t OPENTTD_RUST_CALL openttd_rust_sprite_font_map_char_to_glyph(FontSize fs, uint32_t key);
 void OPENTTD_RUST_CALL openttd_rust_uninitialize_font_caches();
-
-/* Only on platforms with a text layout of their own. */
-const void *OPENTTD_RUST_CALL openttd_rust_get_font_os_handle(FontSize fs);
 }
 #endif /* RUST_FONTCACHE_FFI_H */

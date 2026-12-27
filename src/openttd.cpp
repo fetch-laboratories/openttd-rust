@@ -92,8 +92,6 @@ void MusicLoop();
 bool HandleBootstrap();
 
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
-extern void OSOpenBrowser(const std::string &url);
-extern void ShowOSErrorBox(std::string_view buf, bool system);
 
 std::atomic<bool> _exit_game;
 GameSessionStats _game_session_stats; ///< Statistics about the current session.
@@ -106,7 +104,7 @@ GameSessionStats _game_session_stats; ///< Statistics about the current session.
  */
 void UserErrorI(const std::string &str)
 {
-	ShowOSErrorBox(str, false);
+	openttd_rust_show_os_error_box(RustByteSpan(str));
 	if (VideoDriver::GetInstance() != nullptr) VideoDriver::GetInstance()->Stop();
 
 	_exit(1);
@@ -120,7 +118,7 @@ void UserErrorI(const std::string &str)
 void FatalErrorI(const std::string &str)
 {
 	if (VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI()) {
-		ShowOSErrorBox(str, true);
+		openttd_rust_show_os_error_box(RustByteSpan(str));
 	}
 
 	/* Set the error message for the crash log and then invoke it. */
@@ -319,7 +317,7 @@ void OpenBrowser(const std::string &url)
 {
 	/* Make sure we only accept urls that are sure to open a browser. */
 	if (url.starts_with("http://") || url.starts_with("https://")) {
-		OSOpenBrowser(url);
+		openttd_rust_os_open_browser(RustByteSpan(url));
 	}
 }
 

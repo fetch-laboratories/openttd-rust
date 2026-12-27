@@ -6,89 +6,34 @@
  */
 
 //! The fonts above the sprite font (`fontcache/truetypefontcache.cpp`): their loading, and the
-//! glyph cache that `FreeType` and the platform's fonts share.
-//!
-//! On Windows a font is a C++ object (`fontcache/native_fontcache.cpp`), which this
-//! module calls through [`Services`]. Nothing binds that table on other systems.
+//! glyph cache that the fonts of `FreeType` and of Windows share. A build with neither has no such
+//! font, and [`UpperFont`] no value.
 //!
 //! Contract: as the font caches', [`crate::fontcache`]. A font is unloaded once, and nothing uses
 //! a copy of its handle afterwards.
 
+#[cfg(windows)]
+use super::font_win32::{self, Win32Font};
 #[cfg(feature = "freetype")]
 use super::freetypefontcache::{self, FreeTypeFont};
 use super::{
     FontMetrics, GlyphID, SPRITE_GLYPH, get_font_aa_state, publish, spritefontcache, with_upper,
 };
-use crate::game_state::ServiceSlot;
 use crate::gfx_layout::reset_font_cache;
 use crate::gfx_type::FontSize;
 use crate::node_hash::NodeMap;
-use crate::services::ByteSpan;
-#[cfg(feature = "freetype")]
 use crate::spritecache::SpriteData;
 use crate::spritecache_type::Sprite;
 use crate::strings::MissingGlyphSearcher;
-use crate::strings_func::sink_into;
-use std::ffi::c_void;
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The platform's fonts, which stay native: the GDI class over
-    /// `TrueTypeFontCache` and its factory. `font` is one that `load_font` returned.
-    "OpenTTDFontServices" ["fontcache"] => pub struct Services {
-        /// `ClearFontCache` of the font, which can change its measures.
-        pub clear_font: extern "C" fn(font: *mut c_void, metrics: *mut FontMetrics),
-        /// Delete the font.
-        pub delete_font: extern "C" fn(font: *mut c_void),
-        /// `FontProviderManager::FindFallbackFont` for the language; the searcher is passed back to
-        /// `openttd_rust_missing_glyphs_*`.
-        pub find_fallback_font:
-            extern "C" fn(language_isocode: ByteSpan, searcher: *const c_void) -> u8,
-        /// Free the data of a glyph that `render_glyph` returned.
-        pub free_glyph: extern "C" fn(data: *mut c_void),
-        /// `GetFontName` of the font.
-        pub get_font_name: extern "C" fn(
-            font: *mut c_void,
-            sink: extern "C" fn(*mut c_void, *const u8, usize),
-            target: *mut c_void,
-        ),
-        /// `GetOSHandle` of the font.
-        pub get_os_handle: extern "C" fn(font: *mut c_void) -> *const c_void,
-        /// `FontProviderManager::LoadFont(fs, FontType::TrueType)`: the font and its measures, or
-        /// null.
-        pub load_font: extern "C" fn(fs: FontSize, metrics: *mut FontMetrics) -> *mut c_void,
-        /// `MapCharToGlyph` of the font.
-        pub map_char_to_glyph:
-            extern "C" fn(font: *mut c_void, key: u32, allow_fallback: bool) -> GlyphID,
-        /// `InternalGetGlyph` of the font: the data of the glyph's sprite, and its width.
-        pub render_glyph:
-            extern "C" fn(font: *mut c_void, key: GlyphID, aa: bool, width: *mut u8) -> *mut c_void,
-    }
-}
-
-/// The platform's table, or null where its fonts are not native.
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// The platform's table, if its fonts are native.
-#[expect(unsafe_code, reason = "reads the process-wide slot")]
-fn native_services() -> Option<&'static Services> {
-    // SAFETY: The slot holds null or a table that lives for the process, bound before `main`.
-    unsafe { (*SERVICES.get()).as_ref() }
-}
-
-/// The table a native font came from.
-fn native() -> &'static Services {
-    native_services().expect("a native font comes from the bound table")
-}
 
 /// Whether this game can load fonts other than the sprite fonts.
-pub(crate) fn is_supported() -> bool {
-    cfg!(feature = "freetype") || native_services().is_some()
+pub(crate) const fn is_supported() -> bool {
+    cfg!(any(windows, feature = "freetype"))
 }
 
 /// Whether the text layout is the platform's own, `WITH_UNISCRIBE`.
-pub(crate) fn has_native_layout() -> bool {
-    native_services().is_some()
+pub(crate) const fn has_native_layout() -> bool {
+    cfg!(windows)
 }
 
 /// `FontProviderManager::FindFallbackFont`: we would like to have a fallback font as the current
@@ -96,154 +41,243 @@ pub(crate) fn has_native_layout() -> bool {
 /// whether a font has been set.
 pub(crate) fn find_fallback_font(
     language_isocode: &[u8],
-    searcher: &MissingGlyphSearcher<'_>,
+    searcher: MissingGlyphSearcher<'_>,
 ) -> bool {
     #[cfg(feature = "freetype")]
     if freetypefontcache::find_fallback_font(language_isocode, searcher) {
         return true;
     }
-    native_services().is_some_and(|services| {
-        let searcher = std::ptr::from_ref(searcher).cast();
-        (services.find_fallback_font)(ByteSpan::of(language_isocode), searcher) != 0
-    })
-}
-
-/// The sprite of a glyph, in memory of the side that made it.
-#[derive(Debug)]
-enum GlyphData {
-    /// A sprite that an encoder made here.
-    #[cfg(feature = "freetype")]
-    Owned(SpriteData),
-    /// A sprite of a native font.
-    Native(*mut c_void),
-}
-
-impl Drop for GlyphData {
-    fn drop(&mut self) {
-        match self {
-            #[cfg(feature = "freetype")]
-            Self::Owned(_) => {}
-            Self::Native(data) => (native().free_glyph)(*data),
-        }
+    #[cfg(windows)]
+    if font_win32::find_fallback_font(language_isocode, searcher) {
+        return true;
     }
+    #[cfg(not(any(windows, feature = "freetype")))]
+    let _ = (language_isocode, searcher);
+    false
 }
 
 /// `TrueTypeFontCache::GlyphEntry`: container for information about a glyph.
 #[derive(Debug)]
 pub(crate) struct GlyphEntry {
     /// The loaded sprite.
-    data: GlyphData,
+    data: SpriteData,
     /// The width of the glyph.
     width: u8,
 }
 
 impl GlyphEntry {
-    /// A glyph with a sprite that an encoder made here.
-    #[cfg(feature = "freetype")]
-    pub(crate) const fn new(data: SpriteData, width: u8) -> Self {
-        Self {
-            data: GlyphData::Owned(data),
-            width,
-        }
-    }
-
     /// `GetSprite`.
     const fn get_sprite(&self) -> *const Sprite {
-        match &self.data {
-            #[cfg(feature = "freetype")]
-            GlyphData::Owned(data) => data.sprite(),
-            GlyphData::Native(data) => data.cast_const().cast(),
-        }
+        self.data.sprite()
     }
 }
 
-/// The font itself: `FreeType`'s, or a C++ object.
+/// What the fonts of `FreeType` and of Windows do in the same way.
+#[cfg(any(windows, feature = "freetype"))]
+mod render {
+    use super::{FontSize, GlyphEntry};
+    use crate::bitmath_func::has_bit;
+    use crate::fontcache::get_default_font_height;
+    use crate::gfx_type::SpriteType;
+    use crate::gfxinit::user_error;
+    use crate::spritecache::encode_sprite;
+    use crate::spriteloader::{SpriteCollection, SpriteComponent, SpriteComponents};
+    use crate::zoom_func::scale_gui_trad;
+    use crate::zoom_type::ZoomLevel;
+
+    /// Maximum font size.
+    const MAX_FONT_SIZE: i32 = 72;
+    /// The palette index of a glyph's face.
+    const FACE_COLOUR: u8 = 1;
+    /// The palette index of a glyph's shadow.
+    const SHADOW_COLOUR: u8 = 2;
+    /// Maximum glyph dimensions.
+    const MAX_GLYPH_DIM: u32 = 256;
+    /// Upper limit for the recommended font size in case a font file contains nonsensical values.
+    const MAX_FONT_MIN_REC_SIZE: i32 = 20;
+
+    /// The part of `SetFontSize` for a font without a requested size: try to determine a good
+    /// height based on the minimal height recommended by the font, if it can tell one.
+    pub(in crate::fontcache) fn determine_font_size(fs: FontSize, minimum: Option<i32>) -> i32 {
+        let scaled_height = scale_gui_trad(get_default_font_height(fs));
+        minimum.map_or(scaled_height, |minimum| {
+            // Font height is minimum height plus the difference between the default
+            // height for this font size and the small size.
+            let small_height = scale_gui_trad(get_default_font_height(FontSize::FS_SMALL));
+            let diff = scaled_height - small_height;
+            // `clamp` is not used as `scaled_height` could be greater than `MAX_FONT_SIZE`, which
+            // is not permitted in `clamp`.
+            (minimum.min(MAX_FONT_MIN_REC_SIZE) + diff)
+                .max(scaled_height)
+                .min(MAX_FONT_SIZE)
+        })
+    }
+
+    /// The size of the sprite of a glyph.
+    pub(in crate::fontcache) struct GlyphSize {
+        /// The offset of the shadow; 0 for a font without one.
+        shadow: u32,
+        /// The sprite's width.
+        width: u32,
+        /// The sprite's height.
+        height: u32,
+    }
+
+    impl GlyphSize {
+        /// The size for a bitmap of `width` by `rows` pixels.
+        pub(in crate::fontcache) fn new(fs: FontSize, width: u32, rows: u32) -> Self {
+            // Add 1 scaled pixel for the shadow on the medium font. Our sprite must be at least
+            // 1x1 pixel.
+            let shadow = if fs == FontSize::FS_NORMAL {
+                scale_gui_trad(1).cast_unsigned()
+            } else {
+                0
+            };
+            let width = width.wrapping_add(shadow).max(1);
+            let height = rows.wrapping_add(shadow).max(1);
+
+            // Limit glyph size to prevent overflows later on.
+            if width > MAX_GLYPH_DIM || height > MAX_GLYPH_DIM {
+                user_error(b"Font glyph is too large");
+            }
+            Self {
+                shadow,
+                width,
+                height,
+            }
+        }
+    }
+
+    /// A glyph as its renderer returns it.
+    pub(in crate::fontcache) struct GlyphBitmap<Rows> {
+        /// The number of pixels of a row.
+        pub(in crate::fontcache) width: u32,
+        /// The rows: a byte for each pixel if `aa`, else a bit, the highest one first.
+        pub(in crate::fontcache) rows: Rows,
+        /// The offset of the bitmap from the pen.
+        pub(in crate::fontcache) left: i32,
+        /// The offset of the bitmap from the top of the line.
+        pub(in crate::fontcache) top: i32,
+        /// Whether the glyph is anti-aliased.
+        pub(in crate::fontcache) aa: bool,
+        /// The alpha value of a pixel of an anti-aliased glyph that is not 0.
+        pub(in crate::fontcache) alpha: fn(u8) -> u8,
+    }
+
+    impl GlyphEntry {
+        /// The end of `InternalGetGlyph`: allocate a sprite of the size and copy the image into it.
+        /// `width` is the width of the glyph.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the original's conversions to the fields of a sprite, whose size is checked"
+        )]
+        pub(in crate::fontcache) fn render<'a>(
+            size: &GlyphSize,
+            bitmap: GlyphBitmap<impl Iterator<Item = &'a [u8]> + Clone>,
+            width: u8,
+        ) -> Self {
+            let aa = bitmap.aa;
+            let mut spritecollection = SpriteCollection::default();
+            let sprite = &mut spritecollection[ZoomLevel::Min];
+            sprite.width = size.width as u16;
+            sprite.height = size.height as u16;
+            sprite.allocate_data(ZoomLevel::Min);
+            sprite.colours = SpriteComponents::PALETTE;
+            if aa {
+                sprite.colours = sprite.colours.set(SpriteComponent::Alpha);
+            }
+            sprite.x_offs = bitmap.left as i16;
+            sprite.y_offs = bitmap.top as i16;
+
+            let pitch = size.width as usize;
+            let data = sprite.pixels_mut();
+            // Whether the bit of a pixel is set in a row of a one-bit bitmap.
+            let is_set = |row: &[u8], x: usize| has_bit(row[x / 8], (7 - x % 8) as u8);
+
+            // Draw shadow for medium size
+            if size.shadow != 0 && !aa {
+                let shadow = size.shadow as usize;
+                for (y, row) in bitmap.rows.clone().enumerate() {
+                    for x in 0..bitmap.width as usize {
+                        if is_set(row, x) {
+                            let pixel = &mut data[shadow + x + (shadow + y) * pitch];
+                            pixel.m = SHADOW_COLOUR;
+                            pixel.a = 0xFF;
+                        }
+                    }
+                }
+            }
+
+            for (y, row) in bitmap.rows.enumerate() {
+                for x in 0..bitmap.width as usize {
+                    if if aa { row[x] > 0 } else { is_set(row, x) } {
+                        let pixel = &mut data[x + y * pitch];
+                        pixel.m = FACE_COLOUR;
+                        pixel.a = if aa { (bitmap.alpha)(row[x]) } else { 0xFF };
+                    }
+                }
+            }
+
+            Self {
+                data: encode_sprite(SpriteType::Font, &spritecollection),
+                width,
+            }
+        }
+    }
+}
+#[cfg(any(windows, feature = "freetype"))]
+pub(super) use render::{GlyphBitmap, GlyphSize, determine_font_size};
+
+/// The font itself.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum UpperFont {
     /// A font that `FreeType` renders.
     #[cfg(feature = "freetype")]
     FreeType(FreeTypeFont),
-    /// A platform font, from the table's `load_font`.
-    Native(*mut c_void),
+    /// A font of Windows.
+    #[cfg(windows)]
+    Win32(Win32Font),
+}
+
+/// Call the method on the font of either kind. Without any kind there is no font, and nothing
+/// but this uses the arguments.
+macro_rules! each_font {
+    ($self:ident.$method:ident($($argument:ident),*)) => {{
+        let _ = ($(&$argument,)*);
+        match $self {
+            #[cfg(feature = "freetype")]
+            Self::FreeType(font) => font.$method($($argument),*),
+            #[cfg(windows)]
+            Self::Win32(font) => font.$method($($argument),*),
+        }
+    }};
 }
 
 impl UpperFont {
     /// What `ClearFontCache` does besides the glyphs: font scaling might have changed, determine
     /// font size anew if it was automatically selected.
     fn clear(self, fs: FontSize, metrics: &mut FontMetrics) {
-        match self {
-            #[cfg(feature = "freetype")]
-            Self::FreeType(font) => font.set_font_size(fs, metrics),
-            Self::Native(font) => {
-                // A native font knows its own size.
-                let _ = fs;
-                (native().clear_font)(font, metrics);
-            }
-        }
+        each_font!(self.set_font_size(fs, metrics));
     }
 
     /// `InternalGetGlyph`, with the font's `ascender`.
     fn internal_get_glyph(self, fs: FontSize, ascender: i32, key: GlyphID, aa: bool) -> GlyphEntry {
-        match self {
-            #[cfg(feature = "freetype")]
-            Self::FreeType(font) => font.internal_get_glyph(fs, ascender, key, aa),
-            Self::Native(font) => {
-                // A native font knows its own size and ascender.
-                let _ = (fs, ascender);
-                let mut width = 0;
-                let data = (native().render_glyph)(font, key, aa, &raw mut width);
-                GlyphEntry {
-                    data: GlyphData::Native(data),
-                    width,
-                }
-            }
-        }
+        each_font!(self.internal_get_glyph(fs, ascender, key, aa))
     }
 
     /// `MapCharToGlyph`.
     fn map_char_to_glyph(self, fs: FontSize, key: u32, allow_fallback: bool) -> GlyphID {
-        match self {
-            #[cfg(feature = "freetype")]
-            Self::FreeType(font) => font.map_char_to_glyph(fs, key, allow_fallback),
-            Self::Native(font) => {
-                // A native font knows its own size.
-                let _ = fs;
-                (native().map_char_to_glyph)(font, key, allow_fallback)
-            }
-        }
+        each_font!(self.map_char_to_glyph(fs, key, allow_fallback))
     }
 
     /// `GetFontName`.
     pub(crate) fn get_font_name(self) -> Vec<u8> {
-        match self {
-            #[cfg(feature = "freetype")]
-            Self::FreeType(font) => font.get_font_name(),
-            Self::Native(font) => {
-                let mut name = Vec::new();
-                let (sink, target) = sink_into(&mut name);
-                (native().get_font_name)(font, sink, target);
-                name
-            }
-        }
-    }
-
-    /// `GetOSHandle`, which only the platforms' own layouts ask for.
-    #[cfg(any(windows, target_os = "macos"))]
-    fn get_os_handle(self) -> *const c_void {
-        match self {
-            #[cfg(feature = "freetype")]
-            Self::FreeType(_) => std::ptr::null(),
-            Self::Native(font) => (native().get_os_handle)(font),
-        }
+        each_font!(self.get_font_name())
     }
 
     /// Free what the font holds; no copy of it is used again.
-    fn delete(self) {
-        match self {
-            #[cfg(feature = "freetype")]
-            Self::FreeType(font) => font.done(),
-            Self::Native(font) => (native().delete_font)(font),
-        }
+    fn delete(self, fs: FontSize) {
+        each_font!(self.done(fs));
     }
 }
 
@@ -260,6 +294,7 @@ pub(crate) struct TrueTypeFontCache {
 
 impl TrueTypeFontCache {
     /// A font without glyphs yet.
+    #[cfg(any(windows, feature = "freetype"))]
     pub(crate) fn new(font: UpperFont, metrics: FontMetrics) -> Self {
         Self {
             font,
@@ -272,7 +307,7 @@ impl TrueTypeFontCache {
     pub(super) fn unload(self, fs: FontSize) {
         drop(self.glyph_to_sprite_map);
         reset_font_cache(fs);
-        self.font.delete();
+        self.font.delete(fs);
     }
 }
 
@@ -282,10 +317,13 @@ pub(super) fn load_font(fs: FontSize) -> Option<TrueTypeFontCache> {
     if let Some(font) = freetypefontcache::load_font(fs) {
         return Some(font);
     }
-    let services = native_services()?;
-    let mut metrics = FontMetrics::default();
-    let font = (services.load_font)(fs, &raw mut metrics);
-    (!font.is_null()).then(|| TrueTypeFontCache::new(UpperFont::Native(font), metrics))
+    #[cfg(windows)]
+    if let Some(font) = font_win32::load_font(fs) {
+        return Some(font);
+    }
+    #[cfg(not(any(windows, feature = "freetype")))]
+    let _ = fs;
+    None
 }
 
 /// `ClearFontCache` of the font above the sprite font: reset cached glyphs. Returns false when
@@ -352,27 +390,24 @@ pub(crate) fn map_char_to_glyph(fs: FontSize, key: u32, allow_fallback: bool) ->
 pub(crate) fn get_face(fs: FontSize) -> Option<crate::freetype::Face> {
     with_upper(fs, |cache| match cache.font {
         UpperFont::FreeType(font) => Some(font.face()),
-        UpperFont::Native(_) => None,
+        #[cfg(windows)]
+        UpperFont::Win32(_) => None,
+    })?
+}
+
+/// `FontCache::Get(fs)->GetOSHandle()` of a font of Windows: its description.
+#[cfg(windows)]
+pub(crate) fn get_os_handle(fs: FontSize) -> Option<windows_sys::Win32::Graphics::Gdi::LOGFONTW> {
+    with_upper(fs, |cache| match cache.font {
+        #[cfg(feature = "freetype")]
+        UpperFont::FreeType(_) => None,
+        UpperFont::Win32(font) => Some(font.get_os_handle()),
     })?
 }
 
 /// `FontCache::Get(fs)->GetDrawGlyphShadow()`: do we need to draw a glyph shadow?
 pub(crate) fn get_draw_glyph_shadow(fs: FontSize) -> bool {
     with_upper(fs, |_| ()).is_some() && fs == FontSize::FS_NORMAL && get_font_aa_state()
-}
-
-/// Bind the platform's table during static initialization.
-///
-/// # Safety
-/// `services` lives for the process.
-#[expect(
-    unsafe_code,
-    reason = "the binding export and its process-lifetime pointer contract"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fontcache_bind(services: *const Services) {
-    // The caller's contract: the table lives for the process.
-    SERVICES.exchange(services);
 }
 
 /// `FontCache::GetGlyph`.
@@ -405,119 +440,4 @@ pub extern "C" fn openttd_rust_map_char_to_glyph(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_draw_glyph_shadow(fs: FontSize) -> u8 {
     get_draw_glyph_shadow(fs).into()
-}
-
-/// `FontCache::GetOSHandle`: get the native OS font handle, if there is one, for the platform's
-/// own layout.
-#[cfg(any(windows, target_os = "macos"))]
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_font_os_handle(fs: FontSize) -> *const c_void {
-    with_upper(fs, |cache| cache.font.get_os_handle()).unwrap_or(std::ptr::null())
-}
-
-#[cfg(test)]
-mod tests {
-    //! No other build machine than Windows runs a platform's font, and no original Windows build
-    //! exists to compare with.
-    use super::*;
-    use crate::fontcache::spritefontcache::set_unicode_glyph;
-    use crate::fontcache::{clear_font_caches, load_font_caches};
-    use crate::gfx_type::{FontSizes, SpriteType};
-    use crate::gfxinit::testing::{
-        bind_blitters, install_default, record, record_layout_resets, select, take,
-    };
-    use crate::spritecache::{get_sprite, testing::set_sprite};
-
-    /// A sprite character, and the sprite of it.
-    const SPRITE_CHAR: u32 = 0xE280;
-    const SPRITE: u32 = 5;
-
-    extern "C" fn load_font(_: FontSize, metrics: *mut FontMetrics) -> *mut c_void {
-        record("load");
-        measure(metrics);
-        std::ptr::without_provenance_mut(1)
-    }
-    extern "C" fn clear_font(_: *mut c_void, metrics: *mut FontMetrics) {
-        record("clear");
-        measure(metrics);
-    }
-    #[expect(unsafe_code, reason = "fills the caller's measures")]
-    fn measure(metrics: *mut FontMetrics) {
-        // SAFETY: The caller lends its measures for the call.
-        unsafe { (*metrics).height = 12 };
-    }
-    extern "C" fn delete_font(_: *mut c_void) {
-        record("delete");
-    }
-    extern "C" fn free_glyph(data: *mut c_void) {
-        record(format!("free {}", data.addr()));
-    }
-    extern "C" fn map_char(_: *mut c_void, key: u32, allow_fallback: bool) -> GlyphID {
-        if key == SPRITE_CHAR && allow_fallback {
-            return spritefontcache::map_char_to_glyph(FontSize::FS_NORMAL, key);
-        }
-        key
-    }
-    #[expect(unsafe_code, reason = "fills the caller's width")]
-    extern "C" fn render(_: *mut c_void, key: GlyphID, _: bool, width: *mut u8) -> *mut c_void {
-        record(format!("render {key}"));
-        // SAFETY: The caller lends its width for the call.
-        unsafe { *width = 9 };
-        std::ptr::without_provenance_mut(key as usize)
-    }
-
-    #[test]
-    fn a_native_font_renders_once_and_frees_before_the_layout_is_reset() {
-        const FS: FontSize = FontSize::FS_NORMAL;
-        static TABLE: Services = Services {
-            clear_font,
-            delete_font,
-            free_glyph,
-            load_font,
-            map_char_to_glyph: map_char,
-            render_glyph: render,
-            ..Services::TEST_TABLE
-        };
-        install_default();
-        record_layout_resets();
-        bind_blitters(false, false);
-        select("8bpp-simple");
-        SERVICES.exchange(&raw const TABLE);
-        set_sprite(SPRITE, SpriteType::Font, 1, &[0; 8]);
-        set_unicode_glyph(FS, SPRITE_CHAR, SPRITE);
-
-        load_font_caches(FontSizes::from_element(FS));
-        assert_eq!(take(), ["reset layout medium", "load"]);
-
-        assert_eq!(get_glyph(FS, 7).addr(), 7);
-        assert_eq!(get_glyph(FS, 7).addr(), 7);
-        assert_eq!(get_glyph_width(FS, 7), 9);
-        assert_eq!(take(), ["render 7"]);
-
-        // The sprite font below draws a sprite character.
-        let glyph = map_char_to_glyph(FS, SPRITE_CHAR, true);
-        assert_eq!(glyph, SPRITE_GLYPH | SPRITE);
-        assert_eq!(
-            get_glyph(FS, glyph),
-            get_sprite(SPRITE, SpriteType::Font).cast_const()
-        );
-        assert_eq!(take(), [""; 0]);
-
-        clear_font_caches(FontSizes::from_element(FS));
-        assert_eq!(take(), ["clear", "free 7", "reset layout medium"]);
-        get_glyph(FS, 7);
-        load_font_caches(FontSizes::from_element(FS));
-        assert_eq!(
-            take(),
-            [
-                "render 7",
-                "reset layout medium",
-                "free 7",
-                "reset layout medium",
-                "delete",
-                "load"
-            ]
-        );
-    }
 }

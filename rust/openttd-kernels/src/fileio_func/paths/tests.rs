@@ -94,3 +94,56 @@ fn the_folder_of_a_configuration_file_is_resolved_as_far_as_it_exists() {
         Some(libc::ELOOP)
     );
 }
+
+/// A failure of this test tells no path.
+#[cfg(windows)]
+#[test]
+fn the_folders_of_windows_are_found() {
+    let _paths = TestSearchPaths::new(&[]);
+    let own = |path: &std::path::Path| {
+        let mut path = crate::stdio::fs2ottd(path.as_os_str());
+        append_path_separator(&mut path);
+        path
+    };
+    let cwd = own(&std::env::current_dir().expect("a working folder"));
+    let find = |config_file: &[u8], personal_dir: Option<&'static [u8]>| {
+        let setup = Setup {
+            personal_dir,
+            config_file: config_file.to_vec(),
+        };
+        windows::determine_base_paths(b"folder\\..\\openttd.exe", &setup);
+        [
+            Searchpath::SP_PERSONAL_DIR,
+            Searchpath::SP_AUTODOWNLOAD_PERSONAL_DIR,
+            Searchpath::SP_SHARED_DIR,
+            Searchpath::SP_WORKING_DIR,
+            Searchpath::SP_BINARY_DIR,
+        ]
+        .map(searchpath)
+    };
+
+    let [personal, download, shared, working, binary] = find(b"", Some(b"OpenTTD"));
+    assert!(personal.ends_with(b"\\OpenTTD\\"), "the personal folder");
+    let expected = [&personal, &b"content_download\\"[..]].concat();
+    assert!(download == expected, "the folder for downloads");
+    assert!(shared.ends_with(b"\\OpenTTD\\"), "the shared folder");
+    assert!(shared != personal, "two folders");
+    assert!(working == cwd, "the working folder");
+    assert!(binary == cwd, "the program's folder");
+
+    // The folder of a configuration file need not exist.
+    let [.., working, _] = find(b"none\\x.cfg", Some(b"OpenTTD"));
+    assert!(
+        working == [&cwd, &b"none\\"[..]].concat(),
+        "the file's folder"
+    );
+    // The system takes no name that is longer than the buffer.
+    let [.., working, binary] = find(&[b'x'; 300], Some(b"OpenTTD"));
+    assert!(working.is_empty(), "no folder for a name that is too long");
+    assert!(binary == cwd, "the program's folder");
+
+    // Without a personal folder the one for downloads stays as it was.
+    let [personal, later, shared, ..] = find(b"", None);
+    assert!(personal.is_empty() && shared.is_empty(), "no folders");
+    assert!(later == download, "the folder for downloads");
+}

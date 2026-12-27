@@ -20,12 +20,8 @@ fn bytes(span: ByteSpan) -> Vec<u8> {
     unsafe { span.bytes() }.to_vec()
 }
 
-extern "C" fn os_string_compare(_: ByteSpan, _: ByteSpan) -> i32 {
-    0
-}
-
-/// Bind the native tables for the test's process.
-#[expect(unsafe_code, reason = "binds leaked tables")]
+/// Bind the native table for the test's process.
+#[expect(unsafe_code, reason = "binds a leaked table")]
 fn install() {
     // Each title shows its text parameter alone.
     let text = crate::language::testing::code(crate::control_codes::SCC_RAW_STRING_POINTER);
@@ -37,12 +33,8 @@ fn install() {
         ]
         .map(|id| (id, text.clone())),
     );
-    // SAFETY: The tables are leaked.
+    // SAFETY: The table is leaked.
     unsafe {
-        crate::string_func::openttd_rust_string_bind(leak(crate::string_func::Services {
-            os_string_compare,
-            ..crate::string_func::Services::TEST_TABLE
-        }));
         openttd_rust_fios_bind(leak(Services {
             personal_dir: ByteSpan::of(b".openttd"),
         }));
@@ -211,12 +203,28 @@ fn a_range_sorts_in_place() {
     let date = SortingBits::SORT_BY_DATE;
     let name = SortingBits::SORT_BY_NAME;
     let descending = SortingBits::SORT_DESCENDING;
-    // The names compare as text here, since the test has no collation with numbers.
+    // The names compare as text here, since the test has no collation with numbers. Windows has
+    // one, also before a language names its locale.
+    let (by_date, by_name) = if cfg!(windows) {
+        (
+            ["save 3", "Save 2", "save 10", "save 1"],
+            ["save 1", "Save 2", "save 3", "save 10"],
+        )
+    } else {
+        (
+            ["save 3", "save 10", "Save 2", "save 1"],
+            ["save 1", "save 10", "Save 2", "save 3"],
+        )
+    };
+    let reversed = |mut titles: [&'static str; 4]| {
+        titles.reverse();
+        titles
+    };
     for (order, expected) in [
-        (date, ["save 3", "save 10", "Save 2", "save 1"]),
-        (date | descending, ["save 1", "Save 2", "save 10", "save 3"]),
-        (name, ["save 1", "save 10", "Save 2", "save 3"]),
-        (name | descending, ["save 3", "Save 2", "save 10", "save 1"]),
+        (date, by_date),
+        (date | descending, reversed(by_date)),
+        (name, by_name),
+        (name | descending, reversed(by_name)),
     ] {
         sort_items(&mut items[1..5], order);
         let all: Vec<String> = titles(&items).into_iter().map(|(_, title)| title).collect();

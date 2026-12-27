@@ -185,7 +185,7 @@ fn show_font_message(text: &str, wl: WarningLevel) {
 /// The search for a fallback font, after the current fonts turned out to lack a glyph. Returns
 /// whether all attempts have failed.
 #[expect(unsafe_code, reason = "changes and restores the font settings")]
-fn search_fallback_font(searcher: &MissingGlyphSearcher<'_>) -> bool {
+fn search_fallback_font(searcher: MissingGlyphSearcher<'_>) -> bool {
     // We found an unprintable character... lets try whether we can find
     // a fallback font that can print the characters in the current language.
     let settings = fcsettings();
@@ -237,7 +237,7 @@ pub(crate) fn check_for_missing_glyphs(lines: Option<&TextLines>) {
     );
     let mut bad_font = searcher.find_missing_glyphs();
     if bad_font && is_supported() {
-        bad_font = search_fallback_font(&searcher);
+        bad_font = search_fallback_font(searcher);
     }
 
     if bad_font {
@@ -318,51 +318,6 @@ pub extern "C" fn openttd_rust_get_param_max_value(
     get_param_max_value(max_value, min_count, size)
 }
 
-/// `MissingGlyphSearcher::Monospace`, for the platform's search.
-///
-/// # Safety
-/// `searcher` is the one its `find_fallback_font` was called with.
-#[cfg(any(windows, target_os = "macos"))]
-#[expect(unsafe_code, reason = "a C ABI export over the search's own record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_missing_glyphs_monospace(
-    searcher: *const MissingGlyphSearcher<'_>,
-) -> u8 {
-    // SAFETY: This function's contract.
-    unsafe { *searcher }.monospace().into()
-}
-
-/// `MissingGlyphSearcher::SetFontNames`, for the platform's search.
-///
-/// # Safety
-/// As [`openttd_rust_missing_glyphs_monospace`], and `font_name` views live bytes outside the
-/// font settings.
-#[cfg(any(windows, target_os = "macos"))]
-#[expect(unsafe_code, reason = "a C ABI export over the search's own record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_missing_glyphs_set_font_names(
-    searcher: *const MissingGlyphSearcher<'_>,
-    font_name: ByteSpan,
-    os_data: *const c_void,
-) {
-    // SAFETY: This function's contract.
-    unsafe { (*searcher).set_font_names(font_name.bytes(), os_data) };
-}
-
-/// `MissingGlyphSearcher::FindMissingGlyphs`, for the platform's search.
-///
-/// # Safety
-/// As [`openttd_rust_missing_glyphs_monospace`].
-#[cfg(any(windows, target_os = "macos"))]
-#[expect(unsafe_code, reason = "a C ABI export over the search's own record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_missing_glyphs_find(
-    searcher: *const MissingGlyphSearcher<'_>,
-) -> u8 {
-    // SAFETY: This function's contract.
-    unsafe { *searcher }.find_missing_glyphs().into()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,7 +352,8 @@ mod tests {
 
         set_right_to_left();
         check_for_missing_glyphs(None);
-        let warned = !cfg!(feature = "harfbuzz");
+        // Uniscribe can lay out such a language, so Windows does not warn.
+        let warned = !cfg!(any(windows, feature = "harfbuzz"));
         let warning = (WarningLevel::WL_ERROR.to_underlying(), true);
         assert_eq!(messages(), Vec::from_iter(warned.then_some(warning)));
 

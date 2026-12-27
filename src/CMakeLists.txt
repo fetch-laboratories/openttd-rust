@@ -29,11 +29,6 @@ add_subdirectory(video)
 add_subdirectory(widgets)
 
 add_files(
-    gfx_layout_native.cpp
-    CONDITION WIN32
-)
-
-add_files(
     aircraft.h
     aircraft_cmd.cpp
     aircraft_gui.cpp
@@ -368,7 +363,6 @@ add_files(
     picker_gui.h
     progress.cpp
     progress.h
-    provider_manager.h
     querystring_gui.h
     rail.cpp
     rail.h
