@@ -13,8 +13,6 @@
 #include "../core/enum_type.hpp"
 #include "../core/pool_type.hpp"
 #include "../rust/rust_vector.h"
-#include "abi-record-network_type.h"
-/* NetworkCompanyStats, simple calculated statistics of a company, is defined in Rust (network_server.rs). */
 
 /** How many clients can we have */
 static const uint MAX_CLIENTS = 255;
@@ -31,6 +29,9 @@ enum NetworkVehicleType : uint8_t {
 
 	NETWORK_VEH_END
 };
+
+#include "abi-record-network_type.h"
+/* NetworkCompanyStats, simple calculated statistics of a company, is defined in Rust (network_server.rs). */
 
 /**
  * Game type the server can be using.

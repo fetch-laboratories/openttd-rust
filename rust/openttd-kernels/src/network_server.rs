@@ -874,16 +874,16 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     "NetworkCompanyStats" ["network_type"] => pub struct NetworkCompanyStats {
         /// How many vehicles are there of this type?
-        pub num_vehicle: [u16; NETWORK_VEH_COUNT],
+        pub num_vehicle: [u16; NETWORK_VEH_END],
         /// How many stations are there of this type?
-        pub num_station: [u16; NETWORK_VEH_COUNT],
+        pub num_station: [u16; NETWORK_VEH_END],
         /// Is this company an AI
         pub ai: bool,
     }
 }
 
-/// `NETWORK_VEH_END`, as a count.
-const NETWORK_VEH_COUNT: usize = NetworkVehicleType::NETWORK_VEH_END.to_underlying() as usize;
+/// `NETWORK_VEH_END`, as the bound of an array.
+const NETWORK_VEH_END: usize = NetworkVehicleType::NETWORK_VEH_END.to_underlying() as usize;
 
 /// `NetworkCompanyStatsArray`, by `CompanyID`.
 type NetworkCompanyStatsArray = [NetworkCompanyStats; MAX_COMPANIES as usize];
@@ -892,7 +892,7 @@ type NetworkCompanyStatsArray = [NetworkCompanyStats; MAX_COMPANIES as usize];
 fn network_get_company_stats() -> NetworkCompanyStatsArray {
     let s = crate::command_post::company();
     let mut stats = NetworkCompanyStatsArray::default();
-    let add = |counts: &mut [u16; NETWORK_VEH_COUNT], r#type: NetworkVehicleType| {
+    let add = |counts: &mut [u16; NETWORK_VEH_END], r#type: NetworkVehicleType| {
         let count = &mut counts[usize::from(r#type.to_underlying())];
         *count = count.wrapping_add(1);
     };
