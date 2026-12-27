@@ -355,13 +355,10 @@ fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
 
 /// `ReceivePacket`, with this owner's virtual close.
 fn receive_packet(s: &Services) -> Option<PacketState> {
-    match tcp::receive_packet(socket()) {
-        Ok(p) => p,
-        Err(CloseConnection) => {
-            close_connection(s);
-            None
-        }
-    }
+    tcp::receive_packet(socket()).unwrap_or_else(|CloseConnection| {
+        close_connection(s);
+        None
+    })
 }
 
 /// `NetworkContentSocketHandler::ReceivePackets`: a bounded batch per call.

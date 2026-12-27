@@ -192,13 +192,10 @@ pub(crate) fn close_connection(s: &Services, socket: *mut GameSocket) -> Network
 
 /// `SendPackets()`, with this owner's virtual close.
 pub(crate) fn send(s: &Services, socket: *mut GameSocket) -> SendPacketsState {
-    match network_tcp::send_packets(tcp(socket), false) {
-        Ok(state) => state,
-        Err(CloseConnection) => {
-            close_connection(s, socket);
-            SendPacketsState::SPS_CLOSED
-        }
-    }
+    network_tcp::send_packets(tcp(socket), false).unwrap_or_else(|CloseConnection| {
+        close_connection(s, socket);
+        SendPacketsState::SPS_CLOSED
+    })
 }
 
 /// `SendPackets(true)`, which closes nothing itself.

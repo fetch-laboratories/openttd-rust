@@ -149,7 +149,7 @@ fn a_pass_accepts_all_and_reads_them_only_in_the_next() {
 
     close_listeners::<Clients>();
     assert_eq!(lines(), [(5, String::from("[test] Closed listeners"))]);
-    assert!(TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).is_err());
+    TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).unwrap_err();
 }
 
 /// A full server and a ban each send their packet and end the connection. The first entry of the

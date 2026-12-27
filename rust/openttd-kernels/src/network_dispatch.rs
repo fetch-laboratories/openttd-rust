@@ -318,13 +318,10 @@ fn receive_packet(s: &Network, game: *mut GameSocket) -> Option<State> {
     }
     /* We can receive a packet, so try that and if needed account for
      * the amount of received data. */
-    let p = match tcp::receive_packet(socket::tcp(game)) {
-        Ok(p) => p?,
-        Err(CloseConnection) => {
-            socket::close_connection(s, game);
-            return None;
-        }
-    };
+    let p = tcp::receive_packet(socket::tcp(game)).unwrap_or_else(|CloseConnection| {
+        socket::close_connection(s, game);
+        None
+    })?;
     #[cfg(feature = "native-test-support")]
     crate::native_test_support::observe_game_packet(|| (s.dispatch.client_id)(game), &p);
     if server {

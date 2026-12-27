@@ -1267,8 +1267,8 @@ mod startup_tests {
         NETWORK.set(command);
         crate::network_tcp::testing::observe(queued);
         FRAME.set(leak(crate::network_frame::Services {
-            command,
             client_game,
+            command,
             ..NETWORK_FRAME
         }));
         crate::command_post::bind(leak(crate::command_post::Services {

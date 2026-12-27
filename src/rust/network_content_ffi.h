@@ -2,7 +2,7 @@
 /** @file network_content_ffi.h Content client leaves and Rust entries. */
 #ifndef RUST_NETWORK_CONTENT_FFI_H
 #define RUST_NETWORK_CONTENT_FFI_H
-#include "network_tcp_ffi.h"
+#include "byte_span_ffi.h"
 #include "../network/core/tcp_content_type.h"
 #include <memory>
 #include <vector>

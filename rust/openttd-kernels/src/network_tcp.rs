@@ -125,7 +125,7 @@ pub(crate) fn close_connection(socket: *mut NetworkTCPSocketHandler) {
 
     // SAFETY: The module's contract; dropping a packet frees its bytes and reaches nothing else.
     unsafe {
-        (&mut (*socket).packet_queue).clear();
+        (*socket).packet_queue.clear();
         (*socket).packet_recv = None;
     }
 }
@@ -137,9 +137,9 @@ pub(crate) fn send_packet(socket: *mut NetworkTCPSocketHandler, mut packet: Stat
     // SAFETY: The module's contract; the packet's own socket is live, or null.
     unsafe { packet::prepare_to_send(&raw mut packet) };
     #[cfg(any(test, feature = "native-test-support"))]
-    testing::note(socket, testing::Event::Queued(&packet));
+    testing::note(socket, &testing::Event::Queued(&packet));
     // SAFETY: The module's contract; the borrow ends with the statement.
-    unsafe { (&mut (*socket).packet_queue).push_back(packet) };
+    unsafe { (*socket).packet_queue.push_back(packet) };
 }
 
 /// The first packet of the send queue, or null.
@@ -147,8 +147,7 @@ pub(crate) fn send_packet(socket: *mut NetworkTCPSocketHandler, mut packet: Stat
 fn front(socket: *mut NetworkTCPSocketHandler) -> *mut State {
     // SAFETY: The module's contract; the borrow ends here, and the packet stays where it is while
     // nothing changes the queue.
-    unsafe { (&mut (*socket).packet_queue).front_mut() }
-        .map_or(std::ptr::null_mut(), |p| &raw mut *p)
+    unsafe { (*socket).packet_queue.front_mut() }.map_or(std::ptr::null_mut(), |p| &raw mut *p)
 }
 
 /// `SendPackets`: sends all the buffered packets out for this client. It stops when:
@@ -165,7 +164,7 @@ pub(crate) fn send_packets(
 ) -> Result<SendPacketsState, CloseConnection> {
     #[cfg(any(test, feature = "native-test-support"))]
     if closing_down {
-        testing::note(socket, testing::Event::ClosingDown);
+        testing::note(socket, &testing::Event::ClosingDown);
     }
     let sock = sock(socket);
     send_packets_by(socket, closing_down, |bytes| sock.send(bytes))
@@ -225,7 +224,7 @@ fn send_packets_by(
         if unsafe { (*p).remaining() } == 0 {
             /* Go to the next packet */
             // SAFETY: The module's contract; nothing names the packet any more.
-            drop(unsafe { (&mut (*socket).packet_queue).pop_front() });
+            drop(unsafe { (*socket).packet_queue.pop_front() });
         } else {
             return Ok(SendPacketsState::SPS_PARTLY_SENT);
         }
@@ -253,7 +252,7 @@ fn receive_packet_by(
     let cs = handler(socket);
     let new = || State::new_receive(TCP_MTU, packet::encoded_length_of_packet_size(), cs);
     // SAFETY: The module's contract; the packet stays where it is until it is taken below.
-    let p = unsafe { &raw mut *(&mut (*socket).packet_recv).get_or_insert_with(new) };
+    let p = unsafe { &raw mut *(*socket).packet_recv.get_or_insert_with(new) };
 
     // SAFETY: The module's contract; the partly received packet of the record, which only this
     // function reaches meanwhile. The same holds for each use of `p` below.
@@ -282,7 +281,7 @@ fn receive_packet_by(
             );
             return Err(CloseConnection);
         }
-        Ok((&mut (*socket).packet_recv).take())
+        Ok((*socket).packet_recv.take())
     }
 }
 
@@ -461,15 +460,16 @@ pub(crate) mod testing {
     pub(crate) fn observe(observer: Observer) {
         *OBSERVER.lock().expect("no observer panicked") = Some(observer);
     }
-    pub(super) fn note(socket: *mut NetworkTCPSocketHandler, event: Event<'_>) {
+    pub(super) fn note(socket: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
         // The lock ends first: an observer may send.
         let observer = *OBSERVER.lock().expect("no observer panicked");
         if let Some(observer) = observer {
-            observer(socket, &event);
+            observer(socket, event);
         }
     }
 
     /// Both ends of a connection within this machine, on a free port. The first does not block.
+    #[cfg(test)]
     pub(crate) fn connection() -> (Socket, TcpStream) {
         assert!(crate::network_core::network_core_initialize());
         let (stream, peer) = pair();
