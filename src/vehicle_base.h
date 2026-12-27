@@ -426,8 +426,6 @@ public:
 
 	virtual void SetDestTile(TileIndex tile) { this->StoreDestTile(tile); }
 
-	void UpdatePosition();
-
 	inline bool ServiceIntervalIsCustom() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsCustom); }
 
 	inline bool ServiceIntervalIsPercent() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsPercent); }

@@ -161,7 +161,7 @@ impl WindowRef {
     /// `rx` and `ry` are the horizontal and vertical resize of the window. If `reposition` is set,
     /// reposition the window to default location. For just resizing the window, use
     /// [`resize_window`] instead.
-    pub(crate) fn re_init(self, rx: i32, ry: i32, reposition: bool) {
+    pub fn re_init(self, rx: i32, ry: i32, reposition: bool) {
         let Some(root) = self.root() else { return };
         self.set_dirty(); // Mark whole current window as dirty.
 
