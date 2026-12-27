@@ -350,6 +350,8 @@ class Script:
     editor: bool = False
     # Files by name that lie beside the configuration file when the game starts.
     files: Mapping[str, str] = field(default_factory=dict)
+    # What the original must say about a NewGRF.
+    complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
     # Whether the game loads the save, or else starts at the title screen.
@@ -607,10 +609,18 @@ PICKER_GROUPS = (
 
 
 def favourites(group: str, *known: str) -> str:
-    """A group of `favs.cfg` with these favourites and with lines of every wrong form."""
+    """A group of `favs.cfg` with these favourites, two that no file has, and lines of every
+    wrong form. Each wrong line has a number of its own, so that reading it adds a favourite."""
     wrong = (
-        *("504B3133|50", "DEADBEEF|1", "504B313|1", "504B3133|+1", "504B3133|65536"),
-        *("504B31332", "504B3133|2x", "504G3133|1", "504B3133|", "|1"),
+        *("504B3133|50", "DEADBEEF|1", "504B313|60", "504B3133|+61", "504B3133|65598"),
+        *(
+            "504B313363",
+            "504B3133|64x",
+            "504G3133|65",
+            "504B3133|",
+            "|66",
+            "504B3133|-67",
+        ),
     )
     lines = "\n".join((*known, *wrong, known[0]))
     return f"[fav_{group}]\n{lines}\n"
@@ -2876,30 +2886,6 @@ industry_list = CTRL+SHIFT+J
         saveless=True,
         without=files.GRAPHICS_SETS,
     ),
-    # The object picker, with the objects of the first-party file: both of its buttons for views
-    # and sizes, each text of the callback, the three modes, favourites, badges and filters, and
-    # an object, an area and a diagonal one built. The preferences start with lines of every
-    # wrong form.
-    # The object picker, with the objects of the first-party file: both of its buttons for views
-    # and sizes, each text of the callback, the three modes, favourites, badges and filters, and
-    # an object, an area and a diagonal one built. The preferences start with lines of every
-    # wrong form.
-    # The object picker, with the objects of the first-party file: both of its buttons for views
-    # and sizes, each text of the callback, the three modes, favourites, badges and filters, and
-    # an object, an area and a diagonal one built. The preferences start with lines of every
-    # wrong form.
-    # The object picker, with the objects of the first-party file: both of its buttons for views
-    # and sizes, each text of the callback, the three modes, favourites, badges and filters, and
-    # an object, an area and a diagonal one built. The preferences start with lines of every
-    # wrong form.
-    # The object picker, with the objects of the first-party file: both of its buttons for views
-    # and sizes, each text of the callback, the three modes, favourites, badges and filters, and
-    # an object, an area and a diagonal one built. The preferences start with lines of every
-    # wrong form.
-    # The object picker, with the objects of the first-party file: both of its buttons for views
-    # and sizes, each text of the callback, the three modes, favourites, badges and filters, and
-    # an object, an area and a diagonal one built. The preferences start with lines of every
-    # wrong form.
     # The object picker, with the objects of the first-party file: each number of views, each text
     # of the callback, the three modes, favourites, badges and filters, and an object, an area and
     # a diagonal one built. The preferences start with lines of every wrong form.
@@ -2964,6 +2950,7 @@ industry_list = CTRL+SHIFT+J
         save=COMPANIES_SAVE,
         additions=Additions(),
         pickers="all",
+        complaints=("Callback 0x15C returned unknown/invalid result 0x401",),
         files={
             **CLEAR_CONSOLE,
             "favs.cfg": favourites("objects", "504B3133|1", "504b3133|2"),
@@ -3435,6 +3422,12 @@ def configuration_lines(run_dir: Path) -> list[str]:
     ]
 
 
+def complaints(run_dir: Path) -> list[str]:
+    """What a game said about faults of a NewGRF, without the time."""
+    log = (run_dir / "stderr.log").read_text(errors="replace").splitlines()
+    return [line.partition("dbg: ")[2] for line in log if "dbg: [grf:0]" in line]
+
+
 def favourite_groups(run_dir: Path) -> tuple[str, ...]:
     """The groups of the pickers in `favs.cfg`, in the order of the file."""
     path = run_dir / "favs.cfg"
@@ -3480,6 +3473,12 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     favourites = favourite_groups(run_dir)
     if (expected := SCRIPTS[name].favourites) and favourites != expected:
         problems.append(f"the original wrote the groups {favourites} to favs.cfg")
+    said = complaints(run_dir)
+    problems += [
+        f"the original did not say {complaint!r}"
+        for complaint in SCRIPTS[name].complaints
+        if not any(complaint in line for line in said)
+    ]
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -3530,6 +3529,8 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     parts["configuration"] = first_change(
         configuration_lines(reference), configuration_lines(candidate)
     )
+    if SCRIPTS[name].complaints:
+        parts["complaints"] = first_change(complaints(reference), complaints(candidate))
     if SCRIPTS[name].screenshots:
         parts["screenshots"] = screenshot_problem(reference, candidate)
     if differing := {part: found for part, found in parts.items() if found}:
