@@ -9,7 +9,7 @@
     "source_contract": "`DrawString` (src/gfx.cpp) returns the edge it drew to, which most callers ignore.",
     "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
     "reason": "The function is public for openttd-gui, so Clippy asks for `#[must_use]`, but callers ignore the result as in the original.",
-    "retiring_owner": "#736 (the crate openttd-gui)",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
     "retirement_condition": "With the function, or when no caller ignores the result."
   },
   {
@@ -22,7 +22,7 @@
     "source_contract": "`ScrollMainWindowToTile` (src/viewport.cpp) returns whether the view moved, which most callers ignore.",
     "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
     "reason": "The function is public for openttd-gui, so Clippy asks for `#[must_use]`, but callers ignore the result as in the original.",
-    "retiring_owner": "#736 (the crate openttd-gui)",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
     "retirement_condition": "With the function, or when no caller ignores the result."
   },
   {
@@ -35,7 +35,7 @@
     "source_contract": "`HandlePlacePushButton` (src/main_gui.cpp) returns whether the button is pressed, which the sign window ignores.",
     "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
     "reason": "The function is public for openttd-gui, so Clippy asks for `#[must_use]`, but callers ignore the result as in the original.",
-    "retiring_owner": "#736 (the crate openttd-gui)",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
     "retirement_condition": "With the function, or when no caller ignores the result."
   },
   {
@@ -48,7 +48,7 @@
     "source_contract": "`DoZoomInOutWindow` (src/main_gui.cpp) returns whether the zoom changed, which the extra viewport ignores.",
     "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
     "reason": "The function is public for openttd-gui, so Clippy asks for `#[must_use]`, but callers ignore the result as in the original.",
-    "retiring_owner": "#736 (the crate openttd-gui)",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
     "retirement_condition": "With the function, or when no caller ignores the result."
   },
   {
@@ -61,7 +61,7 @@
     "source_contract": "`Window::SetFocusedWidget` (src/window.cpp) returns whether the focus moved, which the sign window ignores.",
     "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
     "reason": "The function is public for openttd-gui, so Clippy asks for `#[must_use]`, but callers ignore the result as in the original.",
-    "retiring_owner": "#736 (the crate openttd-gui)",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
     "retirement_condition": "With the function, or when no caller ignores the result."
   },
   {
