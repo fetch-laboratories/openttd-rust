@@ -431,13 +431,13 @@ impl RailTypeInfoRef {
     }
 
     /// Store `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.
-    pub(crate) fn set_grffile(self, rtsg: u8, grffile: *const GRFFile) {
-        write_field!(self.0, grffile[usize::from(rtsg)], grffile);
+    pub(crate) fn set_grffile(self, rtsg: RailTypeSpriteGroup, grffile: *const GRFFile) {
+        write_field!(self.0, grffile[usize::from(rtsg.to_underlying())], grffile);
     }
 
     /// Store `RailTypeInfo::group[rtsg]`: sprite groups for resolving sprites.
-    pub(crate) fn set_group(self, rtsg: u8, group: *const SpriteGroup) {
-        write_field!(self.0, group[usize::from(rtsg)], group);
+    pub(crate) fn set_group(self, rtsg: RailTypeSpriteGroup, group: *const SpriteGroup) {
+        write_field!(self.0, group[usize::from(rtsg.to_underlying())], group);
     }
 
     /// `RailTypeInfo::badges`.

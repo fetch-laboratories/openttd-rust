@@ -332,13 +332,13 @@ impl RoadTypeInfoRef {
     }
 
     /// Store `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.
-    pub(crate) fn set_grffile(self, rotsg: u8, grffile: *const GRFFile) {
-        write_field!(self.0, grffile[usize::from(rotsg)], grffile);
+    pub(crate) fn set_grffile(self, rotsg: RoadTypeSpriteGroup, grffile: *const GRFFile) {
+        write_field!(self.0, grffile[usize::from(rotsg.to_underlying())], grffile);
     }
 
     /// Store `RoadTypeInfo::group[rotsg]`: sprite groups for resolving sprites.
-    pub(crate) fn set_group(self, rotsg: u8, group: *const SpriteGroup) {
-        write_field!(self.0, group[usize::from(rotsg)], group);
+    pub(crate) fn set_group(self, rotsg: RoadTypeSpriteGroup, group: *const SpriteGroup) {
+        write_field!(self.0, group[usize::from(rotsg.to_underlying())], group);
     }
 
     /// `RoadTypeInfo::badges`.
