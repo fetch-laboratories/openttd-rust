@@ -3013,6 +3013,7 @@ industry_list = CTRL+SHIFT+J
             "misc": {"language": "hebrew.lng"},
             "gui": {"graph_line_thickness": 5},
         },
+        files=CLEAR_CONSOLE,
     ),
     # Graphs whose time is in minutes, or in seconds. The tropics have 12 cargoes, one more
     # than a graph's list shows at its smallest size.
