@@ -625,7 +625,7 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
         let stack = unsafe { (*ro).callback_param1 } >> 8;
         assert!(stack < 2);
         let more = if stack == 0 { i32::MIN } else { 0 };
-        crate::newgrf_spritegroup::set_register(0x100, more | 71);
+        crate::newgrf_spritegroup::set_register(0x100, more | 0x47);
         let sprites = crate::newgrf_spritegroup::test_groups::result(1001 + stack, 1);
         crate::newgrf_spritegroup::ResolverResult::ResultSpriteGroup(sprites).into()
     }
@@ -676,31 +676,7 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     }
     crate::services_assert::isolate_test!(isolate_test_record);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
-    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
-    let shared = shared_over(&map);
-    leaves.shared = shared;
-    let id = crate::engine_type::EngineID::from_base(0);
-    let mut engine = helicopter_engine();
-    engine.info.misc_flags = crate::engine_type::EngineMiscFlags::from_element(
-        crate::engine_type::EngineMiscFlag::SpriteStack,
-    )
-    .base();
-    let engine: *mut _ = Box::leak(Box::new(engine));
-    crate::newgrf_vehicle::give_test_group(engine);
-    let pool = crate::test_kit::TestEngines::one(id, engine);
-    RESOLVER.set(crate::test_kit::leak(
-        crate::newgrf_vehicle::TEST_TABLE
-            .with_capabilities(crate::test_kit::leak(
-                crate::engine_capabilities::test_table_with_shared(shared).with_pool(pool),
-            ))
-            .with_shared(shared)
-            .with_sprite_groups(images),
-    ));
-    leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
-        engine_pool: pool,
-        newgrf: resolver,
-        ..crate::test_tables::VEHICLE
-    });
+    let leaves = helicopter_tables(shared_over(&map), images);
     bind_with_screen();
     observe_updates(see);
     let v = aircraft_of_parts(3);
@@ -727,16 +703,43 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     assert_eq!(PARTS.take().1, ["aircraft", "shadow", "rotor"]);
     assert_eq!(take_checks(), []);
 }
-/// An engine whose vehicles are helicopters.
-fn helicopter_engine() -> crate::engine::Lifecycle {
+/// The leaf table over `shared` of a helicopter of engine 0, whose file gives it a stack of the
+/// sprites that `images` answers.
+fn helicopter_tables(
+    shared: &'static Services,
+    images: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+) -> Leaves {
     use crate::vehicle_type::VehicleType;
+    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
+    leaves.shared = shared;
     let mut engine = crate::engine::Lifecycle::default();
     engine.r#type = VehicleType::VEH_AIRCRAFT;
     engine.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
     engine.vehicle_info = crate::engine::records::VehicleInfo {
         aircraft: crate::engine::records::AircraftVehicleInfo::default(),
     };
-    engine
+    engine.info.misc_flags = crate::engine_type::EngineMiscFlags::from_element(
+        crate::engine_type::EngineMiscFlag::SpriteStack,
+    )
+    .base();
+    let engine: *mut _ = Box::leak(Box::new(engine));
+    crate::newgrf_vehicle::give_test_group(engine);
+    let pool =
+        crate::test_kit::TestEngines::one(crate::engine_type::EngineID::from_base(0), engine);
+    RESOLVER.set(crate::test_kit::leak(
+        crate::newgrf_vehicle::TEST_TABLE
+            .with_capabilities(crate::test_kit::leak(
+                crate::engine_capabilities::test_table_with_shared(shared).with_pool(pool),
+            ))
+            .with_shared(shared)
+            .with_sprite_groups(images),
+    ));
+    leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
+        engine_pool: pool,
+        newgrf: resolver,
+        ..crate::test_tables::VEHICLE
+    });
+    leaves
 }
 /// A shared table over `map`, whose movement table reaches the same map.
 fn shared_over(map: &crate::map_func::fixture::TestMap) -> &'static Services {
