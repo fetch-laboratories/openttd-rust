@@ -7,9 +7,9 @@ use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_command::CommandQueue;
+use crate::network_core::NetworkSocketHandler;
 use crate::network_frame::SocketSync;
 use crate::network_tcp::NetworkTCPSocketHandler;
-use crate::packet::NetworkSocketHandler;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::strings_func::get_encoded_string;
@@ -19,7 +19,7 @@ use std::ffi::c_void;
 crate::abi::shared_records! {
     fn abi_record;
     "OpenTTDNetworkGameSocket" ["probe"] => pub struct GameSocket {
-        pub base: *mut NetworkSocketHandler => class,
+        pub base: *mut NetworkSocketHandler,
         pub game: *mut c_void,
         pub incoming: *mut CommandQueue,
         /// Client info related to this socket, which its destruction deletes.
@@ -413,17 +413,19 @@ fn receive_finish(
 
 /// The fields of a socket with no shell, for a test to set its own.
 #[cfg(test)]
-pub(crate) const TEST_SOCKET: GameSocket = GameSocket {
-    base: std::ptr::null_mut(),
-    game: std::ptr::null_mut(),
-    incoming: std::ptr::null_mut(),
-    info: std::ptr::null_mut(),
-    last_packet_ns: 0,
-    outgoing: std::ptr::null_mut(),
-    pending: false,
-    role: 0,
-    server: std::ptr::null_mut(),
-    status: 0,
-    sync: std::ptr::null_mut(),
-    tcp: std::ptr::null_mut(),
-};
+pub(crate) fn test_socket() -> GameSocket {
+    GameSocket {
+        base: crate::network_core::test_socket(),
+        game: std::ptr::null_mut(),
+        incoming: std::ptr::null_mut(),
+        info: std::ptr::null_mut(),
+        last_packet_ns: 0,
+        outgoing: std::ptr::null_mut(),
+        pending: false,
+        role: 0,
+        server: std::ptr::null_mut(),
+        status: 0,
+        sync: std::ptr::null_mut(),
+        tcp: std::ptr::null_mut(),
+    }
+}

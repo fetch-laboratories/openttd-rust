@@ -13,13 +13,14 @@
 #define NETWORK_CORE_GAME_INFO_H
 
 #include "config.h"
-#include "core.h"
+#include "packet.h"
 #include "../../newgrf_config.h"
 #include "../../timer/timer_game_calendar.h"
 #include "../../timer/timer_game_tick.h"
 #include "../../landscape_type.h"
-
-#include <unordered_map>
+#include "../../rust/network_game_ffi.h"
+#include "../../rust/owned_bytes.h"
+#include "../../rust/string_services.h"
 
 /*
  * NetworkGameInfo has several revisions which we still need to support on the
@@ -83,72 +84,31 @@
  *   1+       1       whether the server is dedicated (0 = no, 1 = yes)
  */
 
-/** The different types/ways a NewGRF can be serialized in the GameInfo since version 6. */
-enum NewGRFSerializationType {
-	NST_GRFID_MD5      = 0, ///< Unique GRF ID and MD5 checksum.
-	NST_GRFID_MD5_NAME = 1, ///< Unique GRF ID, MD5 checksum and name.
-	NST_LOOKUP_ID      = 2, ///< Unique ID into a lookup table that is sent before.
-	NST_END                 ///< The end of the list (period).
-};
+#include "abi-record-network_game_info.h"
+
+/** The game information that is sent from the server to the client: Rust's record, whose last two fields only the client uses. */
+using NetworkServerGameInfo = NetworkGameInfo;
+
+extern "C" {
+extern NetworkServerGameInfo _network_game_info; ///< Information about our game; Rust's (network_game_info.rs), read in place.
+}
 
 /**
- * The game information that is sent from the server to the client.
+ * Get the network version string used by this build.
+ * The returned string is guaranteed to be at most NETWORK_REVISION_LENGTH bytes including '\0' terminator.
  */
-struct NetworkServerGameInfo {
-	OwnedGRFConfigList grfconfig; ///< List of NewGRF files used
-	TimerGameCalendar::Date calendar_start; ///< When the game started.
-	TimerGameCalendar::Date calendar_date; ///< Current calendar date.
-	TimerGameTick::TickCounter ticks_playing; ///< Amount of ticks the game has been running unpaused.
-	uint16_t map_width;            ///< Map width
-	uint16_t map_height;           ///< Map height
-	std::string server_name;     ///< Server name
-	std::string server_revision; ///< The version number the server is using (e.g.: 'r304' or 0.5.0)
-	bool dedicated;              ///< Is this a dedicated server?
-	bool use_password;           ///< Is this server passworded?
-	uint8_t clients_on;             ///< Current count of clients on server
-	uint8_t clients_max;            ///< Max clients allowed on server
-	uint8_t companies_on;           ///< How many started companies do we have
-	uint8_t companies_max;          ///< Max companies allowed on server
-	uint8_t spectators_on;          ///< How many spectators do we have?
-	LandscapeType landscape;              ///< The used landscape
-	int gamescript_version;      ///< Version of the gamescript.
-	std::string gamescript_name; ///< Name of the gamescript.
-};
+inline std::string_view GetNetworkRevisionString() { return RustByteSpanView(openttd_rust_network_revision_string()); }
+/** Check if an game entry is compatible with our client. */
+inline void CheckGameCompatibility(NetworkGameInfo &ngi) { openttd_rust_network_check_game_compatibility(&ngi); }
 
 /**
- * The game information that is sent from the server to the clients
- * with extra information only required at the client side.
+ * Deserializes the NetworkGameInfo struct from the packet.
+ * @param p    the packet to read the data from.
+ * @param info the NetworkGameInfo to deserialize into.
+ * @param newgrf_lookup_table whether the NewGRFs may be indices in the Game Coordinator's lookup table.
  */
-struct NetworkGameInfo : NetworkServerGameInfo {
-	bool version_compatible;                        ///< Can we connect to this server or not? (based on server_revision)
-	bool compatible;                                ///< Can we connect to this server or not? (based on server_revision _and_ grf_match
-};
-
-/**
- * Container to hold the GRF identifier (GRF ID + MD5 checksum) and the name
- * associated with that NewGRF.
- */
-struct NamedGRFIdentifier {
-	GRFIdentifier ident; ///< The unique identifier of the NewGRF.
-	std::string name;    ///< The name of the NewGRF.
-};
-/** Lookup table for the GameInfo in case of #NST_LOOKUP_ID. */
-typedef std::unordered_map<uint32_t, NamedGRFIdentifier> GameInfoNewGRFLookupTable;
-
-extern NetworkServerGameInfo _network_game_info;
-
-std::string_view GetNetworkRevisionString();
-bool IsNetworkCompatibleVersion(std::string_view other);
-void CheckGameCompatibility(NetworkGameInfo &ngi);
-
-void FillStaticNetworkServerGameInfo();
-const NetworkServerGameInfo &GetCurrentNetworkServerGameInfo();
-
-void DeserializeGRFIdentifier(Packet &p, GRFIdentifier &grf);
-void DeserializeGRFIdentifierWithName(Packet &p, NamedGRFIdentifier &grf);
-void SerializeGRFIdentifier(Packet &p, const GRFIdentifier &grf);
-
-void DeserializeNetworkGameInfo(Packet &p, NetworkGameInfo &info, const GameInfoNewGRFLookupTable *newgrf_lookup_table = nullptr);
-void SerializeNetworkGameInfo(Packet &p, const NetworkServerGameInfo &info, bool send_newgrf_names = true);
+inline void DeserializeNetworkGameInfo(Packet &p, NetworkGameInfo &info, bool newgrf_lookup_table = false) { openttd_rust_network_game_info_deserialize(p.Record(), &info, newgrf_lookup_table); }
+/** Serializes the current NetworkServerGameInfo of this server to the packet. */
+inline void SerializeCurrentNetworkGameInfo(Packet &p, bool send_newgrf_names) { openttd_rust_network_game_info_serialize_current(p.Record(), send_newgrf_names); }
 
 #endif /* NETWORK_CORE_GAME_INFO_H */

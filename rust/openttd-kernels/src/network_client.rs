@@ -14,6 +14,7 @@ use crate::industrytype::NativeVec;
 use crate::network_base::ClientInfoRef;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_recv_text, packet_send, packet_send_string};
+use crate::network_game_info;
 use crate::network_internal::{NetworkJoinStatus, get_network_error_msg, network_text_message};
 use crate::network_server::{
     company_or_spectators, invalidate_client_list, name_of, network_make_client_name_unique,
@@ -21,6 +22,7 @@ use crate::network_server::{
 };
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, DestType, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
+use crate::newgrf_config::{FindGRFConfigMode, GRFIdentifier, find_grf_config, format_md5sum};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
 use crate::saveload::control::file_to_saveload;
@@ -58,14 +60,12 @@ crate::abi::service_table! {
         pub auth: extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
         /// Create the `authentication_handler` for a game password.
         pub auth_create: extern "C" fn(*mut c_void),
-        /// Whether `FindGRFConfig` has the `NewGRF` of this ID and checksum; logs one that is missing.
-        pub check_grf: extern "C" fn(u32, *const u8) -> bool,
         /// `ClearErrorMessages()`.
         pub clear_error_messages: extern "C" fn(),
         /// `ClientNetworkEmergencySave()`.
         pub emergency_save: extern "C" fn(),
-        /// Install the encryption handlers of both directions and drop the authentication.
-        pub enable_encryption: extern "C" fn(*mut c_void, *mut c_void, *mut c_void),
+        /// Drop the `authentication_handler`, whose encryption the socket now has.
+        pub enable_encryption: extern "C" fn(*mut c_void),
         /// `_network_join_bytes`.
         pub join_bytes: *mut u32,
         /// `_network_join_bytes_total`.
@@ -84,8 +84,6 @@ crate::abi::service_table! {
         pub map_release: extern "C" fn(*mut c_void),
         /// `_network_reconnect`.
         pub reconnect: *mut u8,
-        /// `GetNetworkRevisionString()`.
-        pub revision: extern "C" fn() -> crate::services::ByteSpan,
         /// `ShowClientList()`.
         pub show_client_list: extern "C" fn(),
         /// `ShowJoinStatusWindow()`.
@@ -172,7 +170,7 @@ static NETWORK_SERVER_NAME: GameState<NativeVec<u8>> = GameState::new(NativeVec:
 /// A packet of `kind` with no payload, sent to the server.
 fn send_empty(f: &FrameServices, kind: PacketGameType) -> NetworkRecvStatus {
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, kind);
+    let mut p = packet_new(my_client, kind);
     packet_send(f, my_client, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -191,8 +189,10 @@ pub(crate) fn send_join(s: &Services, f: &FrameServices) -> NetworkRecvStatus {
         WindowNumber::from(WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_JOIN),
     );
 
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_JOIN);
-    packet_send_string(&mut p, (s.revision)());
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_JOIN);
+    p.send_string(network_game_info::get_network_revision_string(
+        f.command.company.shared,
+    ));
     p.send_uint32(crate::rev::revision(f.command.company.shared).newgrf_version);
     packet_send(f, my_client, &mut p);
 
@@ -204,7 +204,7 @@ pub(crate) fn send_identify(s: &Services, f: &FrameServices) -> NetworkRecvStatu
     debug!(net, 9, "Client::SendIdentify()");
 
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_IDENTIFY);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_IDENTIFY);
     packet_send_string(
         &mut p,
         crate::owned_bytes::span(&settings_client().network.client_name),
@@ -251,7 +251,7 @@ pub(crate) fn send_error(f: &FrameServices, errorno: NetworkErrorCode) -> Networ
     );
 
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_ERROR);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_ERROR);
 
     p.send_uint8(errorno.to_underlying());
     packet_send(f, my_client, &mut p);
@@ -284,7 +284,7 @@ fn send_chat(
     );
 
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_CHAT);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_CHAT);
 
     p.send_uint8(action.to_underlying());
     p.send_uint8(r#type.to_underlying());
@@ -302,7 +302,7 @@ fn send_set_name(f: &FrameServices, name: &[u8]) -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendSetName()");
 
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_SET_NAME);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_SET_NAME);
 
     p.send_string(name);
     packet_send(f, my_client, &mut p);
@@ -315,7 +315,7 @@ fn send_rcon(f: &FrameServices, pass: &[u8], command: &[u8]) -> NetworkRecvStatu
     debug!(net, 9, "Client::SendRCon()");
 
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_RCON);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_RCON);
     p.send_string(pass);
     p.send_string(command);
     packet_send(f, my_client, &mut p);
@@ -328,7 +328,7 @@ fn send_move(f: &FrameServices, company: CompanyID) -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendMove(): company={}", company.base());
 
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_MOVE);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_MOVE);
     p.send_uint8(company.base());
     packet_send(f, my_client, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -380,7 +380,6 @@ pub(crate) fn receive_server_banned() -> NetworkRecvStatus {
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_ERROR`.
 pub(crate) fn receive_server_error(
     s: &Services,
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -411,7 +410,7 @@ pub(crate) fn receive_server_error(
         STR_NETWORK_ERROR_SERVER_ERROR,        // NETWORK_ERROR_NO_AUTHENTICATION_METHOD_AVAILABLE
     ];
 
-    let error = NetworkErrorCode::from_underlying(unsafe { packet::recv_uint8(p, f.packet) });
+    let error = NetworkErrorCode::from_underlying(unsafe { packet::recv_uint8(p) });
 
     debug!(
         net,
@@ -425,17 +424,12 @@ pub(crate) fn receive_server_error(
         .copied()
         .unwrap_or(STR_NETWORK_ERROR_LOSTCONNECTION);
     /* In case of kicking a client, we assume there is a kick message in the packet if we can read one byte */
-    if error == NetworkErrorCode::NETWORK_ERROR_KICKED
-        && unsafe { packet::can_read(p, f.packet, 1, false) }
-    {
+    if error == NetworkErrorCode::NETWORK_ERROR_KICKED && unsafe { packet::can_read(p, 1, false) } {
         // `Recv_string`'s `std::string`, short reasons in place.
         let mut message = crate::strings_type::EncodedBytes::default();
         unsafe {
             packet::recv_string_into(
-                packet::ReceiveContext {
-                    state: p,
-                    services: f.packet,
-                },
+                p,
                 crate::network_config::NETWORK_CHAT_LENGTH,
                 StringValidationSettings::from_element(
                     StringValidationSetting::ReplaceWithQuestionMark,
@@ -477,7 +471,6 @@ pub(crate) fn receive_server_error(
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_CHECK_NEWGRFS`.
 pub(crate) fn receive_server_check_newgrfs(
-    s: &Services,
     f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -486,14 +479,14 @@ pub(crate) fn receive_server_check_newgrfs(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let grf_count = u32::from(unsafe { packet::recv_uint8(p, f.packet) });
+    let grf_count = u32::from(unsafe { packet::recv_uint8(p) });
 
     debug!(
         net,
         9, "Client::Receive_SERVER_CHECK_NEWGRFS(): grf_count={}", grf_count
     );
 
-    let ret = check_newgrfs(f.packet, p, grf_count, s.check_grf);
+    let ret = check_newgrfs(p, grf_count);
 
     if ret == NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY {
         /* Start receiving the map */
@@ -527,9 +520,7 @@ pub(crate) fn receive_server_welcome(
     debug!(net, 9, "Client::status = AUTHORIZED");
     set_status(game, ServerStatus::STATUS_AUTHORIZED);
 
-    set_own_client_id(ClientID::from_underlying(unsafe {
-        packet::recv_uint32(p, f.packet)
-    }));
+    set_own_client_id(ClientID::from_underlying(unsafe { packet::recv_uint32(p) }));
 
     debug!(
         net,
@@ -545,7 +536,6 @@ pub(crate) fn receive_server_welcome(
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_WAIT`.
 pub(crate) fn receive_server_wait(
     s: &Services,
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -559,7 +549,7 @@ pub(crate) fn receive_server_wait(
     /* But... only now we set the join status to waiting, instead of requesting. */
     debug!(net, 9, "Client::join_status = WAITING");
     set_join_status(s, NetworkJoinStatus::NETWORK_JOIN_STATUS_WAITING);
-    unsafe { s.join_waiting.write(packet::recv_uint8(p, f.packet)) };
+    unsafe { s.join_waiting.write(packet::recv_uint8(p)) };
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,
         WindowNumber::from(WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_JOIN),
@@ -624,7 +614,6 @@ fn map_exists(s: &Services, game: *mut socket::GameSocket) -> bool {
 /// of the `savegame`.
 pub(crate) fn receive_server_map_begin(
     s: &Services,
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -640,7 +629,7 @@ pub(crate) fn receive_server_map_begin(
 
     (s.map_create)(socket::shell(game));
 
-    crate::network_frame::map_begin(unsafe { packet::recv_uint32(p, f.packet) });
+    crate::network_frame::map_begin(unsafe { packet::recv_uint32(p) });
 
     debug!(
         net,
@@ -667,7 +656,6 @@ pub(crate) fn receive_server_map_begin(
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_SIZE`.
 pub(crate) fn receive_server_map_size(
     s: &Services,
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -678,7 +666,7 @@ pub(crate) fn receive_server_map_size(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    unsafe { s.join_bytes_total.write(packet::recv_uint32(p, f.packet)) };
+    unsafe { s.join_bytes_total.write(packet::recv_uint32(p)) };
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,
         WindowNumber::from(WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_JOIN),
@@ -863,7 +851,6 @@ pub(crate) fn map_loaded(
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_ERROR_QUIT`.
 pub(crate) fn receive_server_error_quit(
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -871,7 +858,7 @@ pub(crate) fn receive_server_error_quit(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p, f.packet) });
+    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p) });
 
     debug!(
         net,
@@ -889,7 +876,7 @@ pub(crate) fn receive_server_error_quit(
             b"",
             StringParameterData::Integer(u64::from(
                 get_network_error_msg(NetworkErrorCode::from_underlying(unsafe {
-                    packet::recv_uint8(p, f.packet)
+                    packet::recv_uint8(p)
                 }))
                 .base(),
             )),
@@ -904,7 +891,6 @@ pub(crate) fn receive_server_error_quit(
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_QUIT`.
 pub(crate) fn receive_server_quit(
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -912,7 +898,7 @@ pub(crate) fn receive_server_quit(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p, f.packet) });
+    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p) });
 
     debug!(
         net,
@@ -948,7 +934,6 @@ pub(crate) fn receive_server_quit(
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_JOIN`.
 pub(crate) fn receive_server_join(
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -956,7 +941,7 @@ pub(crate) fn receive_server_join(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p, f.packet) });
+    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p) });
 
     debug!(
         net,
@@ -997,8 +982,8 @@ pub(crate) unsafe fn receive_server_client_info(
     // SAFETY: This function's contract.
     let (client_id, playas) = unsafe {
         (
-            ClientID::from_underlying(packet::recv_uint32(p, f.packet)),
-            CompanyID::from_base(packet::recv_uint8(p, f.packet)),
+            ClientID::from_underlying(packet::recv_uint32(p)),
+            CompanyID::from_base(packet::recv_uint8(p)),
         )
     };
 
@@ -1013,15 +998,15 @@ pub(crate) unsafe fn receive_server_client_info(
     // SAFETY: As above.
     let (name, public_key) = unsafe {
         (
-            packet_recv_text(f, p, crate::network_config::NETWORK_NAME_LENGTH),
-            packet_recv_text(f, p, crate::network_type::NETWORK_PUBLIC_KEY_LENGTH),
+            packet_recv_text(p, crate::network_config::NETWORK_NAME_LENGTH),
+            packet_recv_text(p, crate::network_type::NETWORK_PUBLIC_KEY_LENGTH),
         )
     };
 
     if status(game) < ServerStatus::STATUS_AUTHORIZED {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    if crate::network_frame::socket_has_quit(f, game) {
+    if crate::network_frame::socket_has_quit(game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
     }
     /* The server validates the name when receiving it from clients, so when it is wrong
@@ -1105,11 +1090,11 @@ pub(crate) unsafe fn receive_server_chat(
     // SAFETY: This function's contract.
     let (action, client_id, self_send, msg, data) = unsafe {
         (
-            NetworkAction::from_underlying(packet::recv_uint8(p, f.packet)),
-            ClientID::from_underlying(packet::recv_uint32(p, f.packet)),
-            packet::recv_bool(p, f.packet),
-            packet_recv_text(f, p, crate::network_config::NETWORK_CHAT_LENGTH),
-            packet::recv_uint64(p, f.packet),
+            NetworkAction::from_underlying(packet::recv_uint8(p)),
+            ClientID::from_underlying(packet::recv_uint32(p)),
+            packet::recv_bool(p),
+            packet_recv_text(p, crate::network_config::NETWORK_CHAT_LENGTH),
+            packet::recv_uint64(p),
         )
     };
 
@@ -1176,7 +1161,6 @@ fn is_valid_console_colour(colour: TextColour) -> bool {
 /// `game` is the live client socket and `p` the packet being handled.
 #[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_server_external_chat(
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -1188,10 +1172,10 @@ pub(crate) unsafe fn receive_server_external_chat(
     // SAFETY: This function's contract.
     let (source, colour, user, msg) = unsafe {
         (
-            packet_recv_text(f, p, length),
-            TextColour::from_underlying(packet::recv_uint16(p, f.packet)),
-            packet_recv_text(f, p, length),
-            packet_recv_text(f, p, length),
+            packet_recv_text(p, length),
+            TextColour::from_underlying(packet::recv_uint16(p)),
+            packet_recv_text(p, length),
+            packet_recv_text(p, length),
         )
     };
 
@@ -1224,7 +1208,6 @@ pub(crate) unsafe fn receive_server_external_chat(
 /// `game` is the live client socket and `p` the packet being handled.
 #[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_server_rcon(
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -1235,14 +1218,14 @@ pub(crate) unsafe fn receive_server_rcon(
     debug!(net, 9, "Client::Receive_SERVER_RCON()");
 
     // SAFETY: This function's contract.
-    let colour_code = TextColour::from_underlying(unsafe { packet::recv_uint16(p, f.packet) });
+    let colour_code = TextColour::from_underlying(unsafe { packet::recv_uint16(p) });
     if !is_valid_console_colour(colour_code) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
     // SAFETY: As above.
     let rcon_out =
-        unsafe { packet_recv_text(f, p, crate::network_config::NETWORK_RCONCOMMAND_LENGTH) };
+        unsafe { packet_recv_text(p, crate::network_config::NETWORK_RCONCOMMAND_LENGTH) };
 
     crate::console_func::iconsole_print(colour_code, &rcon_out);
 
@@ -1267,8 +1250,8 @@ pub(crate) unsafe fn receive_server_move(
     // SAFETY: This function's contract.
     let (client_id, company_id) = unsafe {
         (
-            ClientID::from_underlying(packet::recv_uint32(p, f.packet)),
-            CompanyID::from_base(packet::recv_uint8(p, f.packet)),
+            ClientID::from_underlying(packet::recv_uint32(p)),
+            CompanyID::from_base(packet::recv_uint8(p)),
         )
     };
 
@@ -1310,7 +1293,6 @@ pub(crate) unsafe fn receive_server_move(
     reason = "reads the packet being handled and stores to the serialized statics"
 )]
 pub(crate) unsafe fn receive_server_config_update(
-    f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -1319,9 +1301,9 @@ pub(crate) unsafe fn receive_server_config_update(
     }
 
     // SAFETY: This function's contract.
-    let max_companies = unsafe { packet::recv_uint8(p, f.packet) };
+    let max_companies = unsafe { packet::recv_uint8(p) };
     // SAFETY: As above.
-    let name = unsafe { packet_recv_text(f, p, crate::network_config::NETWORK_NAME_LENGTH) };
+    let name = unsafe { packet_recv_text(p, crate::network_config::NETWORK_NAME_LENGTH) };
     // SAFETY: The game-state mutex serializes both statics, and no view of the old name is read
     // after this.
     unsafe {
@@ -1518,11 +1500,8 @@ pub unsafe extern "C" fn openttd_rust_network_client_send_rcon(
 /// another company.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_client_request_move(company_id: u8) {
-    send_move(
-        crate::command_post::network_frame(),
-        CompanyID::from_base(company_id),
-    );
+pub extern "C" fn openttd_rust_network_client_request_move(company_id: CompanyID) {
+    send_move(crate::command_post::network_frame(), company_id);
 }
 
 /// `NetworkIsValidClientName` for C++.
@@ -1547,10 +1526,10 @@ pub extern "C" fn openttd_rust_network_validate_our_client_name() -> u8 {
 /// client.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_can_join_company(company_id: u8) -> u8 {
+pub extern "C" fn openttd_rust_network_can_join_company(company_id: CompanyID) -> u8 {
     u8::from(
         ClientInfoRef::get_by_client_id(own_client_id())
-            .is_some_and(|info| info.can_join_company(CompanyID::from_base(company_id))),
+            .is_some_and(|info| info.can_join_company(company_id)),
     )
 }
 
@@ -1659,7 +1638,7 @@ pub(crate) fn close_connection(
 
     native_assert!((f.tcp.valid)(socket::tcp(game)));
 
-    if !crate::network_frame::socket_has_quit(f, game) {
+    if !crate::network_frame::socket_has_quit(game) {
         debug!(
             net,
             3,
@@ -1707,7 +1686,7 @@ pub(crate) fn client_error(
 
     /* We just want to close the connection.. */
     if res == NetworkRecvStatus::NETWORK_RECV_STATUS_CLOSE_QUERY {
-        unsafe { (f.packet.mark_closed)(socket::base(game)) };
+        crate::network_core::mark_closed(socket::base(game));
         close_connection(s, f, game, res);
         (f.lifecycle.set_networking)(false);
 
@@ -1845,23 +1824,26 @@ pub extern "C" fn openttd_rust_network_client_connected(s: &Services, f: &FrameS
     network_client_connected(s, f);
 }
 
-/// The `Receive_SERVER_CHECK_NEWGRFS` loop over `grf_count` identifiers; `find` is the native
-/// `FindGRFConfig(FGCM_EXACT)` lookup with its not-found debug line.
-fn check_newgrfs(
-    services: &packet::Services,
-    p: *mut PacketState,
-    mut grf_count: u32,
-    find: extern "C" fn(u32, *const u8) -> bool,
-) -> NetworkRecvStatus {
+/// The `Receive_SERVER_CHECK_NEWGRFS` loop over `grf_count` identifiers.
+fn check_newgrfs(p: *mut PacketState, mut grf_count: u32) -> NetworkRecvStatus {
     let mut ret = NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
 
     /* Check all GRFs */
     while grf_count > 0 {
-        let c = unsafe { crate::network_game_info::deserialize_grf_identifier(p, services) };
+        let mut c = GRFIdentifier::new();
+        unsafe { network_game_info::deserialize_grf_identifier(p, &mut c) };
 
         /* Check whether we know this GRF */
-        if !find(c.grfid, c.md5sum.as_ptr()) {
+        let f = find_grf_config(c.grfid, FindGRFConfigMode::FGCM_EXACT, Some(&c.md5sum), 0);
+        if f.is_null() {
             /* We do not know this GRF, bail out of initialization */
+            debug!(
+                grf,
+                0,
+                "NewGRF {:08X} not found; checksum {}",
+                c.grfid.swap_bytes(),
+                Bytes(&format_md5sum(&c.md5sum))
+            );
             ret = NetworkRecvStatus::NETWORK_RECV_STATUS_NEWGRF_MISMATCH;
         }
         grf_count -= 1;
@@ -1910,17 +1892,13 @@ mod tests {
             CALLS.with_borrow_mut(|calls| calls.push((take(), *effect)));
         }
         installed();
-        let f = FrameServices {
-            packet: packet::test_services(),
-            ..crate::test_tables::NETWORK_FRAME
-        };
         let mut game = socket::GameSocket {
             status: ServerStatus::STATUS_AUTHORIZED.0,
-            ..socket::TEST_SOCKET
+            ..socket::test_socket()
         };
         let game = &raw mut game;
         let packet = |client_id: u32, error: u8| {
-            let mut p = PacketState::new(100, std::ptr::null_mut());
+            let mut p = PacketState::new(100, crate::network_core::test_socket());
             p.send_bytes(&client_id.to_le_bytes());
             p.send_bytes(&[error]);
             p
@@ -1953,7 +1931,7 @@ mod tests {
 
         named();
         let mut p = packet(5, NetworkErrorCode::NETWORK_ERROR_KICKED.to_underlying());
-        receive_server_error_quit(&f, game, &raw mut p);
+        receive_server_error_quit(game, &raw mut p);
         assert_eq!(p.position, 5);
         assert_eq!(
             calls(),
@@ -1963,12 +1941,12 @@ mod tests {
             ]
         );
         let mut p = packet(5, NetworkErrorCode::NETWORK_ERROR_KICKED.to_underlying());
-        receive_server_error_quit(&f, game, &raw mut p);
+        receive_server_error_quit(game, &raw mut p);
         assert_eq!(p.position, 4);
         assert_eq!(calls(), [(Vec::new(), client_list)]);
 
         named();
-        receive_server_quit(&f, game, &mut packet(5, 0));
+        receive_server_quit(game, &mut packet(5, 0));
         assert_eq!(
             calls(),
             [
@@ -1976,7 +1954,7 @@ mod tests {
                 (Vec::new(), client_list)
             ]
         );
-        receive_server_quit(&f, game, &mut packet(5, 0));
+        receive_server_quit(game, &mut packet(5, 0));
         assert_eq!(calls(), [(Vec::new(), client_list)]);
         crate::window_func::testing::observe(None);
     }
@@ -2003,13 +1981,9 @@ mod tests {
             ..crate::test_tables::COMMAND_POST
         }));
         installed();
-        let f = FrameServices {
-            packet: packet::test_services(),
-            ..crate::test_tables::NETWORK_FRAME
-        };
         let mut game = socket::GameSocket {
             status: ServerStatus::STATUS_AUTHORIZED.0,
-            ..socket::TEST_SOCKET
+            ..socket::test_socket()
         };
         crate::network_base::testing::client(5, b"n\xC3\xA4me", CompanyID::COMPANY_SPECTATOR);
         take();
@@ -2024,9 +1998,9 @@ mod tests {
             ),
             (6, Vec::new()),
         ] {
-            let mut p = PacketState::new(100, std::ptr::null_mut());
+            let mut p = PacketState::new(100, crate::network_core::test_socket());
             p.send_bytes(&client_id.to_le_bytes());
-            receive_server_join(&f, &raw mut game, &raw mut p);
+            receive_server_join(&raw mut game, &raw mut p);
             assert_eq!(take(), expected, "client {client_id}");
         }
     }
@@ -2040,35 +2014,15 @@ mod tests {
     fn server_error_shows_the_original_string_and_kick_detail() {
         use crate::news_func::testing::{Effect, Param, encoded, take};
         use crate::table::strings;
-        let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            ..crate::test_tables::MOVEMENT
-        }));
-        let shared = Box::leak(Box::new(crate::services::Services {
-            movement,
-            ..crate::test_tables::SHARED
-        }));
-        let company = Box::leak(Box::new(crate::company::Services {
-            shared,
-            ..crate::test_tables::COMPANY
-        }));
-        let command = Box::leak(Box::new(crate::network_command::Services {
-            company,
-            ..crate::test_tables::NETWORK_COMMAND
-        }));
-        let f = FrameServices {
-            command,
-            packet: packet::test_services(),
-            ..crate::test_tables::NETWORK_FRAME
-        };
         let mut game = socket::GameSocket {
             status: ServerStatus::STATUS_JOIN.0,
-            ..crate::network_socket::TEST_SOCKET
+            ..crate::network_socket::test_socket()
         };
         let game = &raw mut game;
         let receive = |bytes: &[u8]| {
-            let mut p = PacketState::new(100, std::ptr::null_mut());
+            let mut p = PacketState::new(100, crate::network_core::test_socket());
             p.send_bytes(bytes);
-            let status = receive_server_error(&Services::TEST_TABLE, &f, game, &raw mut p);
+            let status = receive_server_error(&Services::TEST_TABLE, game, &raw mut p);
             assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR);
             p.position
         };
@@ -2126,34 +2080,42 @@ mod tests {
         assert_eq!(take(), [shown(kick, detail(b"b?ye"))]);
     }
 
+    /// Two scanned `NewGRFs` have the same checksum. A checksum that the packet does not hold is not
+    /// the previous one's, so the second is not found.
     #[test]
     fn each_newgrf_checksum_starts_empty() {
         extern "C" fn no_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("a native assertion failed");
         }
-        extern "C" fn check(id: u32, hash: *const u8) -> bool {
-            let hash = unsafe { std::slice::from_raw_parts(hash, crate::md5::MD5_HASH_BYTES) };
-            match id {
-                7 => {
-                    assert_eq!(hash, [42; 16]);
-                    true
-                }
-                8 => {
-                    assert_eq!(hash, [0; 16]);
-                    false
-                }
-                _ => panic!("unexpected NewGRF"),
-            }
-        }
         crate::services_assert::isolate_test!(isolate_test_check, no_failure);
-        let mut p = PacketState::new(100, std::ptr::null_mut());
-        p.send_bytes(&7_u32.to_le_bytes());
-        p.send_bytes(&[42; 16]);
-        p.send_bytes(&8_u32.to_le_bytes());
+        let all = crate::newgrf_config::openttd_rust_all_grfs();
+        for grfid in [7, 8] {
+            let mut c = crate::newgrf_config::GRFConfig::new(crate::industrytype::NativeVec::new());
+            c.ident = GRFIdentifier {
+                grfid,
+                md5sum: [42; crate::md5::MD5_HASH_BYTES],
+            };
+            crate::newgrf_config::insert_grf_config(all, 0, crate::newgrf_config::new_config(c));
+        }
+        let check = |ids: &[u32], checksums: usize| {
+            let mut p = PacketState::new(100, crate::network_core::test_socket());
+            for (i, id) in ids.iter().enumerate() {
+                p.send_bytes(&id.to_le_bytes());
+                if i < checksums {
+                    p.send_bytes(&[42; 16]);
+                }
+            }
+            let status = check_newgrfs(&raw mut p, u32::try_from(ids.len()).unwrap());
+            (status, p.position)
+        };
         assert_eq!(
-            check_newgrfs(packet::test_services(), &raw mut p, 2, check),
-            NetworkRecvStatus::NETWORK_RECV_STATUS_NEWGRF_MISMATCH
+            check(&[7, 8], 2),
+            (NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY, 40)
         );
-        assert_eq!(p.position, 24);
+        assert_eq!(
+            check(&[7, 8], 1),
+            (NetworkRecvStatus::NETWORK_RECV_STATUS_NEWGRF_MISMATCH, 24)
+        );
+        crate::newgrf_config::clear_grf_config_list(all);
     }
 }

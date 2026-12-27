@@ -27,6 +27,7 @@ pub(crate) enum Resume {
     DisconnectSend(usize, bool),
     RebootSend(usize),
     DisconnectEnd,
+    ShutDownEnd,
     JoinEnd,
     ServerStart,
     ReconnectEnd,
@@ -242,8 +243,9 @@ impl Actions {
                     self,
                 ),
                 Resume::DisconnectEnd => {
-                    crate::network_lifecycle::disconnect_end(network.lifecycle);
+                    crate::network_lifecycle::disconnect_end();
                 }
+                Resume::ShutDownEnd => crate::network_lifecycle::shut_down_end(),
                 Resume::JoinEnd => crate::network_lifecycle::join_end(network.lifecycle, network),
                 Resume::ServerStart => {
                     let _ = crate::network_lifecycle::server_start_after_close(
@@ -365,7 +367,6 @@ impl Actions {
                 && (session.failed)(frame)
             {
                 if unsafe { !(*self.0).packet.is_null() } {
-                    (network.dispatch.packet_end)(frame);
                     self.drop_packet();
                 }
                 unsafe {

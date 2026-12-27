@@ -132,10 +132,9 @@ bool NetworkTCPSocketHandler::CanSendReceive()
 const OpenTTDNetworkTcpServices &GetRustNetworkTcpServices() noexcept
 {
 	static const OpenTTDNetworkTcpServices services{
-		.base_socket = [](NetworkTCPSocketHandler *s) noexcept -> NetworkSocketHandler * { return s; },
+		.base_socket = [](NetworkTCPSocketHandler *s) noexcept -> OpenTTDNetworkSocketHandler * { return s; },
 		.can_send_receive = [](NetworkTCPSocketHandler *s) noexcept { return s->CanSendReceive(); },
 		.now = []() noexcept -> int64_t { return std::chrono::steady_clock::now().time_since_epoch().count(); },
-		.packet = &Packet::Services(),
 		.packet_delete_shell = Packet::DeleteShell,
 		.packet_enqueue = [](NetworkTCPSocketHandler *s, OpenTTDPacketState *p) noexcept { s->SendPreparedPacket(*p); },
 		.packet_record = [](Packet *p) noexcept { return p->Record(); },

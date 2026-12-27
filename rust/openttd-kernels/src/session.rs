@@ -38,7 +38,6 @@ use crate::network_action::{Actions, Resume};
 use crate::network_client::MapReader;
 use crate::network_command::CommandCallback;
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
-use crate::raw_field::{read_field, write_field};
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::{self, Operation, file_to_saveload};
 use crate::services::ByteSpan;
@@ -126,6 +125,8 @@ pub struct Services {
     pub clock: *const crate::timer_game_common::ClockServices,
     /// The companies' table.
     pub company: *const crate::company::Services,
+    /// The disasters' table of their timer.
+    pub disaster: *const crate::disaster::Services,
     /// The engine loader's table, for `EngineOverrideManager::ResetToCurrentNewGRFConfig`.
     pub engines: *const crate::engine_loading::Services,
     /// The station links of `OnTick_Station`.
@@ -138,6 +139,8 @@ pub struct Services {
     pub shared: *const crate::services::Services,
     /// The stations' table of `OnTick_Station`.
     pub station: *const crate::station_service::World,
+    /// The subsidies' table of their timer.
+    pub subsidy: *const crate::subsidy::Services,
     /// The towns' table of `OnTick_Town`.
     pub town: *const crate::town::Leaves,
     /// The trees' table of `OnTick_Trees`.
@@ -156,16 +159,12 @@ pub struct Services {
     pub autosave_frequency: extern "C" fn(bool),
     /// `FixTitleGameZoom()`.
     pub fix_title_zoom: extern "C" fn(),
-    /// `GenerateSavegameId()`.
-    pub generate_id: extern "C" fn(),
     /// `VideoDriver::GetInstance()->HasGUI()`.
     pub has_gui: extern "C" fn() -> bool,
     /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
     pub leave_survey: extern "C" fn(),
     /// `MusicLoop()`.
     pub music: extern "C" fn(),
-    /// `_network_available`.
-    pub network_available: extern "C" fn() -> bool,
     /// `NetworkBackgroundLoop()`.
     pub network_background: extern "C" fn(),
     /// `NewsLoop()`.
@@ -216,10 +215,6 @@ pub struct Services {
     pub world_frame_begin: extern "C" fn(*mut WorldFrameStorage) -> *mut crate::genworld::Frame,
     /// Move the world generation frame's exception to the session frame and destroy it.
     pub world_frame_end: extern "C" fn(*mut Frame, *mut crate::genworld::Frame, u8) -> bool,
-    /// Construct the world setup frame in the session frame.
-    pub world_setup_begin: extern "C" fn(*mut Frame) -> *mut crate::genworld::SetupFrame,
-    /// Move the world setup frame's cancellation to the session frame and destroy it.
-    pub world_setup_end: extern "C" fn(*mut Frame) -> bool,
 }
 impl Services {
     /// The companies' table.
@@ -272,26 +267,18 @@ impl Services {
     }
 }
 
-/// The three globals of `openttd.h`, which C++ aliases in place (`OpenTTDSessionState`).
-#[expect(
-    clippy::struct_field_names,
-    reason = "`_game_mode`, `_switch_mode` and `_pause_mode` (openttd.h)"
-)]
-#[repr(C)]
-pub struct State {
-    /// `_game_mode`.
-    pub game_mode: GameMode,
-    /// `_switch_mode`: the next mainloop command.
-    pub switch_mode: SwitchMode,
-    /// `_pause_mode`: the current pause mode.
-    pub pause_mode: PauseModes,
-}
-/// `_game_mode`, `_switch_mode` and `_pause_mode`.
-static STATE: GameState<State> = GameState::new(State {
-    game_mode: GameMode::GM_MENU,
-    switch_mode: SwitchMode::SM_NONE,
-    pause_mode: PauseModes::from_base(0),
-});
+/// `_game_mode`.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_game_mode")]
+static GAME_MODE: GameState<GameMode> = GameState::new(GameMode::GM_MENU);
+/// `_switch_mode`: the next mainloop command.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_switch_mode")]
+static SWITCH_MODE: GameState<SwitchMode> = GameState::new(SwitchMode::SM_NONE);
+/// `_pause_mode`: the current pause mode.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_pause_mode")]
+static PAUSE_MODE: GameState<PauseModes> = GameState::new(PauseModes::from_base(0));
 /// `_request_newgrf_scan`.
 static REQUEST_NEWGRF_SCAN: GameState<bool> = GameState::new(false);
 /// `_request_newgrf_scan_callback`.
@@ -395,66 +382,54 @@ pub unsafe extern "C" fn openttd_rust_savegame_id(length: *mut usize) -> *const 
     }
 }
 
-/// `_game_session_stats.savegame_id = id`, the `length` bytes at `data`.
-///
-/// # Safety
-/// `data` holds `length` readable bytes, or is null when `length` is 0.
-#[expect(
-    unsafe_code,
-    reason = "the serialized savegame ID and the caller's bytes"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_savegame_id(data: *const u8, length: usize) {
-    // SAFETY: The module's contract serializes the static; the caller's bytes are readable.
-    unsafe {
-        let id = &mut *savegame_id();
-        id.clear();
-        id.extend_from_slice(crate::game_state::ffi_slice(data, length));
-    }
+/// `_game_session_stats.savegame_id = id`.
+#[expect(unsafe_code, reason = "the serialized savegame ID")]
+pub(crate) fn set_savegame_id(id: &[u8]) {
+    // SAFETY: The module's contract serializes the static; the borrow ends here.
+    let savegame_id = unsafe { &mut *savegame_id() };
+    savegame_id.clear();
+    savegame_id.extend_from_slice(id);
 }
 
-/// The storage C++ aliases as `_game_mode`, `_switch_mode` and `_pause_mode`.
-#[expect(unsafe_code, reason = "exports the storage under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_storage() -> *mut State {
-    STATE.get()
-}
 /// `_game_mode`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn game_mode() -> GameMode {
-    read_field!(STATE.get(), game_mode)
+    // SAFETY: The module's contract; the load takes no reference.
+    unsafe { GAME_MODE.get().read() }
 }
 /// `_game_mode = value`; one field-sized store.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_game_mode(value: GameMode) {
-    write_field!(STATE.get(), game_mode, value);
+    // SAFETY: As for the load.
+    unsafe { GAME_MODE.get().write(value) }
 }
 /// `_switch_mode`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn switch_mode() -> SwitchMode {
-    read_field!(STATE.get(), switch_mode)
+    // SAFETY: The module's contract; the load takes no reference.
+    unsafe { SWITCH_MODE.get().read() }
 }
 /// `_switch_mode = value`; one field-sized store.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_switch_mode(value: SwitchMode) {
-    write_field!(STATE.get(), switch_mode, value);
+    // SAFETY: As for the load.
+    unsafe { SWITCH_MODE.get().write(value) }
 }
 /// `_pause_mode`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn pause_mode() -> PauseModes {
-    read_field!(STATE.get(), pause_mode)
-}
-/// The address of `_pause_mode`, for the savegame.
-pub(crate) fn pause_mode_storage() -> *mut PauseModes {
-    STATE
-        .get()
-        .wrapping_byte_add(std::mem::offset_of!(State, pause_mode))
-        .cast()
+    // SAFETY: The module's contract; the load takes no reference.
+    unsafe { PAUSE_MODE.get().read() }
 }
 /// `_pause_mode = value`; one field-sized store.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_pause_mode(value: PauseModes) {
-    write_field!(STATE.get(), pause_mode, value);
+    // SAFETY: As for the load.
+    unsafe { PAUSE_MODE.get().write(value) }
+}
+/// The address of `_pause_mode`, for the savegame.
+pub(crate) fn pause_mode_storage() -> *mut PauseModes {
+    PAUSE_MODE.get()
 }
 
 /// `RequestNewGRFScan`: request a new `NewGRF` scan. This will be executed on the next
@@ -675,12 +650,6 @@ impl<'a> Session<'a> {
     pub(crate) fn script_unwind(&self) -> *mut crate::script_instance::ScriptUnwind {
         (self.s.script_unwind)(self.frame)
     }
-    /// `InitializeGame(size_x, size_y, true, true)`; `Err` when a script raised.
-    pub(crate) fn initialize_game(&self, size_x: u32, size_y: u32) -> Outcome {
-        let setup = (self.s.world_setup_begin)(self.frame);
-        (self.world().initialize)(setup, size_x, size_y, true);
-        complete((self.s.world_setup_end)(self.frame))
-    }
     /// Run `body` with a road command slot, built in the frame.
     pub(crate) fn with_road_slot(&self, body: impl FnOnce(*mut crate::road_cmd::CommandSlot)) {
         let tables = (self.s.vehicle_tick_begin)(self.frame);
@@ -884,20 +853,11 @@ impl<'a> Session<'a> {
             );
         }
 
-        self.check_engines_and_industries();
+        crate::engine::check_engines(self.world().engines());
+        crate::industry::check_industries(self.world().industry());
         mark_whole_screen_dirty();
         Ok(())
     }
-    /// `CheckEngines()` then `CheckIndustries()` of `MakeNewGameDone`.
-    #[expect(unsafe_code, reason = "the process-lifetime tables C++ binds")]
-    fn check_engines_and_industries(&self) {
-        let world = self.world();
-        // SAFETY: The module's contract: the process-lifetime tables C++ binds.
-        crate::engine::check_engines(unsafe { &*world.engines });
-        // SAFETY: As above.
-        crate::industry::check_industries(unsafe { &*world.industry });
-    }
-
     /// `MakeNewEditorWorldDone`.
     pub(crate) fn make_new_editor_world_done(&self) {
         crate::company::set_local_company(self.s.company(), CompanyID::OWNER_NONE);
@@ -995,7 +955,7 @@ impl<'a> Session<'a> {
              * generated map as it is quite likely to be started from a script.
              */
             debug!(net, 0, "Loading requested map failed; closing server.");
-            (self.world().set_exit)();
+            crate::openttd::set_exit_game(true);
             return Ok(false);
         }
 
@@ -1149,7 +1109,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_EDITOR => {
                 // Switch to scenario editor
                 self.make_new_editor_world()?;
-                (s.generate_id)();
+                crate::misc::generate_savegame_id();
 
                 self.update_social_integration(GameMode::GM_EDITOR);
             }
@@ -1177,7 +1137,7 @@ impl<'a> Session<'a> {
                 }
 
                 self.make_new_game(false, new_mode == SwitchMode::SM_NEWGAME)?;
-                (s.generate_id)();
+                crate::misc::generate_savegame_id();
 
                 self.update_social_integration(GameMode::GM_NORMAL);
             }
@@ -1186,7 +1146,7 @@ impl<'a> Session<'a> {
                 // Restart --> 'Random game' with current settings
                 // New Game --> 'Random game'
                 self.make_new_game(false, new_mode == SwitchMode::SM_NEWGAME)?;
-                (s.generate_id)();
+                crate::misc::generate_savegame_id();
 
                 self.update_social_integration(GameMode::GM_NORMAL);
             }
@@ -1226,7 +1186,7 @@ impl<'a> Session<'a> {
                 // Load a heightmap and start a new game from it with current settings
                 // Load a heightmap and start a new game from it
                 self.make_new_game(true, new_mode == SwitchMode::SM_START_HEIGHTMAP)?;
-                (s.generate_id)();
+                crate::misc::generate_savegame_id();
 
                 self.update_social_integration(GameMode::GM_NORMAL);
             }
@@ -1244,7 +1204,7 @@ impl<'a> Session<'a> {
                     1 << settings_game().game_creation.map_y.get(),
                     true,
                 )?;
-                (s.generate_id)();
+                crate::misc::generate_savegame_id();
                 mark_whole_screen_dirty();
 
                 self.update_social_integration(GameMode::GM_EDITOR);
@@ -1259,7 +1219,7 @@ impl<'a> Session<'a> {
                 };
                 if loaded {
                     crate::company::set_local_company(s.company(), CompanyID::OWNER_NONE);
-                    (s.generate_id)();
+                    crate::misc::generate_savegame_id();
                     settings_newgame()
                         .game_creation
                         .starting_year
@@ -1546,7 +1506,7 @@ impl<'a> Session<'a> {
         let s = self.s;
         if game_mode() == GameMode::GM_BOOTSTRAP {
             /* Check for UDP stuff */
-            if (s.network_available)() {
+            if crate::network_lifecycle::network_available() {
                 (s.network_background)();
             }
             return Ok(());
@@ -1558,16 +1518,13 @@ impl<'a> Session<'a> {
             let callback = unsafe { *REQUEST_NEWGRF_SCAN_CALLBACK.get() };
             let on_scanned =
                 (!callback.is_null()).then_some(|| (s.newgrfs_scanned)(self.frame, callback));
-            complete(crate::newgrf_config::scan_newgrf_files(
-                self.world(),
-                on_scanned,
-            ))?;
+            complete(crate::newgrf_config::scan_newgrf_files(on_scanned))?;
             unsafe {
                 *REQUEST_NEWGRF_SCAN.get() = false;
                 *REQUEST_NEWGRF_SCAN_CALLBACK.get() = std::ptr::null_mut();
             }
             /* In case someone closed the game during our scan, don't do anything else. */
-            if (self.world().exit_game)() {
+            if crate::openttd::exit_game() {
                 return Ok(());
             }
         }
@@ -1593,7 +1550,7 @@ impl<'a> Session<'a> {
     /// `SwitchToMode` resumes it.
     pub(crate) fn game_loop_switched(&self) -> Outcome {
         set_switch_mode(SwitchMode::SM_NONE);
-        if (self.world().exit_game)() {
+        if crate::openttd::exit_game() {
             return Ok(());
         }
         self.game_loop_network()
@@ -1605,7 +1562,7 @@ impl<'a> Session<'a> {
         crate::spritecache::increase_sprite_lru();
 
         /* Check for UDP stuff */
-        if (s.network_available)() {
+        if crate::network_lifecycle::network_available() {
             (s.network_background)();
         }
 
@@ -1624,7 +1581,6 @@ impl<'a> Session<'a> {
                 crate::network_lifecycle::reconnect(
                     s.network().lifecycle,
                     s.network(),
-                    s,
                     self.frame,
                     work,
                 );
@@ -1717,16 +1673,17 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDSessionFrameStorage" ["session"] => FrameStorage { storage, };
     "OpenTTDWorldFrameStorage" ["session"] => WorldFrameStorage { storage, };
-    "OpenTTDSessionState" ["session"] => State { game_mode, switch_mode, pause_mode, };
     "OpenTTDSessionServices" ["session"] => Services {
         clock,
         company,
+        disaster,
         engines,
         links,
         network,
         schedule,
         shared,
         station,
+        subsidy,
         town,
         trees,
         visits,
@@ -1737,11 +1694,9 @@ crate::abi::layouts! {
         ask_survey,
         autosave_frequency,
         fix_title_zoom,
-        generate_id,
         has_gui,
         leave_survey,
         music,
-        network_available,
         network_background,
         news,
         pause_query,
@@ -1767,8 +1722,6 @@ crate::abi::layouts! {
         vehicle_tick_begin,
         world_frame_begin,
         world_frame_end,
-        world_setup_begin,
-        world_setup_end,
     };
 }
 

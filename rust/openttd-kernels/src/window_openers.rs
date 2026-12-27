@@ -37,6 +37,26 @@ crate::abi::service_table! {
         pub iconsole_resize: extern "C" fn(*mut WindowRecord),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
+        /// `InitNewsItemStructs()`.
+        pub init_news_item_structs: extern "C" fn(),
+        /// `InitializeAirportGui()`.
+        pub initialize_airport_gui: extern "C" fn(),
+        /// `InitializeDockGui()`.
+        pub initialize_dock_gui: extern "C" fn(),
+        /// `InitializeGraphGui()`.
+        pub initialize_graph_gui: extern "C" fn(),
+        /// `InitializeMusic()`.
+        pub initialize_music: extern "C" fn(),
+        /// `InitializeObjectGui()`.
+        pub initialize_object_gui: extern "C" fn(),
+        /// `InitializeRailGui()`.
+        pub initialize_rail_gui: extern "C" fn(),
+        /// `InitializeRoadGui()`.
+        pub initialize_road_gui: extern "C" fn(),
+        /// `InitializeScriptGui()`.
+        pub initialize_script_gui: extern "C" fn(),
+        /// `NetworkInitChatMessage()`.
+        pub network_init_chat_message: extern "C" fn(),
         /// `NetworkReInitChatBoxSize()`.
         pub network_reinit_chat_box_size: extern "C" fn(),
         /// `ShowFirstError()`.

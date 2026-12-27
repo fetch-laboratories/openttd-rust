@@ -98,17 +98,13 @@ impl IntervalTimer {
     }
 
     /// `TimerManager<TimerGameRealtime>::RegisterTimer(*this)`.
-    #[expect(unsafe_code, reason = "registers this static's own members")]
     pub(crate) fn register(&'static self) {
-        // SAFETY: The members of a static live for the process.
-        unsafe {
-            openttd_rust_realtime_register(
-                std::ptr::from_ref(self).cast(),
-                self.period.get(),
-                self.elapsed.get(),
-                &raw const self.binding,
-            );
-        }
+        register_timer(
+            std::ptr::from_ref(self).cast(),
+            self.period.get(),
+            self.elapsed.get(),
+            &raw const self.binding,
+        );
     }
 
     /// `SetInterval`: set a new interval for the timer. `reset` is whether to reset the timer to
@@ -118,7 +114,7 @@ impl IntervalTimer {
         // SAFETY: The registered timer's live period; both members are serialised, and the timer
         // is in no set while its period changes.
         unsafe {
-            openttd_rust_realtime_unregister(std::ptr::from_ref(self).cast(), self.period.get());
+            unregister_timer(std::ptr::from_ref(self).cast(), self.period.get());
             self.period.get().write(interval);
         }
         self.register();
@@ -166,12 +162,8 @@ pub(crate) fn elapsed(delta: TElapsed, exception: *mut ConsoleException) -> bool
 }
 
 /// `TimerManager<TimerGameRealtime>::RegisterTimer`.
-///
-/// # Safety
-/// The addresses are the timer's members, which live until it unregisters.
-#[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
-pub unsafe extern "C" fn openttd_rust_realtime_register(
+fn register_timer(
     timer: *const c_void,
     period: *const TPeriod,
     elapsed: *mut TElapsed,
@@ -190,14 +182,39 @@ pub unsafe extern "C" fn openttd_rust_realtime_register(
 ///
 /// # Safety
 /// `period` is the registered timer's live period.
-#[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
+unsafe fn unregister_timer(timer: *const c_void, period: *const TPeriod) {
+    // SAFETY: The module's contract, and this function's for the period.
+    unsafe { (*TIMERS.get()).erase(timer as usize, period.read()) };
+}
+
+/// `TimerManager<TimerGameRealtime>::RegisterTimer` for C++.
+///
+/// # Safety
+/// The addresses are the timer's members, which live until it unregisters.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_realtime_register(
+    timer: *const c_void,
+    period: *const TPeriod,
+    elapsed: *mut TElapsed,
+    binding: *const TimerBinding,
+) {
+    register_timer(timer, period, elapsed, binding);
+}
+
+/// `TimerManager<TimerGameRealtime>::UnregisterTimer` for C++.
+///
+/// # Safety
+/// `period` is the registered timer's live period.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub unsafe extern "C" fn openttd_rust_realtime_unregister(
     timer: *const c_void,
     period: *const TPeriod,
 ) {
-    // SAFETY: The module's contract, and this function's for the period.
-    unsafe { (*TIMERS.get()).erase(timer as usize, period.read()) };
+    // SAFETY: This function's contract.
+    unsafe { unregister_timer(timer, period) };
 }
 
 crate::abi::layouts! {

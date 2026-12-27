@@ -108,47 +108,36 @@ static void RustBadVariantAccess() noexcept
 
 
 constinit const OpenTTDSharedServices _rust_shared_services{
-	/* Tables of other owners. */
+	.bad_variant_access = RustBadVariantAccess,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
+	.fatal_error = RustFatalError,
+	.local_company = RustLocalCompanyID,
 	.map = &_rust_map,
 	.movement = &_rust_movement_services,
+	.not_reached = [](const uint8_t *file, size_t length, uint32_t line) noexcept { RustNotReached(reinterpret_cast<const char *>(file), length, line); },
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
-	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
-	.snow_line_support = { .create = CreateSnowLine, .destroy = DestroySnowLine },
-	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
-	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
-	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
-	.vehicles = []() noexcept { return &GetRustVehicleServices(); },
-	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
-	/* Companies. */
-	.local_company = RustLocalCompanyID,
-	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
-	/* Game state and settings, read as values. */
 	.revision = []() noexcept {
 		static const OpenTTDRevision revision{
 			.newgrf_version = _openttd_newgrf_version,
 			.revision = {reinterpret_cast<const uint8_t *>(_openttd_revision.data()), _openttd_revision.size()},
 			.revision_hash = {reinterpret_cast<const uint8_t *>(_openttd_revision_hash.data()), _openttd_revision_hash.size()},
 			.revision_modified = _openttd_revision_modified,
+			.revision_tagged = _openttd_revision_tagged,
 		};
 		return &revision;
 	},
-	/* Pools. */
-	.station_pool = &_station_pool.descriptor,
-	.vehicle_pool = &_vehicle_pool.descriptor,
-	/* NewGRF files and callbacks. */
+	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
+	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
+	.snow_line_support = { .create = CreateSnowLine, .destroy = DestroySnowLine },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
-	/* Native library operations. */
-	.string_data = [](const void *ptr, size_t *length) noexcept {
-		const std::string &str = *static_cast<const std::string *>(ptr);
-		*length = str.size();
-		return reinterpret_cast<const uint8_t *>(str.data());
-	},
+	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
+	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
+	.station_pool = &_station_pool.descriptor,
+	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.utf8_length = RustUtf8Length,
-	/* Fatal and diagnostic paths. */
-	.bad_variant_access = RustBadVariantAccess,
-	.fatal_error = RustFatalError,
-	.not_reached = RustNotReached,
+	.vehicle_pool = &_vehicle_pool.descriptor,
+	.vehicles = []() noexcept { return &GetRustVehicleServices(); },
+	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
 };
 
 /* Rust's native_assert! follows this game's assert policy at build time (cargo feature native-assert). */

@@ -16,7 +16,6 @@
 class NetworkAuthenticationPasswordProvider;
 class NetworkAuthenticationAuthorizedKeyHandler;
 class RustAuthenticationClientHandler;
-struct OpenTTDPacketServices;
 struct OpenTTDPacketState;
 struct OpenTTDAuthHandler;
 struct OpenTTDAuthStream;

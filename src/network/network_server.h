@@ -29,7 +29,6 @@ protected:
 	std::string peer_public_key{}; ///< The public key of our client.
 
 
-	NetworkRecvStatus SendGameInfo();
 
 public:
 	/** Status of a client */

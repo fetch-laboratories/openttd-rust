@@ -9,8 +9,6 @@
 
 #include "../stdafx.h"
 
-#include "../strings_func.h"
-#include "../command_func.h"
 #include "../company_cmd.h"
 #include "../timer/timer_game_tick.h"
 #include "../timer/timer_game_economy.h"
@@ -20,25 +18,19 @@
 #include "network_server.h"
 #include "network_content.h"
 #include "core/http.h"
-#include "network_udp.h"
 #include "network_gamelist.h"
 #include "network_base.h"
 #include "network_coordinator.h"
 #include "network_crypto.h"
-#include "core/udp.h"
 #include "network_gui.h"
 #include "../console_func.h"
 #include "../core/random_func.hpp"
 #include "../window_func.h"
 #include "../company_func.h"
-#include "../company_base.h"
 #include "../landscape_type.h"
-#include "../rev.h"
 #include "../core/pool_func.hpp"
-#include "../gfx_func.h"
 #include "../error.h"
 #include "../misc_cmd.h"
-#include "../core/string_builder.hpp"
 #include "../rust/network_tcp_ffi.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
@@ -74,15 +66,12 @@ static RustRecordPoolBase _networkclientinfo_pool_base(PoolType::NetworkClient, 
 
 bool _networking;         ///< are we in networking mode?
 bool _network_server;     ///< network-server is active
-bool _network_available;  ///< is network mode available?
 bool _network_dedicated;  ///< are we a dedicated server?
 bool _is_network_server;  ///< Does this client wants to be a network-server?
 uint8_t _network_reconnect;             ///< Reconnect timeout
 
 /** The amount of clients connected */
 uint8_t _network_clients_connected = 0;
-
-extern std::string GenerateUid(std::string_view subject);
 
 /**
  * Return the client state given it's client-identifier
@@ -97,7 +86,6 @@ extern std::string GenerateUid(std::string_view subject);
 
 	return nullptr;
 }
-
 
 /* Rust owns the keys: it adds and removes them, and frees them (network_type.rs). */
 extern "C" {
@@ -133,20 +121,6 @@ bool NetworkAuthorizedKeys::Add(std::string_view key)
 bool NetworkAuthorizedKeys::Remove(std::string_view key)
 {
 	return openttd_rust_authorized_keys_remove(this, RustByteSpan(key)) != 0;
-}
-
-uint8_t NetworkSpectatorCount()
-{
-	uint8_t count = 0;
-
-	for (const NetworkClientInfo *ci : _networkclientinfo_pool.Iterate()) {
-		if (ci->client_playas == COMPANY_SPECTATOR) count++;
-	}
-
-	/* Don't count a dedicated server as spectator */
-	if (_network_dedicated) count--;
-
-	return count;
 }
 
 /* There was a non-recoverable error, drop back to the main menu with a nice
@@ -234,65 +208,11 @@ std::string_view ParseFullConnectionString(std::string_view connection_string, u
  * Resets the pools used for network clients, and the admin pool if needed.
  * @param close_admins Whether the admin pool has to be cleared as well.
  */
-static void InitializeNetworkPools(bool close_admins = true)
+static void InitializeNetworkPools(bool close_admins)
 {
 	PoolTypes to_clean{PoolType::NetworkClient};
 	if (close_admins) to_clean.Set(PoolType::NetworkAdmin);
 	PoolBase::Clean(to_clean);
-}
-
-
-/* Initializes the network (cleans sockets and stuff) */
-static void NetworkInitialize(bool close_admins = true)
-{
-	openttd_rust_network_initialize(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), close_admins);
-}
-
-/**
- * Query a server to fetch the game-info.
- * @param connection_string the address to query.
- */
-void NetworkQueryServer(std::string_view connection_string)
-{
-	if (!_network_available) return;
-
-	Debug(net, 9, "NetworkQueryServer(): connection_string={}", connection_string);
-
-	/* Mark the entry as refreshing, so the GUI can show the refresh is pending. */
-	NetworkGame *item = NetworkGameListAddItem(connection_string);
-	item->refreshing = true;
-
-	openttd_rust_tcp_connecter_create_query(RustByteSpan(connection_string));
-}
-
-/**
- * Validates an address entered as a string and adds the server to
- * the list. If you use this function, the games will be marked
- * as manually added.
- * @param connection_string The IP:port of the server to add.
- * @param manually Whether the enter should be marked as manual added.
- * @param never_expire Whether the entry can expire (removed when no longer found in the public listing).
- * @return The entry on the game list.
- */
-NetworkGame *NetworkAddServer(std::string_view connection_string, bool manually, bool never_expire)
-{
-	if (connection_string.empty()) return nullptr;
-
-	/* Ensure the item already exists in the list */
-	NetworkGame *item = NetworkGameListAddItem(connection_string);
-	if (item->info.server_name.empty()) {
-		ClearGRFConfigList(item->info.grfconfig);
-		item->info.server_name = connection_string;
-
-		UpdateNetworkGameWindow();
-
-		NetworkQueryServer(connection_string);
-	}
-
-	if (manually) item->manually = true;
-	if (never_expire) item->version = INT32_MAX;
-
-	return item;
 }
 
 /**
@@ -310,18 +230,6 @@ void GetBindAddresses(NetworkAddressList *addresses, uint16_t port)
 	if (addresses->empty()) {
 		addresses->emplace_back("", port);
 	}
-}
-
-/* Generates the list of manually added hosts from NetworkGame and
- * dumps them into the array _network_host_list. This array is needed
- * by the function that generates the config file. */
-void NetworkRebuildHostList()
-{
-	std::vector<OpenTTDByteSpan> hosts;
-	for (const auto &item : _network_game_list) {
-		if (item->manually) hosts.push_back(RustByteSpan(item->connection_string));
-	}
-	openttd_rust_string_list_assign(&_network_host_list, hosts.data(), hosts.size());
 }
 
 /**
@@ -344,7 +252,7 @@ bool NetworkClientConnectGame(std::string_view connection_string, CompanyID defa
 {
 	std::string resolved;
 	OpenTTDSessionFrame frame;
-	auto result = openttd_rust_network_connect_game(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), &GetRustSessionServices(), {reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_company.base(), &join_server_password, &resolved, &frame.network_actions);
+	auto result = openttd_rust_network_connect_game(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), {reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_company.base(), &join_server_password, &resolved, &frame.network_actions);
 	frame.Rethrow();
 	return result != 0;
 }
@@ -374,7 +282,7 @@ void NetworkBackgroundLoop()
 	QueryNetworkGameSocketHandler::SendReceive();
 	NetworkGameSocketHandler::ProcessDeferredDeletions();
 
-	NetworkBackgroundUDPLoop();
+	openttd_rust_network_background_udp_loop();
 }
 
 /** Replay commands.log; only with DEBUG_DUMP_COMMANDS. */
@@ -533,8 +441,6 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.connection = &GetRustNetworkConnectionServices(),
 		.dispatch = &GetRustNetworkDispatchServices(),
 		.lifecycle = &GetRustNetworkLifecycleServices(),
-		/* Execute script for, e.g. MOTD */
-		.packet = &Packet::Services(),
 		.query_close = [](void *game, uint8_t result) noexcept -> uint8_t { return static_cast<NetworkGameSocketHandler *>(game)->CloseConnection(static_cast<NetworkRecvStatus>(result)); },
 		.replay_commands = []() noexcept { NetworkReplayCommands(); },
 		.server_accept = [](OpenTTDSessionFrame *f, uint32_t client_id) noexcept {
@@ -559,7 +465,6 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.server_poll_end = [](OpenTTDSessionFrame *f) noexcept { f->socket_accept.reset(); f->socket_poll.reset(); },
 		.socket_delete = RustDeleteNetworkSocket,
 		.tcp = &GetRustNetworkTcpServices(),
-		.text_reset = [](void *text) noexcept { *static_cast<std::string *>(text) = {}; },
 	};
 	return services;
 }
@@ -574,34 +479,16 @@ bool CheckAbi_network_frame()
 /** This tries to launch the network for a given OS */
 void NetworkStartUp()
 {
-	Debug(net, 3, "Starting network");
-
-	/* Network is available */
-	_network_available = NetworkCoreInitialize();
 	_network_dedicated = false;
-
-	_network_game_info = {};
-
-	NetworkInitialize();
-	NetworkUDPInitialize();
-	Debug(net, 3, "Network online, multiplayer available");
-	openttd_rust_network_find_broadcast_ips();
-	std::string_view revision = GetNetworkRevisionString();
-	openttd_rust_http_initialize({reinterpret_cast<const uint8_t *>(revision.data()), revision.size()});
+	openttd_rust_network_start_up(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices());
 }
 
 /** This shuts the network down */
 void NetworkShutDown()
 {
-	NetworkDisconnect();
-	openttd_rust_http_uninitialize();
-	NetworkUDPClose();
-
-	Debug(net, 3, "Shutting down network");
-
-	_network_available = false;
-
-	NetworkCoreShutdown();
+	OpenTTDSessionFrame frame;
+	openttd_rust_network_shut_down(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), &frame.network_actions);
+	frame.Rethrow();
 }
 
 static_assert(CMD_RENAME_PRESIDENT == 63 && CMD_COMPANY_ALLOW_LIST_CTRL == 91 && CALCA_ADD == 0);
@@ -644,7 +531,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.coordinator_close_client = []() noexcept { _network_coordinator_client.CloseAllConnections(); },
 		.coordinator_close_server = []() noexcept { _network_coordinator_client.CloseConnection(); },
 		.coordinator_register = []() noexcept { _network_coordinator_client.Register(); },
-		.fill_game_info = []() noexcept { FillStaticNetworkServerGameInfo(); },
 		.initialize_pools = [](bool close_admins) noexcept { InitializeNetworkPools(close_admins); },
 		.join_connection = []() noexcept -> OpenTTDByteSpan { const auto &connection = _network_join.connection_string; return {reinterpret_cast<const uint8_t *>(connection.data()), connection.size()}; },
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
@@ -656,9 +542,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		},
 		.set_network_server = RustSetNetworkServer,
 		.set_networking = RustSetNetworking,
-		.udp_initialize = []() noexcept { NetworkUDPInitialize(); },
-		.udp_listen = []() noexcept { NetworkUDPServerListen(); },
-		.update_game_info = []() noexcept { NetworkServerUpdateGameInfo(); },
 	};
 	return services;
 }
@@ -679,13 +562,6 @@ const OpenTTDTcpConnecterServices &GetRustTcpConnecterServices() noexcept
 		.on_failure = [](TCPConnecter *connecter) noexcept { connecter->OnFailure(); },
 		.query_connected = [](intptr_t s, OpenTTDByteSpan connection_string) noexcept {
 			QueryNetworkGameSocketHandler::QueryServer(static_cast<SOCKET>(s), RustByteSpanView(connection_string));
-		},
-		.query_failed = [](OpenTTDByteSpan connection_string) noexcept {
-			NetworkGame *item = NetworkGameListAddItem(RustByteSpanView(connection_string));
-			item->status = NGLS_OFFLINE;
-			item->refreshing = false;
-
-			UpdateNetworkGameWindow();
 		},
 	};
 	return services;

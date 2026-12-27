@@ -89,12 +89,10 @@ const OpenTTDNetworkDispatchServices &GetRustNetworkDispatchServices() noexcept
 {
 	static const OpenTTDNetworkDispatchServices services{
 		.client_id = [](OpenTTDNetworkGameSocket *socket) noexcept -> uint32_t { return static_cast<NetworkGameSocketHandler *>(socket->game)->client_id; },
-		.packet_end = [](OpenTTDSessionFrame *frame) noexcept { frame->packet_text.reset(); },
 		.server_banned = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_BANNED>,
 		.server_error = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_ERROR>,
 		.server_full = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_FULL>,
 		.server_game_info = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_GAME_INFO>,
-		.text_begin = [](OpenTTDSessionFrame *frame) noexcept -> void * { return &frame->packet_text.emplace(); },
 	};
 	return services;
 }

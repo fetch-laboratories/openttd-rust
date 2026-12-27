@@ -864,7 +864,12 @@ pub(crate) fn update_client_config_values() {
 
 /// `NetworkServerUpdateGameInfo`.
 pub(crate) fn network_server_update_game_info() {
-    (services().network.update_game_info)();
+    if network_server() {
+        crate::network_game_info::fill_static_network_server_game_info(
+            services().shared,
+            crate::console::services().network_dedicated(),
+        );
+    }
 }
 
 /// `ResetSignalVariant`.

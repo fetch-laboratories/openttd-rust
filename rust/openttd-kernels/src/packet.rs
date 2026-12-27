@@ -23,7 +23,8 @@
 #![allow(unsafe_code)]
 
 use crate::bitmath_func::{gb, gb_u64, gb_usize};
-use crate::network_crypto_internal::X25519Mac;
+use crate::network_core::{self, NetworkSocketHandler};
+use crate::network_crypto_internal::{X25519_MAC_SIZE, X25519Mac};
 use crate::services_assert::{native_assert, native_check};
 use crate::string_type::StringValidationSettings;
 use std::convert::Infallible;
@@ -45,19 +46,6 @@ pub const fn encoded_length_of_packet_type() -> usize {
     size_of::<PacketType>()
 }
 
-/// Native socket identity; Rust accesses it only through the shared services.
-pub struct NetworkSocketHandler {
-    _private: [u8; 0],
-}
-/// Native encryption-handler identity.
-pub struct NetworkEncryptionHandler {
-    _private: [u8; 0],
-}
-/// Rust authentication stream identity, as exposed by the native shell.
-pub struct OpenTTDAuthStream {
-    _private: [u8; 0],
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// Rust-owned allocation, accessed in place by the native Packet facade.
@@ -73,37 +61,9 @@ crate::abi::shared_records! {
         pub limit: usize,
         /// Persistently narrowed read/transfer cursor.
         pub position: u16,
-        /// Associated native socket; sending permits null.
-        pub socket: *mut NetworkSocketHandler => class,
+        /// Associated socket; sending permits null.
+        pub socket: *mut NetworkSocketHandler,
     }
-}
-
-/// Shared native operations for records and virtual implementations still stored in C++.
-#[repr(C)]
-pub struct Services {
-    /// Query connection state before checking packet bounds.
-    pub has_quit: unsafe extern "C" fn(*const NetworkSocketHandler) -> bool,
-    /// Query the original virtual MAC size.
-    pub mac_size: unsafe extern "C" fn(*const NetworkEncryptionHandler) -> usize,
-    /// Call the base socket close operation.
-    pub mark_closed: unsafe extern "C" fn(*mut NetworkSocketHandler),
-    /// Resolve the current receive handler without invoking its codec.
-    pub receive_handler:
-        unsafe extern "C" fn(*const NetworkSocketHandler) -> *mut NetworkEncryptionHandler,
-    /// Resolve the current send handler without invoking its codec.
-    pub send_handler:
-        unsafe extern "C" fn(*const NetworkSocketHandler) -> *mut NetworkEncryptionHandler,
-    /// Resolve the Rust stream owner.
-    pub stream: unsafe extern "C" fn(*const NetworkEncryptionHandler) -> *mut OpenTTDAuthStream,
-}
-
-/// Live packet state shared by the string receive operations.
-#[derive(Clone, Copy)]
-pub struct ReceiveContext<'a> {
-    /// Live record; no record or byte borrow spans a native service.
-    pub state: *mut State,
-    /// Live nonthrowing socket operations.
-    pub services: &'a Services,
 }
 
 impl State {
@@ -486,16 +446,16 @@ fn frame(position: PacketSize, size: usize, mac: usize) -> Frame {
 /// Check quit state first, then fresh packet bounds; optionally call the base close operation.
 /// # Safety
 /// State and socket are live. Services are valid and nonthrowing; no borrowed state spans them.
-pub unsafe fn can_read(state: *mut State, services: &Services, amount: usize, close: bool) -> bool {
+pub unsafe fn can_read(state: *mut State, amount: usize, close: bool) -> bool {
     unsafe {
         /* Don't allow reading from a quit client/client who sent bad data. */
-        if (services.has_quit)((*state).socket) {
+        if network_core::has_client_quit((*state).socket) {
             return false;
         }
         /* Check if the variable is within the packet size. */
         if usize::from((*state).position).wrapping_add(amount) > (*state).size {
             if close {
-                (services.mark_closed)((*state).socket);
+                network_core::mark_closed((*state).socket);
             }
             return false;
         }
@@ -508,8 +468,8 @@ pub unsafe fn can_read(state: *mut State, services: &Services, amount: usize, cl
 /// Direct Rust receive operations; failed mandatory reads close the socket and return zero.
 /// # Safety
 /// Same live record, native service and byte-interval contract as `can_read`.
-pub unsafe fn recv_uint8(state: *mut State, services: &Services) -> u8 {
-    if !unsafe { can_read(state, services, size_of::<u8>(), true) } {
+pub unsafe fn recv_uint8(state: *mut State) -> u8 {
+    if !unsafe { can_read(state, size_of::<u8>(), true) } {
         return 0;
     }
     unsafe { &mut *state }.read_integer::<1>()[0]
@@ -517,8 +477,8 @@ pub unsafe fn recv_uint8(state: *mut State, services: &Services) -> u8 {
 /// Receive a little-endian 16-bit integer.
 /// # Safety
 /// Same contract as `recv_uint8`.
-pub unsafe fn recv_uint16(state: *mut State, services: &Services) -> u16 {
-    if !unsafe { can_read(state, services, size_of::<u16>(), true) } {
+pub unsafe fn recv_uint16(state: *mut State) -> u16 {
+    if !unsafe { can_read(state, size_of::<u16>(), true) } {
         return 0;
     }
     u16::from_le_bytes(unsafe { &mut *state }.read_integer())
@@ -526,8 +486,8 @@ pub unsafe fn recv_uint16(state: *mut State, services: &Services) -> u16 {
 /// Receive a little-endian 32-bit integer.
 /// # Safety
 /// Same contract as `recv_uint8`.
-pub unsafe fn recv_uint32(state: *mut State, services: &Services) -> u32 {
-    if !unsafe { can_read(state, services, size_of::<u32>(), true) } {
+pub unsafe fn recv_uint32(state: *mut State) -> u32 {
+    if !unsafe { can_read(state, size_of::<u32>(), true) } {
         return 0;
     }
     u32::from_le_bytes(unsafe { &mut *state }.read_integer())
@@ -535,8 +495,8 @@ pub unsafe fn recv_uint32(state: *mut State, services: &Services) -> u32 {
 /// Receive a little-endian 64-bit integer.
 /// # Safety
 /// Same contract as `recv_uint8`.
-pub unsafe fn recv_uint64(state: *mut State, services: &Services) -> u64 {
-    if !unsafe { can_read(state, services, size_of::<u64>(), true) } {
+pub unsafe fn recv_uint64(state: *mut State) -> u64 {
+    if !unsafe { can_read(state, size_of::<u64>(), true) } {
         return 0;
     }
     u64::from_le_bytes(unsafe { &mut *state }.read_integer())
@@ -544,16 +504,16 @@ pub unsafe fn recv_uint64(state: *mut State, services: &Services) -> u64 {
 /// Receive any nonzero byte as true.
 /// # Safety
 /// Same contract as `recv_uint8`.
-pub unsafe fn recv_bool(state: *mut State, services: &Services) -> bool {
-    unsafe { recv_uint8(state, services) != 0 }
+pub unsafe fn recv_bool(state: *mut State) -> bool {
+    unsafe { recv_uint8(state) != 0 }
 }
 
 /// Consume and validate a sized-buffer prefix before allocating result storage.
 /// # Safety
 /// Same contract as `recv_uint8`.
-pub unsafe fn recv_buffer_size(state: *mut State, services: &Services) -> usize {
-    let size = usize::from(unsafe { recv_uint16(state, services) });
-    if size == 0 || !unsafe { can_read(state, services, size, true) } {
+pub unsafe fn recv_buffer_size(state: *mut State) -> usize {
+    let size = usize::from(unsafe { recv_uint16(state) });
+    if size == 0 || !unsafe { can_read(state, size, true) } {
         return 0;
     }
     size
@@ -566,7 +526,7 @@ pub unsafe fn recv_buffer_size(state: *mut State, services: &Services) -> usize 
 /// # Safety
 /// Same contract as `recv_uint8`. The output callback is nonthrowing and retains no byte pointer.
 pub unsafe fn recv_string_into(
-    context: ReceiveContext<'_>,
+    state: *mut State,
     mut length: usize,
     settings: StringValidationSettings,
     append: impl FnMut(&[u8]),
@@ -583,7 +543,7 @@ pub unsafe fn recv_string_into(
         if length == 0 {
             break;
         }
-        let byte = unsafe { recv_uint8(context.state, context.services) };
+        let byte = unsafe { recv_uint8(state) };
         if byte == 0 {
             break;
         }
@@ -600,7 +560,7 @@ pub unsafe fn recv_string_into(
     }
     if length == 0 {
         /* The string in the packet was longer. Read until the termination. */
-        while unsafe { recv_uint8(context.state, context.services) } != 0 {}
+        while unsafe { recv_uint8(state) } != 0 {}
     }
     let raw = if overflow.is_empty() {
         &inline[..inline_size]
@@ -610,69 +570,55 @@ pub unsafe fn recv_string_into(
     crate::string_validation::make_valid_into(raw, settings, append);
 }
 
-/// Construct an outgoing packet after resolving the live send handler.
+/// The stream that encrypts what the socket sends; null for no socket and before encryption.
+fn send_stream(socket: *const NetworkSocketHandler) -> *mut crate::auth::Stream {
+    if socket.is_null() {
+        ptr::null_mut()
+    } else {
+        network_core::send_stream(socket)
+    }
+}
+
+/// `MACSize` of the socket's encryption, or zero without one.
+fn mac_size(stream: *const crate::auth::Stream) -> usize {
+    if stream.is_null() { 0 } else { X25519_MAC_SIZE }
+}
+
+/// Construct an outgoing packet, leaving room for the MAC of the socket's encryption.
 /// # Safety
-/// Socket may be null; otherwise it and the nonthrowing services are live.
+/// Socket may be null; otherwise it is live.
 pub unsafe fn new_outgoing(
     socket: *mut NetworkSocketHandler,
-    services: &Services,
     packet_type: PacketType,
     limit: usize,
 ) -> State {
-    let handler = if socket.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (services.send_handler)(socket) }
-    };
-    let mac = if handler.is_null() {
-        0
-    } else {
-        unsafe { (services.mac_size)(handler) }
-    };
+    let mac = mac_size(send_stream(socket));
     State::new_send(limit, packet_type, mac, socket)
 }
 
 /// Read the packet type after the original size assertion and send-handler query.
 /// # Safety
 /// Same live record and service contract as `prepare_to_send`.
-pub unsafe fn get_type(state: *const State, services: &Services) -> PacketType {
+pub unsafe fn get_type(state: *const State) -> PacketType {
     unsafe {
         native_assert!(
             (*state).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type()
         );
-        let socket = (*state).socket;
-        let handler = if socket.is_null() {
-            ptr::null_mut()
-        } else {
-            (services.send_handler)(socket)
-        };
-        let mac = if handler.is_null() {
-            0
-        } else {
-            (services.mac_size)(handler)
-        };
+        let mac = mac_size(send_stream((*state).socket));
         (&*state).packet_type(mac)
     }
 }
 
 /// Write framing, call the Rust encryption owner directly, then reset and shrink.
 /// # Safety
-/// State, socket and nonthrowing services are live. Handlers expose a live Rust stream.
-/// No state borrow spans a service call.
-pub unsafe fn prepare_to_send(state: *mut State, services: &Services) {
+/// The state is live, and so are its socket, unless null, and that one's streams.
+pub unsafe fn prepare_to_send(state: *mut State) {
     unsafe {
         (&mut *state).begin_send();
-        let socket = (*state).socket;
-        let handler = if socket.is_null() {
-            ptr::null_mut()
-        } else {
-            (services.send_handler)(socket)
-        };
-        if !handler.is_null() {
+        let stream = send_stream((*state).socket);
+        if !stream.is_null() {
             let offset = prefix(encoded_length_of_packet_size());
-            let mac_size = (services.mac_size)(handler);
-            let frame = frame(offset, (*state).size, mac_size);
-            let stream = (services.stream)(handler).cast::<crate::auth::Stream>();
+            let frame = frame(offset, (*state).size, X25519_MAC_SIZE);
             // SAFETY: The message is the packet's bytes after the MAC, which the packet's
             // size bounds, and no other reference to them is live during the call.
             (*stream).encrypt(
@@ -687,32 +633,30 @@ pub unsafe fn prepare_to_send(state: *mut State, services: &Services) {
 /// Reset and decrypt, advancing past the MAC after every normal decrypt return.
 /// # Safety
 /// Same contract as `prepare_to_send`.
-pub unsafe fn prepare_to_read(state: *mut State, services: &Services) -> bool {
+pub unsafe fn prepare_to_read(state: *mut State) -> bool {
     unsafe {
         (&mut *state).begin_read();
         let socket = (*state).socket;
-        let handler = if socket.is_null() {
+        let stream = if socket.is_null() {
             ptr::null_mut()
         } else {
-            (services.receive_handler)(socket)
+            network_core::receive_stream(socket)
         };
-        if handler.is_null() {
+        if stream.is_null() {
             return true;
         }
-        let mac_size = (services.mac_size)(handler);
         let position = (*state).position;
-        let frame = frame(position, (*state).size, mac_size);
+        let frame = frame(position, (*state).size, X25519_MAC_SIZE);
         if (*state).size <= frame.message {
             return false;
         }
-        let stream = (services.stream)(handler).cast::<crate::auth::Stream>();
         // SAFETY: The MAC and the message are disjoint bytes of the packet before its size,
         // and no other reference to them is live during the call.
         let valid = (*stream).decrypt(
             &*(*state).data.add(usize::from(position)).cast::<X25519Mac>(),
             std::slice::from_raw_parts_mut((*state).data.add(frame.message), frame.payload),
         );
-        (&mut *state).finish_read(mac_size);
+        (&mut *state).finish_read(X25519_MAC_SIZE);
         valid
     }
 }
@@ -732,11 +676,8 @@ pub unsafe fn assign(destination: *mut State, source: *const State) {
 /// # Safety
 /// Pointers follow this module's shared-record contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_get_type(
-    state: *const State,
-    services: *const Services,
-) -> u8 {
-    unsafe { get_type(state, &*services) }
+pub unsafe extern "C" fn openttd_rust_packet_get_type(state: *const State) -> u8 {
+    unsafe { get_type(state) }
 }
 
 /// Native constructor using the same direct Rust entry as network callers.
@@ -746,12 +687,11 @@ pub unsafe extern "C" fn openttd_rust_packet_get_type(
 pub unsafe extern "C" fn openttd_rust_packet_init_outgoing(
     state: *mut State,
     socket: *mut NetworkSocketHandler,
-    services: *const Services,
     packet_type: u8,
     limit: usize,
 ) {
     unsafe {
-        state.write(new_outgoing(socket, &*services, packet_type, limit));
+        state.write(new_outgoing(socket, packet_type, limit));
     }
 }
 
@@ -815,19 +755,10 @@ pub unsafe extern "C" fn openttd_rust_packet_can_write_abi(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_can_read_abi(
     state: *mut State,
-    services: *const Services,
     amount: usize,
     close: bool,
 ) -> u8 {
-    u8::from(unsafe { can_read(state, &*services, amount, close) })
-}
-
-/// Native facade for `parse_size`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_parse_size_abi(state: *mut State) -> u8 {
-    u8::from(unsafe { (&mut *state).parse_size() })
+    u8::from(unsafe { can_read(state, amount, close) })
 }
 
 /// Native facade for `transfer_amount`.
@@ -855,12 +786,9 @@ pub unsafe extern "C" fn openttd_rust_packet_transfer_commit(state: *mut State, 
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(
-    state: *mut State,
-    services: *const Services,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(state: *mut State) {
     unsafe {
-        prepare_to_send(state, &*services);
+        prepare_to_send(state);
     }
 }
 
@@ -868,32 +796,8 @@ pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_prepare_to_read_abi(
-    state: *mut State,
-    services: *const Services,
-) -> u8 {
-    u8::from(unsafe { prepare_to_read(state, &*services) })
-}
-
-/// Native facade for `recv_bytes`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_bytes(
-    state: *mut State,
-    output: *mut u8,
-    length: usize,
-) -> usize {
-    unsafe {
-        (&mut *state).recv_bytes(std::slice::from_raw_parts_mut(
-            if length == 0 {
-                ptr::NonNull::<u8>::dangling().as_ptr()
-            } else {
-                output
-            },
-            length,
-        ))
-    }
+pub unsafe extern "C" fn openttd_rust_packet_prepare_to_read_abi(state: *mut State) -> u8 {
+    u8::from(unsafe { prepare_to_read(state) })
 }
 
 /// Native facade for `send_string`.
@@ -947,7 +851,6 @@ pub unsafe extern "C" fn openttd_rust_packet_send_bytes(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_recv_string(
     state: *mut State,
-    services: *const Services,
     length: usize,
     settings: u8,
     output: *mut std::ffi::c_void,
@@ -955,10 +858,7 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_string(
 ) {
     unsafe {
         recv_string_into(
-            ReceiveContext {
-                state,
-                services: &*services,
-            },
+            state,
             length,
             StringValidationSettings::from_base(settings),
             |bytes| {
@@ -1022,91 +922,40 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint64(state: *mut State, valu
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_bool_abi(
-    state: *mut State,
-    services: *const Services,
-) -> u8 {
-    u8::from(unsafe { recv_bool(state, &*services) })
+pub unsafe extern "C" fn openttd_rust_packet_recv_bool_abi(state: *mut State) -> u8 {
+    u8::from(unsafe { recv_bool(state) })
 }
 
 /// Native facade for `recv_uint8`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint8(
-    state: *mut State,
-    services: *const Services,
-) -> u8 {
-    unsafe { recv_uint8(state, &*services) }
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint8(state: *mut State) -> u8 {
+    unsafe { recv_uint8(state) }
 }
 
 /// Native facade for `recv_uint16`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint16(
-    state: *mut State,
-    services: *const Services,
-) -> u16 {
-    unsafe { recv_uint16(state, &*services) }
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint16(state: *mut State) -> u16 {
+    unsafe { recv_uint16(state) }
 }
 
 /// Native facade for `recv_uint32`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint32(
-    state: *mut State,
-    services: *const Services,
-) -> u32 {
-    unsafe { recv_uint32(state, &*services) }
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint32(state: *mut State) -> u32 {
+    unsafe { recv_uint32(state) }
 }
 
 /// Native facade for `recv_uint64`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint64(
-    state: *mut State,
-    services: *const Services,
-) -> u64 {
-    unsafe { recv_uint64(state, &*services) }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDPacketServices" ["packet"] => Services {
-        has_quit,
-        mac_size,
-        mark_closed,
-        receive_handler,
-        send_handler,
-        stream,
-    };
-}
-
-#[cfg(test)]
-pub(crate) fn test_services() -> &'static Services {
-    unsafe extern "C" fn has_quit(_: *const NetworkSocketHandler) -> bool {
-        false
-    }
-    unsafe extern "C" fn no_handler(
-        _: *const NetworkSocketHandler,
-    ) -> *mut NetworkEncryptionHandler {
-        std::ptr::null_mut()
-    }
-    unsafe extern "C" fn unused<A, R>(_: A) -> R {
-        panic!("unexpected packet operation")
-    }
-    static SERVICES: Services = Services {
-        has_quit,
-        mac_size: unused,
-        mark_closed: unused,
-        receive_handler: no_handler,
-        send_handler: no_handler,
-        stream: unused,
-    };
-    &SERVICES
+pub unsafe extern "C" fn openttd_rust_packet_recv_uint64(state: *mut State) -> u64 {
+    unsafe { recv_uint64(state) }
 }
 
 /// Observations of the retired `packet-comparison.cpp` probe (#736 P), frozen from the unchanged
@@ -1121,50 +970,27 @@ mod comparison_tests {
     use super::*;
     use crate::oracle;
     use crate::string_type::StringValidationSetting;
-    use std::cell::Cell;
+    use std::cell::UnsafeCell;
     use std::ffi::c_void;
     use std::fmt::Write as _;
     use std::mem::MaybeUninit;
 
     const ORACLE: &str = include_str!("packet/comparison-oracle.txt");
 
-    /// The native socket's base state: `has_quit`, set only by the base `MarkClosed`.
-    #[derive(Default)]
-    struct Socket {
-        quit: Cell<bool>,
-    }
+    /// The socket of a case, which sets no encryption stream. A packet closes it through its own
+    /// pointer.
+    struct Socket(UnsafeCell<NetworkSocketHandler>);
 
     impl Socket {
-        fn handle(&self) -> *mut NetworkSocketHandler {
-            ptr::from_ref(self).cast_mut().cast()
+        fn new() -> Self {
+            Self(UnsafeCell::new(NetworkSocketHandler::new()))
         }
-    }
-
-    unsafe extern "C" fn has_quit(socket: *const NetworkSocketHandler) -> bool {
-        unsafe { (*socket.cast::<Socket>()).quit.get() }
-    }
-    unsafe extern "C" fn mark_closed(socket: *mut NetworkSocketHandler) {
-        unsafe { (*socket.cast::<Socket>()).quit.set(true) }
-    }
-    /// No case sets an encryption handler.
-    unsafe extern "C" fn no_handler(
-        _: *const NetworkSocketHandler,
-    ) -> *mut NetworkEncryptionHandler {
-        ptr::null_mut()
-    }
-    unsafe extern "C" fn unused<A, R>(_: A) -> R {
-        panic!("unexpected packet service")
-    }
-    static SERVICES: Services = Services {
-        has_quit,
-        mac_size: unused,
-        mark_closed,
-        receive_handler: no_handler,
-        send_handler: no_handler,
-        stream: unused,
-    };
-    fn services() -> *const Services {
-        &raw const SERVICES
+        fn handle(&self) -> *mut NetworkSocketHandler {
+            self.0.get()
+        }
+        fn quit(&self) -> bool {
+            network_core::has_client_quit(self.handle())
+        }
     }
 
     /// A C++ exception leaving a native callback or handler.
@@ -1192,7 +1018,6 @@ mod comparison_tests {
             openttd_rust_packet_init_outgoing(
                 state.as_mut_ptr(),
                 socket.handle(),
-                services(),
                 packet_type,
                 limit,
             );
@@ -1217,7 +1042,7 @@ mod comparison_tests {
                 (*packet).size,
                 (*packet).remaining(),
                 u8::from((*packet).has_packet_size_data()),
-                u8::from(socket.quit.get())
+                u8::from(socket.quit())
             );
             let mut copy = MaybeUninit::uninit();
             openttd_rust_packet_clone(copy.as_mut_ptr(), packet);
@@ -1245,7 +1070,7 @@ mod comparison_tests {
                 ptr::copy_nonoverlapping(wire.as_ptr(), data, wire.len());
                 Ok::<_, Thrown>(wire.len().cast_signed())
             });
-            openttd_rust_packet_prepare_to_read_abi(p, services());
+            openttd_rust_packet_prepare_to_read_abi(p);
         }
         packet
     }
@@ -1254,7 +1079,7 @@ mod comparison_tests {
     /// a buffer.
     unsafe fn recv_buffer(packet: *mut State) -> Vec<u8> {
         unsafe {
-            let mut result = vec![0; recv_buffer_size(packet, &*services())];
+            let mut result = vec![0; recv_buffer_size(packet)];
             (*packet).read_buffer_data(&mut result);
             result
         }
@@ -1269,7 +1094,6 @@ mod comparison_tests {
         unsafe {
             openttd_rust_packet_recv_string(
                 packet,
-                services(),
                 length,
                 settings,
                 (&raw mut result).cast(),
@@ -1290,7 +1114,7 @@ mod comparison_tests {
     fn binary_cases() -> Vec<(String, String)> {
         let mut cases = Vec::new();
         for value in [0, 1, 0xFEDC_BA98_7654_3210, u64::MAX] {
-            let socket = Socket::default();
+            let socket = Socket::new();
             let mut packet = outgoing(&socket, 7, 100);
             let mut assigned = outgoing(&socket, 0, 100);
             let mut copy = MaybeUninit::uninit();
@@ -1303,24 +1127,24 @@ mod comparison_tests {
                 openttd_rust_packet_send_uint16(p, value as u16);
                 openttd_rust_packet_send_uint32(p, value as u32);
                 openttd_rust_packet_send_uint64(p, value);
-                openttd_rust_packet_prepare_to_send(p, services());
+                openttd_rust_packet_prepare_to_send(p);
                 let wire = observe(p, &socket);
                 openttd_rust_packet_clone(copy.as_mut_ptr(), p);
                 let mut copy = copy.assume_init();
                 let c = &raw mut copy;
                 openttd_rust_packet_assign(a, p);
-                openttd_rust_packet_prepare_to_read_abi(c, services());
-                openttd_rust_packet_prepare_to_read_abi(a, services());
+                openttd_rust_packet_prepare_to_read_abi(c);
+                openttd_rust_packet_prepare_to_read_abi(a);
                 let values = format!(
                     "{} {} {} {} {} {} {} {}",
-                    openttd_rust_packet_recv_uint8(c, services()),
-                    openttd_rust_packet_recv_bool_abi(c, services()),
-                    openttd_rust_packet_recv_bool_abi(c, services()),
-                    openttd_rust_packet_recv_bool_abi(c, services()),
-                    openttd_rust_packet_recv_uint8(c, services()),
-                    openttd_rust_packet_recv_uint16(c, services()),
-                    openttd_rust_packet_recv_uint32(c, services()),
-                    openttd_rust_packet_recv_uint64(c, services())
+                    openttd_rust_packet_recv_uint8(c),
+                    openttd_rust_packet_recv_bool_abi(c),
+                    openttd_rust_packet_recv_bool_abi(c),
+                    openttd_rust_packet_recv_bool_abi(c),
+                    openttd_rust_packet_recv_uint8(c),
+                    openttd_rust_packet_recv_uint16(c),
+                    openttd_rust_packet_recv_uint32(c),
+                    openttd_rust_packet_recv_uint64(c)
                 );
                 [
                     wire,
@@ -1339,15 +1163,15 @@ mod comparison_tests {
     fn buffer_cases() -> Vec<(String, String)> {
         let mut cases = Vec::new();
         for length in [0, 1, 8, 257] {
-            let socket = Socket::default();
+            let socket = Socket::new();
             let bytes = vec![0xA5; length];
             let mut packet = outgoing(&socket, 3, 1000);
             let p = &raw mut packet;
             let output = unsafe {
                 openttd_rust_packet_send_buffer(p, bytes.as_ptr(), bytes.len());
-                openttd_rust_packet_prepare_to_send(p, services());
-                openttd_rust_packet_prepare_to_read_abi(p, services());
-                openttd_rust_packet_recv_uint8(p, services());
+                openttd_rust_packet_prepare_to_send(p);
+                openttd_rust_packet_prepare_to_read_abi(p);
+                openttd_rust_packet_recv_uint8(p);
                 let result = recv_buffer(p);
                 format!("{}/ | {}", hex(&result), observe(p, &socket))
             };
@@ -1360,11 +1184,11 @@ mod comparison_tests {
         let bytes = [6, 0, 3, 2, 0, 0xAB];
         let mut cases = Vec::new();
         for size in [3, 4, 5, 6] {
-            let socket = Socket::default();
+            let socket = Socket::new();
             let mut packet = read(&socket, &bytes[..size]);
             let p = &raw mut packet;
             let output = unsafe {
-                openttd_rust_packet_recv_uint8(p, services());
+                openttd_rust_packet_recv_uint8(p);
                 let result = recv_buffer(p);
                 format!("{}/ | {}", hex(&result), observe(p, &socket))
             };
@@ -1377,7 +1201,7 @@ mod comparison_tests {
         let bytes = [1, 2, 3, 4, 5, 6, 7, 8];
         let mut cases = Vec::new();
         for limit in [3, 4, 8] {
-            let socket = Socket::default();
+            let socket = Socket::new();
             let mut packet = outgoing(&socket, 0, limit);
             let p = &raw mut packet;
             let output = unsafe {
@@ -1402,21 +1226,21 @@ mod comparison_tests {
         for (index, input) in inputs.iter().enumerate() {
             for length in [2, 3, 4, 20, 65, 66, 100] {
                 for element in settings {
-                    let socket = Socket::default();
+                    let socket = Socket::new();
                     let mut packet = outgoing(&socket, 1, 100);
                     let p = &raw mut packet;
                     let output = unsafe {
                         openttd_rust_packet_send_string(p, input.as_ptr(), input.len());
                         openttd_rust_packet_send_uint8(p, 0xED);
-                        openttd_rust_packet_prepare_to_send(p, services());
-                        openttd_rust_packet_prepare_to_read_abi(p, services());
-                        openttd_rust_packet_recv_uint8(p, services());
+                        openttd_rust_packet_prepare_to_send(p);
+                        openttd_rust_packet_prepare_to_read_abi(p);
+                        openttd_rust_packet_recv_uint8(p);
                         let text = recv_string(p, length, setting(element));
-                        let next = openttd_rust_packet_recv_uint8(p, services());
+                        let next = openttd_rust_packet_recv_uint8(p);
                         format!(
                             "{}/{next} {} {}",
                             hex(&text),
-                            u8::from(socket.quit.get()),
+                            u8::from(socket.quit()),
                             (*p).remaining()
                         )
                     };
@@ -1430,7 +1254,7 @@ mod comparison_tests {
                 }
             }
         }
-        let socket = Socket::default();
+        let socket = Socket::new();
         let mut packet = read(&socket, &[4, 0, b'x', b'y']);
         let p = &raw mut packet;
         let unterminated = unsafe {
@@ -1442,7 +1266,7 @@ mod comparison_tests {
             format!(
                 "{}/{} {}",
                 hex(&text),
-                u8::from(socket.quit.get()),
+                u8::from(socket.quit()),
                 (*p).remaining()
             )
         };
@@ -1454,7 +1278,7 @@ mod comparison_tests {
         let mut cases = Vec::new();
         for initial in [2, 8] {
             for size in [0_u16, 2, 3, 8, 9] {
-                let socket = Socket::default();
+                let socket = Socket::new();
                 let mut packet = receive(socket.handle(), 8, initial);
                 let p = &raw mut packet;
                 let output = unsafe {
@@ -1463,7 +1287,7 @@ mod comparison_tests {
                         ptr::copy_nonoverlapping(size.to_le_bytes().as_ptr(), data, 2);
                         Ok::<_, Thrown>(2)
                     });
-                    let parsed = openttd_rust_packet_parse_size_abi(p);
+                    let parsed = u8::from((*p).parse_size());
                     if parsed != 0 {
                         let _ = transfer_in(p, |data, length| {
                             ptr::write_bytes(data, 0xCC, length);
@@ -1485,7 +1309,7 @@ mod comparison_tests {
     fn wrap_cases() -> Vec<(String, String)> {
         let mut cases = Vec::new();
         for width in [1, 2, 4, 8] {
-            let socket = Socket::default();
+            let socket = Socket::new();
             let mut packet = receive(socket.handle(), 70000, 65543);
             let p = &raw mut packet;
             let output = unsafe {
@@ -1496,10 +1320,10 @@ mod comparison_tests {
                     Ok::<_, Thrown>(65535)
                 });
                 let value = match width {
-                    1 => u64::from(openttd_rust_packet_recv_uint8(p, services())),
-                    2 => u64::from(openttd_rust_packet_recv_uint16(p, services())),
-                    4 => u64::from(openttd_rust_packet_recv_uint32(p, services())),
-                    _ => openttd_rust_packet_recv_uint64(p, services()),
+                    1 => u64::from(openttd_rust_packet_recv_uint8(p)),
+                    2 => u64::from(openttd_rust_packet_recv_uint16(p)),
+                    4 => u64::from(openttd_rust_packet_recv_uint32(p)),
+                    _ => openttd_rust_packet_recv_uint64(p),
                 };
                 format!("{value} {}", (*p).remaining())
             };
@@ -1509,17 +1333,17 @@ mod comparison_tests {
     }
 
     fn bounds_cases() -> Vec<(String, String)> {
-        let socket = Socket::default();
+        let socket = Socket::new();
         let mut packet = receive(socket.handle(), 10, 3);
         let p = &raw mut packet;
         let output = unsafe {
-            openttd_rust_packet_prepare_to_read_abi(p, services());
-            let wrapped = openttd_rust_packet_can_read_abi(p, services(), usize::MAX, false);
-            let first = openttd_rust_packet_can_read_abi(p, services(), 2, false);
-            let first_closed = u8::from(socket.quit.get());
-            let second = openttd_rust_packet_can_read_abi(p, services(), 2, true);
-            let second_closed = u8::from(socket.quit.get());
-            let third = openttd_rust_packet_can_read_abi(p, services(), 0, false);
+            openttd_rust_packet_prepare_to_read_abi(p);
+            let wrapped = openttd_rust_packet_can_read_abi(p, usize::MAX, false);
+            let first = openttd_rust_packet_can_read_abi(p, 2, false);
+            let first_closed = u8::from(socket.quit());
+            let second = openttd_rust_packet_can_read_abi(p, 2, true);
+            let second_closed = u8::from(socket.quit());
+            let third = openttd_rust_packet_can_read_abi(p, 0, false);
             let state = observe(p, &socket);
             format!("{wrapped} {first} {first_closed} {second} {second_closed} {third} | {state}")
         };
@@ -1530,12 +1354,12 @@ mod comparison_tests {
         let wire = [5, 0, 0xA1, 0xA2, 0xA3];
         let mut cases = Vec::new();
         for length in [0, 1, 3] {
-            let socket = Socket::default();
+            let socket = Socket::new();
             let mut packet = read(&socket, &wire);
             let p = &raw mut packet;
             let mut result = [0; 3];
             let output = unsafe {
-                let count = openttd_rust_packet_recv_bytes(p, result.as_mut_ptr(), length);
+                let count = (*p).recv_bytes(&mut result[..length]);
                 format!("{count} {}/ | {}", hex(&result), observe(p, &socket))
             };
             cases.push((format!("length={length}"), output));
@@ -1544,26 +1368,20 @@ mod comparison_tests {
     }
 
     fn narrow_cases() -> Vec<(String, String)> {
-        let socket = Socket::default();
+        let socket = Socket::new();
         let bytes = vec![0xA5; 65537];
         let mut packet = outgoing(&socket, 1, 70000);
         let p = &raw mut packet;
         let prefix = unsafe {
             openttd_rust_packet_send_buffer(p, bytes.as_ptr(), bytes.len());
-            openttd_rust_packet_prepare_to_read_abi(p, services());
-            openttd_rust_packet_recv_uint8(p, services());
+            openttd_rust_packet_prepare_to_read_abi(p);
+            openttd_rust_packet_recv_uint8(p);
             let result = recv_buffer(p);
             format!("{} {} {}", (*p).size, result.len(), (*p).remaining())
         };
         let mut empty = receive(socket.handle(), 10, 0);
         let mut destination = [0; 1];
-        let count = unsafe {
-            openttd_rust_packet_recv_bytes(
-                &raw mut empty,
-                destination.as_mut_ptr(),
-                destination.len(),
-            )
-        };
+        let count = unsafe { empty.recv_bytes(&mut destination) };
         vec![
             (String::from("narrow-prefix"), prefix),
             (
@@ -1577,7 +1395,7 @@ mod comparison_tests {
     fn asserts_off_cases() -> Vec<(String, String)> {
         let null = receive(ptr::null_mut(), 10, 2);
         let mut cases = vec![(String::from("null-socket"), null.size.to_string())];
-        let socket = Socket::default();
+        let socket = Socket::new();
         let mut packet = outgoing(&socket, 7, 1);
         let p = &raw mut packet;
         let writes = unsafe {
@@ -1588,13 +1406,13 @@ mod comparison_tests {
             openttd_rust_packet_send_uint64(p, 0xFEDC_BA98_7654_3210);
             openttd_rust_packet_send_string(p, b"release".as_ptr(), 7);
             openttd_rust_packet_send_buffer(p, [1, 2, 3].as_ptr(), 3);
-            openttd_rust_packet_prepare_to_send(p, services());
-            openttd_rust_packet_prepare_to_send(p, services());
+            openttd_rust_packet_prepare_to_send(p);
+            openttd_rust_packet_prepare_to_send(p);
             observe(p, &socket)
         };
         cases.push((String::from("writes"), writes));
         for length in [0, 1] {
-            let socket = Socket::default();
+            let socket = Socket::new();
             let mut packet = read(&socket, &[6, 0, b'a', b'b', 0, b'c']);
             let p = &raw mut packet;
             let output = unsafe {
@@ -1615,7 +1433,7 @@ mod comparison_tests {
         let mut cases = Vec::new();
         for mode in 0..7 {
             for incoming in [false, true] {
-                let socket = Socket::default();
+                let socket = Socket::new();
                 let mut packet = receive(socket.handle(), 20, 10);
                 let p = &raw mut packet;
                 let mut events = Vec::new();
@@ -1630,8 +1448,8 @@ mod comparison_tests {
                         return Err(Thrown);
                     }
                     if mode == 4 || mode == 5 {
-                        openttd_rust_packet_prepare_to_read_abi(p, services());
-                        openttd_rust_packet_recv_uint8(p, services());
+                        openttd_rust_packet_prepare_to_read_abi(p);
+                        openttd_rust_packet_recv_uint8(p);
                     }
                     if mode == 5 {
                         let mut other = receive(socket.handle(), 20, 4);

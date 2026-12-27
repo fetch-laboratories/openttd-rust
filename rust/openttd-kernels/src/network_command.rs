@@ -774,7 +774,7 @@ fn server_send_command(
         cp.cmd.to_underlying()
     );
 
-    let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_COMMAND);
+    let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_COMMAND);
 
     send_command_packet(&mut p, cp);
     p.send_uint32(cp.frame);
@@ -798,7 +798,7 @@ fn client_send_command(
     );
 
     let my_client = (f.client_game)();
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_COMMAND);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_COMMAND);
     send_command_packet(&mut p, cp);
 
     packet_send(f, my_client, &mut p);
@@ -819,8 +819,8 @@ fn receive_command(
     let s = f.command;
     let commands = commands();
     unsafe {
-        cp.company = CompanyID::from_base(packet::recv_uint8(p, f.packet));
-        cp.cmd = Commands::from_underlying(packet::recv_uint16(p, f.packet) as u8);
+        cp.company = CompanyID::from_base(packet::recv_uint8(p));
+        cp.cmd = Commands::from_underlying(packet::recv_uint16(p) as u8);
         if !(commands.command_valid)(cp.cmd.to_underlying()) {
             return Some("invalid command");
         }
@@ -829,14 +829,14 @@ fn receive_command(
         {
             return Some("single-player only command");
         }
-        cp.err_msg = StringID::from_base(u32::from(packet::recv_uint16(p, f.packet)));
-        let size = packet::recv_buffer_size(p, f.packet);
+        cp.err_msg = StringID::from_base(u32::from(packet::recv_uint16(p)));
+        let size = packet::recv_buffer_size(p);
         let mut bytes = vec![0; size];
         (*p).read_buffer_data(&mut bytes);
         cp.data = CommandData::from_vec(sanitize_cmd_strings(s, cp.cmd, &bytes));
         drop(bytes);
 
-        let callback = CommandCallback::from_index(packet::recv_uint8(p, f.packet));
+        let callback = CommandCallback::from_index(packet::recv_uint8(p));
         let Some(callback) = callback.filter(|callback| callback.matches(cp.cmd)) else {
             return Some("invalid callback");
         };
@@ -872,8 +872,8 @@ pub(crate) fn receive_server(
 
     let mut cp = empty_packet();
     let err = receive_command(f, p, &mut cp);
-    cp.frame = unsafe { crate::packet::recv_uint32(p, f.packet) };
-    cp.my_cmd = unsafe { crate::packet::recv_bool(p, f.packet) };
+    cp.frame = unsafe { crate::packet::recv_uint32(p) };
+    cp.my_cmd = unsafe { crate::packet::recv_bool(p) };
 
     debug!(
         net,
@@ -929,7 +929,7 @@ pub(crate) fn receive_client(
     /* The client was never joined.. so this is impossible, right?
      *  Ignore the packet, give the client a warning, and close the connection */
     if server::status(game) < ClientStatus::STATUS_DONE_MAP
-        || crate::network_frame::socket_has_quit(f, game)
+        || crate::network_frame::socket_has_quit(game)
     {
         return send_error(NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
@@ -951,7 +951,7 @@ pub(crate) fn receive_client(
     let mut cp = empty_packet();
     let err = receive_command(f, p, &mut cp);
 
-    if crate::network_frame::socket_has_quit(f, game) {
+    if crate::network_frame::socket_has_quit(game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
     }
 
@@ -1174,7 +1174,6 @@ pub(crate) mod tests {
         crate::network_frame::Services {
             command,
             dispatch,
-            packet: crate::packet::test_services(),
             ..crate::test_tables::NETWORK_FRAME
         }
     }
@@ -1198,12 +1197,12 @@ pub(crate) mod tests {
             let mut game = socket::GameSocket {
                 incoming: &raw mut queue,
                 status: ClientStatus::STATUS_ACTIVE.to_underlying(),
-                ..crate::network_socket::TEST_SOCKET
+                ..crate::network_socket::test_socket()
             };
             let sender = crate::network_base::testing::client(7, b"", CompanyID::from_base(3));
             sender.set_public_key(b"SENDER".to_vec());
             socket::set_info(&raw mut game, sender);
-            let mut p = crate::packet::State::new(100, null_mut());
+            let mut p = crate::packet::State::new(100, crate::network_core::test_socket());
             p.send_bytes(&[3]);
             p.send_bytes(
                 &u16::from(Commands::CMD_COMPANY_ALLOW_LIST_CTRL.to_underlying()).to_le_bytes(),
@@ -1279,14 +1278,13 @@ pub(crate) mod tests {
         crate::command_post::bind(&POST);
         crate::network_frame::Services {
             command: &NETWORK_COMMAND,
-            packet: crate::packet::test_services(),
             ..crate::test_tables::NETWORK_FRAME
         }
     }
 
     /// A command packet for company 3 and the wire command 0x1234, followed by eight 0xAA.
     fn offline_command_packet() -> crate::packet::State {
-        let mut p = crate::packet::State::new(100, std::ptr::null_mut());
+        let mut p = crate::packet::State::new(100, crate::network_core::test_socket());
         p.send_bytes(&[3]);
         p.send_bytes(&0x1234_u16.to_le_bytes());
         p.send_bytes(&[0xAA; 8]);
@@ -1318,7 +1316,7 @@ pub(crate) mod tests {
         let mut p = offline_command_packet();
         let mut game = socket::GameSocket {
             status: crate::network_client::ServerStatus::STATUS_ACTIVE.to_underlying(),
-            ..crate::network_socket::TEST_SOCKET
+            ..crate::network_socket::test_socket()
         };
         crate::news_func::testing::take();
         assert_eq!(

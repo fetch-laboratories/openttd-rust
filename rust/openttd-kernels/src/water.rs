@@ -261,14 +261,6 @@ pub(crate) fn is_watered_tile(world: &World<'_>, tile: TileIndex, from: Directio
     }
 }
 
-/// `IsWateredTile`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_is_watered_tile(tile: TileIndex, from: Direction) -> u8 {
-    let world = World::new(crate::services_assert::shared());
-    u8::from(is_watered_tile(&world, tile, from))
-}
-
 /// `MakeWaterKeepingClass`: makes a tile canal or water depending on the surroundings.
 #[allow(
     clippy::cast_possible_truncation,

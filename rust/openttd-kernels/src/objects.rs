@@ -176,13 +176,6 @@ pub(crate) fn reset_type_counts() {
     with_state(|s| s.counts.fill(0));
 }
 
-/// `Object::ResetTypeCounts`, for the native facade.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_counts_reset() {
-    reset_type_counts();
-}
-
 /// `Object::GetTypeCount`, for the native facade.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]

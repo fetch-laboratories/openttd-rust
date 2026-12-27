@@ -34,30 +34,10 @@
 #define NETWORK_CRYPTO_H
 
 #include "network_type.h"
+#include "../rust/auth_ffi.h"
 #include "../rust/owned_bytes.h"
 
-/**
- * Base class for handling the encryption (or decryption) of a network connection.
- */
-struct OpenTTDAuthHandler;
-struct OpenTTDAuthStream;
-
-class NetworkEncryptionHandler {
-public:
-	virtual ~NetworkEncryptionHandler() = default;
-	/** Get the Rust stream that encrypts and decrypts, live as long as this handler. */
-	virtual OpenTTDAuthStream *GetRustStream() const noexcept = 0;
-
-	/**
-	 * Get the size of the MAC (Message Authentication Code) used by the underlying encryption protocol.
-	 * @return The size, in bytes, of the MACs.
-	 */
-	virtual size_t MACSize() const = 0;
-};
-
-
 std::string FormatNetworkPublicKey(const uint8_t *key);
-std::unique_ptr<NetworkEncryptionHandler> MakeNetworkEncryptionHandler(OpenTTDAuthStream *stream);
 
 /**
  * Callback interface for requests for passwords in the context of network authentication.
@@ -75,9 +55,6 @@ public:
 /**
  * Callback interface for client implementations to provide the handling of the password requests.
  */
-struct OpenTTDAuthHandlerServices;
-const OpenTTDAuthHandlerServices &GetAuthHandlerServices();
-
 class NetworkAuthenticationPasswordRequestHandler : public NetworkAuthenticationPasswordRequest {
 protected:
 	friend const OpenTTDAuthHandlerServices &GetAuthHandlerServices();
@@ -196,16 +173,16 @@ public:
 	virtual std::string_view GetName() const = 0;
 
 	/**
-	 * Create a \a NetworkEncryptionHandler to encrypt or decrypt messages from the client to the server.
-	 * @return The handler for the client to server encryption.
+	 * Create a stream to encrypt or decrypt messages from the client to the server.
+	 * @return The stream for the client to server encryption, for NetworkSocketHandler::EnableEncryption.
 	 */
-	virtual std::unique_ptr<NetworkEncryptionHandler> CreateClientToServerEncryptionHandler() const = 0;
+	OpenTTDAuthStream *CreateClientToServerEncryptionHandler() const;
 
 	/**
-	 * Create a \a NetworkEncryptionHandler to encrypt or decrypt messages from the server to the client.
-	 * @return The handler for the server to client encryption.
+	 * Create a stream to encrypt or decrypt messages from the server to the client.
+	 * @return The stream for the server to client encryption, for NetworkSocketHandler::EnableEncryption.
 	 */
-	virtual std::unique_ptr<NetworkEncryptionHandler> CreateServerToClientEncryptionHandler() const = 0;
+	OpenTTDAuthStream *CreateServerToClientEncryptionHandler() const;
 };
 
 /**

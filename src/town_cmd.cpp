@@ -88,11 +88,6 @@
 /** The place of the pool of towns in PoolBase::Clean. */
 static RustRecordPoolBase _town_pool_base(PoolType::Normal, openttd_rust_town_pool());
 
-void RebuildTownKdtree()
-{
-	openttd_rust_town_rebuild_index(&GetRustSharedServices());
-}
-
 static void TownDrawHouseLift(const TileInfo *ti)
 {
 	AddChildSpriteScreen(SPR_LIFT, PAL_NONE, 14, 60 - GetLiftPosition(ti->tile));
@@ -362,12 +357,6 @@ Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 {
 	return openttd_rust_town_closest(&GetRustSharedServices(), tile.base(), threshold);
 }
-
-static const OpenTTDClockTown clock_town{&GetRustTownServices(), &GetRustSharedServices()};
-static const IntervalTimer<TimerGameEconomy> _economy_towns_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::TOWN}, RustClockCallback{openttd_rust_clock_town_monthly, &clock_town});
-
-static const IntervalTimer<TimerGameEconomy> _economy_towns_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::TOWN}, RustClockCallback{openttd_rust_clock_town_yearly, &clock_town});
-
 
 /** Tile callback functions for a town */
 extern const TileTypeProcs _tile_type_town_procs = {

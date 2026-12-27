@@ -15,7 +15,7 @@ use crate::tile_type::{TileIndex, TileType};
 /// `TileInfo`: tile information, used while rendering the tile, with the members of its base
 /// `Coord3D<int>`.
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileInfo {
     /// X position (world coordinates) of the northern corner.
     pub x: i32,

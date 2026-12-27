@@ -121,6 +121,12 @@ const _: () = assert!(
 #[unsafe(export_name = "_rust_map")]
 static MAP: GameState<MapStorage> = GameState::new(MapStorage::EMPTY);
 
+/// The map that `allocate` replaces, for a test's shared table.
+#[cfg(test)]
+pub(crate) fn storage() -> *mut MapStorage {
+    MAP.get()
+}
+
 /// `std::make_unique<T[]>(size)`: `size` zeroed tiles.
 #[expect(unsafe_code, reason = "allocates a tile array")]
 fn new_tiles<T>(size: u32) -> *mut T {

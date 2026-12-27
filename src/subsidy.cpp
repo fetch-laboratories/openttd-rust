@@ -55,11 +55,6 @@ StringID Source::GetFormat() const
 }
 
 
-/** Perform the economy monthly update of open subsidies, and try to create a new one. */
-
-static const IntervalTimer<TimerGameEconomy> _economy_subsidies_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::SUBSIDY}, RustClockCallback{openttd_rust_clock_subsidy_monthly, &GetRustSubsidyServices()});
-
-
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 {
 	static const OpenTTDSubsidyServices services = {

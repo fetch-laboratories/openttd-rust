@@ -101,14 +101,6 @@ crate::abi::layouts! {
     "OpenTTDGrfProcessingState" ["grf_loading"] => GrfProcessingState {
         stage, spriteid, file, grffile, grfconfig, nfo_line, skip_sprites, spritegroups
     };
-    "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
-        engine, engines, finance,
-        generic, houses, objects, stations,
-        game_loop_pause, update_newgrf_scan_status, user_error,
-        add_badge_classes_to_configuration,
-        industry_legend, linkstats_legend,
-        sort_industries
-    };
 }
 
 /// `_cur_gps`.
@@ -323,41 +315,41 @@ static GRM_SPRITES: GameState<BTreeMap<GRFLocation, (SpriteID, u16)>> =
 static GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE: GameState<BTreeMap<GRFLocation, Vec<u8>>> =
     GameState::new(BTreeMap::new());
 
-/// The loader table: the tables the loader's bodies reach, one leaf for each member of a
-/// C++ record the loader reads or writes, and one for each C++ body it calls.
-#[repr(C)]
-pub struct Services {
-    /// The engine loading table.
-    pub(crate) engine: *const crate::engine_loading::Services,
-    /// The engine table, for `SetYearEngineAgingStops`.
-    engines: *const crate::engine::Services,
-    /// The finance table, for `_networking`.
-    finance: &'static crate::company::FinanceServices,
-    /// The generic callbacks' table.
-    generic: *const crate::newgrf_generic::Services,
-    /// The house resolver table.
-    pub(crate) houses: *const crate::town::resolver::ResolverServices,
-    /// The object table.
-    objects: *const crate::objects::ObjectServices,
-    /// The station definitions' table.
-    pub(crate) stations: *const crate::station_definitions::Services,
-
-    /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
-    game_loop_pause: extern "C" fn(),
-    /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
-    update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
-    /// `UserError("{}", message)`, which does not return.
-    pub(crate) user_error: extern "C" fn(*const u8, usize),
-
-    /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
-    /// badge windows, which retires with them (#3, phase 5).
-    add_badge_classes_to_configuration: extern "C" fn(),
-    /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
-    industry_legend: extern "C" fn(),
-    /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
-    pub(crate) linkstats_legend: extern "C" fn(),
-    /// `SortIndustryTypes` (`industry_gui.cpp`).
-    sort_industries: extern "C" fn(),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The loader table: the tables the loader's bodies reach, one leaf for each member of a
+    /// C++ record the loader reads or writes, and one for each C++ body it calls.
+    "OpenTTDGrfLoadingServices" ["newgrf_loading"] => pub struct Services {
+        /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
+        /// badge windows, which retires with them (#3, phase 5).
+        pub(crate) add_badge_classes_to_configuration: extern "C" fn(),
+        /// The engine loading table.
+        pub(crate) engine: *const crate::engine_loading::Services,
+        /// The engine table, for `SetYearEngineAgingStops`.
+        pub(crate) engines: *const crate::engine::Services,
+        /// The finance table, for `_networking`.
+        pub(crate) finance: &'static crate::company::FinanceServices = &crate::test_tables::FINANCE,
+        /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
+        pub(crate) game_loop_pause: extern "C" fn(),
+        /// The generic callbacks' table.
+        pub(crate) generic: *const crate::newgrf_generic::Services,
+        /// The house resolver table.
+        pub(crate) houses: *const crate::town::resolver::ResolverServices,
+        /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
+        pub(crate) industry_legend: extern "C" fn(),
+        /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
+        pub(crate) linkstats_legend: extern "C" fn(),
+        /// The object table.
+        pub(crate) objects: *const crate::objects::ObjectServices,
+        /// `SortIndustryTypes` (`industry_gui.cpp`).
+        pub(crate) sort_industries: extern "C" fn(),
+        /// The station definitions' table.
+        pub(crate) stations: *const crate::station_definitions::Services,
+        /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
+        pub(crate) update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
+        /// `UserError("{}", message)`, which does not return.
+        pub(crate) user_error: extern "C" fn(*const u8, usize),
+    }
 }
 
 impl Services {
@@ -746,13 +738,6 @@ pub(crate) fn reset_persistent_new_grf_data() {
         (*crate::override_manager::airport_mngr()).reset_mapping();
         (*crate::override_manager::airporttile_mngr()).reset_mapping();
     }
-}
-
-/// [`reset_persistent_new_grf_data`] for C++'s `ResetPersistentNewGRFData` facade.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_reset_persistent() {
-    reset_persistent_new_grf_data();
 }
 
 /// [`reset_new_grf_data`] for C++'s `ResetNewGRFData` facade.
@@ -3221,33 +3206,12 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     set_display_opt(display_opt);
 }
 
-/// Test-only table for `crate::test_tables`; its private fields keep it in this module.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: Services = Services {
-    engine: std::ptr::null(),
-    engines: std::ptr::null(),
-    finance: &crate::test_tables::FINANCE,
-    generic: std::ptr::null(),
-    houses: std::ptr::null(),
-    objects: std::ptr::null(),
-    stations: std::ptr::null(),
-
-    game_loop_pause: crate::test_tables::unreachable0,
-    update_newgrf_scan_status: crate::test_tables::unreachable3,
-    user_error: crate::test_tables::unreachable2,
-
-    add_badge_classes_to_configuration: crate::test_tables::unreachable0,
-    industry_legend: crate::test_tables::unreachable0,
-    linkstats_legend: crate::test_tables::unreachable0,
-    sort_industries: crate::test_tables::unreachable0,
-};
-
-/// [`TEST_TABLE`] over `engine`, for the engine loader's tests.
+/// [`Services::TEST_TABLE`] over `engine`, for the engine loader's tests.
 #[cfg(test)]
 pub(crate) fn table_with_engine(engine: &crate::engine_loading::Services) -> Services {
     Services {
         engine,
-        ..TEST_TABLE
+        ..Services::TEST_TABLE
     }
 }
 

@@ -34,10 +34,12 @@ static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 void AddAnimatedTile(TileIndex tile, bool dirty) { openttd_rust_animation_add(tile.base(), dirty); }
 void DeleteAnimatedTile(TileIndex tile, bool immediate) { openttd_rust_animation_delete(tile.base(), immediate); }
 
-/* InitializeGame calls this for generated, intro and loaded worlds before
- * commands, PBS, cargo/visits, animation ticks or purchase/render resolvers run.
- * All direct Rust station entries share this process-wide serialized table. */
-void InitializeAnimatedTiles() { openttd_rust_airport_exchange(&GetAirportResolverServices()); openttd_rust_animation_exchange(&GetRustAnimationServices()); openttd_rust_station_resolver_exchange(&GetStationResolverServices()); openttd_rust_roadstop_resolver_exchange(&GetRoadStopResolverServices()); openttd_rust_animation_initialize(); }
+/* Bound before main() for the process: commands, PBS, cargo, visits, animation ticks and the resolvers
+ * of purchase lists and drawing all read these tables. */
+[[maybe_unused]] static const bool _rust_airport_resolver_bound = (openttd_rust_airport_exchange(&GetAirportResolverServices()), true);
+[[maybe_unused]] static const bool _rust_animation_bound = (openttd_rust_animation_exchange(&GetRustAnimationServices()), true);
+[[maybe_unused]] static const bool _rust_station_resolver_bound = (openttd_rust_station_resolver_exchange(&GetStationResolverServices()), true);
+[[maybe_unused]] static const bool _rust_roadstop_resolver_bound = (openttd_rust_roadstop_resolver_exchange(&GetRoadStopResolverServices()), true);
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDRoadStopResolverServices.hpp"
 bool CheckAbi_animated_tile()

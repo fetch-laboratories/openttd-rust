@@ -163,7 +163,17 @@ pub(crate) unsafe fn reset_vehicle_tile_hash(pool: &crate::vehicle_base::Pool) {
     // SAFETY: The hash's whole extent; the module's serialized access.
     unsafe { ptr::write_bytes(tile_hash_bucket(0), 0, TOTAL_TILE_HASH_SIZE) };
 }
-/// [`reset_vehicle_tile_hash`] for `ResetVehicleHash`.
+/// `ResetVehicleHash`: empty the tile and the viewport hash.
+///
+/// # Safety
+/// As [`reset_vehicle_tile_hash`].
+#[expect(unsafe_code, reason = "passes the caller's live descriptor on")]
+pub(crate) unsafe fn reset_vehicle_hash(pool: crate::vehicle_base::Pool) {
+    // SAFETY: The caller's contract.
+    unsafe { reset_vehicle_tile_hash(&pool) };
+    (crate::openttd::startup_services().reset_vehicle_viewport_hash)();
+}
+/// [`reset_vehicle_tile_hash`] for the C++ `ResetVehicleHash`.
 ///
 /// # Safety
 /// As [`reset_vehicle_tile_hash`], for the scheduler table's pool.

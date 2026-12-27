@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file content_protocol-console.cpp Content client steps, callbacks and state against a local server. */
+/** @file content_protocol-console.cpp Content client steps, callbacks and state against a local server, and the game list. */
 #include "stdafx.h"
 #include "3rdparty/fmt/ranges.h"
 #include "console_internal.h"
@@ -11,12 +11,19 @@
 #include "network/network_gamelist.h"
 #include "network/network_internal.h"
 #include "network/network_survey.h"
+#ifndef WITH_RUST
+#include "network/network_udp.h"
+#endif
+#include "newgrf_config.h"
+#include "openttd.h"
+#include "settings_func.h"
 #include "settings_type.h"
 #include "timer/timer_manager.h"
 #include "timer/timer_window.h"
 #include "resolver-order.hpp"
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <thread>
 
@@ -178,6 +185,83 @@ static void Query(std::string_view server, int count)
 	fmt::print(stderr, "CONTENT {} {} status={}\n", pending() ? "timeout" : "queried", server, static_cast<int>(item->status));
 }
 
+/** The entry of the game list at the address, or \c nullptr. */
+static NetworkGame *FindGame(std::string_view address)
+{
+	for (const auto &item : _network_game_list) {
+		if (std::string_view(item->connection_string) == address) return &*item;
+	}
+	return nullptr;
+}
+
+/** An entry of the game list: every field, and every NewGRF with its own. */
+static void PrintGame(const NetworkGame &item)
+{
+	const NetworkGameInfo &info = item.info;
+	fmt::print(stderr, "CONTENT game {} status={} manually={} refreshing={} version={}\n", std::string_view(item.connection_string), static_cast<int>(item.status), item.manually, item.refreshing, item.version);
+	fmt::print(stderr, "CONTENT info start={} date={} ticks={} width={} height={} name=[{}] revision=[{}] dedicated={} password={} clients={}/{} companies={}/{} spectators={} landscape={} script={} [{}] version_compatible={} compatible={}\n",
+		info.calendar_start.base(), info.calendar_date.base(), info.ticks_playing, info.map_width, info.map_height, std::string_view(info.server_name), std::string_view(info.server_revision), info.dedicated, info.use_password,
+		info.clients_on, info.clients_max, info.companies_on, info.companies_max, info.spectators_on, static_cast<int>(info.landscape), info.gamescript_version, std::string_view(info.gamescript_name), info.version_compatible, info.compatible);
+	for (const auto &c : info.grfconfig) {
+		std::string md5;
+		for (uint8_t b : c->ident.md5sum) md5 += fmt::format("{:02x}", b);
+#ifdef WITH_RUST
+		std::string name = GetName(*c), description = GetDescription(*c).value_or("-"), url = GetURL(*c).value_or("-"), filename{RustBytesView(c->filename)};
+#else
+		std::string name = c->GetName(), description = c->GetDescription().value_or("-"), url = c->GetURL().value_or("-"), filename = c->filename;
+#endif
+		fmt::print(stderr, "CONTENT grf {:08x} {} file=[{}] name=[{}] info=[{}] url=[{}] status={} flags={}\n", c->ident.grfid, md5, filename, name, description, url, static_cast<int>(c->status), c->flags.base());
+	}
+}
+
+/** Every entry of the game list, in its order. */
+static void PrintGames()
+{
+	for (const auto &item : _network_game_list) PrintGame(*item);
+	fmt::print(stderr, "CONTENT games-end\n");
+}
+
+/** Prints the game list once the scan that the last step asks for has rebuilt its NewGRFs. */
+struct RescanCallback : NewGRFScanCallback {
+	void OnNewGRFsScanned() override
+	{
+		fmt::print(stderr, "CONTENT rescanned\n");
+		PrintGames();
+	}
+};
+
+/** Search for servers twice, the second time while the first still runs, and wait for the peer's entry. */
+static void Search()
+{
+	std::string address = Environment("CONTENT_PROBE_PEER");
+	NetworkUDPSearchGame();
+	NetworkUDPSearchGame();
+	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	auto found = [&]() { const NetworkGame *item = FindGame(address); return item != nullptr && !item->refreshing; };
+	while (!found() && std::chrono::steady_clock::now() < end) Pump();
+	/* The answers of this machine's other networks. */
+	Idle(300);
+	fmt::print(stderr, "CONTENT {} search\n", found() ? "ended" : "timeout");
+}
+
+/** Let the last search expire, and ask for another one at once, 299 turns of the UDP loop later and one more turn later. */
+static void SearchAgain()
+{
+	auto turns = [](int count) { while (count-- > 0) NetworkBackgroundLoop(); };
+	auto sends = [] {
+		uint before = _broadcasts;
+		NetworkUDPSearchGame();
+		return _broadcasts != before;
+	};
+	turns(300);
+	bool first = sends();
+	turns(299);
+	bool early = sends();
+	turns(1);
+	bool expired = sends();
+	fmt::print(stderr, "CONTENT searched again 0={} 299={} 300={}\n", first, early, expired);
+}
+
 /** The game's answer to each case of address/cases.txt, in the form of its lines. */
 static void AddressCases()
 {
@@ -310,6 +394,36 @@ static bool ContentProbe(std::span<std::string_view> args)
 		setenv(std::string(args[2]).c_str(), Environment(fmt::format("CONTENT_PROBE_{}", args[3]).c_str()).c_str(), 1);
 	} else if (op == "query" && args.size() == 4) {
 		Query(args[2], ParseInteger<int>(args[3]).value_or(0));
+	} else if (op == "game" && args.size() == 3) {
+		const NetworkGame *item = FindGame(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str()));
+		if (item == nullptr) return false;
+		PrintGame(*item);
+	} else if (op == "games") {
+		PrintGames();
+	} else if (op == "search") {
+		Search();
+	} else if (op == "search-again") {
+		SearchAgain();
+	} else if (op == "add" && args.size() == 5) {
+		const NetworkGame *item = NetworkAddServer(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str()), args[3] == "1", args[4] == "1");
+		fmt::print(stderr, "CONTENT added {}\n", item != nullptr);
+		if (item == nullptr) return true;
+		PrintGame(*item); // Before the answer to its query, if it needs one.
+		auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		while (item->refreshing && std::chrono::steady_clock::now() < end) Pump();
+		if (item->refreshing) fmt::print(stderr, "CONTENT timeout add\n");
+		PrintGame(*item);
+	} else if (op == "remove" && args.size() == 3) {
+		NetworkGameListRemoveItem(FindGame(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str())));
+	} else if (op == "hosts") {
+		NetworkRebuildHostList();
+		SaveToConfig();
+	} else if (op == "rescan" && args.size() == 4) {
+		static RescanCallback callback;
+		std::filesystem::path folder = std::filesystem::path(Environment("CONTENT_PROBE_NEWGRF"));
+		std::filesystem::remove(folder / args[2]);
+		std::filesystem::rename(folder / (std::string(args[3]) + ".off"), folder / args[3]);
+		RequestNewGRFScan(&callback);
 	} else if (op == "survey") {
 		_settings_client.network.participate_survey = PS_YES;
 		_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true);

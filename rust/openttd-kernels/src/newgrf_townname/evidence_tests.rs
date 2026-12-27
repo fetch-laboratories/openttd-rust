@@ -14,7 +14,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::newgrf_config::{GRFConfig, GRFStatus};
-use crate::newgrf_loading::{Services as LoadingServices, TEST_TABLE};
+use crate::newgrf_loading::Services as LoadingServices;
 use crate::services::ByteSpan;
 use crate::test_tables::SHARED;
 use std::ffi::c_void;
@@ -144,7 +144,7 @@ impl Fixture {
         let engine = Box::leak(Box::new(crate::engine_loading::Services::TEST_TABLE));
         engine.shared = shared;
         let mut f = Self {
-            loading: TEST_TABLE,
+            loading: LoadingServices::TEST_TABLE,
             configs: Vec::new(),
         };
         f.loading.engine = engine;

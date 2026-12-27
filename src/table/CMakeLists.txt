@@ -1,7 +1,6 @@
 add_files(
     airporttile_ids.h
     bridge_land.h
-    clear_land.h
     control_codes.h
     elrail_data.h
     heightmap_colours.h
@@ -16,7 +15,6 @@ add_files(
     track_data.h
     track_land.h
     tree_land.h
-    water_land.h
 )
 
 add_files(

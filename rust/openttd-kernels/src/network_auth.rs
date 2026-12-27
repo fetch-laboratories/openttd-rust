@@ -1,12 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Game authentication transitions call the integrated authentication and packet owners.
-//! Native shells keep provider/password lifetimes and adopt streams after key exchange.
+//! Native shells keep provider/password lifetimes; the socket's record owns the streams.
 //! Handler metadata is resolved once per entry; no borrow crosses a provider/UI callback.
 #![allow(unsafe_code, missing_docs)]
 use crate::auth;
 use crate::debug::debug;
 use crate::network_action::Actions;
 use crate::network_client::ServerStatus;
+use crate::network_core;
 use crate::network_crypto::{NetworkAuthenticationMethod, RequestResult, ResponseResult};
 use crate::network_frame::{Services, packet_new, packet_send};
 use crate::network_server::{self as server, ClientStatus};
@@ -59,7 +60,7 @@ pub(crate) fn send_auth_request(
     }
 
     let owner = f.auth_owner((s.auth)(native));
-    let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_AUTH_REQUEST);
+    let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_AUTH_REQUEST);
     unsafe {
         auth::send_request(owner, &raw mut p);
     }
@@ -75,7 +76,7 @@ pub(crate) fn send_auth_response(f: &Services) -> NetworkRecvStatus {
 
     let my_client = (f.client_game)();
     let owner = f.auth_owner((s.auth)(socket::shell(my_client)));
-    let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_AUTH_RESPONSE);
+    let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_AUTH_RESPONSE);
     unsafe {
         auth::send_response(owner, &raw mut p);
     }
@@ -141,7 +142,8 @@ pub(crate) fn receive_server_enable_encryption(
 
     let receive = auth::create_server_to_client_encryption_handler(owner);
     let send = auth::create_client_to_server_encryption_handler(owner);
-    (s.enable_encryption)(native, receive.cast(), send.cast());
+    network_core::enable_encryption(socket::base(game), receive, send);
+    (s.enable_encryption)(native);
 
     debug!(net, 9, "Client::status = ENCRYPTED");
     crate::network_client::set_status(game, ServerStatus::STATUS_ENCRYPTED);
@@ -186,7 +188,7 @@ fn send_enable_encryption(
         );
     }
 
-    let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_ENABLE_ENCRYPTION);
+    let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_ENABLE_ENCRYPTION);
     unsafe {
         auth::send_enable(owner, &raw mut p);
     }
@@ -248,7 +250,8 @@ pub(crate) fn receive_client_auth_response(
     let peer = unsafe { (*owner).peer() };
     let receive = auth::create_client_to_server_encryption_handler(owner);
     let send = auth::create_server_to_client_encryption_handler(owner);
-    (s.enable_encryption)(native, peer, receive.cast(), send.cast());
+    network_core::enable_encryption(socket::base(socket), receive, send);
+    (s.enable_encryption)(native, peer);
 
     debug!(
         net,

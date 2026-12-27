@@ -24,6 +24,7 @@
 #include "industry.h"
 #include "misc/history_type.hpp"
 #include "network/core/address.h"
+#include "network/network_gamelist.h"
 #include "table/strings.h"
 #include "cargotype.h"
 #include "currency.h"
@@ -328,30 +329,23 @@ static void Math()
 static void PacketState()
 {
 	static_assert(sizeof(intptr_t) == sizeof(size_t));
-	bool quit = false;
-	OpenTTDPacketServices services{
-		.has_quit = [](const NetworkSocketHandler *socket) noexcept { return *reinterpret_cast<const bool *>(socket); },
-		.mark_closed = [](NetworkSocketHandler *socket) noexcept { *reinterpret_cast<bool *>(socket) = true; },
-		.receive_handler = [](const NetworkSocketHandler *) noexcept -> NetworkEncryptionHandler * { return nullptr; },
-		.send_handler = [](const NetworkSocketHandler *) noexcept -> NetworkEncryptionHandler * { return nullptr; },
-	};
+	OpenTTDNetworkSocketHandler socket{};
 	OpenTTDPacketState state;
-	openttd_rust_packet_init_outgoing(&state, reinterpret_cast<NetworkSocketHandler *>(&quit), &services, 1, SIZE_MAX);
+	openttd_rust_packet_init_outgoing(&state, &socket, 1, SIZE_MAX);
 	openttd_rust_packet_send_uint16(&state, 0x0201);
 	openttd_rust_packet_send_uint32(&state, 0x06050403);
-	openttd_rust_packet_prepare_to_send(&state, &services);
+	openttd_rust_packet_prepare_to_send(&state);
 	CHECK(state.data[0] == 9 && state.data[1] == 0 && state.limit == SIZE_MAX && state.position == 0);
-	CHECK(openttd_rust_packet_get_type(&state, &services) == 1);
-	CHECK(openttd_rust_packet_parse_size(&state) && state.position == 2);
-	CHECK(openttd_rust_packet_prepare_to_read(&state, &services) && state.position == 2);
-	CHECK(openttd_rust_packet_recv_uint8(&state, &services) == 1);
-	CHECK(openttd_rust_packet_recv_uint16(&state, &services) == 0x0201);
+	CHECK(openttd_rust_packet_get_type(&state) == 1);
+	CHECK(openttd_rust_packet_prepare_to_read(&state) && state.position == 2);
+	CHECK(openttd_rust_packet_recv_uint8(&state) == 1);
+	CHECK(openttd_rust_packet_recv_uint16(&state) == 0x0201);
 	CHECK(openttd_rust_packet_transfer_amount(&state, 2) == 2);
 	openttd_rust_packet_transfer_commit(&state, -1);
 	CHECK(state.position == 5);
 	openttd_rust_packet_transfer_commit(&state, 65537);
 	CHECK(state.position == 6);
-	CHECK(!openttd_rust_packet_can_read(&state, &services, 4, true) && quit);
+	CHECK(!openttd_rust_packet_can_read(&state, 4, true) && socket.has_quit);
 	openttd_rust_packet_destroy(&state);
 	std::printf("packet owned storage, typed binary reads and native cursor transitions passed\n");
 }

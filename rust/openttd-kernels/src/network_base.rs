@@ -222,9 +222,9 @@ pub extern "C" fn openttd_rust_network_client_info_by_id(client_id: u32) -> *mut
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_client_info_can_join(
     info: *mut NetworkClientInfo,
-    company_id: u8,
+    company_id: CompanyID,
 ) -> u8 {
-    u8::from(ClientInfoRef(info).can_join_company(CompanyID::from_base(company_id)))
+    u8::from(ClientInfoRef(info).can_join_company(company_id))
 }
 
 /// Client infos of a test's own process.

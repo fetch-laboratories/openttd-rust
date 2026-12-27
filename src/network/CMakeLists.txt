@@ -20,7 +20,6 @@ add_files(
     network_crypto.h
     network_crypto_internal.h
     network_func.h
-    network_gamelist.cpp
     network_gamelist.h
     network_gui.cpp
     network_gui.h
@@ -36,6 +35,4 @@ add_files(
     network_turn.cpp
     network_turn.h
     network_type.h
-    network_udp.cpp
-    network_udp.h
 )

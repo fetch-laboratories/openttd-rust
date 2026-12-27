@@ -84,8 +84,6 @@ public:
 	/** Rust has ended the record lifetime; release only its native shell allocation. */
 	static void DeleteShell(Packet *packet) noexcept { ::operator delete(packet); }
 
-	/** Shared services for direct Rust packet operations. */
-	static const OpenTTDPacketServices &Services();
 	OpenTTDPacketState *Record() { return &this->state; }
 	/** Adopt a Rust-created packet without constructing or encoding it again. */
 	explicit Packet(OpenTTDPacketState &source) : state(std::exchange(source, {})) {}
@@ -106,7 +104,6 @@ public:
 
 	/* Reading/receiving of packets */
 	bool HasPacketSizeData() const;
-	bool ParsePacketSize();
 	size_t Size() const;
 	[[nodiscard]] bool PrepareToRead();
 	PacketType GetPacketType() const;
@@ -117,7 +114,6 @@ public:
 	uint16_t Recv_uint16();
 	uint32_t Recv_uint32();
 	uint64_t Recv_uint64();
-	size_t Recv_bytes(std::span<uint8_t> span);
 	std::string Recv_string(size_t length, StringValidationSettings settings = StringValidationSetting::ReplaceWithQuestionMark);
 
 	size_t RemainingBytesToTransfer() const;

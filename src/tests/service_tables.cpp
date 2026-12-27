@@ -73,12 +73,12 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(network_survey) \
 	X(network_tcp) \
 	X(tcp_connect) \
-	X(packet) \
 	X(landscape) \
 	X(fios) \
 	X(genworld) \
 	X(gfxinit) \
 	X(session) \
+	X(startup) \
 	X(object_cmd) \
 	X(spritegroup) \
 	X(console) \

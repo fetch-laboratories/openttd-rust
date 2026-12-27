@@ -164,7 +164,7 @@ pub(crate) fn send_client_info(
     );
 
     if ci.client_id() != ClientID::INVALID_CLIENT_ID {
-        let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_CLIENT_INFO);
+        let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_CLIENT_INFO);
         p.send_uint32(ci.client_id().to_underlying());
         p.send_uint8(ci.client_playas().base());
         packet_send_string(&mut p, ci.client_name());
@@ -204,7 +204,7 @@ pub(crate) fn send_chat(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
     }
 
-    let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_CHAT);
+    let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_CHAT);
 
     p.send_uint8(action.to_underlying());
     p.send_uint32(client_id.to_underlying());
@@ -241,7 +241,7 @@ fn send_external_chat(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
     }
 
-    let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_EXTERNAL_CHAT);
+    let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_EXTERNAL_CHAT);
 
     p.send_string(source);
     p.send_uint16(colour.to_underlying());
@@ -267,7 +267,7 @@ fn send_rcon_result(
         socket_client_id(f, cs).to_underlying()
     );
 
-    let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_RCON);
+    let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_RCON);
 
     p.send_uint16(colour.to_underlying());
     p.send_string(command);
@@ -291,7 +291,7 @@ fn send_move(
         client_id.to_underlying()
     );
 
-    let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_MOVE);
+    let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_MOVE);
 
     p.send_uint32(client_id.to_underlying());
     p.send_uint8(company_id.base());
@@ -310,7 +310,7 @@ pub(crate) fn send_config_update(f: &FrameServices, cs: *mut GameSocket) -> Netw
     );
 
     let network = &settings_client().network;
-    let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_CONFIG_UPDATE);
+    let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_CONFIG_UPDATE);
 
     p.send_uint8(network.max_companies.get());
     packet_send_string(&mut p, crate::owned_bytes::span(&network.server_name));
@@ -604,9 +604,9 @@ pub(crate) unsafe fn receive_client_chat(
     // SAFETY: This function's contract.
     let (action, desttype, dest) = unsafe {
         (
-            NetworkAction::from_underlying(packet::recv_uint8(p, f.packet)),
-            DestType::from_underlying(packet::recv_uint8(p, f.packet)),
-            packet::recv_uint32(p, f.packet).cast_signed(),
+            NetworkAction::from_underlying(packet::recv_uint8(p)),
+            DestType::from_underlying(packet::recv_uint8(p)),
+            packet::recv_uint32(p).cast_signed(),
         )
     };
 
@@ -621,9 +621,9 @@ pub(crate) unsafe fn receive_client_chat(
     );
 
     // SAFETY: As above.
-    let msg = unsafe { packet_recv_text(f, p, NETWORK_CHAT_LENGTH) };
+    let msg = unsafe { packet_recv_text(p, NETWORK_CHAT_LENGTH) };
     // SAFETY: As above.
-    let data = unsafe { packet::recv_uint64(p, f.packet) }.cast_signed();
+    let data = unsafe { packet::recv_uint64(p) }.cast_signed();
 
     match action {
         NetworkAction::NETWORK_ACTION_CHAT
@@ -689,10 +689,10 @@ pub(crate) unsafe fn receive_client_set_name(
     );
 
     // SAFETY: This function's contract.
-    let mut client_name = unsafe { packet_recv_text(f, p, NETWORK_CLIENT_NAME_LENGTH) };
+    let mut client_name = unsafe { packet_recv_text(p, NETWORK_CLIENT_NAME_LENGTH) };
     let ci = socket::info(cs);
 
-    if crate::network_frame::socket_has_quit(f, cs) {
+    if crate::network_frame::socket_has_quit(cs) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
     }
 
@@ -761,9 +761,9 @@ pub(crate) unsafe fn receive_client_rcon(
     );
 
     // SAFETY: This function's contract.
-    let password = unsafe { packet_recv_text(f, p, NETWORK_PASSWORD_LENGTH) };
+    let password = unsafe { packet_recv_text(p, NETWORK_PASSWORD_LENGTH) };
     // SAFETY: As above.
-    let command = unsafe { packet_recv_text(f, p, NETWORK_RCONCOMMAND_LENGTH) };
+    let command = unsafe { packet_recv_text(p, NETWORK_RCONCOMMAND_LENGTH) };
 
     let network = &settings_client().network;
     // SAFETY: The live settings and the socket's live key, which nothing changes in the search.
@@ -834,7 +834,7 @@ pub(crate) unsafe fn receive_client_move(
     }
 
     // SAFETY: This function's contract.
-    let company_id = CompanyID::from_base(unsafe { packet::recv_uint8(p, f.packet) });
+    let company_id = CompanyID::from_base(unsafe { packet::recv_uint8(p) });
     let client_id = socket_client_id(f, cs);
 
     debug!(
@@ -1090,8 +1090,14 @@ pub(crate) fn network_make_client_name_unique(name: &mut Vec<u8>) -> bool {
     let mut number = 1;
     // Something's really wrong when there're more names than clients
     while !is_name_unique && number <= MAX_CLIENTS {
-        // The server is one of the infos, whose name the original checks once more.
+        /* Name already in use */
         is_name_unique = !ClientInfoRef::iterate().any(|ci| ci.has_name(name));
+        /* Check if it is the same as the server-name */
+        if ClientInfoRef::get_by_client_id(ClientID::CLIENT_ID_SERVER)
+            .is_some_and(|ci| ci.has_name(name))
+        {
+            is_name_unique = false; // name already in use
+        }
 
         if !is_name_unique {
             /* Try a new name (<name> #1, <name> #2, and so on) */
@@ -1598,11 +1604,8 @@ pub unsafe extern "C" fn openttd_rust_network_server_send_external_chat(
 /// `NetworkServerDoMove` for C++.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_server_do_move(client_id: u32, company_id: u8) {
-    network_server_do_move(
-        ClientID::from_underlying(client_id),
-        CompanyID::from_base(company_id),
-    );
+pub extern "C" fn openttd_rust_network_server_do_move(client_id: u32, company_id: CompanyID) {
+    network_server_do_move(ClientID::from_underlying(client_id), company_id);
 }
 
 /// `NetworkServerChangeClientName` for C++.
@@ -1639,8 +1642,8 @@ pub extern "C" fn openttd_rust_network_print_clients() {
 /// `NetworkCompanyHasClients` for C++.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_company_has_clients(company: u8) -> u8 {
-    u8::from(network_company_has_clients(CompanyID::from_base(company)))
+pub extern "C" fn openttd_rust_network_company_has_clients(company: CompanyID) -> u8 {
+    u8::from(network_company_has_clients(company))
 }
 
 /// `NetworkGetCompanyStats` for C++, into its caller's array.

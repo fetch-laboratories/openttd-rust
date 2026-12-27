@@ -87,7 +87,6 @@ extern "C" fn network() -> &'static crate::network_frame::Services {
             client_id,
             ..tt::NETWORK_DISPATCH
         }),
-        packet: crate::packet::test_services(),
         tcp: leak(crate::network_tcp::Services {
             packet_enqueue,
             ..crate::network_tcp::Services::TEST_TABLE
@@ -182,7 +181,7 @@ fn connect(clients: &[(&[u8], CompanyID)]) {
         .map(|(id, &(name, playas))| {
             let mut cs = GameSocket {
                 status: ClientStatus::STATUS_ACTIVE.0,
-                ..socket::TEST_SOCKET
+                ..socket::test_socket()
             };
             socket::set_info(&raw mut cs, client(id, name, playas));
             Cell::new(cs)

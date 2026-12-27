@@ -252,9 +252,6 @@ void StartupEngines()
 }
 
 
-/** Daily check to offer an exclusive engine preview to the companies. */
-static const IntervalTimer<TimerGameCalendar> _calendar_engines_daily({TimerGameCalendar::DAY, TimerGameCalendar::Priority::ENGINE}, RustClockCallback{openttd_rust_clock_engine_daily, &EngineServices()});
-
 /**
  * Clear the 'hidden' flag for all engines of a new company.
  * @param cid Company being created.
@@ -269,9 +266,6 @@ void CalendarEnginesMonthlyLoop()
 {
 	openttd_rust_engine_monthly(&EngineServices());
 }
-
-static const IntervalTimer<TimerGameCalendar> _calendar_engines_monthly({TimerGameCalendar::MONTH, TimerGameCalendar::Priority::ENGINE}, RustClockCallback{openttd_rust_clock_engine_monthly, &EngineServices()});
-
 
 /**
  * Check if an engine is buildable.

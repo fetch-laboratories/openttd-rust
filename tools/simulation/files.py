@@ -14,10 +14,11 @@ real home of the user: those cases run `-q ""` with `-c`, so the game neither sc
 writes there.
 """
 
+import fnmatch
 import os
 import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -285,6 +286,21 @@ def lay_out(case: Case, run: Path, binary: Path, game: str) -> None:
         path = run / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.symlink_to(target)
+
+
+# The graphics sets of a build, for `bring_along`.
+GRAPHICS_SETS = ("baseset/*.obg", "baseset/opengfx")
+
+
+def bring_along(build: Path, folder: Path, without: Iterable[str] = ()) -> None:
+    """Link what a build has beside its binary into a binary's folder, but for the files
+    that a pattern of `without` matches."""
+    for name in ("baseset", "lang"):
+        (folder / name).mkdir()
+        for path in (build / name).iterdir():
+            member = f"{name}/{path.name}"
+            if not any(fnmatch.fnmatch(member, pattern) for pattern in without):
+                (folder / member).symlink_to(path)
 
 
 @dataclass(frozen=True)

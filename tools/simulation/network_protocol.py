@@ -60,6 +60,7 @@ class Scenario(core.Scenario, total=False):
 class Summary(TypedDict):
     command_payloads: list[str]
     callbacks: int
+    game_info: list[str]
     replayed: int
     refused: list[str]
     rejected: str
@@ -134,6 +135,8 @@ class Peer:
     condition: threading.Condition = field(default_factory=threading.Condition)
     step: int = field(init=False)
     ended: bool = False
+    # The lines before it hold no failure.
+    checked: int = 0
     reader: threading.Thread = field(init=False)
 
     def __post_init__(self) -> None:
@@ -177,7 +180,7 @@ class Peer:
                 return []
             failures = []
             used = False
-            for line in self.lines:
+            for line in self.lines[self.checked :]:
                 if not failure.search(line):
                     continue
                 if not used and allowed is not None and allowed.fullmatch(line):
@@ -205,6 +208,20 @@ class Peer:
                     f"{self.folder.name}: missing {marker} of {count} ({why}); "
                     f"last line: {self.last()}"
                 )
+
+    def dismiss(self, marker: str) -> None:
+        """Wait for a line the scenario itself provoked, and count none up to it as a failure."""
+        with self.condition:
+            found = self.condition.wait_for(
+                lambda: (
+                    any(marker in line for line in self.lines[self.checked :])
+                    or self.ended
+                ),
+                timeout=self.step,
+            )
+            if not found or self.ended:
+                raise StepExpired(f"{self.folder.name}: missing {marker}")
+            self.checked = len(self.lines)
 
     def last(self) -> str:
         """The peer's last log line, for a diagnostic."""
@@ -509,6 +526,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     return {
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": len(callbacks),
+        "game_info": [],
         "replayed": replayed,
         "refused": refused_lines(issuer),
         "rejected": rejected.hex(),
@@ -562,6 +580,80 @@ def invalid_admission(server: Peer, host: str, port: int) -> bytes:
         ) from None
 
 
+def closed_services() -> tuple[socket.socket, dict[str, str]]:
+    """A port that refuses while the socket is held, and the variables that send every
+    public service there."""
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    address = f"127.0.0.1:{closed.getsockname()[1]}"
+    return closed, {
+        "OTTD_COORDINATOR_CS": address,
+        "OTTD_STUN_CS": address,
+        "OTTD_CONTENT_SERVER_CS": address,
+        "OTTD_CONTENT_MIRROR_URI": f"http://{address}/mirror",
+        "OTTD_SURVEY_URI": f"http://{address}/survey",
+    }
+
+
+def game_info(host: str, port: int) -> bytes:
+    """The server's answer to PACKET_CLIENT_GAME_INFO (7), which needs no join."""
+    with socket.create_connection((host, port), timeout=STEP_LIMIT) as query:
+        query.sendall(bytes((3, 0, 7)))
+        data = b""
+        while len(data) < 2 or len(data) < struct.unpack_from("<H", data)[0]:
+            chunk = query.recv(65536)
+            if not chunk:
+                raise RuntimeError(f"game info: closed after {data.hex()}")
+            data += chunk
+    if data[2] != 6:
+        raise RuntimeError(f"game info: answered with packet {data[2]}")
+    return data
+
+
+def discover(host: str, port: int) -> bytes:
+    """The server's answer to PACKET_UDP_CLIENT_FIND_SERVER on its own port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
+        peer.settimeout(STEP_LIMIT)
+        # A client's own type first, which a server does not answer.
+        peer.sendto(bytes((3, 0, 1)), (host, port))
+        peer.sendto(bytes((3, 0, 0)), (host, port))
+        data, sender = peer.recvfrom(2048)
+    if sender != (host, port) or data != bytes((3, 0, 1)):
+        raise RuntimeError(f"discovery: {data.hex()} from {sender}")
+    return data
+
+
+def observe_discovery(server: Peer, host: str, port: int) -> list[str]:
+    """What a peer learns of the server without joining it."""
+    found = [game_info(host, port).hex(), discover(host, port).hex()]
+    # The peer of the game info has left.
+    server.dismiss("closed connection")
+    return found
+
+
+def check_discovery(server: Peer, found: list[str]) -> list[str]:
+    """The answers before and after the clients joined, which the info counts."""
+    server.wait("[udp] Received packet type 1 on wrong port", 2)
+    if found[0] == found[2]:
+        raise RuntimeError("the joined clients left the game info unchanged")
+    return found
+
+
+def finish_server(server: Peer) -> None:
+    """Let the server see every client quit, and then exit."""
+    server.wait("Receive_CLIENT_QUIT()", 3)
+    assert server.process.stdin is not None
+    server.process.stdin.write("exit\n")
+    server.process.stdin.flush()
+    if server.exited("its exit command") != 0:
+        raise RuntimeError("server exit failed")
+    if not server.joined():
+        raise StepExpired(
+            f"server: its log stayed open {server.step} s after exit; "
+            f"last line: {server.last()}"
+        )
+
+
 def session(
     binaries: dict[str, Path],
     source: Path,
@@ -591,6 +683,7 @@ def session(
             peers.append(server)
             server.wait("NET574 ready server")
             server.wait("NET574 allowed")
+            found = observe_discovery(server, host, port)
             issuer = start(
                 binaries[client_role],
                 folder / "issuer",
@@ -623,6 +716,7 @@ def session(
             issuer.wait("NET574 callback ", 24)
             joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
+            found += observe_discovery(server, host, port)
             rejected = invalid_admission(server, host, port)
             reconnect(issuer)
             issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
@@ -637,17 +731,9 @@ def session(
             talk.after()
             issuer.finish()
             joiner.finish()
-            server.wait("Receive_CLIENT_QUIT()", 3)
-            server.process.stdin.write("exit\n")
-            server.process.stdin.flush()
-            if server.exited("its exit command") != 0:
-                raise RuntimeError("server exit failed")
-            if not server.joined():
-                raise StepExpired(
-                    f"server: its log stayed open {server.step} s after exit; "
-                    f"last line: {server.last()}"
-                )
+            finish_server(server)
             summary = observe(peers, rejected, source)
+            summary["game_info"] = check_discovery(server, found)
             summary["said"] = talk.said
     except Exception as error:
         raise failure(error, peers) from error
@@ -700,11 +786,25 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     executables = job.prepared_console("network_protocol", adapter, folder)
     saves: dict[str, Path] = {}
     summaries: dict[str, Summary] = {}
-    for role in core.ROLES:
-        saves[role], summaries[role] = session(
-            executables, source, folder / role, role, job.timeout, job.env
-        )
-    for key in ("command_payloads", "callbacks", "refused", "rejected", "rng"):
+    closed, services = closed_services()
+    with closed:
+        for role in core.ROLES:
+            saves[role], summaries[role] = session(
+                executables,
+                source,
+                folder / role,
+                role,
+                job.timeout,
+                job.env | services,
+            )
+    for key in (
+        "command_payloads",
+        "callbacks",
+        "game_info",
+        "refused",
+        "rejected",
+        "rng",
+    ):
         if summaries["reference"][key] != summaries["candidate"][key]:
             raise RuntimeError(f"mixed server-role {key} differs")
     network_talk.compare(summaries["reference"]["said"], summaries["candidate"]["said"])

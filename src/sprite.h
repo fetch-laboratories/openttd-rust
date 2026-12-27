@@ -13,6 +13,7 @@
 #include "core/geometry_type.hpp"
 #include "transparency.h"
 
+#include "rust/call_ffi.h"
 #include "table/sprites.h"
 
 struct SpriteBounds {
@@ -172,11 +173,13 @@ inline PaletteID GroundSpritePaletteTransform(SpriteID image, PaletteID pal, Pal
 	}
 }
 
+extern "C" PaletteID OPENTTD_RUST_CALL openttd_rust_get_colour_palette(Colours colour);
+
 /**
  * Get recolour palette for a colour.
  * @param colour Colour.
  * @return Recolour palette.
  */
-static inline PaletteID GetColourPalette(Colours colour) { return PALETTE_RECOLOUR_START + colour; }
+inline PaletteID GetColourPalette(Colours colour) { return openttd_rust_get_colour_palette(colour); }
 
 #endif /* SPRITE_H */

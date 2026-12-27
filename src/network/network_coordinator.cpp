@@ -256,7 +256,7 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_LISTING(Packet &p)
 		/* Clear any existing GRFConfig chain. */
 		ClearGRFConfigList(item->info.grfconfig);
 		/* Read the NetworkGameInfo from the packet. */
-		DeserializeNetworkGameInfo(p, item->info, &this->newgrf_lookup_table);
+		DeserializeNetworkGameInfo(p, item->info, true);
 		/* Check for compatibility with the client. */
 		CheckGameCompatibility(item->info);
 		/* Mark server as online. */
@@ -368,7 +368,7 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_NEWGRF_LOOKUP(Packet &p)
 	Debug(net, 9, "Coordinator::Receive_GC_NEWGRF_LOOKUP({}, {})", this->newgrf_lookup_table_cursor, newgrfs);
 	for (; newgrfs> 0; newgrfs--) {
 		uint32_t index = p.Recv_uint32();
-		DeserializeGRFIdentifierWithName(p, this->newgrf_lookup_table[index]);
+		openttd_rust_network_newgrf_lookup_read(p.Record(), index);
 	}
 	return true;
 }
@@ -492,7 +492,7 @@ void ClientNetworkCoordinatorSocketHandler::SendServerUpdate()
 
 	auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_SERVER_UPDATE, TCP_MTU);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
-	SerializeNetworkGameInfo(*p, GetCurrentNetworkServerGameInfo(), this->next_update.time_since_epoch() != std::chrono::nanoseconds::zero());
+	SerializeCurrentNetworkGameInfo(*p, this->next_update.time_since_epoch() != std::chrono::nanoseconds::zero());
 
 	Debug(net, 9, "Coordinator::SendServerUpdate()");
 	this->SendPacket(std::move(p));

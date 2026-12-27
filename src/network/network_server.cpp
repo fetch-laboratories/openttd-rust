@@ -8,38 +8,16 @@
 /** @file network_server.cpp Server part of the network protocol. */
 
 #include "../stdafx.h"
-#include "../strings_func.h"
-#include "core/network_game_info.h"
 #include "network_admin.h"
 #include "network_server.h"
-#include "network_udp.h"
 #include "network_base.h"
-#include "../console_func.h"
 #include "../company_base.h"
-#include "../command_func.h"
-#include "../saveload/saveload.h"
-#include "../station_base.h"
-#include "../genworld.h"
-#include "../company_func.h"
-#include "../company_gui.h"
-#include "../company_cmd.h"
-#include "../roadveh.h"
 #include "../order_backup.h"
 #include "../core/pool_func.hpp"
-#include "../core/random_func.hpp"
-#include "../company_cmd.h"
-#include "../rev.h"
-#include "../timer/timer.h"
-#include "../timer/timer_game_calendar.h"
-#include "../timer/timer_game_economy.h"
-#include "../timer/timer_game_realtime.h"
 #include <mutex>
 #include <condition_variable>
 
-#include "table/strings.h"
-
 #include "../rust/company_services.h"
-#include "../rust/presentation_services.h"
 #include "../rust/network_auth_ffi.h"
 #include "../rust/network_connection_ffi.h"
 #include "abi-table-network_connection.h"
@@ -235,19 +213,6 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::CloseConnection(NetworkRecvSta
  * Sending functions
  ************/
 
-/** Send the client information about the server. */
-NetworkRecvStatus ServerNetworkGameSocketHandler::SendGameInfo()
-{
-	Debug(net, 9, "client[{}] SendGameInfo()", this->client_id);
-
-	auto p = std::make_unique<Packet>(this, PACKET_SERVER_GAME_INFO, TCP_MTU);
-	SerializeNetworkGameInfo(*p, GetCurrentNetworkServerGameInfo());
-
-	this->SendPacket(std::move(p));
-
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
 /**
  * Send an error to the client, and close its connection.
  * @param error The error to disconnect for.
@@ -268,12 +233,6 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::SendError(NetworkErrorCode err
 std::string_view ServerNetworkGameSocketHandler::GetClientIP()
 {
 	return this->client_address.GetHostname();
-}
-
-/** Update the server's NetworkServerGameInfo due to changes in settings. */
-void NetworkServerUpdateGameInfo()
-{
-	if (_network_server) FillStaticNetworkServerGameInfo();
 }
 
 /**
@@ -372,12 +331,9 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 		.auth = [](void *socket) noexcept -> const NetworkAuthenticationHandler * { return static_cast<NetworkClientSocket *>(socket)->authentication_handler.get(); },
 		.auth_create = [](void *socket) noexcept { static_cast<NetworkClientSocket *>(socket)->authentication_handler = NetworkAuthenticationServerHandler::Create(&_password_provider, &_authorized_key_handler); },
 		.clients_connected = &_network_clients_connected,
-		.clients_on = &_network_game_info.clients_on,
-		.enable_encryption = [](void *socket, const uint8_t *peer, void *receive, void *send) noexcept {
+		.enable_encryption = [](void *socket, const uint8_t *peer) noexcept {
 			auto *cs = static_cast<NetworkClientSocket *>(socket);
 			cs->peer_public_key = FormatNetworkPublicKey(peer);
-			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(receive));
-			cs->send_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(send));
 			cs->authentication_handler = nullptr;
 		},
 		.get_client_ip = [](void *socket) noexcept {
@@ -403,8 +359,6 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 			std::string_view key = static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey();
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
 		},
-		.revision_compatible = [](void *revision) noexcept -> bool { return IsNetworkCompatibleVersion(*static_cast<std::string *>(revision)); },
-		.send_game_info = [](void *socket) noexcept -> uint8_t { return static_cast<NetworkClientSocket *>(socket)->SendGameInfo(); },
 	};
 	return services;
 }

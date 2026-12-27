@@ -92,10 +92,7 @@ void StartNewGameWithoutGUI(uint32_t seed);
 void ShowCreateScenario();
 void StartScenarioEditor();
 
-extern "C" bool *openttd_rust_generating_world();
-/* Rust's process-wide bool has static lifetime, one-byte layout and only 0/1
- * writes. All native lvalue users alias it under the game-state mutex. */
 static_assert(sizeof(bool) == 1 && alignof(bool) == 1);
-inline bool &_generating_world = *openttd_rust_generating_world();
+extern "C" bool _generating_world; ///< Whether we are generating the map or not; Rust's static (genworld.rs).
 
 #endif /* GENWORLD_H */

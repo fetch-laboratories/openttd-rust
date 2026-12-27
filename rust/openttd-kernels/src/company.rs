@@ -720,7 +720,14 @@ pub(crate) fn cur_company_tick_index_storage() -> *mut u32 {
     &raw mut CUR_COMPANY_TICK_INDEX
 }
 
-/// `_cur_company_tick_index`, for the savegame and `InitializeCompanies`.
+/// `InitializeCompanies`.
+#[expect(unsafe_code, reason = "a store to the serialized static")]
+pub(crate) fn initialize_companies() {
+    // SAFETY: The module's contract: one store, serialized by the game-state mutex.
+    unsafe { CUR_COMPANY_TICK_INDEX = 0 };
+}
+
+/// `_cur_company_tick_index`, for the savegame.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
@@ -3444,16 +3451,6 @@ pub(crate) fn initialize_economy() {
     write_field!(e, inflation_payment, 1 << 16);
     crate::cargomonitor::clear_cargo_pickup_monitoring(Owner::INVALID_OWNER);
     crate::cargomonitor::clear_cargo_delivery_monitoring(Owner::INVALID_OWNER);
-}
-
-/// `InitializeEconomy`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_initialize() {
-    initialize_economy();
 }
 
 /// The calendar-month timer body (`_calendar_inflation_monthly`): every calendar month update

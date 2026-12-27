@@ -13,6 +13,8 @@
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
 //! game-state mutex; Rust holds no reference to native state across a call, and every
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
+pub(crate) mod draw;
+
 use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};

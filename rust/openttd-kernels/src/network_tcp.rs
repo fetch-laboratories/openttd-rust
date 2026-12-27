@@ -4,6 +4,7 @@
 //! Packet pointers are live until removal; field/byte borrows end before every leaf.
 #![allow(unsafe_code, missing_docs)]
 use crate::debug::{Bytes, debug};
+use crate::network_core::NetworkSocketHandler;
 use crate::os_abstraction::NetworkError;
 use crate::packet::{self, State};
 use std::convert::Infallible;
@@ -18,12 +19,10 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// Native leaves of one socket shell; a socket is a live `NetworkTCPSocketHandler *`.
     "OpenTTDNetworkTcpServices" ["network_tcp"] => pub struct Services {
-        pub base_socket: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut packet::NetworkSocketHandler,
+        pub base_socket: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut NetworkSocketHandler,
         pub can_send_receive: extern "C" fn(*mut NetworkTCPSocketHandler) -> bool,
         /// Native steady-clock count, shared by transport and protocol timeouts.
         pub now: extern "C" fn() -> i64,
-        /// The packet table.
-        pub packet: &'static packet::Services = &crate::test_tables::PACKET,
         pub packet_delete_shell: extern "C" fn(*mut Packet),
         /// Allocate the native packet shell and append it to this socket's send queue.
         pub packet_enqueue: extern "C" fn(*mut NetworkTCPSocketHandler, *mut State),
@@ -336,7 +335,7 @@ mod tests {
             f.pops += 1;
         });
     }
-    extern "C" fn base(socket: *mut NetworkTCPSocketHandler) -> *mut packet::NetworkSocketHandler {
+    extern "C" fn base(socket: *mut NetworkTCPSocketHandler) -> *mut NetworkSocketHandler {
         socket.cast()
     }
     extern "C" fn create(_: *mut NetworkTCPSocketHandler, record: *mut State) -> *mut State {
@@ -371,7 +370,6 @@ mod tests {
     fn services() -> Services {
         Services {
             base_socket: base,
-            packet: packet::test_services(),
             receive_bytes,
             receive_create: create,
             receive_packet: packet,
