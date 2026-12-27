@@ -82,7 +82,8 @@ Planned and reviewed; each waits only for a slot unless its line says otherwise:
 - **#730 PR 3** (discovery: game info, game list, UDP, start-up; 3,900 to 4,700) and **PR 2** (client list, chat, RCON, timers; 4,300 to 5,000), side by side, in either order. Both merge after #1406 PR 2 (#1563), whose tables they change, and can be written before. PR 4 waits on both. PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
 - **#1521 PR 1** (driver registry and sound drivers; about 3,550), after #1563, whose files it shares. Its decisions 1, 3, 5, 10, 12 and 13 were corrected after the plan's review.
 - **#1523 PR 2** (Windows system calls, fonts, text layout, string sorting; about 5,300, of which 2,900 deletions), after #1567 and #1563 have queued. The corrections nobody has read are the widened guards of `language_ffi.h` and `spritecache.rs`, two tests whose results differ on Windows, and the dump of layouts and glyphs. **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) needs its plan, after #1400 PR 2b.
-- **First PRs of the window owners** (#1508 to #1519) after #1507 PR 5b (#1571), as [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507)'s table says; each needs its plan (scenarios can be written any time). **Unblocked owners ready to plan now:** `#1447 PR 7` (sprites/draw utilities) and `#1448 PR 1` (window-only simulation facades).
+- **[#1588](https://github.com/fetch-laboratories/openttd-rust/issues/1588)** (trial of a separate crate for windows, on `viewport_gui.rs`; asked for by the user) after #1567 merges, beside #1571 and ahead of #1508 to #1519; it needs its plan. It ends in a decision on #1505: the owners write their windows in that crate, or the idea is dropped.
+- **First PRs of the window owners** (#1508 to #1519) after #1507 PR 5b (#1571) and the decision of #1588, as [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507)'s table says; each needs its plan (scenarios can be written any time). **Unblocked owners ready to plan now:** `#1447 PR 7` (sprites/draw utilities) and `#1448 PR 1` (window-only simulation facades).
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file.
 
@@ -107,7 +108,7 @@ Active changes & items for the next steering to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability).
-- **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PR 5b (#1571); #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
+- **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PR 5b (#1571) and #1588; #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1441, #1442, #1572, #1573, #1574, #1575), #939 (rules-to-checks candidates), #1568 (tools batch after merge 406).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
