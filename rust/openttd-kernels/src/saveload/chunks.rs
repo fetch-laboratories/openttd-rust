@@ -75,10 +75,10 @@ pub(super) fn default_load_check(services: &OpenTTDSaveLoadServices, len: usize)
     match block_mode() {
         ChunkType::CH_TABLE | ChunkType::CH_SPARSE_TABLE => {
             header::skip_table_header(services)?;
-            skip_array(services)
+            skip_array()
         }
-        ChunkType::CH_ARRAY | ChunkType::CH_SPARSE_ARRAY => skip_array(services),
-        ChunkType::CH_RIFF => skip_bytes(services, len),
+        ChunkType::CH_ARRAY | ChunkType::CH_SPARSE_ARRAY => skip_array(),
+        ChunkType::CH_RIFF => skip_bytes(len),
         _ => not_reached(services),
     }
 }
@@ -211,22 +211,16 @@ impl fmt::Display for Name {
 
 /// The `CH_RIFF` length after the chunk type `m`: the lower 24 bits follow the type byte,
 /// and the type's upper 4 bits are bits 24:27.
-fn riff_length(
-    services: &OpenTTDSaveLoadServices,
-    m: u8,
-) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+fn riff_length(m: u8) -> Result<usize, OpenTTDRustSaveLoadStatus> {
     // Read length
-    let mut len = (usize::from(read_byte(services)?) << 16) | (usize::from(m >> 4) << 24);
-    len += usize::from(read_uint16(services)?);
+    let mut len = (usize::from(read_byte()?) << 16) | (usize::from(m >> 4) << 24);
+    len += usize::from(read_uint16()?);
     Ok(len)
 }
 
 /// Start a chunk whose type byte is `m`: set the block mode and read the table header
 /// marker. Returns the block mode.
-fn begin_load(
-    services: &OpenTTDSaveLoadServices,
-    m: u8,
-) -> Result<ChunkType, OpenTTDRustSaveLoadStatus> {
+fn begin_load(m: u8) -> Result<ChunkType, OpenTTDRustSaveLoadStatus> {
     let block_mode = ChunkType(m & ChunkType::CH_TYPE_MASK);
     let expect_table_header = shared(|s| {
         s.block_mode = block_mode.0;
@@ -237,7 +231,7 @@ fn begin_load(
 
     // The header should always be at the start. Read the length; the Load() should as first
     // action process the header.
-    if expect_table_header && iterate_array(services)? != i32::MAX {
+    if expect_table_header && iterate_array()? != i32::MAX {
         return Err(corrupt("Table chunk without header"));
     }
     Ok(block_mode)
@@ -277,8 +271,8 @@ pub(super) fn load_chunk(
     services: &OpenTTDSaveLoadServices,
     chunk: &dyn RustChunkHandler,
 ) -> Status {
-    let m = read_byte(services)?;
-    match begin_load(services, m)? {
+    let m = read_byte()?;
+    match begin_load(m)? {
         ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {
             shared(|s| s.array_index = 0);
             chunk.load(services)?;
@@ -289,7 +283,7 @@ pub(super) fn load_chunk(
             check_array_end()?;
         }
         ChunkType::CH_RIFF => {
-            let len = riff_length(services, m)?;
+            let len = riff_length(m)?;
             shared(|s| s.obj_len = len);
             let start_pos = read_size();
             chunk.load(services)?;
@@ -306,8 +300,8 @@ pub(super) fn load_check_chunk(
     services: &OpenTTDSaveLoadServices,
     chunk: &dyn RustChunkHandler,
 ) -> Status {
-    let m = read_byte(services)?;
-    match begin_load(services, m)? {
+    let m = read_byte()?;
+    match begin_load(m)? {
         ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {
             shared(|s| s.array_index = 0);
             chunk.load_check(services, 0)?;
@@ -316,7 +310,7 @@ pub(super) fn load_check_chunk(
             chunk.load_check(services, 0)?;
         }
         ChunkType::CH_RIFF => {
-            let len = riff_length(services, m)?;
+            let len = riff_length(m)?;
             shared(|s| s.obj_len = len);
             let start_pos = read_size();
             chunk.load_check(services, len)?;
@@ -396,7 +390,7 @@ fn load_each(
     services: &OpenTTDSaveLoadServices,
     load: fn(&OpenTTDSaveLoadServices, &dyn RustChunkHandler) -> Status,
 ) -> Status {
-    let mut id = read_uint32(services)?;
+    let mut id = read_uint32()?;
     while id != 0 {
         debug!(
             sl,
@@ -412,7 +406,7 @@ fn load_each(
             return Err(corrupt("Unknown chunk type"));
         };
         load(services, chunk)?;
-        id = read_uint32(services)?;
+        id = read_uint32()?;
     }
     Ok(())
 }

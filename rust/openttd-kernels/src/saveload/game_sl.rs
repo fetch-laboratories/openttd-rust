@@ -147,7 +147,7 @@ impl StructHandler for SlGameLanguageString {
         let length = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
             with_globals(|g| g.strings) as usize
         } else {
-            get_struct_list_length(services, u32::MAX as usize)?
+            get_struct_list_length(u32::MAX as usize)?
         };
 
         for _ in 0..length {
@@ -200,7 +200,7 @@ impl RustChunkHandler for GstrChunkHandler {
 
         game_text::start_load();
 
-        while next_row(services)?.is_some() {
+        while next_row()?.is_some() {
             let mut ls = LanguageStrings::default();
             sl_object(services, (&raw mut ls).cast(), &slt)?;
             game_text::add_loaded(ls);
@@ -371,7 +371,7 @@ impl RustChunkHandler for GsdtChunkHandler {
         let config = crate::game_config::get_config(ScriptSettingSource::SSS_FORCE_GAME);
         with_record(config, |c| c.change(None, -1, false));
 
-        if iterate_array(services)? == -1 {
+        if iterate_array()? == -1 {
             return Ok(());
         }
 
@@ -380,7 +380,7 @@ impl RustChunkHandler for GsdtChunkHandler {
 
         if is_menu_or_client() {
             crate::script_instance::load_empty(services)?;
-            if iterate_array(services)? != -1 {
+            if iterate_array()? != -1 {
                 return Err(corrupt("Too many GameScript configs"));
             }
             return Ok(());
@@ -393,7 +393,7 @@ impl RustChunkHandler for GsdtChunkHandler {
         let data = crate::script_instance::load(services, version())?;
         with_record(config, |c| c.set_to_load_data(data));
 
-        if iterate_array(services)? != -1 {
+        if iterate_array()? != -1 {
             return Err(corrupt("Too many GameScript configs"));
         }
         Ok(())

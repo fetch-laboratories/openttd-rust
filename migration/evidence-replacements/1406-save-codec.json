@@ -1,0 +1,38 @@
+[
+  {
+    "retires": [
+      "source:tools/simulation/saveload-codec-console.hpp"
+    ],
+    "oracle": "The original's ANIT handler, over an in-memory reader that its console adapter reached through the private functions of saveload.cpp. The six outcomes are frozen from the original's `OBJECT animation-load` lines.",
+    "observations": {
+      "The status, the error text and the queue that a valid, a damaged and an old ANIT chunk leave": [
+        "rust:lib:saveload::animated_tile_sl::tests::a_damaged_chunk_leaves_the_tiles_read_before_the_damage"
+      ],
+      "A load error nulls the pointers": [
+        "scenario:saveload-load-errors"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Session load - original restoration and callback partial effects"
+    ],
+    "oracle": "SafeLoad of the original. The test injected results through two service slots that no longer exist: a load gives SL_OK or SL_REINIT alone. The scenario session-lifecycle observes the game mode and the world after loads that work and that fail.",
+    "observations": {
+      "A dedicated server that fails to load its first game exits": [
+        "rust:lib:session::evidence_tests::a_dedicated_server_exits_when_its_first_load_fails"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Network map load - recorded exception stops cleanup and reaches native caller"
+    ],
+    "oracle": "An exception that the test's own slot threw. No exception leaves LoadWithFilter in the original, whose `catch (...)` ends every one, and none does in Rust. The scenario network-protocol-loopback observes a client that loads the map and joins.",
+    "observations": {
+      "The map that a client received, read whole and in order by its load": [
+        "rust:lib:network_client::tests::a_received_map_is_read_in_order"
+      ]
+    }
+  }
+]

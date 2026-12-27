@@ -63,7 +63,7 @@ impl Flush {
 }
 
 /// `Z_DEFAULT_COMPRESSION`.
-const DEFAULT_COMPRESSION: c_int = -1;
+pub(crate) const DEFAULT_COMPRESSION: c_int = -1;
 /// `Z_DEFLATED`.
 const DEFLATED: c_int = 8;
 /// `DEF_MEM_LEVEL`.
@@ -180,11 +180,16 @@ impl Drop for Record {
 /// A stream that compresses.
 pub(crate) struct Deflate(Record);
 
+// SAFETY: The value alone owns its record and the state behind it, which the library ties to no
+// thread.
+#[expect(unsafe_code, reason = "the library's streams belong to no thread")]
+unsafe impl Send for Deflate {}
+
 impl Deflate {
-    /// `deflateInit2` with the default level, memory and strategy, and a window of
-    /// `1 << window_bits` bytes. `deflateInit` is the same with [`MAX_WBITS`].
+    /// `deflateInit2` with the compression `level`, the default memory and strategy, and a window
+    /// of `1 << window_bits` bytes. `deflateInit` is the same with [`MAX_WBITS`].
     #[expect(unsafe_code, reason = "opens a stream of the library")]
-    pub(crate) fn new(window_bits: c_int) -> Result<Self, Status> {
+    pub(crate) fn new(level: c_int, window_bits: c_int) -> Result<Self, Status> {
         unsafe extern "C" {
             fn deflateInit2_(
                 strm: *mut Stream,
@@ -202,7 +207,7 @@ impl Deflate {
         let status = Status(unsafe {
             deflateInit2_(
                 stream.0.as_ptr(),
-                DEFAULT_COMPRESSION,
+                level,
                 DEFLATED,
                 window_bits,
                 DEFAULT_MEM_LEVEL,

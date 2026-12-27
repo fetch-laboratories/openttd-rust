@@ -115,8 +115,10 @@ endif()
 if(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
     find_package(CURL)
 endif()
-# And zlib's, for PNG files.
+# And zlib's, for PNG files, and those of the savegame formats.
 if(NOT OPTION_TOOLS_ONLY)
+    find_package(LibLZMA)
+    find_package(LZO)
     find_package(ZLIB)
 endif()
 
@@ -134,9 +136,6 @@ endif()
 set(CMAKE_THREAD_PREFER_PTHREAD YES)
 # Make sure we have Threads available.
 find_package(Threads REQUIRED)
-
-find_package(LibLZMA)
-find_package(LZO)
 
 find_package(unofficial-breakpad NO_MODULE)
 

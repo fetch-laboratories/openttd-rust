@@ -50,6 +50,5 @@ inline SpriteID GetCustomSignalSprite(const RailTypeInfo *rti, TileIndex tile, S
 RailType GetRailTypeTranslation(uint8_t railtype, const GRFFile *grffile);
 uint8_t GetReverseRailTypeTranslation(RailType railtype, const GRFFile *grffile);
 
-void ClearRailTypeLabelList();
 
 #endif /* NEWGRF_RAILTYPE_H */

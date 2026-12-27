@@ -245,7 +245,7 @@ fn a_missing_tile_keeps_the_old_waypoints_and_a_missing_town_clears_them() {
         Err(Failure::Corrupt(c"Waypoint with invalid tile"))
     );
     assert_eq!(with_old_waypoints(|list| list.len()), 2);
-    openttd_rust_reset_old_waypoints();
+    super::reset_old_waypoints();
     assert_eq!(with_old_waypoints(|list| list.len()), 0);
 
     let fixed = fixture.load(&[(10, 3), (11, 4)]);
