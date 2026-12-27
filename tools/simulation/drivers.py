@@ -6,8 +6,8 @@ one that is probed, fails or is skipped, in order. Both games must print the sam
 `stderr`, exit alike and leave the same files and the same configuration.
 
 A start under the null video driver counts a few ticks. A start under SDL's ends by a script.
-The case `mixes` lets SDL write its sound to a file: the driver's thread must reach the mixer in
-both games, but how much it writes depends on time.
+In the case `mixes` the script also asks for the rates of the game, which name the mixer only
+where the sound driver's thread has called it.
 """
 
 import re
@@ -29,9 +29,12 @@ autosave_on_exit = false
 [network]
 client_name = Somebody
 """
-SOUND_FILE = "work/sound.raw"
+LOG = "console.log"
+MIXED = "Sound mixing times:"
 HWACCEL_FILE = "work/hwaccel.dat"
 NULL_VIDEO = "-vnull:ticks=5"
+# A game that a script ends.
+GAME = ("-b", "8bpp-simple", "-r", "640x480", "-g", "-G", "1521")
 EXIT_SCRIPT = b"exit\n"
 DUMMY_SOUND = {"SDL_AUDIODRIVER": "dummy"}
 DUMMY_VIDEO = {"SDL_VIDEODRIVER": "dummy"}
@@ -79,7 +82,7 @@ def video(name: str, prints: tuple[str, ...], contents: Mapping[str, bytes]) -> 
     """A start that probes the video drivers with hardware acceleration on."""
     return Case(
         name,
-        ("-snull", "-mnull", "-b", "8bpp-simple", "-r", "640x480", "-g", "-G", "1521"),
+        ("-snull", "-mnull", *GAME),
         prints,
         env=DUMMY_VIDEO,
         misc=b"video_hw_accel = true",
@@ -115,10 +118,18 @@ CASES = (
         misc=b'sounddriver = "sdl:samples=2048"',
     ),
     sound(
-        "mixes",
+        "sound-named-fails",
         "sdl",
+        ("Unable to load driver 'sdl'. The error was: Audio target 'none-such'",),
+        code=1,
+        env={"SDL_AUDIODRIVER": "none-such"},
+    ),
+    Case(
+        "mixes",
+        ("-vsdl", "-ssdl", "-mnull", *GAME),
         (LOADED,),
-        env={"SDL_AUDIODRIVER": "disk", "SDL_DISKAUDIOFILE": "sound.raw"},
+        env={**DUMMY_VIDEO, **DUMMY_SOUND},
+        contents={"work/scripts/game_start.scr": f"script {LOG}\nfps\nexit\n".encode()},
     ),
     Case(
         "music-unknown",
@@ -238,9 +249,9 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
     ]
     if case.name == "mixes":
         for role in core.ROLES:
-            written = folder / case.name / role / SOUND_FILE
-            if not written.is_file() or not written.stat().st_size:
-                problems.append(f"{case.name}: {role} wrote no sound")
+            log = folder / case.name / role / "work" / LOG
+            if not log.is_file() or MIXED not in log.read_text(errors="replace"):
+                problems.append(f"{case.name}: the {role} did not mix")
     return len(reference.lines), problems
 
 
