@@ -42,6 +42,7 @@ A requested run takes its workflows from `rust-migration` and everything else, `
 
 `rust-migration merge queue`: `MERGE`, 90-min timeout, max 5 entries, `ALLGREEN`. Required checks: `Quick validation`, `Full validation`.
 
+- No setting batches the builds: GitHub starts a `merge_group` run for every queued PR. The merge limits (`min_entries_to_merge` and its wait) only group merges whose builds have passed, and `HEADGREEN` only lets a PR whose own group failed merge with a later one that passed ([GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue#managing-a-merge-queue), #1586). To pay for one Full, combine the branches ([batch PR](root-workflow.md#integration)).
 - PR heads get placeholder `Full validation` (`Full runs in the merge queue`) unless touching `.github/workflows/` (stays pending for bootstrap Full; [CI admin](root-workflow.md#ci-administration)).
 - `ci-invalidate.yml` runs on `workflow_run` or dispatch (`pull_request_target` blocked on public repos, #1117). Manual dispatch: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
 
