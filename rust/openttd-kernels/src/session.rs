@@ -87,14 +87,14 @@ pub struct WorldFrameStorage {
 }
 /// The native `NewGRFScanCallback` a scan request passes on to the scan.
 #[repr(C)]
-pub struct ScanCallback {
-    _opaque: [u8; 0],
+pub struct NewGRFScanCallback {
+    _private: [u8; 0],
 }
 
 /// The callback of a scan request.
 pub(crate) enum ScanRequest {
     /// A C++ callback.
-    Native(NonNull<ScanCallback>),
+    Native(NonNull<NewGRFScanCallback>),
     /// What the first scan starts.
     Start(Box<AfterNewGrfScan>),
 }
@@ -140,13 +140,13 @@ crate::abi::service_table! {
         /// The companies' table.
         pub company: *const crate::company::Services,
         /// The frame's exception slot, which the clocks' callbacks fill.
-        pub console_exception: extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
+        pub console_exception: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut crate::timer_game_common::OpenTTDConsoleException,
         /// The disasters' table of their timer.
         pub disaster: *const crate::disaster::Services,
         /// The engine loader's table, for `EngineOverrideManager::ResetToCurrentNewGRFConfig`.
         pub engines: *const crate::engine_loading::Services,
         /// Whether the frame holds an exception.
-        pub failed: extern "C" fn(*mut Frame) -> bool,
+        pub failed: extern "C" fn(*mut OpenTTDSessionFrame) -> bool,
         /// `FixTitleGameZoom()`.
         pub fix_title_zoom: extern "C" fn(),
         /// `&_is_network_server`.
@@ -160,11 +160,11 @@ crate::abi::service_table! {
         /// The network game loop's table.
         pub network: *const crate::network_frame::Services,
         /// The frame's network continuation storage.
-        pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
+        pub network_actions: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut crate::network_action::Storage,
         /// `NetworkBackgroundLoop()`.
         pub network_background: extern "C" fn(),
         /// `callback->OnNewGRFsScanned()` in the frame.
-        pub newgrfs_scanned: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
+        pub newgrfs_scanned: extern "C" fn(*mut OpenTTDSessionFrame, *mut NewGRFScanCallback) -> bool,
         /// `NewsLoop()`.
         pub news: extern "C" fn(),
         /// `NetworkHandlePauseChange(prev_mode, changed_mode)`.
@@ -176,23 +176,23 @@ crate::abi::service_table! {
         /// `ReinitGuiAfterToggleElrail(disable)`.
         pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
         /// The road command context of `OnTick_Town`, built in the frame.
-        pub road_begin: extern "C" fn(*mut Frame) -> *const crate::road_cmd::CommandContext,
+        pub road_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *const crate::road_cmd::CommandContext,
         /// Release the frame's road command context.
-        pub road_end: extern "C" fn(*mut Frame),
+        pub road_end: extern "C" fn(*mut OpenTTDSessionFrame),
         /// `InitializeRoadGUI()`.
         pub road_gui: extern "C" fn(),
         /// The link graph schedule's table.
         pub schedule: *const crate::linkgraph_schedule::Services,
         /// The frame's exception slot, for the script cores' frames.
-        pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
+        pub script_unwind: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut crate::script_instance::ScriptUnwind,
         /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
         pub scripts_enabled: extern "C" fn() -> bool,
         /// The shared table.
         pub shared: *const crate::services::Services,
         /// Construct the state loop's nested frame in the storage.
-        pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut Frame,
+        pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut OpenTTDSessionFrame,
         /// Move the nested frame's exception to its parent and destroy it.
-        pub state_frame_end: extern "C" fn(*mut Frame, *mut Frame) -> bool,
+        pub state_frame_end: extern "C" fn(*mut OpenTTDSessionFrame, *mut OpenTTDSessionFrame) -> bool,
         /// The stations' table of `OnTick_Station`.
         pub station: *const crate::station_service::World,
         /// The subsidies' table of their timer.
@@ -204,17 +204,17 @@ crate::abi::service_table! {
         /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
         pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
         /// Release the frame's vehicle tick costs.
-        pub vehicle_end: extern "C" fn(*mut Frame),
+        pub vehicle_end: extern "C" fn(*mut OpenTTDSessionFrame),
         /// The tables of `CallVehicleTicks`, over costs built in the frame.
-        pub vehicle_tick_begin: extern "C" fn(*mut Frame) -> crate::vehicle::scheduler::Tables,
+        pub vehicle_tick_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> crate::vehicle::scheduler::Tables,
         /// The vehicle visits of `OnTick_Station`.
         pub visits: *const crate::vehicle::visits::Services,
         /// The world generation's table.
         pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
         /// Construct the world generation frame in the storage.
-        pub world_frame_begin: extern "C" fn(*mut WorldFrameStorage) -> *mut crate::genworld::Frame,
+        pub world_frame_begin: extern "C" fn(*mut WorldFrameStorage) -> *mut crate::genworld::OpenTTDWorldFrame,
         /// Move the world generation frame's exception to the session frame and destroy it.
-        pub world_frame_end: extern "C" fn(*mut Frame, *mut crate::genworld::Frame, u8) -> bool,
+        pub world_frame_end: extern "C" fn(*mut OpenTTDSessionFrame, *mut crate::genworld::OpenTTDWorldFrame, u8) -> bool,
     }
 }
 impl Services {
@@ -436,7 +436,7 @@ pub(crate) fn request_newgrf_scan(callback: Option<ScanRequest>) -> bool {
 /// [`request_newgrf_scan`] for `RequestNewGRFScan`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut ScanCallback) -> u8 {
+pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut NewGRFScanCallback) -> u8 {
     u8::from(request_newgrf_scan(
         NonNull::new(callback).map(ScanRequest::Native),
     ))

@@ -47,7 +47,7 @@ TEST_CASE("Session pause - native aliases and serialized commands")
 	SessionPauseServices services;
 	session_queries = 0;
 	session_pause_services.pause_query = [](OpenTTDByteSpan, OpenTTDByteSpan) noexcept { session_queries++; };
-	session_pause_services.pause_change = [](uint8_t, PauseMode) noexcept {};
+	session_pause_services.pause_change = [](uint8_t, uint8_t) noexcept {};
 	_pause_mode = PauseMode::Normal;
 	std::thread command([&] { CHECK(SessionPause(PauseMode::GameScript, true)); }); command.join();
 	CHECK(_pause_mode.base() == 0x21);
@@ -60,7 +60,8 @@ TEST_CASE("Session pause - native callback sees live state and can reenter")
 {
 	AutoRestoreBackup<PauseModes> paused(_pause_mode, {});
 	SessionPauseServices services; session_nested = false;
-	session_pause_services.pause_change = [](uint8_t previous, PauseMode mode) noexcept {
+	session_pause_services.pause_change = [](uint8_t previous, uint8_t changed) noexcept {
+		const PauseMode mode{changed};
 		if (session_nested) { CHECK(previous == 1); CHECK(mode == PauseMode::GameScript); return; }
 		CHECK(previous == 0); CHECK(_pause_mode == PauseMode::Normal);
 		session_nested = true;

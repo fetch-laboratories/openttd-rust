@@ -362,12 +362,12 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
 /// takes its callback once, and the next request is taken again.
 #[test]
 fn a_scan_request_waits_for_the_one_before_it() {
-    use super::{Frame, ScanCallback, ScanRequest, Session, request_newgrf_scan};
+    use super::{Frame, NewGRFScanCallback, ScanRequest, Session, request_newgrf_scan};
     use crate::openttd::set_exit_game;
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicU32, Ordering};
     static SCANNED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn scanned(_: *mut Frame, callback: *mut ScanCallback) -> bool {
+    extern "C" fn scanned(_: *mut Frame, callback: *mut NewGRFScanCallback) -> bool {
         assert_eq!(callback, NonNull::dangling().as_ptr());
         assert!(!request_newgrf_scan(None), "the scan still runs");
         SCANNED.fetch_add(1, Ordering::Relaxed);
