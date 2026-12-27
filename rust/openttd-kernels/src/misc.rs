@@ -105,11 +105,10 @@ fn initialize_vehicles(session: &Session<'_>) {
     // the scheduler table's live pool, which the reset neither fills nor empties.
     unsafe {
         crate::fleet::pending::clear();
-        crate::vehicle::occupancy::reset_vehicle_tile_hash(
+        crate::vehicle::occupancy::reset_vehicle_hash(
             &session.services().clock().scheduler().pool(),
         );
     }
-    (crate::openttd::startup_services().reset_vehicle_viewport_hash)();
 }
 
 /// `InitializeGame`: reset everything a game holds, for a map of `size_x` by `size_y`.
