@@ -1234,6 +1234,13 @@ pub extern "C" fn openttd_rust_engine_power(s: &Services, e: *const Lifecycle) -
     get_power(s, EngineRef::of(e))
 }
 
+/// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_life_days(e: *const Lifecycle) -> i32 {
+    get_life_length_in_days(EngineRef::of(e)).base()
+}
+
 /// [`get_range`] for `Engine::GetRange`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
