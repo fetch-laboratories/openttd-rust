@@ -58,7 +58,10 @@ def complete() -> admin.Observation:
         PONG,
     ]
     steps["client-quit"]["packets"]["events"] = [QUIT_PACKET, ERROR_PACKET]
-    steps["game-info"]["packets"]["peer"] = [(b"\6" + b"".join(GAME_INFO)).hex()]
+    steps["game-info"]["packets"]["peer"] = [
+        (b"\6" + b"".join(GAME_INFO) + bytes((flag, *bytes(9)))).hex()
+        for flag in (0, 1, 0)
+    ]
     weekly = [f"{admin.COMPANY_ECONOMY:02x}", f"{admin.COMPANY_STATS:02x}"]
     steps["pushes"]["packets"]["pushes"] = [
         date_packet(datetime.date(1950, 1, 29)),
@@ -144,10 +147,19 @@ class Check(unittest.TestCase):
         for text, held in ((GAME_INFO[0], 1), (GAME_INFO[1], 1), (b"Static574", 0)):
             run = complete()
             packets = run["steps"]["game-info"]["packets"]
-            info = bytes.fromhex(packets["peer"][0])
-            info = info.replace(text, b"") if held else info + text
-            packets["peer"] = [info.hex()]
+            packets["peer"] = [
+                info.replace(text.hex(), "")
+                if held
+                else text.hex().join((info[:2], info[2:]))
+                for info in packets["peer"]
+            ]
             self.assertEqual(admin.missing(run), [f"game-info: {text.decode()}"])
+
+    def test_the_game_info_must_show_the_password_while_it_is_set(self) -> None:
+        run = complete()
+        packets = run["steps"]["game-info"]["packets"]
+        packets["peer"][1] = packets["peer"][0]
+        self.assertEqual(admin.missing(run), ["game-info: password flags [0, 0, 0]"])
 
     def test_truncated_console_packets_do_not_match_rcon_debug(self) -> None:
         valid = bytes([admin.CONSOLE]) + b"\0".join(admin.RCON_DEBUG) + b"\0"

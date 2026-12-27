@@ -668,10 +668,14 @@ def client_join(run: Session, events: Admin) -> int:
 
 
 def game_info(run: Session) -> None:
-    """What the server tells a peer of its game: its NewGRF and its Game Script."""
-    info = network_protocol.game_info(HOST, run.game_port)
+    """What the server tells a peer of its game: its NewGRF, its Game Script and
+    its password, which is set and cleared while the server runs."""
+    answers = [network_protocol.game_info(HOST, run.game_port)]
+    for password in ("join574", "*"):
+        run.rcon(f"setting network.server_password {password}")
+        answers.append(network_protocol.game_info(HOST, run.game_port))
     run.record("game-info")
-    run.steps["game-info"]["packets"]["peer"] = [info[2:].hex()]
+    run.steps["game-info"]["packets"]["peer"] = [info[2:].hex() for info in answers]
 
 
 def poll(run: Session, events: Admin, client_id: int) -> Admin:
@@ -1162,9 +1166,13 @@ def joined_client(steps: dict[str, Step]) -> list[str]:
 
 
 def described(record: Step) -> list[str]:
-    """The game info names the NewGRF and the Game Script, and no static NewGRF."""
-    info = bytes.fromhex("".join(record["packets"].get("peer", [])))
-    return [
+    """The game info names the NewGRF and the Game Script, and no static NewGRF.
+    Only its second answer has the flag of a password, ten bytes before its end."""
+    answers = [bytes.fromhex(info) for info in record["packets"].get("peer", [])]
+    info = b"".join(answers)
+    flags = [answer[-10] for answer in answers]
+    absent = [] if flags == [0, 1, 0] else [f"game-info: password flags {flags}"]
+    return absent + [
         f"game-info: {text.decode()}"
         for text, held in (
             (b"Named574", True),
