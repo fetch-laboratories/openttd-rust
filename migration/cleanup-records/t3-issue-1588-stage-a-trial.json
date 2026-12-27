@@ -65,16 +65,14 @@
     "retirement_condition": "With the function, or when no caller ignores the result."
   },
   {
-    "kind": "suppression",
-    "tool": "rust",
-    "site": "rust/openttd-kernels/src/lib.rs | mod test_tables | allow dead_code",
-    "before": 0,
-    "after": 1,
-    "operation": "test_tables",
-    "source_contract": "None: tables for tests.",
-    "existing_alternatives": "`cfg(test)` on each table that no test of openttd-gui reaches, to be moved with each new test.",
-    "reason": "The tests of openttd-gui see the core as a library with the feature test-kit, in which most tables have no user.",
-    "retiring_owner": "#1508 to #1519 (the window owners)",
-    "retirement_condition": "When the tests of the windows and the core are one crate, or each table has a user there."
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_gui_bind": 1
+    },
+    "reason": "`openttd-gui` hands its windows to the core before `main`, and `src/rust/rust_window.cpp` is what runs there. The core cannot name the crate above it.",
+    "existing_alternatives": "A symbol of the upper crate that the core declares `extern`: the unit tests of the core would not link, and it needs `unsafe`.",
+    "retirement_condition": "When `main` is Rust and calls `install` itself.",
+    "retiring_owner": "#1400 (start-up and the main loop)"
   }
 ]

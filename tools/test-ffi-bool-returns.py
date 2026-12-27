@@ -78,8 +78,7 @@ unsafe extern "C" fn callback<T>(x: extern "C" fn(bool) -> bool) -> Result { x(t
             (
                 "a/lib.rs",
                 "a/evidence.rs",
-                '#[cfg(any(test, feature = "test-kit"))]\n'
-                "#[cfg_attr(not(test), expect(dead_code))]\nmod evidence;",
+                '#[cfg(any(test, feature = "test-kit"))]\npub mod evidence;',
                 0,
             ),
             (

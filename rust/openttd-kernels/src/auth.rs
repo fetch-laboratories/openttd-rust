@@ -177,7 +177,7 @@ pub(crate) struct Handler {
     services: *const Services,
     kind: Kind,
 }
-pub(crate) struct Stream {
+pub struct Stream {
     context: Aead,
 }
 

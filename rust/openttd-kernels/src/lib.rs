@@ -495,11 +495,7 @@ mod test_alloc;
 #[cfg(test)]
 mod test_kit;
 #[cfg(any(test, feature = "test-kit"))]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the tests of a window name few of the tables")
-)]
-mod test_tables;
+pub mod test_tables;
 mod textbuf_gui;
 mod texteff;
 mod textfile_type;

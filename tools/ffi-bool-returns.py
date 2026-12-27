@@ -52,7 +52,7 @@ def test_ranges(source: str) -> list[tuple[int, int]]:
 # The feature that only the tests of openttd-gui turn on, as `cargo fmt` writes it.
 TEST_KIT = 'any(test, feature = "test-kit")'
 TEST_MODULE = re.compile(
-    r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:#\[cfg_attr\([^\]]*\)\]\s*)?"
+    r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*"
     rf"(?:pub(?:\([^)]*\))?\s+)?mod\s+({IDENT})\s*;"
 )
 

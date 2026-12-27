@@ -66,5 +66,5 @@ pub use crate::window_type::{
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{
     services_assert::bind_test_services, session::set_game_mode, signs_base::fixture::TestSigns,
-    test_tables::SHARED, transparency::set_display_opt,
+    transparency::set_display_opt,
 };

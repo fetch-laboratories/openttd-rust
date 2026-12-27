@@ -32,5 +32,5 @@ A window goes in `rust/openttd-gui/src/`, in a file named after the original's. 
 - **A file ported in parts** needs nothing special: the C++ descriptions left in it keep the original's numbers.
 - **A list can name what is deleted.** A command deletes at once, and the list is rebuilt at the next paint; a click or `OnInit` may come before. Look up with `get_if_valid` there.
 - **The first caller of an unused helper** makes its `expect(dead_code)` fail under Clippy. Delete the attribute and its cleanup record in the same commit.
-- **A unit test** of a window stands in its own file. The helpers of the core that it can use are the last rows of `gui_api.rs`, behind the feature `test-kit`; open another one there. A core test that needs a window installs a `RustWindows` of its own, as `signs_cmd/evidence_tests.rs` does.
+- **A unit test** of a window stands in its own file. The helpers of the core that it can use are `test_tables.rs` and the last rows of `gui_api.rs`, behind the feature `test-kit`; open another one there. A core test that needs a window installs a `RustWindows` of its own, as `signs_cmd/evidence_tests.rs` does.
 - **Preferences.** `windows.cfg` needs no code: it reads and writes the descriptions of both languages by their key.
