@@ -56,7 +56,6 @@ thread_local! {
     static POOL_OWNER: RefCell<Option<TestPool<VehicleID, VehicleRecord, c_void>>> =
         const { RefCell::new(None) };
     static LIST: Cell<*mut OrderList> = const { Cell::new(null_mut()) };
-    static INVALIDATED: RefCell<Vec<(u32, i32)>> = const { RefCell::new(Vec::new()) };
     /// `_networking` and `_network_server`.
     static NETWORK: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
@@ -69,13 +68,6 @@ fn slot(index: usize) -> PoolSlot {
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     ptr::from_ref(&TABLE)
-}
-#[expect(
-    unsafe_code,
-    reason = "exports a fixture callback over its live records"
-)]
-unsafe extern "C" fn invalidate_vehicle_order(v: *mut VehicleRecord, data: i32) {
-    INVALIDATED.with_borrow_mut(|i| i.push((VehicleRef::of(v).index().base(), data)));
 }
 extern "C" fn networking() -> bool {
     NETWORK.get().0
@@ -223,7 +215,6 @@ pub(crate) fn leaves() -> Fixture {
         ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     });
     LIST.set(openttd_rust_order_list_new(0));
-    INVALIDATED.with_borrow_mut(Vec::clear);
     NETWORK.set((false, false));
     // Check every vehicle's orders.
     crate::settings_type::settings_client()
@@ -249,7 +240,6 @@ pub(crate) fn leaves() -> Fixture {
     });
     let leaves = leak(Leaves {
         base,
-        invalidate_vehicle_order,
         scheduler,
         vehicle_transactions: leak(crate::vehicle_transactions::TransactionServices {
             shared,
@@ -968,27 +958,31 @@ fn shared_window(first: u32) -> WindowNumber {
 fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
     use crate::window_func::testing::{Effect, take};
     let fixture = leaves();
-    let s = fixture.leaves;
     let first = vehicle(0, VehicleType::VEH_TRAIN);
     let second = vehicle(1, VehicleType::VEH_TRAIN);
     share(&[first, second]);
+    let order_window = WindowNumber::from(first.index());
+    let modify = VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying();
     take();
-    remove_from_shared(second, s);
+    remove_from_shared(second);
     assert_eq!(
         take(),
-        [Effect::CloseWindowById(
-            WindowClass::WC_TRAINS_LIST,
-            shared_window(0),
-            true,
-            0
-        )]
-    );
-    assert_eq!(
-        INVALIDATED.with_borrow_mut(std::mem::take),
-        [(
-            0,
-            VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying()
-        )]
+        [
+            Effect::CloseWindowById(WindowClass::WC_TRAINS_LIST, shared_window(0), true, 0),
+            Effect::SetWindowDirty(WindowClass::WC_VEHICLE_VIEW, order_window),
+            Effect::InvalidateWindowData(
+                WindowClass::WC_VEHICLE_ORDERS,
+                order_window,
+                modify,
+                false
+            ),
+            Effect::InvalidateWindowData(
+                WindowClass::WC_VEHICLE_TIMETABLE,
+                order_window,
+                modify,
+                false
+            ),
+        ]
     );
     // SAFETY: The fixture's owners.
     unsafe {
@@ -999,14 +993,13 @@ fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
     }
 
     drop(fixture);
-    let fixture = leaves();
-    let s = fixture.leaves;
+    let _fixture = leaves();
     let first = vehicle(2, VehicleType::VEH_TRAIN);
     let second = vehicle(3, VehicleType::VEH_TRAIN);
     let third = vehicle(4, VehicleType::VEH_TRAIN);
     share(&[first, second, third]);
     take();
-    remove_from_shared(first, s);
+    remove_from_shared(first);
     let data = (3u32 | (1 << 31)) as i32;
     assert_eq!(
         take(),
@@ -1017,7 +1010,6 @@ fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
             false
         )]
     );
-    assert!(INVALIDATED.with_borrow(Vec::is_empty));
     // SAFETY: The fixture's owners.
     unsafe {
         assert_eq!((*LIST.get()).first_shared, second.0.as_ptr());

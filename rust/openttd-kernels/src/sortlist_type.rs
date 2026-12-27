@@ -56,7 +56,7 @@ pub(crate) struct Listing {
 
 /// List of 'things' `T` to sort in a GUI.
 #[derive(Debug)]
-pub(crate) struct GUIList<T> {
+pub struct GUIList<T> {
     items: Vec<T>,
     /// used to control sorting/resorting/etc.
     flags: SortListFlags,
@@ -73,9 +73,16 @@ impl<T> Deref for GUIList<T> {
     }
 }
 
+impl<T: Copy> Default for GUIList<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Copy> GUIList<T> {
     /// An empty list, which neither has to be sorted nor rebuilt.
-    pub(crate) const fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             items: Vec::new(),
             flags: SortListFlags::EMPTY,
@@ -96,7 +103,7 @@ impl<T: Copy> GUIList<T> {
 
     /// `NeedResort`: check if a resort is needed next loop. The resort timer decreases every call
     /// till 0. If 0 is reached, the resort bit is set and the timer reset. Returns whether it was.
-    pub(crate) fn need_resort(&mut self) -> bool {
+    pub fn need_resort(&mut self) -> bool {
         self.resort_timer = self.resort_timer.wrapping_sub(1);
         if self.resort_timer == 0 {
             self.force_resort();
@@ -107,13 +114,13 @@ impl<T: Copy> GUIList<T> {
     }
 
     /// `ForceResort`: force a resort next [`Self::sort`] call.
-    pub(crate) fn force_resort(&mut self) {
+    pub fn force_resort(&mut self) {
         self.flags = self.flags.set(SortListFlag::Resort);
     }
 
     /// `Sort`: sort the list, if that is due. `compare` tells whether its first element comes before
     /// its second in ascending order. Returns whether the sequence may have been altered.
-    pub(crate) fn sort(&mut self, mut compare: impl FnMut(&T, &T) -> bool) -> bool {
+    pub fn sort(&mut self, mut compare: impl FnMut(&T, &T) -> bool) -> bool {
         // Do not sort if the resort bit is not set
         if !self.flags.test(SortListFlag::Resort) {
             return false;
@@ -137,31 +144,32 @@ impl<T: Copy> GUIList<T> {
     }
 
     /// `Filter`: remove the elements that `decide` refuses. Returns whether there were any.
-    pub(crate) fn filter(&mut self, decide: impl FnMut(&T) -> bool) -> bool {
+    pub fn filter(&mut self, decide: impl FnMut(&T) -> bool) -> bool {
         let before = self.items.len();
         self.items.retain(decide);
         self.items.len() != before
     }
 
     /// `NeedRebuild`: check if a rebuild is needed.
-    pub(crate) const fn need_rebuild(&self) -> bool {
+    #[must_use]
+    pub const fn need_rebuild(&self) -> bool {
         self.flags.test(SortListFlag::Rebuild)
     }
 
     /// `ForceRebuild`: force that a rebuild is needed.
-    pub(crate) fn force_rebuild(&mut self) {
+    pub fn force_rebuild(&mut self) {
         self.flags = self.flags.set(SortListFlag::Rebuild);
     }
 
     /// `reserve`: make room for a rebuild with `capacity` elements, whose iterator cannot tell how
     /// many it has, as that of a pool.
-    pub(crate) fn reserve(&mut self, capacity: usize) {
+    pub fn reserve(&mut self, capacity: usize) {
         let more = capacity.saturating_sub(self.items.len());
         self.items.reserve(more);
     }
 
     /// `clear`, `push_back` of each item, and `RebuildDone`: the rebuild, which forces a resort.
-    pub(crate) fn rebuild(&mut self, items: impl IntoIterator<Item = T>) {
+    pub fn rebuild(&mut self, items: impl IntoIterator<Item = T>) {
         self.items.clear();
         self.items.extend(items);
         self.flags = self.flags.reset(SortListFlag::Rebuild);

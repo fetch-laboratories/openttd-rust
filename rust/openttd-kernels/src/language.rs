@@ -181,7 +181,7 @@ pub(crate) unsafe fn get_ellipsis<'a>() -> &'a [u8] {
 
 /// `_current_text_dir`.
 #[expect(unsafe_code, reason = "a load of the static")]
-pub(crate) fn current_text_dir() -> TextDirection {
+pub fn current_text_dir() -> TextDirection {
     // SAFETY: The module's contract.
     unsafe { *CURRENT_TEXT_DIR.get() }
 }

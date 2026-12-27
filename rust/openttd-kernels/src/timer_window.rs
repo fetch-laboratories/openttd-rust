@@ -154,7 +154,7 @@ enum Callback<T> {
 }
 
 /// The state of a Rust window, which the callbacks of its timers get.
-pub(crate) trait WindowState: Sized + 'static {
+pub trait WindowState: Sized + 'static {
     /// Run an action on the state of a window, which is of this type.
     fn with_state(w: WindowRef, action: impl FnOnce(&Self));
 }
@@ -261,18 +261,20 @@ impl<T: WindowState> Drop for BaseTimer<T> {
 
 /// `IntervalTimer<TimerWindow>` of a Rust window: a timer that fires every interval, and will
 /// continue to do so until it is dropped, with the state of the window that holds it.
-pub(crate) struct IntervalTimer<T: WindowState> {
+pub struct IntervalTimer<T: WindowState> {
     /// Holds the timer in the set.
     _timer: Rc<BaseTimer<T>>,
 }
 
+impl<T: WindowState> std::fmt::Debug for IntervalTimer<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IntervalTimer").finish_non_exhaustive()
+    }
+}
+
 impl<T: WindowState> IntervalTimer<T> {
     /// Create a new interval timer of a window. `interval` is the interval between each callback.
-    pub(crate) fn new(
-        w: WindowRef,
-        interval: Milliseconds,
-        callback: fn(&T, WindowRef, u32),
-    ) -> Self {
+    pub fn new(w: WindowRef, interval: Milliseconds, callback: fn(&T, WindowRef, u32)) -> Self {
         let callback = Callback::Interval(callback);
         Self {
             _timer: BaseTimer::register(w, interval, false, callback),

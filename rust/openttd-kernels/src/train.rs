@@ -80,7 +80,9 @@ use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train_reservation as reservation;
 use crate::train_state::State;
 use crate::transport_type::TransportType;
-use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
+use crate::vehicle::{
+    EngineRef, VehicleRef, VehicleServices, maintenance, show_newgrf_vehicle_error,
+};
 use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_func::{CustomVehicleSpriteNum, is_custom_vehicle_sprite_num};
@@ -896,10 +898,11 @@ impl Game<'_> {
             } else {
                 /* Verify capacity hasn't changed. */
                 if new_cap != u.vehicle().cargo_cap() {
-                    (self.vs.show_newgrf_vehicle_error)(
-                        u.vehicle().engine_type().base(),
-                        STR_NEWGRF_BROKEN.base(),
-                        STR_NEWGRF_BROKEN_CAPACITY.base(),
+                    show_newgrf_vehicle_error(
+                        self.vs,
+                        u.vehicle().engine_type(),
+                        STR_NEWGRF_BROKEN,
+                        STR_NEWGRF_BROKEN_CAPACITY,
                         GRFBug::VehCapacity,
                         true,
                     );

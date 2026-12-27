@@ -939,6 +939,19 @@ impl CallbackArgs {
             not_yet_constructed: false,
         }
     }
+    /// The arguments of `CBID_HOUSE_CUSTOM_NAME`, which gets whether the house is completed.
+    pub(super) fn custom_name(
+        house_id: HouseID,
+        tile: TileIndex,
+        town: *mut Town,
+        house_completed: bool,
+    ) -> Self {
+        Self {
+            param1: u32::from(house_completed),
+            callback: CallbackID::CBID_HOUSE_CUSTOM_NAME.to_underlying(),
+            ..Self::new(house_id, tile, town)
+        }
+    }
 }
 impl RandomTriggersBase for HouseRandomTriggers {
     fn base(self) -> u32 {
@@ -1262,7 +1275,7 @@ impl ResolverObjectMethods<'static> for HouseResolverObject {
     }
 }
 /// `GetHouseCallback`, with `regs100`.
-fn get_house_callback_args(args: &CallbackArgs, regs100: RegisterSpan) -> u16 {
+pub(super) fn get_house_callback_args(args: &CallbackArgs, regs100: RegisterSpan) -> u16 {
     let mut object = HouseResolverObject::new(args);
     object.resolve_callback(regs100)
 }

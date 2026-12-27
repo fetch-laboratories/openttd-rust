@@ -500,6 +500,7 @@ mod tests {
     /// on for TTO. A sign cut short stays in the pool with the fields read before the end.
     #[test]
     fn old_signs_load_their_position_and_name() {
+        crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
         let _signs = TestSigns::new();
         let _codec = TestCodec::new(SaveLoadVersion::SL_MIN_VERSION);
         strings_sl::initialize_old_names();

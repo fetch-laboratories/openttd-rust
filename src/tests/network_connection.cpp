@@ -7,7 +7,10 @@
 #include "../network/core/packet.h"
 #include "../network/core/tcp.h"
 #include "../network/core/tcp_game.h"
+#include "../network/network_base.h"
 #include "../network/network_crypto_internal.h"
+#include "../network/network_func.h"
+#include "../settings_type.h"
 #include "../string_func.h"
 #include "../console_internal.h"
 #include "../rust/network_client_ffi.h"
@@ -105,6 +108,7 @@ struct MapClient {
 	OpenTTDCommandQueue outgoing{};
 	OpenTTDNetworkSocketSync sync{};
 	NetworkSocketHandler base;
+	NetworkClientInfo info{}; ///< Each joined at date 0.
 };
 static std::array<MapClient, 4> map_clients;
 static std::vector<std::pair<int, int>> map_events;
@@ -124,6 +128,7 @@ TEST_CASE("Network map save - native actions preserve nested waits and close tai
 		client.record.incoming = &client.incoming;
 		client.record.outgoing = &client.outgoing;
 		client.record.sync = &client.sync;
+		client.record.info = &client.info;
 	}
 	map_clients[0].record.status = 6; // Server STATUS_MAP.
 	for (int i = 1; i < 4; i++) map_clients[i].record.status = 5; // Server STATUS_MAP_WAIT.
@@ -136,7 +141,6 @@ TEST_CASE("Network map save - native actions preserve nested waits and close tai
 		return true;
 	};
 	OpenTTDNetworkConnectionServices connection{};
-	connection.join_date = [](void *) noexcept { return 0; };
 	connection.map_create = [](void *socket) noexcept { MapEvent(2, socket); };
 	connection.map_destroy = [](void *socket) noexcept { MapEvent(1, socket); };
 	connection.map_begin = [](void *socket) noexcept { MapEvent(4, socket); return reinterpret_cast<PacketWriter *>(socket); };
@@ -219,7 +223,7 @@ TEST_CASE("Network authentication - server adapters report usability and the act
 
 static OpenTTDNetworkSocketHandler *dispatch_base;
 static uint dispatch_creates, dispatch_deletes, dispatch_closes, dispatch_position;
-static bool dispatch_ended, dispatch_cleanup_order, dispatch_previous_live;
+static bool dispatch_previous_live;
 TEST_CASE("Network game receive - encrypted dispatch preserves consumption and native unwind")
 {
 	NetworkSocketHandler handshake;
@@ -244,6 +248,8 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 	enable.PrepareToSend(); REQUIRE(enable.PrepareToRead()); enable.Recv_uint8();
 	REQUIRE(client_auth.ReceiveEnableEncryption(enable));
 
+	IConsole::CmdRegister("exec", ThrowingExec);
+	RustBytesAssign(_settings_client.network.rcon_password, "574");
 	struct Case { uint8_t type, status, role; bool quit, throws; uint8_t result, consumed, waiting, closes; int64_t timestamp; size_t limit, remaining; uint16_t command = 71; uint8_t callback = 0; size_t queued = 0; };
 	const Case cases[]{
 		{PACKET_SERVER_WAIT, 6, 0, false, false, 0, 20, 42, 0, 321, 0, 0},
@@ -254,7 +260,7 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		{PACKET_SERVER_WAIT, 0, 0, false, false, 5, 19, 17, 0, 321, 0, 0},
 		{255, 0, 2, false, false, 5, 19, 17, 1, 321, 0, 0},
 		{PACKET_SERVER_WAIT, 0, 2, true, false, 5, 18, 17, 1, 77, 0, 0},
-		{PACKET_SERVER_RCON, 8, 0, false, true, 0, 19, 17, 0, 321, 0, 0},
+		{PACKET_CLIENT_RCON, 9, 1, false, true, 0, 28, 17, 0, 321, 100, 72}, // the command "exec" throws
 		{PACKET_SERVER_WAIT, 0, 1, false, false, 0, 0, 17, 0, 77, 0, 0},
 		{PACKET_SERVER_WAIT, 0, 1, false, false, 5, 19, 17, 0, 321, 1, std::numeric_limits<size_t>::max() - 18},
 	};
@@ -280,6 +286,9 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 			source.Send_uint8(test.callback);
 			source.Send_uint32(UINT32_MAX);
 			source.Send_bool(true);
+		} else if (test.type == PACKET_CLIENT_RCON) {
+			source.Send_string("574");
+			source.Send_string("exec");
 		} else {
 			source.Send_uint8(42);
 		}
@@ -288,8 +297,7 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		tcp_read_position = 0;
 		tcp_receive_packet = nullptr;
 		dispatch_creates = dispatch_deletes = dispatch_closes = dispatch_position = 0;
-		dispatch_ended = dispatch_previous_live = false;
-		dispatch_cleanup_order = true;
+		dispatch_previous_live = false;
 		struct PendingPacket { ~PendingPacket() { delete std::exchange(tcp_receive_packet, nullptr); } } pending;
 		auto tcp = GetRustNetworkTcpServices();
 		tcp.valid = [](const NetworkTCPSocketHandler *) noexcept { return true; };
@@ -309,10 +317,8 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		};
 		tcp.receive_take = [](NetworkTCPSocketHandler *) noexcept { return std::exchange(tcp_receive_packet, nullptr); };
 		tcp.packet_record = [](Packet *packet) noexcept { dispatch_position = packet->Record()->position; return packet->Record(); };
-		tcp.packet_delete_shell = [](Packet *packet) noexcept { dispatch_deletes++; dispatch_cleanup_order &= dispatch_ended; Packet::DeleteShell(packet); };
+		tcp.packet_delete_shell = [](Packet *packet) noexcept { dispatch_deletes++; Packet::DeleteShell(packet); };
 		auto dispatch = GetRustNetworkDispatchServices();
-		dispatch.server_rcon = [](OpenTTDNetworkGameSocket *, Packet *, OpenTTDSessionFrame *frame) noexcept -> uint8_t { SessionException(frame, [] { throw 574; }); return NETWORK_RECV_STATUS_OKAY; };
-		dispatch.packet_end = [](OpenTTDSessionFrame *frame) noexcept { frame->packet_text.reset(); dispatch_ended = true; };
 		OpenTTDNetworkClientServices client{};
 		uint8_t join_status = 0, waiting = 17;
 		client.join_status = &join_status;
@@ -322,6 +328,8 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		auto command = GetRustNetworkCommandServices();
 		command.company = &company;
 		OpenTTDNetworkConnectionServices connection{};
+		connection.peer_public_key = [](void *) noexcept { return OpenTTDByteSpan{}; };
+		receiver.client_id = static_cast<ClientID>(574);
 		auto network = GetRustNetworkFrameServices();
 		network.client = &client;
 		network.command = &command;
@@ -338,6 +346,9 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		OpenTTDSessionFrame frame;
 		openttd_rust_network_receive_packets(&GetRustSessionServices(), &network, &game, &frame, &frame.network_actions);
 		if (test.throws) { CHECK_THROWS_AS(frame.Rethrow(), int); } else { CHECK_NOTHROW(frame.Rethrow()); }
+		/* The exception skips the end of the console's redirection. */
+		CHECK(_redirect_console_to_client == (test.throws ? receiver.client_id : INVALID_CLIENT_ID));
+		_redirect_console_to_client = INVALID_CLIENT_ID;
 		CHECK(openttd_rust_network_actions_result(&frame.network_actions) == test.result);
 		CHECK(dispatch_position == test.consumed);
 		CHECK(receiver.incoming_queue.Count() == test.queued);
@@ -356,7 +367,6 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		CHECK(game.last_packet_ns == test.timestamp);
 		CHECK(dispatch_deletes == (test.consumed == 0 ? 0 : 1));
 		CHECK(game.sync->receive_limit == test.remaining);
-		CHECK(dispatch_cleanup_order);
 		if (test.result == 0 && !test.throws && test.consumed != 0) CHECK(dispatch_previous_live);
 	}
 }

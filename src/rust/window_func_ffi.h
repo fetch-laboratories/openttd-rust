@@ -49,7 +49,6 @@ void OPENTTD_RUST_CALL openttd_rust_resize_window(OpenTTDWindow *w, int32_t delt
 void OPENTTD_RUST_CALL openttd_rust_set_focused_window(Window *w);
 void OPENTTD_RUST_CALL openttd_rust_set_window_classes_dirty(WindowClass cls);
 void OPENTTD_RUST_CALL openttd_rust_set_window_dirty(WindowClass cls, int32_t number);
-void OPENTTD_RUST_CALL openttd_rust_set_window_widget_dirty(WindowClass cls, int32_t number, int32_t widget_index);
 
 /* The methods of a window. "base" marks the body of Window itself, which its classes override. */
 void OPENTTD_RUST_CALL openttd_rust_window_base_close(OpenTTDWindow *w);

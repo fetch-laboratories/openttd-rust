@@ -83,7 +83,7 @@ static inline bool HaveChatMessages(bool show_all)
  * @param duration The duration of the chat message in seconds
  * @param message message itself
  */
-void CDECL NetworkAddChatMessage(TextColour colour, uint duration, const std::string &message)
+void CDECL NetworkAddChatMessage(TextColour colour, uint duration, std::string_view message)
 {
 	if (_chatmsg_list.size() == MAX_CHAT_MESSAGES) {
 		_chatmsg_list.pop_back();
@@ -255,7 +255,7 @@ static void SendChat(std::string_view buf, DestType type, int dest)
 {
 	if (buf.empty()) return;
 	if (!_network_server) {
-		MyClient::SendChat((NetworkAction)(NETWORK_ACTION_CHAT + type), type, dest, buf, 0);
+		NetworkClientSendChat((NetworkAction)(NETWORK_ACTION_CHAT + type), type, dest, buf);
 	} else {
 		NetworkServerSendChat((NetworkAction)(NETWORK_ACTION_CHAT + type), type, dest, buf, CLIENT_ID_SERVER);
 	}
@@ -269,9 +269,10 @@ private:
 	std::vector<std::string> GetSuggestions([[maybe_unused]] std::string_view prefix, std::string_view query) override
 	{
 		std::vector<std::string> suggestions;
-		for (NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
-			if (ci->client_name.starts_with(query)) {
-				suggestions.push_back(ci->client_name);
+		for (NetworkClientInfo *ci : _networkclientinfo_pool.Iterate()) {
+			std::string_view name = RustBytesView(ci->client_name);
+			if (name.starts_with(query)) {
+				suggestions.emplace_back(name);
 			}
 		}
 		for (const Town *t : _town_pool.Iterate()) {
@@ -363,7 +364,7 @@ struct NetworkChatWindow : public Window {
 		assert((uint)this->dtype < lengthof(chat_captions));
 
 		if (this->dtype == DESTTYPE_CLIENT) {
-			return GetString(STR_NETWORK_CHAT_CLIENT_CAPTION, NetworkClientInfo::GetByClientID((ClientID)this->dest)->client_name);
+			return GetString(STR_NETWORK_CHAT_CLIENT_CAPTION, RustBytesView(GetNetworkClientInfo((ClientID)this->dest)->client_name));
 		}
 
 		return GetString(chat_captions[this->dtype]);

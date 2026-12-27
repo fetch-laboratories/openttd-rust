@@ -529,6 +529,19 @@ impl AirportHangars {
         }
     }
 
+    /// The loop of `IsHangar`: whether one of the airport's hangars is at a specific tile.
+    #[expect(unsafe_code, reason = "views the spec's constant depot table")]
+    #[inline]
+    pub(crate) fn has_hangar_at(self, tile: TileIndex, r#as: &AirportSpec) -> bool {
+        // SAFETY: The module's contract: a constant table.
+        for depot in unsafe { r#as.depots.as_slice() } {
+            if self.get_rotated_tile_from_offset(depot.ti, r#as) == tile {
+                return true;
+            }
+        }
+        false
+    }
+
     /// `Airport::GetHangarTile`: get the first tile of the given hangar.
     /// @param `hangar_num` The hangar to get the location of.
     /// @pre `hangar_num < GetNumHangars()`.
@@ -751,23 +764,6 @@ pub unsafe extern "C" fn openttd_rust_station_airport_get_hangar_tile(
     airport
         .get_hangar_tile(hangar_num, unsafe { &*spec })
         .base()
-}
-/// `st->airport.GetHangarNum(tile)`, for C++'s hangar window.
-///
-/// # Safety
-/// As [`openttd_rust_station_airport_get_spec`].
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and borrows the airport's spec"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_get_hangar_num(
-    st: *const BaseStation,
-    tile: u32,
-) -> u32 {
-    let (airport, spec) = AirportHangars::of_station(st, crate::newgrf_airport::runtime());
-    // SAFETY: As `openttd_rust_station_airport_get_hangar_tile`.
-    airport.get_hangar_num(TileIndex::from_base(tile), unsafe { &*spec })
 }
 /// `st->airport.GetNumHangars()`, for the kept `vehicle-record-fixture.hpp` (#634).
 ///

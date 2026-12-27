@@ -212,7 +212,6 @@ impl Commands {
         let shared = leak(*map.shared());
         let finance = leak(crate::company::FinanceServices {
             pool: companies.slot(),
-            invalidate_company_windows: tables::noop1,
             ..tables::FINANCE
         });
         let cost = &FAKE_COMMAND_COSTS;

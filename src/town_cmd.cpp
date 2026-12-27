@@ -151,17 +151,6 @@ static void DrawTile_Town(TileInfo *ti)
  */
 uint32_t GetWorldPopulation() { return openttd_rust_town_world_population(); }
 
-static void AddProducedCargo_Town(TileIndex tile, CargoArray &produced)
-{
-	openttd_rust_house_produced(&GetRustTownServices(), &GetRustSharedServices(), tile.base(), produced.data());
-}
-
-
-static void AddAcceptedCargo_Town(TileIndex tile, CargoArray &acceptance, CargoTypes &always_accepted)
-{
-	openttd_rust_house_accepted_tile(&GetRustTownServices(), &GetRustSharedServices(), tile.base(), acceptance.data(), &always_accepted);
-}
-
 /**
  * Get accepted cargo of a house prototype.
  * @param hs Spec of the house.
@@ -173,45 +162,6 @@ CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs)
 	openttd_rust_house_accepted_prototype(&GetRustTownServices(), &GetRustSharedServices(), GetHouseIndex(hs), acceptance.data());
 	return acceptance;
 }
-
-static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
-{
-	const HouseID house = GetHouseType(tile);
-	const HouseSpec *hs = GetHouseSpec(house);
-	bool house_completed = IsHouseCompleted(tile);
-
-	td.str = hs->building_name;
-	td.town_can_upgrade = !IsHouseProtected(tile);
-
-	std::array<int32_t, 1> regs100;
-	uint16_t callback_res = GetHouseCallback(CBID_HOUSE_CUSTOM_NAME, house_completed ? 1 : 0, 0, house, GetTownByTile(tile), tile, regs100);
-	if (callback_res != CALLBACK_FAILED && callback_res != 0x400) {
-		StringID new_name = STR_NULL;
-		if (callback_res == 0x40F) {
-			new_name = GetGRFStringID(hs->grf_prop.grfid, static_cast<GRFStringID>(regs100[0]));
-		} else if (callback_res > 0x400) {
-			ErrorUnknownCallbackResult(hs->grf_prop.grfid, CBID_HOUSE_CUSTOM_NAME, callback_res);
-		} else {
-			new_name = GetGRFStringID(hs->grf_prop.grfid, GRFSTR_MISC_GRF_TEXT + callback_res);
-		}
-		if (new_name != STR_NULL && new_name != STR_UNDEFINED) {
-			td.str = new_name;
-		}
-	}
-
-	if (!house_completed) {
-		td.dparam = td.str;
-		td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
-	}
-
-	if (hs->grf_prop.HasGrfFile()) {
-		const GRFConfig *gc = GetGRFConfig(hs->grf_prop.grfid);
-		td.grf = GetName(*gc);
-	}
-
-	td.owner[0] = OWNER_TOWN;
-}
-
 
 /* Constants consumed by the Rust policy retain their original values. */
 static_assert(MAX_BRIDGES == 13);
@@ -358,13 +308,7 @@ Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 }
 
 /** Tile callback functions for a town */
-extern const TileTypeProcs _tile_type_town_procs = {
-	DrawTile_Town,           // draw_tile_proc
-	AddAcceptedCargo_Town,   // add_accepted_cargo_proc
-	GetTileDesc_Town,        // get_tile_desc_proc
-	nullptr,                    // click_tile_proc
-	AddProducedCargo_Town,   // add_produced_cargo_proc
-};
+extern const TileTypeProcs _tile_type_town_procs = { DrawTile_Town };
 
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()
 {

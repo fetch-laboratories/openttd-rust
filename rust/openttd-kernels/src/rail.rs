@@ -286,6 +286,11 @@ pub(crate) fn get_rail_type_info(railtype: RailType) -> RailTypeInfoRef {
 
 impl RailTypeInfoRef {
     record_accessors! {
+        self => self.0, strings;
+        /// `RailTypeInfo::strings.name`: name of this rail type.
+        get name: StringID;
+    }
+    record_accessors! {
         self => self.0;
         /// `RailTypeInfo::powered_railtypes`: bitmask to the OTHER railtypes on which an engine of
         /// THIS railtype generates power.

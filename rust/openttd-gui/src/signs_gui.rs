@@ -13,37 +13,32 @@
 //! sort in `OnInit` of a list that was shaded, and a click before the list is painted again. The
 //! lists here hold IDs, and neither path reads a dead one.
 
-use crate::command::PostedCommand;
-use crate::company_func::local_company;
-use crate::company_gui::draw_company_icon;
-use crate::company_type::Owner;
-use crate::debug::debug;
-use crate::fontcache::get_height;
-use crate::game_state::GameState;
-use crate::geometry_func::maxdim;
-use crate::geometry_type::{Dimension, Point, Rect};
-use crate::gfx_func::screen::{ctrl_pressed, gui_zoom};
-use crate::gfx_func::sprites::get_sprite_size;
-use crate::gfx_func::text::{TextStyle, draw_string, get_string_bounding_box};
-use crate::gfx_type::{Colours, FontSize, TextColour};
-use crate::hotkeys::{Hotkey, HotkeyList};
-use crate::language::current_text_dir;
-use crate::network_command::CommandCallback;
-use crate::openttd::{DisplayOptions, GameMode};
-use crate::querystring_gui::QueryString;
-use crate::services_assert::{native_assert, not_reached, shared};
-use crate::session::game_mode;
-use crate::signs_base::{SIGN_POOL, SignRef, iterate_signs};
-use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
-use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
-use crate::sortlist_type::GUIList;
-use crate::sprites::{SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION};
-use crate::string_func::str_natural_compare;
-use crate::stringfilter_type::StringFilter;
-use crate::strings::get_param_max_value;
-use crate::strings_func::get_string;
-use crate::strings_type::{MAX_CHAR_LENGTH, StringID, StringParameterData::Integer};
-use crate::table::strings::{
+use crate::viewport_gui::show_extra_viewport_window;
+use openttd_core::strings_type::TextDirection;
+use openttd_kernels::company_type::Owner;
+use openttd_kernels::gfx_type::{Colours, FontSize, TextColour};
+use openttd_kernels::gui_api::{
+    ArrowWidgetValues, AspectFlag, AspectFlags, CmdMoveSign, CmdRenameSign, CommandCallback,
+    Dimension, EventState, GUIList, GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET,
+    IntervalTimer, NWidgetPart, Point, PostedCommand, QueryString, Rect, RustWindowDesc,
+    SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, StringFilter, TextStyle,
+    WN_QUERY_STRING_SIGN, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell,
+    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, allocate_window_desc_front, close_window_by_class,
+    company_can_edit_sign, ctrl_pressed, debug, draw_company_icon, draw_string, find_window_by_id,
+    game_mode, get_height, get_param_max_value, get_sprite_size, get_string,
+    get_string_bounding_box, gui_zoom, handle_place_push_button, is_displayed, local_company,
+    maxdim, new_window, scroll_main_window_to_tile, str_natural_compare, tile_virt_xy,
+    widget_dimensions,
+};
+use openttd_kernels::language::current_text_dir;
+use openttd_kernels::openttd::{DisplayOptions, GameMode};
+use openttd_kernels::services_assert::{native_assert, not_reached, shared};
+use openttd_kernels::signs_base::{SIGN_POOL, SignRef, iterate_signs};
+use openttd_kernels::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
+use openttd_kernels::strings_type::StringParameterData::Integer;
+use openttd_kernels::strings_type::{MAX_CHAR_LENGTH, StringID};
+use openttd_kernels::table::strings::{
     STR_BUTTON_CANCEL, STR_BUTTON_MOVE, STR_BUTTON_OK, STR_DEFAULT_SIGN_NAME,
     STR_EDIT_SIGN_CAPTION, STR_EDIT_SIGN_LOCATION_TOOLTIP, STR_EDIT_SIGN_NEXT_SIGN_TOOLTIP,
     STR_EDIT_SIGN_PREVIOUS_SIGN_TOOLTIP, STR_EDIT_SIGN_SIGN_OSKTITLE,
@@ -52,33 +47,17 @@ use crate::table::strings::{
     STR_SIGN_LIST_MATCH_CASE, STR_SIGN_LIST_MATCH_CASE_TOOLTIP, STR_SIGN_NAME,
     STR_STATION_LIST_NONE, STR_TOWN_VIEW_DELETE_BUTTON,
 };
-use crate::tile_type::TileIndex;
-use crate::tilehighlight_type::HighLightStyle;
-use crate::timer_window::IntervalTimer;
-use crate::transparency::is_displayed;
-use crate::viewport::movement::scroll_main_window_to_tile;
-use crate::viewport::placing::{handle_place_push_button, tile_virt_xy};
-use crate::viewport_gui::show_extra_viewport_window;
-use crate::widget::part_functions::{
+use openttd_kernels::tile_type::TileIndex;
+use openttd_kernels::widget::part_functions::{
     end_container, ncontainer, nwidget, nwidget_id, set_arrow_widget_type_tip, set_aspect,
     set_fill, set_minimal_size, set_padding, set_resize, set_scrollbar, set_sprite_tip,
     set_string_tip, set_text_style,
 };
-use crate::widget_type::{ArrowWidgetValues, AspectFlag, AspectFlags, NWidgetPart, WidgetType};
-use crate::widgets::{
+use openttd_kernels::widgets::{
     WID_QES_CANCEL, WID_QES_CAPTION, WID_QES_DELETE, WID_QES_LOCATION, WID_QES_MOVE, WID_QES_NEXT,
     WID_QES_OK, WID_QES_PREVIOUS, WID_QES_TEXT, WID_SIL_CAPTION, WID_SIL_FILTER_MATCH_CASE_BTN,
     WID_SIL_FILTER_TEXT, WID_SIL_LIST, WID_SIL_SCROLLBAR,
 };
-use crate::window::desc::{RustWindowDesc, WindowDefaultFlag, WindowDefaultFlags, WindowPosition};
-use crate::window::handler::WindowHandler;
-use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
-use crate::window_func::{close_window_by_class, find_window_by_id};
-use crate::window_gui::{WidgetDimensions, WidgetSize, WindowRef, widget_dimensions};
-use crate::window_type::{
-    EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
-};
-use openttd_core::strings_type::TextDirection;
 use std::cell::Cell;
 
 /// `SignList::match_case`: should case sensitive matching be used?
@@ -813,79 +792,15 @@ pub extern "C" fn openttd_rust_show_sign_list() {
     show_sign_list();
 }
 
-/// Sign windows for tests.
-#[cfg(test)]
-pub(crate) mod testing {
-    use super::{QUERY_SIGN_EDIT_DESC, SignList, SignWindow, sign_name_editbox};
-    use crate::geometry_type::Rect;
-    use crate::signs_type::SignID;
-    use crate::window::desc::WindowDesc;
-    use crate::window::rust_window::{
-        Services, WindowCell, new_window, openttd_rust_rust_window_bind,
-    };
-    use crate::window_func::testing::open_window;
-    use crate::window_gui::{NativeWindow, WindowHandlerTable, WindowRecord};
-    use crate::window_type::{INVALID_WIDGET, WN_QUERY_STRING_SIGN, WindowClass};
-    use std::cell::Cell;
-
-    const NOWHERE: Rect = Rect {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-
-    /// The window that `RustWindow` makes, without its C++ part.
-    #[expect(unsafe_code, reason = "borrows the table that `new_window` passes")]
-    extern "C" fn new_rust_window(
-        _: *mut WindowDesc,
-        handler: *const WindowHandlerTable,
-    ) -> *mut WindowRecord {
-        // SAFETY: It is a static table.
-        let handler = unsafe { &*handler };
-        let (cls, number) = (WindowClass::WC_QUERY_STRING, WN_QUERY_STRING_SIGN);
-        open_window(cls, number, NOWHERE, None, handler).as_ptr()
-    }
-    static SERVICES: Services = Services {
-        new_rust_window,
-        ..Services::TEST_TABLE
-    };
-
-    /// Open the window of a sign, without its widgets, and a child window with the callbacks
-    /// `child`, which the window closes when it is closed itself.
-    #[expect(unsafe_code, reason = "binds a static table and links two windows")]
-    pub(crate) fn open_sign_window(sign: SignID, child: &'static WindowHandlerTable) {
-        crate::window_func::testing::bind();
-        // SAFETY: It is a static.
-        unsafe { openttd_rust_rust_window_bind(&raw const SERVICES) };
-        let state = |_| SignWindow {
-            sign_list: WindowCell::new(SignList::new()),
-            name_editbox: sign_name_editbox(),
-            cur_sign: Cell::new(sign),
-            last_user_action: Cell::new(INVALID_WIDGET),
-        };
-        let w = new_window(&QUERY_SIGN_EDIT_DESC, state, |_, _| {});
-        let child = open_window(
-            WindowClass::WC_OSK,
-            WN_QUERY_STRING_SIGN,
-            NOWHERE,
-            None,
-            child,
-        );
-        // SAFETY: The test alone uses its window.
-        unsafe { (*child.as_ptr()).parent = NativeWindow::from_window(Some(w)) };
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::SignList;
-    use crate::company_type::{CompanyID, Owner};
-    use crate::openttd::{DisplayOptions, GameMode};
-    use crate::services::Services;
-    use crate::services_assert::bind_test_services;
-    use crate::signs_base::fixture::TestSigns;
-    use crate::transparency::set_display_opt;
+    use openttd_kernels::company_type::{CompanyID, Owner};
+    use openttd_kernels::gui_api::{
+        SHARED, TestSigns, bind_test_services, set_display_opt, set_game_mode,
+    };
+    use openttd_kernels::openttd::{DisplayOptions, GameMode};
+    use openttd_kernels::services::Services;
 
     extern "C" fn local_company() -> u8 {
         3
@@ -897,7 +812,7 @@ mod tests {
     fn the_list_hides_signs_by_their_owner() {
         let table = Services {
             local_company,
-            ..crate::test_tables::SHARED
+            ..SHARED
         };
         bind_test_services(&table, true);
         let signs = TestSigns::new();
@@ -916,7 +831,7 @@ mod tests {
             (GameMode::GM_EDITOR, 0, &[1, 2]),
         ];
         for (mode, display_opt, expected) in cases {
-            crate::session::set_game_mode(mode);
+            set_game_mode(mode);
             set_display_opt(display_opt);
             let mut list = SignList::new();
             list.signs.force_rebuild();
@@ -924,6 +839,6 @@ mod tests {
             let listed: Vec<_> = list.signs.iter().map(|index| index.base()).collect();
             assert_eq!(listed, expected, "{mode:?}, shown {display_opt}");
         }
-        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        set_game_mode(GameMode::GM_NORMAL);
     }
 }

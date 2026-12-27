@@ -98,17 +98,13 @@ impl IntervalTimer {
     }
 
     /// `TimerManager<TimerGameRealtime>::RegisterTimer(*this)`.
-    #[expect(unsafe_code, reason = "registers this static's own members")]
     pub(crate) fn register(&'static self) {
-        // SAFETY: The members of a static live for the process.
-        unsafe {
-            register_timer(
-                std::ptr::from_ref(self).cast(),
-                self.period.get(),
-                self.elapsed.get(),
-                &raw const self.binding,
-            );
-        }
+        register_timer(
+            std::ptr::from_ref(self).cast(),
+            self.period.get(),
+            self.elapsed.get(),
+            &raw const self.binding,
+        );
     }
 
     /// `SetInterval`: set a new interval for the timer. `reset` is whether to reset the timer to
@@ -166,11 +162,8 @@ pub(crate) fn elapsed(delta: TElapsed, exception: *mut ConsoleException) -> bool
 }
 
 /// `TimerManager<TimerGameRealtime>::RegisterTimer`.
-///
-/// # Safety
-/// The addresses are the timer's members, which live until it unregisters.
 #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
-unsafe fn register_timer(
+fn register_timer(
     timer: *const c_void,
     period: *const TPeriod,
     elapsed: *mut TElapsed,
@@ -185,22 +178,6 @@ unsafe fn register_timer(
     ));
 }
 
-/// [`register_timer`] for a C++ timer.
-///
-/// # Safety
-/// As [`register_timer`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live timer")]
-pub unsafe extern "C" fn openttd_rust_realtime_register(
-    timer: *const c_void,
-    period: *const TPeriod,
-    elapsed: *mut TElapsed,
-    binding: *const TimerBinding,
-) {
-    // SAFETY: This function's contract.
-    unsafe { register_timer(timer, period, elapsed, binding) };
-}
-
 /// `TimerManager<TimerGameRealtime>::UnregisterTimer`.
 ///
 /// # Safety
@@ -211,12 +188,27 @@ unsafe fn unregister_timer(timer: *const c_void, period: *const TPeriod) {
     unsafe { (*TIMERS.get()).erase(timer as usize, period.read()) };
 }
 
-/// [`unregister_timer`] for a C++ timer.
+/// `TimerManager<TimerGameRealtime>::RegisterTimer` for C++.
 ///
 /// # Safety
-/// As [`unregister_timer`].
+/// The addresses are the timer's members, which live until it unregisters.
 #[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live timer")]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_realtime_register(
+    timer: *const c_void,
+    period: *const TPeriod,
+    elapsed: *mut TElapsed,
+    binding: *const TimerBinding,
+) {
+    register_timer(timer, period, elapsed, binding);
+}
+
+/// `TimerManager<TimerGameRealtime>::UnregisterTimer` for C++.
+///
+/// # Safety
+/// `period` is the registered timer's live period.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub unsafe extern "C" fn openttd_rust_realtime_unregister(
     timer: *const c_void,
     period: *const TPeriod,

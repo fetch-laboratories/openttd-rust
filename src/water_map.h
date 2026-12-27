@@ -204,55 +204,6 @@ inline bool IsShipDepotTile(Tile t)
 }
 
 /**
- * Get the axis of the ship depot.
- * @param t Water tile to query.
- * @return Axis of the depot.
- * @pre IsShipDepotTile(t)
- */
-inline Axis GetShipDepotAxis(Tile t)
-{
-	assert(IsShipDepotTile(t));
-	return (Axis)GB(t.m5(), WBL_DEPOT_AXIS, 1);
-}
-
-/**
- * Get the part of a ship depot.
- * @param t Water tile to query.
- * @return Part of the depot.
- * @pre IsShipDepotTile(t)
- */
-inline DepotPart GetShipDepotPart(Tile t)
-{
-	assert(IsShipDepotTile(t));
-	return static_cast<DepotPart>(GB(t.m5(), WBL_DEPOT_PART, 1));
-}
-
-/**
- * Get the other tile of the ship depot.
- * @param t Tile to query, containing one section of a ship depot.
- * @return Tile containing the other section of the depot.
- * @pre IsShipDepotTile(t)
- */
-inline TileIndex GetOtherShipDepotTile(Tile t)
-{
-	return TileIndex(t) + (GetShipDepotPart(t) != DepotPart::North ? -1 : 1) * TileOffsByAxis(GetShipDepotAxis(t));
-}
-
-/**
- * Get the most northern tile of a ship depot.
- * @param t One of the tiles of the ship depot.
- * @return The northern tile of the depot.
- * @pre IsShipDepotTile(t)
- */
-inline TileIndex GetShipDepotNorthTile(Tile t)
-{
-	assert(IsShipDepot(t));
-	TileIndex tile2 = GetOtherShipDepotTile(t);
-
-	return t < tile2 ? TileIndex(t) : tile2;
-}
-
-/**
  * Set the docking tile state of a tile. This is used by pathfinders to reach their destination.
  * As well as water tiles, half-rail tiles, buoys and aqueduct ends can also be docking tiles.
  * @param t the tile

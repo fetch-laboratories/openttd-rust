@@ -186,7 +186,7 @@ pub(crate) fn close_by_class(cls: WindowClass, data: i32) {
 }
 
 /// `CloseWindowByClass`: close all windows of a given class.
-pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
+pub fn close_window_by_class(cls: WindowClass, data: i32) {
     #[cfg(test)]
     note(Effect::CloseWindowByClass(cls, data));
     close_by_class(cls, data);
@@ -265,7 +265,8 @@ pub(crate) fn change_vehicle_viewports(from_index: VehicleID, to_index: VehicleI
 }
 
 /// `FindWindowById`: find a window by its class and window number.
-pub(crate) fn find_window_by_id(cls: WindowClass, number: WindowNumber) -> Option<WindowRef> {
+#[must_use]
+pub fn find_window_by_id(cls: WindowClass, number: WindowNumber) -> Option<WindowRef> {
     windows_by_id(cls, number).next()
 }
 
@@ -277,7 +278,11 @@ pub(crate) fn find_window_by_class(cls: WindowClass) -> Option<WindowRef> {
 
 /// `GetMainWindow`: get the main window, i.e. `FindWindowById(WC_MAIN_WINDOW, 0)`. If the main
 /// window is not available, this function will trigger an assert.
-pub(crate) fn get_main_window() -> WindowRef {
+///
+/// # Panics
+/// The main window is closed.
+#[must_use]
+pub fn get_main_window() -> WindowRef {
     let w = find_window_by_id(WindowClass::WC_MAIN_WINDOW, WindowNumber::from_base(0));
     native_assert!(w.is_some());
     w.expect("the main window is open")

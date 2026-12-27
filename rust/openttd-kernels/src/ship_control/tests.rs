@@ -431,16 +431,20 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     thread_local! {
         static ORDERS: Cell<*const crate::orders::Leaves> = const { Cell::new(std::ptr::null()) };
         static INVALIDATED: Cell<u32> = const { Cell::new(0) };
+        static SHIP: Cell<*mut VehicleRecord> = const { Cell::new(std::ptr::null_mut()) };
     }
     extern "C" fn orders() -> *const crate::orders::Leaves {
         ORDERS.get()
     }
     /// `VIWD_MODIFY_ORDERS`, with the order taken and the destination still the old one.
-    extern "C" fn invalidate_vehicle_order(v: *mut VehicleRecord, data: i32) {
-        let v = VehicleRef::of(v);
-        assert_eq!((v.dest_tile(), data), (SEA_TILE - 4, -2));
-        assert!(v.current_order().is_type(OrderType::OT_GOTO_DEPOT));
-        INVALIDATED.set(INVALIDATED.get() + 1);
+    fn on_window(effect: &crate::window_func::testing::Effect) {
+        use crate::window_func::testing::Effect;
+        if let Effect::InvalidateWindowData(WindowClass::WC_VEHICLE_ORDERS, _, data, _) = effect {
+            let v = VehicleRef::of(SHIP.get());
+            assert_eq!((v.dest_tile(), *data), (SEA_TILE - 4, -2));
+            assert!(v.current_order().is_type(OrderType::OT_GOTO_DEPOT));
+            INVALIDATED.set(INVALIDATED.get() + 1);
+        }
     }
     crate::services_assert::isolate_test!(isolate_test_record);
     let map = sea();
@@ -455,7 +459,6 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     }));
     ORDERS.set(Box::leak(Box::new(crate::orders::Leaves {
         base: vehicles,
-        invalidate_vehicle_order,
         scheduler: Box::leak(Box::new(crate::vehicle::scheduler::SchedulerServices {
             shared,
             vehicle: vehicles,
@@ -495,7 +498,10 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     );
     // Bind the recording window table.
     crate::window_func::testing::take();
+    SHIP.set(v.v.0.as_ptr());
+    crate::window_func::testing::observe(Some(on_window));
     assert!(tick(&Tables::new(&leaves, shared), v));
+    crate::window_func::testing::observe(None);
     assert_eq!((v.v.dest_tile(), INVALIDATED.get()), (SEA_TILE + 4, 1));
     assert_eq!((v.v.direction(), v.v.cur_speed()), (Direction::DIR_SW, 0));
     assert!(v.path_empty());

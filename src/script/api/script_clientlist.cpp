@@ -18,7 +18,7 @@
 ScriptClientList::ScriptClientList()
 {
 	if (!_networking) return;
-	for (const NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
+	for (const NetworkClientInfo *ci : _networkclientinfo_pool.Iterate()) {
 		this->AddItem(ci->client_id);
 	}
 }
@@ -35,7 +35,7 @@ ScriptClientList_Company::ScriptClientList_Company(ScriptCompany::CompanyID comp
 		c = ScriptCompany::FromScriptCompanyID(company);
 	}
 
-	for (const NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
+	for (const NetworkClientInfo *ci : _networkclientinfo_pool.Iterate()) {
 		if (ci->client_playas == c) this->AddItem(ci->client_id);
 	}
 }

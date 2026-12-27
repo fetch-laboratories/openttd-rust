@@ -49,8 +49,11 @@ def test_ranges(source: str) -> list[tuple[int, int]]:
     return ranges
 
 
+# The feature that only the tests of openttd-gui turn on, as `cargo fmt` writes it.
+TEST_KIT = 'any(test, feature = "test-kit")'
 TEST_MODULE = re.compile(
-    rf"#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+({IDENT})\s*;"
+    r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*"
+    rf"(?:pub(?:\([^)]*\))?\s+)?mod\s+({IDENT})\s*;"
 )
 
 
@@ -102,7 +105,10 @@ def file_violations(path: str, source: str, aliases: set[str]) -> list[str]:
 def violations(files: dict[str, str]) -> list[str]:
     """Scan definitions, macro templates and visible simple type-alias chains."""
     sources = {
-        path: without_comments(text, path, strings=True) for path, text in files.items()
+        path: without_comments(
+            text.replace(TEST_KIT, "test".ljust(len(TEST_KIT))), path, strings=True
+        )
+        for path, text in files.items()
     }
     # Transparent single-field wrappers share their field's return ABI.
     aliases = {"bool"}

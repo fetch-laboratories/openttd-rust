@@ -155,6 +155,7 @@ mod ground_vehicle;
 pub mod group;
 pub mod group_cmd;
 pub mod group_type;
+pub mod gui_api;
 #[cfg(feature = "harfbuzz")]
 mod harfbuzz;
 mod heightmap;
@@ -216,6 +217,7 @@ mod music;
 mod native_test_support;
 mod network_action;
 mod network_auth;
+pub mod network_base;
 mod network_client;
 mod network_command;
 mod network_config;
@@ -434,7 +436,6 @@ pub mod signal_type;
 mod signature;
 pub mod signs_base;
 mod signs_cmd;
-mod signs_gui;
 pub mod signs_type;
 mod slider;
 mod slope_func;
@@ -489,6 +490,7 @@ pub mod subsidy_type;
 mod survey;
 pub mod table;
 mod tar_type;
+pub mod tcp_admin;
 mod tcp_connect;
 mod tcp_content_type;
 pub mod tcp_game;
@@ -496,7 +498,7 @@ pub mod tcp_game;
 mod test_alloc;
 #[cfg(test)]
 mod test_kit;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 mod test_tables;
 mod textbuf_gui;
 mod texteff;
@@ -559,7 +561,6 @@ mod video_driver;
 mod viewport;
 mod viewport_cmd;
 mod viewport_func;
-mod viewport_gui;
 mod viewport_type;
 mod void_cmd;
 mod void_map;

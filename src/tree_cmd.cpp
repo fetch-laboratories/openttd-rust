@@ -107,31 +107,6 @@ uint PlaceTreeGroupAroundTile(TileIndex tile, TreeType treetype, uint radius, ui
 	return openttd_rust_trees_place_group(tile.base(), treetype, radius, count, set_zone, &TreeServices(), &GetRustSharedServices());
 }
 
-static void GetTileDesc_Trees(TileIndex tile, TileDesc &td)
-{
-	TreeType tt = GetTreeType(tile);
-
-	if (IsInsideMM(tt, TREE_RAINFOREST, TREE_CACTUS)) {
-		td.str = STR_LAI_TREE_NAME_RAINFOREST;
-	} else {
-		td.str = tt == TREE_CACTUS ? STR_LAI_TREE_NAME_CACTUS_PLANTS : STR_LAI_TREE_NAME_TREES;
-	}
-
-	td.owner[0] = GetTileOwner(tile);
-}
-
-
-
-
-
-
-extern const TileTypeProcs _tile_type_trees_procs = {
-	nullptr,                     // draw_tile_proc, which Rust draws
-	nullptr,                     // add_accepted_cargo_proc
-	GetTileDesc_Trees,        // get_tile_desc_proc
-	nullptr,                     // click_tile_proc
-	nullptr,                     // add_produced_cargo_proc
-};
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDTreeServices.hpp"

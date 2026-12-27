@@ -132,7 +132,8 @@ pub(super) fn draw_glyph(sprite: *const Sprite, x: i32, y: i32, dpi: &DrawPixelI
 /// Note: The size assumes (0, 0) as top-left coordinate and ignores any part of the sprite drawn
 /// at the left or above that position.
 #[expect(unsafe_code, reason = "reads the header of a loaded sprite")]
-pub(crate) fn get_sprite_size(sprid: SpriteID, zoom: ZoomLevel) -> (Dimension, Point) {
+#[must_use]
+pub fn get_sprite_size(sprid: SpriteID, zoom: ZoomLevel) -> (Dimension, Point) {
     // SAFETY: The sprite cache returned the sprite just now, and the borrow makes no call to it.
     let sprite = unsafe { &*get_sprite(sprid, SpriteType::Normal) };
     let (x_offs, y_offs) = (i32::from(sprite.x_offs), i32::from(sprite.y_offs));

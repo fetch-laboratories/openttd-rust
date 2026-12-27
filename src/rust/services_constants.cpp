@@ -50,6 +50,8 @@
 #include "../table/sprites.h"
 #include "../viewport_func.h"
 #include "../window_gui.h"
+/* The prices of clearing land in economy_type.rs. */
+static_assert(PR_CLEAR_GRASS == 22 && PR_CLEAR_ROUGH == 23 && PR_CLEAR_ROCKS == 24 && PR_CLEAR_FIELDS == 25);
 /* The values and layouts of widget_type.rs, window_gui.rs, window_type.rs and gfx_type.rs for widgets and windows. */
 static_assert(WWT_EMPTY == 0 && WWT_PANEL == 1 && WWT_INSET == 2 && WWT_IMGBTN == 3 && WWT_IMGBTN_2 == 4 && WWT_ARROWBTN == 5 && WWT_TEXTBTN == 6 && WWT_TEXTBTN_2 == 7 && WWT_BOOLBTN == 8 && WWT_IMGTEXTBTN == 9 && WWT_LABEL == 10 && WWT_TEXT == 11);
 static_assert(WWT_MATRIX == 12 && WWT_FRAME == 13 && WWT_CAPTION == 14 && WWT_DEBUGBOX == 15 && WWT_SHADEBOX == 16 && WWT_DEFSIZEBOX == 17 && WWT_STICKYBOX == 18 && WWT_RESIZEBOX == 19 && WWT_CLOSEBOX == 20 && WWT_DROPDOWN == 21 && WWT_EDITBOX == 22);

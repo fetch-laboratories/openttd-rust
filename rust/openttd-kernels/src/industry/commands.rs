@@ -300,11 +300,3 @@ pub(crate) unsafe fn change_tile_owner_industry(
 pub struct IndustryCost {
     _private: [u8; 0],
 }
-/// Native stack cost operations consumed by industry policy.
-#[repr(C)]
-pub struct IndustryCostServices {
-    pub zero: unsafe extern "C" fn(*mut IndustryCost),
-    pub error: unsafe extern "C" fn(*mut IndustryCost, u32),
-    pub expense_money: unsafe extern "C" fn(*mut IndustryCost, u8, i64),
-    pub success: unsafe extern "C" fn(*const IndustryCost) -> bool,
-}

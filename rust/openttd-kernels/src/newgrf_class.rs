@@ -151,11 +151,10 @@ impl<T: ClassSpec> ClassRef<T> {
         // SAFETY: The module's serialization contract; the handle names a live class.
         unsafe { (*self.record).global_id }
     }
-    /// Store `name`.
-    #[expect(unsafe_code, reason = "field-sized write of a live class record")]
-    pub(crate) fn set_name(self, name: StringID) {
-        // SAFETY: As for `global_id`.
-        unsafe { (*self.record).name = name };
+    crate::raw_field::record_accessors! {
+        self => self.record;
+        /// `name`.
+        both name, set_name: StringID;
     }
     /// `NewGRFClass::Index`.
     #[expect(

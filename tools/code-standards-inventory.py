@@ -273,8 +273,12 @@ def leading(node: Node, data: bytes) -> str:
 
 
 # `#[test]`, `#[cfg(test)]` and `#[cfg(all(test, ...))]`; `cfg(any(test, ...))`
-# also builds production code.
-TEST_ATTRIBUTE = re.compile(r"#\[\s*(?:test\s*\]|cfg\s*\(\s*(?:all\s*\(\s*)?test\b)")
+# also builds production code, but for the feature `test-kit`, which only the tests
+# of openttd-gui turn on.
+TEST_ATTRIBUTE = re.compile(
+    r"#\[\s*(?:test\s*\]|cfg\s*\(\s*(?:(?:all\s*\(\s*)?test\b"
+    r'|any\s*\(\s*test\s*,\s*feature\s*=\s*"test-kit"\s*\)))'
+)
 TEST_FILE_ATTRIBUTE = re.compile(r"#!\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 
 
@@ -1071,7 +1075,7 @@ ORIGINAL_STATICS = (
         "src/crashlog.h: message",
     ),
     OriginalStatic(
-        f"{RUST}/signs_gui.rs",
+        "rust/openttd-gui/src/signs_gui.rs",
         "DEFAULT_NAME",
         "src/signs_gui.cpp: default_name",
     ),
@@ -1607,7 +1611,12 @@ def unsuffixed_adapter(node: Node, data: bytes) -> str | None:
         return None
     holder = node.parent and node.parent.parent
     trait = holder.child_by_field_name("trait") if holder else None
-    if name == "drop" and text(trait, data) in ("Drop", "std::ops::Drop"):
+    if (name, text(trait, data)) in (
+        ("default", "Default"),
+        ("default", "std::default::Default"),
+        ("drop", "Drop"),
+        ("drop", "std::ops::Drop"),
+    ):
         return None  # The language's name for it.
     statements = [c for c in body.named_children if c.type not in COMMENTS]
     if len(statements) != 1:
@@ -1847,11 +1856,11 @@ def tree_comments(revision: str, tests: set[str]) -> dict[str, Any]:
 
     @cache
     def crate_words() -> str:
-        """Every comment of the kernels crate outside test files, one a line."""
+        """Every comment of the game's crates outside test files, one a line."""
         return "\n".join(
             f" {remark.words} "
             for path in sorted(files)
-            if path.startswith(f"{RUST}/") and path.endswith(".rs")
+            if is_crate_source(path)
             if path not in tests
             for remark in held(path)
         )

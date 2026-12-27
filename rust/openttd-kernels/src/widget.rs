@@ -114,8 +114,7 @@ mod draw;
 mod exports;
 pub mod part_functions;
 mod parts;
-#[cfg(test)]
-pub(crate) use parts::is_container_widget_type;
+pub use parts::is_container_widget_type;
 mod scrollbar;
 #[cfg(test)]
 mod tests;
@@ -551,7 +550,7 @@ impl WidgetRecord {
 /// Owning widgets.
 impl WidgetRef {
     /// A new widget, which the caller owns.
-    fn make(record: WidgetRecord) -> Self {
+    pub(crate) fn make(record: WidgetRecord) -> Self {
         Self::from_ptr(Box::into_raw(Box::new(record))).expect("a box is not null")
     }
 
@@ -594,7 +593,7 @@ impl WidgetRef {
 
     /// `NWidgetViewport::InitializeViewport`: initialize the viewport of the window `w`, which
     /// shows `focus` at the zoom level `zoom`.
-    pub(crate) fn initialize_viewport(self, w: WindowRef, focus: ViewportFocus, zoom: ZoomLevel) {
+    pub fn initialize_viewport(self, w: WindowRef, focus: ViewportFocus, zoom: ZoomLevel) {
         let place = Rect {
             left: self.pos_x(),
             top: self.pos_y(),
@@ -606,7 +605,7 @@ impl WidgetRef {
 
     /// `NWidgetViewport::UpdateViewportCoordinates`: update the position and size of the viewport
     /// (after eg a resize) of the window owning it.
-    pub(crate) fn update_viewport_coordinates(self, w: WindowRef) {
+    pub fn update_viewport_coordinates(self, w: WindowRef) {
         let Some(vp) = w.viewport() else { return };
 
         vp.set_left(w.left().wrapping_add(self.pos_x()));

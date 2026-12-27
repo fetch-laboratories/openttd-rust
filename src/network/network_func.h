@@ -23,11 +23,14 @@
 #include "../gfx_type.h"
 #include "../openttd.h"
 #include "../company_type.h"
+#include "../string_func.h"
 #include "../string_type.h"
+#include "../rust/network_base_ffi.h"
 #include "../rust/network_game_ffi.h"
 #include "../rust/owned_bytes.h"
+#include "../rust/string_services.h"
 
-extern ClientID _network_own_client_id;
+extern "C" ClientID _network_own_client_id; ///< Our client identifier; Rust's (network_client.rs), used in place.
 extern "C" ClientID _redirect_console_to_client; ///< If not invalid, redirect the console output to a client; Rust's (console.rs), used in place.
 extern uint8_t _network_reconnect;
 
@@ -41,43 +44,46 @@ void openttd_rust_string_list_erase(RustVector<RustVector<uint8_t>> *list, size_
 }
 
 inline uint8_t NetworkSpectatorCount() { return openttd_rust_network_spectator_count(); }
-bool NetworkIsValidClientName(std::string_view client_name);
-bool NetworkValidateOurClientName();
-bool NetworkValidateClientName(std::string &client_name);
-bool NetworkValidateServerName(std::string &server_name);
-void NetworkUpdateClientName(const std::string &client_name);
-void NetworkUpdateServerGameType();
-bool NetworkCompanyHasClients(CompanyID company);
+inline bool NetworkIsValidClientName(std::string_view client_name) { return openttd_rust_network_is_valid_client_name(RustByteSpan(client_name)) != 0; }
+inline bool NetworkValidateOurClientName() { return openttd_rust_network_validate_our_client_name() != 0; }
+/** Trims the server name in place, also when it refuses it; Rust checks what is left. */
+inline bool NetworkValidateServerName(std::string &server_name)
+{
+	StrTrimInPlace(server_name);
+	return openttd_rust_network_validate_server_name(RustByteSpan(server_name)) != 0;
+}
+inline void NetworkUpdateServerGameType() { openttd_rust_network_update_server_game_type(); }
+inline bool NetworkCompanyHasClients(CompanyID company) { return openttd_rust_network_company_has_clients(company.base()) != 0; }
 void NetworkDisconnect(bool close_admins = true);
 void NetworkBackgroundLoop();
 using NetworkCompanyStatsArray = TypedIndexContainer<std::array<NetworkCompanyStats, MAX_COMPANIES>, CompanyID>;
-NetworkCompanyStatsArray NetworkGetCompanyStats();
+inline NetworkCompanyStatsArray NetworkGetCompanyStats()
+{
+	NetworkCompanyStatsArray stats{};
+	openttd_rust_network_company_stats(stats.data());
+	return stats;
+}
 
-void NetworkUpdateClientInfo(ClientID client_id);
-void NetworkClientsToSpectators(CompanyID cid);
 bool NetworkClientConnectGame(std::string_view connection_string, CompanyID default_company, const std::string &join_server_password = "");
-void NetworkClientRequestMove(CompanyID company);
-void NetworkClientSendRcon(std::string_view password, std::string_view command);
-void NetworkClientSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, int64_t data = 0);
-bool NetworkClientPreferTeamChat(const NetworkClientInfo *cio);
-uint NetworkMaxCompaniesAllowed();
-bool NetworkMaxCompaniesReached();
-void NetworkPrintClients();
+inline void NetworkClientRequestMove(CompanyID company) { openttd_rust_network_client_request_move(company.base()); }
+inline void NetworkClientSendRcon(std::string_view password, std::string_view command) { openttd_rust_network_client_send_rcon(RustByteSpan(password), RustByteSpan(command)); }
+inline void NetworkClientSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, int64_t data = 0) { openttd_rust_network_client_send_chat(action, type, dest, RustByteSpan(msg), data); }
+inline bool NetworkClientPreferTeamChat(const NetworkClientInfo *cio) { return openttd_rust_network_client_prefer_team_chat(cio) != 0; }
+inline uint NetworkMaxCompaniesAllowed() { return openttd_rust_network_max_companies_allowed(); }
+inline bool NetworkMaxCompaniesReached() { return openttd_rust_network_max_companies_reached() != 0; }
+inline void NetworkPrintClients() { openttd_rust_network_print_clients(); }
 std::string_view NetworkGetPublicKeyOfClient(ClientID client_id);
-void NetworkHandlePauseChange(PauseModes prev_mode, PauseMode changed_mode);
 
 
 /*** Commands ran by the server ***/
-void NetworkServerSendConfigUpdate();
-void NetworkServerShowStatusToConsole();
-bool NetworkServerChangeClientName(ClientID client_id, const std::string &new_name);
+inline void NetworkServerShowStatusToConsole() { openttd_rust_network_server_show_status(); }
+inline bool NetworkServerChangeClientName(ClientID client_id, std::string_view new_name) { return openttd_rust_network_server_change_client_name(client_id, RustByteSpan(new_name)) != 0; }
 
 
-bool NetworkCanJoinCompany(CompanyID company_id);
-void NetworkServerDoMove(ClientID client_id, CompanyID company_id);
-void NetworkServerSendRcon(ClientID client_id, TextColour colour_code, std::string_view string);
-void NetworkServerSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, ClientID from_id, int64_t data = 0, bool from_admin = false);
-void NetworkServerSendExternalChat(std::string_view source, TextColour colour, std::string_view user, std::string_view msg);
+inline bool NetworkCanJoinCompany(CompanyID company_id) { return openttd_rust_network_can_join_company(company_id.base()) != 0; }
+inline void NetworkServerDoMove(ClientID client_id, CompanyID company_id) { openttd_rust_network_server_do_move(client_id, company_id.base()); }
+inline void NetworkServerSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, ClientID from_id, int64_t data = 0, bool from_admin = false) { openttd_rust_network_server_send_chat(action, type, dest, RustByteSpan(msg), from_id, data, from_admin); }
+inline void NetworkServerSendExternalChat(std::string_view source, TextColour colour, std::string_view user, std::string_view msg) { openttd_rust_network_server_send_external_chat(RustByteSpan(source), colour, RustByteSpan(user), RustByteSpan(msg)); }
 
 void NetworkServerKickClient(ClientID client_id, std::string_view reason);
 uint NetworkServerKickOrBanIP(ClientID client_id, bool ban, std::string_view reason);
@@ -85,7 +91,7 @@ uint NetworkServerKickOrBanIP(std::string_view ip, bool ban, std::string_view re
 
 void NetworkInitChatMessage();
 void NetworkReInitChatBoxSize();
-void CDECL NetworkAddChatMessage(TextColour colour, uint duration, const std::string &message);
+void CDECL NetworkAddChatMessage(TextColour colour, uint duration, std::string_view message);
 void NetworkUndrawChatMessage();
 
 

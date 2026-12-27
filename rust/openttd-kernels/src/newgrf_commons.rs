@@ -869,11 +869,17 @@ pub struct LabelObject<T> {
 #[cfg(test)]
 pub(crate) mod callback_tests {
     use crate::industrytype::NativeVec;
+    use crate::language::testing::formatted;
     use crate::newgrf::{GRFFile, GRFFileRef};
     use crate::newgrf_callbacks::CallbackID;
     use crate::newgrf_config::{GRFBug, GRFBugs, GRFConfig};
     use crate::news_func::testing::{Effect, Param, encoded, take};
-    use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
+    use crate::strings_type::StringID;
+    use crate::table::strings::{
+        STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_CAPACITY, STR_NEWGRF_BROKEN_POWERED_WAGON,
+        STR_NEWGRF_BROKEN_VEHICLE_LENGTH, STR_NEWGRF_BUGGY,
+        STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT,
+    };
 
     /// Run `f` with the current config list holding one config of `grfid`, named by its
     /// file `grf-<grfid in hex>`, with `bugs`; the config's bugs after `f`.
@@ -896,15 +902,11 @@ pub(crate) mod callback_tests {
         bugs
     }
 
-    /// Give the two strings of `ErrorUnknownCallbackResult`'s report texts that print their
-    /// parameters.
+    /// Give the strings of the reports of `ErrorUnknownCallbackResult` and
+    /// `ShowNewGrfVehicleError` texts that print their parameters.
     pub(crate) fn install_report_strings() {
         use crate::control_codes::{SCC_ARG_INDEX, SCC_NUM, SCC_RAW_STRING_POINTER};
-        use crate::language::testing::{code, formatted, install_strings};
-        let buggy = [
-            formatted(STR_NEWGRF_BUGGY.base(), &[]),
-            code(SCC_RAW_STRING_POINTER),
-        ];
+        use crate::language::testing::{code, install_strings};
         let result = [
             formatted(STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base(), &[]),
             code(SCC_ARG_INDEX),
@@ -913,9 +915,18 @@ pub(crate) mod callback_tests {
             b",".to_vec(),
             code(SCC_NUM),
         ];
+        let named = |id: StringID| [formatted(id.base(), &[]), code(SCC_RAW_STRING_POINTER)];
+        let engine = |id: StringID| {
+            let text = [formatted(id.base(), &[]), code(SCC_ARG_INDEX), vec![1]];
+            (id, [text.concat(), code(SCC_NUM)].concat())
+        };
         install_strings(&[
-            (STR_NEWGRF_BUGGY, buggy.concat()),
+            (STR_NEWGRF_BUGGY, named(STR_NEWGRF_BUGGY).concat()),
             (STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT, result.concat()),
+            (STR_NEWGRF_BROKEN, named(STR_NEWGRF_BROKEN).concat()),
+            engine(STR_NEWGRF_BROKEN_CAPACITY),
+            engine(STR_NEWGRF_BROKEN_POWERED_WAGON),
+            engine(STR_NEWGRF_BROKEN_VEHICLE_LENGTH),
         ]);
     }
 
@@ -932,11 +943,22 @@ pub(crate) mod callback_tests {
     /// The callback and result of each `ErrorUnknownCallbackResult` report, read from its
     /// second debug line.
     pub(crate) fn reports() -> Vec<(u64, u64)> {
+        reports_and_vehicle_errors(STR_NEWGRF_BROKEN_CAPACITY).0
+    }
+
+    /// [`reports`], and the engine of each `ShowNewGrfVehicleError` report whose second part is
+    /// this string, read from its second debug line.
+    pub(crate) fn reports_and_vehicle_errors(part2: StringID) -> (Vec<(u64, u64)>, Vec<u64>) {
         take();
-        crate::debug::tests::take()
-            .iter()
-            .filter_map(|(_, _, message)| report(message))
-            .collect()
+        let lines = crate::debug::tests::take();
+        let engine = |message: &[u8]| {
+            let engine = message.strip_prefix(formatted(part2.base(), &[]).as_slice())?;
+            Some(std::str::from_utf8(engine).unwrap().parse().unwrap())
+        };
+        (
+            lines.iter().filter_map(|line| report(&line.2)).collect(),
+            lines.iter().filter_map(|line| engine(&line.2)).collect(),
+        )
     }
 
     /// `GetErrorMessageFromLocationCallbackResult`: each standard result has its error; `0x401`

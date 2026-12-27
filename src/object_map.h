@@ -16,18 +16,6 @@
 ObjectType GetObjectType(Tile t);
 
 /**
- * Check whether the object on a tile is of a specific type.
- * @param t Tile to test.
- * @param type Type to test.
- * @pre IsTileType(t, MP_OBJECT)
- * @return True if type matches.
- */
-inline bool IsObjectType(Tile t, ObjectType type)
-{
-	return GetObjectType(t) == type;
-}
-
-/**
  * Check whether a tile is a object tile of a specific type.
  * @param t Tile to test.
  * @param type Type to test.

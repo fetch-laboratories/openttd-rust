@@ -1386,31 +1386,9 @@ mod controller {
         static ANSWERS: Cell<[u16; 3]> = const { Cell::new([0; 3]) };
         static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
             const { Cell::new(std::ptr::null()) };
-        /// The engines that `VehicleLengthChanged` reported.
-        static LENGTH_ERRORS: std::cell::RefCell<Vec<u16>> =
-            const { std::cell::RefCell::new(Vec::new()) };
     }
     extern "C" fn cache_resolver() -> *const crate::newgrf_vehicle::Services {
         RESOLVER.get()
-    }
-    extern "C" fn length_error(
-        engine: u16,
-        part1: u32,
-        part2: u32,
-        bug: crate::newgrf_config::GRFBug,
-        critical: bool,
-    ) {
-        use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_VEHICLE_LENGTH};
-        assert_eq!(
-            (part1, part2, bug, critical),
-            (
-                STR_NEWGRF_BROKEN.base(),
-                STR_NEWGRF_BROKEN_VEHICLE_LENGTH.base(),
-                crate::newgrf_config::GRFBug::VehLength,
-                true
-            )
-        );
-        LENGTH_ERRORS.with_borrow_mut(|errors| errors.push(engine));
     }
     #[expect(unsafe_code, reason = "reads the evaluating record")]
     extern "C" fn answer_property(
@@ -1458,13 +1436,19 @@ mod controller {
     /// engine's speed, and an answer is in units of 2 km-ish/h, stored in halves. Each part
     /// keeps its engine's cargo age period. `VehicleLengthChanged` runs only under
     /// `same_length`, for each part whose length changed: once for each engine, then until
-    /// its file's bug is shown. The front's file has no config, which only the second change of
-    /// one engine reads.
+    /// its file's bug is shown.
     #[test]
     #[expect(unsafe_code, reason = "a field-sized store to the fixture's record")]
     fn update_cache_takes_the_callback_results_or_the_engine_s_properties() {
         use crate::gamelog_internal::{GamelogActionType, LoggedChange, LoggedChangeGRFBug};
         const FAILED: u16 = crate::newgrf_callbacks::CALLBACK_FAILED;
+        use crate::industrytype::NativeVec;
+        use crate::newgrf_commons::callback_tests::{reports, reports_and_vehicle_errors};
+        use crate::newgrf_config::{GRFBug, GRFBugs, GRFConfig};
+        use crate::openttd::{PauseMode, PauseModes};
+        use crate::table::strings::STR_NEWGRF_BROKEN_VEHICLE_LENGTH;
+        use crate::vehicle::error_tests;
+        const FRONT_FILE: u32 = 0x5241_4231;
         const PART_FILE: u32 = 0x5241_4232;
         let engine = |grfid, shorten_factor, max_speed, cargo_age_period| {
             let mut file = crate::newgrf::GRFFile::new();
@@ -1487,22 +1471,27 @@ mod controller {
             engine.bindings.grf_prop.grffile = std::ptr::from_ref(Box::leak(Box::new(file))).cast();
             engine
         };
-        // The report looks its config up by the part's engine: the front's file has none.
         crate::newgrf_commons::callback_tests::with_config(
             PART_FILE,
             crate::newgrf_config::GRFBugs::EMPTY,
             || {
-                use crate::newgrf_commons::callback_tests::reports;
+                let mut front = GRFConfig::new(NativeVec::from_vec(b"front".to_vec()));
+                front.ident.grfid = FRONT_FILE;
+                crate::newgrf_config::append_to_grf_config_list(
+                    crate::newgrf_config::grfconfig(),
+                    crate::newgrf_config::new_config(front),
+                );
                 crate::gamelog::tests::clear();
                 let map = crate::map_func::fixture::TestMap::new(6, 6);
                 let mut engines = crate::test_kit::TestEngines::new();
                 for (id, engine) in [
-                    (0, engine(0x5241_4231, 2, 99, 29)),
+                    (0, engine(FRONT_FILE, 2, 99, 29)),
                     (9, engine(PART_FILE, 4, 50, 31)),
                 ] {
                     let engine = engines.add(crate::engine_type::EngineID::from_base(id), engine);
                     crate::newgrf_vehicle::give_test_group(engine.0.as_ptr());
                 }
+                error_tests::bind_game();
                 let mut f = Fixture::new(LOCAL, map.shared());
                 RESOLVER.set(Box::leak(Box::new(
                     crate::newgrf_vehicle::TEST_TABLE
@@ -1519,7 +1508,6 @@ mod controller {
                     vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                         engine_pool: engines.slot(),
                         newgrf: cache_resolver,
-                        show_newgrf_vehicle_error: length_error,
                         ..VEHICLE
                     })),
                     ..*f.leaves
@@ -1545,25 +1533,28 @@ mod controller {
                             front.gcache().cached_total_length(),
                         ),
                         front.cached_max_speed(),
-                        LENGTH_ERRORS.take(),
+                        reports_and_vehicle_errors(STR_NEWGRF_BROKEN_VEHICLE_LENGTH),
                     )
                 };
+                let errors = |engines: &[u64]| (vec![], engines.to_vec());
                 assert_eq!(
                     update([FAILED, 9, FAILED], true),
-                    ((6, 1, 7), 99, vec![0, 9])
+                    ((6, 1, 7), 99, (vec![(0x11, 9)], vec![0, 9]))
                 );
-                assert_eq!(reports(), [(0x11, 9)]);
-                assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, vec![]));
-                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
-                assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, vec![9]));
-                // An engine that is logged, of a file whose bug was shown, reports nothing.
+                let paused = PauseModes::from_element(PauseMode::Error);
+                assert_eq!(error_tests::take_pause_mode(), paused);
+                assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, errors(&[])));
+                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, errors(&[])));
+                // An engine that is logged, of a file whose bug was not shown, reports again.
                 let config = crate::newgrf_config::get_grf_config(PART_FILE, u32::MAX);
                 // SAFETY: The live config that `with_config` made.
                 unsafe {
-                    let bugs = &mut (*config).grf_bugs;
-                    *bugs = bugs.set(crate::newgrf_config::GRFBug::VehLength);
+                    assert!((*config).grf_bugs.test(GRFBug::VehLength));
+                    (*config).grf_bugs = GRFBugs::EMPTY;
                 }
-                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
+                assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, errors(&[9])));
+                // Now that it was shown, it reports nothing.
+                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, errors(&[])));
                 let bug = |grfid| {
                     (
                         GamelogActionType::GLAT_GRFBUG,
@@ -1576,7 +1567,7 @@ mod controller {
                 };
                 assert_eq!(
                     crate::gamelog::tests::logged(),
-                    [bug(0x5241_4231), bug(PART_FILE)]
+                    [bug(FRONT_FILE), bug(PART_FILE)]
                 );
                 crate::gamelog::tests::clear();
                 assert_eq!(reports(), []);

@@ -15,14 +15,13 @@ use crate::pool::PoolCore;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::signs_base::fixture::TestSigns;
 use crate::signs_base::{SIGN_POOL, SignRef, iterate_signs};
-use crate::signs_gui::testing::open_sign_window;
 use crate::signs_type::SignID;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::viewport::kdtree::ItemID;
 use crate::viewport::testing::signs_in_tree;
+use crate::window::installed::{NO_WINDOWS, RustWindows, install as install_windows};
 use crate::window_func::testing::Effect;
-use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 use std::cell::RefCell;
@@ -57,8 +56,8 @@ thread_local! {
 /// One leaf or window call a command made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    /// The sign's rename window is closing, with the number of signs in the viewport tree.
-    CloseRenameWindow(SignID, Record, usize),
+    /// `DeleteRenameSignWindow`, with the number of signs in the viewport tree.
+    DeleteRenameSignWindow(SignID, Record, usize),
     /// A window call, with the number of live signs and the one sign, if its position is in the
     /// viewport tree.
     Window(Effect, usize, Option<Record>),
@@ -102,17 +101,15 @@ fn sign_in_tree() -> Option<Record> {
         _ => unreachable!("one sign alone"),
     }
 }
-/// `Close` of a child of the rename window, which closes it as it is closed itself.
-extern "C" fn close_child(w: *mut WindowRecord, _data: i32) {
-    crate::window_func::testing::close_window(WindowRef::new(w));
-    let si = iterate_signs().next();
-    let si = si.expect("the sign is live until its window closed");
+/// The function of the sign windows, which the command calls.
+fn delete_rename_sign_window(index: SignID) {
+    let si = SignRef::get_if_valid(index).expect("the sign is live until its window closed");
     let in_tree = signs_in_tree().len();
-    record(Call::CloseRenameWindow(si.index(), state(si), in_tree));
+    record(Call::DeleteRenameSignWindow(index, state(si), in_tree));
 }
-static CHILD: WindowHandlerTable = WindowHandlerTable {
-    close: close_child,
-    ..WindowHandlerTable::TEST_TABLE
+static WINDOWS: RustWindows = RustWindows {
+    delete_rename_sign_window,
+    ..NO_WINDOWS
 };
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
     text_bytes(ByteSpan { data, size }).len()
@@ -305,7 +302,7 @@ fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
             let sign = SignRef::get(sign_id).sign();
             crate::viewport::kdtree::insert(ItemID::Sign(sign_id), &sign);
         }
-        open_sign_window(sign_id, &CHILD);
+        install_windows(&WINDOWS);
         take_invalid_rect();
         let cmd = CmdRenameSign {
             sign_id,
@@ -313,7 +310,7 @@ fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
         };
         cmd_rename_sign(s, out(), execute(), cmd);
         let expected = [
-            Call::CloseRenameWindow(sign_id, before, 0),
+            Call::DeleteRenameSignWindow(sign_id, before, 0),
             sign_list(0, 0, None),
         ];
         assert_eq!(take(), expected, "delete, kdtree {valid}, editor {editor}");

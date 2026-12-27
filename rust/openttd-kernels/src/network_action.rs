@@ -371,7 +371,6 @@ impl Actions {
                 && (session.failed)(frame)
             {
                 if unsafe { !(*self.0).packet.is_null() } {
-                    (network.dispatch.packet_end)(frame);
                     self.drop_packet();
                 }
                 unsafe {

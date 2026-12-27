@@ -24,6 +24,7 @@
 #include <thread>
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
+#include "../rust/command_cost_table.h"
 #include "../rust/command_post_table.h"
 #include "../rust/fleet_table.h"
 #include "../rust/network_command_table.h"
@@ -103,7 +104,6 @@ static OpenTTDCompanyIdentityServices fixture_identity;
 static bool FixtureNetworking() noexcept { return fixture_networking; }
 static bool FixtureServer() noexcept { return fixture_server; }
 static uint8_t FixtureLocal() noexcept { return 0; }
-static void FixtureNoop(uint8_t) noexcept {}
 /** The pooled company `c` is, found by address as the admin update receives it. */
 static uint32_t FixtureIndex(const Company *c) noexcept
 {
@@ -120,7 +120,6 @@ static void FixtureReset(bool networking, bool server)
 	fixture_networking = networking; fixture_server = server; fixture_trace.clear();
 	fixture_finance = GetRustCompanyFinanceServices();
 	fixture_finance.networking = FixtureNetworking;
-	fixture_finance.invalidate_company_windows = FixtureNoop;
 	fixture_services = GetRustCompanyServices();
 	fixture_services.finance = &fixture_finance;
 	fixture_services.network_server = FixtureServer;
@@ -165,11 +164,11 @@ TEST_CASE("Commands - local cash error encoding")
 {
 	const auto &cost = GetRustCommandCostServices();
 	CommandCost result(EXPENSES_CONSTRUCTION, Money(21));
-	cost.make_error(RustCommandCost(&result), STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
+	cost.make_error(&result, STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
 	const EncodedString expected = GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, Money(21));
 	/* The writer appends the encoded bytes, then a terminator. */
 	const auto bytes = EndianBufferWriter<>::FromValue(expected);
-	cost.set_encoded_message(RustCommandCost(&result), {bytes.data(), bytes.size() - 1});
+	cost.set_encoded_message(&result, {bytes.data(), bytes.size() - 1});
 	CHECK(result.Failed());
 	CHECK(result.GetErrorMessage() == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
 	CHECK(result.GetEncodedMessage() == expected);
@@ -207,7 +206,7 @@ TEST_CASE("Company economy - server bankrupt deletion posts")
 }
 
 extern "C" uint8_t openttd_test_command_stack_probe(const OpenTTDCommandCostServices *);
-static std::vector<OpenTTDCommandCost *> command_cost_stack;
+static std::vector<CommandCost *> command_cost_stack;
 static bool command_cost_lifo;
 TEST_CASE("Command - opaque stack lifetime and moved encoded errors")
 {
@@ -216,7 +215,7 @@ TEST_CASE("Command - opaque stack lifetime and moved encoded errors")
 	traced.construct = [](OpenTTDCommandCostStorage *storage) noexcept {
 		auto *p = GetRustCommandCostServices().construct(storage); command_cost_stack.push_back(p); return p;
 	};
-	traced.destroy = [](OpenTTDCommandCost *p) noexcept {
+	traced.destroy = [](CommandCost *p) noexcept {
 		command_cost_lifo &= !command_cost_stack.empty() && command_cost_stack.back() == p;
 		command_cost_stack.pop_back(); GetRustCommandCostServices().destroy(p);
 	};
@@ -228,11 +227,11 @@ TEST_CASE("Command - opaque stack lifetime and moved encoded errors")
 	OpenTTDCommandCostStorage first, second;
 	auto *a = native.construct(&first), *b = native.construct(&second);
 	native.error_param(a, STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS, UINT16_MAX);
-	const auto expected = reinterpret_cast<CommandCost *>(a)->GetEncodedMessage();
+	const auto expected = a->GetEncodedMessage();
 	REQUIRE_FALSE(expected.empty());
-	native.move(b, a);
+	native.move_cost(b, a);
 	native.destroy(a);
-	CHECK(reinterpret_cast<CommandCost *>(b)->GetEncodedMessage() == expected);
+	CHECK(b->GetEncodedMessage() == expected);
 	native.destroy(b);
 }
 

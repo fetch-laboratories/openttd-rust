@@ -238,7 +238,10 @@ static void CheckEncryption(MockNetworkSocketHandler *sending_socket_handler, Mo
 
 		auto [response, valid] = CreatePacketForReading(request, receiving_socket_handler);
 		CHECK(valid);
-		CHECK(response.Recv_uint64() == sent_value);
+		/* The packet is little-endian: the low half comes first. */
+		uint64_t received_value = response.Recv_uint32();
+		received_value |= static_cast<uint64_t>(response.Recv_uint32()) << 32;
+		CHECK(received_value == sent_value);
 
 		encrypted_packet_types.insert(request.GetPacketType());
 	}

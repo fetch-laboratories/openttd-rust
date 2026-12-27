@@ -47,7 +47,6 @@ impl ScrollbarStepping {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArrowWidgetValues(u8);
-#[cfg(test)]
 crate::enum_type::impl_underlying!(ArrowWidgetValues, u8; to_underlying);
 
 impl ArrowWidgetValues {
@@ -65,7 +64,6 @@ impl ArrowWidgetValues {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResizeWidgetValues(u8);
-#[cfg(test)]
 crate::enum_type::impl_underlying!(ResizeWidgetValues, u8; to_underlying);
 
 impl ResizeWidgetValues {
@@ -249,7 +247,6 @@ impl AspectFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AspectFlags(u8);
-#[cfg(test)]
 crate::enum_type::impl_underlying!(AspectFlags, u8; to_underlying);
 impl_enum_bitset!(AspectFlags, AspectFlag, u8; from_element, test);
 
@@ -914,7 +911,7 @@ impl WidgetRecord {
 
 /// A live widget. It is a plain address: a copy of it owns nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WidgetRef(NonNull<WidgetRecord>);
+pub struct WidgetRef(NonNull<WidgetRecord>);
 
 impl WidgetRef {
     /// The widget at an address, or none for null.
@@ -1253,13 +1250,13 @@ pub(crate) fn lookup_widgets(
 
 /// `Scrollbar`: the scrollbar part of a scrollbar widget. It holds the address of the whole widget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ScrollbarRef(pub(crate) WidgetRef);
+pub struct ScrollbarRef(pub(crate) WidgetRef);
 
 impl ScrollbarRef {
     record_accessors! {
         self => self.0.as_ptr(), scrollbar;
         /// `GetCount`: number of elements in the list.
-        both count, store_count: i32;
+        @public both count, store_count: i32;
         /// `GetCapacity`: number of visible elements of the scroll bar.
         both cap, store_cap: i32;
         /// `GetPosition`: index of first visible item of the list.

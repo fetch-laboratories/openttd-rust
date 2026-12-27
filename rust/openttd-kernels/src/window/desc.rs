@@ -9,9 +9,10 @@
 //! size of a window, and what the player keeps of each in `windows.cfg`.
 //!
 //! A description of C++ is a static which its constructor enters in the list and its destructor
-//! takes out again. Those of Rust stand in [`RUST_WINDOW_DESCS`]. The safety contract is that of `window_gui.rs`; the constructors run before
+//! takes out again. Those of Rust come from the crate above, through `installed.rs`. The safety contract is that of `window_gui.rs`; the constructors run before
 //! `main`, one after the other.
 
+use super::installed::rust_windows;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::hotkeys::{HotkeyList, HotkeyListRecord};
@@ -22,8 +23,6 @@ use crate::raw_field::record_accessors;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::settings::{load_window_settings, save_window_settings};
 use crate::settings_internal::WindowPreferences;
-use crate::signs_gui::{QUERY_SIGN_EDIT_DESC, SIGN_LIST_DESC};
-use crate::viewport_gui::EXTRA_VIEWPORT_DESC;
 use crate::widget_type::NWidgetPart;
 use crate::window_type::WindowClass;
 use crate::zoom_func::scale_gui_trad;
@@ -35,7 +34,6 @@ use std::ptr::NonNull;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowPosition(u8);
-#[cfg(test)]
 crate::enum_type::impl_underlying!(WindowPosition, u8; to_underlying);
 
 impl WindowPosition {
@@ -53,7 +51,6 @@ impl WindowPosition {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowDefaultFlags(u8);
-#[cfg(test)]
 crate::enum_type::impl_underlying!(WindowDefaultFlags, u8; to_underlying);
 impl_enum_bitset!(WindowDefaultFlags, WindowDefaultFlag, u8; EMPTY, from_element, test);
 
@@ -116,7 +113,8 @@ crate::abi::shared_records! {
 
 /// A description that is Rust. The player's preferences in it change, so it lies in memory that
 /// can be written.
-pub(crate) struct RustWindowDesc {
+#[derive(Debug)]
+pub struct RustWindowDesc {
     desc: GameState<WindowDesc>,
     hotkeys: Option<&'static HotkeyList>,
 }
@@ -124,7 +122,8 @@ pub(crate) struct RustWindowDesc {
 impl RustWindowDesc {
     /// The constructor of `WindowDesc`, for a window without hotkeys. `default_size_trad` is the
     /// preferred initial width and height. [`Self::with_hotkeys`] adds a list of hotkeys.
-    pub(crate) const fn new(
+    #[must_use]
+    pub const fn new(
         default_pos: WindowPosition,
         ini_key: &'static str,
         default_size_trad: (i16, i16),
@@ -157,7 +156,8 @@ impl RustWindowDesc {
     }
 
     /// The description with a list of hotkeys for the window, which other descriptions may share.
-    pub(crate) const fn with_hotkeys(mut self, hotkeys: &'static HotkeyList) -> Self {
+    #[must_use]
+    pub const fn with_hotkeys(mut self, hotkeys: &'static HotkeyList) -> Self {
         self.desc.get_mut().hotkeys = hotkeys.record();
         self.hotkeys = Some(hotkeys);
         self
@@ -174,19 +174,14 @@ impl RustWindowDesc {
     }
 
     /// The description.
-    pub(crate) fn desc(&'static self) -> WindowDescRef {
+    ///
+    /// # Panics
+    /// Never: a static has an address.
+    #[must_use]
+    pub fn desc(&'static self) -> WindowDescRef {
         WindowDescRef::from_ptr(self.get()).expect("a static has an address")
     }
 }
-
-/// The descriptions that are Rust, sorted: the original's source file, the number of the
-/// description among those of that file, from 0, and the description. Whoever ports a window adds
-/// its row. `desc_text.rs` compares each with the original's.
-pub(crate) static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
-    ("signs_gui.cpp", 0, &SIGN_LIST_DESC),
-    ("signs_gui.cpp", 1, &QUERY_SIGN_EDIT_DESC),
-    ("viewport_gui.cpp", 0, &EXTRA_VIEWPORT_DESC),
-];
 
 /// `_window_descs`: list of the descriptions that are C++, each with the path of its source file.
 static WINDOW_DESCS: GameState<NativeVec<(WindowDescRef, ByteSpan)>> =
@@ -214,8 +209,8 @@ impl WindowDescRef {
     }
 
     /// The address of the description.
-    #[cfg(test)]
-    pub(super) const fn as_ptr(self) -> *mut WindowDesc {
+    #[must_use]
+    pub const fn as_ptr(self) -> *mut WindowDesc {
         self.0.as_ptr()
     }
 
@@ -263,7 +258,8 @@ impl WindowDescRef {
 
     /// The nested widget parts describing the window.
     #[expect(unsafe_code, reason = "borrows the parts of a description")]
-    pub(crate) fn parts(self) -> &'static [NWidgetPart] {
+    #[must_use]
+    pub fn parts(self) -> &'static [NWidgetPart] {
         // SAFETY: The constructor stored the span of a static table.
         unsafe { ffi_slice(self.nwid_parts(), self.nwid_part_count()) }
     }
@@ -313,7 +309,7 @@ fn native_descs() -> Vec<(WindowDescRef, ByteSpan)> {
 
 /// The descriptions with a key, sorted by it.
 fn stored_descs() -> Vec<WindowDescRef> {
-    let rust = RUST_WINDOW_DESCS.iter().map(|(_, _, desc)| desc.desc());
+    let rust = rust_windows().descs.iter().map(|(_, _, desc)| desc.desc());
     let mut descs: Vec<_> = native_descs()
         .into_iter()
         .map(|(desc, _)| desc)
@@ -347,10 +343,11 @@ fn desc_entries() -> Vec<WindowDescEntry> {
         path.eq(file.bytes())
     };
     let is_rust = |file: &[u8], place| {
-        let mut rows = RUST_WINDOW_DESCS.iter();
+        let mut rows = rust_windows().descs.iter();
         rows.any(|row| row.1 == place && is_same(row.0, file))
     };
-    let mut entries: Vec<_> = RUST_WINDOW_DESCS
+    let mut entries: Vec<_> = rust_windows()
+        .descs
         .iter()
         .map(|(file, place, desc)| entry(desc.desc(), file.as_bytes(), *place))
         .collect();

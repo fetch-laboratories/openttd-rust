@@ -123,10 +123,6 @@ impl<'a> Game<'a> {
     fn process_conditional_order(&self, order: OrderView<'_>, v: Handle) -> VehicleOrderID {
         crate::orders::process_conditional_order(order, v.vehicle(), self.vs.orders())
     }
-    /// `v->IncrementRealOrderIndex()`.
-    fn increment_real_order_index(&self, v: Handle) {
-        crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
-    }
     /// `CFollowTrackRail ft(v)`.
     fn follower(v: Handle) -> CFollowTrackT {
         Self::follower_override(v, RailTypes::INVALID_RAILTYPES)
@@ -1304,7 +1300,7 @@ pub(crate) fn get_order_station_location(g: &Game, this: Handle, station: Statio
     let st = Station::get(g.services, station);
     if !base_station_base::facilities(st).test(StationFacility::Train) {
         /* The destination station has no trainstation tiles. */
-        g.increment_real_order_index(this);
+        crate::orders::increment_real_order_index(this.vehicle());
         return TileIndex::from_base(0);
     }
 
@@ -1866,23 +1862,11 @@ mod tests {
         check_reverse_train(&Game::new(&TRAIN_LEAVES, &shared), h);
     }
 
-    unsafe extern "C" fn invalidate_vehicle_order(
-        v: *mut crate::vehicle_base::VehicleRecord,
-        data: i32,
-    ) {
-        // SAFETY: Test handles retain their exclusive stack Mock for each query.
-        unsafe {
-            mock(Handle::from_record(v))
-                .log
-                .push(("invalidate", 0, data.to_string()));
-        }
-    }
     /// The orders table of a train without an order list, whose record links its orders
-    /// owner and consist: a recording order invalidation; every list access aborts.
+    /// owner and consist: every list access aborts.
     extern "C" fn orders_table() -> *const crate::orders::Leaves {
         thread_local! {
             static TABLE: &'static crate::orders::Leaves = Box::leak(Box::new(crate::orders::Leaves {
-                invalidate_vehicle_order,
                 ..ORDERS
             }));
         }
@@ -1913,14 +1897,11 @@ mod tests {
     /// invalidates the order window, and gives tile 0.
     #[test]
     fn get_order_station_location_resolves_the_station() {
-        for (train_facility, location, real, log) in [
-            (true, TileIndex::from_base(1234), 254, vec![]),
-            (
-                false,
-                TileIndex::from_base(0),
-                0,
-                vec![("invalidate", 0, String::from("0"))],
-            ),
+        use crate::window_func::testing::Effect;
+        use crate::window_type::{WindowClass, WindowNumber};
+        for (train_facility, location, real, invalidated) in [
+            (true, TileIndex::from_base(1234), 254, false),
+            (false, TileIndex::from_base(0), 0, true),
         ] {
             let mut m = Mock::new(0);
             let h = m.handle();
@@ -1939,14 +1920,23 @@ mod tests {
                 }
             });
             line.vehicle.orders = orders_table;
+            crate::window_func::testing::take();
             assert_eq!(
                 get_order_station_location(&line.game(), h, STATION),
                 location
             );
             assert_eq!(m.record.last_station_visited, StationID::Invalid);
+            assert_eq!(m.consist().cur_real_order_index, real);
+            let number = WindowNumber::from(h.vehicle().index());
+            let dirty = [
+                WindowClass::WC_VEHICLE_VIEW,
+                WindowClass::WC_VEHICLE_ORDERS,
+                WindowClass::WC_VEHICLE_TIMETABLE,
+            ]
+            .map(|cls| Effect::SetWindowDirty(cls, number));
             assert_eq!(
-                (m.consist().cur_real_order_index, m.log.clone()),
-                (real, log)
+                crate::window_func::testing::take(),
+                if invalidated { dirty.to_vec() } else { vec![] }
             );
         }
     }

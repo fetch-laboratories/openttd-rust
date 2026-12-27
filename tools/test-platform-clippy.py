@@ -51,7 +51,8 @@ class PlatformClippyTests(unittest.TestCase):
             ("ci-windows.yml", "ci-build.yml"), CHECK.TARGETS, strict=True
         ):
             with self.subTest(target=target):
-                text = (WORKFLOWS / workflow).read_text()
+                # The paid Windows runner leaves a crate out (test-ci-policy.py).
+                text = (WORKFLOWS / workflow).read_text().replace(" $LEFT_OUT ", " ")
                 self.assertIn(target, text)
                 command = CHECK.migration.clippy_command("--target", '"$RUST_TARGET"')
                 self.assertIn(" ".join(command), text)

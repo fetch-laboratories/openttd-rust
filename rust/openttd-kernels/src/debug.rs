@@ -47,10 +47,11 @@ macro_rules! debug_levels {
             static $level: AtomicI32 = AtomicI32::new(0);
         )*
         /// The level of each category, by the name `Debug` gives it.
-        pub(crate) struct Levels {
+        #[derive(Debug)]
+        pub struct Levels {
             $(
                 #[doc = concat!("`", $symbol, "`.")]
-                pub(crate) $name: &'static AtomicI32,
+                pub $name: &'static AtomicI32,
             )*
         }
         /// The one [`Levels`].
@@ -80,7 +81,7 @@ debug_levels! {
 
 /// Current `_debug_<category>_level`, loaded at the macro's observation point.
 #[inline]
-pub(crate) fn level(category: fn(&Levels) -> &'static AtomicI32) -> c_int {
+pub fn level(category: fn(&Levels) -> &'static AtomicI32) -> c_int {
     category(&LEVELS).load(Ordering::Relaxed)
 }
 
@@ -257,7 +258,7 @@ extern "C" fn debug_print(category: ByteSpan, level: c_int, message: ByteSpan) {
 }
 
 /// `DebugPrint(category, level, fmt::format(...))`.
-pub(crate) fn print(category: &'static str, level: c_int, args: fmt::Arguments<'_>) {
+pub fn print(category: &'static str, level: c_int, args: fmt::Arguments<'_>) {
     print_line(ByteSpan::of(category.as_bytes()), level, &format(args));
 }
 
@@ -291,15 +292,16 @@ pub(crate) fn grf_msg_print(severity: c_int, args: fmt::Arguments<'_>) {
 }
 
 /// `Debug(category, level, format, ...)`: level 0 always prints.
+#[macro_export]
 macro_rules! debug {
     ($category:ident, $level:expr, $($arg:tt)+) => {{
         let level: ::std::ffi::c_int = $level;
-        if level == 0 || $crate::debug::level(|s| s.$category) >= level {
-            $crate::debug::print(stringify!($category), level, format_args!($($arg)+));
+        if level == 0 || $crate::gui_api::debug_level(|s| s.$category) >= level {
+            $crate::gui_api::debug_print(stringify!($category), level, format_args!($($arg)+));
         }
     }};
 }
-pub(crate) use debug;
+pub use debug;
 
 /// `GrfMsg(severity, format, ...)`: gated on `_debug_grf_level` like `Debug(grf, ...)`.
 macro_rules! grf_msg {

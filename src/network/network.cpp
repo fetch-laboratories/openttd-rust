@@ -9,8 +9,6 @@
 
 #include "../stdafx.h"
 
-#include "../strings_func.h"
-#include "../command_func.h"
 #include "../company_cmd.h"
 #include "../timer/timer_game_tick.h"
 #include "../timer/timer_game_economy.h"
@@ -29,14 +27,10 @@
 #include "../core/random_func.hpp"
 #include "../window_func.h"
 #include "../company_func.h"
-#include "../company_base.h"
 #include "../landscape_type.h"
-#include "../rev.h"
 #include "../core/pool_func.hpp"
-#include "../gfx_func.h"
 #include "../error.h"
 #include "../misc_cmd.h"
-#include "../core/string_builder.hpp"
 #include "../rust/network_tcp_ffi.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
@@ -65,66 +59,19 @@ bool _ddc_fastforward = true;
 #endif /* DEBUG_DUMP_COMMANDS */
 
 /** Make sure both pools have the same size. */
-static_assert(NetworkClientInfoPool::MAX_SIZE == NetworkClientSocketPool::MAX_SIZE);
+static_assert(ClientPoolID::End().base() == NetworkClientSocketPool::MAX_SIZE);
 
-/** The pool with client information. */
-NetworkClientInfoPool _networkclientinfo_pool("NetworkClientInfo");
-INSTANTIATE_POOL_METHODS(NetworkClientInfo)
+/* The place in PoolBase's registration, for PoolBase::Clean, of the clients' pool. */
+static RustRecordPoolBase _networkclientinfo_pool_base(PoolType::NetworkClient, openttd_rust_network_client_info_pool());
 
 bool _networking;         ///< are we in networking mode?
 bool _network_server;     ///< network-server is active
 bool _network_dedicated;  ///< are we a dedicated server?
 bool _is_network_server;  ///< Does this client wants to be a network-server?
-ClientID _network_own_client_id;      ///< Our client identifier.
 uint8_t _network_reconnect;             ///< Reconnect timeout
 
 /** The amount of clients connected */
 uint8_t _network_clients_connected = 0;
-
-/**
- * Basically a client is leaving us right now.
- */
-NetworkClientInfo::~NetworkClientInfo()
-{
-	/* Delete the chat window, if you were chatting with this client. */
-	InvalidateWindowData(WC_SEND_NETWORK_MSG, DESTTYPE_CLIENT, this->client_id);
-}
-
-/**
- * Return the CI given it's client-identifier
- * @param client_id the ClientID to search for
- * @return return a pointer to the corresponding NetworkClientInfo struct or nullptr when not found
- */
-/* static */ NetworkClientInfo *NetworkClientInfo::GetByClientID(ClientID client_id)
-{
-	for (NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
-		if (ci->client_id == client_id) return ci;
-	}
-
-	return nullptr;
-}
-
-/**
- * Returns whether the given company can be joined by this client.
- * @param company_id The id of the company.
- * @return \c true when this company is allowed to join, otherwise \c false.
- */
-bool NetworkClientInfo::CanJoinCompany(CompanyID company_id) const
-{
-	Company *c = Company::GetIfValid(company_id);
-	return c != nullptr && c->AllowsPublicKey(this->public_key);
-}
-
-/**
- * Returns whether the given company can be joined by this client.
- * @param company_id The id of the company.
- * @return \c true when this company is allowed to join, otherwise \c false.
- */
-bool NetworkCanJoinCompany(CompanyID company_id)
-{
-	NetworkClientInfo *info = NetworkClientInfo::GetByClientID(_network_own_client_id);
-	return info != nullptr && info->CanJoinCompany(company_id);
-}
 
 /**
  * Return the client state given it's client-identifier
@@ -139,7 +86,6 @@ bool NetworkCanJoinCompany(CompanyID company_id)
 
 	return nullptr;
 }
-
 
 /* Rust owns the keys: it adds and removes them, and frees them (network_type.rs). */
 extern "C" {
@@ -176,66 +122,6 @@ bool NetworkAuthorizedKeys::Remove(std::string_view key)
 {
 	return openttd_rust_authorized_keys_remove(this, RustByteSpan(key)) != 0;
 }
-
-/* This puts a text-message to the console, or in the future, the chat-box,
- *  (to keep it all a bit more general)
- * If 'self_send' is true, this is the client who is sending the message */
-void NetworkTextMessage(NetworkAction action, TextColour colour, bool self_send, std::string_view name, std::string_view str, StringParameter &&data)
-{
-	std::string message;
-	StringBuilder builder(message);
-
-	/* All of these strings start with "***". These characters are interpreted as both left-to-right and
-	 * right-to-left characters depending on the context. As the next text might be an user's name, the
-	 * user name's characters will influence the direction of the "***" instead of the language setting
-	 * of the game. Manually set the direction of the "***" by inserting a text-direction marker. */
-	builder.PutUtf8(_current_text_dir == TD_LTR ? CHAR_TD_LRM : CHAR_TD_RLM);
-
-	switch (action) {
-		case NETWORK_ACTION_SERVER_MESSAGE:
-			/* Ignore invalid messages */
-			builder += GetString(STR_NETWORK_SERVER_MESSAGE, str);
-			colour = CC_DEFAULT;
-			break;
-		case NETWORK_ACTION_COMPANY_SPECTATOR:
-			colour = CC_DEFAULT;
-			builder += GetString(STR_NETWORK_MESSAGE_CLIENT_COMPANY_SPECTATE, name);
-			break;
-		case NETWORK_ACTION_COMPANY_JOIN:
-			colour = CC_DEFAULT;
-			builder += GetString(STR_NETWORK_MESSAGE_CLIENT_COMPANY_JOIN, name, str);
-			break;
-		case NETWORK_ACTION_COMPANY_NEW:
-			colour = CC_DEFAULT;
-			builder += GetString(STR_NETWORK_MESSAGE_CLIENT_COMPANY_NEW, name, std::move(data));
-			break;
-		case NETWORK_ACTION_JOIN:
-			/* Show the Client ID for the server but not for the client. */
-			builder += _network_server ?
-					GetString(STR_NETWORK_MESSAGE_CLIENT_JOINED_ID, name, std::move(data)) :
-					GetString(STR_NETWORK_MESSAGE_CLIENT_JOINED, name);
-			break;
-		case NETWORK_ACTION_LEAVE:          builder += GetString(STR_NETWORK_MESSAGE_CLIENT_LEFT, name, std::move(data)); break;
-		case NETWORK_ACTION_NAME_CHANGE:    builder += GetString(STR_NETWORK_MESSAGE_NAME_CHANGE, name, str); break;
-		case NETWORK_ACTION_GIVE_MONEY:     builder += GetString(STR_NETWORK_MESSAGE_GIVE_MONEY, name, std::move(data), str); break;
-		case NETWORK_ACTION_KICKED:         builder += GetString(STR_NETWORK_MESSAGE_KICKED, name, str); break;
-		case NETWORK_ACTION_CHAT_COMPANY:   builder += GetString(self_send ? STR_NETWORK_CHAT_TO_COMPANY : STR_NETWORK_CHAT_COMPANY, name, str); break;
-		case NETWORK_ACTION_CHAT_CLIENT:    builder += GetString(self_send ? STR_NETWORK_CHAT_TO_CLIENT  : STR_NETWORK_CHAT_CLIENT, name, str);  break;
-		case NETWORK_ACTION_EXTERNAL_CHAT:  builder += GetString(STR_NETWORK_CHAT_EXTERNAL, std::move(data), name, str); break;
-		default:                            builder += GetString(STR_NETWORK_CHAT_ALL, name, str); break;
-	}
-
-	Debug(desync, 1, "msg: {:08x}; {:02x}; {}", TimerGameEconomy::date, TimerGameEconomy::date_fract, message);
-	IConsolePrint(colour, message);
-	NetworkAddChatMessage(colour, _settings_client.gui.network_chat_timeout, message);
-}
-
-/* Calculate the frame-lag of a client */
-uint NetworkCalculateLag(const NetworkClientSocket *cs)
-{
-	return openttd_rust_network_calculate_lag(cs);
-}
-
 
 /* There was a non-recoverable error, drop back to the main menu with a nice
  *  error */
@@ -287,58 +173,6 @@ StringID GetNetworkErrorMsg(NetworkErrorCode err)
 }
 
 /**
- * Handle the pause mode change so we send the right messages to the chat.
- * @param prev_mode The previous pause mode.
- * @param changed_mode The pause mode that got changed.
- */
-void NetworkHandlePauseChange(PauseModes prev_mode, PauseMode changed_mode)
-{
-	if (!_networking) return;
-
-	switch (changed_mode) {
-		case PauseMode::Normal:
-		case PauseMode::Join:
-		case PauseMode::GameScript:
-		case PauseMode::ActiveClients:
-		case PauseMode::LinkGraph: {
-			bool changed = _pause_mode.None() != prev_mode.None();
-			bool paused = _pause_mode.Any();
-			if (!paused && !changed) return;
-
-			std::string str;
-			if (!changed) {
-				std::array<StringParameter, 5> params{};
-				auto it = params.begin();
-				if (_pause_mode.Test(PauseMode::Normal))        *it++ = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_MANUAL;
-				if (_pause_mode.Test(PauseMode::Join))          *it++ = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_CONNECTING_CLIENTS;
-				if (_pause_mode.Test(PauseMode::GameScript))    *it++ = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_GAME_SCRIPT;
-				if (_pause_mode.Test(PauseMode::ActiveClients)) *it++ = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_NOT_ENOUGH_PLAYERS;
-				if (_pause_mode.Test(PauseMode::LinkGraph))     *it++ = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_LINK_GRAPH;
-				str = GetStringWithArgs(STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_1 + std::distance(params.begin(), it) - 1, {params.begin(), it});
-			} else {
-				StringID reason;
-				switch (changed_mode) {
-					case PauseMode::Normal:        reason = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_MANUAL; break;
-					case PauseMode::Join:          reason = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_CONNECTING_CLIENTS; break;
-					case PauseMode::GameScript:    reason = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_GAME_SCRIPT; break;
-					case PauseMode::ActiveClients: reason = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_NOT_ENOUGH_PLAYERS; break;
-					case PauseMode::LinkGraph:     reason = STR_NETWORK_SERVER_MESSAGE_GAME_REASON_LINK_GRAPH; break;
-					default: NOT_REACHED();
-				}
-				str = GetString(paused ? STR_NETWORK_SERVER_MESSAGE_GAME_PAUSED : STR_NETWORK_SERVER_MESSAGE_GAME_UNPAUSED, reason);
-			}
-
-			NetworkTextMessage(NETWORK_ACTION_SERVER_MESSAGE, CC_DEFAULT, false, "", str);
-			break;
-		}
-
-		default:
-			return;
-	}
-}
-
-
-/**
  * Handle the accepting of a connection to the server.
  * @param s The socket of the new connection.
  * @param address The address of the peer.
@@ -364,7 +198,6 @@ static void InitializeNetworkPools(bool close_admins)
 	if (close_admins) to_clean.Set(PoolType::NetworkAdmin);
 	PoolBase::Clean(to_clean);
 }
-
 
 /**
  * Get the addresses to bind to.
@@ -408,54 +241,6 @@ bool NetworkClientConnectGame(std::string_view connection_string, CompanyID defa
 	return result != 0;
 }
 
-
-/**
- * Trim the given server name in place, i.e. remove leading and trailing spaces.
- * After the trim check whether the server name is not empty.
- * When the server name is empty a GUI error message is shown telling the
- * user to set the servername and this function returns false.
- *
- * @param server_name The server name to validate. It will be trimmed of leading
- *                    and trailing spaces.
- * @return True iff the server name is valid.
- */
-bool NetworkValidateServerName(std::string &server_name)
-{
-	StrTrimInPlace(server_name);
-	if (!server_name.empty()) return true;
-
-	ShowErrorMessage(GetEncodedString(STR_NETWORK_ERROR_BAD_SERVER_NAME), {}, WL_ERROR);
-	return false;
-}
-
-/**
- * Check whether the client and server name are set, for a dedicated server and if not set them to some default
- * value and tell the user to change this as soon as possible.
- * If the saved name is the default value, then the user is told to override  this value too.
- * This is only meant dedicated servers, as for the other servers the GUI ensures a name has been entered.
- */
-static void CheckClientAndServerName()
-{
-	static const std::string fallback_client_name = "Unnamed Client";
-	std::string client_name{RustBytesView(_settings_client.network.client_name)};
-	StrTrimInPlace(client_name);
-	if (client_name.empty() || client_name == fallback_client_name) {
-		Debug(net, 1, "No \"client_name\" has been set, using \"{}\" instead. Please set this now using the \"name <new name>\" command", fallback_client_name);
-		client_name = fallback_client_name;
-	}
-	RustBytesAssign(_settings_client.network.client_name, client_name);
-
-	static const std::string fallback_server_name = "Unnamed Server";
-	std::string server_name{RustBytesView(_settings_client.network.server_name)};
-	StrTrimInPlace(server_name);
-	if (server_name.empty() || server_name == fallback_server_name) {
-		Debug(net, 1, "No \"server_name\" has been set, using \"{}\" instead. Please set this now using the \"server_name <new name>\" command", fallback_server_name);
-		server_name = fallback_server_name;
-	}
-	RustBytesAssign(_settings_client.network.server_name, server_name);
-}
-
-
 /**
  * We want to disconnect from the host/clients.
  * @param close_admins Whether the admin sockets need to be closed as well.
@@ -465,29 +250,6 @@ void NetworkDisconnect(bool close_admins)
 	OpenTTDSessionFrame frame;
 	openttd_rust_network_disconnect(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), close_admins, &frame.network_actions);
 	frame.Rethrow();
-}
-
-/**
- * The setting server_game_type was updated; possibly we need to take some
- * action.
- */
-void NetworkUpdateServerGameType()
-{
-	if (!_networking) return;
-
-	switch (_settings_client.network.server_game_type) {
-		case SERVER_GAME_TYPE_LOCAL:
-			_network_coordinator_client.CloseConnection();
-			break;
-
-		case SERVER_GAME_TYPE_INVITE_ONLY:
-		case SERVER_GAME_TYPE_PUBLIC:
-			_network_coordinator_client.Register();
-			break;
-
-		default:
-			NOT_REACHED();
-	}
 }
 
 /**
@@ -505,19 +267,6 @@ void NetworkBackgroundLoop()
 	NetworkGameSocketHandler::ProcessDeferredDeletions();
 
 	openttd_rust_network_background_udp_loop();
-}
-
-/** Log the sync state to check for in-syncedness of replays. */
-static void NetworkSyncLog()
-{
-	if (TimerGameEconomy::date_fract == 0) {
-		/* We don't want to log multiple times if paused. */
-		static TimerGameEconomy::Date last_log;
-		if (last_log != TimerGameEconomy::date) {
-			Debug(desync, 1, "sync: {:08x}; {:02x}; {:08x}; {:08x}", TimerGameEconomy::date, TimerGameEconomy::date_fract, _random.state[0], _random.state[1]);
-			last_log = TimerGameEconomy::date;
-		}
-	}
 }
 
 /** Replay commands.log; only with DEBUG_DUMP_COMMANDS. */
@@ -699,9 +448,7 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		},
 		.server_poll_end = [](OpenTTDSessionFrame *f) noexcept { f->socket_accept.reset(); f->socket_poll.reset(); },
 		.socket_delete = RustDeleteNetworkSocket,
-		.sync_log = []() noexcept { NetworkSyncLog(); },
 		.tcp = &GetRustNetworkTcpServices(),
-		.text_reset = [](void *text) noexcept { *static_cast<std::string *>(text) = {}; },
 	};
 	return services;
 }
@@ -736,13 +483,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 			}
 		},
 		.admins_welcome = []() noexcept { ServerNetworkAdminSocketHandler::WelcomeAll(); },
-		.allocate_server_info = []() noexcept -> void * {
-			assert(NetworkClientInfo::CanAllocateItem());
-			auto *ci = new NetworkClientInfo(CLIENT_ID_SERVER);
-			ci->client_playas = COMPANY_SPECTATOR;
-			ci->client_name = RustBytesView(_settings_client.network.client_name);
-			return ci;
-		},
 		.auth_client_key = []() noexcept {
 			std::string secret_key{RustBytesView(_settings_client.network.client_secret_key)};
 			std::string public_key{RustBytesView(_settings_client.network.client_public_key)};
@@ -750,8 +490,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 			RustBytesAssign(_settings_client.network.client_secret_key, secret_key);
 			RustBytesAssign(_settings_client.network.client_public_key, public_key);
 		},
-		.change_restart_time = [](uint8_t reset) noexcept { ChangeNetworkRestartTime(reset != 0); },
-		.check_names = []() noexcept { CheckClientAndServerName(); },
 		.close_admin_listeners = []() noexcept { ServerNetworkAdminSocketHandler::CloseListeners(); },
 		.close_client_listeners = []() noexcept { ServerNetworkGameSocketHandler::CloseListeners(); },
 		.connect_text_begin = [](OpenTTDSessionFrame *f, bool resolved) noexcept -> void * {
@@ -766,7 +504,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.join_connection = []() noexcept -> OpenTTDByteSpan { const auto &connection = _network_join.connection_string; return {reinterpret_cast<const uint8_t *>(connection.data()), connection.size()}; },
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
 		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
-		.set_info_company = [](void *info, uint8_t company) noexcept { static_cast<NetworkClientInfo *>(info)->client_playas = CompanyID(company); },
 		.set_join_info = [](void *resolved, uint8_t company, const void *password) noexcept {
 			_network_join.connection_string = std::move(*static_cast<std::string *>(resolved));
 			_network_join.company = CompanyID(company);
@@ -774,9 +511,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		},
 		.set_network_server = RustSetNetworkServer,
 		.set_networking = RustSetNetworking,
-		.set_server_info_key = [](void *info) noexcept { static_cast<NetworkClientInfo *>(info)->public_key = RustBytesView(_settings_client.network.client_public_key); },
-		.update_client_info = [](uint32_t client_id) noexcept { NetworkUpdateClientInfo(static_cast<ClientID>(client_id)); },
-		.validate_client_name = []() noexcept -> bool { return NetworkValidateOurClientName(); },
 	};
 	return services;
 }
@@ -801,6 +535,8 @@ const OpenTTDTcpConnecterServices &GetRustTcpConnecterServices() noexcept
 	};
 	return services;
 }
+/* The timers register while the statics are made, as those of C++ do. */
+[[maybe_unused]] static const bool _rust_network_timers_registered = (openttd_rust_network_register_timers(), true);
 [[maybe_unused]] static const bool _rust_tcp_connecter_bound = (openttd_rust_tcp_connecter_bind(&GetRustTcpConnecterServices()), true);
 
 #include "abi-visit-OpenTTDNetworkLifecycleServices.hpp"
