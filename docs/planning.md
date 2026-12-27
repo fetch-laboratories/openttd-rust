@@ -29,7 +29,7 @@
 ## Sizing
 
 - Size work in counts, such as lines, files or functions, not durations.
-- Size each owner to repay its fixed issue, review and Full cost: fold an item too small for that, and any batch item under about 150 counted C++ lines, into an item of the same phase that shares its files or data.
+- Size each owner to repay its fixed issue, review and Full cost: fold an item too small for that, and any batch item under about 150 counted C++ lines, into an item of the same phase that shares its files or data. When several small independent leaf items or cleanup sweeps finish in parallel, root may combine their reviewed branches into one [batch PR](root-workflow.md#integration) rather than paying separate Full runs.
 - Count a diff as the PR will: both sides of each rewritten body, the new tests and probes, the cleanup records and the callers in other files.
 - Split an owner across PRs when planning, only at a clean boundary, and only when one PR's diff would exceed about 5,000 changed lines or wait on a real state dependency. An implementer that passes the estimate records the size and carries on. Keep concurrent owners on disjoint state and files so they do not trigger reviewed base-update conflicts.
 

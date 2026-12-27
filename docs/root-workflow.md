@@ -7,7 +7,7 @@ Implementers run their PRs through review and the merge queue under [PR lifecycl
 A merge is one merged PR on first-parent `origin/rust-migration` since adopting the merge queue.
 
 - Queue an owner's porting checkpoint (then continue in a fresh PR on the same issue) only when it removes ≥100 fork C++ lines net (including `tools/`, `src/tests`)—or is a planned zero-C++-delta harness/Rust evidence PR—leaves no moved field behind a service, has no boundary design fault, and passes review. A checkpoint increasing fork C++ takes the [cost decision](planning.md#cost-decisions) first.
-- Claim only delivered scope. Small maintenance items may batch in one PR.
+- Claim only delivered scope. Small low-conflict items that each pass independent review (maintenance/cleanup sweeps, workflow edits that otherwise pay bootstrap Full, or small independent leaf ports under ~2,000 changed lines) may combine into one batch PR so CI and the merge queue run once (as in #1469 and #1477); root verifies each constituent PR's review and conflict-free assembly before queueing. Do not batch full-size ports that conflict or obscure CI failures.
 - Open as many component branches as the [slots](team.md#slots) carry; queue reviewed work first; branch from `rust-migration` unless a roadmap dependency exists.
 - Shared accessors/services are not dependencies: first PR adds typed form, others adopt on base update. Root lands shared multi-draft fixes once from `rust-migration`.
 - A `src/`-wide sweep merges before other `src/` changes. Reviewed PRs gain no new scope or post-review conditions unless needed to merge correctly.
