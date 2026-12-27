@@ -23,7 +23,7 @@
     "counter": "generated_records",
     "added": {
       "abi-record-rev.h": 2,
-      "abi-table-session.h": 66,
+      "abi-table-session.h": 65,
       "abi-table-startup.h": 12
     },
     "reason": "service_table! declares the session's table, whose handwritten declaration in session_ffi.h goes, and the new members of the start-up table. SurveyOpenTTD reads the build date and the content version from the one record of the revision.",
