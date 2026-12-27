@@ -118,6 +118,7 @@ impl Rect {
             bottom: self.bottom.wrapping_add(other.bottom.into()),
         }
     }
+
     /// `WithWidth`: copy `Rect` and set its width, at the end of `Rect`, i.e. on right, if `end`
     /// is set.
     #[must_use]
