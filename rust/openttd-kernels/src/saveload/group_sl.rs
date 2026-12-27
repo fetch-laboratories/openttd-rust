@@ -131,7 +131,7 @@ impl RustChunkHandler for GrpsChunkHandler {
         let description = group_desc(name.addresses(), name_id.as_ptr());
         let slt = sl_compat_table_header(services, &description, &GROUP_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let g = GroupRef(
                 GROUP_POOL
                     .allocate_at(GroupID::from_base(index as u16), Group::new)

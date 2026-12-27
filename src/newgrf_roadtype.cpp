@@ -36,9 +36,3 @@ uint8_t GetReverseRoadTypeTranslation(RoadType roadtype, const GRFFile *grffile)
 {
 	return openttd_rust_road_reverse(roadtype, grffile);
 }
-
-
-void ClearRoadTypeLabelList()
-{
-	openttd_rust_road_saved_clear();
-}

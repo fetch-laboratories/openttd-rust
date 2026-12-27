@@ -15,7 +15,8 @@
 #include "../rust/network_frame_table.h"
 #include "../rust/network_tcp_ffi.h"
 #include "abi-table-network_tcp.h"
-#include "../rust/network_connection_table.h"
+#include "abi-table-network_connection.h"
+#include "abi-table-network_dispatch.h"
 #include "../rust/company_services.h"
 #include "../rust/company_table.h"
 #include "../rust/session_native.hpp"
@@ -65,32 +66,6 @@ static uint8_t ReceiveFixturePacket(const OpenTTDSessionServices &session, OpenT
 	tcp.now = []() noexcept -> int64_t { return 0; };
 	openttd_rust_network_receive_packets(&session, &network, &game, &frame, &frame.network_actions);
 	return openttd_rust_network_actions_result(&frame.network_actions);
-}
-
-TEST_CASE("Network map load - recorded exception stops cleanup and reaches native caller")
-{
-	AutoRestoreBackup<GameMode> mode(_game_mode, GM_MENU);
-	OpenTTDNetworkGameSocket game{};
-	game.status = 7; // Client STATUS_MAP.
-	OpenTTDNetworkClientServices client{};
-	client.map_exists = [](void *) noexcept { return true; };
-	uint8_t join_status = 0;
-	client.join_status = &join_status;
-	client.map_load_prepare = [](void *, void *) noexcept {};
-	auto session = GetRustSessionServices();
-	session.load = [](OpenTTDSessionFrame *frame, OpenTTDSessionLoad *) noexcept {
-		SessionException(frame, [] { throw 574; });
-		return SL_ERROR;
-	};
-	OpenTTDNetworkFrameServices network{};
-	OpenTTDSessionFrame frame;
-	network.client = &client;
-	NetworkSocketHandler socket;
-	game.base = &socket;
-	Packet source(&socket, PACKET_SERVER_MAP_DONE);
-	CHECK(ReceiveFixturePacket(session, network, game, frame, source) == 0);
-	CHECK(_game_mode == GM_NORMAL);
-	CHECK_THROWS_AS(frame.Rethrow(), int);
 }
 
 /** The console command `exec`, which throws: no game registers its own in this program. */
@@ -343,7 +318,7 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		tcp.packet_delete_shell = [](Packet *packet) noexcept { dispatch_deletes++; dispatch_cleanup_order &= dispatch_ended; Packet::DeleteShell(packet); };
 		auto dispatch = GetRustNetworkDispatchServices();
 		dispatch.server_rcon = [](OpenTTDNetworkGameSocket *, Packet *, OpenTTDSessionFrame *frame) noexcept -> uint8_t { SessionException(frame, [] { throw 574; }); return NETWORK_RECV_STATUS_OKAY; };
-		dispatch.packet_end = [](OpenTTDSessionFrame *frame) noexcept { frame->packet_load.reset(); frame->packet_text.reset(); dispatch_ended = true; };
+		dispatch.packet_end = [](OpenTTDSessionFrame *frame) noexcept { frame->packet_text.reset(); dispatch_ended = true; };
 		OpenTTDNetworkClientServices client{};
 		uint8_t join_status = 0, waiting = 17;
 		client.join_status = &join_status;

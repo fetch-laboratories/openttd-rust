@@ -203,7 +203,7 @@ fn road_path_vectors_load_reversed_and_unequal_ones_are_ignored() {
 #[expect(unsafe_code, reason = "reads the loaded vehicles' paths")]
 fn ship_path_vector_loads_reversed_and_stays_for_older_saves() {
     let vehicles = Vehicles::new();
-    let mut codec = TestCodec::new(SaveLoadVersion(345));
+    let codec = TestCodec::new(SaveLoadVersion(345));
     let services = vehicles.services(&codec);
     let row = [
         row(3, VehicleType::VEH_SHIP),
@@ -226,7 +226,7 @@ fn ship_path_vector_loads_reversed_and_stays_for_older_saves() {
     };
     assert_eq!(path(vehicle(3).expect("loaded ship")), [13, 9, 0]);
 
-    codec.set_version(SaveLoadVersion(202));
+    crate::saveload::set_version(SaveLoadVersion(202));
     let older = new_vehicle_at(VehicleType::VEH_SHIP, VehicleID::from_base(4));
     SL_VEHICLE_SHIP.load_description().set(Vec::new());
     let loaded = TestCodec::read_with(&services, SaveLoadAction::SLA_LOAD, &[], |services| {

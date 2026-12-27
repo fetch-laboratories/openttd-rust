@@ -79,7 +79,6 @@ OpenTTDOrderListRecord *openttd_rust_order_list_new(uint16_t);
 void openttd_rust_order_list_delete(OpenTTDOrderListRecord *);
 void openttd_rust_order_vector_insert(OpenTTDOrderVector *, size_t, const void *);
 void openttd_rust_order_vector_assign(OpenTTDOrderVector *, const void *, size_t);
-void openttd_rust_old_orders_clear();
 }
 const OpenTTDOrdersLeaves &GetRustOrdersLeaves();
 #endif /* RUST_ORDERS_FFI_H */

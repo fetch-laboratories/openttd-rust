@@ -11,10 +11,11 @@
 
 #![deny(unsafe_code)]
 use super::{
-    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SLRefType, SaveLoadAction,
-    SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, action, calc_conv_file_len,
-    gamma_length, mem_type, native, need_length, not_reached, read_simple_gamma, read_uint16,
-    read_uint32, save_load_conv, save_load_ref, set_length, version_before, write_simple_gamma,
+    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SL_STATUS_EXCEPTION, SLRefType,
+    SaveLoadAction, SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, action,
+    calc_conv_file_len, gamma_length, mem_type, need_length, not_reached, read_simple_gamma,
+    read_uint16, read_uint32, save_load_conv, save_load_ref, set_length, version_before,
+    write_simple_gamma,
 };
 use crate::industrytype::NativeVec;
 use crate::services_assert::native_assert;
@@ -135,36 +136,30 @@ fn save_load(
             let length = match cmd {
                 SaveLoadType::SL_VAR => {
                     if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
-                        read_uint32(services)? as usize
+                        read_uint32()? as usize
                     } else {
-                        read_simple_gamma(services)? as usize
+                        read_simple_gamma()? as usize
                     }
                 }
                 SaveLoadType::SL_REF => {
                     if version_before(SaveLoadVersion::SLV_69) {
-                        usize::from(read_uint16(services)?)
+                        usize::from(read_uint16()?)
                     } else if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
-                        read_uint32(services)? as usize
+                        read_uint32()? as usize
                     } else {
-                        read_simple_gamma(services)? as usize
+                        read_simple_gamma()? as usize
                     }
                 }
-                SaveLoadType::SL_STDSTR => read_simple_gamma(services)? as usize,
+                SaveLoadType::SL_STDSTR => read_simple_gamma()? as usize,
                 _ => not_reached(services),
             };
 
             helper.clear(storage);
             match helper {
                 Storage::Vector(vector) => {
-                    // The capacity check of the original's `std::vector::reserve`. Where the
-                    // `Vec` cannot hold a length the native check allows, the reservation fails
-                    // through the same native throw, as the original's allocation throws.
-                    native((services.vector_length_check)(vector.element_size, length))?;
+                    // `std::vector::reserve`, which throws for a length that no vector holds.
                     if !(vector.reserve)(storage, length) {
-                        native((services.vector_length_check)(
-                            vector.element_size,
-                            usize::MAX,
-                        ))?;
+                        return Err(SL_STATUS_EXCEPTION);
                     }
                 }
                 // A list reserves nothing, as `std::list` has no `reserve`.

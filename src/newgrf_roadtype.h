@@ -35,6 +35,5 @@ inline SpriteID GetCustomRoadSprite(const RoadTypeInfo *rti, TileIndex tile, Roa
 RoadType GetRoadTypeTranslation(RoadTramType rtt, uint8_t tracktype, const GRFFile *grffile);
 uint8_t GetReverseRoadTypeTranslation(RoadType roadtype, const GRFFile *grffile);
 
-void ClearRoadTypeLabelList();
 
 #endif /* NEWGRF_ROADTYPE_H */

@@ -203,7 +203,7 @@ fn skip_load(
     handler: &SkipHandler,
     object: *mut c_void,
 ) -> Status {
-    let mut length = get_struct_list_length(services, u32::MAX as usize)?;
+    let mut length = get_struct_list_length(u32::MAX as usize)?;
     while length > 0 {
         // `GetLoadDescription()`.
         let description = handler.load_description.get();
@@ -274,7 +274,7 @@ fn object_member(
                 SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
                     let length = usize::from(calc_conv_file_len(services, sld.conv)?)
                         * usize::from(sld.length);
-                    skip_bytes(services, length)?;
+                    skip_bytes(length)?;
                 }
                 SaveLoadAction::SLA_SAVE => {
                     let mut i: i32 = 0;
@@ -307,7 +307,7 @@ fn object_member(
                 if sld.cmd == SaveLoadType::SL_STRUCT
                     && !version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH)
                 {
-                    get_struct_list_length(services, 1)?;
+                    get_struct_list_length(1)?;
                 }
                 handler_load(services, sld, object, true)?;
             }
@@ -316,7 +316,7 @@ fn object_member(
                 if sld.cmd == SaveLoadType::SL_STRUCT
                     && !version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH)
                 {
-                    get_struct_list_length(services, 1)?;
+                    get_struct_list_length(1)?;
                 }
                 handler_load(services, sld, object, false)?;
             }
@@ -361,20 +361,15 @@ mod tests {
     use super::super::header::sl_table_header;
     use super::super::test_codec::{TestCodec, gamma};
     use super::super::{
-        ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SL_STATUS_NATIVE, SaveLoadAction,
-        SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, corrupt, iterate_array,
-        set_array_index,
+        ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadType,
+        SaveLoadVersion, Status, VarType, VarTypes, corrupt, iterate_array, set_array_index,
     };
     use super::sl_object;
     use crate::game_state::GameState;
     use crate::industrytype::NativeVec;
-    use std::sync::Mutex;
 
     /// The string the probe chunk saves and loads.
     static STRING: GameState<Vec<u8>> = GameState::new(Vec::new());
-
-    /// The inputs the encoded-fix replay saw.
-    static REPLAYED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
     /// One string field, `SLE_STR` with `flags`, at `string`.
     fn table(string: *mut Vec<u8>, flags: VarTypes) -> [SaveLoad; 1] {
@@ -405,11 +400,11 @@ mod tests {
         }
         fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
             let slt = sl_table_header(services, &table(STRING.get(), VarTypes(0)))?;
-            if iterate_array(services)? == -1 {
+            if iterate_array()? == -1 {
                 return Ok(());
             }
             sl_object(services, std::ptr::null_mut(), &slt)?;
-            if iterate_array(services)? != -1 {
+            if iterate_array()? != -1 {
                 return Err(corrupt("Too many TEST entries"));
             }
             Ok(())
@@ -418,30 +413,11 @@ mod tests {
 
     /// Load one string field from `bytes` into `string` with `flags`.
     fn load(codec: &TestCodec, string: &mut Vec<u8>, flags: VarTypes, bytes: &[u8]) -> Status {
-        let services = OpenTTDSaveLoadServices {
-            replay_encoded: record_replay,
-            ..codec.services()
-        };
-        TestCodec::read_with(&services, SaveLoadAction::SLA_LOAD, bytes, |services| {
-            sl_object(services, std::ptr::null_mut(), &table(string, flags))
-        })
-        .status
-    }
-
-    #[expect(
-        unsafe_code,
-        reason = "the probe's statics, in a process with one test"
-    )]
-    extern "C" fn record_replay(
-        input: *const u8,
-        length: usize,
-        _: *const crate::encoded::View,
-        _: *const crate::encoded::Diagnostic,
-    ) -> bool {
-        // SAFETY: The codec passes the input's live bytes.
-        let input = unsafe { crate::game_state::ffi_slice(input, length) };
-        REPLAYED.lock().unwrap().push(input.to_vec());
-        true
+        codec
+            .read(SaveLoadAction::SLA_LOAD, bytes, |services| {
+                sl_object(services, std::ptr::null_mut(), &table(string, flags))
+            })
+            .status
     }
 
     /// A saved string is its gamma length and its bytes, and loads back unchanged.
@@ -585,39 +561,8 @@ mod tests {
         assert_eq!(read(None, &row), Ok(()));
     }
 
-    /// A length the native `std::string` check refuses returns its throw before the string
-    /// is resized or a byte of it read.
-    #[test]
-    fn rust_string_length_goes_through_the_native_check() {
-        /// Refuses the fixture's decoded length, 3, alone.
-        extern "C" fn refuse(length: usize) -> bool {
-            length != 3
-        }
-        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        let services = OpenTTDSaveLoadServices {
-            string_length_check: refuse,
-            ..codec.services()
-        };
-        let mut string = b"x".to_vec();
-        let loaded = TestCodec::read_with(
-            &services,
-            SaveLoadAction::SLA_LOAD,
-            &[gamma(3).as_slice(), b"abc"].concat(),
-            |services| {
-                sl_object(
-                    services,
-                    std::ptr::null_mut(),
-                    &table(&raw mut string, VarTypes(0)),
-                )
-            },
-        );
-        assert_eq!(loaded.status, Err(SL_STATUS_NATIVE));
-        assert_eq!(loaded.unread, 3);
-        assert_eq!(string, b"x");
-    }
-
     /// An encoded negative parameter is rewritten as its 64-bit hex form before
-    /// `SLV_FIX_SCC_ENCODED_NEGATIVE`, after the replay saw it, and kept from that version.
+    /// `SLV_FIX_SCC_ENCODED_NEGATIVE`, and kept from that version.
     #[test]
     fn rust_string_fixes_negative_parameters_before_their_version() {
         let compose = |parts: &[&str]| parts.concat().into_bytes();
@@ -632,30 +577,44 @@ mod tests {
         let input = [gamma(negative.len()).as_slice(), &negative].concat();
         for (version, expected) in [(352, &positive), (353, &negative)] {
             let codec = TestCodec::new(SaveLoadVersion(version));
-            REPLAYED.lock().unwrap().clear();
             let mut string = Vec::new();
             let status = load(&codec, &mut string, VarTypes::SLF_ALLOW_CONTROL, &input);
             assert_eq!(status, Ok(()), "version {version}");
             assert_eq!(&string, expected, "version {version}");
-            let replayed = std::mem::take(&mut *REPLAYED.lock().unwrap());
-            assert_eq!(
-                replayed,
-                if version == 352 {
-                    vec![negative.clone()]
-                } else {
-                    vec![]
-                },
-                "version {version}"
-            );
         }
     }
 
+    /// A numeric parameter that does not parse becomes 0, and `StringConsumer` logs where it
+    /// stopped.
+    #[test]
+    fn rust_string_logs_a_parameter_that_does_not_parse() {
+        let codec = TestCodec::new(SaveLoadVersion(352));
+        let input = "\u{E000}777\u{1E}\u{E002}zebra".as_bytes();
+        let mut string = Vec::new();
+        let status = load(
+            &codec,
+            &mut string,
+            VarTypes::SLF_ALLOW_CONTROL,
+            &[gamma(input.len()).as_slice(), input].concat(),
+        );
+        assert_eq!(status, Ok(()));
+        assert!(string.starts_with("\u{E000}777\u{1E}\u{E002}0".as_bytes()));
+        let log = crate::debug::tests::take();
+        assert_eq!(
+            log,
+            [(
+                "misc".to_owned(),
+                0,
+                b"Cannot parse integer: ''+'zebr'".to_vec()
+            )]
+        );
+    }
+
     /// An `SLF_ALLOW_CONTROL` string before `SLV_169` gets the old encoded fix: the old
-    /// string code becomes `SCC_ENCODED`, after the native replay saw the bytes as read.
+    /// string code becomes `SCC_ENCODED`.
     #[test]
     fn rust_string_gets_the_encoded_fix() {
         let codec = TestCodec::new(SaveLoadVersion(168));
-        REPLAYED.lock().unwrap().clear();
         let input = "\u{E028}777".as_bytes();
         let mut string = Vec::new();
         let status = load(
@@ -666,7 +625,5 @@ mod tests {
         );
         assert_eq!(status, Ok(()));
         assert_eq!(string, "\u{E000}777".as_bytes());
-        let replayed = std::mem::take(&mut *REPLAYED.lock().unwrap());
-        assert_eq!(replayed.first().map(Vec::as_slice), Some(input));
     }
 }

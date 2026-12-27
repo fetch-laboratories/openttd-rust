@@ -58,6 +58,8 @@ use crate::json::Value;
 use crate::local_time::DateTime;
 use crate::map_func::Map;
 use crate::openttd::GameMode;
+use crate::saveload::SaveOrLoadResult;
+use crate::saveload::control::save_game;
 use crate::screenshot::{ScreenshotType, full_screenshot_path, make_screenshot};
 use crate::services::{ByteSpan, Services as Shared};
 use crate::{gamelog, stdio, survey};
@@ -73,9 +75,6 @@ crate::abi::service_table! {
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// `VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI()`.
         pub has_gui: extern "C" fn() -> u8,
-        /// `SaveOrLoad(filename, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK`, and
-        /// zero for any exception.
-        pub save_game: extern "C" fn(ByteSpan) -> u8,
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
         /// `CrashLog::AfterCrashLogCleanup`: stop the music, sound and video drivers.
@@ -580,7 +579,7 @@ fn write_savegame(log: *mut CrashLog) -> bool {
     with(log, |log| log.savegame_filename.clone_from(&filename));
 
     /* Don't do a threaded saveload. */
-    (services().save_game)(ByteSpan::of(&filename)) != 0
+    save_game(&filename, Subdirectory::NO_DIRECTORY, false) == SaveOrLoadResult::SL_OK
 }
 
 /// `CrashLog::WriteScreenshot`: write the (crash) screenshot to a file. The filename will be
