@@ -8,7 +8,7 @@ A window goes in `rust/openttd-gui/src/`, in a file named after the original's. 
 
 - **What a window needs of the core** it imports from [`gui_api.rs`](../rust/openttd-kernels/src/gui_api.rs), or from the module itself where that is public. If it is missing there, make the item `pub` where it is defined and add its row. Mark a row of `record_accessors!` `@public`. Clippy then asks a public function for `#[must_use]`, `# Panics` or `# Errors`.
 - **What the core calls in a window** is a field of `RustWindows` ([`window/installed.rs`](../rust/openttd-kernels/src/window/installed.rs)), with a function of the original's name beside it for the callers.
-- **What several windows share** (a list, a timer, an edit box, a service table, a shared record) stays in the core.
+- **What several windows share** (a list, a timer, an edit box, the items of drop-down lists, a service table, a shared record) stays in the core.
 
 ## Steps
 
@@ -31,6 +31,7 @@ A window goes in `rust/openttd-gui/src/`, in a file named after the original's. 
 - **A description that is deleted without a row** in `RUST_WINDOW_DESCS` fails `WindowDesc - number` in `src/tests/test_window_desc.cpp`: both kinds together stay 163.
 - **A file ported in parts** needs nothing special: the C++ descriptions left in it keep the original's numbers.
 - **A list can name what is deleted.** A command deletes at once, and the list is rebuilt at the next paint; a click or `OnInit` may come before. Look up with `get_if_valid` there.
+- **A drop-down list that another window builds.** `show_drop_down_list` takes a list built in Rust, and `ShowDropDownList` one built in C++; neither takes the other's. So a function that builds a list and is called from C++ too (`GetRailTypeDropDownList`, the badge lists, `BuildSetDropDownList`) stays in C++ until its last C++ caller is ported.
 - **The first caller of an unused helper** makes its `expect(dead_code)` fail under Clippy. Delete the attribute and its cleanup record in the same commit.
 - **A unit test** of a window stands in its own file. The helpers of the core that it can use are the last rows of `gui_api.rs`, behind the feature `test-kit`; open another one there. A core test that needs a window installs a `RustWindows` of its own, as `signs_cmd/evidence_tests.rs` does.
 - **Preferences.** `windows.cfg` needs no code: it reads and writes the descriptions of both languages by their key.

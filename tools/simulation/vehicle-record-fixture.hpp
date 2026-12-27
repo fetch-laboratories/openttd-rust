@@ -22,6 +22,7 @@
 #define FIXTURE_SET(v, Name, field, value) ((v)->Set##Name(value))
 #define FIXTURE_DELETE(v) openttd_rust_vehicle_delete((v)->record, &GetRustVehicleServices())
 #define FIXTURE_SET_NEXT(v, next) FixtureSetNext(v, next)
+#define FIXTURE_UPDATE_POSITION(v) openttd_rust_occupancy_update(&GetRustSharedServices(), RustVehicle(v), false)
 inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set_next(v->record, next == nullptr ? nullptr : next->record); }
 /* A station's airport and goods, whose C++ methods the candidate has as functions. */
 #define FIXTURE_AIRPORT_AREA(st) GetStationAirportArea(st)
@@ -54,6 +55,7 @@ constexpr auto FixtureRaw(T value)
 #define FIXTURE_SET(v, Name, field, value) ((v)->field = (value))
 #define FIXTURE_DELETE(v) delete (v)
 #define FIXTURE_SET_NEXT(v, next) (v)->SetNext(next)
+#define FIXTURE_UPDATE_POSITION(v) (v)->UpdatePosition()
 #define FIXTURE_AIRPORT_AREA(st) ((st)->airport)
 #define FIXTURE_AIRPORT_SPEC(st) ((st)->airport.GetSpec())
 #define FIXTURE_HANGAR_TILE(st, num) ((st)->airport.GetHangarTile(num))

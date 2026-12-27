@@ -348,3 +348,6 @@ impl DropDownOption {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropDownOptions(u8);
 openttd_core::impl_enum_bitset!(DropDownOptions, DropDownOption, u8; EMPTY, from_element, test, reset);
+
+#[cfg(test)]
+mod tests;

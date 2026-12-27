@@ -534,15 +534,6 @@ void VehicleEnterDepot(Vehicle *v)
 
 
 /**
- * Update the position of the vehicle. This will update the hash that tells
- *  which vehicles are on a tile.
- */
-void Vehicle::UpdatePosition()
-{
-	openttd_rust_occupancy_update(&GetRustSharedServices(), RustVehicle(this), false);
-}
-
-/**
  * Update the bounding box co-ordinates of the vehicle
  * @param update_cache Update the cached values for previous co-ordinate values
  */

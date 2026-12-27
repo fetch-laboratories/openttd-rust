@@ -450,7 +450,6 @@ public:
 
 	virtual void SetDestTile(TileIndex tile) { this->StoreDestTile(tile); }
 
-	void UpdatePosition();
 	void UpdateViewport(bool dirty);
 	void UpdateBoundingBoxCoordinates(bool update_cache) const;
 	bool MarkAllViewportsDirty() const;

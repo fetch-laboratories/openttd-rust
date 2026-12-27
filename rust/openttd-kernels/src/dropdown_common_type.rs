@@ -518,3 +518,6 @@ pub type DropDownListIconItem = DropDownIcon<DropDownString<DropDownListItemReco
 /// `DropDownListCheckedItem`.
 pub type DropDownListCheckedItem =
     DropDownIndent<DropDownCheck<DropDownString<DropDownListItemRecord>>>;
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,33 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | dropdown_type::Services.delete_item": 1,
+      "rust/expanded.rs | dropdown_type::Services.draw": 1,
+      "rust/expanded.rs | dropdown_type::Services.height": 1,
+      "rust/expanded.rs | dropdown_type::Services.on_click": 1,
+      "rust/expanded.rs | dropdown_type::Services.selectable": 1,
+      "rust/expanded.rs | dropdown_type::Services.width": 1
+    },
+    "reason": "The virtual methods and the destructor of the C++ class `DropDownListItem`. About 20 window files that are still C++ build lists of its subclasses, and the window that shows them is Rust. Root's ruling in the boundaries of #1505 allows this table.",
+    "existing_alternatives": "Two drop-down windows side by side, or an export for each component of an item with a way back into C++ for badges: each is more bridge.",
+    "retirement_condition": "With the last list that a C++ window builds.",
+    "retiring_owner": "#1448 (the last shared headers)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_drop_down_item_bind": 1,
+      "rust/expanded.rs | openttd_rust_replace_drop_down_list": 1,
+      "rust/expanded.rs | openttd_rust_show_drop_down_list": 1,
+      "rust/expanded.rs | openttd_rust_show_drop_down_list_at": 1,
+      "rust/expanded.rs | openttd_rust_show_drop_down_menu": 1
+    },
+    "reason": "The faces `ReplaceDropDownList`, `ShowDropDownList`, `ShowDropDownListAt` and `ShowDropDownMenu` of the windows that are C++, and the binding of the table of their items. Four exports go.",
+    "existing_alternatives": "None: C++ windows open the lists.",
+    "retirement_condition": "With the last C++ window that opens a list.",
+    "retiring_owner": "#1448 (the last shared headers)"
+  }
+]
