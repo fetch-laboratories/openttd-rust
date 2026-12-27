@@ -320,7 +320,7 @@ impl World {
 /// both ends.
 #[test]
 fn the_command_checks_its_company_cargo_and_ends() {
-    let world = World::new();
+    let _world = World::new();
     let ends = [town(0), industry(0)];
     for (src, dst) in ends.into_iter().flat_map(|s| ends.map(|d| (s, d))) {
         assert!(World::command(false, PASSENGERS, src, dst));
