@@ -283,18 +283,6 @@ impl Services {
         // SAFETY: The module's contract: `map` names the process-lifetime map record.
         unsafe { (*self.map).size }
     }
-    /// `Map::SizeX()`, loaded at the observation point.
-    #[expect(unsafe_code, reason = "a field-sized load of the map's static")]
-    pub(crate) fn map_size_x(&self) -> u32 {
-        // SAFETY: As `map_size`.
-        unsafe { (*self.map).size_x }
-    }
-    /// `Map::SizeY()`, loaded at the observation point.
-    #[expect(unsafe_code, reason = "a field-sized load of the map's static")]
-    pub(crate) fn map_size_y(&self) -> u32 {
-        // SAFETY: As `map_size`.
-        unsafe { (*self.map).size_y }
-    }
     /// The vehicle table.
     #[expect(
         unsafe_code,

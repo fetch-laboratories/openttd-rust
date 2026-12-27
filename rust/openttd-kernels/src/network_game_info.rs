@@ -20,6 +20,7 @@ use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::{LandscapeType, NUM_LANDSCAPE};
+use crate::map_func::World;
 use crate::math::clamp;
 use crate::network_config::{
     NETWORK_GAME_INFO_VERSION, NETWORK_GRF_NAME_LENGTH, NETWORK_NAME_LENGTH,
@@ -322,8 +323,9 @@ pub(crate) fn fill_static_network_server_game_info(s: &Services, dedicated: bool
         convert_ymd_to_date(settings_game().game_creation.starting_year.get(), 0, 1);
     info.clients_max = network.max_clients.get();
     info.companies_max = network.max_companies.get();
-    info.map_width = s.map_size_x() as u16;
-    info.map_height = s.map_size_y() as u16;
+    let map = World::new(s);
+    info.map_width = map.dimensions.size_x() as u16;
+    info.map_height = map.size_y() as u16;
     info.landscape = settings_game().game_creation.landscape.get();
     info.dedicated = dedicated;
     newgrf_config::copy_grf_config_list(&raw mut info.grfconfig, newgrf_config::grfconfig(), false);
