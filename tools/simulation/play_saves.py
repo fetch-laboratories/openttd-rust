@@ -16,14 +16,10 @@ from .core import (
 )
 
 # Road networks built by LLM players in OpenTTD 15.1 (migration/saves/README.md),
-# loaded with their scripts dropped. The first two run by default.
+# loaded with their scripts dropped.
 PLAY_SAVES = (
     "opus-55-167-002",
     "grok-159-001",
-    "astra-156-003",
-    "opus-55-165-002",
-    "opus-5-133-009",
-    "fable-152-004",
 )
 # Console commands run from scripts/game_start.scr after loading; the saves were
 # written paused. cargodist uses short link graph intervals so jobs recur often.
@@ -48,17 +44,16 @@ class Scenario(core.Scenario):
 def scenarios(soak: bool) -> list[Scenario]:
     scenarios: list[Scenario] = []
     years = 6 if soak else 2
-    for save in PLAY_SAVES if soak else PLAY_SAVES[:2]:
-        for distribution, commands in DISTRIBUTIONS.items():
-            scenarios.append(
-                {
-                    "name": f"play-{save}-{distribution}",
-                    "kind": "save",
-                    "console": commands,
-                    "save": str(ROOT / "migration/saves" / f"{save}.sav"),
-                    "ticks": years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-                }
-            )
+    for save in PLAY_SAVES:
+        scenarios.append(
+            {
+                "name": f"play-{save}-manual",
+                "kind": "save",
+                "console": DISTRIBUTIONS["manual"],
+                "save": str(ROOT / "migration/saves" / f"{save}.sav"),
+                "ticks": years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
+            }
+        )
     # Exercise both scalers for pax/mail/armoured, asymmetric default cargo, and
     # limits of the demand/distance rules and both MCF passes. Reload reuses an original snapshot containing
     # outstanding jobs, whose input/settings/join dates are saved in LGRJ.

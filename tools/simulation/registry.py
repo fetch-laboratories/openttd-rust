@@ -161,8 +161,6 @@ Hook = Literal["install", "prepare", "game_args", "game_environment", "check", "
 # scenario and gates on the scenario's own keys; every other hook runs only for
 # the scenarios its module defines.
 SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
-    # objects-generation-* owners
-    "generated": ("prepare", "check"),
     # roads-flooding witnesses
     "landscape": ("check",),
     # play-padhattan-ridge-2000-* road witnesses from rails

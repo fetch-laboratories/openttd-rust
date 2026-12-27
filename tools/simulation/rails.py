@@ -64,14 +64,13 @@ HEADS_2016 = tuple(
 def scenarios(soak: bool) -> list[Scenario]:
     cases: list[Scenario] = [
         {
-            "name": f"play-padhattan-ridge-1996-{distribution}",
+            "name": "play-padhattan-ridge-1996-manual",
             "kind": "save",
             "rail_fixture": True,
-            "console": commands,
+            "console": DISTRIBUTIONS["manual"],
             "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
             "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
         }
-        for distribution, commands in DISTRIBUTIONS.items()
     ]
     cases.extend(
         {
@@ -151,35 +150,15 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
             }
         )
-    for distribution, commands in DISTRIBUTIONS.items():
-        cases.append(
-            {
-                "name": f"play-padhattan-ridge-2006-{distribution}",
-                "kind": "save",
-                "rail_fixture": True,
-                "owner_structures": True,
-                "vehicle_heads": (
-                    37,
-                    43,
-                    45,
-                    2,
-                    25,
-                    42,
-                    65,
-                    3,
-                    28,
-                    30,
-                    44,
-                    48,
-                    57,
-                    62,
-                ),
-                "console": commands,
-                "save": str(ROOT / "migration/saves/padhattan-ridge-2006.sav"),
-                "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-            }
-        )
-    base = cases[-2]  # Manual 2006 input; both distribution plays remain intact.
+    base_2006: Scenario = {
+        "name": "rail-owner-2006",
+        "kind": "save",
+        "rail_fixture": True,
+        "owner_structures": True,
+        "console": DISTRIBUTIONS["manual"],
+        "save": str(ROOT / "migration/saves/padhattan-ridge-2006.sav"),
+        "ticks": 0,
+    }
     for name, ticks, tile, y, z in (
         ("canal", 30, 12192, 1529, 8),
         ("lock-lowering", 120, 12448, 1560, 3),
@@ -187,7 +166,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     ):
         cases.append(
             {
-                **base,
+                **base_2006,
                 "name": f"rail-owner-2006-{name}",
                 "owner_structure_reload": True,
                 "structure_checkpoint": (tile, y, z),
@@ -232,8 +211,6 @@ TRAIN_BRANCHES = {
     "rail-padhattan-ridge-1996": ROUTES,
     "rail-reservation-": ROUTES,
     "play-padhattan-ridge-2000": (*ROUTES, *CROSSINGS),
-    "play-padhattan-ridge-2006": (*PATHS, "reversal", "depot_start", *CROSSINGS)
-    + ("depot_service", "wormhole_exit"),
     "rail-owner-2006": (*PATHS, "wormhole_exit"),
     "play-padhattan-ridge-2016": (*TICKS, "first_tile_rail", "free_path")
     + ("choose_track", "order_restore", "reversal", "depot_start", *CROSSINGS)

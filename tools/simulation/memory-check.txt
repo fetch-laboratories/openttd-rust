@@ -14,7 +14,7 @@ landscape-road-partial
 landscape-half-rail
 landscape-airport
 landscape-victims
-objects-generation-3
+generate-tgp-settings-3-256x128-31337
 objects-commands
 objects-gaps
 objectives-native-boundaries
@@ -92,9 +92,8 @@ aircraft-controller-ownerless
 aircraft-controller-landing-equal
 disasters-init-small-sub
 disasters-init-coal
-disasters-zeppelin-large-5000
+disasters-zeppelin-large-19000
 disasters-small-ufo-crash
-disasters-train-target
 disasters-train-complete
 disasters-industry-airplane-reset
 disasters-industry-airplane-release

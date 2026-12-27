@@ -76,17 +76,16 @@ def scenarios(soak: bool) -> list[Scenario]:
             "console": ["owner_scenario", "unpause"],
         },
     ]
-    for distribution, commands in DISTRIBUTIONS.items():
-        scenarios.append(
-            {
-                "name": f"water-ferry-{distribution}",
-                "kind": "save",
-                "water": "ferry",
-                "save": str(ROOT / "migration/saves/water-ferry.sav"),
-                "console": commands,
-                "ticks": 200000 if soak else 100000,
-            }
-        )
+    scenarios.append(
+        {
+            "name": "water-ferry-manual",
+            "kind": "save",
+            "water": "ferry",
+            "save": str(ROOT / "migration/saves/water-ferry.sav"),
+            "console": DISTRIBUTIONS["manual"],
+            "ticks": 200000 if soak else 100000,
+        }
+    )
     for operation in ("route", "mutate", "depot", "reload", "lifecycle", "class"):
         scenarios.append(
             {

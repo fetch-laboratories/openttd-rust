@@ -14,10 +14,6 @@ that their settings appear in the first snapshot.
 | --- | --- |
 | `opus-55-167-002.sav` | 167-game-time-variance-opus-55-xhigh-episode-002 |
 | `grok-159-001.sav` | 159-game-time-variance-grok-episode-001 |
-| `astra-156-003.sav` | 156-game-time-variance-astra-episode-003 |
-| `opus-55-165-002.sav` | 165-game-time-variance-opus-55-episode-002 |
-| `opus-5-133-009.sav` | 133-game-time-variance-opus-episode-009 |
-| `fable-152-004.sav` | 152-game-time-variance-fable-episode-004 |
 
 These are road vehicles only.
 
@@ -81,10 +77,6 @@ two monorail tunnels, five road bridges, one clear canal tile and two locks (six
 rail bridge or aqueduct. The two older passenger trains remain stationary in the
 reference run; the default movement/cargo/delivery checks select active trains
 37/43, road vehicle 45, all four ships and all seven aircraft instead.
-`play-padhattan-ridge-2006-manual` and `-cargodist` run two years, six with
-`--soak`. Periodic checkpoints require monorail/tunnel wormhole, road bridge
-wormhole and lock poses. These show occupancy, not every complete traversal.
-
 `rail-owner-2006-canal`, `-lock-lowering` and `-lock-exit` reload the reference's
 naturally reached ship-65 upper-lock pose at tile12064 / y1515 / z8 after a
 47,000-tick warmup. Only GLOG is removed from that save. At 30/120/240 ticks,

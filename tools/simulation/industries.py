@@ -4,7 +4,7 @@ import struct
 from pathlib import Path
 from typing import Any, NotRequired, cast
 
-from . import companies, core, economy
+from . import companies, core
 from .console_adapter import console_adapter
 from .core import (
     ROOT,
@@ -26,7 +26,7 @@ PROSPECT_FAILURES = {
 }
 
 
-class Scenario(economy.Scenario, companies.Scenario):
+class Scenario(companies.Scenario):
     industry: NotRequired[str]
     industry_soak: NotRequired[bool]
     industry_generation_empty: NotRequired[bool]
@@ -76,18 +76,7 @@ def game_args(scenario: Scenario) -> list[str]:
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    result: list[Scenario] = [
-        {
-            **scenario,
-            "name": "industry-" + scenario["economy"],
-            "industry": "cargo",
-            "ticks": scenario["ticks"]
-            if scenario["economy"] == "stockpile"
-            else (16 if soak else 6) * SNAPSHOT_TICKS,
-        }
-        for scenario in economy.scenarios(soak)
-        if "economy" in scenario
-    ]
+    result: list[Scenario] = []
     for climate in ("temperate", "arctic", "tropic", "toyland", "lumber"):
         result.append(
             {
@@ -632,7 +621,6 @@ def check(
     if (
         kind
         not in (
-            "cargo",
             "generation",
             "fund",
             "prospect",
@@ -646,9 +634,6 @@ def check(
         result["problems"].append(f"{mode}/{role}: no industry production history")
     if scenario.get("industry_soak") and not facts["year_history"]:
         result["problems"].append(f"{mode}/{role}: no yearly industry history")
-    if kind == "cargo" and scenario["economy"] != "stockpile":
-        if facts["transported_history"] == 0 or facts["accepted_history"] == 0:
-            result["problems"].append(f"{mode}/{role}: no transported/accepted history")
     if kind in ("closure", "farm-cleanup"):
         chosen = core.findings(result)["industry_chosen"]
         if chosen in rows[-1]:

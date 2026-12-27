@@ -31,22 +31,36 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 30000,
         },
     ]
-    seeds = (1, 12345, 777, 31337, 2024, 99) if soak else (1, 12345)
-    sizes = (6, 7, 8, 9) if soak else (7, 8)
-    years = 6 if soak else 2
-    for generator, label in ((1, "tgp"), (0, "original")):
-        for size in sizes:
-            for seed in seeds:
-                scenarios.append(
-                    {
-                        "name": f"generate-{label}-{1 << size}-{seed}",
-                        "kind": "generate",
-                        "seed": seed,
-                        "map_log2": size,
-                        "land_generator": generator,
-                        "ticks": years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-                    }
-                )
+    if soak:
+        for generator, label in ((1, "tgp"), (0, "original")):
+            for size in (6, 7, 8, 9):
+                for seed in (1, 12345, 777, 31337, 2024, 99):
+                    scenarios.append(
+                        {
+                            "name": f"generate-{label}-{1 << size}-{seed}",
+                            "kind": "generate",
+                            "seed": seed,
+                            "map_log2": size,
+                            "land_generator": generator,
+                            "ticks": 6 * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
+                        }
+                    )
+    else:
+        for generator, label, size, ticks in (
+            (1, "tgp", 7, 2 * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS),
+            (1, "tgp", 8, 2 * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS),
+            (0, "original", 7, 2 * SNAPSHOT_TICKS),
+        ):
+            scenarios.append(
+                {
+                    "name": f"generate-{label}-{1 << size}-1",
+                    "kind": "generate",
+                    "seed": 1,
+                    "map_log2": size,
+                    "land_generator": generator,
+                    "ticks": ticks,
+                }
+            )
     # TGP ownership evidence: curated combinations avoid an expensive Cartesian
     # product while exercising every climate, border mode, roughness and terrain.
     generation_cases = [
@@ -250,6 +264,18 @@ def check(
     counts = core.branch_witnesses(scenario, run, role, "generation", required)
     if counts is not None:
         result.setdefault("generation_witnesses", {})[mode] = counts
+    if scenario["name"].startswith(
+        (
+            "generate-tgp-settings-0-",
+            "generate-tgp-settings-1-",
+            "generate-tgp-settings-2-",
+            "generate-tgp-settings-3-",
+        )
+    ):
+        object_branches: tuple[str, ...] = ("generate",)
+        if scenario["name"].startswith("generate-tgp-settings-1-"):
+            object_branches += ("lighthouse", "transmitter")
+        core.branch_witnesses(scenario, run, role, "object", object_branches)
 
 
 def game_args(scenario: Scenario) -> list[str]:

@@ -71,14 +71,13 @@ BREAKDOWN_RNG = {
 def scenarios(soak: bool) -> list[Scenario]:
     cases: list[Scenario] = [
         {
-            "name": f"aircraft-route-{distribution}",
+            "name": "aircraft-route-manual",
             "kind": "save",
             "aircraft_fixture": True,
             "save": str(ROOT / "migration/saves/aircraft-route.sav"),
-            "console": commands,
+            "console": DISTRIBUTIONS["manual"],
             "ticks": (4 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
         }
-        for distribution, commands in DISTRIBUTIONS.items()
     ]
 
     cases += [

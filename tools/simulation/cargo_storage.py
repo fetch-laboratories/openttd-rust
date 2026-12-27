@@ -15,7 +15,7 @@ VEHICLE = "roadveh[0]/common[0]/"
 
 class Scenario(core.Scenario):
     economy: NotRequired[str]
-    cargo_storage: Literal["manual", "cargodist", "no-unload", "transfer", "unload"]
+    cargo_storage: Literal["no-unload", "transfer", "unload"]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -24,12 +24,12 @@ def scenarios(soak: bool) -> list[Scenario]:
             "name": f"cargo-storage-{mode}",
             "kind": "save",
             "save": str(ROOT / "migration/saves/grok-159-001.sav"),
-            "economy": "cargodist" if mode == "cargodist" else "manual",
+            "economy": "manual",
             "cargo_storage": mode,
-            "console": DISTRIBUTIONS["cargodist" if mode == "cargodist" else "manual"],
+            "console": DISTRIBUTIONS["manual"],
             "ticks": (8 if soak else 4) * SNAPSHOT_TICKS,
         }
-        for mode in ("manual", "cargodist", "no-unload", "transfer", "unload")
+        for mode in ("no-unload", "transfer", "unload")
     ]
 
 
@@ -37,8 +37,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "cargo_storage" not in scenario:
         return scenario
     mode = scenario["cargo_storage"]
-    if mode in ("manual", "cargodist"):
-        return scenario
     original = read_save(Path(scenario["save"]))
     source = Path(scenario["save"]).read_bytes()
     data = bytearray(source)

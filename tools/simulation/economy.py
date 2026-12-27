@@ -216,6 +216,34 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     return {**scenario, "save": str(normalized)}
 
 
+def check_industry_history(
+    saved: list[Chunks], mode: core.Mode, role: core.Role, result: core.Result
+) -> None:
+    industry_rows = [rows(chunks, "INDY") for chunks in saved]
+    transported = max(
+        (
+            value
+            for sample in industry_rows
+            for row in sample.values()
+            for key, value in row.items()
+            if key.endswith("/transported")
+        ),
+        default=0,
+    )
+    accepted = max(
+        (
+            value
+            for sample in industry_rows
+            for row in sample.values()
+            for key, value in row.items()
+            if key.startswith("accepted[") and key.endswith("/accepted")
+        ),
+        default=0,
+    )
+    if transported == 0 or accepted == 0:
+        result["problems"].append(f"{mode}/{role}: no transported/accepted history")
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -332,5 +360,10 @@ def check(
             result["problems"].append(
                 f"{mode}/{role}: no new transfer credit ({before} -> {after})"
             )
-    core.findings(result)[f"{mode}_{role}_payment_samples"] = len(payments)
-    core.findings(result)[f"{mode}_{role}_delivered_delta"] = delivered_delta
+    core.findings(result).update(
+        {
+            f"{mode}_{role}_payment_samples": len(payments),
+            f"{mode}_{role}_delivered_delta": delivered_delta,
+        }
+    )
+    check_industry_history(saved, mode, role, result)
