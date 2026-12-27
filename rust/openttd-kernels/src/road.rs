@@ -332,11 +332,13 @@ impl RoadTypeInfoRef {
     }
 
     /// Store `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.
+    #[expect(unsafe_code, reason = "a field-sized store to the live element")]
     pub(crate) fn set_grffile(self, rotsg: RoadTypeSpriteGroup, grffile: *const GRFFile) {
         write_field!(self.0, grffile[usize::from(rotsg.to_underlying())], grffile);
     }
 
     /// Store `RoadTypeInfo::group[rotsg]`: sprite groups for resolving sprites.
+    #[expect(unsafe_code, reason = "a field-sized store to the live element")]
     pub(crate) fn set_group(self, rotsg: RoadTypeSpriteGroup, group: *const SpriteGroup) {
         write_field!(self.0, group[usize::from(rotsg.to_underlying())], group);
     }

@@ -1755,6 +1755,7 @@ impl crate::vehicle::VehicleRef {
     }
     /// `v->sprite_cache.sprite_seq.CopyWithoutPalette(src->sprite_cache.sprite_seq)`: copy data
     /// from another vehicle's sprite sequence, while dropping all recolouring information.
+    #[expect(unsafe_code, reason = "field-sized copies between two live records")]
     pub(crate) fn copy_sprite_seq_without_palette(self, src: Self) {
         let (v, src) = (self.0.as_ptr(), src.0.as_ptr());
         let count = read_field!(src, sprite_seq.count);
