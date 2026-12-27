@@ -106,6 +106,7 @@ static GAME_PACKET_OBSERVER: OnceLock<extern "C" fn(u32, *const u8, usize)> = On
 /// Have every later packet of a game's socket passed to `observer`, for
 /// `network_protocol-console.cpp`.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
 pub extern "C" fn openttd_test_observe_game_packets(
     observer: extern "C" fn(u32, *const u8, usize),
 ) {
@@ -114,6 +115,7 @@ pub extern "C" fn openttd_test_observe_game_packets(
 
 /// Tell the observer, if any, of a packet that a game's socket received and decrypted, before the
 /// packet is handled.
+#[expect(unsafe_code, reason = "the address of the bytes behind the MAC")]
 pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crate::packet::State) {
     if let Some(observer) = GAME_PACKET_OBSERVER.get() {
         // SAFETY: The position of a packet lies within its bytes.
@@ -128,6 +130,7 @@ static QUEUED_PACKET_OBSERVER: OnceLock<extern "C" fn(*const crate::packet::Stat
 
 /// Have every packet that a TCP socket queues passed to `observer`, for `company_economy.cpp`.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
 pub extern "C" fn openttd_test_observe_queued_packets(
     observer: extern "C" fn(*const crate::packet::State),
 ) {
@@ -151,6 +154,7 @@ fn queued_packet(
 /// # Safety
 /// `bytes` views live bytes.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
 pub unsafe extern "C" fn openttd_test_tcp_receive(
     socket: *mut crate::network_tcp::NetworkTCPSocketHandler,
     bytes: ByteSpan,

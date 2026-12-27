@@ -276,7 +276,9 @@ fn on_download_complete(s: &Services, cid: ContentID) {
     notify(|cb| (s.callback_complete)(cb, cid.base()));
 }
 
+#[expect(unsafe_code, reason = "a packet of the content socket")]
 fn new_packet(kind: PacketContentType, limit: usize) -> PacketState {
+    // SAFETY: The handler is that of the static socket, which is live and stays where it is.
     unsafe { packet::new_outgoing(tcp::handler(socket()), kind.to_underlying(), limit) }
 }
 fn send_packet(p: PacketState) {
@@ -1267,6 +1269,7 @@ fn init() {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_init() {
     init();
 }
