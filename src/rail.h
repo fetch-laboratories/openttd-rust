@@ -227,10 +227,9 @@ inline Money SignalMaintenanceCost(uint32_t num)
 	return (_price[PR_INFRASTRUCTURE_RAIL] * 15 * num * (1 + IntSqrt(num))) >> 8; // 1 bit fraction for the multiplier and 7 bits scaling.
 }
 
-void DrawTrainDepotSprite(int x, int y, int image, RailType railtype);
-
-Foundation GetRailFoundation(Slope tileh, TrackBits bits);
-
+extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_train_depot_sprite(int32_t x, int32_t y, DiagDirection dir, RailType railtype);
+/** The face of `rail_cmd/draw.rs`, which describes it. */
+inline void DrawTrainDepotSprite(int x, int y, int dir, RailType railtype) { openttd_rust_draw_train_depot_sprite(x, y, static_cast<DiagDirection>(dir), railtype); }
 
 bool HasRailTypeAvail(const CompanyID company, const RailType railtype);
 bool ValParamRailType(const RailType rail);

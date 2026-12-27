@@ -12,7 +12,4 @@
 #include "train_ffi.h"
 #include "abi-table-pbs.h"
 const OpenTTDPbsServices &GetPbsServices() noexcept;
-extern "C" {
-uint8_t openttd_rust_pbs_reserved(const OpenTTDPbsServices *, uint32_t);
-}
 #endif

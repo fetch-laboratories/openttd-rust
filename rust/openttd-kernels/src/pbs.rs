@@ -737,14 +737,6 @@ impl<'a> Pbs<'a> {
     }
 }
 
-/// # Safety
-/// The service tables and native world remain live for this synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_reserved(s: *const PbsServices, tile: u32) -> u8 {
-    Pbs(unsafe { &*s })
-        .get_reserved_trackbits(TileIndex::from_base(tile))
-        .to_underlying()
-}
 /// The `train_on_res` slot of `FollowTrainReservation`, read and written only
 /// where the original reads and writes `*train_on_res`.
 pub(crate) trait TrainOnRes {

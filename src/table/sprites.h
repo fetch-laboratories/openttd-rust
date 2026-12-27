@@ -415,7 +415,7 @@ static const SpriteID SPR_WAYPOINT_X_1            = SPR_OPENTTD_BASE + 78;
 static const SpriteID SPR_WAYPOINT_X_2            = SPR_OPENTTD_BASE + 79;
 static const SpriteID SPR_WAYPOINT_Y_1            = SPR_OPENTTD_BASE + 80;
 static const SpriteID SPR_WAYPOINT_Y_2            = SPR_OPENTTD_BASE + 81;
-/* see _track_sloped_sprites in rail_cmd.cpp for slope offsets */
+/* see _track_sloped_sprites in rail_cmd/draw.rs for slope offsets */
 
 /* Track fences */
 static const SpriteID SPR_TRACK_FENCE_FLAT_X    = 1301;

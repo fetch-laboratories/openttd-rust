@@ -353,7 +353,6 @@ add_files(
     osk_gui.cpp
     palette_func.h
     pbs.cpp
-    pbs.h
     picker_func.h
     picker_gui.cpp
     picker_gui.h
