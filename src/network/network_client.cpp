@@ -11,6 +11,7 @@
 #include "network_gui.h"
 #include "../window_func.h"
 #include "../error.h"
+#include "../thread.h"
 #include "network.h"
 #include "network_base.h"
 #include "network_client.h"

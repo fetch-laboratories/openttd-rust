@@ -41,8 +41,8 @@
     "added": {
       "tools/simulation/network_protocol-console.cpp": 11
     },
-    "reason": "The command talk574 of network-protocol-loopback, which prints the counts of vehicles and stations that NetworkGetCompanyStats gives. The admin protocol and the clients command read them, but neither with a map that has both.",
-    "existing_alternatives": "None: no console command prints the counts.",
+    "reason": "The command talk574 of network-protocol-loopback, which prints the counts of vehicles and stations that NetworkGetCompanyStats gives. Only the admin protocol reads them otherwise; admin-protocol compares its packets on another map.",
+    "existing_alternatives": "admin-protocol's COMPANY_STATS packets, on the map of that scenario. No console command prints the counts.",
     "retirement_condition": "When the harness no longer runs the original beside the port.",
     "retiring_owner": "#736"
   }
