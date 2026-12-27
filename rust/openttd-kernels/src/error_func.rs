@@ -25,6 +25,18 @@ pub(crate) fn terminate(what: &str) -> ! {
     abort()
 }
 
+/// End the program as `std::terminate` does where no exception is thrown.
+pub(crate) fn terminate_without_exception() -> ! {
+    use std::io::Write;
+
+    // As in `terminate`.
+    let _ = writeln!(
+        std::io::stderr(),
+        "terminate called without an active exception"
+    );
+    abort()
+}
+
 /// `abort()` of the C runtime, whose signal the crash log handles. Rust's own `abort` raises no
 /// signal on Windows, where it would end the game without a crash log.
 #[expect(unsafe_code, reason = "calls the C runtime's abort")]

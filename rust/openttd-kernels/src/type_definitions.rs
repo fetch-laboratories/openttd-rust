@@ -30,7 +30,7 @@ fn grf_string_id(buf: &mut ByteReader) -> Result<GRFStringID, OTTDByteReaderSign
 }
 
 /// `RailTypeChangeInfo`: define properties for railtypes.
-#[allow(unsafe_code, reason = "elements of the file's live type map")]
+#[expect(unsafe_code, reason = "elements of the file's live type map")]
 #[allow(
     clippy::cast_possible_wrap,
     reason = "`TimerGameCalendar::Date(buf.ReadDWord())` converts the `uint32_t` to the `int32_t` date"
@@ -199,7 +199,7 @@ pub(crate) fn rail_type_change_info(
 }
 
 /// `RailTypeReserveInfo`: reserve railtypes by label, and skip every other property.
-#[allow(unsafe_code, reason = "elements of the file's live type map")]
+#[expect(unsafe_code, reason = "elements of the file's live type map")]
 pub(crate) fn rail_type_reserve_info(
     grffile: GRFFileRef<'_>,
     first: u32,
@@ -312,7 +312,7 @@ pub(crate) fn rail_type_reserve_info(
 }
 
 /// `RoadTypeChangeInfo`: define properties for roadtypes.
-#[allow(unsafe_code, reason = "elements of the file's live type map")]
+#[expect(unsafe_code, reason = "elements of the file's live type map")]
 #[allow(
     clippy::cast_possible_wrap,
     reason = "`TimerGameCalendar::Date(buf.ReadDWord())` converts the `uint32_t` to the `int32_t` date"
@@ -470,7 +470,7 @@ pub(crate) fn road_type_change_info(
 }
 
 /// `RoadTypeReserveInfo`: reserve roadtypes by label, and skip every other property.
-#[allow(unsafe_code, reason = "elements of the file's live type map")]
+#[expect(unsafe_code, reason = "elements of the file's live type map")]
 pub(crate) fn road_type_reserve_info(
     grffile: GRFFileRef<'_>,
     first: u32,

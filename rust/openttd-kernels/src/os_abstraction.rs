@@ -383,18 +383,24 @@ fn error_text(error: c_int) -> Vec<u8> {
     crate::stdio::until_nul(&buffer).to_vec()
 }
 
-/// `FormatMessage` for `error`, or `Unknown error` with its number.
+/// `FormatMessage` for `error`, or `Unknown error` with its number, which is an `int` here.
 #[cfg(windows)]
-pub(crate) fn error_text(error: c_int) -> Vec<u8> {
+fn error_text(error: c_int) -> Vec<u8> {
+    system_message(error.cast_unsigned())
+        .unwrap_or_else(|| format!("Unknown error {error}").into_bytes())
+}
+
+/// `FormatMessage` for the system's error `code`; `None` where it has no text.
+#[cfg(windows)]
+pub(crate) fn system_message(code: u32) -> Option<Vec<u8>> {
     use windows_sys::Win32::System::Diagnostics::Debug::{
         FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS,
     };
     format_message(
         FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
         std::ptr::null_mut(),
-        error.cast_unsigned(),
+        code,
     )
-    .unwrap_or_else(|| format!("Unknown error {error}").into_bytes())
 }
 
 /// `FormatMessage(flags, module, code, ...)` in the default language; `None` where it fails.

@@ -9,90 +9,48 @@
 //! and file names. The C runtime converts, so that Rust and the C++ that remains read the time
 //! zone from one source.
 
-use std::ffi::c_int;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-/// The fields of `struct tm` this module reads, in the layout both runtimes share, and room
-/// for the members a runtime adds behind them.
-#[repr(C)]
-#[derive(Default)]
-struct Tm {
-    /// `tm_sec`.
-    sec: c_int,
-    /// `tm_min`.
-    min: c_int,
-    /// `tm_hour`.
-    hour: c_int,
-    /// `tm_mday`.
-    mday: c_int,
-    /// `tm_mon`, from zero.
-    mon: c_int,
-    /// `tm_year`, from 1900.
-    year: c_int,
-    /// `tm_wday`, `tm_yday` and `tm_isdst`.
-    rest: [c_int; 3],
-    /// `tm_gmtoff` and `tm_zone`.
-    runtime: [usize; 2],
-}
+use libc::tm as Tm;
+use std::mem::MaybeUninit;
 
 /// A date and time of day.
 pub(crate) struct DateTime(Tm);
 
 /// `time(nullptr)`.
-fn time() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| {
-        i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-    })
+#[expect(unsafe_code, reason = "a C runtime call without arguments")]
+fn time() -> libc::time_t {
+    // SAFETY: A null pointer asks for the returned value alone.
+    unsafe { libc::time(std::ptr::null_mut()) }
 }
 
 impl DateTime {
     /// The present: `fmt::localtime(time(nullptr))`.
     #[expect(unsafe_code, reason = "a C runtime call on two live variables")]
     pub(crate) fn local() -> Self {
-        unsafe extern "C" {
-            #[cfg(not(windows))]
-            fn localtime_r(time: *const i64, result: *mut Tm) -> *mut Tm;
-            #[cfg(windows)]
-            fn _localtime64_s(result: *mut Tm, time: *const i64) -> c_int;
-        }
         let time = time();
-        let mut tm = Tm::default();
-        // SAFETY: Both variables live for the call, and `Tm` is at least a `struct tm`.
-        #[cfg(not(windows))]
+        let mut tm = MaybeUninit::<Tm>::zeroed();
+        // SAFETY: Both variables live for the call, and a zeroed `struct tm` is a valid one.
         unsafe {
-            localtime_r(&raw const time, &raw mut tm)
-        };
-        // SAFETY: As above.
-        #[cfg(windows)]
-        unsafe {
-            _localtime64_s(&raw mut tm, &raw const time)
-        };
-        Self(tm)
+            #[cfg(unix)]
+            libc::localtime_r(&raw const time, tm.as_mut_ptr());
+            #[cfg(windows)]
+            libc::localtime_s(tm.as_mut_ptr(), &raw const time);
+            Self(tm.assume_init())
+        }
     }
 
     /// The present in Coordinated Universal Time: `fmt::gmtime(time(nullptr))`.
     #[expect(unsafe_code, reason = "a C runtime call on two live variables")]
     pub(crate) fn utc() -> Self {
-        unsafe extern "C" {
-            #[cfg(not(windows))]
-            fn gmtime_r(time: *const i64, result: *mut Tm) -> *mut Tm;
-            #[cfg(windows)]
-            fn _gmtime64_s(result: *mut Tm, time: *const i64) -> c_int;
-        }
         let time = time();
-        let mut tm = Tm::default();
-        // SAFETY: As in `local`.
-        #[cfg(not(windows))]
+        let mut tm = MaybeUninit::<Tm>::zeroed();
+        // SAFETY: Both variables live for the call, and a zeroed `struct tm` is a valid one.
         unsafe {
-            gmtime_r(&raw const time, &raw mut tm)
-        };
-        // SAFETY: As above.
-        #[cfg(windows)]
-        unsafe {
-            _gmtime64_s(&raw mut tm, &raw const time)
-        };
-        Self(tm)
+            #[cfg(unix)]
+            libc::gmtime_r(&raw const time, tm.as_mut_ptr());
+            #[cfg(windows)]
+            libc::gmtime_s(tm.as_mut_ptr(), &raw const time);
+            Self(tm.assume_init())
+        }
     }
 
     /// `{:%Y-%m-%d %H:%M:%S}`.
@@ -100,12 +58,12 @@ impl DateTime {
         let tm = &self.0;
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            tm.year + 1900,
-            tm.mon + 1,
-            tm.mday,
-            tm.hour,
-            tm.min,
-            tm.sec
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec
         )
     }
 
@@ -114,11 +72,11 @@ impl DateTime {
         let tm = &self.0;
         format!(
             "{:04}{:02}{:02}-{:02}{:02}",
-            tm.year + 1900,
-            tm.mon + 1,
-            tm.mday,
-            tm.hour,
-            tm.min
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min
         )
     }
     /// `{:%Y%m%d%H%M%S}`.
@@ -126,12 +84,12 @@ impl DateTime {
         let tm = &self.0;
         format!(
             "{:04}{:02}{:02}{:02}{:02}{:02}",
-            tm.year + 1900,
-            tm.mon + 1,
-            tm.mday,
-            tm.hour,
-            tm.min,
-            tm.sec
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec
         )
     }
 }

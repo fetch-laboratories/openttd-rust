@@ -109,7 +109,13 @@ impl Worker {
 
 /// `LinkGraphJob::SpawnThread`: spawn a thread if possible and run the link graph job in the
 /// thread. If that's not possible run the job right now in the current thread.
+///
+/// A corrupt save can list one job twice. The original then ends in `std::terminate`, where
+/// `std::thread::operator=` finds the first thread, before the second runs the job.
 fn spawn_thread(s: &Services, job: *mut Job) {
+    if Job::has_thread(job) {
+        crate::error_func::terminate_without_exception();
+    }
     let worker = Worker {
         job,
         shared: s.shared,

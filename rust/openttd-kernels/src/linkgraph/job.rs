@@ -212,6 +212,13 @@ impl LinkGraphJob {
         unsafe { (*(&raw const (*job).graph).read()).index }
     }
 
+    /// `thread.joinable()`: whether `job` has a worker that nothing has joined, finished or not.
+    #[expect(unsafe_code, reason = "reads one member of a live job record")]
+    pub(crate) fn has_thread(job: *const Self) -> bool {
+        // SAFETY: The module's contract: a live job, whose worker never touches this member.
+        unsafe { &(*job).thread }.is_some()
+    }
+
     /// Store the handle of the worker that runs `job`, which has none.
     #[expect(unsafe_code, reason = "writes one member of a live job record")]
     pub(crate) fn set_thread(job: *mut Self, thread: JoinHandle<()>) {

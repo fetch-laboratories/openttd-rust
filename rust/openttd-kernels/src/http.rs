@@ -33,7 +33,7 @@ pub(crate) const HTTP_429_TOO_MANY_REQUESTS: c_int = 429;
 /// The request owns it. Its three functions run on the thread that calls [`http_receive`], or
 /// inside [`connect`] where a request fails at once. Another thread may drop it, so it holds
 /// nothing bound to a thread.
-pub(crate) trait HttpCallback {
+pub(crate) trait HttpCallback: Send {
     /// `OnFailure`: an error has occurred and the connection has been closed.
     fn on_failure(&self);
 
@@ -91,6 +91,11 @@ struct NativeCallback {
     services: &'static Services,
     callback: *mut HTTPCallback,
 }
+
+// SAFETY: The module's contract: the callback is a global, and only the game's thread calls its
+// functions. Another thread can only drop this, which leaves the global alone.
+#[expect(unsafe_code, reason = "another thread may drop the callback")]
+unsafe impl Send for NativeCallback {}
 
 impl HttpCallback for NativeCallback {
     fn on_failure(&self) {
