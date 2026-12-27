@@ -228,7 +228,7 @@ static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST 
 static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
 static_assert(WC_MAIN_WINDOW == 0 && WC_SMALLMAP == 8 && WC_ERRMSG == 9 && WC_TOOLTIPS == 10 && WC_INVALID == 0xFFFF && WC_INCOME_GRAPH == 76 && WC_OPERATING_PROFIT == 77 && WC_DELIVERED_CARGO == 78 && WC_PERFORMANCE_HISTORY == 79 && WC_COMPANY_VALUE == 80 && WC_LINKGRAPH_LEGEND == 102);
 static_assert(std::is_same_v<WidgetID, int32_t> && std::is_same_v<std::underlying_type_t<WindowClass>, uint16_t> && std::is_same_v<std::underlying_type_t<WindowNumberEnum>, uint8_t>);
-static_assert(TDIWD_POPULATION_CHANGE == 1 && TDIWD_FORCE_RESORT == 2);
+static_assert(TDIWD_FORCE_REBUILD == 0 && TDIWD_POPULATION_CHANGE == 1 && TDIWD_FORCE_RESORT == 2);
 static_assert(VIWD_CONSIST_CHANGED == -3);
 static_assert(WID_SV_CLOSE_AIRPORT == 11);
 static_assert(WID_VV_START_STOP == 2 && WID_VV_LOCATION == 4 && WID_VV_REFIT == 7);
