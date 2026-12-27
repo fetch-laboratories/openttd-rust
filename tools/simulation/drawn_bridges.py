@@ -74,7 +74,8 @@ NORTH, SOUTH, INNER_NORTH, INNER_SOUTH, MIDDLE_ODD, MIDDLE_EVEN = range(6)
 # cantilever ones, girder and three tubular ones. Two of them have two tiles at most.
 TYPES = range(13)
 SHORT_TYPES = (1, 9)
-WOOD, SUSPENSION, CANTILEVER = 0, 4, 6
+# Three that may have any length. The tubular one has the pillars of the cantilever ones.
+WOOD, SUSPENSION, TUBULAR = 0, 4, 10
 
 
 # What a tile shows.
@@ -244,12 +245,14 @@ CASES: dict[str, set[Case]] = {
     "reserved head": product(
         "reserved head", (MONORAIL, MAGLEV), range(4), (False, True)
     ),
+    # With sprites of its own, the plain track differs on a flat and on a sloped ramp.
+    "reserved ramp": product("reserved head", (RAIL,), range(4), (False, True)),
     "tunnel": product("tunnel", TRANSPORTS, range(4), range(2)),
     "reserved tunnel": product("reserved tunnel", RAILS, range(4)),
     "pillars": product("pillars", (WOOD,), AXES, SLOPES, range(1, 4)),
     # Those layouts of a station have a large building, which blocks the pillars at some corners.
     "pillars at station": product(
-        *("pillars at station", (WOOD, SUSPENSION, CANTILEVER), AXES),
+        *("pillars at station", (WOOD, SUSPENSION, TUBULAR), AXES),
         *((INNER_NORTH, INNER_SOUTH), range(4, 8)),
     ),
     # What `bridges_newgrf` changes.
@@ -378,7 +381,7 @@ VALLEY, DEPTH = (
     4,
 )  # Tiles between the heads, and levels that these stand above the sea.
 VALLEYS = (
-    Line(CANTILEVER, "tram", stations=True),
+    Line(TUBULAR, "tram", stations=True),
     Line(WOOD, "both", stations=True),
     Line(SUSPENSION, "road", stations=True),
     Line(WOOD, "water"),
@@ -506,7 +509,11 @@ def valleys(scene: Scene, lines: Sequence[Line]) -> list[tuple[int, int, int, in
 def inclined_heads(scene: Scene) -> Iterator[Fixture]:
     """A short bridge for each transport."""
     for transport, axis in itertools.product(TRANSPORTS, AXES):
-        heads = Heads(inclined=True, make=crossing_of(transport, WOOD))
+        is_rail = isinstance(transport, int)
+        heads = Heads(
+            inclined=True,
+            make=crossing_of(transport, WOOD, reserved=(is_rail, is_rail)),
+        )
         yield Fixture(
             *(4, 2, axis),
             functools.partial(scene.bridge, axis=axis, under=[GRASS_LAND], heads=heads),
@@ -746,7 +753,8 @@ def tables(kind: int, first: int, count: int, empty: bool = False) -> bytes:
 def bridges_newgrf() -> bytes:
     """Pillars at one edge, two of them with sprites of their own, set before and after; one type
     with whole tables and no flags for the pillars; two with a part of the tables; one with empty
-    sprites; one without the pillars at the back; and two that may be longer."""
+    sprites; one without the pillars at the back; and
+    some that may be longer."""
     file = newgrf_drawing.File([info(GRFID)])
     flags = {
         kind: grf_property(
@@ -761,6 +769,8 @@ def bridges_newgrf() -> bytes:
     file.add(grf_property(BRIDGES, NEAR, FLAGS, b"\1"))
     for kind in SHORT_TYPES:
         file.add(grf_property(BRIDGES, kind, MAXIMUM_LENGTH, b"\5"))
+    for kind in (2, 3, NEAR):
+        file.add(grf_property(BRIDGES, kind, MAXIMUM_LENGTH, b"\xff"))  # Any.
     return grf(file.actions, 2)
 
 
@@ -776,7 +786,7 @@ GROUND = part(place_ground)
 GROUND_CLAIMS = (
     *("span", "head", "head slope", "head ground", "head by water", "aqueduct"),
     *("aqueduct head", "reserved span", "tunnel", "reserved tunnel", "pillars"),
-    "pillars at station",
+    *("pillars at station", "reserved ramp"),
 )
 SCENES: dict[str, Sight] = {
     "draw-tiles-bridges": Sight(

@@ -1652,9 +1652,10 @@ ARCTIC, TROPIC, TOYLAND = 1, 2, 3
 
 
 # Without a front or a back of the wires and without a depot, whose default graphics then stand
-# on the type's own overlay. The road has no ground of its own for tunnels either.
+# on the type's own overlay. The road has no ground of its own for tunnels either, and none for
+# bridges: the offset is then added to nothing and draws one of the first sprites.
 PARTIAL_ROADS = {
-    g: n for g, n in newgrf_drawing.ROAD_GROUPS.items() if g not in (3, 5, 8)
+    g: n for g, n in newgrf_drawing.ROAD_GROUPS.items() if g not in (3, 5, 6, 8)
 }
 PARTIAL_TRAMS = {g: n for g, n in newgrf_drawing.ROAD_GROUPS.items() if g not in (4, 8)}
 
