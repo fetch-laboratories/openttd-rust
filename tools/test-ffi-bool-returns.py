@@ -75,6 +75,19 @@ unsafe extern "C" fn callback<T>(x: extern "C" fn(bool) -> bool) -> Result { x(t
                 0,
             ),
             ("a/lib.rs", "a/evidence.rs", "#[cfg(test)] mod evidence;", 0),
+            (
+                "a/lib.rs",
+                "a/evidence.rs",
+                '#[cfg(any(test, feature = "test-kit"))]\n'
+                "#[cfg_attr(not(test), expect(dead_code))]\nmod evidence;",
+                0,
+            ),
+            (
+                "a/lib.rs",
+                "a/evidence.rs",
+                '#[cfg(any(test, feature = "zlib"))]\nmod evidence;',
+                1,
+            ),
             ("a/industry.rs", "a/industry/evidence.rs", "mod evidence;", 1),
             ("a/industry.rs", "a/evidence.rs", "#[cfg(test)]\nmod evidence;", 1),
         ):

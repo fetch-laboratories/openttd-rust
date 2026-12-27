@@ -273,8 +273,12 @@ def leading(node: Node, data: bytes) -> str:
 
 
 # `#[test]`, `#[cfg(test)]` and `#[cfg(all(test, ...))]`; `cfg(any(test, ...))`
-# also builds production code.
-TEST_ATTRIBUTE = re.compile(r"#\[\s*(?:test\s*\]|cfg\s*\(\s*(?:all\s*\(\s*)?test\b)")
+# also builds production code, but for the feature `test-kit`, which only the tests
+# of openttd-gui turn on.
+TEST_ATTRIBUTE = re.compile(
+    r"#\[\s*(?:test\s*\]|cfg\s*\(\s*(?:(?:all\s*\(\s*)?test\b"
+    r'|any\s*\(\s*test\s*,\s*feature\s*=\s*"test-kit"\s*\)))'
+)
 TEST_FILE_ATTRIBUTE = re.compile(r"#!\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 
 

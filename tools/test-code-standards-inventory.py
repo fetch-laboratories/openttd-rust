@@ -967,13 +967,19 @@ class TestModuleTests(unittest.TestCase):
             "src/lib.rs": (
                 "mod checks;\n#[cfg(test)]\nmod outer { mod checks; }\n"
                 '#[cfg(test)]\n#[path = "fixtures/table.rs"]\nmod table;\n'
+                '#[cfg(any(test, feature = "test-kit"))]\nmod kit;\n'
+                '#[cfg(any(test, feature = "harfbuzz"))]\nmod shaping;\n'
             ),
+            "src/kit.rs": "fn f() { assert!(a); }\n",
+            "src/shaping.rs": "fn f() { assert!(a); }\n",
             "src/checks.rs": "fn f() { assert!(a); }\n",
             "src/outer/checks.rs": "fn f() { assert!(a); }\n",
             "src/fixtures/table.rs": "fn f() { assert!(a); }\n",
         }
         tests = INVENTORY.test_modules(tree)
         self.assertNotIn("src/checks.rs", tests)
+        self.assertNotIn("src/shaping.rs", tests)
+        self.assertIn("src/kit.rs", tests)
         self.assertIn("src/outer/checks.rs", tests)
         self.assertIn("src/fixtures/table.rs", tests)
         relative = {
