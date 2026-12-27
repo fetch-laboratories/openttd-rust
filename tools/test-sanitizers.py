@@ -478,6 +478,24 @@ class CandidateAloneTests(unittest.TestCase):
             self.run_one(pair=False)["problems"], ["RuntimeError: no console"]
         )
 
+    def test_a_game_that_left_no_valgrind_report_is_not_clean(self) -> None:
+        def game(scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
+            folder = cast(Path, arguments[2])
+            folder.mkdir(parents=True)
+            (folder / "stderr.log").write_text("")
+            memcheck.command(folder)
+            if folder.parent.name == "plain":
+                (folder / memcheck.REPORTS / "report.7.xml").write_text("<a></a>")
+            return {"exit": 0, "snapshots": [folder / "exit.sav"]}
+
+        with patch.object(candidate_alone, "run_game", game):
+            result = self.run_one(pair=False)
+        self.assertFalse(result["passed"])
+        self.assertEqual(
+            result["problems"],
+            ["Memcheck wrote no report for one/snapshots/candidate"],
+        )
+
     def test_the_option_needs_sanitized_games(self) -> None:
         for sanitize, extra in ((False, []), (True, ["--self"])):
             with (

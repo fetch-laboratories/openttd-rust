@@ -1896,6 +1896,21 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     return problems
 
 
+def original_differs(snapshots: Path, plain: Path) -> list[str]:
+    """What differs between the original's own two games. They take the same input, so
+    that is the original's doing and says nothing of the port (#1440)."""
+    for folder in (snapshots, plain):
+        status = folder / EXIT_STATUS
+        if not status.is_file() or json.loads(status.read_text())["exit"] != 0:
+            return []
+    parts = {
+        "frames": filecmp.cmp(snapshots / RECORD, plain / RECORD, shallow=False),
+        "configuration": configuration_lines(snapshots) == configuration_lines(plain),
+        "screenshots": screenshot_problem(snapshots, plain) is None,
+    }
+    return [part for part, equal in parts.items() if not equal]
+
+
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
@@ -1927,6 +1942,16 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
             *(f"{mode}/{part}: {found}" for part, found in differing.items()),
             f"{mode}: equal in both games: {', '.join(equal) or 'none of these'}",
         ]
+    # The plain games run last, so both of the original's are there to compare. The
+    # scenario still fails: only its reader learns where to look first.
+    compared = ("snapshots/", "plain/")
+    if mode == "plain" and any(p.startswith(compared) for p in result["problems"]):
+        first = run["dir"].parents[1] / "snapshots/reference"
+        if parts_differing := original_differs(first, reference):
+            result["problems"].append(
+                f"the original's own two games differ in {', '.join(parts_differing)}: "
+                "run this scenario again before reading a fault of the port into it"
+            )
 
 
 def failed(

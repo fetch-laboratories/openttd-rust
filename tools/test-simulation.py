@@ -3556,6 +3556,36 @@ class GuiTests(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
 
+    def test_an_original_that_differs_from_itself_is_named(self) -> None:
+        Frames = Sequence[tuple[int, int, dict[int, list[int]]]]
+        other = (self.FRAMES[0], (33, 3, {2: [6]}))
+
+        def found(snapshots: Frames, plain: Frames, candidate: Frames) -> list[str]:
+            """What both modes report of an original with these frames in each."""
+            result: dict[str, Any] = {"problems": []}
+            for mode, frames in (("snapshots", snapshots), ("plain", plain)):
+                self.game(f"{mode}/reference", frames)
+                run = self.game(f"{mode}/candidate", candidate)
+                gui.check(
+                    cast(Any, {"gui": "gui-test"}),
+                    cast(Any, run),
+                    cast(Any, mode),
+                    "candidate",
+                    cast(Any, result),
+                )
+            return result["problems"]
+
+        said = "the original's own two games differ in frames: run this scenario again"
+        for flaky in ((other, self.FRAMES), (self.FRAMES, other)):
+            problems = found(*flaky, self.FRAMES)
+            self.assertEqual(len(problems), 3)
+            self.assertIn(said, problems[-1])
+        # A port that differs from an original that agrees with itself.
+        problems = found(self.FRAMES, self.FRAMES, other)
+        self.assertEqual(len(problems), 4)
+        self.assertNotIn("own two games", " ".join(problems))
+        self.assertEqual(found(self.FRAMES, self.FRAMES, self.FRAMES), [])
+
     def game(
         self,
         role: str,

@@ -1289,7 +1289,6 @@ def gate(base_ref: str, head: str) -> int:
         tests, base_tests = test_modules(sources), test_modules(base_sources)
     # Each entry keeps one call: a second call of the same callee is new residue.
     kept = Counter((call.path, call.callee) for call in KEPT_FIXTURE_CALLS)
-    originals = {(e.path, "scratch pool", e.static) for e in ORIGINAL_STATICS}
     failures = []
     for path in files:
         if (after := head_blobs.get(path)) is None or path in tests:
@@ -1302,7 +1301,7 @@ def gate(base_ref: str, head: str) -> int:
             key = (site.path, site.detail)
             if site.kind == "export call" and kept[key] > 0:
                 kept[key] -= 1
-            elif (site.path, site.kind, site.detail) not in originals:
+            elif not original_static(site):
                 failures.append(site)
     for site in failures:
         print(f"{site.path}:{site.line}: new {site.kind}: {site.detail}")
@@ -1317,6 +1316,13 @@ def gate(base_ref: str, head: str) -> int:
         f"{len(failures)} new residue sites, {len(expired)} expired entries"
     )
     return int(bool(failures or expired))
+
+
+def original_static(site: Site) -> bool:
+    """Whether a scratch pool is one of the original's own statics."""
+    return site.kind == "scratch pool" and any(
+        (site.path, site.detail) == (e.path, e.static) for e in ORIGINAL_STATICS
+    )
 
 
 def original_static_problems(head_blobs: dict[str, str]) -> list[str]:
@@ -1589,6 +1595,10 @@ def unsuffixed_adapter(node: Node, data: bytes) -> str | None:
     head = text(node, data).split("fn ", 1)[0]
     if name.endswith("_raw") or body is None or 'extern "C"' in head:
         return None
+    holder = node.parent and node.parent.parent
+    trait = holder.child_by_field_name("trait") if holder else None
+    if name == "drop" and text(trait, data) in ("Drop", "std::ops::Drop"):
+        return None  # The language's name for it.
     statements = [c for c in body.named_children if c.type not in COMMENTS]
     if len(statements) != 1:
         return None
@@ -1686,7 +1696,7 @@ def listed_rows(
     rows = []
     for path in sorted(paths):
         for site in residue(path, rust[path]):
-            if site.kind != "long command":
+            if site.kind != "long command" and not original_static(site):
                 rows.append(site)
                 if shown:
                     show_row(site)
