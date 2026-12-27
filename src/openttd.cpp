@@ -73,13 +73,10 @@ void OpenBrowser(const std::string &url)
  * @param arguments The command line arguments passed to the application.
  * @return 0 when there is no error.
  */
-int openttd_main(std::span<std::string_view> arguments)
+int openttd_main(std::span<const OpenTTDByteSpan> arguments)
 {
-	std::vector<OpenTTDByteSpan> spans;
-	for (std::string_view argument : arguments) spans.push_back(RustByteSpan(argument));
-
 	OpenTTDSessionFrame frame;
-	int result = openttd_rust_main(&GetRustSessionServices(), &frame, spans.data(), spans.size());
+	int result = openttd_rust_main(&GetRustSessionServices(), &frame, arguments.data(), arguments.size());
 	frame.Rethrow();
 	return result;
 }
@@ -163,11 +160,10 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.main_loop = []() noexcept { VideoDriver::GetInstance()->MainLoop(); },
 	.music_set_volume = [](uint8_t vol) noexcept { MusicDriver::GetInstance()->SetVolume(vol); },
-	.network_client_connect_game = [](OpenTTDByteSpan connection_string, OpenTTDByteSpan join_server_password) noexcept { NetworkClientConnectGame(RustByteSpanView(connection_string), COMPANY_NEW_COMPANY, std::string{RustByteSpanView(join_server_password)}); },
 	.path_setup = &_rust_path_setup,
 	.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true); },
-	.video_has_gui = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->HasGUI(); },
+	.video_has_gui = [](void *driver) noexcept -> uint8_t { return static_cast<VideoDriver *>(driver)->HasGUI(); },
 };
 [[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);
 #include "abi-visit-OpenTTDStartupServices.hpp"

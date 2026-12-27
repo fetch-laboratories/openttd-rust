@@ -36,7 +36,7 @@ use crate::script_scanner::console_list;
 use crate::services::ByteSpan;
 use crate::session::{Outcome, Session, set_switch_mode, switch_mode};
 use crate::settings::config::CONFIG_FILE;
-use crate::stdio;
+use crate::stdio::{self, fs2ottd, ottd2fs};
 use crate::strings_func::get_string;
 use crate::strings_type::{StringID, StringParameterData};
 use crate::timer_game_calendar::CalendarYear;
@@ -128,15 +128,36 @@ fn parse_u32(value: &[u8]) -> Option<u32> {
     parse_integer(value, 10, 32, false).map(|value| value as u32)
 }
 
-/// `std::filesystem::path(name).extension()`: the filename from its last dot, which neither starts
-/// it nor is all of `..`.
-fn extension(name: &[u8]) -> &[u8] {
+/// `FS2OTTD(std::filesystem::path(OTTD2FS(name)).extension())`: the filename from its last dot,
+/// which neither starts it nor is all of `..`. [`std::path::Path`] gives a path that ends in a
+/// separator the name before it, and drops the dot of `a.`, so this splits the name itself.
+fn extension(name: &[u8]) -> Vec<u8> {
+    let mut name = fs2ottd(ottd2fs(name).as_os_str());
+    let start = filename_start(&name);
+    let filename = &name[start..];
+    // On Windows a colon starts the name of a data stream, which the extension leaves out.
+    let stream = filename.iter().position(|&c| cfg!(windows) && c == b':');
+    let filename = &filename[..stream.unwrap_or(filename.len())];
+    match filename.iter().rposition(|&c| c == b'.') {
+        Some(dot) if dot != 0 && filename != b".." => filename[dot..].to_vec(),
+        _ => {
+            name.clear();
+            name
+        }
+    }
+}
+
+/// Where the filename of a path starts: after its last separator, and on Windows after its root
+/// name, a drive (`C:`) or a server (`\\\\server`).
+fn filename_start(name: &[u8]) -> usize {
     let is_separator = |&c: &u8| c == b'/' || (cfg!(windows) && c == b'\\');
     let start = name.iter().rposition(is_separator).map_or(0, |at| at + 1);
-    let filename = &name[start..];
-    match filename.iter().rposition(|&c| c == b'.') {
-        Some(dot) if dot != 0 && filename != b".." => &filename[dot..],
-        _ => b"",
+    match name {
+        [drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => start.max(2),
+        [a, b, _, ..] if cfg!(windows) && start == 2 && is_separator(a) && is_separator(b) => {
+            name.len()
+        }
+        _ => start,
     }
 }
 
@@ -174,7 +195,7 @@ fn start_editor() {
 fn start_file(name: &[u8]) {
     file_to_saveload(|file| file.name = crate::industrytype::NativeVec::from_vec(name.to_vec()));
 
-    let extension = extension(name);
+    let extension = &extension(name);
     let (mut ft, _) = fios_get_savegame_list_callback(SaveLoadOperation::SLO_LOAD, name, extension);
     if ft == FiosType::FIOS_TYPE_INVALID {
         (ft, _) = fios_get_scenario_list_callback(SaveLoadOperation::SLO_LOAD, name, extension);
@@ -212,7 +233,7 @@ fn show_savegame(exe: &[u8], only_local_path: bool, name: &[u8]) -> i32 {
     }
 
     let (_, title) =
-        fios_get_savegame_list_callback(SaveLoadOperation::SLO_LOAD, name, extension(name));
+        fios_get_savegame_list_callback(SaveLoadOperation::SLO_LOAD, name, &extension(name));
 
     clear_load_check_data();
     let res = save_or_load(
@@ -453,10 +474,22 @@ impl Options {
     }
 }
 
+/// One command line argument, in the caller's memory.
+#[repr(transparent)]
+pub(super) struct Argument(ByteSpan);
+
+impl AsRef<[u8]> for Argument {
+    #[expect(unsafe_code, reason = "a slice over the caller's live argument")]
+    fn as_ref(&self) -> &[u8] {
+        // SAFETY: Only `openttd_rust_main` makes one, whose contract keeps the bytes live.
+        unsafe { self.0.bytes() }
+    }
+}
+
 /// The start of `openttd_main` up to its options' end: parse `arguments`, the first of which names
 /// the program.
-pub(super) fn parse(session: &Session<'_>, arguments: &[&[u8]]) -> Outcome<Parsed> {
-    let exe = arguments[0];
+pub(super) fn parse(session: &Session<'_>, arguments: &[Argument]) -> Outcome<Parsed> {
+    let exe = arguments[0].as_ref();
     let mut parsed = Options::default();
 
     let options = create_options();
@@ -521,6 +554,22 @@ mod tests {
             ("..", ""),
             ("a.", "."),
             ("a.sav/", ""),
+        ] {
+            assert_eq!(extension(name.as_bytes()), expected.as_bytes(), "{name}");
+        }
+    }
+
+    /// As above, of the names with a colon or a backslash that only Windows splits.
+    #[cfg(windows)]
+    #[test]
+    fn a_root_name_and_a_data_stream_are_not_in_the_filename() {
+        for (name, expected) in [
+            ("C:.sav", ""),
+            ("C:a.sav", ".sav"),
+            ("C:\\a.b\\c", ""),
+            ("a.sav:b.scn", ".sav"),
+            ("\\\\server.sav", ""),
+            ("\\\\server\\a.sav", ".sav"),
         ] {
             assert_eq!(extension(name.as_bytes()), expected.as_bytes(), "{name}");
         }

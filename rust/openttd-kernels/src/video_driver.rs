@@ -24,10 +24,11 @@ pub(crate) static WINDOW_MAXIMIZE: GameState<bool> = GameState::new(false);
 /// `VideoDriver::GetInstance()->HasGUI()`: whether the video driver has a graphical user interface
 /// with the end user.
 pub(crate) fn has_gui() -> bool {
-    (crate::openttd::startup_services().video_has_gui)() != 0
+    (crate::openttd::startup_services().video_has_gui)(crate::driver::video_driver()) != 0
 }
 
-/// `VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI()`.
+/// `VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI()`, on any thread.
 pub(crate) fn no_driver_or_has_gui() -> bool {
-    !crate::driver::has_video_driver() || has_gui()
+    let driver = crate::driver::video_driver();
+    driver.is_null() || (crate::openttd::startup_services().video_has_gui)(driver) != 0
 }

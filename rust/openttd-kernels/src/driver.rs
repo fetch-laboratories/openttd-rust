@@ -523,15 +523,17 @@ fn load_driver(name: &[u8], r#type: DriverType) {
     )));
 }
 
-/// `VideoDriver::GetInstance() != nullptr`.
-pub(crate) fn has_video_driver() -> bool {
-    active_driver(DriverType::DT_VIDEO).is_some()
+/// `VideoDriver::GetInstance()`: the published C++ object, or null. Any thread may ask, a fatal
+/// error's and the crash handler's included.
+pub(crate) fn video_driver() -> *mut c_void {
+    ACTIVE_VIDEO_DRIVER.load(Ordering::Acquire)
 }
 
-/// `if (VideoDriver::GetInstance() != nullptr) VideoDriver::GetInstance()->Stop()`.
+/// `if (VideoDriver::GetInstance() != nullptr) VideoDriver::GetInstance()->Stop()`, on any thread.
 pub(crate) fn stop_video_driver() {
-    if let Some(driver) = active_driver(DriverType::DT_VIDEO) {
-        driver.stop();
+    let driver = video_driver();
+    if !driver.is_null() {
+        (services().stop)(driver);
     }
 }
 

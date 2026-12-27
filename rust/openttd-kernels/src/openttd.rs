@@ -140,7 +140,6 @@ crate::abi::service_table! {
         /// `MusicDriver::GetInstance()->SetVolume(vol)`.
         pub(crate) music_set_volume: extern "C" fn(u8),
         /// `NetworkClientConnectGame(connection_string, COMPANY_NEW_COMPANY, join_server_password)`.
-        pub(crate) network_client_connect_game: extern "C" fn(ByteSpan, ByteSpan),
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
         /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
@@ -148,7 +147,7 @@ crate::abi::service_table! {
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
         pub(crate) transmit_survey: extern "C" fn(),
         /// `VideoDriver::GetInstance()->HasGUI()`.
-        pub(crate) video_has_gui: extern "C" fn() -> u8,
+        pub(crate) video_has_gui: extern "C" fn(*mut c_void) -> u8,
     }
 }
 static STARTUP_SERVICES: ServiceSlot<StartupServices> = ServiceSlot::null();

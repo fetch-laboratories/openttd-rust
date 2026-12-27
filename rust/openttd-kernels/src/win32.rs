@@ -77,8 +77,22 @@ fn my_show_cursor(show: bool, toggle: bool) -> bool {
 }
 
 /// `ShowOSErrorBox`: show an error message box with the operating system's own means.
-#[expect(unsafe_code, reason = "a system call over local strings")]
 pub(crate) fn show_os_error_box(buf: &[u8]) {
+    // Nobody can close the box of a test, so there the text goes where Unix writes it.
+    #[cfg(test)]
+    {
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(&[b"Error: ", buf, b"\n"].concat());
+        return;
+    }
+    #[cfg(not(test))]
+    message_box(buf);
+}
+
+/// The box of [`show_os_error_box`].
+#[cfg(not(test))]
+#[expect(unsafe_code, reason = "a system call over local strings")]
+fn message_box(buf: &[u8]) {
     my_show_cursor(true, false);
     let text = ottd2fs_terminated(buf);
     // SAFETY: Both strings are terminated and live for the call.

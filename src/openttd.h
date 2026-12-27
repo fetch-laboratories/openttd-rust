@@ -79,7 +79,8 @@ extern "C" PauseModes _pause_mode; ///< The current pause mode; Rust's static (s
 void AskExitGame();
 void AskExitToGameMenu();
 
-int openttd_main(std::span<std::string_view> arguments);
+struct OpenTTDByteSpan;
+int openttd_main(std::span<const OpenTTDByteSpan> arguments);
 void HandleExitGameRequest();
 
 void SwitchToMode(SwitchMode new_mode);

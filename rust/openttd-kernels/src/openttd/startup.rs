@@ -7,13 +7,14 @@
 
 //! `openttd_main` of `openttd.cpp` from the end of its options, and `AfterNewGRFScan`.
 
-use super::options::{self, Options, Parsed};
+use super::options::{self, Argument, Options, Parsed};
 use super::{shutdown, startup_services};
 use crate::base_media_base::Set;
 use crate::base_media_func::BaseMedia;
 use crate::base_media_graphics::{BlitterType, GraphicsSet, INI_DATA, get_or_create_extra_config};
 use crate::base_media_music::{BASE_MUSIC_INI_SET, MusicSet};
 use crate::base_media_sounds::{BASE_SOUNDS_INI_SET, SoundsSet};
+use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug, format};
 use crate::driver::{
     self, CUR_RESOLUTION, DriverType, INI_BLITTER, INI_MUSICDRIVER, INI_SOUNDDRIVER,
@@ -82,7 +83,7 @@ impl Default for AfterNewGrfScan {
 impl AfterNewGrfScan {
     /// `OnNewGRFsScanned`.
     #[expect(unsafe_code, reason = "a store of the serialized bind list")]
-    pub(crate) fn on_newgrfs_scanned(&self, session: &Session<'_>) -> Outcome {
+    fn on_newgrfs_scanned(&self, session: &Session<'_>) -> Outcome {
         reset_grf_config(false);
 
         tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::Scenario));
@@ -146,10 +147,20 @@ impl AfterNewGrfScan {
             session.load_intro_game(true)?;
             set_switch_mode(SwitchMode::SM_NONE);
 
-            (startup_services().network_client_connect_game)(
+            let network = session.services().network();
+            let work = session.actions();
+            crate::network_lifecycle::connect_in_frame(
+                network.lifecycle,
+                network,
+                session.frame(),
                 ByteSpan::of(&self.connection_string),
-                ByteSpan::of(&self.join_server_password),
+                CompanyID::COMPANY_NEW_COMPANY,
+                &self.join_server_password,
+                work,
             );
+            if work.pending() {
+                return Err(());
+            }
         }
         Ok(())
     }
@@ -297,7 +308,7 @@ fn select_audio_set<T: Set>(
 /// arguments passed to the application. Returns 0 when there is no error; `Err` where a script or a
 /// load raised, or a map save interrupts the shutdown, and the frame's owner goes on.
 #[expect(unsafe_code, reason = "a store to the screen")]
-fn openttd_main(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
+fn openttd_main(session: &Session<'static>, arguments: &[Argument]) -> Outcome<i32> {
     let s = session.services();
     let startup = startup_services();
     super::register_simulation_timers(s);
@@ -328,7 +339,7 @@ fn openttd_main(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32>
         scanner,
     } = options;
 
-    options::determine_paths(arguments[0], only_local_path);
+    options::determine_paths(arguments[0].as_ref(), only_local_path);
     scan_base_sets();
 
     if dedicated {
@@ -427,7 +438,9 @@ fn openttd_main(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32>
     session.load_intro_game(false)?;
 
     /* The NewGRF scan now has control over the scanner. */
-    crate::session::request_newgrf_scan(Some(crate::session::ScanRequest::Start(scanner)));
+    crate::session::request_newgrf_scan(Some(crate::session::ScanRequest::Rust(Box::new(
+        move |session| scanner.on_newgrfs_scanned(session),
+    ))));
 
     (startup.main_loop)();
 
@@ -445,14 +458,10 @@ fn openttd_main(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32>
 unsafe extern "C" fn openttd_rust_main(
     s: &'static crate::session::Services,
     frame: *mut crate::session::Frame,
-    arguments: *const ByteSpan,
+    arguments: *const Argument,
     count: usize,
 ) -> i32 {
     // SAFETY: This function's contract.
-    let arguments: Vec<&[u8]> = unsafe { crate::services::ffi_slice(arguments, count) }
-        .iter()
-        // SAFETY: As above.
-        .map(|argument| unsafe { argument.bytes() })
-        .collect();
-    openttd_main(&Session::new(s, frame), &arguments).unwrap_or(0)
+    let arguments = unsafe { crate::services::ffi_slice(arguments, count) };
+    openttd_main(&Session::new(s, frame), arguments).unwrap_or(0)
 }

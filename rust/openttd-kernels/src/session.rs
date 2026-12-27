@@ -39,7 +39,6 @@ use crate::network_action::{Actions, Resume};
 use crate::network_client::MapReader;
 use crate::network_command::CommandCallback;
 use crate::openttd::autosave::change_autosave_frequency;
-use crate::openttd::startup::AfterNewGrfScan;
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::{self, Operation, file_to_saveload};
@@ -91,12 +90,15 @@ pub struct NewGRFScanCallback {
     _private: [u8; 0],
 }
 
+/// What a scan request of Rust runs after the scan.
+type ScanCallback = dyn FnOnce(&Session<'_>) -> Outcome;
+
 /// The callback of a scan request.
 pub(crate) enum ScanRequest {
     /// A C++ callback.
     Native(NonNull<NewGRFScanCallback>),
-    /// What the first scan starts.
-    Start(Box<AfterNewGrfScan>),
+    /// A callback of Rust, which runs once.
+    Rust(Box<ScanCallback>),
 }
 
 /// The parameters of `SafeLoad` that say what to load.
@@ -1510,7 +1512,7 @@ impl<'a> Session<'a> {
                     ScanRequest::Native(callback) => {
                         (s.newgrfs_scanned)(self.frame, callback.as_ptr())
                     }
-                    ScanRequest::Start(scan) => scan.on_newgrfs_scanned(self).is_ok(),
+                    ScanRequest::Rust(callback) => callback(self).is_ok(),
                 }
             });
             complete(crate::newgrf_config::scan_newgrf_files(on_scanned))?;

@@ -563,16 +563,41 @@ pub(crate) fn reconnect(
     frame: *mut crate::session::Frame,
     work: Actions,
 ) {
-    let password = (s.connect_text_begin)(frame, false);
-    let resolved = (s.connect_text_begin)(frame, true);
     /* This means that we want to reconnect to the last host
      * We do this here, because it means that the network is really closed */
+    let last_joined = crate::owned_bytes::span(&settings_client().network.last_joined);
+    connect_in_frame(
+        s,
+        f,
+        frame,
+        last_joined,
+        CompanyID::COMPANY_SPECTATOR,
+        b"",
+        work,
+    );
+}
+
+/// `NetworkClientConnectGame` for a caller in Rust, with its native strings in `frame`. Where
+/// `work` is pending after it, the frame's owner goes on.
+pub(crate) fn connect_in_frame(
+    s: &Services,
+    f: &FrameServices,
+    frame: *mut crate::session::Frame,
+    connection_string: ByteSpan,
+    default_company: CompanyID,
+    join_server_password: &[u8],
+    work: Actions,
+) {
+    let password = (s.connect_text_begin)(frame, false);
+    let resolved = (s.connect_text_begin)(frame, true);
+    // SAFETY: `password` is the frame's live, empty string.
+    unsafe { append(password, join_server_password) };
     connect_game(
         s,
         f,
         ConnectGame {
-            connection_string: crate::owned_bytes::span(&settings_client().network.last_joined),
-            default_company: CompanyID::COMPANY_SPECTATOR,
+            connection_string,
+            default_company,
             join_server_password: password,
             resolved,
         },

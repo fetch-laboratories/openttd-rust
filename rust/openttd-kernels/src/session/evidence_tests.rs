@@ -384,19 +384,25 @@ fn a_scan_request_waits_for_the_one_before_it() {
     let session = Session::new(&services, std::ptr::null_mut());
     super::set_game_mode(crate::openttd::GameMode::GM_MENU);
 
-    for count in 1..=2 {
+    // The callback of Rust checks and counts what `scanned` does.
+    let rust = || {
+        ScanRequest::Rust(Box::new(|session: &Session<'_>| {
+            super::complete(scanned(session.frame(), NonNull::dangling().as_ptr()))
+        }))
+    };
+    let native = || ScanRequest::Native(NonNull::dangling());
+    for (count, request) in [(1, native()), (2, rust()), (3, native())] {
         set_exit_game(false);
-        assert!(request_newgrf_scan(Some(ScanRequest::Native(
-            NonNull::dangling()
-        ))));
-        assert!(!request_newgrf_scan(Some(ScanRequest::Start(
-            Box::default()
-        ))));
+        assert!(request_newgrf_scan(Some(request)));
+        assert!(!request_newgrf_scan(Some(rust())));
+        assert!(!request_newgrf_scan(Some(native())));
         assert!(!request_newgrf_scan(None));
         assert_eq!(session.game_loop(), Ok(()));
         assert_eq!(SCANNED.load(Ordering::Relaxed), count);
     }
-    assert!(request_newgrf_scan(Some(
-        ScanRequest::Start(Box::default())
-    )));
+    // A scan without a callback runs none of those before it.
+    set_exit_game(true);
+    assert!(request_newgrf_scan(None));
+    assert_eq!(session.game_loop(), Ok(()));
+    assert_eq!(SCANNED.load(Ordering::Relaxed), 3);
 }
