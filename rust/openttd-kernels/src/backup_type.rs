@@ -108,7 +108,8 @@ impl Drop for CompanyBackup {
 
 /// `AutoRestoreBackup<DrawPixelInfo *>` of `_cur_dpi`: restores it when it goes out of scope.
 #[must_use]
-pub(crate) struct CurDpiBackup {
+#[derive(Debug)]
+pub struct CurDpiBackup {
     /// The backed-up value.
     original_value: *mut DrawPixelInfo,
 }
@@ -116,7 +117,7 @@ pub(crate) struct CurDpiBackup {
 impl CurDpiBackup {
     /// `AutoRestoreBackup(_cur_dpi, new_value)`: backup variable and switch to new value, a record
     /// that outlives the backup.
-    pub(crate) fn with(new_value: *mut DrawPixelInfo) -> Self {
+    pub fn with(new_value: *mut DrawPixelInfo) -> Self {
         Self {
             original_value: replace_cur_dpi(new_value),
         }

@@ -337,7 +337,7 @@ pub(crate) fn snd_play_fx(sound: SoundID) {
 }
 
 /// `SndClickBeep`: play a beep sound for a click event if enabled in settings.
-pub(crate) fn snd_click_beep() {
+pub fn snd_click_beep() {
     if settings_client().sound.click_beep.get() {
         snd_play_fx(SoundFx::SND_15_BEEP.into());
     }

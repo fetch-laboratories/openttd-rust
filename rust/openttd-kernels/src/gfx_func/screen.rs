@@ -105,6 +105,8 @@ loads! {
     ctrl_pressed: bool = CTRL_PRESSED;
     /// `_gui_zoom`: GUI zoom level.
     gui_zoom: ZoomLevel = GUI_ZOOM;
+    /// `_left_button_clicked`: is left mouse button clicked?
+    left_button_clicked: bool = LEFT_BUTTON_CLICKED;
 }
 loads! {
     pub(crate),
@@ -118,8 +120,6 @@ loads! {
     fullscreen: bool = FULLSCREEN;
     /// `_gui_scale`: GUI scale, 100 is 100%.
     gui_scale: i32 = GUI_SCALE;
-    /// `_left_button_clicked`: is left mouse button clicked?
-    left_button_clicked: bool = LEFT_BUTTON_CLICKED;
     /// `_left_button_down`: is left mouse button pressed?
     left_button_down: bool = LEFT_BUTTON_DOWN;
     /// `_right_button_clicked`: is right mouse button clicked?
@@ -586,7 +586,8 @@ pub(crate) fn mark_whole_screen_dirty() {
 /// `area` is relative to the current `_cur_dpi`. This will most likely be the offset from the
 /// calling window coordinates. `None` if the requested rectangle is not possible with the
 /// current dpi pointer.
-pub(crate) fn fill_draw_pixel_info(area: Rect) -> Option<DrawPixelInfo> {
+#[must_use]
+pub fn fill_draw_pixel_info(area: Rect) -> Option<DrawPixelInfo> {
     let o = cur_dpi();
     let mut width = rect_width(area.left, area.right);
     let mut height = rect_height(area.top, area.bottom);

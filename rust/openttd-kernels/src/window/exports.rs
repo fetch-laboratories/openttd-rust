@@ -224,16 +224,6 @@ pub extern "C" fn openttd_rust_window_disable_all_widget_highlight(w: *mut Windo
     WindowRef::new(w).disable_all_widget_highlight();
 }
 
-/// `Window::FindChildWindow`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_window_find_child_window(
-    w: *const WindowRecord,
-    wc: WindowClass,
-) -> NativeWindow {
-    NativeWindow::from_window(WindowRef::new(w.cast_mut()).find_child_window(wc))
-}
-
 /// `Window::HandleButtonClick`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

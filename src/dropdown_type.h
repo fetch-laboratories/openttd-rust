@@ -16,17 +16,23 @@
 #include "gfx_type.h"
 #include "palette_func.h"
 #include "window_gui.h"
+#include "rust/call_ffi.h"
+
+#include "abi-record-dropdown.h"
+extern "C" {
+/* The items of a list are given up to Rust. */
+void OPENTTD_RUST_CALL openttd_rust_replace_drop_down_list(OpenTTDWindow *parent, const OpenTTDDropDownItems *items, const int32_t *selected_result);
+void OPENTTD_RUST_CALL openttd_rust_show_drop_down_list(OpenTTDWindow *w, const OpenTTDDropDownItems *items, int32_t selected, int32_t button, uint32_t width, uint8_t options);
+void OPENTTD_RUST_CALL openttd_rust_show_drop_down_list_at(OpenTTDWindow *w, const OpenTTDDropDownItems *items, int32_t selected, int32_t button, const Rect *wi_rect, uint8_t wi_colour, uint8_t options);
+void OPENTTD_RUST_CALL openttd_rust_show_drop_down_menu(OpenTTDWindow *w, const OpenTTDDropDownMenu *menu);
+}
 
 /**
  * Base list item class from which others are derived.
  */
-class DropDownListItem {
+class DropDownListItem : public OpenTTDDropDownListItem {
 public:
-	int result; ///< Result value to return to window on selection.
-	bool masked; ///< Masked and unselectable item.
-	bool shaded; ///< Shaded item, affects text colour.
-
-	explicit DropDownListItem(int result, bool masked = false, bool shaded = false) : result(result), masked(masked), shaded(shaded) {}
+	explicit DropDownListItem(int result, bool masked = false, bool shaded = false) : OpenTTDDropDownListItem{result, masked, shaded} {}
 	virtual ~DropDownListItem() = default;
 
 	virtual bool Selectable() const { return true; }

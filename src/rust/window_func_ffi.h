@@ -64,7 +64,6 @@ void OPENTTD_RUST_CALL openttd_rust_window_close_child_window_by_id(const OpenTT
 void OPENTTD_RUST_CALL openttd_rust_window_close_child_windows(const OpenTTDWindow *w, WindowClass wc);
 void OPENTTD_RUST_CALL openttd_rust_window_create_nested_tree(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_disable_all_widget_highlight(OpenTTDWindow *w);
-Window *OPENTTD_RUST_CALL openttd_rust_window_find_child_window(const OpenTTDWindow *w, WindowClass wc);
 void OPENTTD_RUST_CALL openttd_rust_window_finish_init_nested(OpenTTDWindow *w, int32_t window_number);
 void OPENTTD_RUST_CALL openttd_rust_window_handle_button_click(OpenTTDWindow *w, int32_t widget);
 void OPENTTD_RUST_CALL openttd_rust_window_init_nested(OpenTTDWindow *w, int32_t window_number);

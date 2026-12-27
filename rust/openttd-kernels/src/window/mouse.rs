@@ -179,6 +179,14 @@ impl WindowRef {
         self.root()?.get_widget_from_pos(pt.x, pt.y)
     }
 
+    /// `GetWidgetFromPos`: returns the index for the widget located at the given position relative to
+    /// the window. It includes all widget-corner pixels as well. A widget index, or -1 if no widget
+    /// was found.
+    #[must_use]
+    pub fn get_widget_from_pos(self, pt: Point) -> WidgetID {
+        self.widget_from_pos(pt).map_or(-1, WidgetRef::index)
+    }
+
     /// `HandleButtonClick`: do all things to make a button look clicked and mark it to be unclicked
     /// in a few ticks.
     pub(crate) fn handle_button_click(self, widget: WidgetID) {

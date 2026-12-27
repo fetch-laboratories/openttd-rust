@@ -988,7 +988,11 @@ pub struct WindowRef(NonNull<WindowRecord>);
 
 impl WindowRef {
     /// The window at an address, which is not null.
-    pub(crate) const fn new(window: *mut WindowRecord) -> Self {
+    ///
+    /// # Panics
+    /// The address is null.
+    #[must_use]
+    pub const fn new(window: *mut WindowRecord) -> Self {
         Self::from_ptr(window).expect("a widget is sized, drawn and clicked in a window")
     }
 
@@ -1008,19 +1012,19 @@ impl WindowRef {
     record_accessors! {
         self => self.0.as_ptr();
         /// x position of left edge of the window
-        both left, set_left: i32;
+        @public both left, set_left: i32;
         /// y position of top edge of the window
-        both top, set_top: i32;
+        @public both top, set_top: i32;
         /// width of the window (number of pixels to the right in x direction)
         both width, set_width: i32;
         /// Height of the window (number of pixels down in y direction)
-        both height, set_height: i32;
+        @public both height, set_height: i32;
         /// Window number within the window class
         @public both window_number, set_window_number: WindowNumber;
         /// Window class
         both window_class, set_window_class: WindowClass;
         /// Window flags
-        both flags, set_flags: WindowFlags;
+        @public both flags, set_flags: WindowFlags;
         /// Set if window has been resized.
         both scheduled_resize, set_scheduled_resize: bool;
         /// The owner of the content shown in this window.
@@ -1055,7 +1059,8 @@ impl WindowRef {
     /// `GetWidget`: get the nested widget with a number from the nested widget tree, if it is
     /// instantiated.
     #[expect(unsafe_code, reason = "names a member of the live record")]
-    pub(crate) fn widget(self, widnum: WidgetID) -> Option<WidgetRef> {
+    #[must_use]
+    pub fn widget(self, widnum: WidgetID) -> Option<WidgetRef> {
         // SAFETY: The module's contract; naming the member forms no reference.
         find_widget(unsafe { &raw const (*self.as_ptr()).widget_lookup }, widnum)
     }
@@ -1084,7 +1089,11 @@ impl WindowRef {
     }
 
     /// `GetWidget<NWidgetCore>`, of a widget that the window has.
-    fn core_widget(self, widnum: WidgetID) -> WidgetRef {
+    ///
+    /// # Panics
+    /// The window has no such widget.
+    #[must_use]
+    pub fn core_widget(self, widnum: WidgetID) -> WidgetRef {
         let widget = self.widget(widnum).expect("the window has the widget");
         native_assert!(widget.widget_class().is_core());
         widget
@@ -1117,13 +1126,28 @@ impl WindowRef {
 
     /// `w->parent`: the parent window, if there is one.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn parent(self) -> Option<Self> {
+    #[must_use]
+    pub fn parent(self) -> Option<Self> {
         read_field!(self.as_ptr(), parent).window()
     }
 
+    /// `w->parent = parent`.
+    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
+    pub fn set_parent(self, parent: Self) {
+        write_field!(
+            self.as_ptr(),
+            parent,
+            NativeWindow::from_window(Some(parent))
+        );
+    }
+
     /// `w->window_desc`: window description.
+    ///
+    /// # Panics
+    /// The window has no description.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn window_desc(self) -> WindowDescRef {
+    #[must_use]
+    pub fn window_desc(self) -> WindowDescRef {
         WindowDescRef::from_ptr(read_field!(self.as_ptr(), window_desc))
             .expect("every window has a description")
     }
@@ -1339,8 +1363,31 @@ impl WindowRef {
     /// `OnDropdownSelect`: a dropdown option associated to this window has been selected. `widget`
     /// is the button that the dropdown is associated with, and `index` the element that is
     /// selected.
-    pub(crate) fn on_dropdown_select(self, widget: WidgetID, index: i32, click_result: i32) {
+    pub fn on_dropdown_select(self, widget: WidgetID, index: i32, click_result: i32) {
         (self.callbacks().on_dropdown_select)(self.as_ptr(), widget, index, click_result);
+    }
+
+    /// `OnDropdownClose`: a dropdown window associated to this window has been closed. `pt` is the
+    /// point inside the window the mouse resides on after closure, and `instant_close` whether the
+    /// dropdown was configured to close on mouse up.
+    pub fn on_dropdown_close(
+        self,
+        pt: Point,
+        widget: WidgetID,
+        index: i32,
+        click_result: i32,
+        instant_close: bool,
+    ) {
+        let close = self.callbacks().on_dropdown_close;
+        let instant_close = instant_close.into();
+        close(
+            self.as_ptr(),
+            pt,
+            widget,
+            index,
+            click_result,
+            instant_close,
+        );
     }
 
     /// `UpdateWidgetSize`: update size and resize step of a widget in the window.
@@ -1368,7 +1415,7 @@ impl WindowRef {
 
     /// `FindWindowPlacementAndResize`: resize window towards the default size, and move it where
     /// it is visible.
-    pub(crate) fn find_window_placement_and_resize(
+    pub fn find_window_placement_and_resize(
         self,
         def_width: i32,
         def_height: i32,
