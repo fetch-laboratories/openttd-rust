@@ -241,6 +241,8 @@ pub const SPR_RAIL_SINGLE_EAST: SpriteID = 1009;
 pub const SPR_RAIL_SINGLE_WEST: SpriteID = 1010;
 /// `SPR_RAIL_TRACK_Y`.
 pub const SPR_RAIL_TRACK_Y: SpriteID = 1011;
+/// `SPR_RAIL_TRACK_X`.
+pub const SPR_RAIL_TRACK_X: SpriteID = 1012;
 /// `SPR_RAIL_TRACK_BASE`.
 pub const SPR_RAIL_TRACK_BASE: SpriteID = 1018;
 /// `SPR_RAIL_TRACK_N_S`.
@@ -814,6 +816,24 @@ pub const SPR_HEDGE_BUSHES_WITH_GATE: SpriteID = 4096;
 pub const SPR_HEDGE_FENCE: SpriteID = 4102;
 /// `SPR_HEDGE_STONE`.
 pub const SPR_HEDGE_STONE: SpriteID = 4120;
+
+/* Rail tiles. */
+/// `SPR_ORIGINAL_SIGNALS_BASE`.
+pub const SPR_ORIGINAL_SIGNALS_BASE: SpriteID = 1275;
+/// `SPR_RAIL_DEPOT_NE`.
+pub const SPR_RAIL_DEPOT_NE: SpriteID = 1067;
+/// `SPR_RAIL_DEPOT_NW`.
+pub const SPR_RAIL_DEPOT_NW: SpriteID = 1068;
+/// `SPR_RAIL_DEPOT_SE_1`.
+pub const SPR_RAIL_DEPOT_SE_1: SpriteID = 1063;
+/// `SPR_RAIL_DEPOT_SE_2`.
+pub const SPR_RAIL_DEPOT_SE_2: SpriteID = 1064;
+/// `SPR_RAIL_DEPOT_SW_1`.
+pub const SPR_RAIL_DEPOT_SW_1: SpriteID = 1065;
+/// `SPR_RAIL_DEPOT_SW_2`.
+pub const SPR_RAIL_DEPOT_SW_2: SpriteID = 1066;
+/// `SPR_TRACK_FENCE_FLAT_X`.
+pub const SPR_TRACK_FENCE_FLAT_X: SpriteID = 1301;
 
 /* Water-related sprites. */
 /// `SPR_CANAL_DIKES_BASE`.

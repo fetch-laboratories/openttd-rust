@@ -88,6 +88,7 @@ use crate::gfx_type::{DrawPixelInfo, SubSprite};
 use crate::landscape::{inverse_remap_coords, remap_coords};
 use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
+use crate::rail_cmd::draw::draw_tile_track;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
@@ -337,6 +338,7 @@ fn get_viewport_y(world: &World<'_>, tile: Point) -> i32 {
 fn draw_tile(world: &World<'_>, tile_type: TileType) {
     match tile_type {
         TileType::MP_CLEAR => draw_tile_clear(world, &cur_ti()),
+        TileType::MP_RAILWAY => draw_tile_track(world, &mut cur_ti()),
         TileType::MP_TREES => draw_tile_trees(world, &cur_ti()),
         TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
         TileType::MP_VOID => draw_tile_void(&cur_ti()),

@@ -154,6 +154,25 @@ fn sprite_layout_palette_transform(
     }
 }
 
+/// `GroundSpritePaletteTransform`: applies `PALETTE_MODIFIER_COLOUR` to a palette entry of a ground
+/// sprite.
+///
+/// Note: Not usable for OTTD internal spritelayouts from `table/xxx_land.h` as
+/// `PALETTE_MODIFIER_TRANSPARENT` is only set when to use the default palette.
+///
+/// The parameters are those of [`sprite_layout_palette_transform`].
+pub(crate) fn ground_sprite_palette_transform(
+    image: SpriteID,
+    pal: PaletteID,
+    default_pal: PaletteID,
+) -> PaletteID {
+    if has_bit(image, PALETTE_MODIFIER_COLOUR) {
+        if pal == 0 { default_pal } else { pal }
+    } else {
+        PAL_NONE
+    }
+}
+
 /// How the sprites of a sequence are drawn.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TileSeqStyle {
