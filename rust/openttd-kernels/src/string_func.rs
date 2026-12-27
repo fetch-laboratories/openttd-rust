@@ -106,6 +106,12 @@ pub(crate) fn utf8_view(str: &[u8]) -> impl Iterator<Item = (usize, u32)> {
         .map(|position| (position, char_at(str, position)))
 }
 
+/// `Utf8StringLength`: the length of a UTF-8 encoded string in characters, and thus not the number
+/// of bytes that the encoded string contains.
+pub(crate) fn utf8_string_length(str: &[u8]) -> usize {
+    utf8_view(str).count()
+}
+
 /// `IsGarbageCharacter`: test if a unicode character is considered garbage to be skipped.
 fn is_garbage_character(c: u32) -> bool {
     if (u32::from(b'0')..=u32::from(b'9')).contains(&c) {

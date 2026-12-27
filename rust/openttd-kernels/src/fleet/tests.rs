@@ -121,9 +121,6 @@ pub(super) fn finances() -> &'static FinanceServices {
     }
     TABLE.with(|t| *t)
 }
-extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
-    size
-}
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     identity()
 }
@@ -150,7 +147,6 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Services {
     company_identity,
     station_commands,
-    utf8_length,
     ..SHARED
 };
 

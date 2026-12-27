@@ -185,10 +185,6 @@ impl GroupServices {
     fn orders(&self) -> &'static crate::orders::Leaves {
         self.vehicles.orders()
     }
-    /// `Utf8StringLength(text)`.
-    fn utf8_length(&self, text: &[u8]) -> usize {
-        (self.shared().utf8_length)(text.as_ptr(), text.len())
-    }
     /// `Engine::Get(engine)`.
     pub(crate) fn engine(&self, engine: EngineID) -> crate::vehicle::EngineRef {
         let capabilities = self.vehicles.newgrf().capabilities;
@@ -786,7 +782,7 @@ pub(crate) fn cmd_alter_group(
         /* Rename group */
         let reset = text.is_empty();
 
-        if !reset && w.utf8_length(text) >= MAX_LENGTH_GROUP_NAME_CHARS {
+        if !reset && crate::string_func::utf8_string_length(text) >= MAX_LENGTH_GROUP_NAME_CHARS {
             return cmd_error(cost);
         }
 

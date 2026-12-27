@@ -134,7 +134,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
 	.station_pool = &_station_pool.descriptor,
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
-	.utf8_length = RustUtf8Length,
 	.vehicle_pool = &_vehicle_pool.descriptor,
 	.vehicles = []() noexcept { return &GetRustVehicleServices(); },
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },

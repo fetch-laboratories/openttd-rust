@@ -1281,9 +1281,7 @@ impl Ctx<'_> {
         let text = args.text;
         let reset = text.size == 0;
         if !reset {
-            if (self.shared.utf8_length)(text.data, text.size)
-                >= crate::station_type::MAX_LENGTH_STATION_NAME_CHARS
-            {
+            if text.utf8_string_length() >= crate::station_type::MAX_LENGTH_STATION_NAME_CHARS {
                 return crate::command_func::cmd_error(out);
             }
             // `IsUniqueStationName`.

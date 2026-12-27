@@ -562,7 +562,6 @@ impl<'a> Founding<'a> {
         // SAFETY: The caller's contract; the live scratch and result.
         unsafe {
             names::generate_town_name(
-                self.shared,
                 crate::random_func::random_stream(),
                 result,
                 &raw const parameters,
@@ -707,23 +706,15 @@ pub(crate) unsafe fn cmd_found_town(
     if text.size == 0 {
         // If supplied name is empty, townnameparts has to generate unique automatic name.
         // SAFETY: `par` lives for the call; no scratch set is given.
-        if !unsafe {
-            names::verify_town_name(
-                f.shared,
-                townnameparts,
-                &raw const par,
-                std::ptr::null_mut(),
-            )
-        } {
+        if !unsafe { names::verify_town_name(townnameparts, &raw const par, std::ptr::null_mut()) }
+        {
             w::hit(w::TOWN_DUPLICATE);
             observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
             return (0, TownID::Invalid);
         }
     } else {
         // If name is not empty, it has to be unique custom name.
-        if observed!((f.shared.utf8_length)(text.data, text.size))
-            >= MAX_LENGTH_TOWN_NAME_CHARS as usize
-        {
+        if text.utf8_string_length() >= MAX_LENGTH_TOWN_NAME_CHARS as usize {
             return (0, TownID::Invalid);
         }
         // SAFETY: The caller's text lives for the call.
@@ -1036,9 +1027,7 @@ pub(crate) unsafe fn cmd_rename_town(
         return;
     };
     if text.size != 0 {
-        if observed!((f.shared.utf8_length)(text.data, text.size))
-            >= MAX_LENGTH_TOWN_NAME_CHARS as usize
-        {
+        if text.utf8_string_length() >= MAX_LENGTH_TOWN_NAME_CHARS as usize {
             return;
         }
         // SAFETY: The caller's text lives for the call.

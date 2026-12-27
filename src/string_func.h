@@ -51,8 +51,6 @@ struct CaseInsensitiveComparator {
 
 bool IsValidChar(char32_t key, CharSetFilter afilter);
 
-size_t Utf8StringLength(std::string_view str);
-
 /**
  * Is the given character a lead surrogate code point?
  * @param c The character to test.

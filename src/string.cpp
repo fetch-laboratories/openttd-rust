@@ -235,18 +235,6 @@ bool StrContainsIgnoreCase(std::string_view str, std::string_view value)
 }
 
 /**
- * Get the length of an UTF-8 encoded string in number of characters
- * and thus not the number of bytes that the encoded string contains.
- * @param s The string to get the length for.
- * @return The length of the string in characters.
- */
-size_t Utf8StringLength(std::string_view str)
-{
-	Utf8View view(str);
-	return std::distance(view.begin(), view.end());
-}
-
-/**
  * Only allow certain keys. You can define the filter to be used. This makes
  *  sure no invalid keys can get into an editbox, like BELL.
  * @param key character to be checked

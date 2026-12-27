@@ -24,7 +24,7 @@ use crate::os::get_clipboard_contents;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::string_base::{END, IterType, StringIterator};
-use crate::string_func::{is_valid_char, utf8_view};
+use crate::string_func::{is_valid_char, utf8_string_length, utf8_view};
 use crate::string_type::{CharSetFilter, StringValidationSettings};
 use crate::string_validation::make_valid;
 use crate::utf8;
@@ -103,11 +103,6 @@ const CTRL_RIGHT: WindowKeyCodes = WindowKeyCodes::WKC_CTRL.with(WindowKeyCodes:
 )]
 const fn short(value: usize) -> u16 {
     value as u16
-}
-
-/// `Utf8StringLength`: the number of characters, cut as the original's casts cut it.
-fn utf8_string_length(str: &[u8]) -> u16 {
-    short(utf8_view(str).count())
 }
 
 /// The text of a key that pastes, for [`Textbuf::handle_key_press`]: `GetClipboardContents()`, and
@@ -234,7 +229,9 @@ impl Textbuf {
         let deleted = if backspace && !word {
             1
         } else {
-            utf8_string_length(&self.buf[start..end.min(self.buf.len())])
+            short(utf8_string_length(
+                &self.buf[start..end.min(self.buf.len())],
+            ))
         };
         self.chars = self.chars.wrapping_sub(deleted);
 
@@ -354,7 +351,9 @@ impl Textbuf {
 
         /* Strip marked characters from buffer. */
         let (start, end) = (usize::from(from), usize::from(to));
-        let deleted = utf8_string_length(&self.buf[start..end.min(self.buf.len())]);
+        let deleted = short(utf8_string_length(
+            &self.buf[start..end.min(self.buf.len())],
+        ));
         self.chars = self.chars.wrapping_sub(deleted);
         self.erase(start, end - start);
 
@@ -555,7 +554,7 @@ impl Textbuf {
     /// the count of characters in the string as well as the width in pixels. Useful when copying
     /// in a larger amount of text at once.
     pub(crate) fn update_size(&mut self) {
-        self.chars = utf8_string_length(&self.buf).wrapping_add(1); // terminating zero
+        self.chars = short(utf8_string_length(&self.buf) + 1); // terminating zero
         native_assert!(self.buf.len() < usize::from(self.max_bytes));
         native_assert!(self.chars <= self.max_chars);
 

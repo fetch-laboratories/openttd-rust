@@ -51,11 +51,11 @@ use crate::script_host;
 use crate::script_object::{self, CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
-use crate::services::{ByteSpan, Services};
+use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_table::CmdChangeCompanySetting;
 use crate::settings_type::settings_game;
-use crate::signs_cmd::utf8_string_length;
+use crate::string_func::utf8_string_length;
 use crate::tile_type::TileIndex;
 
 /// `ScriptCompany::CompanyID`: different constants related to `CompanyID`.
@@ -196,11 +196,7 @@ pub(crate) fn is_mine(shared: &Services, company: CompanyID) -> bool {
 
 /// The preconditions `SetName` and `SetPresidentName` share after the company mode: the decoded
 /// text, or `None` where one failed.
-fn enforce_name(
-    shared: &Services,
-    name: &TextInput,
-    max_chars: usize,
-) -> Result<Option<Vec<u8>>, FatalError> {
+fn enforce_name(name: &TextInput, max_chars: usize) -> Result<Option<Vec<u8>>, FatalError> {
     if !enforce_precondition(!name.is_null()) {
         return Ok(None);
     }
@@ -209,7 +205,7 @@ fn enforce_name(
         return Ok(None);
     }
     if !enforce_precondition_custom_error(
-        utf8_string_length(shared, ByteSpan::of(&text)) < max_chars,
+        utf8_string_length(&text) < max_chars,
         ScriptErrorType::ERR_PRECONDITION_STRING_TOO_LONG,
     ) {
         return Ok(None);
@@ -226,7 +222,7 @@ pub(crate) fn set_name(
     if !enforce_company_mode_valid(shared) {
         return Ok(false);
     }
-    let Some(text) = enforce_name(shared, name, MAX_LENGTH_COMPANY_NAME_CHARS)? else {
+    let Some(text) = enforce_name(name, MAX_LENGTH_COMPANY_NAME_CHARS)? else {
         return Ok(false);
     };
 
@@ -243,7 +239,7 @@ pub(crate) fn set_president_name(
     if !enforce_company_mode_valid(shared) {
         return Ok(false);
     }
-    let Some(text) = enforce_name(shared, name, MAX_LENGTH_PRESIDENT_NAME_CHARS)? else {
+    let Some(text) = enforce_name(name, MAX_LENGTH_PRESIDENT_NAME_CHARS)? else {
         return Ok(false);
     };
 
