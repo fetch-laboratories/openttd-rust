@@ -167,6 +167,7 @@ class SessionTests(unittest.TestCase):
                     network_protocol.core, "game_slot", contextlib.nullcontext
                 ),
                 patch.object(network_protocol, "observe_discovery", return_value=[]),
+                patch.object(network_protocol, "observe_ban", return_value=[]),
                 self.assertRaisesRegex(
                     StepExpired, "issuer: missing NET574 ready issuer of 1"
                 ),

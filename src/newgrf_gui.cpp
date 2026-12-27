@@ -11,6 +11,7 @@
 #include "error.h"
 #include "settings_gui.h"
 #include "newgrf.h"
+#include "string_func.h"
 #include "strings_func.h"
 #include "window_func.h"
 #include "gamelog.h"

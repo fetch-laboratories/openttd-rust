@@ -797,7 +797,7 @@ fn server_send_command(
     p.send_uint32(cp.frame);
     p.send_bool(cp.my_cmd);
 
-    packet_send(f, cs, &mut p);
+    packet_send(cs, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -818,7 +818,7 @@ fn client_send_command(
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_COMMAND);
     send_command_packet(&mut p, cp);
 
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 

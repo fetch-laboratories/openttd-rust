@@ -10,62 +10,20 @@
 #include "../settings_type.h"
 #include "../string_func.h"
 #include "../console_internal.h"
-#include "../rust/network_client_ffi.h"
-#include "abi-table-network_client.h"
-#include "../rust/network_command_table.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
-#include "../rust/network_tcp_ffi.h"
-#include "abi-table-network_tcp.h"
 #include "abi-table-network_connection.h"
 #include "abi-table-network_dispatch.h"
-#include "../rust/company_services.h"
-#include "../rust/company_table.h"
 #include "../rust/session_native.hpp"
 
-/** What `recv` returns, and leaves as the system's last error, when there is nothing to read. */
-static intptr_t WouldBlock()
-{
-#ifdef _WIN32
-	WSASetLastError(WSAEWOULDBLOCK);
-#else
-	errno = EWOULDBLOCK;
-#endif
-	return -1;
-}
+/** Connect the socket within this machine to a peer that has sent these bytes and stays (native_test_support.rs). */
+extern "C" void openttd_test_tcp_receive(OpenTTDNetworkTCPSocketHandler *socket, OpenTTDByteSpan bytes) noexcept;
 
-/* Tests supply transport bytes, while production framing, dispatch and cleanup run. */
-static std::span<const uint8_t> fixture_receive_wire;
-static OpenTTDNetworkSocketHandler *fixture_receive_base;
-static Packet *fixture_receive_pending;
-static uint fixture_receive_position;
-static uint8_t ReceiveFixturePacket(const OpenTTDSessionServices &session, OpenTTDNetworkFrameServices network, OpenTTDNetworkGameSocket &game, OpenTTDSessionFrame &frame, Packet &source)
+/** Let the socket receive the packet: production framing, dispatch and cleanup run. */
+static void SendToFixture(OpenTTDNetworkTCPSocketHandler &socket, Packet &source)
 {
 	source.PrepareToSend();
-	fixture_receive_wire = {source.Record()->data, source.Size()};
-	fixture_receive_base = game.base;
-	fixture_receive_pending = nullptr;
-	fixture_receive_position = 0;
-	struct Pending { ~Pending() { delete std::exchange(fixture_receive_pending, nullptr); } } pending;
-	auto tcp = GetRustNetworkTcpServices();
-	tcp.valid = [](const NetworkTCPSocketHandler *) noexcept { return true; };
-	tcp.base_socket = [](NetworkTCPSocketHandler *) noexcept { return fixture_receive_base; };
-	tcp.receive_packet = [](NetworkTCPSocketHandler *) noexcept -> OpenTTDPacketState * { return fixture_receive_pending ? fixture_receive_pending->Record() : nullptr; };
-	tcp.receive_create = [](NetworkTCPSocketHandler *, OpenTTDPacketState *record) noexcept { fixture_receive_pending = new Packet(*record); return fixture_receive_pending->Record(); };
-	tcp.receive_bytes = [](NetworkTCPSocketHandler *, uint8_t *data, size_t size) noexcept -> intptr_t {
-		if (fixture_receive_wire.empty()) return WouldBlock();
-		size_t count = std::min(size, fixture_receive_wire.size());
-		std::copy_n(fixture_receive_wire.data(), count, data);
-		fixture_receive_wire = fixture_receive_wire.subspan(count);
-		return count;
-	};
-	tcp.receive_take = [](NetworkTCPSocketHandler *) noexcept { return std::exchange(fixture_receive_pending, nullptr); };
-	tcp.packet_record = [](Packet *packet) noexcept { fixture_receive_position = packet->Record()->position; return packet->Record(); };
-	network.tcp = &tcp;
-	if (network.command == nullptr) network.command = &GetRustNetworkCommandServices();
-	if (network.dispatch == nullptr) network.dispatch = &GetRustNetworkDispatchServices();
-	tcp.now = []() noexcept -> int64_t { return 0; };
-	return openttd_rust_network_receive_packets(&session, &network, &game, &frame);
+	openttd_test_tcp_receive(&socket, {source.Record()->data, source.Size()});
 }
 
 /** The console command `exec`, which throws: no game registers its own in this program. */
@@ -74,33 +32,31 @@ static bool ThrowingExec(std::span<std::string_view>) { throw 574; }
 TEST_CASE("Network ack - console exception stops before token consumption")
 {
 	IConsole::CmdRegister("exec", ThrowingExec);
-	OpenTTDNetworkFrameServices network{};
-	class Socket : public NetworkSocketHandler {} socket;
+	auto network = GetRustNetworkFrameServices();
+	NetworkTCPSocketHandler socket;
 	Packet packet(&socket, PACKET_CLIENT_ACK);
 	packet.Send_uint32(GetRustNetworkFrameState().frame_counter);
 	OpenTTDSessionServices session = GetRustSessionServices();
 	OpenTTDNetworkGameSocket game{};
 	game.status = 8; // Server STATUS_PRE_ACTIVE.
 	game.role = 1;
-	game.base = &socket;
+	game.base = &socket.handler;
+	game.tcp = &socket;
 	OpenTTDNetworkSocketSync sync{};
 	game.sync = &sync;
 	sync.receive_limit = COMPAT_MTU;
 	sync.last_frame = 123;
 	sync.last_frame_server = 456;
 	OpenTTDSessionFrame frame;
-	CHECK(ReceiveFixturePacket(session, network, game, frame, packet) == 0);
-	CHECK(fixture_receive_position == 7); // The missing token was never consumed.
+	SendToFixture(socket, packet);
+	CHECK(openttd_rust_network_receive_packets(&session, &network, &game, &frame) == 0);
+	CHECK_FALSE(socket.HasClientQuit()); // Reading the missing token would mark it so.
 	CHECK(game.status == 9); // Server STATUS_ACTIVE.
 	CHECK(sync.last_token_frame == GetRustNetworkFrameState().frame_counter);
 	CHECK(sync.last_frame == 123);
 	CHECK(sync.last_frame_server == 456);
 	CHECK_THROWS_AS(frame.Rethrow(), int);
 }
-
-static Packet *tcp_receive_packet;
-static std::vector<uint8_t> tcp_input;
-static size_t tcp_read_position;
 
 TEST_CASE("Network authentication - server adapters report usability and the active method name")
 {
@@ -127,9 +83,7 @@ TEST_CASE("Network authentication - server adapters report usability and the act
 	}
 }
 
-static OpenTTDNetworkSocketHandler *dispatch_base;
-static uint dispatch_creates, dispatch_deletes, dispatch_closes, dispatch_position;
-static bool dispatch_previous_live;
+/* What throws nothing is a Rust test (network_dispatch.rs). */
 TEST_CASE("Network game receive - encrypted dispatch preserves consumption and native unwind")
 {
 	NetworkSocketHandler handshake;
@@ -156,123 +110,37 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 
 	IConsole::CmdRegister("exec", ThrowingExec);
 	RustBytesAssign(_settings_client.network.rcon_password, "574");
-	struct Case { uint8_t type, status, role; bool quit, throws; uint8_t result, consumed, waiting, closes; int64_t timestamp; size_t limit, remaining; uint16_t command = 71; uint8_t callback = 0; size_t queued = 0; };
-	const Case cases[]{
-		{PACKET_SERVER_WAIT, 6, 0, false, false, 0, 20, 42, 0, 321, 0, 0},
-		{PACKET_SERVER_COMMAND, 8, 0, false, false, 0, 34, 17, 0, 321, 0, 0, 327, 0, 1}, // command 327 narrows to CMD_PAUSE
-		{PACKET_SERVER_COMMAND, 0, 0, false, false, 5, 19, 17, 0, 321, 0, 0},
-		{PACKET_SERVER_COMMAND, 8, 0, false, false, 5, 27, 17, 0, 321, 0, 0, 255}, // invalid ID still consumes frame/my_cmd
-		{PACKET_SERVER_COMMAND, 8, 0, false, false, 5, 34, 17, 0, 321, 0, 0, 71, 255},
-		{PACKET_SERVER_WAIT, 0, 0, false, false, 5, 19, 17, 0, 321, 0, 0},
-		{255, 0, 2, false, false, 5, 19, 17, 1, 321, 0, 0},
-		{PACKET_SERVER_WAIT, 0, 2, true, false, 5, 18, 17, 1, 77, 0, 0},
-		{PACKET_CLIENT_RCON, 9, 1, false, true, 0, 28, 17, 0, 321, 100, 72}, // the command "exec" throws
-		{PACKET_SERVER_WAIT, 0, 1, false, false, 0, 0, 17, 0, 77, 0, 0},
-		{PACKET_SERVER_WAIT, 0, 1, false, false, 5, 19, 17, 0, 321, 1, std::numeric_limits<size_t>::max() - 18},
-	};
-	for (const auto &test : cases) {
-		CAPTURE(test.type, test.status, test.quit, test.throws);
-		NetworkSocketHandler sender;
-		class ReceivingSocket : public NetworkGameSocketHandler {
-		public:
-			ReceivingSocket() : NetworkGameSocketHandler(INVALID_SOCKET, 0) {}
-			NetworkRecvStatus CloseConnection(NetworkRecvStatus result) override { return result; }
-		} receiver;
-		sender.EnableEncryption(nullptr, server_auth.CreateServerToClientEncryptionHandler());
-		receiver.EnableEncryption(client_auth.CreateServerToClientEncryptionHandler(), nullptr);
-		if (test.quit) receiver.MarkClosed();
-		dispatch_base = &receiver;
-		Packet source(&sender, test.type);
-		if (test.type == PACKET_SERVER_COMMAND) {
-			source.Send_uint8(255);
-			source.Send_uint16(test.command);
-			source.Send_uint16(0x1234);
-			const uint8_t args[]{0, 1}; // CMD_PAUSE(PauseMode::Normal, true)
-			source.Send_buffer(args);
-			source.Send_uint8(test.callback);
-			source.Send_uint32(UINT32_MAX);
-			source.Send_bool(true);
-		} else if (test.type == PACKET_CLIENT_RCON) {
-			source.Send_string("574");
-			source.Send_string("exec");
-		} else {
-			source.Send_uint8(42);
-		}
-		source.PrepareToSend();
-		tcp_input.assign(source.Record()->data, source.Record()->data + source.Size());
-		tcp_read_position = 0;
-		tcp_receive_packet = nullptr;
-		dispatch_creates = dispatch_deletes = dispatch_closes = dispatch_position = 0;
-		dispatch_previous_live = false;
-		struct PendingPacket { ~PendingPacket() { delete std::exchange(tcp_receive_packet, nullptr); } } pending;
-		auto tcp = GetRustNetworkTcpServices();
-		tcp.valid = [](const NetworkTCPSocketHandler *) noexcept { return true; };
-		tcp.base_socket = [](NetworkTCPSocketHandler *) noexcept { return dispatch_base; };
-		tcp.receive_packet = [](NetworkTCPSocketHandler *) noexcept -> OpenTTDPacketState * { return tcp_receive_packet ? tcp_receive_packet->Record() : nullptr; };
-		tcp.receive_create = [](NetworkTCPSocketHandler *, OpenTTDPacketState *record) noexcept {
-			if (++dispatch_creates == 2) dispatch_previous_live = dispatch_deletes == 0;
-			tcp_receive_packet = new Packet(*record);
-			return tcp_receive_packet->Record();
-		};
-		tcp.receive_bytes = [](NetworkTCPSocketHandler *, uint8_t *data, size_t size) noexcept -> intptr_t {
-			if (tcp_read_position == tcp_input.size()) return WouldBlock();
-			size_t count = std::min(size, tcp_input.size() - tcp_read_position);
-			std::copy_n(tcp_input.data() + tcp_read_position, count, data);
-			tcp_read_position += count;
-			return count;
-		};
-		tcp.receive_take = [](NetworkTCPSocketHandler *) noexcept { return std::exchange(tcp_receive_packet, nullptr); };
-		tcp.packet_record = [](Packet *packet) noexcept { dispatch_position = packet->Record()->position; return packet->Record(); };
-		tcp.packet_delete_shell = [](Packet *packet) noexcept { dispatch_deletes++; Packet::DeleteShell(packet); };
-		auto dispatch = GetRustNetworkDispatchServices();
-		OpenTTDNetworkClientServices client{};
-		uint8_t join_status = 0, waiting = 17;
-		client.join_status = &join_status;
-		client.join_waiting = &waiting;
-		auto company = GetRustCompanyServices();
-		company.network_server = []() noexcept { return false; };
-		auto command = GetRustNetworkCommandServices();
-		command.company = &company;
-		OpenTTDNetworkConnectionServices connection{};
-		connection.peer_public_key = [](void *) noexcept { return OpenTTDByteSpan{}; };
-		receiver.client_id = static_cast<ClientID>(574);
-		auto network = GetRustNetworkFrameServices();
-		network.client = &client;
-		network.command = &command;
-		network.connection = &connection;
-		network.dispatch = &dispatch;
-		network.tcp = &tcp;
-		tcp.now = []() noexcept -> int64_t { return 321; };
-		network.query_close = [](void *, uint8_t result) noexcept { dispatch_closes++; return result; };
-		auto &game = static_cast<OpenTTDNetworkGameSocket &>(receiver);
-		game.status = test.status;
-		game.role = test.role;
-		game.last_packet_ns = 77;
-		game.sync->receive_limit = test.limit;
-		OpenTTDSessionFrame frame;
-		auto result = openttd_rust_network_receive_packets(&GetRustSessionServices(), &network, &game, &frame);
-		if (test.throws) { CHECK_THROWS_AS(frame.Rethrow(), int); } else { CHECK_NOTHROW(frame.Rethrow()); }
-		/* The exception skips the end of the console's redirection. */
-		CHECK(_redirect_console_to_client == (test.throws ? receiver.client_id : INVALID_CLIENT_ID));
-		_redirect_console_to_client = INVALID_CLIENT_ID;
-		CHECK(result == test.result);
-		CHECK(dispatch_position == test.consumed);
-		CHECK(receiver.incoming_queue.Count() == test.queued);
-		if (test.queued != 0) {
-			const auto &cp = receiver.incoming_queue.data[0];
-			CHECK(cp.cmd == 71);
-			CHECK(cp.company == 255);
-			CHECK(cp.err_msg == 0x1234);
-			CHECK(cp.frame == UINT32_MAX);
-			CHECK(cp.my_cmd);
-			CHECK(cp.callback == 0);
-			CHECK(std::vector<uint8_t>(cp.data.data, cp.data.data + cp.data.size) == std::vector<uint8_t>{0, 1});
-		}
-		CHECK(waiting == test.waiting);
-		CHECK(dispatch_closes == test.closes);
-		CHECK(game.last_packet_ns == test.timestamp);
-		CHECK(dispatch_deletes == (test.consumed == 0 ? 0 : 1));
-		CHECK(game.sync->receive_limit == test.remaining);
-		if (test.result == 0 && !test.throws && test.consumed != 0) CHECK(dispatch_previous_live);
-	}
+	NetworkSocketHandler sender;
+	class ReceivingSocket : public NetworkGameSocketHandler {
+	public:
+		ReceivingSocket() : NetworkGameSocketHandler(INVALID_SOCKET, 1) {}
+		NetworkRecvStatus CloseConnection(NetworkRecvStatus result) override { return result; }
+	} receiver;
+	sender.EnableEncryption(nullptr, server_auth.CreateServerToClientEncryptionHandler());
+	receiver.EnableEncryption(client_auth.CreateServerToClientEncryptionHandler(), nullptr);
+	Packet source(&sender, PACKET_CLIENT_RCON);
+	source.Send_string("574");
+	source.Send_string("exec");
+	SendToFixture(receiver, source);
+
+	receiver.client_id = static_cast<ClientID>(574);
+	auto &game = static_cast<OpenTTDNetworkGameSocket &>(receiver);
+	game.status = 9; // Server STATUS_ACTIVE.
+	game.last_packet_ns = 77;
+	game.sync->receive_limit = 100;
+	/* The receiver is no socket of the server's pool, which holds the key of a client. */
+	auto connection = GetRustNetworkConnectionServices();
+	connection.peer_public_key = [](void *) noexcept { return OpenTTDByteSpan{}; };
+	auto network = GetRustNetworkFrameServices();
+	network.connection = &connection;
+	OpenTTDSessionFrame frame;
+	CHECK(openttd_rust_network_receive_packets(&GetRustSessionServices(), &network, &game, &frame) == 0);
+	CHECK_THROWS_AS(frame.Rethrow(), int);
+	/* The exception skips the end of the console's redirection. */
+	CHECK(_redirect_console_to_client == receiver.client_id);
+	_redirect_console_to_client = INVALID_CLIENT_ID;
+	CHECK(game.last_packet_ns != 77);
+	CHECK(game.sync->receive_limit == 72);
+	CHECK_FALSE(receiver.HasClientQuit());
+	CHECK(receiver.IsConnected());
 }

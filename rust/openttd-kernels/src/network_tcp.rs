@@ -1,504 +1,518 @@
-/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Common TCP transfer loops. Native leaves retain socket I/O and queue
-//! allocation. A requested virtual close or native decryption runs after the entry returns.
-//! Packet pointers are live until removal; field/byte borrows end before every leaf.
-#![allow(unsafe_code, missing_docs)]
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! `network/core/tcp.cpp`: basic functions to receive and send TCP packets.
+//!
+//! [`NetworkTCPSocketHandler`] owns the system's socket, the packets that wait to be sent, the
+//! packet that is partly received and, in its handler, the streams. The original's
+//! `CloseConnection` is virtual, and an override can reach a script or a save. So where the
+//! original calls it, a function here returns [`CloseConnection`] and the caller closes by its own.
+//!
+//! Safety contract: a pointer to a [`NetworkTCPSocketHandler`] names a live record that does not
+//! move, because its packets name its handler. The game-state mutex serializes its use. A borrow of
+//! the queue or of the partly received packet ends before a debug line, a system call or a return.
+//! Each `SAFETY` line below cites this contract.
+
 use crate::debug::{Bytes, debug};
-use crate::network_core::NetworkSocketHandler;
-use crate::os_abstraction::NetworkError;
+use crate::network_config::TCP_MTU;
+use crate::network_core::{self, NetworkSocketHandler};
+use crate::os_abstraction::{FdSet, NetworkError, Socket, select};
 use crate::packet::{self, State};
+use crate::raw_field::record_accessors;
+use crate::services_assert::native_assert;
+use std::collections::VecDeque;
 use std::convert::Infallible;
 
-pub struct NetworkTCPSocketHandler {
-    _private: [u8; 0],
-}
-pub struct Packet {
-    _private: [u8; 0],
-}
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// Native leaves of one socket shell; a socket is a live `NetworkTCPSocketHandler *`.
-    "OpenTTDNetworkTcpServices" ["network_tcp"] => pub struct Services {
-        pub base_socket: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut NetworkSocketHandler,
-        pub can_send_receive: extern "C" fn(*mut NetworkTCPSocketHandler) -> bool,
-        /// Native steady-clock count, shared by transport and protocol timeouts.
-        pub now: extern "C" fn() -> i64,
-        pub packet_delete_shell: extern "C" fn(*mut Packet),
-        /// Allocate the native packet shell and append it to this socket's send queue.
-        pub packet_enqueue: extern "C" fn(*mut NetworkTCPSocketHandler, *mut State),
-        pub packet_record: extern "C" fn(*mut Packet) -> *mut State,
-        /// `recv`: on -1 the system's last error is the call's.
-        pub receive_bytes: extern "C" fn(*mut NetworkTCPSocketHandler, *mut u8, usize) -> isize,
-        pub receive_create: extern "C" fn(*mut NetworkTCPSocketHandler, *mut State) -> *mut State,
-        pub receive_packet: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut State,
-        pub receive_take: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut Packet,
-        /// `send`: on -1 the system's last error is the call's.
-        pub send_bytes: extern "C" fn(*mut NetworkTCPSocketHandler, *const u8, usize) -> isize,
-        pub send_front: extern "C" fn(*mut NetworkTCPSocketHandler) -> *mut State,
-        pub send_pop: extern "C" fn(*mut NetworkTCPSocketHandler),
-        pub valid: extern "C" fn(*const NetworkTCPSocketHandler) -> bool,
-        pub writable: extern "C" fn(*const NetworkTCPSocketHandler) -> bool,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `NetworkTCPSocketHandler`: base socket handler for all TCP sockets.
+    ///
+    /// The fields are dropped in the original's order of destruction, after the socket is closed:
+    /// the partly received packet, the queue, and the streams of the handler.
+    "OpenTTDNetworkTCPSocketHandler" ["network_tcp"] => pub struct NetworkTCPSocketHandler {
+        /// The socket currently connected to.
+        pub sock: Socket => "SOCKET",
+        /// Can we write to this socket?
+        pub writable: bool,
+        /// Partially received packet, which only Rust reads.
+        pub packet_recv: Option<State> => "std::array<uintptr_t, 7>",
+        /// Packets that are awaiting delivery, which only Rust reads.
+        pub packet_queue: VecDeque<State> => "std::array<uintptr_t, 4>",
+        /// The base `NetworkSocketHandler`.
+        pub handler: NetworkSocketHandler,
     }
 }
-/// Original `tcp.h` packet sending state, retaining every underlying byte.
+
+impl NetworkTCPSocketHandler {
+    /// Construct a socket handler for a TCP connection. `s` is the just opened TCP connection.
+    pub(crate) const fn new(s: Socket) -> Self {
+        Self {
+            sock: s,
+            writable: false,
+            packet_recv: None,
+            packet_queue: VecDeque::new(),
+            handler: NetworkSocketHandler::new(),
+        }
+    }
+}
+
+impl Drop for NetworkTCPSocketHandler {
+    fn drop(&mut self) {
+        close_socket(self);
+    }
+}
+
+record_accessors! {
+    socket: NetworkTCPSocketHandler => socket;
+    /// `sock`: the socket currently connected to.
+    both sock, set_sock: Socket;
+    /// `writable`: can we write to this socket?
+    both writable, set_writable: bool;
+}
+
+/// The base `NetworkSocketHandler` of the socket.
+#[expect(unsafe_code, reason = "the address of a field of the live record")]
+pub(crate) fn handler(socket: *mut NetworkTCPSocketHandler) -> *mut NetworkSocketHandler {
+    // SAFETY: The module's contract; no reference is formed.
+    unsafe { &raw mut (*socket).handler }
+}
+
+/// `SendPacketsState`: the states of sending the packets.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SendPacketsState(u8);
+crate::enum_type::impl_underlying!(SendPacketsState, u8; to_underlying);
 impl SendPacketsState {
     /// The connection got closed.
     pub const SPS_CLOSED: Self = Self(0);
-    /// The buffer is full; no packet part could be sent.
+    /// The buffer is still full, so no (parts of) packets could be sent.
     pub const SPS_NONE_SENT: Self = Self(1);
-    /// Packets were partly sent; the queue still has data.
+    /// The packets are partly sent; there are more packets to be sent in the queue.
     pub const SPS_PARTLY_SENT: Self = Self(2);
-    /// All queued packets were sent.
+    /// All packets in the queue are sent.
     pub const SPS_ALL_SENT: Self = Self(3);
 }
 
-/// Live native socket and its existing shared leaves.
-#[derive(Clone, Copy)]
-pub struct Context<'a> {
-    pub services: &'a Services,
-    pub socket: *mut NetworkTCPSocketHandler,
+/// The original calls the virtual `CloseConnection` here, which the caller now has to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CloseConnection;
+
+/// `IsConnected`: whether this socket is currently bound to a socket.
+pub(crate) fn is_connected(socket: *const NetworkTCPSocketHandler) -> bool {
+    sock(socket) != Socket::INVALID_SOCKET
 }
 
-/// Existing boundary protocol: original send states plus a deferred virtual close.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Send {
-    Closed = SendPacketsState::SPS_CLOSED.0,
-    None = SendPacketsState::SPS_NONE_SENT.0,
-    Partly = SendPacketsState::SPS_PARTLY_SENT.0,
-    All = SendPacketsState::SPS_ALL_SENT.0,
-    Close = 4,
-}
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Receive {
-    None,
-    Close,
-    Ready,
+/// `CloseSocket`: close the actual socket of the connection.
+/// Please make sure `CloseConnection` is called before `CloseSocket`, as otherwise not all
+/// resources might be released.
+pub(crate) fn close_socket(socket: *mut NetworkTCPSocketHandler) {
+    if is_connected(socket) {
+        sock(socket).close();
+    }
+    set_sock(socket, Socket::INVALID_SOCKET);
 }
 
-/// `SendPackets`: send the buffered packets until the queue is empty, the OS
-/// cannot send more (a full network buffer), or sending takes too long. Return
-/// before a requested virtual close so the native virtual call stays on its frame.
-/// # Safety
-/// The socket, queues, services and initialized packet records are live for the entry.
-pub unsafe fn send_packets(context: Context<'_>, closing: bool) -> Send {
-    let Context {
-        services: s,
-        socket,
-    } = context;
-    /* We cannot write to this socket! */
-    if !(s.writable)(socket) {
-        return Send::None;
+/// `NetworkTCPSocketHandler::CloseConnection`: this will put this socket handler in a close state.
+/// It will not actually close the OS socket; use [`close_socket`] for this.
+#[expect(unsafe_code, reason = "drops the packets of the live record")]
+pub(crate) fn close_connection(socket: *mut NetworkTCPSocketHandler) {
+    network_core::mark_closed(handler(socket));
+    set_writable(socket, false);
+
+    // SAFETY: The module's contract; dropping a packet frees its bytes and reaches nothing else.
+    unsafe {
+        (*socket).packet_queue.clear();
+        (*socket).packet_recv = None;
     }
-    if !(s.valid)(socket) {
-        return Send::Closed;
+}
+
+/// `SendPacket`: this function puts the packet in the send-queue and it is send as soon as
+/// possible. This is the next tick, or maybe one tick later if the OS-network-buffer is full).
+#[expect(unsafe_code, reason = "appends to the queue of the live record")]
+pub(crate) fn send_packet(socket: *mut NetworkTCPSocketHandler, mut packet: State) {
+    // SAFETY: The module's contract; the packet's own socket is live, or null.
+    unsafe { packet::prepare_to_send(&raw mut packet) };
+    #[cfg(any(test, feature = "native-test-support"))]
+    testing::note(socket, &testing::Event::Queued(&packet));
+    // SAFETY: The module's contract; the borrow ends with the statement.
+    unsafe { (*socket).packet_queue.push_back(packet) };
+}
+
+/// The first packet of the send queue, or null.
+#[expect(unsafe_code, reason = "borrows the queue of the live record")]
+fn front(socket: *mut NetworkTCPSocketHandler) -> *mut State {
+    // SAFETY: The module's contract; the borrow ends here, and the packet stays where it is while
+    // nothing changes the queue.
+    unsafe { (*socket).packet_queue.front_mut() }.map_or(std::ptr::null_mut(), |p| &raw mut *p)
+}
+
+/// `SendPackets`: sends all the buffered packets out for this client. It stops when:
+///   1) all packets are send (queue is empty)
+///   2) the OS reports back that it can not send any more
+///      data right now (full network-buffer, it happens ;))
+///   3) sending took too long
+///
+/// `closing_down` is whether we are closing down the connection, and then the caller never has to
+/// close it.
+pub(crate) fn send_packets(
+    socket: *mut NetworkTCPSocketHandler,
+    closing_down: bool,
+) -> Result<SendPacketsState, CloseConnection> {
+    #[cfg(any(test, feature = "native-test-support"))]
+    if closing_down {
+        testing::note(socket, &testing::Event::ClosingDown);
     }
+    let sock = sock(socket);
+    send_packets_by(socket, closing_down, |bytes| sock.send(bytes))
+}
+
+/// [`send_packets`] with the system's `send`.
+#[expect(unsafe_code, reason = "reads the packets of the live record")]
+fn send_packets_by(
+    socket: *mut NetworkTCPSocketHandler,
+    closing_down: bool,
+    mut send: impl FnMut(&[u8]) -> isize,
+) -> Result<SendPacketsState, CloseConnection> {
+    /* We can not write to this socket!! */
+    if !writable(socket) {
+        return Ok(SendPacketsState::SPS_NONE_SENT);
+    }
+    if !is_connected(socket) {
+        return Ok(SendPacketsState::SPS_CLOSED);
+    }
+
     loop {
-        let p = (s.send_front)(socket);
+        let p = front(socket);
         if p.is_null() {
-            return Send::All;
+            return Ok(SendPacketsState::SPS_ALL_SENT);
         }
-        let Ok(result) = unsafe {
+        // SAFETY: The module's contract; the call reads the packet's bytes, `amount` of which are
+        // left, and nothing changes the queue meanwhile.
+        let Ok(res) = unsafe {
             packet::transfer_out_with_limit(
                 p,
-                |data, amount| Ok::<_, Infallible>((s.send_bytes)(socket, data, amount)),
+                |data, amount| Ok::<_, Infallible>(send(std::slice::from_raw_parts(data, amount))),
                 usize::MAX,
             )
         };
-        if result == -1 {
-            let mut error = NetworkError::get_last();
-            let blocked = error.would_block();
-            /* Something went wrong: request client close unless already closing. */
-            if !blocked && !closing {
-                debug!(net, 0, "Send failed: {}", Bytes(error.as_string()));
+        if res == -1 {
+            let mut err = NetworkError::get_last();
+            if !err.would_block() {
+                /* Something went wrong.. close client! */
+                if !closing_down {
+                    debug!(net, 0, "Send failed: {}", Bytes(err.as_string()));
+                    return Err(CloseConnection);
+                }
+                return Ok(SendPacketsState::SPS_CLOSED);
             }
-            return if blocked {
-                Send::Partly
-            } else if closing {
-                Send::Closed
-            } else {
-                Send::Close
-            };
+            return Ok(SendPacketsState::SPS_PARTLY_SENT);
         }
-        if result == 0 {
-            /* Client/server has left us. */
-            return if closing { Send::Closed } else { Send::Close };
+        if res == 0 {
+            /* Client/server has left us :( */
+            if !closing_down {
+                return Err(CloseConnection);
+            }
+            return Ok(SendPacketsState::SPS_CLOSED);
         }
+
         /* Is this packet sent? */
+        // SAFETY: The module's contract; the packet is still the first of the queue.
         if unsafe { (*p).remaining() } == 0 {
-            /* Go to the next packet. */
-            unsafe {
-                std::ptr::drop_in_place(p);
-            }
-            (s.send_pop)(socket);
+            /* Go to the next packet */
+            // SAFETY: The module's contract; nothing names the packet any more.
+            drop(unsafe { (*socket).packet_queue.pop_front() });
         } else {
-            return Send::Partly;
+            return Ok(SendPacketsState::SPS_PARTLY_SENT);
         }
     }
 }
 
-/// Native positional shim; the module lifetime contract applies.
-/// # Safety
-/// The socket and all shared leaves remain live through the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_tcp_send(
-    s: &Services,
+/// `ReceivePacket`: receives a packet for the given client; `None` when it didn't receive one.
+pub(crate) fn receive_packet(
     socket: *mut NetworkTCPSocketHandler,
-    closing: bool,
-) -> Send {
+) -> Result<Option<State>, CloseConnection> {
+    let sock = sock(socket);
+    receive_packet_by(socket, |bytes| sock.recv(bytes))
+}
+
+/// [`receive_packet`] with the system's `recv`.
+#[expect(unsafe_code, reason = "fills the packet of the live record")]
+fn receive_packet_by(
+    socket: *mut NetworkTCPSocketHandler,
+    mut receive: impl FnMut(&mut [u8]) -> isize,
+) -> Result<Option<State>, CloseConnection> {
+    if !is_connected(socket) {
+        return Ok(None);
+    }
+
+    let cs = handler(socket);
+    let new = || State::new_receive(TCP_MTU, packet::encoded_length_of_packet_size(), cs);
+    // SAFETY: The module's contract; the packet stays where it is until it is taken below.
+    let p = unsafe { &raw mut *(*socket).packet_recv.get_or_insert_with(new) };
+
+    // SAFETY: The module's contract; the partly received packet of the record, which only this
+    // function reaches meanwhile. The same holds for each use of `p` below.
     unsafe {
-        send_packets(
-            Context {
-                services: s,
-                socket,
-            },
-            closing,
-        )
+        /* Read packet size */
+        if !(*p).has_packet_size_data() {
+            if !read_bytes(p, &mut receive)? {
+                return Ok(None);
+            }
+
+            /* Parse the size in the received packet and if not valid, close the connection. */
+            if !(&mut *p).parse_size() {
+                return Err(CloseConnection);
+            }
+        }
+
+        /* Read rest of packet */
+        if !read_bytes(p, &mut receive)? {
+            return Ok(None);
+        }
+
+        if !packet::prepare_to_read(p) {
+            debug!(
+                net,
+                0, "Invalid packet received (too small / decryption error)"
+            );
+            return Err(CloseConnection);
+        }
+        Ok((*socket).packet_recv.take())
     }
 }
 
-unsafe fn read_bytes(s: &Services, socket: *mut NetworkTCPSocketHandler, p: *mut State) -> Receive {
+/// Read until the packet has the bytes it waits for; false when none are left for now.
+///
+/// # Safety
+/// `p` is a live packet that nothing borrows.
+#[expect(unsafe_code, reason = "fills the caller's packet")]
+unsafe fn read_bytes(
+    p: *mut State,
+    receive: &mut impl FnMut(&mut [u8]) -> isize,
+) -> Result<bool, CloseConnection> {
+    // SAFETY: The caller's contract, here and below.
     while unsafe { (*p).remaining() } != 0 {
-        let Ok(result) = unsafe {
+        // SAFETY: The packet's bytes are initialized, and `amount` of them are left to fill.
+        let Ok(res) = unsafe {
             packet::transfer_in(p, |data, amount| {
-                Ok::<_, Infallible>((s.receive_bytes)(socket, data, amount))
+                Ok::<_, Infallible>(receive(std::slice::from_raw_parts_mut(data, amount)))
             })
         };
-        if result == -1 {
-            let mut error = NetworkError::get_last();
-            let blocked = error.would_block();
-            /* Something went wrong; connection reset needs no error message. */
-            if !blocked && !error.is_connection_reset() {
-                debug!(net, 0, "Recv failed: {}", Bytes(error.as_string()));
+        if res == -1 {
+            let mut err = NetworkError::get_last();
+            if !err.would_block() {
+                /* Something went wrong... */
+                if !err.is_connection_reset() {
+                    debug!(net, 0, "Recv failed: {}", Bytes(err.as_string()));
+                }
+                return Err(CloseConnection);
             }
-            /* Connection would block, so stop for now. */
-            return if blocked {
-                Receive::None
-            } else {
-                Receive::Close
-            };
+            /* Connection would block, so stop for now */
+            return Ok(false);
         }
-        if result == 0 {
-            /* Client/server has left. */
-            return Receive::Close;
+        if res == 0 {
+            /* Client/server has left */
+            return Err(CloseConnection);
         }
     }
-    Receive::Ready
+    Ok(true)
 }
 
-/// `ReceivePacket` through completion of the bytes, before decryption/virtual close.
-/// # Safety
-/// Same live socket/record contract as `openttd_rust_tcp_send`.
-pub unsafe fn receive_packet(context: Context<'_>) -> Receive {
-    let Context {
-        services: s,
-        socket,
-    } = context;
-    if !(s.valid)(socket) {
-        return Receive::None;
+/// `CanSendReceive`: check whether this socket can send or receive something. True when there is
+/// something to receive. Sets `writable` if more data can be sent.
+pub(crate) fn can_send_receive(socket: *mut NetworkTCPSocketHandler) -> bool {
+    native_assert!(is_connected(socket));
+
+    let sock = sock(socket);
+    let mut read_fd = FdSet::new([sock]);
+    let mut write_fd = FdSet::new([sock]);
+
+    // Don't block at all.
+    if select(&mut read_fd, &mut write_fd).is_err() {
+        return false;
     }
-    let mut p = (s.receive_packet)(socket);
-    if p.is_null() {
-        let mut value = State::new_receive(
-            crate::network_config::TCP_MTU,
-            packet::encoded_length_of_packet_size(),
-            (s.base_socket)(socket),
-        );
-        p = (s.receive_create)(socket, &raw mut value);
-    }
-    /* Read packet size */
-    if !unsafe { (*p).has_packet_size_data() } {
-        let result = unsafe { read_bytes(s, socket, p) };
-        if result != Receive::Ready {
-            return result;
-        }
-        /* Parse the size in the received packet and if not valid, close the connection. */
-        if !unsafe { &mut *p }.parse_size() {
-            return Receive::Close;
-        }
-    }
-    /* Read rest of packet */
-    unsafe { read_bytes(s, socket, p) }
+
+    set_writable(socket, write_fd.contains(sock));
+    read_fd.contains(sock)
 }
 
-/// Native positional shim; the module lifetime contract applies.
+/// The constructor of C++'s `NetworkTCPSocketHandler`.
+///
 /// # Safety
-/// The socket and all shared leaves remain live through the call.
+/// `socket` is writable storage of the record, which holds none yet.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_tcp_receive(
-    s: &Services,
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_tcp_socket_new(
     socket: *mut NetworkTCPSocketHandler,
-) -> Receive {
-    unsafe {
-        receive_packet(Context {
-            services: s,
-            socket,
-        })
+    s: Socket,
+) {
+    // SAFETY: The caller's contract.
+    unsafe { socket.write(NetworkTCPSocketHandler::new(s)) };
+}
+
+/// The destructor of C++'s `NetworkTCPSocketHandler`.
+///
+/// # Safety
+/// `socket` is a live record, which ends here.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_tcp_socket_free(socket: *mut NetworkTCPSocketHandler) {
+    // SAFETY: The caller's contract.
+    unsafe { std::ptr::drop_in_place(socket) };
+}
+
+/// `CanSendReceive` for C++.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_tcp_can_send_receive(socket: *mut NetworkTCPSocketHandler) -> u8 {
+    u8::from(can_send_receive(socket))
+}
+
+/// `NetworkTCPSocketHandler::CloseConnection` for C++.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_tcp_close_connection(socket: *mut NetworkTCPSocketHandler) {
+    close_connection(socket);
+}
+
+/// `CloseSocket` for C++.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_tcp_close_socket(socket: *mut NetworkTCPSocketHandler) {
+    close_socket(socket);
+}
+
+/// `SendPacket` for C++, which leaves `packet` empty.
+///
+/// # Safety
+/// `packet` is a live packet of the caller.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_tcp_send_packet(
+    socket: *mut NetworkTCPSocketHandler,
+    packet: *mut State,
+) {
+    // SAFETY: The caller's contract.
+    let packet = unsafe { std::ptr::replace(packet, State::new(0, std::ptr::null_mut())) };
+    send_packet(socket, packet);
+}
+
+/// `SendPackets` for C++: the `SendPacketsState`, or [`CLOSE_CONNECTION`].
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_tcp_send_packets(
+    socket: *mut NetworkTCPSocketHandler,
+    closing_down: bool,
+) -> u8 {
+    send_packets(socket, closing_down).map_or(CLOSE_CONNECTION, SendPacketsState::to_underlying)
+}
+
+/// `ReceivePacket` for C++: 1 with the packet in `packet`, 0 for none, or [`CLOSE_CONNECTION`].
+///
+/// # Safety
+/// `packet` is writable, and holds no packet yet.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_tcp_receive_packet(
+    socket: *mut NetworkTCPSocketHandler,
+    packet: *mut State,
+) -> u8 {
+    match receive_packet(socket) {
+        Ok(None) => 0,
+        Ok(Some(received)) => {
+            // SAFETY: The caller's contract.
+            unsafe { packet.write(received) };
+            1
+        }
+        Err(CloseConnection) => CLOSE_CONNECTION,
     }
 }
 
-/// Consume a native shell after dropping its canonical Rust packet allocation.
-pub(crate) fn destroy_packet(s: &Services, packet: *mut Packet) {
-    let record = (s.packet_record)(packet);
-    unsafe {
-        std::ptr::drop_in_place(record);
+/// `RUST_TCP_CLOSE_CONNECTION`: the answer that asks C++ for its virtual `CloseConnection`.
+const CLOSE_CONNECTION: u8 = u8::MAX;
+
+/// What tests, and the fixtures in C++, see of a TCP socket, and a connected one for them.
+#[cfg(any(test, feature = "native-test-support"))]
+pub(crate) mod testing {
+    use super::NetworkTCPSocketHandler;
+    use crate::os_abstraction::Socket;
+    use crate::packet::State;
+    use std::io::Write as _;
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::Mutex;
+
+    /// What happens to a socket, in the order the code under test does it.
+    pub(crate) enum Event<'a> {
+        /// The packet, ready to be sent, goes into the queue.
+        Queued(&'a State),
+        /// A last sending starts, whatever is in the queue.
+        ClosingDown,
     }
-    (s.packet_delete_shell)(packet);
+
+    type Observer = fn(*mut NetworkTCPSocketHandler, &Event<'_>);
+    static OBSERVER: Mutex<Option<Observer>> = Mutex::new(None);
+
+    /// Call `observer` at each event from now on.
+    pub(crate) fn observe(observer: Observer) {
+        *OBSERVER.lock().expect("no observer panicked") = Some(observer);
+    }
+    pub(super) fn note(socket: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
+        // The lock ends first: an observer may send.
+        let observer = *OBSERVER.lock().expect("no observer panicked");
+        if let Some(observer) = observer {
+            observer(socket, event);
+        }
+    }
+
+    /// Both ends of a connection within this machine, on a free port. The first does not block.
+    #[cfg(test)]
+    pub(crate) fn connection() -> (Socket, TcpStream) {
+        start();
+        let (stream, peer) = pair();
+        (own(stream), peer)
+    }
+    /// A socket that has received these bytes and whose peer stays connected.
+    pub(crate) fn received(bytes: &[u8]) -> Socket {
+        start();
+        let (stream, mut peer) = pair();
+        peer.write_all(bytes).expect("the peer sends");
+        let mut seen = vec![0; bytes.len()];
+        while stream.peek(&mut seen).expect("the bytes arrive") < bytes.len() {
+            std::thread::yield_now();
+        }
+        // The peer leaves with the process.
+        std::mem::forget(peer);
+        own(stream)
+    }
+    /// Winsock, which each process starts itself.
+    fn start() {
+        crate::network_core::network_core_initialize()
+            .then_some(())
+            .expect("the system's network");
+    }
+    fn pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let peer = TcpStream::connect(listener.local_addr().expect("its address"))
+            .expect("a connection within this machine");
+        (listener.accept().expect("the peer's connection").0, peer)
+    }
+    fn own(stream: TcpStream) -> Socket {
+        #[cfg(unix)]
+        let raw = std::os::fd::IntoRawFd::into_raw_fd(stream);
+        #[cfg(windows)]
+        let raw = usize::try_from(std::os::windows::io::IntoRawSocket::into_raw_socket(stream))
+            .expect("a number of the system");
+        let socket = Socket::numbered(raw);
+        crate::os_abstraction::set_non_blocking(socket)
+            .then_some(())
+            .expect("a socket that does not block");
+        socket
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::debug::tests::take;
-    use crate::os_abstraction::tests::set_last_error;
-    use crate::os_abstraction::{CONNECTION_RESET, WOULD_BLOCK};
-    use std::ptr::{null_mut, replace};
-    use std::sync::Mutex;
-
-    #[derive(Default)]
-    struct Fixture {
-        packet: Option<Box<State>>,
-        result: isize,
-        valid: bool,
-        writable: bool,
-        blocked: bool,
-        calls: usize,
-        pops: usize,
-        output: Vec<u8>,
-        input: Vec<u8>,
-        read_position: usize,
-        read_limit: usize,
-        read_end: isize,
-    }
-    // SAFETY: The packet owns its allocation; socket identities are never dereferenced.
-    unsafe impl std::marker::Send for Fixture {}
-    /// An error that neither would block nor is a reset.
-    const BROKEN: std::ffi::c_int = 1;
-    static FIXTURE: Mutex<Option<Fixture>> = Mutex::new(None);
-    fn with<R>(f: impl FnOnce(&mut Fixture) -> R) -> R {
-        f(FIXTURE.lock().unwrap().as_mut().unwrap())
-    }
-    extern "C" fn packet(_: *mut NetworkTCPSocketHandler) -> *mut State {
-        with(|f| f.packet.as_deref_mut().map_or(null_mut(), |p| &raw mut *p))
-    }
-    extern "C" fn valid(_: *const NetworkTCPSocketHandler) -> bool {
-        with(|f| f.valid)
-    }
-    extern "C" fn writable(_: *const NetworkTCPSocketHandler) -> bool {
-        with(|f| f.writable)
-    }
-    /// What a socket call returns when it fails, and leaves as the system's last error.
-    fn fail(blocked: bool) -> isize {
-        set_last_error(if blocked { WOULD_BLOCK } else { BROKEN });
-        -1
-    }
-    /// The debug lines of failures since the last call.
-    fn logs() -> usize {
-        take()
-            .iter()
-            .filter(|(category, level, line)| {
-                category == "net" && *level == 0 && line.starts_with(b"Send failed: ")
-            })
-            .count()
-    }
-    extern "C" fn send_bytes(
-        _: *mut NetworkTCPSocketHandler,
-        data: *const u8,
-        size: usize,
-    ) -> isize {
-        with(|f| {
-            f.calls += 1;
-            let result = match f.result {
-                -2 => isize::try_from(size).unwrap(),
-                -1 => fail(f.blocked),
-                result => result,
-            };
-            if result > 0 {
-                f.output.extend_from_slice(unsafe {
-                    std::slice::from_raw_parts(data, usize::try_from(result).unwrap())
-                });
-            }
-            result
-        })
-    }
-    extern "C" fn send_pop(_: *mut NetworkTCPSocketHandler) {
-        with(|f| {
-            let mut p = f.packet.take().unwrap();
-            // The send owner already dropped the record before removing its shell.
-            unsafe {
-                std::ptr::write(&raw mut *p, State::new(0, null_mut()));
-            }
-            f.pops += 1;
-        });
-    }
-    extern "C" fn base(socket: *mut NetworkTCPSocketHandler) -> *mut NetworkSocketHandler {
-        socket.cast()
-    }
-    extern "C" fn create(_: *mut NetworkTCPSocketHandler, record: *mut State) -> *mut State {
-        with(|f| {
-            f.packet = Some(Box::new(unsafe {
-                replace(record, State::new(0, null_mut()))
-            }));
-            &raw mut **f.packet.as_mut().unwrap()
-        })
-    }
-    extern "C" fn receive_bytes(
-        _: *mut NetworkTCPSocketHandler,
-        data: *mut u8,
-        size: usize,
-    ) -> isize {
-        with(|f| {
-            if f.read_position == f.read_limit {
-                return if f.read_end == -1 {
-                    fail(f.blocked)
-                } else {
-                    f.read_end
-                };
-            }
-            let count = size.min(f.read_limit - f.read_position);
-            unsafe {
-                std::ptr::copy_nonoverlapping(f.input.as_ptr().add(f.read_position), data, count);
-            }
-            f.read_position += count;
-            isize::try_from(count).unwrap()
-        })
-    }
-    fn services() -> Services {
-        Services {
-            base_socket: base,
-            receive_bytes,
-            receive_create: create,
-            receive_packet: packet,
-            send_bytes,
-            send_front: packet,
-            send_pop,
-            valid,
-            writable,
-            ..Services::TEST_TABLE
-        }
-    }
-
-    /// A failed read closes the connection; only a reset does so without a message.
-    #[test]
-    fn a_reset_closes_without_a_message() {
-        extern "C" fn reset(_: *mut NetworkTCPSocketHandler, _: *mut u8, _: usize) -> isize {
-            set_last_error(CONNECTION_RESET);
-            -1
-        }
-        take();
-        let socket = std::ptr::dangling_mut::<NetworkTCPSocketHandler>();
-        let broken = services();
-        let reset = Services {
-            receive_bytes: reset,
-            ..services()
-        };
-        for (services, lines) in [(reset, 0), (broken, 1)] {
-            *FIXTURE.lock().unwrap() = Some(Fixture {
-                valid: true,
-                read_end: -1,
-                ..Fixture::default()
-            });
-            // SAFETY: The fixture's callbacks never read the socket.
-            let received = unsafe { openttd_rust_tcp_receive(&services, socket) };
-            assert_eq!(received as u8, Receive::Close as u8);
-            let printed = take();
-            assert_eq!(printed.len(), lines);
-            assert!(
-                printed
-                    .iter()
-                    .all(|line| line.2.starts_with(b"Recv failed: "))
-            );
-        }
-    }
-
-    #[test]
-    fn partial_writes_and_close_requests_preserve_cursor_and_closing_policy() {
-        take();
-        let cases = [
-            (-2, false, false, true, true, Send::All, 0, 1, 0, 1),
-            (2, false, false, true, true, Send::Partly, 2, 1, 0, 0),
-            (-1, false, true, true, true, Send::Partly, 0, 1, 0, 0),
-            (-1, false, false, true, true, Send::Close, 0, 1, 1, 0),
-            (-1, true, false, true, true, Send::Closed, 0, 1, 0, 0),
-            (0, false, false, true, true, Send::Close, 0, 1, 0, 0),
-            (0, true, false, true, true, Send::Closed, 0, 1, 0, 0),
-            (-2, false, false, false, true, Send::Closed, 0, 0, 0, 0),
-            (-2, false, false, true, false, Send::None, 0, 0, 0, 0),
-        ];
-        for (result, closing, blocked, valid, writable, expected, cursor, calls, logs, pops) in
-            cases
-        {
-            let mut p = State::new(100, null_mut());
-            p.send_bytes(&[7, 0, 9, 1, 2, 3, 4]);
-            *FIXTURE.lock().unwrap() = Some(Fixture {
-                packet: Some(Box::new(p)),
-                result,
-                blocked,
-                valid,
-                writable,
-                ..Fixture::default()
-            });
-            let sent = unsafe { openttd_rust_tcp_send(&services(), null_mut(), closing) };
-            assert_eq!(sent as u8, expected as u8);
-            assert_eq!(self::logs(), logs);
-            with(|f| {
-                assert_eq!((f.calls, f.pops), (calls, pops));
-                if let Some(p) = &f.packet {
-                    assert_eq!(p.position, cursor);
-                }
-                assert_eq!(f.output, [7, 0, 9, 1, 2, 3, 4][..f.output.len()]);
-            });
-        }
-        *FIXTURE.lock().unwrap() = None;
-    }
-    #[test]
-    fn fragmented_headers_resume_and_invalid_sizes_request_close() {
-        *FIXTURE.lock().unwrap() = Some(Fixture {
-            valid: true,
-            blocked: true,
-            input: vec![7, 0, 9, 1, 2, 3, 4],
-            read_limit: 1,
-            read_end: -1,
-            ..Fixture::default()
-        });
-        let socket = std::ptr::dangling_mut::<NetworkTCPSocketHandler>();
-        let s = services();
-        assert_eq!(
-            unsafe { openttd_rust_tcp_receive(&s, socket) } as u8,
-            Receive::None as u8
-        );
-        with(|f| {
-            assert_eq!(f.packet.as_ref().unwrap().position, 1);
-            f.read_limit = f.input.len();
-        });
-        assert_eq!(
-            unsafe { openttd_rust_tcp_receive(&s, socket) } as u8,
-            Receive::Ready as u8
-        );
-        with(|f| {
-            let p = f.packet.as_ref().unwrap();
-            assert_eq!(p.position, 7);
-            assert_eq!(
-                unsafe { std::slice::from_raw_parts(p.data, p.size) },
-                f.input
-            );
-        });
-        for input in [vec![1, 0], vec![0, 128], vec![7, 0]] {
-            *FIXTURE.lock().unwrap() = Some(Fixture {
-                valid: true,
-                input: input.clone(),
-                read_limit: input.len(),
-                ..Fixture::default()
-            });
-            assert_eq!(
-                unsafe { openttd_rust_tcp_receive(&s, socket) } as u8,
-                Receive::Close as u8
-            );
-        }
-        *FIXTURE.lock().unwrap() = None;
-    }
-}
+mod tests;

@@ -970,10 +970,14 @@ class FullServer:
 
 
 class GameServers:
-    """A game server per answer of `GAMES`, and the peer that a search over UDP finds."""
+    """A game server per answer of `GAMES`, and the peer that a search over UDP finds.
+
+    What waits at two sockets at once has no order that this thread can see, so each socket
+    has a log of its own."""
 
     def __init__(self) -> None:
-        self.log: list[str] = []
+        self.datagrams: list[str] = []
+        self.queries: dict[str, list[str]] = {name: [] for name in GAMES}
         self.selector = selectors.DefaultSelector()
         self.ports: dict[int, str] = {}
         for name in GAMES:
@@ -998,11 +1002,22 @@ class GameServers:
         }
         return out | {"CONTENT_PROBE_UDP": out["CONTENT_PROBE_PEER"].split(":")[1]}
 
+    @property
+    def log(self) -> list[str]:
+        """The datagrams, then the queries to each server, in the order of `GAMES`."""
+        return self.datagrams + [line for log in self.queries.values() for line in log]
+
     def serve(self) -> None:
+        stopping = False
         while True:
-            for key, _ in self.selector.select():
-                if key.data is None:
+            events = self.selector.select(0 if stopping else None)
+            ready = [key for key, _ in events if key.data is not None]
+            if not ready:
+                # Only the waker is ready. What came before it may show up in one more look.
+                if stopping:
                     return
+                stopping = True
+            for key in ready:
                 if key.data == "":
                     self.discover()
                 else:
@@ -1013,12 +1028,12 @@ class GameServers:
         with conn:
             conn.settimeout(10)
             request = conn.recv(3)
-            self.log.append(f"game {name} {request.hex()}")
+            self.queries[name].append(f"game {name} {request.hex()}")
             conn.sendall(packet(6, GAMES[name]))
 
     def discover(self) -> None:
         data, sender = self.udp.recvfrom(2048)
-        self.log.append(f"peer datagram {data.hex()}")
+        self.datagrams.append(f"peer datagram {data.hex()}")
         if self.answered:
             return
         self.answered = True

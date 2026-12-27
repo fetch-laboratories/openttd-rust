@@ -11,7 +11,6 @@
 #define NETWORK_SERVER_H
 
 #include "network_internal.h"
-#include "core/tcp_listen.h"
 
 class ServerNetworkGameSocketHandler;
 /** Make the code look slightly nicer/simpler. */
@@ -21,7 +20,7 @@ using NetworkClientSocketPool = Pool<NetworkClientSocket, ClientPoolID, 8, PoolT
 extern NetworkClientSocketPool _networkclientsocket_pool;
 
 /** Class for handling the server side of the game connection. */
-class ServerNetworkGameSocketHandler : public NetworkClientSocketPool::PoolItem<&_networkclientsocket_pool>, public NetworkGameSocketHandler, public TCPListenHandler<ServerNetworkGameSocketHandler, PACKET_SERVER_FULL, PACKET_SERVER_BANNED> {
+class ServerNetworkGameSocketHandler : public NetworkClientSocketPool::PoolItem<&_networkclientsocket_pool>, public NetworkGameSocketHandler {
 protected:
 	friend const OpenTTDNetworkDispatchServices &GetRustNetworkDispatchServices() noexcept;
 	friend const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexcept;
@@ -57,8 +56,8 @@ public:
 
 	NetworkRecvStatus SendError(NetworkErrorCode error, std::string_view reason = {});
 
-	static void AcceptConnection(SOCKET s, const NetworkAddress &address, uint32_t client_id);
-	static bool AllowConnection();
+	static void AcceptConnection(SOCKET s, const OpenTTDNetworkAddress &address, uint32_t client_id);
+	static bool ValidateClient(SOCKET s, NetworkAddress &address);
 
 	/**
 	 * Get the name used by the listener.

@@ -26,13 +26,13 @@
 
 /** Make very sure the preconditions given in network_type.h are actually followed */
 static_assert(NetworkClientSocketPool::MAX_SIZE > MAX_CLIENTS);
+/* We can't go over the MAX_CLIENTS limit in AllowConnection (network_server.rs). However, the
+ * pool must have place for all clients and ourself. */
+static_assert(NetworkClientSocketPool::MAX_SIZE == MAX_CLIENTS + 1);
 
 /** The pool with clients. */
 NetworkClientSocketPool _networkclientsocket_pool("NetworkClientSocket");
 INSTANTIATE_POOL_METHODS(NetworkClientSocket)
-
-/** Instantiate the listen sockets. */
-template SocketList TCPListenHandler<ServerNetworkGameSocketHandler, PACKET_SERVER_FULL, PACKET_SERVER_BANNED>::sockets;
 
 static NetworkAuthenticationDefaultPasswordProvider _password_provider(_settings_client.network.server_password); ///< Provides the password validation for the game's password.
 static NetworkAuthenticationDefaultAuthorizedKeyHandler _authorized_key_handler(_settings_client.network.server_authorized_keys); ///< Provides the authorized key handling for the game authentication.
@@ -70,19 +70,14 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::CloseConnection(NetworkRecvSta
 }
 
 /**
- * Whether an connection is allowed or not at this moment.
- * @return true if the connection is allowed.
+ * Whether the client may join; if not, it is told why and its socket is closed.
+ * @param s The socket of the new connection.
+ * @param address The address of the peer.
+ * @return true if the client may join.
  */
-/* static */ bool ServerNetworkGameSocketHandler::AllowConnection()
+/* static */ bool ServerNetworkGameSocketHandler::ValidateClient(SOCKET s, NetworkAddress &address)
 {
-	extern uint8_t _network_clients_connected;
-	bool accept = _network_clients_connected < MAX_CLIENTS;
-
-	/* We can't go over the MAX_CLIENTS limit here. However, the
-	 * pool must have place for all clients and ourself. */
-	static_assert(NetworkClientSocketPool::MAX_SIZE == MAX_CLIENTS + 1);
-	assert(!accept || ServerNetworkGameSocketHandler::CanAllocateItem());
-	return accept;
+	return openttd_rust_network_server_validate_client(&GetRustNetworkFrameServices(), s, &address) != 0;
 }
 
 /***********
@@ -217,6 +212,7 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 			std::string_view key = static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey();
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
 		},
+		.server_can_allocate = []() noexcept -> uint8_t { return NetworkClientSocket::CanAllocateItem(); },
 	};
 	return services;
 }

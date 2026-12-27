@@ -2,7 +2,7 @@
 /** @file network_content_ffi.h Content client leaves and Rust entries. */
 #ifndef RUST_NETWORK_CONTENT_FFI_H
 #define RUST_NETWORK_CONTENT_FFI_H
-#include "network_tcp_ffi.h"
+#include "byte_span_ffi.h"
 #include "../network/core/tcp_content_type.h"
 #include <memory>
 #include <vector>
@@ -22,7 +22,8 @@ void openttd_rust_content_close(const OpenTTDContentServices *) noexcept;
 void openttd_rust_content_connect(const OpenTTDContentServices *) noexcept;
 void openttd_rust_content_download(const OpenTTDContentServices *, uint32_t *, uint32_t *, bool) noexcept;
 OpenTTDContentInfo *const *openttd_rust_content_infos(size_t *) noexcept;
-void openttd_rust_content_init(const OpenTTDContentServices *) noexcept;
+void openttd_rust_content_end() noexcept;
+void openttd_rust_content_init() noexcept;
 void openttd_rust_content_remove_callback(ContentCallback *) noexcept;
 void openttd_rust_content_request_ids(const OpenTTDContentServices *, const ContentID *, size_t) noexcept;
 void openttd_rust_content_request_queued(const OpenTTDContentServices *) noexcept;

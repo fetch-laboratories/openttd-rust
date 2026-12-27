@@ -30,18 +30,12 @@ enum SendPacketsState : uint8_t {
 	SPS_ALL_SENT,    ///< All packets in the queue are sent.
 };
 
-/** Base socket handler for all TCP sockets */
-class NetworkTCPSocketHandler : public NetworkSocketHandler {
-	friend const OpenTTDNetworkTcpServices &GetRustNetworkTcpServices() noexcept;
-private:
-	std::deque<std::unique_ptr<Packet>> packet_queue{}; ///< Packets that are awaiting delivery. Cannot be std::queue as that does not have a clear() function.
-	std::unique_ptr<Packet> packet_recv = nullptr; ///< Partially received packet
-
-	void EmptyPacketQueue();
+/**
+ * Base socket handler for the TCP sockets that are still C++, over its Rust record (network_tcp.rs).
+ * Rust owns the socket and the packets; the virtual CloseConnection stays here.
+ */
+class NetworkTCPSocketHandler : public OpenTTDNetworkTCPSocketHandler {
 public:
-	SOCKET sock = INVALID_SOCKET; ///< The socket currently connected to
-	bool writable = false; ///< Can we write to this socket?
-
 	/**
 	 * Whether this socket is currently bound to a socket.
 	 * @return true when the socket is bound, false otherwise
@@ -51,28 +45,34 @@ public:
 	virtual NetworkRecvStatus CloseConnection(bool error = true);
 	void CloseSocket();
 
-	virtual void SendPacket(std::unique_ptr<Packet> &&packet);
-	/** Enqueue a packet already framed by the direct Rust packet owner. */
-	void SendPreparedPacket(OpenTTDPacketState &packet) { this->packet_queue.push_back(std::make_unique<Packet>(packet)); }
+	void SendPacket(std::unique_ptr<Packet> &&packet);
 	SendPacketsState SendPackets(bool closing_down = false);
 
-	virtual std::unique_ptr<Packet> ReceivePacket();
+	std::unique_ptr<Packet> ReceivePacket();
 
 	bool CanSendReceive();
 
-	/**
-	 * Whether there is something pending in the send queue.
-	 * @return true when something is pending in the send queue.
-	 */
-	bool HasSendQueue() { return !this->packet_queue.empty(); }
+	/** NetworkSocketHandler::EnableEncryption over the embedded record. */
+	void EnableEncryption(OpenTTDAuthStream *receive, OpenTTDAuthStream *send) { openttd_rust_network_socket_enable_encryption(&this->handler, receive, send); }
+	/** NetworkSocketHandler::MarkClosed over the embedded record. */
+	void MarkClosed() { this->handler.has_quit = true; }
+	/** NetworkSocketHandler::HasClientQuit over the embedded record. */
+	bool HasClientQuit() const { return this->handler.has_quit; }
+	/** NetworkSocketHandler::Reopen over the embedded record. */
+	void Reopen() { this->handler.has_quit = false; }
 
 	/**
 	 * Construct a socket handler for a TCP connection.
 	 * @param s The just opened TCP connection.
 	 */
-	NetworkTCPSocketHandler(SOCKET s = INVALID_SOCKET) : sock(s) {}
-	~NetworkTCPSocketHandler();
+	NetworkTCPSocketHandler(SOCKET s = INVALID_SOCKET) { openttd_rust_tcp_socket_new(this, s); }
+	NetworkTCPSocketHandler(const NetworkTCPSocketHandler &) = delete;
+	NetworkTCPSocketHandler &operator=(const NetworkTCPSocketHandler &) = delete;
+	/** Close the socket, then free the partly received packet, the queue and the streams. */
+	virtual ~NetworkTCPSocketHandler() { openttd_rust_tcp_socket_free(this); }
 };
+
+inline Packet::Packet(NetworkTCPSocketHandler *cs, PacketType type, size_t limit) { openttd_rust_packet_init_outgoing(&this->state, &cs->handler, type, limit); }
 
 /**
  * Handle of a connection attempt, which Rust (tcp_connect.rs) makes and owns together with its handles.

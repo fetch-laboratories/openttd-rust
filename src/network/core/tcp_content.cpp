@@ -19,7 +19,7 @@
 #include "../../ai/ai.hpp"
 #include "../../game/game.hpp"
 #include "../../fios.h"
-#include "tcp_content.h"
+#include "tcp_content_type.h"
 
 #include "table/strings.h"
 

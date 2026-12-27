@@ -100,6 +100,70 @@ pub(crate) fn observe_after_load(entering: bool) {
     }
 }
 
+/// What [`observe_game_packet`] calls with the client's ID and the bytes behind the MAC.
+static GAME_PACKET_OBSERVER: OnceLock<extern "C" fn(u32, *const u8, usize)> = OnceLock::new();
+
+/// Have every later packet of a game's socket passed to `observer`, for
+/// `network_protocol-console.cpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_observe_game_packets(
+    observer: extern "C" fn(u32, *const u8, usize),
+) {
+    GAME_PACKET_OBSERVER.get_or_init(|| observer);
+}
+
+/// Tell the observer, if any, of a packet that a game's socket received and decrypted, before the
+/// packet is handled.
+#[expect(unsafe_code, reason = "the address of the bytes behind the MAC")]
+pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crate::packet::State) {
+    if let Some(observer) = GAME_PACKET_OBSERVER.get() {
+        // SAFETY: The position of a packet lies within its bytes.
+        let data = unsafe { packet.data.add(usize::from(packet.position)) };
+        observer(client_id(), data, packet.remaining());
+    }
+}
+
+/// What [`queued_packet`] calls with the packet.
+static QUEUED_PACKET_OBSERVER: OnceLock<extern "C" fn(*const crate::packet::State)> =
+    OnceLock::new();
+
+/// Have every packet that a TCP socket queues passed to `observer`, for `company_economy.cpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_observe_queued_packets(
+    observer: extern "C" fn(*const crate::packet::State),
+) {
+    QUEUED_PACKET_OBSERVER.get_or_init(|| observer);
+    crate::network_tcp::testing::observe(queued_packet);
+}
+fn queued_packet(
+    _: *mut crate::network_tcp::NetworkTCPSocketHandler,
+    event: &crate::network_tcp::testing::Event<'_>,
+) {
+    if let (Some(observer), crate::network_tcp::testing::Event::Queued(packet)) =
+        (QUEUED_PACKET_OBSERVER.get(), event)
+    {
+        observer(*packet);
+    }
+}
+
+/// Connect the socket within this machine to a peer that has sent these bytes and stays, for
+/// `network_connection.cpp`.
+///
+/// # Safety
+/// `bytes` views live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub unsafe extern "C" fn openttd_test_tcp_receive(
+    socket: *mut crate::network_tcp::NetworkTCPSocketHandler,
+    bytes: ByteSpan,
+) {
+    // SAFETY: This function's contract.
+    let received = crate::network_tcp::testing::received(unsafe { bytes.bytes() });
+    crate::network_tcp::set_sock(socket, received);
+}
+
 /// Whether the whole screen was marked for repaint since the last call.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_take_whole_screen_dirty() -> u8 {

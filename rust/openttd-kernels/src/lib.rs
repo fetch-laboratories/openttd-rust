@@ -500,6 +500,7 @@ pub mod tcp_admin;
 mod tcp_connect;
 mod tcp_content_type;
 pub mod tcp_game;
+mod tcp_listen;
 #[cfg(test)]
 mod test_alloc;
 #[cfg(test)]

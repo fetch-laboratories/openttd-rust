@@ -1,0 +1,34 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_content_end": 1,
+      "rust/expanded.rs | openttd_rust_network_server_validate_client": 1,
+      "rust/expanded.rs | openttd_rust_tcp_can_send_receive": 1,
+      "rust/expanded.rs | openttd_rust_tcp_close_connection": 1,
+      "rust/expanded.rs | openttd_rust_tcp_close_socket": 1,
+      "rust/expanded.rs | openttd_rust_tcp_receive_packet": 1,
+      "rust/expanded.rs | openttd_rust_tcp_send_packet": 1,
+      "rust/expanded.rs | openttd_rust_tcp_send_packets": 1,
+      "rust/expanded.rs | openttd_rust_tcp_socket_free": 1,
+      "rust/expanded.rs | openttd_rust_tcp_socket_new": 1
+    },
+    "reason": "Rust owns the record of a TCP socket, its queue and its partly received packet. The eight exports of network_tcp.rs are the members of the C++ class NetworkTCPSocketHandler that the game, admin, coordinator, STUN and TURN sockets still derive from: its constructor, its destructor, SendPacket, SendPackets, ReceivePacket, CanSendReceive, CloseConnection and CloseSocket. They replace two exports and a table of 15 callbacks. The coordinator, which is C++, validates a client by the listener's own ValidateClient. The static object _network_content_client, which is C++, ends the content socket where its destructor did.",
+    "existing_alternatives": "Bodies kept in C++ beside the Rust ones, which would be a second copy of each, or the table of callbacks, which kept the socket and both kinds of packets in C++.",
+    "retirement_condition": "The members of the C++ class with the last socket that derives from it; ValidateClient with the coordinator; the end of the content socket with the C++ object of the content client.",
+    "retiring_owner": "whichever of #1199, #668 and #730 PR 4c lands last (the class); #668 (ValidateClient); #730 PR 5 (the content client)"
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | network_connection::Services.server_can_allocate": 1,
+      "rust/expanded.rs | network_frame::Services.server_accept": 1
+    },
+    "reason": "The listener decides in Rust, and the pool of the server's sockets is C++ for one more PR. server_can_allocate runs the original's ServerNetworkGameSocketHandler::CanAllocateItem(), which also arms the assertion of the allocation that follows, inside native_assert! alone. server_accept runs the original's AcceptConnection: it counts the client, allocates the pool's socket, keeps the peer's address and invalidates the client list. It replaces a slot of the same name that took a session frame. The table counts of the change fall in all.",
+    "existing_alternatives": "No shared service allocates in or asks the pool of server sockets. Moving the pool here would bring the game sockets of PR 4c along, whose plan is its own.",
+    "retirement_condition": "When the pool of server sockets is Rust.",
+    "retiring_owner": "#730 PR 4c"
+  }
+]

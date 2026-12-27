@@ -11,7 +11,8 @@
 #define NETWORK_CONTENT_H
 
 #include <ranges>
-#include "core/tcp_content.h"
+#include "core/core.h"
+#include "core/tcp_content_type.h"
 #include "../core/container_func.hpp"
 #include "../rust/network_content_ffi.h"
 
@@ -52,9 +53,9 @@ struct ContentCallback {
 };
 
 /**
- * Socket handler for the content server connection; Rust owns its metadata, dependency and download state.
+ * Socket handler for the content server connection; Rust owns its socket, metadata, dependency and download state.
  */
-class ClientNetworkContentSocketHandler : public NetworkContentSocketHandler {
+class ClientNetworkContentSocketHandler {
 protected:
 	std::optional<FileHandle> cur_file; ///< Currently downloaded file
 
@@ -62,10 +63,11 @@ protected:
 
 public:
 	ClientNetworkContentSocketHandler();
+	~ClientNetworkContentSocketHandler();
 
 	void Connect();
 	void SendReceive();
-	NetworkRecvStatus CloseConnection(bool error = true) override;
+	NetworkRecvStatus CloseConnection(bool error = true);
 	void Cancel();
 
 	void RequestContentList(ContentType type);

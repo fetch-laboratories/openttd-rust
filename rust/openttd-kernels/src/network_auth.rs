@@ -59,7 +59,7 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
         auth::send_request(owner, &raw mut p);
     }
 
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
@@ -74,7 +74,7 @@ pub(crate) fn send_auth_response(f: &Services) -> NetworkRecvStatus {
     unsafe {
         auth::send_response(owner, &raw mut p);
     }
-    packet_send(f, my_client, &mut p);
+    packet_send(my_client, p);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -184,7 +184,7 @@ fn send_enable_encryption(
     unsafe {
         auth::send_enable(owner, &raw mut p);
     }
-    packet_send(f, socket, &mut p);
+    packet_send(socket, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 

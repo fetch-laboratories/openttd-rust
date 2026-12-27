@@ -6,9 +6,9 @@
 use crate::debug::debug;
 use crate::network_frame::Services as Network;
 use crate::network_socket::{self as socket, GameSocket, role};
-use crate::network_tcp::{self as tcp, Packet};
+use crate::network_tcp::{self as tcp, CloseConnection};
 use crate::network_type::NetworkRecvStatus;
-use crate::packet;
+use crate::packet::{self, State};
 use crate::raw_field::{read_field, write_field};
 use crate::session::{Frame, OpenTTDSessionFrame, Services as Session};
 use crate::tcp_game::PacketGameType;
@@ -19,13 +19,13 @@ crate::abi::service_table! {
         /// `client_id` of a live server socket.
         pub client_id: extern "C" fn(*mut GameSocket) -> u32,
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_BANNED`, in the frame.
-        pub server_banned: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        pub server_banned: extern "C" fn(*mut GameSocket, *mut State, *mut OpenTTDSessionFrame) -> u8,
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_ERROR`, in the frame.
-        pub server_error: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        pub server_error: extern "C" fn(*mut GameSocket, *mut State, *mut OpenTTDSessionFrame) -> u8,
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_FULL`, in the frame.
-        pub server_full: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        pub server_full: extern "C" fn(*mut GameSocket, *mut State, *mut OpenTTDSessionFrame) -> u8,
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_GAME_INFO`, in the frame.
-        pub server_game_info: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        pub server_game_info: extern "C" fn(*mut GameSocket, *mut State, *mut OpenTTDSessionFrame) -> u8,
     }
 }
 
@@ -53,10 +53,9 @@ fn handle_packet(
     session: &Session,
     s: &Network,
     game: *mut GameSocket,
-    shell: *mut Packet,
+    p: *mut State,
     frame: *mut Frame,
 ) -> NetworkRecvStatus {
-    let p = (s.tcp.packet_record)(shell);
     let packet_type = PacketGameType::from_underlying(unsafe { packet::recv_uint8(p) });
     if crate::network_frame::socket_has_quit(game) {
         debug!(
@@ -68,7 +67,7 @@ fn handle_packet(
         socket::close_connection(s, game);
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    socket::set_last_packet(game, (s.tcp.now)());
+    socket::set_last_packet(game, crate::misc::steady_clock_nanoseconds());
     match packet_type {
         PacketGameType::PACKET_CLIENT_ACK => match read_field!(game, role) {
             role::SERVER => unsafe {
@@ -153,7 +152,7 @@ fn handle_packet(
         PacketGameType::PACKET_SERVER_BANNED => match read_field!(game, role) {
             role::CLIENT => crate::network_client::receive_server_banned(),
             role::QUERY => {
-                NetworkRecvStatus::from_underlying((s.dispatch.server_banned)(game, shell, frame))
+                NetworkRecvStatus::from_underlying((s.dispatch.server_banned)(game, p, frame))
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -193,7 +192,7 @@ fn handle_packet(
         PacketGameType::PACKET_SERVER_ERROR => match read_field!(game, role) {
             role::CLIENT => crate::network_client::receive_server_error(game, p),
             role::QUERY => {
-                NetworkRecvStatus::from_underlying((s.dispatch.server_error)(game, shell, frame))
+                NetworkRecvStatus::from_underlying((s.dispatch.server_error)(game, p, frame))
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -222,14 +221,14 @@ fn handle_packet(
         PacketGameType::PACKET_SERVER_FULL => match read_field!(game, role) {
             role::CLIENT => crate::network_client::receive_server_full(),
             role::QUERY => {
-                NetworkRecvStatus::from_underlying((s.dispatch.server_full)(game, shell, frame))
+                NetworkRecvStatus::from_underlying((s.dispatch.server_full)(game, p, frame))
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_GAME_INFO => match read_field!(game, role) {
-            role::QUERY => NetworkRecvStatus::from_underlying((s.dispatch.server_game_info)(
-                game, shell, frame,
-            )),
+            role::QUERY => {
+                NetworkRecvStatus::from_underlying((s.dispatch.server_game_info)(game, p, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_JOIN => match read_field!(game, role) {
@@ -308,62 +307,29 @@ fn handle_packet(
     }
 }
 
-/// `ServerNetworkGameSocketHandler::ReceivePacket` over `NetworkTCPSocketHandler::ReceivePacket`,
-/// whose read loop is `network_tcp::receive_packet` and whose `PrepareToRead` check is here.
-fn receive_packet(s: &Network, game: *mut GameSocket) -> *mut Packet {
+/// `ReceivePacket` of the socket's role: the server's, which limits what it receives, over that of
+/// every TCP socket.
+fn receive_packet(s: &Network, game: *mut GameSocket) -> Option<State> {
     let server = read_field!(game, role) == role::SERVER;
     /* Only allow receiving when we have some buffer free; this value
      * can go negative, but eventually it will become positive again. */
     if server && read_field!(socket::sync(game), receive_limit) == 0 {
-        return std::ptr::null_mut();
+        return None;
     }
     /* We can receive a packet, so try that and if needed account for
      * the amount of received data. */
-    match unsafe {
-        tcp::receive_packet(tcp::Context {
-            services: s.tcp,
-            socket: socket::tcp(game),
-        })
-    } {
-        tcp::Receive::None => return std::ptr::null_mut(),
-        tcp::Receive::Close => {
-            socket::close_connection(s, game);
-            return std::ptr::null_mut();
-        }
-        tcp::Receive::Ready => (),
-    }
-    let p = (s.tcp.receive_packet)(socket::tcp(game));
-    if !unsafe { packet::prepare_to_read(p) } {
-        debug!(
-            net,
-            0, "Invalid packet received (too small / decryption error)"
-        );
+    let p = tcp::receive_packet(socket::tcp(game)).unwrap_or_else(|CloseConnection| {
         socket::close_connection(s, game);
-        return std::ptr::null_mut();
-    }
-    let shell = (s.tcp.receive_take)(socket::tcp(game));
+        None
+    })?;
+    #[cfg(feature = "native-test-support")]
+    crate::native_test_support::observe_game_packet(|| (s.dispatch.client_id)(game), &p);
     if server {
         let sync = socket::sync(game);
-        write_field!(
-            sync,
-            receive_limit,
-            read_field!(sync, receive_limit).wrapping_sub(read_field!(p, size))
-        );
+        let limit = read_field!(sync, receive_limit).wrapping_sub(p.size);
+        write_field!(sync, receive_limit, limit);
     }
-    shell
-}
-
-/// The packet that `ReceivePackets` holds, which its `std::unique_ptr` frees; null for none.
-struct HeldPacket<'a> {
-    s: &'a Network,
-    packet: *mut Packet,
-}
-impl Drop for HeldPacket<'_> {
-    fn drop(&mut self) {
-        if !self.packet.is_null() {
-            tcp::destroy_packet(self.s.tcp, self.packet);
-        }
-    }
+    Some(p)
 }
 
 /// `NetworkGameSocketHandler::ReceivePackets`: do the actual receiving of packets. As long as
@@ -375,25 +341,19 @@ pub(crate) fn receive_packets(
     game: *mut GameSocket,
     frame: *mut Frame,
 ) -> Result<NetworkRecvStatus, ()> {
-    let mut p = HeldPacket {
-        s,
-        packet: std::ptr::null_mut(),
-    };
-    loop {
-        // The previous packet is freed once the next one is received.
-        let next = receive_packet(s, game);
-        drop(std::mem::replace(&mut p, HeldPacket { s, packet: next }));
-        if p.packet.is_null() {
-            return Ok(NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
-        }
-        let res = handle_packet(session, s, game, p.packet, frame);
+    let mut held = receive_packet(s, game);
+    while let Some(p) = &mut held {
+        let res = handle_packet(session, s, game, &raw mut *p, frame);
         if (session.failed)(frame) {
             return Err(());
         }
         if res != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY {
             return Ok(res);
         }
+        // The packet is freed once the next one is received.
+        held = receive_packet(s, game);
     }
+    Ok(NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY)
 }
 
 /// [`receive_packets`] for `NetworkGameSocketHandler::ReceivePackets`, which rethrows an exception
@@ -412,3 +372,6 @@ pub unsafe extern "C" fn openttd_rust_network_receive_packets(
         .unwrap_or(NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY)
         .to_underlying()
 }
+
+#[cfg(test)]
+mod tests;

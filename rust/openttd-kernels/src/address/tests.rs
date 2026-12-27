@@ -146,22 +146,14 @@ fn only_get_address_remembers_a_failed_lookup() {
     assert_eq!(any.get_hostname(), b"0.0.0.0");
 }
 
-/// `accept`, as the callers of the list do it: the peer, or `None` when it would block.
-#[expect(unsafe_code, reason = "a system call without buffers")]
-fn accept(sock: Socket) -> Option<NetworkAddress> {
-    #[cfg(unix)]
-    use libc::accept;
-    #[cfg(windows)]
-    use windows_sys::Win32::Networking::WinSock::accept;
-    // SAFETY: A null address asks for none.
-    let peer = unsafe { accept(sock.raw(), std::ptr::null_mut(), std::ptr::null_mut()) };
-    if peer == Socket::INVALID_SOCKET.raw() {
+/// The peer of a connection that waits, which this closes, or `None` when the call would block.
+fn accept_peer(sock: Socket) -> Option<NetworkAddress> {
+    let Some((peer, mut address)) = super::accept(sock) else {
         let error = crate::os_abstraction::NetworkError::get_last();
         assert!(error.would_block(), "{error:?}");
         return None;
-    }
-    let peer = Socket::from_raw(peer);
-    let address = get_peer_address(peer);
+    };
+    assert!(address.matches(&mut get_peer_address(peer)));
     peer.close();
     Some(address)
 }
@@ -201,12 +193,12 @@ fn listening_sockets_accept_without_blocking_and_are_not_doubled() {
         text(&get_sock_address(sock).get_address_as_string(true)),
         expected
     );
-    assert!(accept(sock).is_none());
+    assert!(accept_peer(sock).is_none());
 
     let client = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).expect("a client");
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut peer = loop {
-        if let Some(peer) = accept(sock) {
+        if let Some(peer) = accept_peer(sock) {
             break peer;
         }
         assert!(Instant::now() < deadline, "no client came");
@@ -250,7 +242,7 @@ fn the_socket_list_is_ordered_by_socket() {
     for (sock, port) in [(5, 1), (3, 2), (9, 3), (5, 4)] {
         insert_or_assign(
             &mut sockets,
-            Socket::from_raw(sock),
+            Socket::numbered(sock),
             NetworkAddress::new(b"", port, AF_INET),
         );
     }

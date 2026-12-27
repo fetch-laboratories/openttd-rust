@@ -121,13 +121,4 @@ struct SocketSender {
 	}
 };
 
-struct SocketReceiver {
-	SOCKET sock;
-
-	ssize_t operator()(std::span<uint8_t> buffer)
-	{
-		return recv(this->sock, reinterpret_cast<char *>(buffer.data()), static_cast<int>(buffer.size()), 0);
-	}
-};
-
 #endif /* NETWORK_CORE_OS_ABSTRACTION_H */

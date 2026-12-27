@@ -72,6 +72,8 @@ public:
 		openttd_rust_network_address_new(this, {reinterpret_cast<const uint8_t *>(hostname.data()), hostname.size()}, port, family);
 	}
 
+	/** Copy an address that Rust holds. */
+	explicit NetworkAddress(const OpenTTDNetworkAddress &other) : OpenTTDNetworkAddress{} { openttd_rust_network_address_copy(this, &other); }
 	NetworkAddress(const NetworkAddress &other) : OpenTTDNetworkAddress{} { openttd_rust_network_address_copy(this, &other); }
 	NetworkAddress(NetworkAddress &&other) noexcept : OpenTTDNetworkAddress(other) { other.hostname = {}; }
 	NetworkAddress &operator=(NetworkAddress other) noexcept { std::swap(static_cast<OpenTTDNetworkAddress &>(*this), static_cast<OpenTTDNetworkAddress &>(other)); return *this; }

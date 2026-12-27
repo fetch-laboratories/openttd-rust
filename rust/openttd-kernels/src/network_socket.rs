@@ -9,7 +9,7 @@ use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_command::CommandQueue;
 use crate::network_core::NetworkSocketHandler;
 use crate::network_frame::SocketSync;
-use crate::network_tcp::NetworkTCPSocketHandler;
+use crate::network_tcp::{self, CloseConnection, NetworkTCPSocketHandler, SendPacketsState};
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::strings_func::get_encoded_string;
@@ -33,7 +33,7 @@ crate::abi::shared_records! {
         pub server: *mut c_void,
         pub status: u8,
         pub sync: *mut SocketSync,
-        pub tcp: *mut NetworkTCPSocketHandler => class,
+        pub tcp: *mut NetworkTCPSocketHandler,
     }
 }
 pub(crate) fn shell(socket: *mut GameSocket) -> *mut c_void {
@@ -190,34 +190,17 @@ pub(crate) fn close_connection(s: &Services, socket: *mut GameSocket) -> Network
     )
 }
 
-/// Direct common TCP send; virtual game close stays in this owner.
-pub(crate) fn send(s: &Services, socket: *mut GameSocket) -> crate::network_tcp::Send {
-    let result = unsafe {
-        crate::network_tcp::send_packets(
-            crate::network_tcp::Context {
-                services: s.tcp,
-                socket: tcp(socket),
-            },
-            false,
-        )
-    };
-    if result == crate::network_tcp::Send::Close {
+/// `SendPackets()`, with this owner's virtual close.
+pub(crate) fn send(s: &Services, socket: *mut GameSocket) -> SendPacketsState {
+    network_tcp::send_packets(tcp(socket), false).unwrap_or_else(|CloseConnection| {
         close_connection(s, socket);
-        return crate::network_tcp::Send::Closed;
-    }
-    result
+        SendPacketsState::SPS_CLOSED
+    })
 }
 
-pub(crate) fn send_closing(s: &Services, socket: *mut GameSocket) {
-    unsafe {
-        crate::network_tcp::send_packets(
-            crate::network_tcp::Context {
-                services: s.tcp,
-                socket: tcp(socket),
-            },
-            true,
-        )
-    };
+/// `SendPackets(true)`, which closes nothing itself.
+pub(crate) fn send_closing(socket: *mut GameSocket) {
+    let _ = network_tcp::send_packets(tcp(socket), true);
 }
 
 /// # Safety
@@ -261,8 +244,8 @@ pub(crate) fn send_all(s: &Services, frame: *mut crate::session::Frame) -> Resul
 fn send_clients(s: &Services) {
     let mut cursor = 0;
     while let Some(client) = crate::network_command::next_client(s.command, &mut cursor) {
-        if (s.tcp.writable)(tcp(client.socket))
-            && send(s, client.socket) != crate::network_tcp::Send::Closed
+        if network_tcp::writable(tcp(client.socket))
+            && send(s, client.socket) != SendPacketsState::SPS_CLOSED
             && crate::network_server::status(client.socket)
                 == crate::network_server::ClientStatus::STATUS_MAP
         {
@@ -270,17 +253,6 @@ fn send_clients(s: &Services) {
             crate::network_connection::send_map(s.connection, s, client.socket);
         }
     }
-}
-
-/// `OpenTTDNetworkPoll`: the answer of a select callback, `Error`, `Exception` or else `Ready`.
-#[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Poll(u8);
-impl Poll {
-    /// No socket is ready, or the select failed.
-    pub const ERROR: Self = Self(0);
-    /// The callback threw; the exception is in the frame.
-    pub const EXCEPTION: Self = Self(2);
 }
 
 /// `NetworkReceive`: receives something from the network. False when the game has to stop, `Err` a
@@ -309,39 +281,11 @@ fn receive_clients(
     s: &Services,
     frame: *mut crate::session::Frame,
 ) -> Result<bool, ()> {
-    match (s.server_poll)(frame) {
-        Poll::EXCEPTION => return Err(()),
-        Poll::ERROR => {
-            (s.server_poll_end)(frame);
-            return Ok(false);
-        }
-        _ => (),
-    }
-
-    /* accept clients.. */
-    loop {
-        match (s.server_accept_next)(frame) {
-            Poll::EXCEPTION => return Err(()),
-            Poll::ERROR => break,
-            _ => {
-                let id = crate::network_connection::next_client_id().to_underlying();
-                if !(s.server_accept)(frame, id) {
-                    return Err(());
-                }
-            }
-        }
-    }
-
-    /* read stuff from clients */
-    let mut cursor = 0;
-    while let Some(client) = crate::network_command::next_client(s.command, &mut cursor) {
-        if (s.server_poll_client)(frame, client.socket) {
-            crate::network_dispatch::receive_packets(session, s, client.socket, frame)?;
-        }
-    }
-    let networking = (s.command.company.finance.networking)();
-    (s.server_poll_end)(frame);
-    Ok(networking)
+    let handler = crate::network_server::ServerNetworkGameSocketHandler(s);
+    let okay = crate::tcp_listen::receive(&handler, |client| {
+        crate::network_dispatch::receive_packets(session, s, client, frame).map(drop)
+    })?;
+    Ok(okay && (s.command.company.finance.networking)())
 }
 
 /// `ClientNetworkGameSocketHandler::Receive`: check whether we received/can send some data
@@ -353,7 +297,7 @@ fn receive_client(
     frame: *mut crate::session::Frame,
 ) -> Result<bool, ()> {
     let game = (s.client_game)();
-    if (s.tcp.can_send_receive)(tcp(game)) {
+    if network_tcp::can_send_receive(tcp(game)) {
         let res = crate::network_dispatch::receive_packets(session, s, game, frame)?;
         if res != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY {
             /* The client made an error of which we can not recover.
@@ -368,8 +312,11 @@ fn receive_client(
 /// The fields of a socket with no shell, for a test to set its own.
 #[cfg(test)]
 pub(crate) fn test_socket() -> GameSocket {
+    let tcp = crate::test_kit::leak_mut(NetworkTCPSocketHandler::new(
+        crate::os_abstraction::Socket::INVALID_SOCKET,
+    ));
     GameSocket {
-        base: crate::network_core::test_socket(),
+        base: network_tcp::handler(tcp),
         game: std::ptr::null_mut(),
         incoming: std::ptr::null_mut(),
         info: std::ptr::null_mut(),
@@ -381,6 +328,6 @@ pub(crate) fn test_socket() -> GameSocket {
         server: std::ptr::null_mut(),
         status: 0,
         sync: std::ptr::null_mut(),
-        tcp: std::ptr::null_mut(),
+        tcp,
     }
 }

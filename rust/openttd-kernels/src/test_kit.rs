@@ -215,6 +215,10 @@ fn a_test_directory_passes_over_a_name_that_is_taken() {
 /// Leak `value` into `'static` storage for test fixtures that install borrowed service tables.
 #[must_use]
 pub(crate) fn leak<T>(value: T) -> &'static T {
+    leak_mut(value)
+}
+/// `value` in the storage of its own that it keeps, to write.
+pub(crate) fn leak_mut<T>(value: T) -> &'static mut T {
     Box::leak(Box::new(value))
 }
 

@@ -22,9 +22,6 @@ static_assert(FT_SAVEGAME == 1 && FT_SCENARIO == 2 && FT_HEIGHTMAP == 3 && SL_OK
  * slot every road vehicle's tick reuses; a built context is rebuilt at each use. */
 struct RustSessionVehicleCosts { CommandCost refit, temporary; OpenTTDRoadCommandSlot road; };
 struct OpenTTDSessionFrame {
-	std::optional<std::pair<fd_set, fd_set>> socket_poll;
-	std::optional<std::pair<SOCKET, NetworkAddress>> socket_accept;
-	size_t socket_listener = 0;
 	std::optional<std::pair<std::string, std::string>> reconnect;
 	std::exception_ptr exception;
 	std::optional<RustSessionVehicleCosts> vehicle;

@@ -31,7 +31,6 @@
 #include "../core/pool_func.hpp"
 #include "../error.h"
 #include "../misc_cmd.h"
-#include "../rust/network_tcp_ffi.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/session_native.hpp"
@@ -177,13 +176,13 @@ StringID GetNetworkErrorMsg(NetworkErrorCode err)
  * @param s The socket of the new connection.
  * @param address The address of the peer.
  */
-/* static */ void ServerNetworkGameSocketHandler::AcceptConnection(SOCKET s, const NetworkAddress &address, uint32_t client_id)
+/* static */ void ServerNetworkGameSocketHandler::AcceptConnection(SOCKET s, const OpenTTDNetworkAddress &address, uint32_t client_id)
 {
 	/* Register the login */
 	_network_clients_connected++;
 
 	ServerNetworkGameSocketHandler *cs = new ServerNetworkGameSocketHandler(s, client_id);
-	cs->client_address = address; // Save the IP of the client
+	cs->client_address = NetworkAddress(address); // Save the IP of the client
 
 	InvalidateWindowData(WC_CLIENT_LIST, 0);
 }
@@ -422,28 +421,8 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.lifecycle = &GetRustNetworkLifecycleServices(),
 		.query_close = [](void *game, uint8_t result) noexcept -> uint8_t { return static_cast<NetworkGameSocketHandler *>(game)->CloseConnection(static_cast<NetworkRecvStatus>(result)); },
 		.replay_commands = []() noexcept { NetworkReplayCommands(); },
-		.server_accept = [](OpenTTDSessionFrame *f, uint32_t client_id) noexcept {
-			return SessionException(f, [&] { auto &accepted = *f->socket_accept; NetworkClientSocket::AcceptConnection(accepted.first, accepted.second, client_id); f->socket_accept.reset(); });
-		},
-		.server_accept_next = [](OpenTTDSessionFrame *f) noexcept {
-			bool ready = false;
-			if (!SessionException(f, [&] { auto &accepted = f->socket_accept.emplace(); accepted.first = NetworkClientSocket::AcceptReady(f->socket_poll->first, f->socket_listener, accepted.second); ready = accepted.first != INVALID_SOCKET; })) return to_underlying(OpenTTDNetworkPoll::Exception);
-			return to_underlying(ready ? OpenTTDNetworkPoll::Ready : OpenTTDNetworkPoll::Error);
-		},
-		.server_poll = [](OpenTTDSessionFrame *f) noexcept {
-			bool ready = false;
-			if (!SessionException(f, [&] { auto &sets = f->socket_poll.emplace(); f->socket_listener = 0; ready = NetworkClientSocket::SelectReceive(sets.first, sets.second); })) return to_underlying(OpenTTDNetworkPoll::Exception);
-			return to_underlying(ready ? OpenTTDNetworkPoll::Ready : OpenTTDNetworkPoll::Error);
-		},
-		.server_poll_client = [](OpenTTDSessionFrame *f, OpenTTDNetworkGameSocket *game) noexcept {
-			auto *socket = static_cast<NetworkGameSocketHandler *>(game->game);
-			auto &sets = *f->socket_poll;
-			socket->writable = !!FD_ISSET(socket->sock, &sets.second);
-			return FD_ISSET(socket->sock, &sets.first) != 0;
-		},
-		.server_poll_end = [](OpenTTDSessionFrame *f) noexcept { f->socket_accept.reset(); f->socket_poll.reset(); },
+		.server_accept = [](intptr_t s, const OpenTTDNetworkAddress *address, uint32_t client_id) noexcept { NetworkClientSocket::AcceptConnection(static_cast<SOCKET>(s), *address, client_id); },
 		.socket_delete = RustDeleteNetworkSocket,
-		.tcp = &GetRustNetworkTcpServices(),
 	};
 	return services;
 }
@@ -486,7 +465,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 			RustBytesAssign(_settings_client.network.client_public_key, public_key);
 		},
 		.close_admin_listeners = []() noexcept { ServerNetworkAdminSocketHandler::CloseListeners(); },
-		.close_client_listeners = []() noexcept { ServerNetworkGameSocketHandler::CloseListeners(); },
 		.connect_text_begin = [](OpenTTDSessionFrame *f, bool resolved) noexcept -> void * {
 			if (!f->reconnect) f->reconnect.emplace();
 			return resolved ? &f->reconnect->second : &f->reconnect->first;
@@ -498,7 +476,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.initialize_pools = [](bool close_admins) noexcept { InitializeNetworkPools(close_admins); },
 		.join_connection = []() noexcept -> OpenTTDByteSpan { const auto &connection = _network_join.connection_string; return {reinterpret_cast<const uint8_t *>(connection.data()), connection.size()}; },
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
-		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
 		.set_join_info = [](void *resolved, uint8_t company, const void *password) noexcept {
 			_network_join.connection_string = std::move(*static_cast<std::string *>(resolved));
 			_network_join.company = CompanyID(company);

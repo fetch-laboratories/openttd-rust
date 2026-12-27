@@ -762,6 +762,23 @@ fn get_sock_address(sock: Socket) -> NetworkAddress {
     })
 }
 
+/// `accept(ls, ...)`: the socket of a connection that waits at a listening socket, and its peer;
+/// `None` for `INVALID_SOCKET`.
+#[expect(unsafe_code, reason = "a system call over local buffers")]
+pub(crate) fn accept(ls: Socket) -> Option<(Socket, NetworkAddress)> {
+    let mut sin: Storage = [0; 16];
+    let mut sin_len = system::socklen(int_size_of::<Storage>());
+    // SAFETY: The module's contract; `sin` is writable for `sin_len` bytes.
+    let s = unsafe { ls.accept((&raw mut sin).cast(), &mut sin_len) };
+    if s == Socket::INVALID_SOCKET {
+        return None;
+    }
+    // SAFETY: As above; the length is that of the address in the buffer.
+    let address =
+        unsafe { NetworkAddress::from_sockaddr((&raw const sin).cast(), system::length(sin_len)) };
+    Some((s, address))
+}
+
 /// `recvfrom(sock, buffer, ...)` into `buffer`: the call's result, on -1 of which the system's last
 /// error is the call's, and the sender.
 #[expect(unsafe_code, reason = "a system call over local buffers")]

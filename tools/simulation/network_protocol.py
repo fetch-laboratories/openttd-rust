@@ -49,6 +49,13 @@ SERVER_ONLY = (
     "rescan_ai",
     "rescan_game",
 )
+# An address of this machine that only the scenario's own peers connect from.
+BANNED = "127.0.0.3"
+# What a server's console and log say of a ban, and of the peers that its listener meets.
+BAN_LINE = re.compile(
+    r"^(?:\[[-0-9: ]+\] )?(?:dbg: \[net:(?P<level>\d)\] )?"
+    r"(?P<text>\[server\] .*|Banlist:|  \d+\) .*|Unbanned .*|.* banlist\.)$"
+)
 REFUSED = "exec scripts/refused.scr"
 REFUSED_LOG = "refused.txt"
 CALLBACK = "_Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE"
@@ -59,6 +66,7 @@ class Scenario(core.Scenario, total=False):
 
 
 class Summary(TypedDict):
+    banned: list[str]
     command_payloads: list[str]
     callbacks: int
     game_info: list[str]
@@ -119,14 +127,19 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         "network_protocol",
         wraps=(
             CALLBACK,
-            "_Z25GetRustNetworkTcpServicesv"
-            if candidate
-            else "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
             "pthread_setname_np",
-            "pthread_join" if candidate else "_ZNSt6thread4joinEv",
+            *(
+                ("pthread_join",)
+                if candidate
+                else (
+                    "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
+                    "_ZNSt6thread4joinEv",
+                )
+            ),
             *RESOLVER_ORDER,
         ),
         replace_objects=replaced,
+        native_test_support=True,
     )
 
 
@@ -263,8 +276,9 @@ class Peer:
             )
 
     def release(self, held: str = "map") -> None:
-        """Release the held map, or save. The FIFO opens without blocking, retried until
-        the step limit, so a peer that died cannot hold the session."""
+        """Release the held map, or the held save "save-n", each through its own FIFO. That
+        opens without blocking, retried until the step limit, so a peer that died cannot hold
+        the session."""
         deadline = time.monotonic() + self.step
         while True:
             try:
@@ -342,7 +356,8 @@ def start(
         (folder / "hold-map").touch()
         os.mkfifo(folder / "map-release")
     if mode == "server":
-        os.mkfifo(folder / "save-release")
+        for held in range(1, network_map.HELD_SAVES + 1):
+            os.mkfifo(folder / f"save-{held}-release")
     arguments = (
         ["-D", "-g", str(source)]
         if mode == "server"
@@ -532,6 +547,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         raise RuntimeError("network sync failure")
     check_threaded_saves(peers)
     return {
+        "banned": [],
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": len(callbacks),
         "game_info": [],
@@ -604,9 +620,12 @@ def closed_services() -> tuple[socket.socket, dict[str, str]]:
     }
 
 
-def game_info(host: str, port: int) -> bytes:
-    """The server's answer to PACKET_CLIENT_GAME_INFO (7), which needs no join."""
-    with socket.create_connection((host, port), timeout=STEP_LIMIT) as query:
+def game_info(host: str, port: int, source: str = "") -> bytes:
+    """The server's answer to PACKET_CLIENT_GAME_INFO (7), which needs no join, to a peer
+    whose address is `source`, or any."""
+    with socket.create_connection(
+        (host, port), timeout=STEP_LIMIT, source_address=(source, 0)
+    ) as query:
         query.sendall(bytes((3, 0, 7)))
         data = b""
         while len(data) < 2 or len(data) < struct.unpack_from("<H", data)[0]:
@@ -655,6 +674,38 @@ def enter(server: Peer, command: str) -> None:
     server.process.stdin.flush()
 
 
+def observe_ban(server: Peer, host: str, port: int) -> list[str]:
+    """The listener refuses a banned address, and serves it again once it is not banned: the
+    bytes it sends, and what the server says of it."""
+    with server.condition:
+        start = len(server.lines)
+    enter(server, f"ban {BANNED}")
+    server.wait("address added to banlist")
+    with socket.create_connection(
+        (host, port), timeout=STEP_LIMIT, source_address=(BANNED, 0)
+    ) as banned:
+        refusal = b""
+        while chunk := banned.recv(16):
+            refusal += chunk
+    if refusal != bytes((3, 0, 1)):
+        raise RuntimeError(f"a banned address: answered with {refusal.hex()}")
+    server.wait("Banned ip tried to join")
+    enter(server, "banlist")
+    server.wait(f"  1) {BANNED}")
+    enter(server, f"unban {BANNED}")
+    server.wait(f"Unbanned {BANNED}.")
+    answers = [refusal.hex(), game_info(host, port, BANNED).hex()]
+    server.dismiss("closed connection")
+    with server.condition:
+        said = [
+            found for line in server.lines[start:] if (found := BAN_LINE.match(line))
+        ]
+    return answers + [
+        f"{line['level']} " + re.sub(r"on frame \d+", "on frame <n>", line["text"])
+        for line in said
+    ]
+
+
 def finish_server(server: Peer) -> None:
     """Let the server see every client quit, and then exit. It logs no quit of the one that
     left during its download."""
@@ -692,7 +743,10 @@ def session(
             peers.append(server)
             server.wait("NET574 ready server")
             server.wait("NET574 allowed")
-            found = observe_discovery(server, host, port)
+            found, banned = (
+                observe_discovery(server, host, port),
+                observe_ban(server, host, port),
+            )
             issuer = launch(binaries[client_role], folder / "issuer", mode="issuer")
             peers.append(issuer)
             issuer.wait("NET574 ready issuer", failure=JOIN_FAILURE)
@@ -726,7 +780,11 @@ def session(
             joiner.finish()
             finish_server(server)
             summary = observe(peers, rejected, source)
-            summary |= {"game_info": check_discovery(server, found), "said": talk.said}
+            summary |= {
+                "banned": banned,
+                "game_info": check_discovery(server, found),
+                "said": talk.said,
+            }
     except Exception as error:
         raise failure(error, peers) from error
     except BaseException:
@@ -790,6 +848,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
                 job.env | services,
             )
     for key in (
+        "banned",
         "command_payloads",
         "callbacks",
         "game_info",

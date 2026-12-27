@@ -76,4 +76,6 @@ struct ContentInfo : OpenTTDContentInfo {
 	std::optional<std::string> GetTextfile(TextfileType type) const;
 };
 
+Subdirectory GetContentInfoSubDir(ContentType type);
+
 #endif /* NETWORK_CORE_TCP_CONTENT_TYPE_H */

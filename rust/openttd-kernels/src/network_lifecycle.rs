@@ -16,6 +16,7 @@ use crate::network_config::NETWORK_DEFAULT_PORT;
 use crate::network_core;
 use crate::network_frame::Services as FrameServices;
 use crate::network_game_info;
+use crate::network_server::ServerNetworkGameSocketHandler;
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
 use crate::network_udp::{network_udp_close, network_udp_initialize, network_udp_server_listen};
@@ -26,6 +27,7 @@ use crate::session::Services as SessionServices;
 use crate::settings_type::settings_client;
 use crate::string_services::append;
 use crate::table::strings::{STR_NETWORK_ERROR_BAD_SERVER_NAME, STR_SV_UNNAMED};
+use crate::tcp_listen;
 use std::ffi::c_void;
 crate::abi::service_table! {
     fn abi_service_table;
@@ -45,8 +47,6 @@ crate::abi::service_table! {
         pub auth_client_key: extern "C" fn(),
         /// `ServerNetworkAdminSocketHandler::CloseListeners()`.
         pub close_admin_listeners: extern "C" fn(),
-        /// `ServerNetworkGameSocketHandler::CloseListeners()`.
-        pub close_client_listeners: extern "C" fn(),
         /// The frame's native string for the password of a reconnect, or for its resolved
         /// connection string.
         pub connect_text_begin: extern "C" fn(*mut crate::session::OpenTTDSessionFrame, bool) -> *mut c_void,
@@ -64,8 +64,6 @@ crate::abi::service_table! {
         pub join_connection: extern "C" fn() -> ByteSpan,
         /// `ServerNetworkAdminSocketHandler::Listen(port)`.
         pub listen_admins: extern "C" fn(u16) -> bool,
-        /// `ServerNetworkGameSocketHandler::Listen(port)`.
-        pub listen_clients: extern "C" fn(u16) -> bool,
         /// Fill `_network_join` from the resolved connection string, the company and the password.
         pub set_join_info: extern "C" fn(*mut c_void, u8, *const c_void),
         /// `_network_server = value`.
@@ -143,7 +141,7 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
                 NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT,
             );
         }
-        (s.close_client_listeners)();
+        tcp_listen::close_listeners::<ServerNetworkGameSocketHandler<'_>>();
         (s.close_admin_listeners)();
 
         (s.coordinator_close_server)();
@@ -475,7 +473,8 @@ pub(crate) fn server_start(
     initialize(s, f, false);
     network_udp_initialize();
     debug!(net, 5, "Starting listeners for clients");
-    if !(s.listen_clients)(settings_client().network.server_port.get()) {
+    let port = settings_client().network.server_port.get();
+    if !tcp_listen::listen::<ServerNetworkGameSocketHandler<'_>>(port) {
         return Ok(false);
     }
     /* Only listen for admins when the authentication is configured. */
@@ -620,7 +619,7 @@ pub extern "C" fn openttd_rust_network_connect_game(
 
 #[cfg(test)]
 mod tests {
-    use super::{Services, server_start};
+    use super::{ServerNetworkGameSocketHandler, Services, server_start, tcp_listen};
     use crate::console::{IConsoleCmdProc, Threw};
     use crate::network_type::ServerGameType;
     use crate::session::Frame;
@@ -685,6 +684,9 @@ mod tests {
                 event(String::from(name));
             }
         }
+        if let Some(address) = line.strip_prefix(b"Listening on ") {
+            event(format!("listen {}", String::from_utf8_lossy(address)));
+        }
     }
     extern "C" fn revision() -> *const crate::rev::RevisionVariables {
         crate::test_kit::leak(crate::rev::RevisionVariables {
@@ -703,10 +705,6 @@ mod tests {
     fn window(effect: &crate::window_func::testing::Effect) {
         event(format!("{effect:?}"));
     }
-    extern "C" fn listen_clients(port: u16) -> bool {
-        event(format!("listen {port}"));
-        true
-    }
     extern "C" fn world() -> *const crate::genworld::WorldServices {
         const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
             dedicated: yes,
@@ -724,9 +722,12 @@ mod tests {
         crate::session::Services,
     ) {
         let network = &settings_client().network;
-        let port = std::net::UdpSocket::bind("127.0.0.1:0")
-            .and_then(|socket| socket.local_addr())
+        // The clients' TCP listener and the UDP server share the port.
+        let port = std::iter::repeat_with(|| std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+            .map(|listener| (listener.local_addr().unwrap(), listener))
+            .find(|(address, _)| std::net::UdpSocket::bind(address).is_ok())
             .unwrap()
+            .0
             .port();
         network.server_port.set(port);
         // SAFETY: The process runs one test, and nothing reads the list yet.
@@ -765,7 +766,6 @@ mod tests {
             auth_client_key: nothing,
             coordinator_close_client,
             initialize_pools: nothing1,
-            listen_clients,
             set_network_server: nothing1,
             set_networking: nothing1,
             ..Services::TEST_TABLE
@@ -800,7 +800,10 @@ mod tests {
         super::network_udp_initialize();
         crate::debug::tests::take();
         crate::debug::tests::observe(Some(debug_line));
-        let listen = format!("listen {}", settings_client().network.server_port.get());
+        let listen = format!(
+            "listen 127.0.0.1:{} (IPv4)",
+            settings_client().network.server_port.get()
+        );
         let run = |throwing: &'static [u8]| {
             THROWING.with(|t| t.set(throwing));
             let result = server_start(&s, &f, &session, frame);
@@ -828,7 +831,7 @@ mod tests {
                 0,
             )
         );
-        let started: [&str; 9] = [
+        let started: [&str; 10] = [
             &join_window,
             "coordinator_close_client Unnamed Client, Unnamed Server",
             "kill_connecters",
@@ -838,6 +841,7 @@ mod tests {
             "udp_initialize",
             &listen,
             "udp_listen",
+            &listen,
         ];
         let after_pre = |tail: &[&str]| {
             let mut events = pre(2);
@@ -852,6 +856,9 @@ mod tests {
             run(b"exec scripts/on_server.scr 0"),
             (Err(()), after_pre(&["exec scripts/on_server.scr 0"]))
         );
+        // The fixture is no server for `NetworkClose`, which so leaves this to the test.
+        let close_listeners = tcp_listen::close_listeners::<ServerNetworkGameSocketHandler<'_>>;
+        close_listeners();
         crate::tcp_connect::tests::create_idle(destroy);
         assert_eq!(
             run(b""),
@@ -865,6 +872,7 @@ mod tests {
         );
         assert!(crate::network_udp::is_udp_server_started());
         assert_eq!(crate::network_game_info::clients_on(), 0);
+        close_listeners();
         crate::network_udp::network_udp_close();
         crate::debug::tests::observe(None);
         crate::window_func::testing::observe(None);

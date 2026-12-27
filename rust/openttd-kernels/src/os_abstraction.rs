@@ -25,10 +25,10 @@ pub(crate) mod system {
     pub(crate) use libc::{
         AF_INET, AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, AI_PASSIVE, IPPROTO_IPV6, IPPROTO_TCP,
         IPV6_V6ONLY, NI_NUMERICHOST, SO_BROADCAST, SO_ERROR, SO_REUSEPORT as REUSE_PORT,
-        SOCK_DGRAM, SOCK_STREAM, SOL_SOCKET, TCP_NODELAY, addrinfo, bind, close as closesocket,
-        connect, fd_set, freeaddrinfo, getaddrinfo, getnameinfo, getpeername, getsockname,
-        getsockopt, listen, recvfrom, select, sendto, setsockopt, sockaddr, sockaddr_in,
-        sockaddr_in6, sockaddr_storage, socket, socklen_t, timeval,
+        SOCK_DGRAM, SOCK_STREAM, SOL_SOCKET, TCP_NODELAY, accept, addrinfo, bind,
+        close as closesocket, connect, fd_set, freeaddrinfo, getaddrinfo, getnameinfo, getpeername,
+        getsockname, getsockopt, listen, recv, recvfrom, select, send, sendto, setsockopt,
+        sockaddr, sockaddr_in, sockaddr_in6, sockaddr_storage, socket, socklen_t, timeval,
     };
     /// What `SOCKET` is in C.
     pub(crate) type RawSocket = std::ffi::c_int;
@@ -83,9 +83,9 @@ pub(crate) mod system {
         IPV6_V6ONLY, SO_BROADCAST, SO_ERROR, SO_REUSEADDR as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM,
         SOCKADDR as sockaddr, SOCKADDR_IN as sockaddr_in, SOCKADDR_IN6 as sockaddr_in6,
         SOCKADDR_STORAGE as sockaddr_storage, SOCKET as RawSocket, SOL_SOCKET, TCP_NODELAY,
-        TIMEVAL as timeval, bind, closesocket, connect, freeaddrinfo, getaddrinfo, getnameinfo,
-        getpeername, getsockname, getsockopt, listen, recvfrom, select, sendto, setsockopt, socket,
-        socklen_t,
+        TIMEVAL as timeval, accept, bind, closesocket, connect, freeaddrinfo, getaddrinfo,
+        getnameinfo, getpeername, getsockname, getsockopt, listen, recv, recvfrom, select, send,
+        sendto, setsockopt, socket, socklen_t,
     };
     /// `AF_UNSPEC`.
     pub(crate) const AF_UNSPEC: c_int = WinSock::AF_UNSPEC as c_int;
@@ -157,8 +157,8 @@ impl Socket {
     }
 
     /// The socket of the system with this number.
-    #[cfg(test)]
-    pub(crate) const fn from_raw(raw: system::RawSocket) -> Self {
+    #[cfg(any(test, feature = "native-test-support"))]
+    pub(crate) const fn numbered(raw: system::RawSocket) -> Self {
         Self(raw)
     }
 
@@ -202,6 +202,56 @@ impl Socket {
         } else {
             Err(NetworkError::get_last())
         }
+    }
+
+    /// `accept(sock, address, address_length)`: the socket of a connection that waits, or
+    /// `INVALID_SOCKET`.
+    ///
+    /// # Safety
+    /// `address` is writable for `address_length` bytes.
+    #[expect(unsafe_code, reason = "a system call over the caller's buffer")]
+    pub(crate) unsafe fn accept(
+        self,
+        address: *mut system::sockaddr,
+        address_length: &mut system::socklen_t,
+    ) -> Self {
+        // SAFETY: The module's and the caller's contract.
+        Self(unsafe { system::accept(self.0, address, address_length) })
+    }
+
+    /// `send(sock, buffer, size, 0)`, `SocketSender`: the call's result, on -1 of which the
+    /// system's last error is the call's.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "a system call over the caller's bytes")]
+    pub(crate) fn send(self, buffer: &[u8]) -> isize {
+        // SAFETY: The module's contract; `buffer` is readable for its length.
+        unsafe { system::send(self.0, buffer.as_ptr().cast(), buffer.len(), 0) }
+    }
+    /// `send(sock, buffer, size, 0)`, `SocketSender`: the call's result, on -1 of which the
+    /// system's last error is the call's.
+    #[cfg(windows)]
+    #[expect(unsafe_code, reason = "a system call over the caller's bytes")]
+    pub(crate) fn send(self, buffer: &[u8]) -> isize {
+        // SAFETY: The module's contract; `buffer` is readable for its length.
+        unsafe { system::send(self.0, buffer.as_ptr(), buffer_length(buffer), 0) as isize }
+    }
+
+    /// `recv(sock, buffer, size, 0)`, `SocketReceiver`: the call's result, on -1 of which the
+    /// system's last error is the call's.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "a system call over the caller's buffer")]
+    pub(crate) fn recv(self, buffer: &mut [u8]) -> isize {
+        // SAFETY: The module's contract; `buffer` is writable for its length.
+        unsafe { system::recv(self.0, buffer.as_mut_ptr().cast(), buffer.len(), 0) }
+    }
+    /// `recv(sock, buffer, size, 0)`, `SocketReceiver`: the call's result, on -1 of which the
+    /// system's last error is the call's.
+    #[cfg(windows)]
+    #[expect(unsafe_code, reason = "a system call over the caller's buffer")]
+    pub(crate) fn recv(self, buffer: &mut [u8]) -> isize {
+        let size = buffer_length(buffer);
+        // SAFETY: The module's contract; `buffer` is writable for its length.
+        unsafe { system::recv(self.0, buffer.as_mut_ptr(), size, 0) as isize }
     }
 
     /// `sendto(sock, buffer, size, 0, address, address_length)` to the bytes of an address: the
@@ -298,7 +348,7 @@ const fn buffer_length(buffer: &[u8]) -> c_int {
     buffer.len() as c_int
 }
 
-/// `fd_set`: the sockets [`select_write`] asks about, and afterwards those that are ready.
+/// `fd_set`: the sockets [`select`] or [`select_write`] asks about, and afterwards those that are ready.
 pub(crate) struct FdSet(system::fd_set);
 
 impl FdSet {
@@ -313,25 +363,42 @@ impl FdSet {
         Self(set)
     }
 
+    /// `FD_SET(sock, &set)`.
+    pub(crate) fn insert(&mut self, sock: Socket) {
+        system::fd_set_insert(sock.0, &mut self.0);
+    }
+
     /// `FD_ISSET(sock, &set)`.
     pub(crate) fn contains(&self, sock: Socket) -> bool {
         system::fd_set_contains(sock.0, &self.0)
     }
 }
 
+/// `select(FD_SETSIZE, &read_fd, &write_fd, nullptr, &tv)` without waiting: leaves in the sets the
+/// sockets that can be read and written to, and returns their number, or the system's error.
+pub(crate) fn select(read_fd: &mut FdSet, write_fd: &mut FdSet) -> Result<c_int, NetworkError> {
+    select_sets(Some(read_fd), write_fd)
+}
+
 /// `select(FD_SETSIZE, nullptr, &write_fd, nullptr, &tv)` without waiting: leaves in `write_fd`
 /// the sockets that can be written to, and returns their number, or the system's error.
-#[expect(unsafe_code, reason = "a system call over local records")]
 pub(crate) fn select_write(write_fd: &mut FdSet) -> Result<c_int, NetworkError> {
+    select_sets(None, write_fd)
+}
+
+/// The call of [`select`] and [`select_write`].
+#[expect(unsafe_code, reason = "a system call over local records")]
+fn select_sets(read_fd: Option<&mut FdSet>, write_fd: &mut FdSet) -> Result<c_int, NetworkError> {
     let mut tv = system::timeval {
         tv_sec: 0,
         tv_usec: 0,
     };
-    // SAFETY: The module's contract; the set and the time are writable for the call.
+    let read_fd = read_fd.map_or(std::ptr::null_mut(), |set| &raw mut set.0);
+    // SAFETY: The module's contract; the sets and the time are writable for the call.
     let n = unsafe {
         system::select(
             system::FD_SETSIZE,
-            std::ptr::null_mut(),
+            read_fd,
             &raw mut write_fd.0,
             std::ptr::null_mut(),
             &raw mut tv,

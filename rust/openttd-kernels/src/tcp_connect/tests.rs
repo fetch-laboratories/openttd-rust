@@ -82,7 +82,7 @@ fn socket(s: isize) -> Socket {
     let raw = s as c_int;
     #[cfg(windows)]
     let raw = s.cast_unsigned();
-    Socket::from_raw(raw)
+    Socket::numbered(raw)
 }
 
 fn setup() {

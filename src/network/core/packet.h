@@ -60,6 +60,7 @@ private:
 public:
 	Packet(NetworkSocketHandler *cs, size_t limit, size_t initial_read_size = EncodedLengthOfPacketSize());
 	Packet(NetworkSocketHandler *cs, PacketType type, size_t limit = COMPAT_MTU);
+	Packet(class NetworkTCPSocketHandler *cs, PacketType type, size_t limit = COMPAT_MTU);
 
 	Packet(const Packet &other) { openttd_rust_packet_clone(&this->state, &other.state); }
 	Packet &operator=(const Packet &other)
@@ -81,8 +82,6 @@ public:
 		return *this;
 	}
 	~Packet() { openttd_rust_packet_destroy(&this->state); }
-	/** Rust has ended the record lifetime; release only its native shell allocation. */
-	static void DeleteShell(Packet *packet) noexcept { ::operator delete(packet); }
 
 	OpenTTDPacketState *Record() { return &this->state; }
 	/** Adopt a Rust-created packet without constructing or encoding it again. */
