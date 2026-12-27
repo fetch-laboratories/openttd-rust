@@ -180,39 +180,37 @@ impl CargoLabel {
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
 }
 
-/// `CargoArray::GetSum<OverflowSafeInt32>()`: the saturating sum of all amounts.
+/// The pairs of amounts that `CargoArray::GetSum` adds first, two for each four elements.
 ///
 /// `std::reduce` over random access iterators (libstdc++'s `<numeric>`) adds each four elements
 /// as two pairs before the running total. A pair of `uint` amounts wraps, and only its result
-/// converts to `OverflowSafeInt32`; every later addition saturates.
+/// converts to the type of the sum.
+fn summed_pairs(
+    amounts: &[u32; CargoType::NUM_CARGO.base() as usize],
+) -> impl Iterator<Item = [u32; 2]> {
+    const { assert!(CargoType::NUM_CARGO.base().is_multiple_of(4)) };
+    let fours = amounts.as_chunks::<4>().0.iter();
+    fours.map(|&[a, b, c, d]| [a.wrapping_add(b), c.wrapping_add(d)])
+}
+
+/// `CargoArray::GetSum<OverflowSafeInt32>()`: the sum of all amounts, saturating but for
+/// [`summed_pairs`].
 #[expect(
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt32's construction from uint"
 )]
 pub(crate) fn get_sum_i32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i32 {
-    const { assert!(CargoType::NUM_CARGO.base().is_multiple_of(4)) };
-    amounts
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .fold(0_i32, |sum, &[a, b, c, d]| {
-            let four = (a.wrapping_add(b) as i32).saturating_add(c.wrapping_add(d) as i32);
-            sum.saturating_add(four)
-        })
+    summed_pairs(amounts).fold(0_i32, |sum, [first, second]| {
+        sum.saturating_add((first as i32).saturating_add(second as i32))
+    })
 }
 
-/// `CargoArray::GetSum<OverflowSafeInt64>()`: as [`get_sum_i32`], each pair of amounts wraps
-/// before it is widened.
+/// `CargoArray::GetSum<OverflowSafeInt64>()`: the sum of all amounts, saturating but for
+/// [`summed_pairs`].
 pub(crate) fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
-    const { assert!(CargoType::NUM_CARGO.base().is_multiple_of(4)) };
-    amounts
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .fold(0_i64, |sum, &[a, b, c, d]| {
-            let four = i64::from(a.wrapping_add(b)).saturating_add(i64::from(c.wrapping_add(d)));
-            sum.saturating_add(four)
-        })
+    summed_pairs(amounts).fold(0_i64, |sum, [first, second]| {
+        sum.saturating_add(i64::from(first).saturating_add(i64::from(second)))
+    })
 }
 
 #[cfg(test)]
