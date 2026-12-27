@@ -13,7 +13,6 @@ save itself. So a second, short start runs `screenshot` and `exit` under SDL's d
 import os
 import re
 import struct
-import subprocess
 import zlib
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -483,8 +482,9 @@ def start(role: str, run: Path, setup: Start, job: core.Job) -> files.Observatio
         (run / "bin" / name).symlink_to(build / name)
     for name in setup.contents:
         os.utime(run / name, ns=(WHEN, WHEN))
-    completed = subprocess.run(
+    completed = core.run_own_game(
         [str(run / "bin/openttd"), "-snull", "-mnull", *setup.options],
+        run,
         cwd=run / "work",
         env={
             **job.env,
@@ -493,9 +493,7 @@ def start(role: str, run: Path, setup: Start, job: core.Job) -> files.Observatio
             "XDG_CONFIG_HOME": str(run / "config"),
             **setup.env,
         },
-        capture_output=True,
         timeout=job.timeout,
-        check=False,
     )
     log = run / "work" / LOG
     if completed.returncode or not log.is_file():

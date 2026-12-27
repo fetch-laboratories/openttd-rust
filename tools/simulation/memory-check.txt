@@ -1,6 +1,7 @@
 # The scenarios of the memory check (docs/deep-checks.md, #1533). Measured at 972733a7ec, they
 # run every line of rust/ changed since merge 210 that any measured scenario runs, bar four, and
-# delete records of every pool that can lose one in play. The scenarios added since are all in.
+# delete records of every pool that can lose one in play. The scenarios added since are all in,
+# but for the `draw-*` scenes that docs/deep-checks.md names.
 generate-tgp-settings-1-128x64-12345
 generate-original-settings-1
 generate-original-settings-2
@@ -189,3 +190,4 @@ gui-placing
 gui-config-errors
 gui-signs
 gui-newgrf-lookups
+gui-right-to-left

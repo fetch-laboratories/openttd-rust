@@ -9,7 +9,6 @@ the game reports before it goes on to the title screen.
 
 import hashlib
 import re
-import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -442,12 +441,13 @@ def use(case: Used, role: str, folder: Path, job: core.Job) -> tuple[int, list[s
         contents |= corrupt_graphics(job.builds[role])
     tree = {f"home/.{game}/baseset/{name}": data for name, data in contents.items()}
     files.lay_out(files.Case(case.name, (), tree), run, binary, game)
-    completed = subprocess.run(
+    completed = core.run_own_game(
         [
             str(binary),
             *("-c", str(run / "openttd.cfg"), "-snull", "-mnull", "-vnull:ticks=1"),
             *(case.option, case.name),
         ],
+        run,
         cwd=job.builds[role],
         env=job.env
         | {
@@ -455,9 +455,7 @@ def use(case: Used, role: str, folder: Path, job: core.Job) -> tuple[int, list[s
             "XDG_DATA_HOME": str(run / "data"),
             "XDG_CONFIG_HOME": str(run / "config"),
         },
-        capture_output=True,
         timeout=job.timeout,
-        check=False,
     )
     output = completed.stderr.decode(errors="surrogateescape")
     output = output.replace(str(run), "<RUN>").replace(f"/.{game}/", "/.openttd/")
