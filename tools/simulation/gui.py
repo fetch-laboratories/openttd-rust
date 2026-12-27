@@ -25,7 +25,7 @@ import re
 import shutil
 import struct
 import sys
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NamedTuple, NotRequired, cast
@@ -46,7 +46,7 @@ from . import (
     savegame,
 )
 from .core import ROOT
-from .drawing import check_blitter, comparable_save
+from .drawing import check_base_graphics, check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
 from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
@@ -396,6 +396,10 @@ class Script:
     complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # What changes the save where fields alone do not do: it writes a copy and returns its path.
+    changed_by: "Callable[[Path], Path] | None" = None
+    # The seed of a small map to generate, in place of a save.
+    seed: int | None = None
     # Whether the game loads the save, or else starts at the title screen.
     loads: bool = True
     # Whether a last step closes the window; otherwise the last of `steps` ends the game.
@@ -775,6 +779,15 @@ def tool(what: str, menu: str, y: int, wait: int = 10) -> Step:
     return choose(what, (MENUS[menu], 11), y, wait)
 
 
+def shown_graph(
+    what: str, window: Step, button: tuple[int, int], left: int = 0
+) -> Step:
+    """Open the window of an industry or a town, then its graph by a button. A graph wider
+    than the screen is then dragged to the left by its title."""
+    moved = (drag("", (327, 44), (327 - left, 44)),) if left else ()
+    return together(f"{what}: open its graph", window, click("", *button), *moved)
+
+
 # The groups of `favs.cfg` for the pickers, in the order in which the original writes new ones:
 # that of its files in the build, and of the pickers in each.
 PICKER_GROUPS = (
@@ -812,6 +825,43 @@ def display_options(verb: str) -> tuple[Step, ...]:
             unseen(chosen) if name in NOT_IN_SAVE else chosen,
         )
     )
+
+
+# What the graphs show of the second company: sums that saturate at either end of 64 bits, the
+# value that marks a missing point, and amounts whose sum passes 32 bits. No two of them are
+# neighbours: the original wraps such a pair, and the port does not (ADR 0002).
+LEAST, MOST = -(2**63), 2**63 - 1
+EXTREMES = {
+    "old_economy[0]/income": MOST - 1000,
+    "old_economy[0]/expenses": 5000,
+    "old_economy[0]/company_value": MOST,
+    "old_economy[0]/delivered_cargo": (2**32 - 1, 0, 7, 0, 40, *[0] * 59),
+    "old_economy[1]/income": LEAST + 1000,
+    "old_economy[1]/expenses": -5000,
+}
+
+
+def last_day(save: Path) -> Path:
+    """The save, paused, on the last day of the quarter, at whose end the second company is
+    deleted after ten months in debt."""
+    date = savegame.rows(save, "DATE")[0]
+    days = 22  # From 8 to 30 June.
+    dates = {name: date[name] + days for name in ("date", "economy_date")}
+    fractions = {"date_fract": 0, "economy_date_fract": 0}
+    elapsed = {"days_since_last_month": 29, "pause_mode": 1}
+    debt = {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000}
+    target = save.with_name("last-day.sav")
+    changes = {
+        "PLYR": {1: {**EXTREMES, **debt, "months_of_bankruptcy": 9, "is_ai": 0}},
+        "DATE": {0: {**dates, **fractions, **elapsed}},
+        "LGRJ": {
+            index: {"join_date": job["join_date"] + days}
+            for index, job in savegame.rows(save, "LGRJ").items()
+        },
+    }
+    # As a player's, the company has no script whose failure opens a window.
+    core.patch(save, target, changes, ai="human")
+    return target
 
 
 SCRIPTS = {
@@ -3905,6 +3955,228 @@ industry_list = CTRL+SHIFT+J
         saveless=True,
         without=files.GRAPHICS_SETS,
     ),
+    # The graphs of companies, their key and the details of a performance, in a paused game.
+    # Then a quarter ends, with the second company, and the details follow five days later.
+    "gui-graphs": Script(
+        "32bpp-optimized",
+        (
+            tool("graphs menu: the operating profit", "graphs", 28),
+            click("operating profit: open the key", 511, 30),
+            click("key: hide the second company, which leaves small losses", 125, 280),
+            click("key: hide the first company as well", 125, 268),
+            click("key: show the second company alone", 125, 280),
+            click("key: press the row of a company that does not exist", 125, 292),
+            click("key: show the first company again", 125, 268),
+            click("operating profit: close it", 6, 30),
+            key("open the operating profit by its key", "f10"),
+            drag("operating profit: make it larger", (569, 237), (630, 420)),
+            click("operating profit: close the larger one", 6, 30),
+            drag("key: move it down", (100, 252), (100, 272)),
+            *(
+                step
+                for name, y in (
+                    ("income", 38),
+                    ("cargo delivered", 48),
+                    ("company values", 68),
+                )
+                for step in (
+                    tool(f"graphs menu: the {name}", "graphs", y),
+                    click(f"{name}: hide the second company", 125, 300),
+                    click(f"{name}: show the second company", 125, 300),
+                    click(f"{name}: close the graph", 6, 30),
+                )
+            ),
+            tool("graphs menu: the performance", "graphs", 58),
+            click("performance: hide the second company", 125, 300),
+            click("performance: show the second company", 125, 300),
+            click("performance: open the details", 491, 30),
+            drag("details: move them below the graph", (177, 44), (475, 274)),
+            click("details: choose the second company", 373, 290),
+            unseen(click("details: press the button of no company", 413, 290)),
+            click("details: choose the first company", 333, 290),
+            click("details: choose the second company again", 373, 290),
+            click(
+                "main toolbar: end the pause, and the month a day later", 10, 11, 180
+            ),
+            pause("five days later the details are new", 700),
+            click("main toolbar: pause", 10, 11),
+        ),
+        ("CmdPause", "CmdCompanyCtrl"),
+        # The newspaper would cover the windows.
+        settings={"news_display": {"company_info": "off"}},
+        save=COMPANIES_SAVE,
+        changed_by=last_day,
+    ),
+    # The graphs of cargoes: hidden ones, ranges, scales, and what blinks under the mouse. Steel
+    # was never delivered to the factory, so it has no history. A game that is loaded shows
+    # every cargo again but for those of towns.
+    "gui-graphs-cargoes": Script(
+        "32bpp-optimized",
+        (
+            tool("graphs menu: the cargo payment rates", "graphs", 78),
+            click("payment rates: hide the valuables, for another scale", 522, 172),
+            click("payment rates: hide all", 529, 88),
+            click("payment rates: show all", 529, 80),
+            click("payment rates: hide coal", 522, 116),
+            move("payment rates: goods blink under the mouse", 522, 124, 200),
+            drag("payment rates: make them larger", (562, 220), (630, 400)),
+            click("payment rates: close them", 6, 30),
+            shown_graph(
+                "refinery",
+                at_tile(click("", 320, 240), 85, 14),
+                (189, 187),
+                60,
+            ),
+            click("refinery: hide what it produced", 581, 80),
+            click("refinery: hide what was transported", 581, 88),
+            click("refinery: hide what was delivered", 581, 96),
+            click("refinery: hide what waited, the last line", 581, 104),
+            click("refinery: show what it produced", 581, 80),
+            click("refinery: show what was transported", 581, 88),
+            click("refinery: show what was delivered", 581, 96),
+            click("refinery: show what waited", 581, 104),
+            move("refinery: what it produced blinks under the mouse", 581, 80, 100),
+            click("refinery: show quarters", 581, 236),
+            click("refinery: show years", 581, 244),
+            click("refinery: hide all cargoes", 581, 124),
+            click("refinery: show all cargoes", 581, 116),
+            click("refinery: hide the goods", 574, 136),
+            drag("refinery: make the graph larger", (614, 279), (634, 440)),
+            click("refinery window: close it with its graph", 6, 30),
+            shown_graph(
+                "farm, which only produces",
+                at_tile(click("", 320, 240), 87, 100),
+                (186, 169),
+                60,
+            ),
+            unseen(click("farm: press a range that it does not have", 581, 96)),
+            click("farm: show years", 581, 244),
+            key("close the farm with its graph", "delete"),
+            shown_graph(
+                "power station, which only accepts",
+                at_tile(click("", 320, 240), 83, 21),
+                (186, 159),
+                60,
+            ),
+            key("close the power station with its graph", "delete"),
+            shown_graph(
+                "factory, whose steel has no history",
+                at_tile(click("", 320, 240), 71, 72),
+                (186, 207),
+                60,
+            ),
+            click("factory: hide grain", 574, 144),
+            click("factory: hide livestock, so that only steel is left", 574, 152),
+            move("factory: steel blinks under the mouse", 574, 160, 100),
+            click("factory: show quarters", 581, 236),
+            key("close the factory with its graph", "delete"),
+            shown_graph(
+                "town",
+                at_tile(click("", 355, 226), 41, 87),
+                (210, 179),
+                60,
+            ),
+            click("town: hide what it produced", 581, 80),
+            click("town: show what it produced", 581, 80),
+            click("town: hide what was transported", 581, 88),
+            click("town: show quarters", 581, 220),
+            click("town: hide all cargoes", 581, 108),
+            click("town: show all cargoes", 581, 100),
+            click("town: hide mail", 574, 128),
+            move("town: passengers blink under the mouse", 574, 120, 100),
+            together(
+                "console: load the game again",
+                key("", "backquote", 2),
+                text("", "reload", 1),
+                key("", "return", LOADING),
+            ),
+            tool("payment rates again, with coal", "graphs", 78),
+            key("close the payment rates", "delete"),
+            shown_graph(
+                "factory again, with its goods, grain and livestock",
+                at_tile(click("", 320, 240), 71, 72),
+                (186, 207),
+                60,
+            ),
+            key("close the factory with its graph again", "delete"),
+            shown_graph(
+                "town again, still without mail",
+                at_tile(click("", 355, 226), 41, 87),
+                (210, 179),
+                60,
+            ),
+        ),
+        files=CLEAR_CONSOLE,
+    ),
+    # Graphs from right to left, with the thickest lines. Most are wider than the screen.
+    "gui-graphs-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            choose("graphs menu: the operating profit", (367, 11), 28),
+            click("operating profit: open the key", 65, 30),
+            drag("key: move it down", (515, 30), (515, 365)),
+            drag("operating profit: move it to see the start", (300, 30), (53, 30)),
+            click("key: hide the company", 515, 371),
+            click("key: show the company", 515, 371),
+            key("close both", "delete"),
+            choose("graphs menu: the payment rates", (367, 11), 78),
+            click("payment rates: hide livestock", 119, 116),
+            move("payment rates: valuables blink under the mouse", 119, 124, 60),
+            drag("payment rates: make them larger", (82, 220), (20, 400)),
+            key("close the payment rates", "delete"),
+            shown_graph("factory", at_tile(click("", 320, 240), 71, 72), (456, 207)),
+            click("factory: hide what was transported", 40, 119),
+            click("factory: show quarters", 40, 291),
+            drag("factory: move the graph to see the start", (500, 44), (147, 44)),
+            key("close the factory with its graph", "delete"),
+            choose("graphs menu: the performance", (367, 11), 58),
+            click("performance: open the details", 115, 30),
+            key("close both", "delete"),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"graph_line_thickness": 5},
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Graphs whose time is in minutes, or in seconds. The tropics have 12 cargoes, one more
+    # than a graph's list shows at its smallest size.
+    "gui-graphs-wallclock": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: fast forward three minutes", 31, 11, 480),
+            click("main toolbar: pause", 10, 11),
+            shown_graph("copper ore mine", click("", 385, 240), (186, 159)),
+            click("mine: show periods of three minutes", 541, 236),
+            click("mine: show periods of twelve minutes", 541, 244),
+            key("close the mine with its graph", "delete"),
+            shown_graph("town", click("", 63, 189), (210, 209)),
+            key("close the town with its graph", "delete"),
+            tool("graphs menu: the cargo payment rates", "graphs", 78),
+            wheel("payment rates: scroll to the last cargo", 522, 140, -1),
+            wheel("payment rates: scroll back", 522, 140, 1),
+            click("payment rates: scroll by the arrow", 557, 180),
+            click("payment rates: scroll back by the other arrow", 557, 100),
+            drag("payment rates: scroll by the bar", (557, 140), (557, 170)),
+            click("payment rates: hide the last cargo", 522, 180),
+            move("payment rates: the one before blinks under the mouse", 522, 172, 60),
+            drag(
+                "payment rates: make them higher, for all cargoes",
+                (562, 220),
+                (562, 330),
+            ),
+            key("close the payment rates", "delete"),
+            tool("graphs menu: the performance", "graphs", 58),
+            click("performance: open the details", 461, 30),
+            move("details: how vehicles count, by the period", 177, 88, 30),
+            move("details: how the least profit counts", 177, 120, 30),
+        ),
+        settings={
+            "game_creation": {"landscape": "tropic"},
+            "economy": {"timekeeping_units": 1},
+        },
+        seed=1515,
+    ),
     # The object picker, with the objects of the first-party file: each number of views, each text
     # of the callback, the three modes, favourites, badges and filters, and an object, an area and
     # a diagonal one built. The preferences start with lines of every wrong form.
@@ -4095,7 +4367,8 @@ industry_list = CTRL+SHIFT+J
 def steps(name: str) -> list[Step]:
     """The scenario's steps between the two that every script has."""
     script = SCRIPTS[name]
-    loaded = "the save is loaded" if script.loads else "the game has started"
+    saved = script.loads and script.seed is None
+    loaded = "the save is loaded" if saved else "the game has started"
     return [
         Step(loaded, "enter", (), ("enter", "motion 320 240"), LOADING),
         *script.steps,
@@ -4121,13 +4394,22 @@ def described(name: str, mark: int) -> str:
     return f'step {mark // 2} "{step.label}" ({step.what}){moving}'
 
 
+def start(script: Script) -> Scenario:
+    """What the game begins with: a map of 64 by 64 tiles, the save or the title screen."""
+    if script.seed is not None:
+        generated = {"seed": script.seed, "map_log2": 6, "land_generator": 1}
+        return cast(Scenario, {"kind": "generate", **generated})
+    if script.loads:
+        return cast(Scenario, {"kind": "save", "save": str(script.save)})
+    return cast(Scenario, {"kind": "title"})
+
+
 def scenarios(soak: bool) -> list[Scenario]:
     return [
         {
             "name": name,
-            "kind": "save" if script.loads else "title",
             "gui": name,
-            **({"save": str(script.save)} if script.loads else {}),
+            **start(script),
             **({"saveless": True} if script.saveless else {}),
             "save_config": True,
             "video": "-vsdl:no_threads",
@@ -4137,6 +4419,26 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
         for name, script in SCRIPTS.items()
     ]
+
+
+def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
+    """The scenario's save, with everything that its script changes in it."""
+    save = comparable_save(scenario, job)
+    if script.newgrf_lookups:
+        save = newgrf_drawing.lookup_save(save, save.parent)
+    if script.newgrf_badges:
+        save = newgrf_badges.badge_save(save, save.parent)
+    if script.pickers:
+        save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
+    if script.changes:
+        changed = save.with_name("changed.sav")
+        core.patch(save, changed, script.changes)
+        save = changed
+    if script.additions:
+        save = toolbar_save(save, script.additions)
+    if script.changed_by:
+        save = script.changed_by(save)
+    return save
 
 
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
@@ -4159,21 +4461,10 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         }
     if script.shows_folder:
         prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
-    if script.loads:
-        save = comparable_save(scenario, job)
-        if script.newgrf_lookups:
-            save = newgrf_drawing.lookup_save(save, save.parent)
-        if script.newgrf_badges:
-            save = newgrf_badges.badge_save(save, save.parent)
-        if script.pickers:
-            save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
-        if script.changes:
-            changed = save.with_name("changed.sav")
-            core.patch(save, changed, script.changes)
-            save = changed
-        if script.additions:
-            save = toolbar_save(save, script.additions)
-        prepared["save"] = str(save)
+    if scenario["kind"] == "save":
+        prepared["save"] = str(prepared_save(scenario, script, job))
+    elif scenario["kind"] == "generate":
+        check_base_graphics(job)
     return prepared
 
 

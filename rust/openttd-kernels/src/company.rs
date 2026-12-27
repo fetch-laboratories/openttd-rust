@@ -20,7 +20,7 @@
 //! exception slot and return at once when it raises. The `CCA_NEW_AI` `Post` can raise too, so
 //! `on_tick_companies` returns to a caller-owned C++ frame before it.
 use crate::base_station_base::{self, Station, Waypoint};
-use crate::cargo_type::CargoType;
+use crate::cargo_type::{CargoType, get_sum_i64};
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
@@ -2370,12 +2370,10 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         if numec != 0 {
             let mut total_delivered = 0_i64;
             for ce in 0..numec {
-                for cargo in 0..usize::from(CargoType::NUM_CARGO.base()) {
-                    total_delivered = total_delivered.saturating_add(i64::from(read_field!(
-                        f,
-                        old_economy[ce].delivered_cargo[cargo]
-                    )));
-                }
+                total_delivered = total_delivered.saturating_add(get_sum_i64(&read_field!(
+                    f,
+                    old_economy[ce].delivered_cargo
+                )));
             }
 
             set_score_part(owner, ScoreID::SCORE_DELIVERED, total_delivered);
