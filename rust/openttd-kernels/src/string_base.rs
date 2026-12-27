@@ -320,7 +320,7 @@ impl Iterate for DefaultStringIterator {
 }
 
 /// `StringIterator`: class for iterating over different kind of parts of a string.
-pub struct StringIterator(Box<dyn Iterate>);
+pub struct StringIterator(pub(crate) Box<dyn Iterate>);
 
 impl std::fmt::Debug for StringIterator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -330,7 +330,7 @@ impl std::fmt::Debug for StringIterator {
 
 impl StringIterator {
     /// `StringIterator::Create`: create a new iterator instance.
-    fn create() -> Self {
+    pub(crate) fn create() -> Self {
         #[cfg(feature = "icu-i18n")]
         if cfg!(feature = "icu-i18n") {
             return Self(Box::new(IcuStringIterator::new()));

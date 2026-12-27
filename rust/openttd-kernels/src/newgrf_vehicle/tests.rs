@@ -4,13 +4,17 @@
 //! from the original (#656), or follow from `newgrf_engine.cpp`'s bodies.
 use super::*;
 use crate::cargo_registry::TestCargoRegistry;
+use crate::cargo_type::CargoTypes;
 use crate::engine::Lifecycle;
 use crate::engine::records::{RailVehicleInfo, VehicleInfo};
+use crate::newgrf_callbacks::{VehicleCallbackMask, VehicleCallbackMasks};
 use crate::newgrf_spritegroup::set_register;
 use crate::newgrf_spritegroup::test_groups::{
     calculated, call, callback, number, randomized, read, real, store,
 };
+use crate::newgrf_text_type::GRFStringID;
 use crate::random_func::testing::GAME;
+use crate::strings_type::StringID;
 use crate::test_kit::{TestEngines, leak};
 use crate::vehicle::EngineRef;
 use crate::vehicle::lifecycle::tests::tables::{link, load, set_index};
@@ -27,6 +31,10 @@ const WAGON: EngineID = EngineID::from_base(27);
 thread_local! {
     static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
         const { Cell::new(ptr::null()) };
+    static VEHICLES: Cell<*const VehicleServices> = const { Cell::new(ptr::null()) };
+}
+extern "C" fn vehicles() -> *const VehicleServices {
+    VEHICLES.get()
 }
 extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
     GROUPS.get()
@@ -42,6 +50,10 @@ struct Train {
 
 impl Train {
     fn new() -> Self {
+        Self::with_head_capacity(0)
+    }
+
+    fn with_head_capacity(head_capacity: u8) -> Self {
         let engine = |capacity| {
             let mut record = Lifecycle::default();
             record.r#type = VehicleType::VEH_TRAIN;
@@ -55,7 +67,7 @@ impl Train {
             record
         };
         let mut engines = TestEngines::new();
-        let head = engines.add(HEAD, engine(0));
+        let head = engines.add(HEAD, engine(head_capacity));
         let wagon = engines.add(WAGON, engine(40));
         let pool = leak(engines).slot();
         let shared = leak(crate::services::Services {
@@ -547,4 +559,147 @@ fn random_triggers_reseed_the_chain() {
     start(randomized(0, 3, &[outcome, outcome]));
     trigger_vehicle_randomisation(train.s, v, VehicleRandomTrigger::Callback32);
     assert_eq!((bits(), waiting()), ([0xA5A0; 3], [0x10, 0, 0]));
+}
+
+/// The file of the subtype texts, and its text in register 0x100.
+const SUBTYPES: u32 = 0x5355_4254;
+const REGISTER_TEXT: u32 = 0x1234;
+
+/// Add the text `stringid` of the file.
+fn add_text(stringid: GRFStringID) -> StringID {
+    crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
+        grfid: SUBTYPES,
+        stringid,
+        langid_to_add: 0x7F,
+        new_scheme: true,
+        allow_newlines: false,
+        text_to_add: b"subtype",
+        def_string: crate::table::strings::STR_UNDEFINED,
+    })
+}
+
+impl Train {
+    /// Bind the tables that a function without one finds.
+    fn bind(&self) {
+        VEHICLES.set(leak(VehicleServices {
+            engine_pool: self.s.vehicle.engine_pool,
+            newgrf: self.s,
+            ..crate::test_tables::VEHICLE
+        }));
+        let shared = crate::services::Services {
+            sprite_groups,
+            vehicles,
+            ..crate::test_tables::SHARED
+        };
+        crate::services_assert::bind_test_services(&shared, true);
+    }
+
+    /// Give `e` the callback for the subtype of its cargo, from a file of a version.
+    fn give_suffix(e: EngineRef, version: u8, group: *const SpriteGroup) {
+        let mut file = GRFFile::new();
+        file.grf_version = version;
+        file.grfid = SUBTYPES;
+        e.grf_prop().set_grf_file(leak(file));
+        e.info()
+            .set_callback_mask(VehicleCallbackMasks::from_element(
+                VehicleCallbackMask::CargoSuffix,
+            ));
+        Self::give(e, group);
+    }
+}
+
+/// `GetCargoSubtypeText`: 0xFF names no text before version 8, 0x400 and a failure never do, 0x40F
+/// takes the text from register 0x100, and the other results above 0x400 are the file's fault.
+#[test]
+fn a_cargo_subtype_has_the_text_that_the_result_names() {
+    use crate::table::strings::STR_EMPTY;
+    use crate::vehicle_gui::get_cargo_subtype_text;
+    crate::newgrf_commons::callback_tests::with_config(
+        SUBTYPES,
+        crate::newgrf_config::GRFBugs::EMPTY,
+        || {
+            let train = Train::new();
+            train.bind();
+            let v = train.parts[0];
+            Train::give(train.head, callback(0x12));
+            assert_eq!(get_cargo_subtype_text(v), STR_EMPTY, "without the callback");
+
+            let text = |id| add_text(GRFStringID::GRFSTR_MISC_GRF_TEXT + id);
+            let (plain, last) = (text(0x12), text(0xFF));
+            let register = add_text(GRFStringID::from_base(REGISTER_TEXT));
+            let in_register = vec![number(REGISTER_TEXT), store(0x100), number(0x40F)];
+            let failed = ptr::null();
+            for (version, group, expected, reports) in [
+                (8, callback(0x12), plain, false),
+                (8, failed, STR_EMPTY, false),
+                (8, callback(0x400), STR_EMPTY, false),
+                (7, callback(0xFF), STR_EMPTY, false),
+                (8, callback(0xFF), last, false),
+                (8, calculated(SELF, in_register, failed), register, false),
+                (8, callback(0x401), STR_EMPTY, true),
+            ] {
+                Train::give_suffix(train.head, version, group);
+                crate::debug::tests::take();
+                assert_eq!(
+                    get_cargo_subtype_text(v),
+                    expected,
+                    "{version} {expected:?}"
+                );
+                assert_eq!(!crate::debug::tests::take().is_empty(), reports);
+            }
+        },
+    );
+}
+
+/// `GetBestFittingSubType`: an empty text ends the cycle of its part alone, so that the next part
+/// gives the first of its subtypes with a text of `v_from`. A part counts whose cargo is the wanted
+/// one, although it cannot be refitted to it. Nothing stays changed or cached.
+#[test]
+#[expect(unsafe_code, reason = "reads and fills the test's own caches")]
+fn the_best_fitting_subtype_is_searched_in_each_part() {
+    use crate::vehicle_base::GroundVehicleSubtypeFlags as Flags;
+    use crate::vehicle_gui::get_best_fitting_sub_type;
+    let [wanted, other] = [5, 6].map(CargoType::from_base);
+    let train = Train::with_head_capacity(20);
+    train.bind();
+    let [first, second, from] = train.parts;
+    second.set_subtype(1 << Flags::GVSF_ARTICULATED_PART.to_underlying());
+    for id in 0..5 {
+        add_text(GRFStringID::GRFSTR_MISC_GRF_TEXT + id);
+    }
+    // Variable F2 is the subtype.
+    let by_subtype = calculated(SELF, vec![read(0xF2, 0)], ptr::null());
+    Train::give_suffix(train.head, 8, callback(0x400));
+    Train::give_suffix(train.wagon, 8, by_subtype);
+    let refit_mask = CargoTypes::from_base(1 << wanted.base());
+    train.head.info().set_refit_mask(refit_mask);
+    for v in [first, second] {
+        v.set_cargo_subtype(7);
+    }
+    from.set_cargo_subtype(3);
+
+    let state = || {
+        [first, second].map(|v| {
+            // SAFETY: The test's own record.
+            let valid = unsafe { (*v.grf_cache()).cache_valid };
+            (v.cargo_type(), v.cargo_subtype(), valid)
+        })
+    };
+    for (cargo, expected) in [(wanted, 3), (other, 0)] {
+        first.set_cargo_type(other);
+        second.set_cargo_type(cargo);
+        for v in [first, second] {
+            // SAFETY: As above.
+            unsafe { (*v.grf_cache()).cache_valid = 0xFF };
+        }
+        let fitting = get_best_fitting_sub_type(from, second, wanted);
+        assert_eq!(fitting, expected);
+        assert_eq!(
+            state(),
+            [
+                (other, 7, 0),
+                (cargo, 7, if cargo == wanted { 0 } else { 0xFF })
+            ]
+        );
+    }
 }

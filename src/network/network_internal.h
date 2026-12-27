@@ -74,6 +74,5 @@ inline void UpdateNetworkGameWindow() { openttd_rust_network_update_game_window(
 void ShowNetworkError(StringID error_string);
 StringID GetNetworkErrorMsg(NetworkErrorCode err);
 
-void ClientNetworkEmergencySave();
 
 #endif /* NETWORK_INTERNAL_H */

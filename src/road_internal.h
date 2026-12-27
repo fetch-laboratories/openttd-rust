@@ -12,7 +12,9 @@
 
 #include "tile_cmd.h"
 #include "road_type.h"
+#include "rust/viewport_ffi.h"
 
-void DrawRoadCatenary(const TileInfo *ti);
+/** The face of `road_cmd/draw.rs`, which describes it. */
+inline void DrawRoadCatenary(const TileInfo *ti) { openttd_rust_draw_road_catenary(ti); }
 
 #endif /* ROAD_INTERNAL_H */

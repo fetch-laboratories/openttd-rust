@@ -1,0 +1,51 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | _iconsole_mode": 1,
+      "rust/expanded.rs | openttd_rust_handle_text_input": 1,
+      "rust/expanded.rs | openttd_rust_iconsole_switch": 1,
+      "rust/expanded.rs | openttd_rust_is_valid_console_colour": 1,
+      "rust/expanded.rs | openttd_rust_query_string_drop": 1,
+      "rust/expanded.rs | openttd_rust_query_string_new": 1,
+      "rust/expanded.rs | openttd_rust_textbuf_assign": 1,
+      "rust/expanded.rs | openttd_rust_textbuf_delete_all": 1,
+      "rust/expanded.rs | openttd_rust_textbuf_delete_char": 1,
+      "rust/expanded.rs | openttd_rust_textbuf_insert_char": 1,
+      "rust/expanded.rs | openttd_rust_textbuf_move_pos": 1,
+      "rust/expanded.rs | openttd_rust_window_base_get_caret_position": 1,
+      "rust/expanded.rs | openttd_rust_window_base_insert_text_string": 1,
+      "rust/expanded.rs | openttd_rust_window_get_caret_position": 1
+    },
+    "reason": "What windows that are still C++ call of the ported bodies, and nothing else: about 12 of them hold a QueryString by value, whose record two exports make and drop in place, and change its text through Assign and DeleteAll; the C++ keyboard on the screen also inserts and deletes characters and moves the caret; the video drivers pass typed text and ask for the caret's place; the handler table of C++ windows names the two base bodies, so that no C++ body stands in between; the toolbar and the main window switch the console; the admin protocol checks a colour; the chat reads _iconsole_mode by its name. The PR removes 17 callback slots and four exports, and adds five slots.",
+    "existing_alternatives": "The C++ bodies kept beside the Rust ones, or slots in a callback table, which would run the other way. GetText needs no export: it is an inline view of the shared record.",
+    "retirement_condition": "Each when its last C++ caller moves to Rust.",
+    "retiring_owner": "#1508 PR 2 (insert, delete and move of the keyboard); #1448 (the record's making and dropping, Assign, DeleteAll and the two base bodies, with the last C++ window that has an edit box); #1509 (the console's switch); #1519 (_iconsole_mode); #1199 (the colour check); #1522 (typed text and the caret's place for the video drivers). Of the new slots, cmd_exec retires with #1448 (commands that throw) and the two openers of the keyboard on the screen with #1508 PR 2"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-querystring_gui.h": 3,
+      "abi-record-textbuf.h": 18
+    },
+    "reason": "The record of Textbuf, which both languages read in place, and the original text in the record of QueryString: the text of an edit box has one owner, Rust, and C++ windows read it without a call.",
+    "existing_alternatives": "An export for each member that C++ reads, which the storage rules forbid for a moved field.",
+    "retirement_condition": "When the last C++ window with an edit box moves to Rust, the records need no C++ declaration.",
+    "retiring_owner": "#1448"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/gfx_func/text.rs | fn draw_string_multi_line | allow clippy::must_use_candidate",
+    "before": 0,
+    "after": 1,
+    "operation": "gfx_func::text::draw_string_multi_line",
+    "source_contract": "`DrawStringMultiLine` (src/gfx.cpp) returns the edge it drew to, which most callers ignore.",
+    "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
+    "reason": "The function is public for openttd-gui, so Clippy asks for `#[must_use]`, but callers ignore the result as in the original.",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
+    "retirement_condition": "With the function, or when no caller ignores the result."
+  }
+]

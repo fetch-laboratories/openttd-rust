@@ -30,7 +30,7 @@ use crate::table::strings::{STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_MISC};
 /// Otherwise you will get inconsistent behaviour. Retains every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct HeightmapRotation(u8);
+pub struct HeightmapRotation(u8);
 crate::enum_type::impl_underlying!(HeightmapRotation, u8; from_underlying);
 impl HeightmapRotation {
     /// Rotate the map counter clockwise 45 degrees.

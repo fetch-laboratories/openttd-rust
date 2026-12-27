@@ -29,7 +29,7 @@ use crate::gfx_type::{Colours, Fill, FontSize};
 use crate::industrytype::NativeVec;
 use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
-use crate::querystring_gui::QueryStringRecord;
+use crate::querystring_gui::{QueryStringRecord, QueryStringRef};
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
@@ -38,6 +38,7 @@ use crate::sprites::PALETTE_TO_TRANSPARENT;
 use crate::strings_func::{get_string, sink_into};
 use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::STR_NULL;
+use crate::textbuf_type::Textbuf;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::{ViewportDragDropSelectionProcess, ViewportPlaceMethod};
 use crate::vehicle_type::VehicleID;
@@ -347,7 +348,7 @@ pub(crate) fn setup_widget_dimensions() {
 ///
 /// `r` is the outside of the frame, `colour` the colour table to use, and `flags` control how to
 /// draw the frame.
-pub(crate) fn draw_frame_rect(r: Rect, colour: Colours, flags: FrameFlags) {
+pub fn draw_frame_rect(r: Rect, colour: Colours, flags: FrameFlags) {
     if flags.test(FrameFlag::Transparent) {
         gfx_fill_rect(r, Fill::Recolour(PALETTE_TO_TRANSPARENT));
         return;
@@ -585,7 +586,7 @@ impl NativeWindow {
 }
 
 /// `Window::querystrings`: the query strings of the edit boxes of a window by widget ID, in the
-/// order of the IDs. A `QueryString` is C++'s.
+/// order of the IDs.
 #[repr(C)]
 #[derive(Debug)]
 pub struct QueryStrings {
@@ -602,7 +603,7 @@ impl QueryStrings {
     }
 
     /// `querystrings[index]`: the place of the query string, which is null when it is new.
-    fn entry(&mut self, index: WidgetID) -> &mut *mut c_void {
+    fn entry(&mut self, index: WidgetID) -> &mut *mut QueryStringRecord {
         let found = self
             .entries
             .binary_search_by_key(&index, |entry| entry.first);
@@ -715,7 +716,7 @@ crate::abi::shared_records! {
         /// The index of the edit box.
         pub first: WidgetID,
         /// Its query string.
-        pub second: *mut c_void => "QueryString *",
+        pub second: *mut QueryStringRecord => "QueryString *",
     }
     /// The size of a widget, as `UpdateWidgetSize` gets and changes it.
     #[derive(Clone, Copy, Debug)]
@@ -744,8 +745,12 @@ crate::abi::service_table! {
         pub draw_widget: extern "C" fn(*const WindowRecord, *const Rect, WidgetID),
         /// `FindWindowPlacementAndResize(def_width, def_height, allow_resize)`.
         pub find_window_placement_and_resize: extern "C" fn(*mut WindowRecord, i32, i32, u8),
+        /// `GetCaretPosition()`, whose result goes to the last two: `x` and `y`.
+        pub get_caret_position: extern "C" fn(*const WindowRecord, *mut i32, *mut i32),
         /// `GetWidgetString(widget, stringid)`, whose bytes go to the sink.
         pub get_widget_string: extern "C" fn(*const WindowRecord, WidgetID, StringID, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
+        /// `InsertTextString(wid, str, marked, caret)`, with null for no `caret`.
+        pub insert_text_string: extern "C" fn(*mut WindowRecord, WidgetID, ByteSpan, u8, *const usize),
         /// `IsNewGRFInspectable()`.
         pub is_newgrf_inspectable: extern "C" fn(*const WindowRecord) -> u8,
         /// `OnClick(pt, widget, click_count)`.
@@ -824,41 +829,19 @@ crate::abi::service_table! {
     }
     /// What the window system calls in C++, apart from windows.
     "OpenTTDWindowSystemServices" ["window_gui"] => pub struct Services {
-        /// Click the edit box of a widget, if the window has one there: `GetQueryString(widget)`
-        /// and `QueryString::ClickEditBox(w, pt, widget, click_count, focus_changed)`.
-        pub click_edit_box: extern "C" fn(*mut WindowRecord, Point, WidgetID, i32, bool),
-        /// `delete query`.
-        pub delete_query_string: extern "C" fn(*mut QueryStringRecord),
-        /// Draw the edit box of a widget, if the window has one there: `GetQueryString(widget)`
-        /// and `QueryString::DrawEditBox(w, widget)`.
-        pub draw_edit_box: extern "C" fn(*const WindowRecord, WidgetID),
         /// `VideoDriver::GetInstance()->EditBoxGainedFocus()`.
         pub edit_box_gained_focus: extern "C" fn(),
         /// `VideoDriver::GetInstance()->EditBoxLostFocus()`.
         pub edit_box_lost_focus: extern "C" fn(),
         /// `GetToolbarMaximalImageSize()`.
         pub get_toolbar_maximal_image_size: extern "C" fn(*mut Dimension),
-        /// `QueryString::HandleEditBox(w, widget)` of a `QueryString`, which blinks its caret.
-        pub handle_edit_box: extern "C" fn(*mut WindowRecord, WidgetID, *mut c_void),
-        /// `w->HandleEditBoxKey(widget, key, keycode)`.
-        pub handle_edit_box_key: extern "C" fn(*mut WindowRecord, WidgetID, u32, u16) -> EventState,
         /// Call the function of a part of type `WPT_FUNCTION`. Rust owns the widget that it
         /// returns, or gets null.
         pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
         /// `NetworkDrawChatMessage()`.
         pub network_draw_chat_message: extern "C" fn(),
-        /// `new QueryString(size, chars)`.
-        pub new_query_string: extern "C" fn(u16, u16) -> *mut QueryStringRecord,
         /// `ProcessPendingPerformanceMeasurements()`.
         pub process_pending_performance_measurements: extern "C" fn(),
-        /// `query->text.Assign(text)`.
-        pub query_string_assign: extern "C" fn(*mut QueryStringRecord, ByteSpan),
-        /// `query->text.DeleteAll()`.
-        pub query_string_delete_all: extern "C" fn(*mut QueryStringRecord),
-        /// `query->text.GetText()`: a view of the text.
-        pub query_string_text: extern "C" fn(*const QueryStringRecord, *mut ByteSpan),
-        /// Update the size of the text of a `QueryString`: `text.UpdateSize()`.
-        pub update_text_size: extern "C" fn(*mut c_void),
     }
 }
 
@@ -915,7 +898,7 @@ impl TooltipCloseCondition {
 
 /// `GuiShowTooltips` (`misc_gui.cpp`): shows a tooltip. `parent` is the window this tooltip is
 /// related to, if there is one, and `text` an encoded string.
-pub(crate) fn gui_show_tooltips(
+pub fn gui_show_tooltips(
     parent: Option<WindowRef>,
     text: &EncodedString,
     close_tooltip: TooltipCloseCondition,
@@ -997,7 +980,8 @@ impl WindowRef {
     }
 
     /// The window at an address, or none for null.
-    pub(crate) const fn from_ptr(window: *mut WindowRecord) -> Option<Self> {
+    #[must_use]
+    pub const fn from_ptr(window: *mut WindowRecord) -> Option<Self> {
         match NonNull::new(window) {
             Some(window) => Some(Self(window)),
             None => None,
@@ -1017,7 +1001,7 @@ impl WindowRef {
         /// y position of top edge of the window
         @public both top, set_top: i32;
         /// width of the window (number of pixels to the right in x direction)
-        both width, set_width: i32;
+        @public both width, set_width: i32;
         /// Height of the window (number of pixels down in y direction)
         @public both height, set_height: i32;
         /// Window number within the window class
@@ -1029,7 +1013,7 @@ impl WindowRef {
         /// Set if window has been resized.
         both scheduled_resize, set_scheduled_resize: bool;
         /// The owner of the content shown in this window.
-        both owner, set_owner: Owner;
+        @public both owner, set_owner: Owner;
         /// ID of current mouse capture widget (e.g. dragged scrollbar). `INVALID_WIDGET` if no
         /// widget has mouse capture.
         both mouse_capture_widget, set_mouse_capture_widget: WidgetID;
@@ -1193,8 +1177,9 @@ impl WindowRef {
 
     /// `UpdateQueryStringSize`: update size of all query strings of this window.
     pub(crate) fn update_query_string_size(self) {
-        for query in (0..).map_while(|position| self.query_string_at(position)) {
-            (services().update_text_size)(query.second);
+        let entries = (0..).map_while(|position| self.query_string_at(position));
+        for query in entries.filter_map(|entry| QueryStringRef::from_ptr(entry.second)) {
+            query.with_text(Textbuf::update_size);
         }
     }
 
@@ -1209,7 +1194,7 @@ impl WindowRef {
 
     /// `w->querystrings[widget] = query`.
     #[expect(unsafe_code, reason = "changes a member under a borrow of its own")]
-    pub(crate) fn set_query_string_entry(self, widget: WidgetID, query: *mut c_void) {
+    pub(crate) fn set_query_string_entry(self, widget: WidgetID, query: *mut QueryStringRecord) {
         // SAFETY: As for `clear_querystrings`.
         *unsafe { &mut (*self.as_ptr()).querystrings }.entry(widget) = query;
     }
@@ -1267,7 +1252,30 @@ impl WindowRef {
 
     /// Draw the edit box of a widget, if the window has one there.
     pub(crate) fn draw_edit_box(self, widget: WidgetID) {
-        (services().draw_edit_box)(self.as_ptr(), widget);
+        if let Some(query) = self.query_string(widget) {
+            query.draw_edit_box(self, widget);
+        }
+    }
+
+    /// `GetCaretPosition`: get the current caret position if an edit box has the focus.
+    pub(crate) fn get_caret_position(self) -> Point {
+        let mut pt = Point { x: 0, y: 0 };
+        let get = self.callbacks().get_caret_position;
+        get(self.as_ptr(), &raw mut pt.x, &raw mut pt.y);
+        pt
+    }
+
+    /// `InsertTextString`: insert a text string at the cursor position into the edit box widget.
+    pub(crate) fn insert_text_string(
+        self,
+        wid: WidgetID,
+        str: &[u8],
+        marked: bool,
+        caret: Option<usize>,
+    ) {
+        let caret = caret.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+        let insert = self.callbacks().insert_text_string;
+        insert(self.as_ptr(), wid, ByteSpan::of(str), marked.into(), caret);
     }
 
     /// `OnKeyPress`: a key has been pressed. `key` is the Unicode value of the key, and `keycode`
@@ -1366,6 +1374,11 @@ impl WindowRef {
     /// selected.
     pub fn on_dropdown_select(self, widget: WidgetID, index: i32, click_result: i32) {
         (self.callbacks().on_dropdown_select)(self.as_ptr(), widget, index, click_result);
+    }
+
+    /// `OnEditboxChanged`: the text in an editbox has been edited.
+    pub(crate) fn on_editbox_changed(self, widget: WidgetID) {
+        (self.callbacks().on_editbox_changed)(self.as_ptr(), widget);
     }
 
     /// `OnDropdownClose`: a dropdown window associated to this window has been closed. `pt` is the
@@ -1588,6 +1601,11 @@ impl WindowRef {
         ViewportRef::from_ptr(read_field!(self.as_ptr(), viewport))
     }
 
+    /// `flags.Set(flag)`.
+    pub fn set_flag(self, flag: WindowFlag) {
+        self.set_flags(self.flags().set(flag));
+    }
+
     /// `SetDirty`: mark entire window as dirty (in need of re-paint).
     pub fn set_dirty(self) {
         add_dirty_block(
@@ -1599,7 +1617,7 @@ impl WindowRef {
     }
 
     /// `SetWidgetDisabledState`: sets the enabled/disabled status of a widget.
-    pub(crate) fn set_widget_disabled_state(self, widget_index: WidgetID, disab_stat: bool) {
+    pub fn set_widget_disabled_state(self, widget_index: WidgetID, disab_stat: bool) {
         if let Some(widget) = self.widget(widget_index) {
             widget.set_disabled(disab_stat);
         }
@@ -1621,7 +1639,7 @@ impl WindowRef {
     }
 
     /// `LowerWidget`: marks a widget as lowered.
-    pub(crate) fn lower_widget(self, widget_index: WidgetID) {
+    pub fn lower_widget(self, widget_index: WidgetID) {
         self.set_widget_lowered_state(widget_index, true);
     }
 
@@ -1787,7 +1805,7 @@ pub unsafe extern "C" fn openttd_rust_window_destroy(window: *mut WindowRecord) 
 pub unsafe extern "C" fn openttd_rust_window_query_string(
     querystrings: *mut QueryStrings,
     index: WidgetID,
-) -> *mut *mut c_void {
+) -> *mut *mut QueryStringRecord {
     // SAFETY: This function's contract; the borrow ends with the call.
     unsafe { &mut *querystrings }.entry(index)
 }

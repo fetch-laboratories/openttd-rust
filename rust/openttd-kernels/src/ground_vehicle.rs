@@ -1439,24 +1439,6 @@ pub unsafe extern "C" fn openttd_rust_ground_chain_in_depot_abi(
     // SAFETY: immutable native table lives for the synchronous entry.
     u8::from(is_chain_in_depot(unsafe { &*s }, v))
 }
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_max_weight(s: *const Services, v: VehicleRef) -> u16 {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    get_max_weight(unsafe { &*s }, v)
-}
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
-    s: *const Services,
-    v: VehicleRef,
-) -> u8 {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    let s = unsafe { &*s };
-    Train::get_acceleration_type(s, &World::new(s.shared()), v).to_underlying()
-}
 
 #[cfg(test)]
 mod tests {

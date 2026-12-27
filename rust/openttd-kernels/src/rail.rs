@@ -290,11 +290,14 @@ impl RailTypeInfoRef {
     record_accessors! {
         self => self.0, strings;
         /// `RailTypeInfo::strings.name`: name of this rail type.
-        get name: StringID;
+        @public get name: StringID;
         /// `RailTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
         @public get menu_text: StringID;
         /// `RailTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
         @public get replace_text: StringID;
+        /// `RailTypeInfo::strings.new_loco`: name of an engine for this type of rail in the engine
+        /// preview GUI.
+        get new_loco: StringID;
     }
     record_accessors! {
         self => self.0, gui_sprites;
@@ -325,7 +328,7 @@ impl RailTypeInfoRef {
         /// type.
         both maintenance_multiplier, set_maintenance_multiplier: u16;
         /// `RailTypeInfo::acceleration_type`: acceleration type of this rail type.
-        both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
+        @public both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
         /// `RailTypeInfo::max_speed`: maximum speed for vehicles travelling on this rail type.
         @public both max_speed, set_max_speed: u16;
         /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
@@ -374,6 +377,8 @@ impl RailTypeInfoRef {
         get single_w: SpriteID;
         /// `RailTypeInfo::base_sprites.single_sloped`: single piece of rail for slopes.
         get single_sloped: SpriteID;
+        /// `RailTypeInfo::base_sprites.crossing`: level crossing, rail in X direction.
+        get crossing: SpriteID;
     }
 
     /// `RailTypeInfo::UsesOverlay`.

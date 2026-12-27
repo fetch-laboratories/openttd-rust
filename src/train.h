@@ -52,8 +52,6 @@ using ConsistChangeFlags = EnumBitSet<ConsistChangeFlag, uint8_t>;
 
 static constexpr ConsistChangeFlags CCF_TRACK{}; ///< Valid changes while vehicle is driving, and possibly changing tracks.
 
-uint8_t FreightWagonMult(CargoType cargo);
-
 inline void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type) { openttd_rust_get_engine_sprite_size(engine.base(), &width, &height, &xoffs, &yoffs, image_type); }
 
 /**
@@ -101,8 +99,6 @@ public:
 	friend struct GroundVehicle<Train, VEH_TRAIN>; // GroundVehicle needs to use the acceleration functions defined at Train.
 
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
-	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
-	int GetCursorImageOffset() const { return openttd_rust_train_cursor_image_offset(this->record); }
 	/**
 	 * Get the width of a train vehicle image in the GUI.
 	 * @param offset Additional offset for positioning the sprite; set to nullptr if not needed
@@ -116,15 +112,6 @@ public:
 
 
 
-
-	/**
-	 * Allows to know the acceleration type of a vehicle.
-	 * @return Acceleration type of the vehicle.
-	 */
-	inline VehicleAccelerationModel GetAccelerationType() const
-	{
-		return openttd_rust_ground_acceleration_type(&GetRustGroundPhysicsServices(), this->record);
-	}
 
 protected: // These functions should not be called outside acceleration code.
 
@@ -142,12 +129,6 @@ protected: // These functions should not be called outside acceleration code.
 	 * Allows to know the weight value that this vehicle will use.
 	 * @return Weight value from the engine in tonnes.
 	 */
-
-	/**
-	 * Calculates the weight value that this vehicle will have when fully loaded with its current cargo.
-	 * @return Weight value in tonnes.
-	 */
-	uint16_t GetMaxWeight() const override;
 
 	/**
 	 * Allows to know the tractive effort value that this vehicle will use.

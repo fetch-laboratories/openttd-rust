@@ -62,17 +62,6 @@ static RustRecordPoolBase _order_backup_pool(PoolType::Normal, openttd_rust_orde
 }
 
 /**
- * Reset an user's OrderBackup if needed.
- * @param user The user associated with the OrderBackup.
- * @pre _network_server.
- * @note Must not be used from a command.
- */
-/* static */ void OrderBackup::ResetUser(uint32_t user)
-{
-	openttd_rust_backup_reset(user);
-}
-
-/**
  * Reset the OrderBackups from GUI/game logic.
  * @param t        The tile of the order backup.
  * @param from_gui Whether the call came from the GUI, i.e. whether

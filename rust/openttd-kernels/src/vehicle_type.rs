@@ -92,6 +92,12 @@ crate::enum_type::impl_underlying!(EngineImageType, u8; to_underlying, #[cfg(tes
 impl EngineImageType {
     /// Vehicle drawn in viewport.
     pub const EIT_ON_MAP: Self = Self(0x00);
+    /// Vehicle drawn in vehicle details, refit window, ...
+    pub const EIT_IN_DETAILS: Self = Self(0x11);
+    /// Vehicle drawn in purchase list, autoreplace gui, ...
+    pub const EIT_PURCHASE: Self = Self(0x20);
+    /// Vehicle drawn in preview window, news, ...
+    pub const EIT_PREVIEW: Self = Self(0x21);
 }
 
 /// Native `VehicleRandomTrigger`, retaining every underlying `u8` value.

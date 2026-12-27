@@ -6,7 +6,6 @@ add_files(
     industry_land.h
     newgrf_debug_data.h
     object_land.h
-    road_land.h
     signal_data.h
     sprites.h
     station_land.h

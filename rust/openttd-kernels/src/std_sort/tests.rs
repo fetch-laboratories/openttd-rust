@@ -67,6 +67,42 @@ fn order_of_equal_elements_matches_original() {
     }
 }
 
+/// The pairs that `sort` compares, in their order: the comparisons of a list of engines call
+/// `NewGRF` callbacks, which the profiler writes down. Expected are those of libstdc++'s bodies.
+#[test]
+fn sort_compares_the_same_pairs_as_the_original() {
+    let compared = |ordering: &[u8]| {
+        let mut pairs = Vec::new();
+        sort(&mut ordering.to_vec(), |&a, &b| {
+            pairs.push((a, b));
+            a < b
+        });
+        pairs
+    };
+    // With the front of the range, and then from behind, which is the same element.
+    assert_eq!(compared(&[0, 1]), [(1, 0), (1, 0)]);
+    // An element less than the front goes there at once.
+    assert_eq!(compared(&[1, 0]), [(0, 1)]);
+
+    // One partitioning: the median of the second, the middle and the last element is 8, which
+    // changes places with 0. No other element does.
+    let mut expected = vec![(1, 8), (8, 16)];
+    expected.extend([1, 2, 3, 4, 5, 6, 7, 0, 9].map(|a| (a, 8)));
+    expected.extend((9..=16).rev().map(|b| (8, b)));
+    expected.push((8, 0));
+    // The insertion sort of 8, 1 to 7, 0 and 9 to 16.
+    expected.push((1, 8));
+    for value in 2..=7 {
+        expected.extend([(value, 1), (value, 8), (value, value - 1)]);
+    }
+    expected.push((0, 1));
+    expected.extend((9..=15).flat_map(|value| [(value, 0), (value, value - 1)]));
+    // The last is the 17th element, which is not compared with the front.
+    expected.push((16, 15));
+    let ordering: Vec<u8> = (0..17).collect();
+    assert_eq!(compared(&ordering), expected);
+}
+
 /// `nth_element` at the middle and `partition` below the element found there, as the k-d tree
 /// calls them.
 #[test]

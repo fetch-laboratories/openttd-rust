@@ -91,7 +91,11 @@ fn start_with_stack(
         body();
     });
     match started {
-        Ok(thread) => Some(thread),
+        Ok(thread) => {
+            #[cfg(test)]
+            testing::started(name, &thread);
+            Some(thread)
+        }
         Err(e) => {
             /* Something went wrong, the system we are running on might not support threads. */
             debug!(misc, 1, "Can't create thread '{}': {}", name, e);
@@ -121,6 +125,22 @@ pub(crate) mod testing {
     /// Have every new thread call `observer` with its name before its body runs.
     pub(crate) fn observe_new_threads(observer: fn(&'static str)) {
         OBSERVER.get_or_init(|| observer);
+    }
+
+    /// What sees a thread that has started, on the one that started it.
+    type Starter = fn(&'static str, &std::thread::JoinHandle<()>);
+
+    static STARTER: OnceLock<Starter> = OnceLock::new();
+
+    /// Call `observer` with every new thread, before its starter goes on.
+    pub(crate) fn observe_starts(observer: Starter) {
+        STARTER.get_or_init(|| observer);
+    }
+
+    pub(super) fn started(name: &'static str, thread: &std::thread::JoinHandle<()>) {
+        if let Some(observer) = STARTER.get() {
+            observer(name, thread);
+        }
     }
 
     pub(super) fn observe(name: &'static str) {

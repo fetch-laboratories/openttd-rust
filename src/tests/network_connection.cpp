@@ -2,12 +2,9 @@
 /** @file network_connection.cpp Admission behavior at the native packet boundary. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
-#include "../core/backup_type.hpp"
-#include "../network/core/network_game_info.h"
 #include "../network/core/packet.h"
 #include "../network/core/tcp.h"
 #include "../network/core/tcp_game.h"
-#include "../network/network_base.h"
 #include "../network/network_crypto_internal.h"
 #include "../network/network_func.h"
 #include "../settings_type.h"
@@ -68,8 +65,7 @@ static uint8_t ReceiveFixturePacket(const OpenTTDSessionServices &session, OpenT
 	if (network.command == nullptr) network.command = &GetRustNetworkCommandServices();
 	if (network.dispatch == nullptr) network.dispatch = &GetRustNetworkDispatchServices();
 	tcp.now = []() noexcept -> int64_t { return 0; };
-	openttd_rust_network_receive_packets(&session, &network, &game, &frame, &frame.network_actions);
-	return openttd_rust_network_actions_result(&frame.network_actions);
+	return openttd_rust_network_receive_packets(&session, &network, &game, &frame);
 }
 
 /** The console command `exec`, which throws: no game registers its own in this program. */
@@ -100,96 +96,6 @@ TEST_CASE("Network ack - console exception stops before token consumption")
 	CHECK(sync.last_frame == 123);
 	CHECK(sync.last_frame_server == 456);
 	CHECK_THROWS_AS(frame.Rethrow(), int);
-}
-
-struct MapClient {
-	OpenTTDNetworkGameSocket record{};
-	OpenTTDCommandQueue incoming{};
-	OpenTTDCommandQueue outgoing{};
-	OpenTTDNetworkSocketSync sync{};
-	NetworkSocketHandler base;
-	NetworkClientInfo info{}; ///< Each joined at date 0.
-};
-static std::array<MapClient, 4> map_clients;
-static std::vector<std::pair<int, int>> map_events;
-static Packet *map_done;
-static int MapIndex(void *socket) { return static_cast<MapClient *>(socket) - map_clients.data(); }
-static void MapEvent(int event, void *socket) { map_events.emplace_back(event, MapIndex(socket)); }
-TEST_CASE("Network map save - native actions preserve nested waits and close tail order")
-{
-	map_events.clear();
-	Packet done(nullptr, static_cast<PacketType>(23)); // SERVER_MAP_DONE.
-	map_done = &done;
-	for (auto &client : map_clients) {
-		client.record.base = &client.base;
-		client.record.game = &client;
-		client.record.tcp = reinterpret_cast<NetworkTCPSocketHandler *>(&client);
-		client.record.server = &client;
-		client.record.incoming = &client.incoming;
-		client.record.outgoing = &client.outgoing;
-		client.record.sync = &client.sync;
-		client.record.info = &client.info;
-	}
-	map_clients[0].record.status = 6; // Server STATUS_MAP.
-	for (int i = 1; i < 4; i++) map_clients[i].record.status = 5; // Server STATUS_MAP_WAIT.
-	OpenTTDNetworkCommandServices command{};
-	command.company = &GetRustCompanyServices();
-	command.next_client = [](size_t from, OpenTTDNetworkCommandClient *client) noexcept {
-		if (from >= map_clients.size()) return false;
-		auto *cs = &map_clients[from];
-		*client = {&cs->record, from};
-		return true;
-	};
-	OpenTTDNetworkConnectionServices connection{};
-	connection.map_create = [](void *socket) noexcept { MapEvent(2, socket); };
-	connection.map_destroy = [](void *socket) noexcept { MapEvent(1, socket); };
-	connection.map_begin = [](void *socket) noexcept { MapEvent(4, socket); return reinterpret_cast<PacketWriter *>(socket); };
-	connection.map_end = [](PacketWriter *) noexcept {};
-	connection.map_enqueue = [](PacketWriter *) noexcept {};
-	connection.map_front = [](PacketWriter *writer) noexcept -> Packet * { return MapIndex(writer) == 1 ? map_done : nullptr; };
-	connection.admin_error = [](void *socket, uint8_t) noexcept { MapEvent(8, socket); };
-	uint8_t connected = 4;
-	AutoRestoreBackup on(_network_game_info.clients_on, static_cast<uint8_t>(4));
-	connection.clients_connected = &connected;
-	OpenTTDNetworkFrameServices network{};
-	network.command = &command;
-	network.connection = &connection;
-	auto dispatch = GetRustNetworkDispatchServices();
-	dispatch.client_id = [](OpenTTDNetworkGameSocket *socket) noexcept { return static_cast<uint32_t>(MapIndex(socket->game)); };
-	network.dispatch = &dispatch;
-	OpenTTDNetworkTcpServices tcp{};
-	tcp.valid = [](const NetworkTCPSocketHandler *) noexcept { return true; };
-	tcp.writable = [](const NetworkTCPSocketHandler *socket) noexcept { MapEvent(9, const_cast<void *>(static_cast<const void *>(socket))); return true; };
-	tcp.packet_record = [](Packet *packet) noexcept { return packet->Record(); };
-	tcp.send_front = [](NetworkTCPSocketHandler *) noexcept -> OpenTTDPacketState * { return nullptr; };
-	network.tcp = &tcp;
-	network.socket_delete = [](void *socket) noexcept { MapEvent(10, socket); };
-	/* SendWait is observed at its enqueue; no other step records an event in between. */
-	tcp.packet_enqueue = [](NetworkTCPSocketHandler *socket, OpenTTDPacketState *state) noexcept { Packet packet(*state); if (packet.GetPacketType() == PACKET_SERVER_WAIT) MapEvent(7, socket); };
-	OpenTTDSessionFrame frame;
-	CHECK(openttd_rust_network_server_close(&connection, &network, &map_clients[0].record, NETWORK_RECV_STATUS_CLIENT_QUIT, &frame.network_actions) == NETWORK_RECV_STATUS_CLIENT_QUIT);
-	CHECK(_network_game_info.clients_on == 4);
-	CHECK(connected == 4);
-	REQUIRE(openttd_rust_network_actions_save(&frame.network_actions) == &map_clients[1]);
-	MapEvent(3, &map_clients[1]); // The native caller saves before resuming Rust.
-	openttd_rust_network_actions_resume(&frame.network_actions);
-	CHECK(_network_game_info.clients_on == 4);
-	REQUIRE(openttd_rust_network_actions_save(&frame.network_actions) == &map_clients[2]);
-	MapEvent(3, &map_clients[2]);
-	openttd_rust_network_actions_resume(&frame.network_actions);
-	CHECK(openttd_rust_network_actions_save(&frame.network_actions) == nullptr);
-	CHECK(_network_game_info.clients_on == 3);
-	CHECK(connected == 3);
-	CHECK(map_clients[0].record.pending);
-	CHECK(openttd_rust_network_server_close(&connection, &network, &map_clients[0].record, NETWORK_RECV_STATUS_CLIENT_QUIT, &frame.network_actions) == NETWORK_RECV_STATUS_CLIENT_QUIT);
-	CHECK(_network_game_info.clients_on == 3);
-	CHECK(connected == 3);
-	openttd_rust_network_process_deferred(&network);
-	const std::vector<std::pair<int, int>> expected{
-		{1, 0}, {2, 1}, {3, 1}, {4, 1}, {1, 1}, {2, 2}, {3, 2}, {4, 2},
-		{7, 3}, {7, 3}, {8, 0}, {9, 0}, {10, 0},
-	};
-	CHECK(map_events == expected);
 }
 
 static Packet *tcp_receive_packet;
@@ -344,12 +250,12 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 		game.last_packet_ns = 77;
 		game.sync->receive_limit = test.limit;
 		OpenTTDSessionFrame frame;
-		openttd_rust_network_receive_packets(&GetRustSessionServices(), &network, &game, &frame, &frame.network_actions);
+		auto result = openttd_rust_network_receive_packets(&GetRustSessionServices(), &network, &game, &frame);
 		if (test.throws) { CHECK_THROWS_AS(frame.Rethrow(), int); } else { CHECK_NOTHROW(frame.Rethrow()); }
 		/* The exception skips the end of the console's redirection. */
 		CHECK(_redirect_console_to_client == (test.throws ? receiver.client_id : INVALID_CLIENT_ID));
 		_redirect_console_to_client = INVALID_CLIENT_ID;
-		CHECK(openttd_rust_network_actions_result(&frame.network_actions) == test.result);
+		CHECK(result == test.result);
 		CHECK(dispatch_position == test.consumed);
 		CHECK(receiver.incoming_queue.Count() == test.queued);
 		if (test.queued != 0) {

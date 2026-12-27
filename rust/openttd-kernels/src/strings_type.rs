@@ -196,7 +196,7 @@ pub(crate) struct EncodedStr<'a>(pub(crate) &'a [u8]);
 /// Native `EncodedString`: a string with its parameters encoded, which can be stored and
 /// decoded later without storing the parameters separately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct EncodedString {
+pub struct EncodedString {
     /// The encoded string.
     string: EncodedBytes,
 }

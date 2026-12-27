@@ -101,6 +101,25 @@ fn with_sprites(change: impl FnOnce(&mut NativeVec<CursorSprite>)) {
     change(unsafe { &mut *cursor().sprites.get() });
 }
 
+/// `_cursor.sprites.clear()`. [`update_cursor_size`] follows once the new ones are there.
+pub fn clear_cursor_sprites() {
+    with_sprites(NativeVec::clear);
+}
+
+/// `_cursor.sprites.emplace_back(image, pos)`.
+pub fn push_cursor_sprite(image: PalSpriteID, pos: Point) {
+    with_sprites(|sprites| sprites.push(CursorSprite { image, pos }));
+}
+
+/// `cs.pos.x += offs` of each of `_cursor.sprites`.
+pub fn move_cursor_sprites(offs: i32) {
+    with_sprites(|sprites| {
+        for cs in sprites {
+            cs.pos.x = cs.pos.x.wrapping_add(offs);
+        }
+    });
+}
+
 /// Whether the video driver draws the cursor.
 fn use_system_cursor() -> bool {
     (gfxinit::services().use_system_cursor)() != 0
@@ -245,7 +264,7 @@ pub(crate) fn draw_mouse_cursor() {
 /// `UpdateCursorSize`: update cursor dimension.
 /// Called when changing cursor sprite resp. reloading grfs.
 #[expect(unsafe_code, reason = "reads the header of a loaded sprite")]
-pub(crate) fn update_cursor_size() {
+pub fn update_cursor_size() {
     // Ignore setting any cursor before the sprites are loaded.
     if get_max_sprite_id() == 0 {
         return;
@@ -450,21 +469,6 @@ pub unsafe extern "C" fn openttd_rust_set_animated_mouse_cursor(
 ) {
     // SAFETY: This function's contract.
     set_animated_mouse_cursor(unsafe { ffi_slice(table, count) });
-}
-
-/// `_cursor.sprites` = these, which may be several, and `UpdateCursorSize`.
-///
-/// # Safety
-/// `sprites` has `count` elements that live for the call.
-#[expect(unsafe_code, reason = "a C ABI export that borrows its sprites")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_cursor_sprites(
-    sprites: *const CursorSprite,
-    count: usize,
-) {
-    // SAFETY: This function's contract, and that of `gfx_func`: nothing borrows the vector.
-    unsafe { NativeVec::assign(cursor().sprites.get(), sprites, count) };
-    update_cursor_size();
 }
 
 /// `SetMouseCursor`.

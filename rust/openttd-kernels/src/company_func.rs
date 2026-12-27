@@ -8,6 +8,7 @@
 #![deny(unsafe_code)]
 
 use crate::bitmath_func::SetBitIterator;
+use crate::company::CompanyRef;
 use crate::company_identity::company_colour;
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
 use crate::game_state::GameState;
@@ -21,6 +22,8 @@ use crate::sprite::get_colour_palette;
 use crate::strings_type::StringParameterData::{self, Empty, Integer};
 use crate::table::strings::{STR_COMPANY_NAME, STR_COMPANY_SOMEONE, STR_TOWN_NAME};
 use crate::tile_type::TileIndex;
+use crate::vehicle_transactions::TransactionServices;
+use crate::vehicle_type::VehicleType;
 use crate::widgets::{
     WID_C_DESC_COMPANY_VALUE, WID_CF_BALANCE_VALUE, WID_CF_EXPS_PRICE3, WID_CF_LOAN_VALUE,
     WID_CF_MAXLOAN_VALUE, WID_CF_OWN_VALUE, WID_S_RIGHT,
@@ -58,6 +61,21 @@ pub(crate) fn set_current_company(company: CompanyID) {
 #[must_use]
 pub fn local_company(s: &Services) -> CompanyID {
     CompanyID::from_base((s.local_company)())
+}
+
+/// The member of `Company::Get(company)->settings.vehicle` that holds the default service interval
+/// of vehicles of the type, for a company that exists.
+#[must_use]
+pub fn company_service_interval(company: CompanyID, r#type: VehicleType) -> i32 {
+    let company = CompanyRef::get(crate::services_assert::shared(), company);
+    crate::company::company_service_interval(Some(company), r#type)
+}
+
+/// `Company::Get(company)->settings.vehicle.servint_ispercent`, for a company that exists.
+#[must_use]
+pub fn company_service_interval_is_percent(company: CompanyID) -> bool {
+    let company = CompanyRef::get(crate::services_assert::shared(), company);
+    TransactionServices::interval_is_percent_of(company)
 }
 
 /// `GetCompanyPalette` (`company_cmd.cpp`): get the palette for recolouring with the colour of a

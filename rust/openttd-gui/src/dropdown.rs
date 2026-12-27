@@ -247,7 +247,7 @@ impl DropdownWindow {
         // If the dropdown is positioned above the parent widget, start selection at the bottom.
         // The product with the step size wraps, so that the list starts at its top, as in the original.
         if y < button_rect.top && scrolls {
-            vscroll.update_position(i32::MAX, ScrollbarStepping::SS_SMALL);
+            let _ = vscroll.update_position(i32::MAX, ScrollbarStepping::SS_SMALL);
         }
     }
 

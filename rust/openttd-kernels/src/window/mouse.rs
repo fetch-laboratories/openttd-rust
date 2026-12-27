@@ -61,8 +61,8 @@ use crate::window::desc::WindowDefaultFlag;
 use crate::window_func::get_main_window;
 use crate::window_gui::{
     SpecialMouseMode, TIMEOUT_DURATION, TooltipCloseCondition, WindowFlag, WindowRef,
-    gui_show_tooltips, scrollbar_drag, scroller_click_timeout, services,
-    set_scroller_click_timeout, special_mouse_mode,
+    gui_show_tooltips, scrollbar_drag, scroller_click_timeout, set_scroller_click_timeout,
+    special_mouse_mode,
 };
 use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass};
 use crate::zoom_func::scale_gui_trad;
@@ -286,13 +286,9 @@ fn dispatch_left_click_event(w: WindowRef, pt: Point, click_count: i32) {
         }
 
         WidgetType::WWT_EDITBOX => {
-            (services().click_edit_box)(
-                w.as_ptr(),
-                pt,
-                widget_index,
-                click_count,
-                focused_widget_changed,
-            );
+            if let Some(query) = w.query_string(widget_index) {
+                query.click_edit_box(w, pt, widget_index, click_count, focused_widget_changed);
+            }
         }
 
         // 'X'

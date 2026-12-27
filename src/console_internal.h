@@ -12,8 +12,6 @@
 
 #include "gfx_type.h"
 
-static const uint ICON_CMDLN_SIZE     = 1024; ///< maximum length of a typed in command
-
 /** Return values of console hooks (#IConsoleHook). */
 enum ConsoleHookResult : uint8_t {
 	CHR_ALLOW,    ///< Allow command execution.
@@ -51,14 +49,7 @@ struct IConsole
 	static void CmdRegister(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook = nullptr);
 };
 
-/* console functions */
-void IConsoleClearBuffer();
-
 /* console std lib (register the ingame commands that are left to C++) */
 void IConsoleStdLibRegister();
-
-void IConsoleGUIInit();
-void IConsoleGUIFree();
-void IConsoleGUIPrint(TextColour colour_code, const std::string &string);
 
 #endif /* CONSOLE_INTERNAL_H */

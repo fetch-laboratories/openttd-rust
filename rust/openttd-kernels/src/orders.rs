@@ -7012,12 +7012,6 @@ pub extern "C" fn openttd_rust_backup_restore(v: VehicleRef, user: u32, s: &'sta
 pub extern "C" fn openttd_rust_backup_clear_user(tile: u32, user: u32) {
     order_backup_reset_of_user(TileIndex::from_base(tile), user);
 }
-/// `OrderBackup::ResetUser`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_reset(user: u32) {
-    order_backup_reset_user(user);
-}
 /// `OrderBackup::Reset`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

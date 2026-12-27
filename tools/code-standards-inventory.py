@@ -1040,6 +1040,11 @@ class OriginalStatic:
 # so whoever renames, moves or retires the static edits the entry (#1411).
 ORIGINAL_STATICS = (
     OriginalStatic(
+        "rust/openttd-gui/src/build_vehicle_gui.rs",
+        "LAST_NAME",
+        "src/build_vehicle_gui.cpp: last_name",
+    ),
+    OriginalStatic(
         f"{RUST}/base_media_func.rs",
         "available_sets",
         "src/base_media_base.h: available_sets",
@@ -1123,6 +1128,26 @@ ORIGINAL_STATICS = (
         f"{RUST}/window/list.rs",
         "CLOSED_WINDOWS",
         "src/window_gui.h: closed_windows",
+    ),
+    OriginalStatic(
+        f"{RUST}/vehicle_gui.rs",
+        "SUBTYPES",
+        "src/vehicle_gui.cpp: subtypes",
+    ),
+    OriginalStatic(
+        "rust/openttd-gui/src/train_gui.rs",
+        "OVERLAYS",
+        "src/train_gui.cpp: overlays",
+    ),
+    OriginalStatic(
+        "rust/openttd-gui/src/train_gui.rs",
+        "CARGO_SUMMARY",
+        "src/train_gui.cpp: _cargo_summary",
+    ),
+    OriginalStatic(
+        "rust/openttd-gui/src/roadveh_gui.rs",
+        "OVERLAYS",
+        "src/roadveh_gui.cpp: overlays",
     ),
 )
 # A file's own name for a `Vec` type.

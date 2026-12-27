@@ -110,30 +110,12 @@ template class NWidgetCustom<NWidgetContainer>;
 template class NWidgetCustom<NWidgetVertical>;
 
 static const OpenTTDWindowSystemServices _rust_window_system_services{
-	.click_edit_box = [](OpenTTDWindow *record, Point pt, int32_t widget, int32_t click_count, bool focus_changed) noexcept {
-		Window *w = static_cast<Window *>(record);
-		QueryString *query = w->GetQueryString(widget);
-		if (query != nullptr) query->ClickEditBox(w, pt, widget, click_count, focus_changed);
-	},
-	.delete_query_string = [](OpenTTDQueryString *query) noexcept { delete static_cast<QueryString *>(query); },
-	.draw_edit_box = [](const OpenTTDWindow *record, int32_t widget) noexcept {
-		const Window *w = static_cast<const Window *>(record);
-		const QueryString *query = w->GetQueryString(widget);
-		if (query != nullptr) query->DrawEditBox(w, widget);
-	},
 	.edit_box_gained_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxGainedFocus(); },
 	.edit_box_lost_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxLostFocus(); },
 	.get_toolbar_maximal_image_size = [](Dimension *size) noexcept { *size = GetToolbarMaximalImageSize(); },
-	.handle_edit_box = [](OpenTTDWindow *w, int32_t widget, void *query) noexcept { static_cast<QueryString *>(query)->HandleEditBox(static_cast<Window *>(w), widget); },
-	.handle_edit_box_key = [](OpenTTDWindow *w, int32_t widget, uint32_t key, uint16_t keycode) noexcept -> uint8_t { return static_cast<Window *>(w)->HandleEditBoxKey(widget, static_cast<char32_t>(key), keycode); },
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
 	.network_draw_chat_message = []() noexcept { NetworkDrawChatMessage(); },
-	.new_query_string = [](uint16_t size, uint16_t chars) noexcept -> OpenTTDQueryString * { return new QueryString(size, chars); },
 	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },
-	.query_string_assign = [](OpenTTDQueryString *query, OpenTTDByteSpan text) noexcept { static_cast<QueryString *>(query)->text.Assign(RustByteSpanView(text)); },
-	.query_string_delete_all = [](OpenTTDQueryString *query) noexcept { static_cast<QueryString *>(query)->text.DeleteAll(); },
-	.query_string_text = [](const OpenTTDQueryString *query, OpenTTDByteSpan *text) noexcept { *text = RustByteSpan(static_cast<const QueryString *>(query)->text.GetText()); },
-	.update_text_size = [](void *query) noexcept { static_cast<QueryString *>(query)->text.UpdateSize(); },
 };
 /* Bound before main, as the other tables are. */
 [[maybe_unused]] static const bool _rust_window_system_bound = (openttd_rust_window_system_bind(&_rust_window_system_services), true);

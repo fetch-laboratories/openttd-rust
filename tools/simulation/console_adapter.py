@@ -44,13 +44,16 @@ def console_adapter(
     """Relink a component console adapter with the frozen game's built objects."""
     folder.mkdir(parents=True, exist_ok=True)
     commands = json.loads((build / "compile_commands.json").read_text())
-    entry = next(item for item in commands if item["file"].endswith("/console_gui.cpp"))
+    # Any source that both games compile serves, for the options of its command.
+    entry = next(
+        item for item in commands if item["file"].endswith("/script/squirrel.cpp")
+    )
     compile_args = shlex.split(entry["command"])
     compile_args[compile_args.index("-o") + 1] = str(folder / f"{kind}.o")
     compile_args[compile_args.index("-c") + 1] = str(source)
     # Copied fixture text still finds its shared headers, such as vehicle-record-fixture.hpp.
     compile_args += [
-        "-I" + str(Path(entry["file"]).parent),
+        "-I" + str(Path(entry["file"]).parents[1]),  # src
         "-I" + str(folder),
         "-I" + str(Path(__file__).resolve().parent),
     ]

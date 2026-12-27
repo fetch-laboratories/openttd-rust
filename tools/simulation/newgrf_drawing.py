@@ -47,6 +47,7 @@ FILENAME = "newgrf-lookups.grf"
 # GrfSpecFeature.
 TRAINS, ROADVEHICLES, SHIPS, AIRCRAFT, STATIONS, CANALS = range(6)
 GLOBAL, CARGOES, AIRPORTS, RAILTYPES, ROADTYPES, TRAMTYPES = 8, 11, 13, 16, 18, 19
+BADGES = 21
 
 # Variables of `hashed`: number, shift and mask.
 CALLBACK_PARAMETER_1 = (0x10, 0, 0xFFFFFFFF)
@@ -216,7 +217,14 @@ ROAD_GROUPS = {
 }
 
 
-def track_types(file: File) -> None:
+WIRE_GROUPS = (4, 5)
+
+
+def track_types(
+    file: File,
+    roads: Mapping[int, int] = ROAD_GROUPS,
+    trams: Mapping[int, int] = ROAD_GROUPS,
+) -> None:
     """The original's rail, electric rail and monorail types, its road and its tram type. The
     file's translation tables leave out electric rail and tram (0xFE of variable 0x45).
     Monorail has no ground group, so that its track is drawn whole."""
@@ -233,9 +241,9 @@ def track_types(file: File) -> None:
         )
     ):
         track_type(file, RAILTYPES, local, label, groups)
-    track_type(file, ROADTYPES, 0, b"ROAD", ROAD_GROUPS)
+    track_type(file, ROADTYPES, 0, b"ROAD", roads)
     file.add(grf_property(ROADTYPES, 0, 0x10, b"\x01"))  # With catenary.
-    track_type(file, TRAMTYPES, 0, b"ELRL", ROAD_GROUPS)
+    track_type(file, TRAMTYPES, 0, b"ELRL", trams)
 
 
 def track_type(
@@ -243,9 +251,12 @@ def track_type(
 ) -> None:
     file.add(grf_property(feature, local, 0x08, label))
     for group, sprites in groups.items():
+        # The wires of a road have the colour of its owner.
+        file.company = feature in (ROADTYPES, TRAMTYPES) and group in WIRE_GROUPS
         at = (-24 + group % 4 * 12, 4 + group % 3 * 6)
         chosen = file.lookup(feature, TYPE_VARIABLES, sprites, at)
         file.add(sprite_binding(feature, [local], [(group, chosen)], chosen))
+    file.company = False
 
 
 def canals(file: File) -> None:
@@ -417,9 +428,84 @@ def texts(first: int, *values: bytes) -> bytes:
     return bytes((4, 0x48, 0x81, len(values))) + word(first) + ends
 
 
-COAL, MAIL = 1, 2  # Cargoes of the temperate climate.
+PASSENGERS, COAL, MAIL, GOODS = 0, 1, 2, 5  # Cargoes of the temperate climate.
 # CBID_AIRPORT_ADDITIONAL_TEXT and CBID_AIRPORT_LAYOUT_NAME.
 ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
+
+
+# Engines that the save's year still sells, and of which the save has no vehicle: the head of
+# an articulated bus and its last part, and that of an articulated train. The parts of that
+# train are two mail vans and a goods van. And the wagon of a loaded train.
+ARTICULATED_BUS, MAIL_TRAILER = 39, 38
+ARTICULATED_TRAIN, MAIL_VAN, GOODS_VAN, IRON_ORE_WAGON = 55, 58, 62, 35
+REFIT_CAPACITY, ARTICULATED_ENGINE, CARGO_SUFFIX = 0x15, 0x16, 0x19
+CARGO_SUBTYPE = 0xF2  # The variable of a vehicle's own subtype.
+
+
+def articulated(file: File) -> None:
+    """A train whose head has three more parts, too long for a line of its details. A bus of
+    three parts, the first two of which carry passengers and the last one mail, and which can
+    be refitted to two subtypes of its cargoes: the first has its text from the callback's
+    result, the second from register 0x100 (0x40F) and no room in the last part, so that its
+    details need a line less. A wagon has a text too."""
+    file.add(
+        texts(0xD020, b" (Lookup seats)", b" (Lookup berths)", b" (Lookup ore)"),
+    )
+    cargoes = 1 << PASSENGERS | 1 << MAIL | 1 << GOODS
+    for local, cargo in ((ARTICULATED_BUS, PASSENGERS), (MAIL_TRAILER, MAIL)):
+        file.add(
+            grf_property(ROADVEHICLES, local, SPRITE_PROPERTY[ROADVEHICLES], b"\xfd"),
+            grf_property(ROADVEHICLES, local, 0x10, bytes((cargo,))),
+            grf_property(ROADVEHICLES, local, 0x16, dword(cargoes)),
+            # The callbacks for the capacity, the parts and the subtype.
+            grf_property(ROADVEHICLES, local, 0x17, b"\x38"),
+        )
+    file.add(
+        grf_property(TRAINS, IRON_ORE_WAGON, 0x1E, b"\x20"),
+        grf_property(TRAINS, ARTICULATED_TRAIN, 0x13, b"\0"),  # Without a second head.
+        grf_property(TRAINS, ARTICULATED_TRAIN, 0x1E, b"\x10"),
+        # A part must be an engine that the file names. These need no callback.
+        grf_property(TRAINS, MAIL_VAN, 0x1E, b"\0"),
+        grf_property(TRAINS, GOODS_VAN, 0x1E, b"\0"),
+    )
+    part = adjusts((ADD, 0x10, 0, 0xFF))
+    parts = {1: 0x8000 | ARTICULATED_BUS, 2: 0x8000 | MAIL_TRAILER}
+    vans = {1: 0x8000 | MAIL_VAN, 2: 0x8000 | MAIL_VAN, 3: 0x8000 | GOODS_VAN}
+    berths = adjusts(
+        (ADD, CONSTANT, 0, 0xD021),
+        (STORE, CONSTANT, 0, 0x100),
+        (RESULT, CONSTANT, 0, 0),
+    )
+    subtype = adjusts((ADD, CARGO_SUBTYPE, 0, 0xFF))
+    by_callback = adjusts((ADD, 0x0C, 0, 0xFFFF))
+    sprites = file.lookup(ROADVEHICLES, VEHICLE_VARIABLES, 8, (-6, -9))
+    file.add(
+        choice(ROADVEHICLES, 20, part, parts, 0xFFFF),
+        choice(ROADVEHICLES, 21, berths, {0: 0x840F}, 0x840F),
+        choice(ROADVEHICLES, 22, subtype, {0: 0x8020, 1: 21}, 0x8400),
+        choice(
+            ROADVEHICLES,
+            23,
+            by_callback,
+            {ARTICULATED_ENGINE: 20, CARGO_SUFFIX: 22},
+            sprites,
+        ),
+        sprite_binding(ROADVEHICLES, [ARTICULATED_BUS], [], 23),
+        choice(ROADVEHICLES, 24, subtype, {1: 0x8000}, FAILED),
+        choice(
+            ROADVEHICLES,
+            25,
+            by_callback,
+            {REFIT_CAPACITY: 24, CARGO_SUFFIX: 22},
+            sprites,
+        ),
+        sprite_binding(ROADVEHICLES, [MAIL_TRAILER], [], 25),
+        choice(TRAINS, 0, by_callback, {CARGO_SUFFIX: 0x8022}, FAILED),
+        sprite_binding(TRAINS, [IRON_ORE_WAGON], [], 0),
+        choice(TRAINS, 0, part, vans, 0xFFFF),
+        choice(TRAINS, 1, by_callback, {ARTICULATED_ENGINE: 0}, FAILED),
+        sprite_binding(TRAINS, [ARTICULATED_TRAIN], [], 1),
+    )
 
 
 def airport(file: File) -> None:
@@ -500,6 +586,151 @@ def cargo_icons(file: File) -> None:
     file.add(result(CARGOES, 0, 0), sprite_binding(CARGOES, [COAL], [], 0))
 
 
+# Badges, by their local IDs: each class, then its members. The labels sort the classes in
+# another order than the file does.
+BADGE_LABELS = (
+    *(b"power", b"power/diesel", b"power/electric"),
+    *(b"make", b"make/lookup", b"make/other"),
+    *(b"era", b"era/old", b"era/new"),
+)
+POWER, DIESEL, ELECTRIC, MAKE, LOOKUP, OTHER, ERA, OLD, NEW = range(len(BADGE_LABELS))
+COMPANY_COLOURED = 1 << 3  # BadgeFlag::UseCompanyColour.
+# What a purchase list shows of an engine, by local IDs that the save's year sells and of which
+# it has no vehicle: the property that names the engine whose variant one is, that of its
+# badges, and those of what it can be refitted to and for how much.
+VARIANT_PROPERTY = {TRAINS: 0x2F, ROADVEHICLES: 0x26, SHIPS: 0x20, AIRCRAFT: 0x20}
+BADGE_PROPERTY = {TRAINS: 0x33, ROADVEHICLES: 0x2A, SHIPS: 0x26, AIRCRAFT: 0x24}
+REFIT_MASK_PROPERTY = {TRAINS: 0x1D, ROADVEHICLES: 0x16, SHIPS: 0x11}
+REFIT_COST_PROPERTY = {TRAINS: 0x1C, ROADVEHICLES: 0x1A, SHIPS: 0x13, AIRCRAFT: 0x15}
+ELECTRIC_ENGINE, DIESEL_UNIT = 24, 12
+COAL_WAGON, OIL_WAGON, WOOD_WAGON = 29, 30, 34
+MAIL_WAGON, POWERED_WAGON, ARMOURED_WAGON = 28, 36, 37
+COAL_LORRY, LATER_COAL_LORRY = 8, 9
+OIL_SHIP, CARGO_SHIP = 1, 8
+JET, LONGER_JET = 16, 14
+PURCHASE_TEXT, MODIFY_PROPERTY = 0x23, 0x36  # CBID_VEHICLE_*.
+# Where the running costs of steam engines are in the original's table of prices.
+STEAM_RUNNING_COST = 0x4C30
+
+
+def badges(file: File) -> None:
+    """Three classes of two badges, each badge with a sprite. Those of one class have the
+    colours of a company."""
+    file.add(
+        change(
+            GLOBAL,
+            0,
+            len(BADGE_LABELS),
+            [(0x18, b"".join(label + b"\0" for label in BADGE_LABELS))],
+        )
+    )
+    for local, label in enumerate(BADGE_LABELS):
+        name = label.rpartition(b"/")[2].capitalize()
+        file.add(
+            grf_property(BADGES, local, 0x08, label + b"\0"),
+            bytes((4, BADGES, 1, 1, local)) + name + b"\0",
+        )
+        if b"/" not in label:
+            continue
+        file.company = label.startswith(b"make/")
+        if file.company:
+            file.add(grf_property(BADGES, local, 0x09, dword(COMPANY_COLOURED)))
+        file.sets(BADGES, 1, 1, (0, 0))
+        file.company = False
+        file.add(result(BADGES, 0, 0), sprite_binding(BADGES, [local], [], 0))
+
+
+def with_badges(file: File, feature: int, local: int, *worn: int) -> None:
+    listed = word(len(worn)) + b"".join(map(word, worn))
+    file.add(grf_property(feature, local, BADGE_PROPERTY[feature], listed))
+
+
+def variant(file: File, feature: int, local: int, parent: int) -> None:
+    file.add(grf_property(feature, local, VARIANT_PROPERTY[feature], word(parent)))
+
+
+def answers(file: File, feature: int, local: int, text: int, cost: int) -> None:
+    """Callbacks for an additional text, by its number or, from 0xD000 on, by register 0x100
+    (0x40F), and for the factor of the engine's price."""
+    price = {TRAINS: 0x17, ROADVEHICLES: 0x11, SHIPS: 0x0A, AIRCRAFT: 0x0B}[feature]
+    in_register = adjusts(
+        (ADD, CONSTANT, 0, text),
+        (STORE, CONSTANT, 0, 0x100),
+        (RESULT, CONSTANT, 0, 0),
+    )
+    by_callback = adjusts((ADD, 0x0C, 0, 0xFFFF))
+    shown = 0 if text >= 0xD000 else 0x8000 | text
+    file.add(
+        choice(feature, 0, in_register, {0: 0x840F}, 0x840F),
+        choice(
+            feature, 1, adjusts((ADD, 0x10, 0, 0xFF)), {price: 0x8000 | cost}, FAILED
+        ),
+        choice(
+            feature, 2, by_callback, {PURCHASE_TEXT: shown, MODIFY_PROPERTY: 1}, FAILED
+        ),
+        sprite_binding(feature, [local], [], 2),
+    )
+
+
+def purchase_lists(file: File) -> None:
+    """What the lists of engines and their details show: groups of variants, one inside
+    another, badges in three classes, additional texts, prices by a callback, a ship that is
+    slower on canals, an engine that gives its wagons power, a wagon with power of its own, and
+    wagons that cost money to run, and two planes with a range."""
+    badges(file)
+    file.add(
+        texts(0xD030, b"Quiet inside", b"Smells of oil", b"Tows a boat", b"Has wings"),
+    )
+    file.add(
+        grf_property(TRAINS, ELECTRIC_ENGINE, 0x1B, word(250)),
+        grf_property(TRAINS, ELECTRIC_ENGINE, 0x23, b"\x03"),
+        grf_property(TRAINS, POWERED_WAGON, 0x0B, word(100)),
+        *(
+            action
+            for local, cost in ((MAIL_WAGON, 40), (ARMOURED_WAGON, 90))
+            for action in (
+                grf_property(TRAINS, local, 0x0E, dword(STEAM_RUNNING_COST)),
+                grf_property(TRAINS, local, 0x0D, bytes((cost,))),
+            )
+        ),
+        grf_property(SHIPS, CARGO_SHIP, 0x15, b"\x80"),  # Half as fast on canals.
+        grf_property(SHIPS, OIL_SHIP, 0x09, b"\x01"),  # Refittable.
+        grf_property(AIRCRAFT, JET, 0x1F, word(300)),  # The range in tiles.
+        grf_property(AIRCRAFT, LONGER_JET, 0x1F, word(450)),
+    )
+    variant(file, TRAINS, DIESEL_UNIT, ELECTRIC_ENGINE)
+    # ExtraEngineFlag::JoinPreview: whoever accepts an offer of the other gets this one too.
+    file.add(grf_property(TRAINS, DIESEL_UNIT, 0x30, dword(1 << 2)))
+    variant(file, TRAINS, OIL_WAGON, COAL_WAGON)
+    variant(file, TRAINS, WOOD_WAGON, OIL_WAGON)
+    variant(file, ROADVEHICLES, LATER_COAL_LORRY, COAL_LORRY)
+    for feature, local in (
+        (TRAINS, COAL_WAGON),
+        (TRAINS, DIESEL_UNIT),
+        (ROADVEHICLES, COAL_LORRY),
+        (SHIPS, OIL_SHIP),
+        (SHIPS, CARGO_SHIP),
+    ):
+        cargoes = dword(1 << COAL | 1 << MAIL | 1 << GOODS)
+        file.add(
+            grf_property(feature, local, REFIT_MASK_PROPERTY[feature], cargoes),
+            grf_property(feature, local, REFIT_COST_PROPERTY[feature], b"\x60"),
+        )
+    file.add(grf_property(AIRCRAFT, JET, REFIT_COST_PROPERTY[AIRCRAFT], b"\x60"))
+    with_badges(file, TRAINS, ELECTRIC_ENGINE, ELECTRIC, LOOKUP, NEW)
+    with_badges(file, TRAINS, DIESEL_UNIT, DIESEL, ELECTRIC, OTHER)
+    with_badges(file, TRAINS, COAL_WAGON, OTHER, OLD)
+    with_badges(file, TRAINS, WOOD_WAGON, LOOKUP)
+    with_badges(file, ROADVEHICLES, COAL_LORRY, DIESEL, LOOKUP)
+    with_badges(file, SHIPS, CARGO_SHIP, DIESEL, OLD)
+    with_badges(file, AIRCRAFT, JET, OTHER, NEW)
+    answers(file, TRAINS, ELECTRIC_ENGINE, 0x30, 60)
+    answers(file, TRAINS, OIL_WAGON, 0xD031, 90)
+    answers(file, ROADVEHICLES, COAL_LORRY, 0x31, 200)
+    answers(file, SHIPS, CARGO_SHIP, 0xD032, 240)
+    answers(file, AIRCRAFT, JET, 0xD033, 10)
+
+
 def lookups() -> bytes:
     """The file of the first two scenarios."""
     file = File([info(GRFID)])
@@ -509,6 +740,8 @@ def lookups() -> bytes:
     airport(file)
     station(file)
     cargo_icons(file)
+    articulated(file)
+    purchase_lists(file)
     return grf(file.actions, 2)
 
 

@@ -37,7 +37,6 @@ int GetSlopeZInCorner(Slope tileh, Corner corner);
 std::tuple<Slope, int> GetFoundationSlope(TileIndex tile);
 
 uint GetPartialPixelZ(int x, int y, Slope corners);
-int GetSlopePixelZ(int x, int y, bool ground_vehicle = false);
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_draw_foundation(TileInfo *ti, Foundation f);
@@ -52,20 +51,6 @@ inline void GetSlopePixelZOnEdge(Slope tileh, DiagDirection edge, int &z1, int &
 inline bool HasFoundationNW(TileIndex tile, Slope slope_here, uint z_here) { return openttd_rust_has_foundation_nw(tile.base(), slope_here, z_here) != 0; }
 inline bool HasFoundationNE(TileIndex tile, Slope slope_here, uint z_here) { return openttd_rust_has_foundation_ne(tile.base(), slope_here, z_here) != 0; }
 inline void DrawFoundation(TileInfo *ti, Foundation f) { openttd_rust_draw_foundation(ti, f); }
-
-/**
- * Determine the Z height of a corner relative to TileZ.
- *
- * @pre The slope must not be a halftile slope.
- *
- * @param tileh The slope.
- * @param corner The corner.
- * @return Z position of corner relative to TileZ.
- */
-inline int GetSlopePixelZInCorner(Slope tileh, Corner corner)
-{
-	return GetSlopeZInCorner(tileh, corner) * TILE_HEIGHT;
-}
 
 /**
  * Get slope of a tile on top of a (possible) foundation

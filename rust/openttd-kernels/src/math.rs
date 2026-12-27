@@ -91,7 +91,8 @@ pub(crate) fn to_percent8(i: u32) -> u32 {
 
 /// `ToPercent16`: converts a "fract" value 0..65535 to "percent" value 0..100. `i` is the
 /// value to convert, range 0..65535; returns a value in range 0..100.
-pub(crate) fn to_percent16(i: u32) -> u32 {
+#[must_use]
+pub fn to_percent16(i: u32) -> u32 {
     native_assert!(i < 65536);
     (i * 101) >> 16
 }
@@ -160,7 +161,8 @@ pub(crate) fn clamp_to_u16(a: i64) -> u16 {
     clippy::cast_possible_truncation,
     reason = "ClampTo's static_cast<To> of the clamped value"
 )]
-pub(crate) fn clamp_to_i32(a: i64) -> i32 {
+#[must_use]
+pub fn clamp_to_i32(a: i64) -> i32 {
     a.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
