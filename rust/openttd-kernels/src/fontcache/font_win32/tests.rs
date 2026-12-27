@@ -8,6 +8,7 @@ use crate::fontcache::truetypefontcache::{get_glyph, get_glyph_width, map_char_t
 use crate::fontcache::{SPRITE_GLYPH, clear_font_caches, get_ascender, get_font_name, get_height};
 use crate::gfx_type::{FontSizes, SpriteType};
 use crate::gfxinit::testing::{bind_blitters, install_default, record_layout_resets, select, take};
+use crate::palette::gfx_init_palettes;
 use crate::spritecache::{get_sprite, testing::set_sprite};
 
 const FS: FontSize = FontSize::FS_NORMAL;
@@ -19,6 +20,8 @@ fn install() {
     record_layout_resets();
     bind_blitters(false, false);
     select("32bpp-simple");
+    // The blitter stores the colours of the palette with each pixel.
+    gfx_init_palettes();
     load_file(FS, "OpenTTD-Sans.ttf", 10);
 }
 

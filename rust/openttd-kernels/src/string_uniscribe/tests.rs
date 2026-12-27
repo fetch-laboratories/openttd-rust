@@ -7,13 +7,16 @@ use crate::control_codes::{SCC_BLUE, SCC_FIRST_FONT};
 use crate::fontcache::testing::load_file;
 use crate::gfx_layout::Layouter;
 use crate::gfx_type::TextColour;
-use crate::gfxinit::testing::install_default;
+use crate::gfxinit::testing::{bind_blitters, install_default, select};
 use crate::language::testing::install_winlangid;
 
 const FS: FontSize = FontSize::FS_NORMAL;
 
 fn install() {
     install_default();
+    // The width of a sprite font's glyph depends on whether the blitter can smooth.
+    bind_blitters(false, false);
+    select("8bpp-simple");
     install_winlangid(0x0809);
     for (fs, file, pixels) in [
         (FontSize::FS_NORMAL, "OpenTTD-Sans.ttf", 10),
