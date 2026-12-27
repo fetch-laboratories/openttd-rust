@@ -50,6 +50,7 @@ TEST_CASE("Network ack - console exception stops before token consumption")
 	OpenTTDSessionFrame frame;
 	SendToFixture(socket, packet);
 	CHECK(openttd_rust_network_receive_packets(&session, &network, &game, &frame) == 0);
+	CHECK_FALSE(socket.HasClientQuit()); // Reading the missing token would mark it so.
 	CHECK(game.status == 9); // Server STATUS_ACTIVE.
 	CHECK(sync.last_token_frame == GetRustNetworkFrameState().frame_counter);
 	CHECK(sync.last_frame == 123);
