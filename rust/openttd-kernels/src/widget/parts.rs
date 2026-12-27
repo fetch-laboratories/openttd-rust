@@ -514,6 +514,6 @@ mod tests {
             part(WidgetType::WPT_RESIZE, NWidgetPartUnion { xy }),
             part(WidgetType::WPT_ENDCONTAINER, NWidgetPartUnion { xy }),
         ];
-        make_nwidgets(&parts, None);
+        let _ = make_nwidgets(&parts, None);
     }
 }

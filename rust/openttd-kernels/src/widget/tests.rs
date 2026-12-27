@@ -23,7 +23,7 @@ static DESTROYED: AtomicUsize = AtomicUsize::new(0);
 extern "C" fn destroy(nwid: *mut WidgetRecord) {
     DESTROYED.fetch_add(1, Ordering::Relaxed);
     let widget = WidgetRef::from_ptr(nwid).unwrap();
-    widget.clear();
+    widget.delete_children();
     // SAFETY: `tree` made the box, and the widget's owner gives it up.
     drop(unsafe { Box::from_raw(nwid) });
 }

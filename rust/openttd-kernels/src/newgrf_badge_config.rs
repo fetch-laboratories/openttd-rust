@@ -155,8 +155,7 @@ pub fn reset_badge_class_configuration(feature: GrfSpecFeature) {
     });
 }
 
-/// `GetBadgeClassConfigItem`: get configuration for a badge class. The number is its sort order,
-/// which is simply the position in the configuration list.
+/// `GetBadgeClassConfigItem`: get configuration for a badge class, and its sort order.
 #[must_use]
 pub fn get_badge_class_config_item(
     feature: GrfSpecFeature,
@@ -165,6 +164,7 @@ pub fn get_badge_class_config_item(
     if CONFIGURABLE_FEATURES.test(feature) {
         let found = with_badge_class_configuration(feature, |config| {
             let found = config.iter().position(|item| item.is_of(class_badge))?;
+            /* Sort order is simply the position in the configuration list. */
             Some((config[found].display, found))
         });
         if let Some(found) = found {

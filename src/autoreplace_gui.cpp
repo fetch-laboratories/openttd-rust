@@ -22,6 +22,7 @@
 #include "window_gui.h"
 #include "engine_gui.h"
 #include "settings_func.h"
+#include "core/flatset_type.hpp"
 #include "core/geometry_func.hpp"
 #include "rail_gui.h"
 #include "road_gui.h"
