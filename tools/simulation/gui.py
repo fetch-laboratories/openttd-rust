@@ -36,7 +36,15 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, files, newgrf_badges, newgrf_drawing, preload, savegame
+from . import (
+    core,
+    files,
+    newgrf_badges,
+    newgrf_drawing,
+    newgrf_trams,
+    preload,
+    savegame,
+)
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
@@ -350,6 +358,8 @@ class Script:
     newgrf_lookups: bool = False
     # Whether the save has that of `newgrf_badges.py`.
     newgrf_badges: bool = False
+    # Whether the save has that of `newgrf_trams.py`.
+    newgrf_trams: bool = False
     # What the toolbars' scenarios add to the save (`toolbar_save`).
     additions: "Additions | None" = None
     # Whether a window shows the path of the game's folder, which no two games share.
@@ -915,6 +925,44 @@ SCRIPTS = {
         shows_folder=True,
         # The console's first lines name the build.
         files={"scripts/autoexec.scr": "clear\n"},
+    ),
+    # A tram type that is not the default, chosen in the menu: its toolbar opens, the menu shows it
+    # chosen, and the hotkey opens the same one again.
+    "gui-toolbar-trams": Script(
+        "32bpp-optimized",
+        (
+            menu("trams"),
+            click("trams menu: choose the second type", 500, 53),
+            key("close its toolbar", "delete"),
+            menu("trams"),
+            click("trams menu: it has the second type chosen", MENUS["trams"], 11),
+            key("open the toolbar of the second type by its key", "shift+u"),
+            key("close it", "delete"),
+            menu("trams"),
+            click("trams menu: choose the first type", 500, 33),
+            key("close the toolbar of the first type", "delete"),
+            key("open the toolbar of the first type by its key", "shift+u"),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_trams=True,
+        files={"hotkeys.cfg": "[maintoolbar]\nbuild_tram = SHIFT+U\n"},
+    ),
+    # The same in the scenario editor, whose hotkey opens the menu.
+    "gui-editor-trams": Script(
+        "32bpp-optimized",
+        (
+            click("editor toolbar: open the trams menu", 499, 11),
+            click("trams menu: choose the second type", 499, 53),
+            key("close its toolbar", "delete"),
+            # Below the mouse the menu would choose at once.
+            unseen(move("main view: take the mouse away", 300, 300)),
+            key("open the menu by its key: it has the second type chosen", "shift+u"),
+            click("trams menu: choose the first type", 499, 33),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_trams=True,
+        editor=True,
+        files={"hotkeys.cfg": "[scenedit_maintoolbar]\nbuild_tram = SHIFT+U\n"},
     ),
     # Every hotkey of the main toolbar. Those without a key by default get one here.
     "gui-toolbar-hotkeys": Script(
@@ -3268,6 +3316,8 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
             save = newgrf_drawing.lookup_save(save, save.parent)
         if script.newgrf_badges:
             save = newgrf_badges.badge_save(save, save.parent)
+        if script.newgrf_trams:
+            save = newgrf_trams.tram_save(save, save.parent)
         if script.additions:
             save = toolbar_save(save, script.additions)
         prepared["save"] = str(save)
@@ -3335,6 +3385,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_drawing.install_lookups(run_dir)
     if script.newgrf_badges:
         newgrf_badges.install_badges(run_dir)
+    if script.newgrf_trams:
+        newgrf_trams.install_trams(run_dir)
     for file, contents in script.files.items():
         (run_dir / file).parent.mkdir(exist_ok=True)
         (run_dir / file).write_text(contents)
@@ -3342,7 +3394,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
-    has_newgrf = script.newgrf_lookups or script.newgrf_badges
+    has_newgrf = script.newgrf_lookups or script.newgrf_badges or script.newgrf_trams
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
@@ -3603,7 +3655,8 @@ def original_differs(snapshots: Path, plain: Path) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
-    if SCRIPTS[name].newgrf_lookups or SCRIPTS[name].newgrf_badges:
+    script = SCRIPTS[name]
+    if script.newgrf_lookups or script.newgrf_badges or script.newgrf_trams:
         newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [
