@@ -62,7 +62,7 @@ Execution order: phase 4, then phases 5 and 6 ([goal and phases](planning.md#goa
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 4: support ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)) | 15 of 16 owners closed; only `#1400 PR 2a` (#1590) and `2b` remain | Per [planning](planning.md#goal-and-phases); recount and place remainders on exit | **Current** |
+| 1 | Phase 4: support ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)) | 15 of 16 owners closed; only `#1400 PR 2b` remains | Per [planning](planning.md#goal-and-phases); recount and place remainders on exit | **Current** |
 | 2 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / 77 PRs (incl. phase 2 & 4 leaves); `#1506`, `#1520`, `#1501 PRs 1–2`, `#1507 PRs 1b–4a`, `#1447 PRs 1–2a`, `#730 PR 1`, `#1523 PR 1` merged | Per [planning](planning.md#goal-and-phases) | Active beside phase 4; phase 4's last items keep precedence |
 | 3 | Phase 6: Squirrel & final retirement | Squirrel (~8,774 lines) with ~7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from the work left on [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578) |
 
@@ -75,8 +75,8 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
-- **#1400 PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a (#1590): it ends phase 4.
-- **#1447 PR 3b** (rail; 2,300 to 2,900) after PRs 2b (#1591) and 3a (dispatched).
+- **#1400 PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), waits for nothing now (2a merged as #1590), and is dispatched next: it ends phase 4. Read the handoffs of 2026-12-27 on the issue.
+- **#1447 PR 3b** (rail; 2,300 to 2,900) after PR 3a (dispatched); 2b has merged (#1591).
 - **#730 PR 4** waits on PRs 2 (dispatched) and 3 (#1592). PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
 - **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) needs its plan, after #1400 PR 2b; PR 2 is dispatched.
 - **[#1588](https://github.com/fetch-laboratories/openttd-rust/issues/1588) stage B** (#1595): adopted ([decision](https://github.com/fetch-laboratories/openttd-rust/issues/1505#issuecomment-8112370607)). The window owners write their windows in `rust/openttd-gui/`. It starts once #1571 has merged, moves the sign windows, changes the tools and guides, and needs a bootstrap Full. #1508 to #1519 start from it.
@@ -115,14 +115,12 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587 and #1597 (merges 408 to 415), which closed #1406, #1576, #1568 and #1594. The open ports merge as they finish.
+Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591 and #1590 (merges 408 to 417), which closed #1406, #1576, #1568, #1594 and #1487. The open ports merge as they finish.
 
 | Item | Next action |
 | --- | --- |
-| #1571, #1507 PR 5b (lists, edit boxes, sign windows) | Base update due (#1570 has merged), then review |
-| #1590, #1400 PR 2a (start-up, timers, tables; closes #1487) | First review round |
-| #1591, #1447 PR 2b (land, water, foundations) | Being written |
-| #1592, #730 PR 3; #1593, #1521 PR 1; #1523 PR 2; #1447 PR 3a; #730 PR 2 | Being written, or in review |
+| #1571, #1507 PR 5b (lists, edit boxes, sign windows) | Taking the base with #1591 and #1590, then its last review; goes ahead of the others |
+| #1592, #730 PR 3; #1593, #1521 PR 1; #1598, #1523 PR 2; #1447 PR 3a; #730 PR 2 | Being written, or in review |
 | Cadences | Platform passed at merge 415 ([52064554206](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52064554206)); next at 425. Stocktake taken at merge 407 (no game code since 401, so its counts and speed records stand); next at 418 |
 | Tools batch | #1568 merged (#1587); open the next at the stocktake after merge 418 |
 
