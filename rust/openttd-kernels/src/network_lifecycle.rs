@@ -814,6 +814,8 @@ mod tests {
         let frame = std::ptr::null_mut();
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(window));
+        // `NetworkStartUp` did this before any server starts.
+        super::network_udp_initialize();
         crate::debug::tests::take();
         crate::debug::tests::observe(Some(debug_line));
         let listen = format!("listen {}", settings_client().network.server_port.get());
@@ -850,11 +852,12 @@ mod tests {
                 0,
             )
         );
-        let started: [&str; 9] = [
+        let started: [&str; 10] = [
             "check_names",
             &join_window,
             "coordinator_close_client",
             "kill_connecters",
+            "udp_close",
             "udp_initialize",
             "udp_close",
             "udp_initialize",
