@@ -12,7 +12,6 @@
 
 /**
  * A window that is Rust, as C++ sees it: each callback calls the table of the window's type. The window system of Rust calls the table itself.
- * The functions of an edit box stay those of Window until #1508 ports it.
  */
 struct RustWindow final : Window {
 	RustWindow(OpenTTDWindowDesc &desc, const OpenTTDWindowHandler *handler) : Window(desc) { this->handler = handler; }

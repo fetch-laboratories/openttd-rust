@@ -195,7 +195,8 @@ pub(crate) const fn screen_address() -> *mut DrawPixelInfo {
 
 /// `_screen.width` and `_screen.height`.
 #[expect(unsafe_code, reason = "field-sized loads of this module's variable")]
-pub(crate) fn screen_size() -> (i32, i32) {
+#[must_use]
+pub fn screen_size() -> (i32, i32) {
     let screen = SCREEN.get();
     (read_field!(screen, width), read_field!(screen, height))
 }
@@ -581,10 +582,11 @@ pub fn draw_clipped_to(area: Rect, draw: impl FnOnce()) {
     }
 }
 
-/// `MarkWholeScreenDirty`: this function mark the whole screen as dirty. This results in
-/// repainting the whole screen. Use this with care as this function will break the idea about
+/// `MarkWholeScreenDirty`: this function mark the whole screen as dirty.
+///
+/// This results in repainting the whole screen. Use this with care as this function will break the idea about
 /// marking only parts of the screen as 'dirty'.
-pub(crate) fn mark_whole_screen_dirty() {
+pub fn mark_whole_screen_dirty() {
     let (width, height) = screen_size();
     add_dirty_block(0, 0, width, height);
 }

@@ -1238,9 +1238,7 @@ fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: Cm
     let reset = text.is_empty();
 
     if !reset {
-        if (s.shared().utf8_length)(text.as_ptr(), text.len())
-            >= MAX_LENGTH_ENGINE_NAME_CHARS as usize
-        {
+        if crate::string_func::utf8_string_length(text) >= MAX_LENGTH_ENGINE_NAME_CHARS as usize {
             return crate::command_func::cmd_error(out);
         }
         if !is_unique_engine_name(s, text) {

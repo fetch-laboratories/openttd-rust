@@ -126,8 +126,12 @@
 //! Then `on_editbox_changed` runs after each change. `set_filter_term_of` makes the text the term
 //! of a [`StringFilter`](crate::stringfilter_type::StringFilter), which is in a [`WindowCell`], and
 //! `text()` copies the text for a command. Without `set_cancel_button` Escape leaves the edit box,
-//! and without `set_ok_button` Return does nothing. Only the keyboard on the screen edits the text of another window, that of its
-//! parent: `set_query_string_of_parent`.
+//! and without `set_ok_button` Return does nothing. Only the keyboard on the screen edits the text
+//! of another window, that of its parent: `set_query_string_of_parent`.
+//!
+//! The text itself is a [`Textbuf`](crate::textbuf_type::Textbuf). No window needs it but the
+//! console (`console_gui.rs`), which has a command line without an edit box and so its own
+//! `insert_text_string` and `get_caret_position`.
 //!
 //! # Menus and questions
 //!

@@ -15,8 +15,13 @@
 #include "window_gui.h"
 #include "abi-record-querystring_gui.h"
 
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_query_string_drop(OpenTTDQueryString *query);
+void OPENTTD_RUST_CALL openttd_rust_query_string_new(OpenTTDQueryString *query, uint16_t size, uint16_t chars);
+}
+
 /**
- * Data stored about a string that can be modified in the GUI. Rust (`querystring_gui.rs`) uses the members of the record, and has its address for that of the whole.
+ * Data stored about a string that can be modified in the GUI. Rust (`querystring_gui.rs`) makes, uses and frees the record, and has its address for that of the whole.
  */
 struct QueryString : OpenTTDQueryString {
 	/* Special actions when hitting ENTER or ESC. (only keyboard, not OSK) */
@@ -24,8 +29,6 @@ struct QueryString : OpenTTDQueryString {
 	static const int ACTION_DESELECT = -2; ///< Deselect editbox.
 	static const int ACTION_CLEAR    = -3; ///< Clear editbox.
 
-	Textbuf text;
-	std::optional<std::string> orig{};
 	bool handled = false;
 
 	/**
@@ -33,18 +36,10 @@ struct QueryString : OpenTTDQueryString {
 	 * @param size Maximum size in bytes.
 	 * @param chars Maximum size in chars.
 	 */
-	QueryString(uint16_t size, uint16_t chars = UINT16_MAX) : OpenTTDQueryString{StringID{}, ACTION_NOTHING, ACTION_DESELECT}, text(size, chars)
-	{
-	}
-
-public:
-	void DrawEditBox(const Window *w, WidgetID wid) const;
-	void ClickEditBox(Window *w, Point pt, WidgetID wid, int click_count, bool focus_changed);
-	void HandleEditBox(Window *w, WidgetID wid);
-
-	Point GetCaretPosition(const Window *w, WidgetID wid) const;
-	Rect GetBoundingRect(const Window *w, WidgetID wid, size_t from, size_t to) const;
-	ptrdiff_t GetCharAtPosition(const Window *w, WidgetID wid, const Point &pt) const;
+	QueryString(uint16_t size, uint16_t chars = UINT16_MAX) { openttd_rust_query_string_new(this, size, chars); }
+	QueryString(const QueryString &) = delete;
+	QueryString &operator=(const QueryString &) = delete;
+	~QueryString() { openttd_rust_query_string_drop(this); }
 };
 
 void ShowOnScreenKeyboard(Window *parent, WidgetID button);

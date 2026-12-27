@@ -88,22 +88,6 @@ pub unsafe extern "C" fn openttd_rust_utf8_previous(
     previous(unsafe { borrow(data, length) }, position)
 }
 
-/// `Utf8View::GetIterAtByte` for C++.
-///
-/// # Safety
-/// `data` and `length` meet [`borrow`]'s byte-span contract; the facade keeps the original's
-/// assertion of `offset <= length`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its byte span")]
-pub unsafe extern "C" fn openttd_rust_utf8_at_byte(
-    data: *const u8,
-    length: usize,
-    offset: usize,
-) -> usize {
-    // SAFETY: The byte-span contract of this function.
-    at_byte(unsafe { borrow(data, length) }, offset)
-}
-
 /// #736: original `utf8-comparison.cpp` codec, view and consumer observations, frozen from
 /// the unchanged original (see `utf8/comparison-oracle.txt`) and replayed on the Rust codec.
 #[cfg(test)]

@@ -16,5 +16,4 @@
 #include "../strings_func.h"
 #include "../error.h"
 inline void RustSetupColoursAndInitialWindow() noexcept { SetupColoursAndInitialWindow(); }
-inline size_t RustUtf8Length(const uint8_t *text, size_t length) noexcept { return Utf8StringLength(std::string_view(reinterpret_cast<const char *>(text), length)); }
 #endif /* RUST_PRESENTATION_SERVICES_H */

@@ -71,7 +71,7 @@ void TownNames::insert(std::string_view name) { openttd_rust_town_names_insert(t
  */
 bool VerifyTownName(uint32_t r, const TownNameParams *par, TownNames *town_names)
 {
-	return openttd_rust_town_verify_name(&GetRustSharedServices(), r, par, town_names == nullptr ? nullptr : town_names->owner);
+	return openttd_rust_town_verify_name(r, par, town_names == nullptr ? nullptr : town_names->owner);
 }
 
 
@@ -85,5 +85,5 @@ bool VerifyTownName(uint32_t r, const TownNameParams *par, TownNames *town_names
 bool GenerateTownName(Randomizer &randomizer, uint32_t *townnameparts, TownNames *town_names)
 {
 	TownNameParams par(_settings_game.game_creation.town_name);
-	return openttd_rust_town_generate_name(&GetRustSharedServices(), &randomizer, townnameparts, &par, town_names == nullptr ? nullptr : town_names->owner);
+	return openttd_rust_town_generate_name(&randomizer, townnameparts, &par, town_names == nullptr ? nullptr : town_names->owner);
 }

@@ -35,7 +35,7 @@
 #include "screenshot.h"
 #include "signs_func.h"
 #include "fios.h"
-#include "console_gui.h"
+#include "console_func.h"
 #include "news_gui.h"
 #include "ai/ai_gui.hpp"
 #include "game/game_gui.hpp"

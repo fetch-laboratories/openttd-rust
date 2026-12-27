@@ -143,7 +143,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     let text = cmd.text;
     let reset = text.size == 0;
     if !reset {
-        if (s.shared.utf8_length)(text.data, text.size) >= s.max_name {
+        if text.utf8_string_length() >= s.max_name {
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
         if !flags.test(DoCommandFlag::AutoReplace) && !unsafe { unique_name(s, text) } {

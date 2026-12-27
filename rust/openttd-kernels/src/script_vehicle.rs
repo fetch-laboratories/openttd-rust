@@ -42,9 +42,8 @@ use crate::script_object::{CommandPlan, FatalError};
 use crate::script_road::{self, RoadType};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
-use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
-use crate::signs_cmd::utf8_string_length;
+use crate::string_func::utf8_string_length;
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::train::CmdReverseTrainDirection;
 use crate::vehicle::VehicleRef;
@@ -679,7 +678,7 @@ pub(crate) fn set_name(
         return Ok(false);
     }
     if !enforce_precondition_custom_error(
-        utf8_string_length(s.command.shared, ByteSpan::of(&text)) < MAX_LENGTH_VEHICLE_NAME_CHARS,
+        utf8_string_length(&text) < MAX_LENGTH_VEHICLE_NAME_CHARS,
         ScriptErrorType::ERR_PRECONDITION_STRING_TOO_LONG,
     ) {
         return Ok(false);

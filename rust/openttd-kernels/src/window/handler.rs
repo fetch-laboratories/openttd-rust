@@ -29,9 +29,8 @@ use std::marker::PhantomData;
 ///
 /// The default of each is the body of the original's `Window`. A window that extends one calls it
 /// by its name on `w`, as `w.base_close()` or `w.draw_widgets()`, where the original names the
-/// base class. Those of an edit box (`GetFocusedTextbuf`, `GetCaretPosition`,
-/// `GetTextBoundingRect`, `GetTextCharacterAtPosition`, `InsertTextString`) are missing until
-/// #1508 ports it; no window but the console overrides them.
+/// base class. `GetFocusedTextbuf`, `GetTextBoundingRect` and `GetTextCharacterAtPosition` are
+/// missing: only the driver of macOS, which is no supported system, called them.
 pub trait WindowHandler: Sized + 'static {
     /// `Close`: hide the window and all its child windows, and mark them for a later deletion.
     /// `data` is what the caller of `CloseWindowById` passed.
@@ -105,6 +104,26 @@ pub trait WindowHandler: Sized + 'static {
     /// process of closing.
     fn on_focus_lost(&self, w: WindowRef, _closing: bool) {
         w.base_on_focus_lost();
+    }
+
+    /// `GetCaretPosition`: get the current caret position if an edit box has the focus. Returns the
+    /// top-left location of the caret, relative to the window.
+    fn get_caret_position(&self, w: WindowRef) -> Point {
+        w.base_get_caret_position()
+    }
+
+    /// `InsertTextString`: insert a text string at the cursor position into the edit box widget
+    /// `wid`. `marked` is set if an input method composes the text, and `caret` is the place in it
+    /// where the caret goes.
+    fn insert_text_string(
+        &self,
+        w: WindowRef,
+        wid: WidgetID,
+        str: &[u8],
+        marked: bool,
+        caret: Option<usize>,
+    ) {
+        w.base_insert_text_string(wid, str, marked, caret);
     }
 
     /// `OnKeyPress`: a key has been pressed. `key` is the Unicode value of the key, and `keycode`
@@ -326,6 +345,14 @@ impl<T: WindowHandler> Table<T> {
                 this.find_window_placement_and_resize(w, def_width, def_height, allow_resize);
             }
         ),
+        get_caret_position: entry!(|this, w: ConstWindow, x: *mut i32, y: *mut i32| {
+            let pt = this.get_caret_position(w);
+            // SAFETY: As above.
+            unsafe {
+                x.write(pt.x);
+                y.write(pt.y);
+            }
+        }),
         get_widget_string: entry!(|this,
                                    w: ConstWindow,
                                    widget: WidgetID,
@@ -334,6 +361,16 @@ impl<T: WindowHandler> Table<T> {
                                    target: *mut c_void| {
             let text = this.get_widget_string(w, widget, stringid);
             sink(target, text.as_ptr(), text.len());
+        }),
+        insert_text_string: entry!(|this,
+                                    w: Window,
+                                    wid: WidgetID,
+                                    str: ByteSpan,
+                                    marked: u8,
+                                    caret: *const usize| {
+            // SAFETY: As above; null stands for no caret.
+            let (str, caret) = unsafe { (str.bytes(), caret.as_ref().copied()) };
+            this.insert_text_string(w, wid, str, marked != 0, caret);
         }),
         is_newgrf_inspectable: entry!(|this, w: ConstWindow| -> u8 {
             this.is_newgrf_inspectable(w).into()

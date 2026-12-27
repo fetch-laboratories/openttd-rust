@@ -80,9 +80,6 @@ extern "C" fn clearance_cost(cost: *mut CommandCost, ret: *mut CommandCost) {
     }
     (FAKE_COMMAND_COSTS.add)(cost, ret);
 }
-extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
-    size
-}
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     leak(crate::water::fixture())
 }
@@ -139,7 +136,6 @@ impl Fixture {
                 s.station_pool = stations.slot();
                 s.water_services = water_services;
                 s.station_commands = station_commands;
-                s.utf8_length = utf8_length;
                 s.road_commands = super::commands::fixture::road_commands;
             })
             .with_movement();
