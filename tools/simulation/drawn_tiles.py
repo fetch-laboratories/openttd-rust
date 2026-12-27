@@ -54,7 +54,6 @@ from .tile_rules import (
     NO_ROAD,
     NOBODY,
     NONE,
-    ONE_CORNER,
     OPEN,
     PARALLEL,
     PAVED,
@@ -91,6 +90,8 @@ from .tile_rules import (
     Tile,
     X,
     Y,
+    bridge_foundation,
+    bridge_head_slope,
     clear,
     crossing,
     depot_slope,
@@ -146,6 +147,7 @@ FIRST_WAYPOINT = 14  # Behind the save's stations.
 WAYPOINT_NAME = 0x6018  # STR_SV_STNAME_WAYPOINT.
 WPF_ROAD = 1 << 0  # Of `Waypoint::waypoint_flags`.
 STATION_COLUMNS, STATION_ROWS = range(94, 99), range(62, 74)
+LARGEST_SPREAD = 64  # Of the setting `station.station_spread`.
 
 # The flags of the four pairs of layouts of the station type in `newgrf`: those that no
 # station of the original has.
@@ -169,6 +171,8 @@ class Heads(NamedTuple):
     kind: int = RAIL
     rise: int = 0
     inclined: bool = False
+    # A head for its direction, in place of a wooden bridge's of the rail type `kind`.
+    make: Callable[[int], Tile] | None = None
 
 
 class Scene:
@@ -309,25 +313,22 @@ class Scene:
         under: Sequence[Tile | None],
         heads: "Heads",
     ) -> None:
-        """A wooden rail bridge. None under it is a tile that something else puts there."""
+        """None under the bridge is a tile that something else puts there."""
         step = WIDTH if axis else 1
         south = north + step * (len(under) + 1)
-        z = self.slope(north)[1]
+        z = self.slope(north)[1] + heads.rise
+        if heads.rise or not heads.inclined:
+            for head in (north, south):
+                self.lift(head, z)
         if heads.inclined:
             across = 1 if axis else WIDTH
             for corner in (north, south + step):
                 self.lift_corner(corner, z + 1)
                 self.lift_corner(corner + across, z + 1)
-        else:
-            for head in (north, south):
-                self.lift(head, z + heads.rise)
         reserved = self.rng.random() < 0.5
         for head, direction in ((north, 2 - axis), (south, 3 * axis)):
-            self.put(
-                head,
-                tunnel_or_bridge(direction, heads.kind, True, reserved),
-                fixed=True,
-            )
+            made = tunnel_or_bridge(direction, heads.kind, True, reserved)
+            self.put(head, heads.make(direction) if heads.make else made, fixed=True)
         for i, values in enumerate(under, 1):
             tile = north + step * i
             self.members["type"][tile] |= axis + 1 << 2
@@ -437,11 +438,7 @@ class Scene:
             assert found is not None
             return found
         if kind == BRIDGE and m5 & 0x80:
-            axis = m5 & 1
-            if slope in (0, INCLINED[axis], INCLINED[axis + 2]):
-                return NONE
-            single = slope in ONE_CORNER or slope & STEEP
-            return ("inclined", axis) if single else FLAT
+            return bridge_foundation(slope, m5 & 1)
         built = kind in (RAILWAY, ROAD, STATION)
         return FLAT if built and slope else NONE
 
@@ -1312,6 +1309,9 @@ class Part(NamedTuple):
     kind: str
     level: int | None = None  # Of a plain, for fixtures.
     still: float = 0.0
+    # Places the fixtures of another module's scene, and returns the row behind them. The rest
+    # of such a part is grass.
+    place: Callable[["Scene", "Part"], int] | None = None
 
 
 PROPOSALS: dict[str, Callable[..., Tile]] = {
@@ -1346,14 +1346,21 @@ def build(chunks: core.Chunks, parts: Sequence[Part], seed: int) -> Scene:
         if part.level is not None:
             place_fixtures(scene, part)
     for part in parts:
-        scene.fill(part.rows, PROPOSALS[part.kind])
+        if part.place is None:
+            scene.fill(part.rows, PROPOSALS[part.kind])
+            continue
+        for y, x in itertools.product(part.rows, COLUMNS):
+            if y * WIDTH + x not in scene.fixed:
+                scene.put(y * WIDTH + x, GRASS_LAND)
     check_heights(scene)
     return scene
 
 
 def place_fixtures(scene: Scene, part: Part) -> None:
     top = part.rows[0] + 2
-    if part.kind == "canals":
+    if part.place:
+        end = part.place(scene, part)
+    elif part.kind == "canals":
         end = scene.canals(top, 46, ("canal", "edges"))
     elif part.kind == "edges":
         items = (*locks(scene), *ship_depots(scene, (CANAL, RIVER)))
@@ -1381,15 +1388,44 @@ def check_heights(scene: Scene) -> None:
             if abs(scene.height[at] - scene.height[near]) > 1:
                 raise RuntimeError(f"a cliff at {(x, y)}")
         if scene.member("type", at) >> 4 == BRIDGE:
-            direction = scene.member("m5", at) & 3
-            dx, dy = STEPS[direction]
-            other = at + dy * WIDTH + dx
-            while scene.member("type", other) >> 4 != BRIDGE:
-                other += dy * WIDTH + dx
-            if scene.top(at)[1] != scene.top(other)[1]:
-                raise RuntimeError(f"a bridge or tunnel with uneven ends at {(x, y)}")
-            if scene.foundation(at) != NONE:
-                raise RuntimeError(f"a bridge on a foundation at {(x, y)}")
+            check_passage(scene, at)
+
+
+def check_passage(scene: Scene, at: int) -> None:
+    """`CmdBuildBridge` and `CmdBuildTunnel`: the ends are level and their slopes fit, and
+    no land below a bridge is higher than its ends."""
+    place = divmod(at, WIDTH)[::-1]
+    m5 = scene.member("m5", at)
+    direction = m5 & 3
+    between = tiles_between(scene, at)
+    dx, dy = STEPS[direction]
+    slope, level = scene.top(at)
+    if level != scene.top(at + (dy * WIDTH + dx) * (len(between) + 1))[1]:
+        raise RuntimeError(f"a bridge or tunnel with uneven ends at {place}")
+    if not m5 & 0x80:
+        if slope != INCLINED[direction]:
+            raise RuntimeError(f"a tunnel without a hill at {place}")
+        return
+    if not bridge_head_slope(direction, scene.slope(at)[0]):
+        raise RuntimeError(f"a bridge on a wrong slope at {place}")
+    for tile in between:
+        land, z = scene.slope(tile)
+        if z + (2 if land & STEEP else bool(land)) > level:
+            raise RuntimeError(f"a bridge in the ground at {place}")
+
+
+def tiles_between(scene: Scene, end: int) -> list[int]:
+    """The tiles from one end of a bridge or a tunnel to the other. Ends of others may lie
+    between them."""
+    m5 = scene.member("m5", end)
+    dx, dy = STEPS[m5 & 3]
+    step, between = dy * WIDTH + dx, []
+    while True:
+        end += step
+        same = scene.member("type", end) >> 4 == BRIDGE
+        if same and (scene.member("m5", end) ^ m5) & 0x83 == 2:
+            return between
+        between.append(end)
 
 
 class Sight(NamedTuple):
@@ -1405,6 +1441,10 @@ class Sight(NamedTuple):
     newgrf: bool = False
     no_wires: bool = False  # `disable_elrails`.
     partial: bool = False  # `newgrf` without some groups of the roads.
+    # The whole width of these rows belongs to the save's station.
+    station_rows: range | None = None
+    # A file of the scene's own: its name, ID and contents.
+    file: tuple[str, bytes, bytes] | None = None
     desert: bool = False  # The tropical climate and `desert_newgrf`.
 
 
@@ -1428,13 +1468,16 @@ MIXED_CLAIMS = (
 TO_BUILDINGS, TO_CATENARY = 4, 7
 
 
-def debug_view(invisible: bool, details: bool = False) -> dict[str, dict[str, Any]]:
-    """Every kind of object transparent or invisible, reserved track shown, and no details
-    unless they are asked for."""
+def debug_view(
+    invisible: bool, details: bool = False, solid: int = 0
+) -> dict[str, dict[str, Any]]:
+    """Every kind of object transparent or invisible but for the bits of `solid`, reserved
+    track shown, and no details unless they are asked for."""
     shown = "SHOW_TOWN_NAMES|SHOW_STATION_NAMES|SHOW_SIGNS|WAYPOINTS"
     shown += "|FULL_DETAIL" if details else ""
-    misc = {"transparency_options": 0x1FF, "display_opt": shown}
-    misc["invisibility_options"] = 0xFF if invisible else 0  # The setting's maximum.
+    misc = {"transparency_options": 0x1FF & ~solid, "display_opt": shown}
+    # The setting's maximum.
+    misc["invisibility_options"] = 0xFF & ~solid if invisible else 0
     return {"misc": misc, "gui": {"show_track_reservation": "true"}}
 
 
@@ -1576,20 +1619,26 @@ SCENES["draw-tiles-newgrf-depots"] = SCENES["draw-tiles-newgrf"]._replace(
 )
 
 
-def census(scene: Scene, claims: Iterable[str]) -> dict[str, tuple[int, int]]:
+def census(
+    scene: Scene,
+    claims: Iterable[str],
+    families: Mapping[str, set[Case]] = CASES,
+    show: Callable[[Scene, int], Iterable[Case]] = cases,
+) -> dict[str, tuple[int, int]]:
     """How many tiles show the claimed cases, by family, and how many cases it has."""
     shown = Counter(
-        case for y in ROWS for x in COLUMNS for case in cases(scene, y * WIDTH + x)
+        case for y in ROWS for x in COLUMNS for case in show(scene, y * WIDTH + x)
     )
     counts = {}
     for family in claims:
-        missing = CASES[family] - shown.keys()
+        wanted = families[family]
+        missing = wanted - shown.keys()
         if missing:
             raise RuntimeError(
-                f"{len(missing)} of {len(CASES[family])} cases of {family!r} are"
-                f" missing: {sorted(missing)[:5]}"
+                f"{len(missing)} of {len(wanted)} cases of {family!r} are"
+                f" missing: {sorted(missing, key=repr)[:5]}"
             )
-        counts[family] = (sum(shown[c] for c in CASES[family]), len(CASES[family]))
+        counts[family] = (sum(shown[c] for c in wanted), len(wanted))
     return counts
 
 
@@ -1643,6 +1692,8 @@ def desert_newgrf() -> bytes:
 
 def scene_file(sight: Sight) -> tuple[str, bytes, bytes] | None:
     """The name, ID and contents of a scene's NewGRF."""
+    if sight.file:
+        return sight.file
     if sight.newgrf:
         return FILENAME, GRFID, newgrf(sight.partial)
     if sight.desert:
@@ -1743,16 +1794,27 @@ def depot_elements(scene: Scene, first: int) -> dict[int, bytes]:
     return added
 
 
-def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
+def scene_save(
+    source: Path,
+    folder: Path,
+    sight: Sight,
+    count: Callable[[Scene, Iterable[str]], object] = census,
+) -> Path:
     """The arctic climate, which has snow, or the tropical one, and a station that reaches the
     area."""
     x, y = STATION_TILE % WIDTH, STATION_TILE // WIDTH
+    rows, columns = STATION_ROWS, STATION_COLUMNS
     area = "normal[0]/train_station."
     settings = {"game_creation.landscape": TROPIC if sight.desert else ARCTIC}
     if sight.signals_left:
         settings["construction.train_signal_side"] = 0
     if sight.no_wires:
         settings["vehicle.disable_elrails"] = 1
+    if sight.station_rows:
+        rows, columns = sight.station_rows, COLUMNS
+        settings["station.station_spread"] = LARGEST_SPREAD
+        if max(len(rows), columns[-1] + 1 - x) > LARGEST_SPREAD:
+            raise RuntimeError("the station is larger than any can be")
     patched = folder / "patched.sav"
     core.patch(
         source,
@@ -1761,21 +1823,21 @@ def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
             "PATS": {0: settings},
             "STNN": {
                 STATION_ID: {
-                    area + "tile": STATION_ROWS[0] * WIDTH + x,
-                    area + "w": STATION_COLUMNS[-1] + 1 - x,
-                    area + "h": len(STATION_ROWS),
+                    area + "tile": rows[0] * WIDTH + x,
+                    area + "w": columns[-1] + 1 - x,
+                    area + "h": len(rows),
                 }
             },
         },
     )
-    if y not in STATION_ROWS:
+    if y not in rows:
         raise RuntimeError("the save's station lies outside its new area")
     data = patched.read_bytes()
     chunks = savegame.parse_save(data)
     scene = build(chunks, sight.parts, sight.seed)
     if sight.newgrf:
         own_stations(scene)
-    census(scene, sight.claims)
+    count(scene, sight.claims)
     depots = depot_elements(scene, 1 + max(i for i, _ in chunks["DEPT"]["elements"]))
     header = chunks["DEPT"]["header"]
     assert header is not None
@@ -1833,13 +1895,19 @@ def check_climate(name: str, save: Path) -> None:
 
 def scenarios(soak: bool) -> list[Scenario]:
     drawn = drawing.scenarios(soak)[0]
-    drawn.pop("save")
+    return [
+        *scene_scenarios(SCENES),
+        *({**drawn, "name": name, "save": ""} for name in CLIMATES),
+    ]
+
+
+def scene_scenarios(scenes: Mapping[str, Sight]) -> list[Scenario]:
+    drawn = drawing.scenarios(False)[0]
     made: list[Scenario] = []
-    for name, sight in SCENES.items():
+    for name, sight in scenes.items():
         settings = {section: dict(s) for section, s in sight.settings.items()}
         settings.setdefault("misc", {}).update(drawn["settings"]["misc"])
         made.append({**drawn, "name": name, "save": str(SAVE), "settings": settings})
-    made += [{**drawn, "name": name, "save": ""} for name in CLIMATES]
     return made
 
 
@@ -1867,8 +1935,12 @@ def generated_save(name: str, job: core.Job) -> Path:
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
-    sight = SCENES.get(scenario["name"])
-    if sight and (file := scene_file(sight)):
+    if sight := SCENES.get(scenario["name"]):
+        install_file(sight, run_dir)
+
+
+def install_file(sight: Sight, run_dir: Path) -> None:
+    if file := scene_file(sight):
         filename, _, contents = file
         newgrf_drawing.install_file(run_dir, filename, contents)
 
