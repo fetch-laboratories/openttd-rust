@@ -73,7 +73,7 @@ use std::time::{Duration, Instant};
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_scrolling_viewport")]
 static SCROLLING_VIEWPORT: GameState<bool> = GameState::new(false);
-/// `_mouse_hovering`: the mouse is hovering over the same point. C++ reads and stores it.
+/// `_mouse_hovering`: the mouse is hovering over the same point. C++ only reads it.
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_mouse_hovering")]
 static MOUSE_HOVERING: GameState<bool> = GameState::new(false);
@@ -1228,13 +1228,16 @@ fn begins_to_hover(busy: bool) -> bool {
         set_mouse_hovering(false);
         return false;
     }
+    if mouse_hovering() {
+        return false;
+    }
 
     let hover_delay = Duration::from_millis(hover_delay_ms.into());
     let rested = state
         .hover_time
         .get()
         .is_none_or(|time| Instant::now() > time + hover_delay);
-    if mouse_hovering() || !rested {
+    if !rested {
         return false;
     }
     set_mouse_hovering(true);
