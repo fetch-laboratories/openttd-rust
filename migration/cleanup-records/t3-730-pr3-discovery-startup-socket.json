@@ -23,9 +23,10 @@
       "rust/expanded.rs | openttd_rust_network_socket_enable_encryption": 1,
       "rust/expanded.rs | openttd_rust_network_spectator_count": 1,
       "rust/expanded.rs | openttd_rust_network_start_up": 1,
-      "rust/expanded.rs | openttd_rust_network_udp_search_game": 1
+      "rust/expanded.rs | openttd_rust_network_udp_search_game": 1,
+      "rust/expanded.rs | openttd_rust_network_update_game_window": 1
     },
-    "reason": "Four statics that C++ reads by their names (_network_available, _network_game_info, _network_game_list, _network_game_list_version) and the faces of ported functions for callers that are still C++: the server list window (NetworkAddServer, NetworkQueryServer, NetworkRebuildHostList, NetworkGameListRemoveItem, NetworkUDPSearchGame), the query socket and the Game Coordinator's client (the game info in both directions, its compatibility, the entry of the list, the expired entries, the lookup table of NewGRFs), the admin protocol (the revision string and the encryption streams of its socket), the console's status command (NetworkSpectatorCount), openttd.cpp (start-up and shutdown) and NetworkBackgroundLoop (the UDP loop). Thirteen of the 21 are net growth: the exports of the packet table, the broadcast list, HTTP's start and end, the core's start and end and three more go.",
+    "reason": "Four statics that C++ reads by their names (_network_available, _network_game_info, _network_game_list, _network_game_list_version) and the faces of ported functions for callers that are still C++: the server list window (NetworkAddServer, NetworkQueryServer, NetworkRebuildHostList, NetworkGameListRemoveItem, NetworkUDPSearchGame), the query socket and the Game Coordinator's client (the game info in both directions, its compatibility, the entry of the list, the update of the window, the expired entries, the lookup table of NewGRFs), the admin protocol (the revision string and the encryption streams of its socket), the console's status command (NetworkSpectatorCount), openttd.cpp (start-up and shutdown) and NetworkBackgroundLoop (the UDP loop). Fourteen of the 22 are net growth: the exports of the packet table, the broadcast list, HTTP's start and end, the core's start and end and three more go.",
     "existing_alternatives": "C++ bodies kept beside the Rust ones, or callback tables, which would run the other way.",
     "retirement_condition": "Each when its C++ caller moves to Rust.",
     "retiring_owner": "#730 PR 4 (the query socket, the UDP loop); #730 PR 5 (the spectator count, the client count of the status command); #668 (the coordinator's faces); #1199 (the revision string, the encryption streams); #1519 (the server list window); #1400 PR 2b (start-up, shutdown)"
@@ -42,7 +43,7 @@
     "reason": "The layouts of NetworkGameInfo and NetworkGame, which the server list window and the coordinator's client read in place; the socket-level record, from which the C++ socket class derives, in place of the packet's callback table; and the tagged flag of the revision.",
     "existing_alternatives": "An accessor for each of about 25 fields, called from the server list window for every drawn row.",
     "retirement_condition": "When no C++ reads the records.",
-    "retiring_owner": "#1519 (the game list and its info); #668 (the socket record, after #730 PR 4 and #1199)"
+    "retiring_owner": "#1519 (the game list and its info); #668 (the socket record, after #730 PR 4 and #1199); #1578 (the tagged flag of the revision, with the generated rev.cpp)"
   },
   {
     "kind": "growth",
