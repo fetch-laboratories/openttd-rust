@@ -216,7 +216,14 @@ ROAD_GROUPS = {
 }
 
 
-def track_types(file: File) -> None:
+WIRE_GROUPS = (4, 5)
+
+
+def track_types(
+    file: File,
+    roads: Mapping[int, int] = ROAD_GROUPS,
+    trams: Mapping[int, int] = ROAD_GROUPS,
+) -> None:
     """The original's rail, electric rail and monorail types, its road and its tram type. The
     file's translation tables leave out electric rail and tram (0xFE of variable 0x45).
     Monorail has no ground group, so that its track is drawn whole."""
@@ -233,9 +240,9 @@ def track_types(file: File) -> None:
         )
     ):
         track_type(file, RAILTYPES, local, label, groups)
-    track_type(file, ROADTYPES, 0, b"ROAD", ROAD_GROUPS)
+    track_type(file, ROADTYPES, 0, b"ROAD", roads)
     file.add(grf_property(ROADTYPES, 0, 0x10, b"\x01"))  # With catenary.
-    track_type(file, TRAMTYPES, 0, b"ELRL", ROAD_GROUPS)
+    track_type(file, TRAMTYPES, 0, b"ELRL", trams)
 
 
 def track_type(
@@ -243,9 +250,12 @@ def track_type(
 ) -> None:
     file.add(grf_property(feature, local, 0x08, label))
     for group, sprites in groups.items():
+        # The wires of a road have the colour of its owner.
+        file.company = feature in (ROADTYPES, TRAMTYPES) and group in WIRE_GROUPS
         at = (-24 + group % 4 * 12, 4 + group % 3 * 6)
         chosen = file.lookup(feature, TYPE_VARIABLES, sprites, at)
         file.add(sprite_binding(feature, [local], [(group, chosen)], chosen))
+    file.company = False
 
 
 def canals(file: File) -> None:

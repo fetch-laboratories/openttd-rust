@@ -111,6 +111,7 @@
   "draw-tiles-road-desert",
   "draw-tiles-road-invisible",
   "draw-tiles-road-newgrf",
+  "draw-tiles-road-newgrf-partial",
   "draw-tiles-road-transparent",
   "draw-tiles-transparent",
   "draw-tiles-water",

@@ -416,6 +416,38 @@ def tunnel_or_bridge(
     return dict(type=BRIDGE, m1=COMPANY, m5=m5, m8=kind)
 
 
+def road_tunnel(direction: int, types: str) -> Tile:
+    """A company's road, tram track or both."""
+    road_type = NO_ROAD if types == "tram" else ROAD_TYPE
+    tram_type = NO_ROAD if types == "road" else TRAM_TYPE
+    return dict(
+        type=BRIDGE,
+        m1=COMPANY,
+        m4=road_type,
+        m5=1 << 2 | direction,
+        m7=COMPANY,
+        m8=tram_type << 6,
+    )
+
+
+def road_waypoint(index: int, axis: int, look: Look, types: str) -> Tile:
+    """A company's waypoint on a town's road, its own tram track or both."""
+    side, snow = look
+    road_type = NO_ROAD if types == "tram" else ROAD_TYPE
+    tram_type = NO_ROAD if types == "road" else TRAM_TYPE
+    return dict(
+        type=STATION,
+        m1=COMPANY | DRY << 5,
+        m2=index,
+        m3=COMPANY << 4 | side << 2,
+        m4=road_type,
+        m5=4 + axis,
+        m6=8 << 3,
+        m7=COMPANY if types == "tram" else TOWN,
+        m8=snow << 15 | tram_type << 6,
+    )
+
+
 # The flags of a rail station's tile, which the game works out from its type when it loads.
 BLOCKED, WIRES, PYLONS = 1, 2, 4
 
