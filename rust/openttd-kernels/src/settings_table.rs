@@ -284,7 +284,7 @@ pub(crate) fn service_interval_settings_value_text(
 /// `v_PositionMainToolbar`: reposition the main toolbar as the setting changed.
 pub(crate) fn v_position_main_toolbar(_: i32) {
     if game_mode() != GameMode::GM_MENU {
-        placing::position_main_toolbar(None);
+        let _ = placing::position_main_toolbar(None);
     }
 }
 

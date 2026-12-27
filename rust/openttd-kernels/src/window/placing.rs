@@ -632,10 +632,7 @@ fn position_window(w: Option<WindowRef>, clss: WindowClass, setting: u8) -> i32 
 }
 
 /// `PositionMainToolbar`: (re)position main toolbar window at the screen.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "the toolbars ignore the result, as the original's do"
-)]
+#[must_use]
 pub fn position_main_toolbar(w: Option<WindowRef>) -> i32 {
     debug!(misc, 5, "Repositioning Main Toolbar...");
     let setting = settings_client().gui.toolbar_pos.get();

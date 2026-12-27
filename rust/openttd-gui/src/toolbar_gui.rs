@@ -465,49 +465,23 @@ const OME_FULL_DETAILS: i32 = 18;
 const OME_TRANSPARENTBUILDINGS: i32 = 19;
 const OME_SHOW_STATIONSIGNS: i32 = 20;
 
-/// `ToolbarOptionsClick`: handle click on Options button in toolbar.
-fn toolbar_options_click(w: WindowRef) -> CallBackFunction {
-    let mut list = DropDownList::new();
-    list.push(string_item(STR_SETTINGS_MENU_GAME_OPTIONS, OME_GAMEOPTIONS));
-    // Changes to the per-AI settings don't get send from the server to the clients. Clients get
-    // the settings once they join but never update it. As such don't show the window at all
-    // to network clients.
-    if !networking() || network_server() {
-        list.push(string_item(STR_SETTINGS_MENU_AI_SETTINGS, OME_AI_SETTINGS));
-        list.push(string_item(
-            STR_SETTINGS_MENU_GAMESCRIPT_SETTINGS,
-            OME_GAMESCRIPT_SETTINGS,
-        ));
-    }
-    list.push(string_item(
-        STR_SETTINGS_MENU_NEWGRF_SETTINGS,
-        OME_NEWGRFSETTINGS,
-    ));
-    if !in_editor() && !networking() {
-        list.push(string_item(STR_SETTINGS_MENU_SANDBOX_OPTIONS, OME_SANDBOX));
-    }
-    list.push(string_item(
-        STR_SETTINGS_MENU_TRANSPARENCY_OPTIONS,
-        OME_TRANSPARENCIES,
-    ));
-    list.push(make_drop_down_list_divider_item());
-
+/// The entries of the Options menu with a tick, for what is drawn.
+fn add_display_options(list: &mut DropDownList) {
     let mut checked = |checked: bool, string: StringID, value: i32, indent: u32| {
         let text = get_string(string, []);
         list.push(make_drop_down_list_checked_item(
             checked, text, value, false, false, indent,
         ));
     };
-    let displayed = is_displayed;
     let facility = |facility: StationFacility| facility_display_opt().test(facility);
     checked(
-        displayed(DisplayOptions::DO_SHOW_TOWN_NAMES),
+        is_displayed(DisplayOptions::DO_SHOW_TOWN_NAMES),
         STR_SETTINGS_MENU_TOWN_NAMES_DISPLAYED,
         OME_SHOW_TOWNNAMES,
         0,
     );
     checked(
-        displayed(DisplayOptions::DO_SHOW_STATION_NAMES),
+        is_displayed(DisplayOptions::DO_SHOW_STATION_NAMES),
         STR_SETTINGS_MENU_STATION_NAMES_DISPLAYED,
         OME_SHOW_STATIONNAMES,
         0,
@@ -549,31 +523,31 @@ fn toolbar_options_click(w: WindowRef) -> CallBackFunction {
         1,
     );
     checked(
-        displayed(DisplayOptions::DO_SHOW_WAYPOINT_NAMES),
+        is_displayed(DisplayOptions::DO_SHOW_WAYPOINT_NAMES),
         STR_SETTINGS_MENU_WAYPOINTS_DISPLAYED,
         OME_SHOW_WAYPOINTNAMES,
         0,
     );
     checked(
-        displayed(DisplayOptions::DO_SHOW_SIGNS),
+        is_displayed(DisplayOptions::DO_SHOW_SIGNS),
         STR_SETTINGS_MENU_SIGNS_DISPLAYED,
         OME_SHOW_SIGNS,
         0,
     );
     checked(
-        displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS),
+        is_displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS),
         STR_SETTINGS_MENU_SHOW_COMPETITOR_SIGNS,
         OME_SHOW_COMPETITOR_SIGNS,
         0,
     );
     checked(
-        displayed(DisplayOptions::DO_FULL_ANIMATION),
+        is_displayed(DisplayOptions::DO_FULL_ANIMATION),
         STR_SETTINGS_MENU_FULL_ANIMATION,
         OME_FULL_ANIMATION,
         0,
     );
     checked(
-        displayed(DisplayOptions::DO_FULL_DETAIL),
+        is_displayed(DisplayOptions::DO_FULL_DETAIL),
         STR_SETTINGS_MENU_FULL_DETAIL,
         OME_FULL_DETAILS,
         0,
@@ -590,6 +564,35 @@ fn toolbar_options_click(w: WindowRef) -> CallBackFunction {
         OME_SHOW_STATIONSIGNS,
         0,
     );
+}
+
+/// `ToolbarOptionsClick`: handle click on Options button in toolbar.
+fn toolbar_options_click(w: WindowRef) -> CallBackFunction {
+    let mut list = DropDownList::new();
+    list.push(string_item(STR_SETTINGS_MENU_GAME_OPTIONS, OME_GAMEOPTIONS));
+    // Changes to the per-AI settings don't get send from the server to the clients. Clients get
+    // the settings once they join but never update it. As such don't show the window at all
+    // to network clients.
+    if !networking() || network_server() {
+        list.push(string_item(STR_SETTINGS_MENU_AI_SETTINGS, OME_AI_SETTINGS));
+        list.push(string_item(
+            STR_SETTINGS_MENU_GAMESCRIPT_SETTINGS,
+            OME_GAMESCRIPT_SETTINGS,
+        ));
+    }
+    list.push(string_item(
+        STR_SETTINGS_MENU_NEWGRF_SETTINGS,
+        OME_NEWGRFSETTINGS,
+    ));
+    if !in_editor() && !networking() {
+        list.push(string_item(STR_SETTINGS_MENU_SANDBOX_OPTIONS, OME_SANDBOX));
+    }
+    list.push(string_item(
+        STR_SETTINGS_MENU_TRANSPARENCY_OPTIONS,
+        OME_TRANSPARENCIES,
+    ));
+    list.push(make_drop_down_list_divider_item());
+    add_display_options(&mut list);
 
     show_toolbar_list(w, WID_TN_SETTINGS, list, 0, 140);
     Cbf::CBF_NONE
@@ -597,7 +600,6 @@ fn toolbar_options_click(w: WindowRef) -> CallBackFunction {
 
 /// `MenuClickSettings`: handle click on one of the entries in the Options button menu.
 fn menu_click_settings(index: i32) -> CallBackFunction {
-    let toggle_displayed = toggle_display_opt;
     let toggle_facility = |facility: StationFacility| {
         set_facility_display_opt(facility_display_opt().flip(facility));
     };
@@ -623,25 +625,25 @@ fn menu_click_settings(index: i32) -> CallBackFunction {
         OME_SANDBOX => show_cheat_window(),
         OME_TRANSPARENCIES => show_transparency_toolbar(),
 
-        OME_SHOW_TOWNNAMES => toggle_displayed(DisplayOptions::DO_SHOW_TOWN_NAMES),
-        OME_SHOW_STATIONNAMES => toggle_displayed(DisplayOptions::DO_SHOW_STATION_NAMES),
+        OME_SHOW_TOWNNAMES => toggle_display_opt(DisplayOptions::DO_SHOW_TOWN_NAMES),
+        OME_SHOW_STATIONNAMES => toggle_display_opt(DisplayOptions::DO_SHOW_STATION_NAMES),
         OME_SHOW_STATIONNAMES_TRAIN => toggle_facility(StationFacility::Train),
         OME_SHOW_STATIONNAMES_LORRY => toggle_facility(StationFacility::TruckStop),
         OME_SHOW_STATIONNAMES_BUS => toggle_facility(StationFacility::BusStop),
         OME_SHOW_STATIONNAMES_SHIP => toggle_facility(StationFacility::Dock),
         OME_SHOW_STATIONNAMES_PLANE => toggle_facility(StationFacility::Airport),
         OME_SHOW_STATIONNAMES_GHOST => toggle_facility(STATION_FACILITY_GHOST),
-        OME_SHOW_WAYPOINTNAMES => toggle_displayed(DisplayOptions::DO_SHOW_WAYPOINT_NAMES),
-        OME_SHOW_SIGNS => toggle_displayed(DisplayOptions::DO_SHOW_SIGNS),
+        OME_SHOW_WAYPOINTNAMES => toggle_display_opt(DisplayOptions::DO_SHOW_WAYPOINT_NAMES),
+        OME_SHOW_SIGNS => toggle_display_opt(DisplayOptions::DO_SHOW_SIGNS),
         OME_SHOW_COMPETITOR_SIGNS => {
-            toggle_displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS);
+            toggle_display_opt(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS);
             invalidate_window_classes_data(WindowClass::WC_SIGN_LIST, -1, false);
         }
         OME_FULL_ANIMATION => {
-            toggle_displayed(DisplayOptions::DO_FULL_ANIMATION);
+            toggle_display_opt(DisplayOptions::DO_FULL_ANIMATION);
             check_blitter();
         }
-        OME_FULL_DETAILS => toggle_displayed(DisplayOptions::DO_FULL_DETAIL),
+        OME_FULL_DETAILS => toggle_display_opt(DisplayOptions::DO_FULL_DETAIL),
         OME_TRANSPARENTBUILDINGS => toggle_transparency(TransparencyOption::TO_HOUSES),
         OME_SHOW_STATIONSIGNS => toggle_transparency(TransparencyOption::TO_SIGNS),
         _ => {}
@@ -1690,7 +1692,7 @@ fn forget_action(w: WindowRef) {
 
 /// Put a new toolbar in its place, and update its zoom buttons.
 fn place_toolbar(w: WindowRef) {
-    position_main_toolbar(Some(w));
+    let _ = position_main_toolbar(Some(w));
     do_zoom_in_out_window(ZoomStateChange::ZOOM_NONE, w);
 }
 
