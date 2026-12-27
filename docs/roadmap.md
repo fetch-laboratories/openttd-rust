@@ -74,7 +74,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
-- **#1447 PR 4a** (road tiles; #1612) is in review. **PR 4b** (bridges, tunnels) after it. No reviewer has read the corrections to 4b's three Major findings, which concern its scenes and lists. **PR 6a** (houses; 4,900 to 5,300, of which about 3,550 a converted table) waits for nothing and merges in any order with 4a and 4b. PR 5 (stations) and PR 6b (industries, objects) need their plans; both may start from an early commit of 6a and merge after it, PR 5 also after 4a. The issue's body is near GitHub's limit: move 4a's plan to a comment once #1612 has merged.
+- **#1447 PR 4a** (road tiles; #1612) has merged. **PR 4b** (bridges, tunnels) is startable and takes the next free slot. No reviewer has read the corrections to 4b's three Major findings, which concern its scenes and lists. **PR 6a** (houses; 4,900 to 5,300, of which about 3,550 a converted table) is dispatched and merges in any order with 4b. PR 5 (stations) and PR 6b (industries, objects) need their plans; both may start from an early commit of 6a and merge after it.
 - **#730 PR 4a** (map transfer; #1616) is in review. **PR 4b** (game sockets, listener; 2,500 to 3,000) after it. No reviewer has read the corrections to 4b's seven Major findings. After 4b, side by side: #1199, #668, and **PR 4c** (outlined; 3,800 to 4,500), which needs its plan once 4b is in review. PR 5 takes the 19 console commands and four hooks left of #1399 (closed); it waits on 4c, its content part only on 4b.
 - **#1521 PR 2a** (MIDI reader, `dumpsmf`, `null`, `extmidi`, `fluidsynth` and `allegro` music; about 4,900) is startable. No reviewer has read the corrections to decisions 6 to 9 and 14 and the siblings list. **PR 2b** (`win32_m.cpp`, `dmusic.cpp`; about 4,000, outlined only) needs its plan, after 2a and #1598.
 - **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,750) is startable. Its first commit proves the call from Rust into Breakpad on Linux; if that fails, it stops and root takes the plan's alternatives to the user. No reviewer has read the corrections to its five Major findings.
@@ -118,11 +118,11 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591, #1590, #1592, #1571, #1593, #1601, #1598, #1606, #1605, #1600, #1595, #1607, #1603, #1609, #1602, #1610 and #1611 (merges 408 to 432), which closed #1406, #1576, #1568, #1588, #1594, #1599, #1487, #1507, #1400 and #1393. The open ports merge as they finish.
+Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591, #1590, #1592, #1571, #1593, #1601, #1598, #1606, #1605, #1600, #1595, #1607, #1603, #1609, #1602, #1610, #1611 and #1612 (merges 408 to 433), which closed #1406, #1576, #1568, #1588, #1594, #1599, #1487, #1507, #1400 and #1393. The open ports merge as they finish.
 
 | Item | Next action |
 | --- | --- |
-| #1447 PR 4a (#1612); #1511 PR 1 (#1614); #1512 PR 1 (#1615); #730 PR 4a (#1616); #1513 PR 1a (#1617); #1515 PR 0 (#1613, held for the user's answer); #1509 PR 1; the scenarios of #1508 PR 2 and #1513 PR 1b | Queued, in CI, or being written |
+| #1447 PR 6a; #1511 PR 1 (#1614); #1512 PR 1 (#1615); #730 PR 4a (#1616); #1513 PR 1a (#1617); #1515 PR 0 (#1613, held for the user's answer); #1509 PR 1; the scenarios of #1508 PR 2 and #1513 PR 1b | Queued, in CI, or being written |
 | Cadences | Platform passed at merge 425 ([52092815602](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52092815602)); next at 435. Stocktake taken at merge 430; next at 442. Housekeeping ran at 430 |
 | Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) merged as #1605. [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; none is dispatched, since the 12 merges since 418 had one failed CI run, in a test of #1602, and no item has a measured cost |
 
