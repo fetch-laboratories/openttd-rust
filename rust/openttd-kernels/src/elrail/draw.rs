@@ -541,20 +541,10 @@ fn find_pylon_place(
     None
 }
 
-/// The track along the bridge above a tile, if the bridge is so low that it leaves no place for
-/// a wire.
-fn get_low_bridge_track(world: &World<'_>, tile: TileIndex) -> Option<Track> {
-    if !world.is_bridge_above(tile) {
-        return None;
-    }
-    let bridgetrack = if world.get_bridge_axis(tile) == Axis::AXIS_X {
-        Track::TRACK_X
-    } else {
-        Track::TRACK_Y
-    };
+/// Whether the bridge above a tile is so low that it leaves no place for a pylon or a wire.
+fn is_low_bridge_above(world: &World<'_>, tile: TileIndex) -> bool {
     let height = world.get_bridge_height(world.get_northern_bridge_end(tile));
-
-    (height <= world.tile_max_z(tile) + 1).then_some(bridgetrack)
+    height <= world.tile_max_z(tile) + 1
 }
 
 /// The base sprite of the tile, and that of the upper half of a tile with a halftile slope.
@@ -600,14 +590,6 @@ fn draw_rail_catenary_railway(world: &World<'_>, ti: &TileInfo) {
         adjust_tileh(world, ti.tile, tileh),
     );
 
-    // Neither a pylon nor a wire has its place under a low bridge.
-    let low_bridge_track = get_low_bridge_track(world, ti.tile);
-    if let Some(bridgetrack) = low_bridge_track {
-        for pcp in PCP_POSITIONS[usize::from(bridgetrack.to_underlying())] {
-            override_pcp = override_pcp.with(DiagDirections::from_element(pcp));
-        }
-    }
-
     let pcp_status = draw_pylons(world, ti, &home, halftile_corner, override_pcp);
 
     // The wire above the tunnel is drawn together with the tunnel-roof (see
@@ -617,7 +599,10 @@ fn draw_rail_catenary_railway(world: &World<'_>, ti: &TileInfo) {
     }
 
     /* Don't draw a wire under a low bridge */
-    if low_bridge_track.is_some() && !is_transparency_set(TransparencyOption::TO_BRIDGES) {
+    if world.is_bridge_above(ti.tile)
+        && !is_transparency_set(TransparencyOption::TO_BRIDGES)
+        && is_low_bridge_above(world, ti.tile)
+    {
         return;
     }
 
@@ -637,7 +622,7 @@ fn draw_pylons(
     ti: &TileInfo,
     home: &TrackTile,
     halftile_corner: Corner,
-    override_pcp: DiagDirections,
+    mut override_pcp: DiagDirections,
 ) -> DiagDirections {
     static EDGE_CORNERS: [[Corner; 2]; 4] = [
         [Corner::CORNER_N, Corner::CORNER_E], // DIAGDIR_NE
@@ -688,6 +673,20 @@ fn draw_pylons(
         let mut allowed = points.allowed;
         if allowed.any(points.preferred) {
             allowed &= points.preferred;
+        }
+
+        if world.is_bridge_above(ti.tile) {
+            let bridgetrack = if world.get_bridge_axis(ti.tile) == Axis::AXIS_X {
+                Track::TRACK_X
+            } else {
+                Track::TRACK_Y
+            };
+
+            if is_low_bridge_above(world, ti.tile)
+                && PCP_POSITIONS[usize::from(bridgetrack.to_underlying())].contains(&i)
+            {
+                override_pcp = override_pcp.with(DiagDirections::from_element(i));
+            }
         }
 
         if !override_pcp.test(i)
