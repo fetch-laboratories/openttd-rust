@@ -371,6 +371,7 @@ fn chunk_handlers() -> &'static [&'static dyn RustChunkHandler] {
     if testing::EMPTY.get() {
         return &[];
     }
+    /* These define the chunks */
     &CHUNK_HANDLERS
 }
 
