@@ -16,7 +16,7 @@
       "rust/expanded.rs | window_openers::Openers.initialize_script_gui": 1,
       "rust/expanded.rs | window_openers::Openers.network_init_chat_message": 1
     },
-    "reason": "Rust runs InitializeGame, which calls the resets of ten windows that are still C++, PoolBase::Clean over the C++ pool shells, and the fill of C++'s _vehicle_viewport_hash. Each slot is one call of the original body. The world table's initialize, exit_game, set_exit and set_modal, the session's generate_id, world_setup_begin and world_setup_end, and the after-load table's reset_vehicle_viewport_hash go.",
+    "reason": "Rust runs InitializeGame, which calls the resets of ten windows that are still C++, PoolBase::Clean over the original's native registry of pools, which also holds the C++ shells of Rust's pools, and the fill of C++'s _vehicle_viewport_hash. Each slot is one call of the original body. The world table's initialize, exit_game, set_exit and set_modal, the session's generate_id, world_setup_begin and world_setup_end, and the after-load table's reset_vehicle_viewport_hash go.",
     "existing_alternatives": "None: these bodies and their state are not ported yet, and no shared slot reaches them.",
     "retirement_condition": "Each slot with the C++ body it calls.",
     "retiring_owner": "#1502 (clean_pools, with the last C++ pool shell); #1447 (reset_vehicle_viewport_hash); #1513 (the rail, road, airport, dock and object windows); #1515 (graphs); #1518 (scripts); #1510 (news and music); #1519 (chat)"
@@ -25,25 +25,30 @@
     "kind": "growth",
     "counter": "generated_records",
     "added": {
+      "abi-table-genworld.h": 41,
+      "abi-table-newgrf_loading.h": 23,
+      "abi-table-shared.h": 39,
       "abi-table-startup.h": 4,
       "abi-table-window_openers.h": 10
     },
-    "reason": "The declarations of the same slots: OpenTTDStartupServices is new, and OpenTTDWindowOpeners has ten rows more.",
-    "existing_alternatives": "A handwritten table, which docs/porting.md forbids.",
-    "retirement_condition": "Each slot with the C++ body it calls.",
-    "retiring_owner": "#1502 (clean_pools, with the last C++ pool shell); #1447 (reset_vehicle_viewport_hash); #1513 (the rail, road, airport, dock and object windows); #1515 (graphs); #1518 (scripts); #1510 (news and music); #1519 (chat)"
+    "reason": "The declarations of the same slots: OpenTTDStartupServices is new, and OpenTTDWindowOpeners has ten rows more. The shared, the world generation's and the NewGRF loading table are now declared from the Rust tables (#1487), and their handwritten C++ declarations go.",
+    "existing_alternatives": "Handwritten tables, which docs/porting.md forbids.",
+    "retirement_condition": "Each line with its slot.",
+    "retiring_owner": "#1502 (clean_pools, with the last C++ pool shell); #1447 (reset_vehicle_viewport_hash); #1513 (the rail, road, airport, dock and object windows); #1515 (graphs); #1518 (scripts); #1510 (news and music); #1519 (chat); #1448 (the shared and the world table), with #1517 (the progress window of the world generation); #1518 (the loading table)"
   },
   {
     "kind": "growth",
     "counter": "outside_cpp",
     "added": {
+      "generated/abi-layout-newgrf_loading.inc": 1,
+      "generated/abi-layout-shared.inc": 1,
       "generated/abi-layout-startup.inc": 1,
       "generated/abi-visit-OpenTTDStartupServices.hpp": 6,
       "generated/abi-visit-OpenTTDWindowOpeners.hpp": 10
     },
-    "reason": "The generated completeness checks of the same slots.",
+    "reason": "The generated completeness checks of the same slots, and the generated layout checks of the shared and the NewGRF loading table.",
     "existing_alternatives": "None: the generator writes them for every service table.",
-    "retirement_condition": "Each slot with the C++ body it calls.",
-    "retiring_owner": "#1502 (clean_pools, with the last C++ pool shell); #1447 (reset_vehicle_viewport_hash); #1513 (the rail, road, airport, dock and object windows); #1515 (graphs); #1518 (scripts); #1510 (news and music); #1519 (chat)"
+    "retirement_condition": "Each line with its slot.",
+    "retiring_owner": "#1502 (clean_pools, with the last C++ pool shell); #1447 (reset_vehicle_viewport_hash); #1513 (the rail, road, airport, dock and object windows); #1515 (graphs); #1518 (scripts); #1510 (news and music); #1519 (chat); #1448 (the shared and the world table), with #1517 (the progress window of the world generation); #1518 (the loading table)"
   }
 ]
