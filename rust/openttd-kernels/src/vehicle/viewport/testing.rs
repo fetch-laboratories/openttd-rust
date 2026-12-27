@@ -30,11 +30,14 @@ pub(crate) enum Entry {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static OBSERVER: Cell<Option<fn(Entry, VehicleRef)>> = const { Cell::new(None) };
+    static OBSERVER: Cell<Option<Observer>> = const { Cell::new(None) };
 }
 
+/// What a test does at an entry.
+type Observer = fn(Entry, VehicleRef);
+
 /// Call `see` at each entry, before the function's first statement.
-pub(crate) fn observe_updates(see: fn(Entry, VehicleRef)) {
+pub(crate) fn observe_updates(see: Observer) {
     OBSERVER.set(Some(see));
 }
 

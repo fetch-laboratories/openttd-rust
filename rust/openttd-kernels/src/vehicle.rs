@@ -122,14 +122,6 @@ impl VehicleServices {
     pub(crate) fn enter_depot(&self, v: VehicleRef) {
         visits::enter_depot(v, self.visits());
     }
-    /// `v->UpdatePositionAndViewport()`: update the position of the vehicle, and update the
-    /// viewport. `map` gives the entry's map, which only the position update reads.
-    pub(crate) fn update_position_and_viewport(&self, v: VehicleRef, map: impl FnOnce() -> Map) {
-        if v.r#type() != VehicleType::VEH_EFFECT {
-            occupancy::update_position(v, map());
-        }
-        viewport::update_place_on_viewport(v, true);
-    }
     /// `v->HandleLoading(mode)`: handle the loading of the vehicle; when not it skips
     /// through dummy orders and does nothing in all other cases. `mode` is whether this is
     /// the non-first call for this vehicle in this tick.

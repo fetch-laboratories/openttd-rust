@@ -758,7 +758,6 @@ mod tests {
         COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED, VEHICLE,
     };
     use crate::vehicle::lifecycle::tests::tables;
-    use crate::vehicle::viewport::testing::{Entry, observe_updates};
     use crate::vehicle_base::VehicleRecord;
     use crate::window_func::testing::Effect as Window;
     use std::cell::{Cell, RefCell};
@@ -882,8 +881,8 @@ mod tests {
     }
 
     /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`.
-    fn see_update(entry: Entry, _: VehicleRef) {
-        let mark_dirty = Entry::UpdateViewport {
+    fn see_update(entry: crate::vehicle::viewport::testing::Entry, _: VehicleRef) {
+        let mark_dirty = crate::vehicle::viewport::testing::Entry::UpdateViewport {
             force_update: true,
             update_delta: false,
         };
@@ -1168,7 +1167,7 @@ mod tests {
                     ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
                 },
             );
-            observe_updates(see_update);
+            crate::vehicle::viewport::testing::observe_updates(see_update);
             crate::vehicle::viewport::testing::place(VehicleRef::of(record));
             Self {
                 record,

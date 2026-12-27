@@ -4387,31 +4387,39 @@ pub(crate) fn draw_train_engine(s: &crate::newgrf_vehicle::Services, picture: &E
     let (engine, image_type) = (picture.engine, picture.image_type);
     let e = crate::engine_capabilities::get(s.capabilities, engine);
     if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_MULTIHEAD {
-        let mut yf = picture.y;
-        let mut yr = picture.y;
+        let mut front_y = picture.y;
+        let mut rear_y = picture.y;
 
-        let mut seqf = VehicleSpriteSeq::EMPTY;
-        let mut seqr = VehicleSpriteSeq::EMPTY;
-        get_rail_icon(s, engine, false, &mut yf, image_type, &mut seqf);
-        get_rail_icon(s, engine, true, &mut yr, image_type, &mut seqr);
+        let mut front = VehicleSpriteSeq::EMPTY;
+        let mut rear = VehicleSpriteSeq::EMPTY;
+        get_rail_icon(s, engine, false, &mut front_y, image_type, &mut front);
+        get_rail_icon(s, engine, true, &mut rear_y, image_type, &mut rear);
 
-        let rectf = seqf.get_bounds();
-        let rectr = seqr.get_bounds();
+        let front_rect = front.get_bounds();
+        let rear_rect = rear.get_bounds();
 
         let preferred_x = crate::math::clamp(
             picture.preferred_x,
             picture
                 .left
-                .wrapping_sub(un_scale_gui(rectf.left))
+                .wrapping_sub(un_scale_gui(front_rect.left))
                 .wrapping_add(scale_sprite_trad(14)),
             picture
                 .right
-                .wrapping_sub(un_scale_gui(rectr.right))
+                .wrapping_sub(un_scale_gui(rear_rect.right))
                 .wrapping_sub(scale_sprite_trad(15)),
         );
 
-        picture.draw(&seqf, preferred_x.wrapping_sub(scale_sprite_trad(14)), yf);
-        picture.draw(&seqr, preferred_x.wrapping_add(scale_sprite_trad(15)), yr);
+        picture.draw(
+            &front,
+            preferred_x.wrapping_sub(scale_sprite_trad(14)),
+            front_y,
+        );
+        picture.draw(
+            &rear,
+            preferred_x.wrapping_add(scale_sprite_trad(15)),
+            rear_y,
+        );
     } else {
         let mut y = picture.y;
         let mut seq = VehicleSpriteSeq::EMPTY;

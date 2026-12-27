@@ -156,8 +156,7 @@ impl EffectVehicle {
     }
     /// `UpdatePositionAndViewport()`.
     fn update_position_and_viewport(self, t: &Tables) {
-        t.vehicles
-            .update_position_and_viewport(self.record, || t.shared.map());
+        crate::vehicle::viewport::update_position_and_viewport(self.record, || t.shared.map());
     }
     /// `TileVirtXY(v->x_pos, v->y_pos)` on the entry's map, the coordinates converted to its
     /// `uint` parameters.

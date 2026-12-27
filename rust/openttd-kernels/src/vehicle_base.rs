@@ -20,6 +20,7 @@
 //! access, and Rust holds no reference to a record across a callback.
 #![allow(unsafe_code)]
 
+use crate::aircraft::AircraftState;
 use crate::base_consist::{VehicleFlag, VehicleFlags};
 use crate::base_station_base::{self, Station};
 use crate::bitmath_func::has_bit;
@@ -27,17 +28,21 @@ use crate::cargo_storage::VehicleCargoList;
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::Direction;
+use crate::disaster::DisasterState;
 use crate::economy_type::ExpensesType;
+use crate::effect::EffectState;
 use crate::engine_type::EngineID;
 use crate::geometry_type::Rect;
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::draw_sprite;
 use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID, SpriteType};
+use crate::ground_vehicle::GroundState;
 use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
+use crate::ship_control::ShipState;
 use crate::sprite::SpriteBounds;
 use crate::spritecache::get_sprite;
 use crate::station_type::StationID;
@@ -45,6 +50,7 @@ use crate::texteff::TextEffectID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
+use crate::train_state::TrainState;
 use crate::vehicle_type::{EngineImageType, VehicleID, VehicleRandomTriggers, VehicleType};
 
 /// Logical length of the tile in any `DiagDirection` used in vehicle movement.
@@ -950,32 +956,14 @@ impl VehicleRecord {
         let record = Box::into_raw(Box::new(Self {
             shell,
             next: std::ptr::null_mut(),
-            ground: state(
-                is_ground_vehicle(kind),
-                crate::ground_vehicle::GroundState::new,
-            ),
-            train: state(
-                kind == VehicleType::VEH_TRAIN,
-                crate::train_state::TrainState::default,
-            ),
+            ground: state(is_ground_vehicle(kind), GroundState::new),
+            train: state(kind == VehicleType::VEH_TRAIN, TrainState::default),
             // `OpenTTDRoadState` is the first field of the `#[repr(C)]` road state.
             road: state(kind == VehicleType::VEH_ROAD, crate::road::State::default).cast(),
-            aircraft: state(
-                kind == VehicleType::VEH_AIRCRAFT,
-                crate::aircraft::AircraftState::new,
-            ),
-            ship: state(
-                kind == VehicleType::VEH_SHIP,
-                crate::ship_control::ShipState::new,
-            ),
-            disaster: state(
-                kind == VehicleType::VEH_DISASTER,
-                crate::disaster::State::new,
-            ),
-            effect: state(
-                kind == VehicleType::VEH_EFFECT,
-                crate::effect::State::default,
-            ),
+            aircraft: state(kind == VehicleType::VEH_AIRCRAFT, AircraftState::new),
+            ship: state(kind == VehicleType::VEH_SHIP, ShipState::new),
+            disaster: state(kind == VehicleType::VEH_DISASTER, DisasterState::new),
+            effect: state(kind == VehicleType::VEH_EFFECT, EffectState::default),
             consist: state(true, crate::orders::Consist::new),
             orders: state(true, crate::orders::VehicleOrders::new),
             previous: std::ptr::null_mut(),

@@ -68,7 +68,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
 use crate::vehicle::maintenance;
-use crate::vehicle::viewport::update_viewport;
+use crate::vehicle::viewport::{update_position_and_viewport, update_viewport};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehState;
 use crate::vehicle_base::VehicleRecord;
@@ -512,7 +512,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
     /// `u->UpdatePositionAndViewport()`.
     fn update_position_and_viewport(&self, u: VehicleRef) {
-        Self::call(|| self.vs.update_position_and_viewport(u, || self.dims()));
+        Self::call(|| update_position_and_viewport(u, || self.dims()));
     }
     /// `v->UpdateDeltaXY()`.
     fn update_delta_xy(&self, v: Vehicle) {

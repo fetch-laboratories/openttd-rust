@@ -88,7 +88,7 @@ fn a_map_without_a_company_is_kept_only_if_the_callback_gives_it_whole() {
     // The answer, the map, and whether the vehicle keeps it.
     for (answer, map, kept) in [
         (0x4000, PALETTE_RECOLOUR_START, false),
-        (0x4000 | 900, 900, false),
+        (0x4000 + 900, 900, false),
         (CALLBACK_FAILED, PALETTE_RECOLOUR_START, false),
         (900, 900, true),
     ] {

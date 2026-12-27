@@ -186,7 +186,8 @@ fn on_new_calendar_day(s: &SchedulerServices, v: VehicleRef) {
             s.shared(),
         ),
         VehicleType::VEH_ROAD => road::on_new_calendar_day(v, s.road()),
-        VehicleType::VEH_SHIP => ship_control::on_new_calendar_day(v, s.vehicle()),
+        // `Ship::OnNewCalendarDay`: calendar day handler.
+        VehicleType::VEH_SHIP => super::maintenance::age_vehicle(v, s.vehicle()),
         VehicleType::VEH_AIRCRAFT => {
             aircraft::on_new_calendar_day(s.aircraft(), aircraft::Vehicle::of(v));
         }

@@ -30,6 +30,7 @@ use crate::game_state::GameState;
 use crate::geometry_type::Rect;
 use crate::gfx_type::DrawPixelInfo;
 use crate::landscape::remap_coords;
+use crate::map_func::Map;
 use crate::math::is_inside_mm;
 use crate::sprite::Coord3D;
 use crate::sprites::{PAL_NONE, PALETTE_CRASH};
@@ -50,19 +51,24 @@ use crate::zoom_func::scale_by_zoom;
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
 use std::ptr;
 
+/// `ZOOM_BASE_SHIFT`, as the hash shifts by it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original adds the `uint` ZOOM_BASE_SHIFT, which is 2"
+)]
+const ZOOM_SHIFT: u8 = ZOOM_BASE_SHIFT as u8;
+
 // Number of bits in the hash to use from each vehicle coord
-const GEN_HASHX_BITS: u32 = 6;
-const GEN_HASHY_BITS: u32 = 6;
+const GEN_HASHX_BITS: u8 = 6;
+const GEN_HASHY_BITS: u8 = 6;
 
 // Size of each hash bucket
-const GEN_HASHX_BUCKET_BITS: u32 = 7;
-const GEN_HASHY_BUCKET_BITS: u32 = 6;
+const GEN_HASHX_BUCKET_BITS: u8 = 7;
+const GEN_HASHY_BUCKET_BITS: u8 = 6;
 
 // Maximum size until hash repeats
-const GEN_HASHX_SIZE: u32 =
-    1 << (GEN_HASHX_BUCKET_BITS + GEN_HASHX_BITS + ZOOM_BASE_SHIFT.cast_unsigned());
-const GEN_HASHY_SIZE: u32 =
-    1 << (GEN_HASHY_BUCKET_BITS + GEN_HASHY_BITS + ZOOM_BASE_SHIFT.cast_unsigned());
+const GEN_HASHX_SIZE: u32 = 1 << (GEN_HASHX_BUCKET_BITS + GEN_HASHX_BITS + ZOOM_SHIFT);
+const GEN_HASHY_SIZE: u32 = 1 << (GEN_HASHY_BUCKET_BITS + GEN_HASHY_BITS + ZOOM_SHIFT);
 
 // Increments to reach next bucket in hash table
 const GEN_HASHX_INC: u32 = 1;
@@ -84,14 +90,20 @@ static VEHICLE_VIEWPORT_HASH: GameState<[*mut VehicleRecord; TOTAL_HASH_SIZE]> =
 
 /// Compute hash for vehicle coord
 fn get_viewport_hash_x(x: i32) -> u32 {
-    const SHIFT: u8 = GEN_HASHX_BUCKET_BITS as u8 + ZOOM_BASE_SHIFT as u8;
-    gb(x.cast_unsigned(), SHIFT, GEN_HASHX_BITS as u8)
+    gb(
+        x.cast_unsigned(),
+        GEN_HASHX_BUCKET_BITS + ZOOM_SHIFT,
+        GEN_HASHX_BITS,
+    )
 }
 
 /// Compute hash for vehicle coord
 fn get_viewport_hash_y(y: i32) -> u32 {
-    const SHIFT: u8 = GEN_HASHY_BUCKET_BITS as u8 + ZOOM_BASE_SHIFT as u8;
-    gb(y.cast_unsigned(), SHIFT, GEN_HASHY_BITS as u8) << GEN_HASHX_BITS
+    gb(
+        y.cast_unsigned(),
+        GEN_HASHY_BUCKET_BITS + ZOOM_SHIFT,
+        GEN_HASHY_BITS,
+    ) << GEN_HASHX_BITS
 }
 
 /// `&_vehicle_viewport_hash[hash]`.
@@ -336,6 +348,15 @@ pub(crate) fn update_viewport(
     if force_update || sprite_has_changed {
         update_place_on_viewport(v, true);
     }
+}
+
+/// `v->UpdatePositionAndViewport()`: update the position of the vehicle, and update the viewport.
+/// `map` gives the entry's map, which only the position update reads.
+pub(crate) fn update_position_and_viewport(v: VehicleRef, map: impl FnOnce() -> Map) {
+    if v.r#type() != VehicleType::VEH_EFFECT {
+        super::occupancy::update_position(v, map());
+    }
+    update_place_on_viewport(v, true);
 }
 
 /// `Vehicle::MarkAllViewportsDirty`: marks viewports dirty where the vehicle's image is. Returns

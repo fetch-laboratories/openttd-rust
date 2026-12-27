@@ -991,24 +991,6 @@ pub(crate) fn close_viewport(vp: Option<ViewportRef>) {
     with_open_viewports(|open| open.viewports.retain(|&open| open != vp.as_ptr()));
 }
 
-/// `MarkAllViewportsDirty`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_mark_all_viewports_dirty(
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-) -> u8 {
-    mark_all_viewports_dirty(Rect {
-        left,
-        top,
-        right,
-        bottom,
-    })
-    .into()
-}
-
 /// `MarkTileDirtyByTile(tile)`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

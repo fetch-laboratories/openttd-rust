@@ -469,11 +469,6 @@ pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
     crate::vehicle_effect::update_visual_effect(t.vs, t.ss, v.v, true);
 }
 
-/// `Ship::OnNewCalendarDay`: calendar day handler.
-pub(crate) fn on_new_calendar_day(v: VehicleRef, vs: &VehicleServices) {
-    maintenance::age_vehicle(v, vs);
-}
-
 /// `Ship::Tick`, for the scheduler's dispatch over a live ship and the kept export.
 pub(crate) fn scheduler_tick(v: VehicleRef, vs: &VehicleServices, shared: &Services) -> bool {
     tick(&Tables::new(vs, shared), Ship::of(v))

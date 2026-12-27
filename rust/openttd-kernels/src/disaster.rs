@@ -86,6 +86,7 @@ use crate::track_func::track_status_to_track_bits;
 use crate::track_type::TrackBits;
 use crate::transport_type::TransportType;
 use crate::vehicle::scheduler::SchedulerServices;
+use crate::vehicle::viewport::update_position_and_viewport;
 use crate::vehicle::{VehicleRef, VehicleServices, get_direction_towards, get_new_vehicle_pos};
 use crate::vehicle_base::{VehState, VehStates, is_ground_vehicle};
 use crate::vehicle_type::{VehicleID, VehicleType};
@@ -293,11 +294,6 @@ impl<'a> Tables<'a> {
         aircraft::get_aircraft_flight_level_bounds(self.aircraft(), v, Some(&mut z_pos), None);
         v.set_z_pos(z_pos);
     }
-    /// `v->UpdatePositionAndViewport()`.
-    fn update_position_and_viewport(&self, v: VehicleRef, world: &World<'_>) {
-        self.vehicles
-            .update_position_and_viewport(v, || world.dimensions);
-    }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
     fn play_explosion(v: VehicleRef) {
         if settings_client().sound.disaster.get() {
@@ -480,7 +476,7 @@ fn disaster_vehicle_new(
     this.set_state(0);
 
     update_image(this);
-    t.update_position_and_viewport(v, &world);
+    update_position_and_viewport(v, || world.dimensions);
     this
 }
 
@@ -499,7 +495,7 @@ fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32
     v.set_tile(world.dimensions.tile_virt_xy(x as u32, y as u32));
 
     update_image(this);
-    t.update_position_and_viewport(v, &world);
+    update_position_and_viewport(v, || world.dimensions);
 
     if let Some(u) = this.next() {
         let max_x = (world.dimensions.max_x() * TILE_SIZE) as i32;
@@ -517,13 +513,13 @@ fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32
         u.v.set_direction(v.direction());
 
         update_image(u);
-        t.update_position_and_viewport(u.v, &world);
+        update_position_and_viewport(u.v, || world.dimensions);
 
         if let Some(u) = u.next() {
             u.v.set_x_pos(x);
             u.v.set_y_pos(y);
             u.v.set_z_pos(z.wrapping_add(ROTOR_Z_OFFSET));
-            t.update_position_and_viewport(u.v, &world);
+            update_position_and_viewport(u.v, || world.dimensions);
         }
     }
 }
@@ -1013,7 +1009,7 @@ fn disaster_tick_helicopter_rotors(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     }
     v.v.set_first_sprite(cur_image);
 
-    t.update_position_and_viewport(v.v, &t.world());
+    update_position_and_viewport(v.v, || t.world().dimensions);
 
     true
 }

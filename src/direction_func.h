@@ -71,23 +71,6 @@ inline DiagDirection ReverseDiagDir(DiagDirection d)
 }
 
 /**
- * Convert a Direction to a DiagDirection.
- *
- * This function can be used to convert the 8-way Direction to
- * the 4-way DiagDirection. If the direction cannot be mapped its
- * "rounded clockwise". So DIR_N becomes DIAGDIR_NE.
- *
- * @param dir The direction to convert
- * @return The resulting DiagDirection, maybe "rounded clockwise".
- */
-inline DiagDirection DirToDiagDir(Direction dir)
-{
-	assert(IsValidDirection(dir));
-	return (DiagDirection)(dir >> 1);
-}
-
-
-/**
  * Select the other axis as provided.
  *
  * This is basically the not-operator for the axis.
@@ -134,18 +117,6 @@ inline DiagDirection AxisToDiagDir(Axis a)
 {
 	assert(IsValidAxis(a));
 	return (DiagDirection)(2 - a);
-}
-
-/**
- * Checks if a given Direction is diagonal.
- *
- * @param dir The given direction.
- * @return True if the direction is diagonal.
- */
-inline bool IsDiagonalDirection(Direction dir)
-{
-	assert(IsValidDirection(dir));
-	return (dir & 1) != 0;
 }
 
 #endif /* DIRECTION_FUNC_H */
