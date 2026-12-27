@@ -83,6 +83,43 @@ struct FindTrainOnTrackInfo {
     best: Handle,
 }
 
+/// `GetReservedTrackbits`: get the reserved trackbits for any tile, regardless of type.
+/// Returns `TRACK_BIT_NONE` on nothing reserved or a tile without rail.
+pub(crate) fn get_reserved_trackbits(w: &World<'_>, t: TileIndex) -> TrackBits {
+    match w.kind(t) {
+        TileType::MP_RAILWAY => {
+            if w.is_rail_depot(t) {
+                return w.get_depot_reservation_track_bits(t);
+            }
+            if w.is_plain_rail(t) {
+                return w.get_rail_reservation_track_bits(t);
+            }
+        }
+        TileType::MP_ROAD => {
+            if w.is_level_crossing(t) {
+                return w.get_crossing_reservation_track_bits(t);
+            }
+        }
+        TileType::MP_STATION => {
+            if w.has_station_rail(t) {
+                return w.get_station_reservation_track_bits(t);
+            }
+        }
+        TileType::MP_TUNNELBRIDGE => {
+            if w.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL {
+                return w.get_tunnel_bridge_reservation_track_bits(t);
+            }
+        }
+        _ => {}
+    }
+    TrackBits::TRACK_BIT_NONE
+}
+
+/// `HasReservedTracks`: check whether some of tracks is reserved on a tile.
+pub(crate) fn has_reserved_tracks(w: &World<'_>, tile: TileIndex, tracks: TrackBits) -> bool {
+    get_reserved_trackbits(w, tile) & tracks != TrackBits::TRACK_BIT_NONE
+}
+
 /// Context of the PBS routines: the service table of one synchronous native
 /// entry. The tables it names have process lifetime and hold operations, no
 /// world borrows.
@@ -110,42 +147,14 @@ impl<'a> Pbs<'a> {
         self.0.assertions
     }
 
-    /// Get the reserved trackbits for any tile, regardless of type.
-    /// Returns `TRACK_BIT_NONE` on nothing reserved or a tile without rail.
+    /// [`get_reserved_trackbits`], for a caller without the map view.
     pub(crate) fn get_reserved_trackbits(self, t: TileIndex) -> TrackBits {
-        let w = World::new(self.shared());
-        match w.kind(t) {
-            TileType::MP_RAILWAY => {
-                if w.is_rail_depot(t) {
-                    return w.get_depot_reservation_track_bits(t);
-                }
-                if w.is_plain_rail(t) {
-                    return w.get_rail_reservation_track_bits(t);
-                }
-            }
-            TileType::MP_ROAD => {
-                if w.is_level_crossing(t) {
-                    return w.get_crossing_reservation_track_bits(t);
-                }
-            }
-            TileType::MP_STATION => {
-                if w.has_station_rail(t) {
-                    return w.get_station_reservation_track_bits(t);
-                }
-            }
-            TileType::MP_TUNNELBRIDGE => {
-                if w.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL {
-                    return w.get_tunnel_bridge_reservation_track_bits(t);
-                }
-            }
-            _ => {}
-        }
-        TrackBits::TRACK_BIT_NONE
+        get_reserved_trackbits(&World::new(self.shared()), t)
     }
 
-    /// `HasReservedTracks`: check whether some of tracks is reserved on a tile.
+    /// [`has_reserved_tracks`], for a caller without the map view.
     pub(crate) fn has_reserved_tracks(self, tile: TileIndex, tracks: TrackBits) -> bool {
-        self.get_reserved_trackbits(tile) & tracks != TrackBits::TRACK_BIT_NONE
+        has_reserved_tracks(&World::new(self.shared()), tile, tracks)
     }
 
     /// Set the reservation for a complete station platform, starting at `start`

@@ -27,7 +27,7 @@ use crate::movement::{self, get_rail_foundation};
 use crate::newgrf_commons::TileContext;
 use crate::newgrf_railtype::{get_custom_rail_sprite, get_custom_signal_sprite};
 use crate::openttd::{DisplayOptions, GameMode};
-use crate::pbs::Pbs;
+use crate::pbs::has_reserved_tracks;
 use crate::rail::{
     RailFenceOffset, RailTrackOffset, RailTypeFlag, RailTypeInfoRef, RailTypeSpriteGroup,
     get_rail_type_info,
@@ -56,7 +56,7 @@ use crate::sprites::{
 };
 use crate::table::track_land::{DEPOT_GFX_TABLE, DEPOT_INVISIBLE_GFX_TABLE};
 use crate::tile_cmd::TileInfo;
-use crate::tile_type::{TILE_SIZE, TileIndex};
+use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
 use crate::track_func::corner_to_track_bits;
 use crate::track_type::{Track, TrackBits};
 use crate::transparency::{TransparencyOption, is_displayed, is_invisibility_set};
@@ -64,6 +64,9 @@ use crate::tunnelbridge_cmd::draw_bridge_middle;
 use crate::viewport::sprites::{add_sortable_sprite_to_draw, draw_ground_sprite, draw_tile_ground};
 use crate::viewport_type::BB_HEIGHT_UNDER_BRIDGE;
 use crate::water_cmd::draw::draw_shore_tile;
+
+/// `(int)TILE_HEIGHT`.
+const HEIGHT: i32 = TILE_HEIGHT.cast_signed();
 
 /// `SignalOffsets`: enum holding the signal offset in the sprite sheet according to the side it is
 /// representing.
@@ -716,7 +719,7 @@ fn draw_upper_halftile_overlay(
 
     draw_track_sprite(piece(ground, offset), PAL_NONE, ti, fake_slope);
     if settings_client().gui.show_track_reservation.get()
-        && Pbs::acquire(world.shared).has_reserved_tracks(ti.tile, track)
+        && has_reserved_tracks(world, ti.tile, track)
     {
         draw_track_sprite(piece(overlay, offset), PALETTE_CRASH, ti, fake_slope);
     }
@@ -864,6 +867,11 @@ fn draw_reserved_track(ti: &TileInfo, pbs: TrackBits, rti: RailTypeInfoRef) {
         };
         draw_tile_ground(image, PALETTE_CRASH);
     };
+    let corner = |sprite, s| {
+        let raised = ti.tileh & s != Slope::SLOPE_FLAT;
+        let y = if raised { -HEIGHT } else { 0 };
+        draw_ground_sprite(sprite, PALETTE_CRASH, None, Point { x: 0, y });
+    };
     if has_any(pbs, TrackBits::TRACK_BIT_X) {
         straight(rti.single_x());
     }
@@ -871,16 +879,16 @@ fn draw_reserved_track(ti: &TileInfo, pbs: TrackBits, rti: RailTypeInfoRef) {
         straight(rti.single_y());
     }
     if has_any(pbs, TrackBits::TRACK_BIT_UPPER) {
-        draw_track_sprite(rti.single_n(), PALETTE_CRASH, ti, Slope::SLOPE_N);
+        corner(rti.single_n(), Slope::SLOPE_N);
     }
     if has_any(pbs, TrackBits::TRACK_BIT_LOWER) {
-        draw_track_sprite(rti.single_s(), PALETTE_CRASH, ti, Slope::SLOPE_S);
+        corner(rti.single_s(), Slope::SLOPE_S);
     }
     if has_any(pbs, TrackBits::TRACK_BIT_LEFT) {
-        draw_track_sprite(rti.single_w(), PALETTE_CRASH, ti, Slope::SLOPE_W);
+        corner(rti.single_w(), Slope::SLOPE_W);
     }
     if has_any(pbs, TrackBits::TRACK_BIT_RIGHT) {
-        draw_track_sprite(rti.single_e(), PALETTE_CRASH, ti, Slope::SLOPE_E);
+        corner(rti.single_e(), Slope::SLOPE_E);
     }
 }
 
@@ -906,14 +914,13 @@ fn draw_upper_halftile(
     draw_ground_sprite(image, pal, sub, Point::default());
 
     if is_reservation_shown()
-        && Pbs::acquire(world.shared)
-            .has_reserved_tracks(tile, corner_to_track_bits(halftile_corner))
+        && has_reserved_tracks(world, tile, corner_to_track_bits(halftile_corner))
     {
         /// `_corner_to_track_sprite`.
         static CORNER_TO_TRACK_SPRITE: [u8; 4] = [3, 1, 2, 0];
         let track = CORNER_TO_TRACK_SPRITE[usize::from(halftile_corner.to_underlying())];
         let sprite = u32::from(track) + rti.single_n();
-        draw_ground_sprite(sprite, PALETTE_CRASH, None, Point { x: 0, y: -8 });
+        draw_ground_sprite(sprite, PALETTE_CRASH, None, Point { x: 0, y: -HEIGHT });
     }
 }
 
