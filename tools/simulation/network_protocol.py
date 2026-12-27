@@ -11,10 +11,11 @@ import threading
 import time
 import zlib
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer, network_talk
+from . import core, multiplayer, network_map, network_talk
 from .console_adapter import RESOLVER_ORDER, console_adapter
 
 NAME = "network-protocol-loopback"
@@ -61,6 +62,7 @@ class Summary(TypedDict):
     command_payloads: list[str]
     callbacks: int
     game_info: list[str]
+    map: network_map.Observed
     replayed: int
     refused: list[str]
     rejected: str
@@ -120,6 +122,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_Z25GetRustNetworkTcpServicesv"
             if candidate
             else "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
+            "pthread_setname_np",
             *RESOLVER_ORDER,
         ),
         replace_objects=replaced,
@@ -258,21 +261,21 @@ class Peer:
                 f"last line: {self.last()}"
             )
 
-    def release(self) -> None:
-        """Release the held map. The FIFO opens without blocking, retried until
-        the step limit, so a joiner that died cannot hold the session."""
+    def release(self, held: str = "map") -> None:
+        """Release the held map, or save. The FIFO opens without blocking, retried until
+        the step limit, so a peer that died cannot hold the session."""
         deadline = time.monotonic() + self.step
         while True:
             try:
                 handle = os.open(
-                    self.folder / "map-release", os.O_WRONLY | os.O_NONBLOCK
+                    self.folder / f"{held}-release", os.O_WRONLY | os.O_NONBLOCK
                 )
                 break
             except OSError as error:
-                # ENXIO: the joiner has not opened its end, or never will.
+                # ENXIO: the peer has not opened its end, or never will.
                 if error.errno != errno.ENXIO or time.monotonic() >= deadline:
                     raise StepExpired(
-                        f"{self.folder.name}: map release not read within "
+                        f"{self.folder.name}: {held} release not read within "
                         f"{self.step} s ({error.strerror}); last line: {self.last()}"
                     ) from None
                 time.sleep(0.05)
@@ -314,6 +317,8 @@ def start(
                         + ("issuer" if mode == "hold" else mode),
                         "participate_survey": "no",
                         "max_commands_in_queue": "128",
+                        # A client whose map the scenario holds must not time out.
+                        "max_download_time": "32000",
                         "client_secret_key": multiplayer.AUTH_SECRET,
                     },
                 },
@@ -335,6 +340,8 @@ def start(
     if mode == "hold":
         (folder / "hold-map").touch()
         os.mkfifo(folder / "map-release")
+    if mode == "server":
+        os.mkfifo(folder / "save-release")
     arguments = (
         ["-D", "-g", str(source)]
         if mode == "server"
@@ -500,9 +507,9 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     if replayed < 8:
         raise RuntimeError("missing commands accumulated while the joiner held its map")
     welcomes = [struct.unpack_from("<I", data, 1)[0] for data in packets(issuer, 16)]
-    if len(welcomes) != 2 or welcomes[0] == welcomes[1]:
+    if len(welcomes) != 3 or len(set(welcomes)) != 3:
         raise RuntimeError("reconnect did not allocate a fresh client identity")
-    if len(packets(server, 40)) < 3 or rejected != bytes((4, 0, 3, 7)):
+    if len(packets(server, 40)) < 6 or rejected != bytes((4, 0, 3, 7)):
         raise RuntimeError("quit or invalid-admission reason differs")
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
@@ -527,6 +534,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": len(callbacks),
         "game_info": [],
+        "map": network_map.observe(server, (issuer, 3), (joiner, 2)),
         "replayed": replayed,
         "refused": refused_lines(issuer),
         "rejected": rejected.hex(),
@@ -647,8 +655,9 @@ def enter(server: Peer, command: str) -> None:
 
 
 def finish_server(server: Peer) -> None:
-    """Let the server see every client quit, and then exit."""
-    server.wait("Receive_CLIENT_QUIT()", 3)
+    """Let the server see every client quit, and then exit. It logs no quit of the one that
+    left during its download."""
+    server.wait("Receive_CLIENT_QUIT()", 5)
     enter(server, "exit")
     if server.exited("its exit command") != 0:
         raise RuntimeError("server exit failed")
@@ -675,43 +684,19 @@ def session(
     client_role = "candidate" if server_role == "reference" else "reference"
     try:
         with core.game_slot():
-            server = start(
-                binaries[server_role],
-                folder / "server",
-                source,
-                host,
-                port,
-                "server",
-                timeout,
-                env,
+            launch = partial(
+                start, source=source, host=host, port=port, timeout=timeout, env=env
             )
+            server = launch(binaries[server_role], folder / "server", mode="server")
             peers.append(server)
             server.wait("NET574 ready server")
             server.wait("NET574 allowed")
             found = observe_discovery(server, host, port)
-            issuer = start(
-                binaries[client_role],
-                folder / "issuer",
-                source,
-                host,
-                port,
-                "issuer",
-                timeout,
-                env,
-            )
+            issuer = launch(binaries[client_role], folder / "issuer", mode="issuer")
             peers.append(issuer)
             issuer.wait("NET574 ready issuer", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", failure=JOIN_FAILURE)
-            joiner = start(
-                binaries[client_role],
-                folder / "joiner",
-                source,
-                host,
-                port,
-                "hold",
-                timeout,
-                env,
-            )
+            joiner = launch(binaries[client_role], folder / "joiner", mode="hold")
             peers.append(joiner)
             # Decrypted SERVER_MAP_DONE, before its handler runs.
             joiner.wait(" 23 17", failure=JOIN_FAILURE)
@@ -726,6 +711,10 @@ def session(
             reconnect(issuer)
             issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
+            network_map.leave(
+                peers,
+                lambda: launch(binaries[client_role], folder / "leaver", mode="leaver"),
+            )
             talk = network_talk.Talk(server, issuer, joiner)
             talk.before()
             enter(server, "unpause")
@@ -736,8 +725,7 @@ def session(
             joiner.finish()
             finish_server(server)
             summary = observe(peers, rejected, source)
-            summary["game_info"] = check_discovery(server, found)
-            summary["said"] = talk.said
+            summary |= {"game_info": check_discovery(server, found), "said": talk.said}
     except Exception as error:
         raise failure(error, peers) from error
     except BaseException:
@@ -804,6 +792,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         "command_payloads",
         "callbacks",
         "game_info",
+        "map",
         "refused",
         "rejected",
         "rng",

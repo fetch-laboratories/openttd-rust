@@ -15,6 +15,7 @@
 #include "timer/timer.h"
 #include "timer/timer_game_realtime.h"
 #include "timer/timer_game_tick.h"
+#include "timer/timer_window.h"
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
@@ -33,7 +34,12 @@ static void ObservePacket(NetworkTCPSocketHandler *socket, Packet *packet)
 	Packet copy(*packet);
 	std::vector<uint8_t> payload(copy.RemainingBytesToTransfer());
 	for (auto &byte : payload) byte = copy.Recv_uint8();
-	if (payload.empty() || payload[0] == PACKET_SERVER_MAP_DATA) return;
+	if (payload.empty()) return;
+	if (payload[0] == PACKET_SERVER_MAP_DATA) {
+		/* The builds compress differently, so the bytes themselves are not compared. */
+		fmt::print(stderr, "NET574 data {} {}\n", game->client_id, payload.size() - 1);
+		return;
+	}
 	std::string hex;
 	for (auto byte : payload) fmt::format_to(std::back_inserter(hex), "{:02x}", byte);
 	fmt::print(stderr, "NET574 packet {} {} {} {} {}\n", _network_server, game->client_id, _frame_counter, payload[0], hex);
@@ -81,6 +87,20 @@ extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCos
 	__real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(cmd, result, tile);
 }
 
+/** Hold a save thread before its body where the file hold-save asks for it, once for each such file. */
+extern "C" int __real_pthread_setname_np(pthread_t, const char *);
+extern "C" int __wrap_pthread_setname_np(pthread_t thread, const char *name)
+{
+	int result = __real_pthread_setname_np(thread, name);
+	if (std::string_view(name) == "ottd:savegame" && std::remove("hold-save") == 0) {
+		fmt::print(stderr, "NET574 save held\n");
+		std::ifstream release("save-release");
+		std::string line;
+		if (!std::getline(release, line) || line != "release") std::abort();
+	}
+	return result;
+}
+
 /** Whether the company's allow list holds the key. */
 static bool CompanyAllows(const Company *c, std::string_view key)
 {
@@ -91,7 +111,8 @@ static bool CompanyAllows(const Company *c, std::string_view key)
 #endif
 }
 
-static IntervalTimer<TimerGameRealtime> control_timer({std::chrono::milliseconds{1}, TimerGameRealtime::ALWAYS}, [](auto) {
+static void RunControl()
+{
 	if (!armed) return;
 	if (awaiting_key && CompanyAllows(Company::Get(CompanyID{0}), std::getenv("OPENTTD_PROTOCOL_KEY"))) {
 		awaiting_key = false;
@@ -108,7 +129,10 @@ static IntervalTimer<TimerGameRealtime> control_timer({std::chrono::milliseconds
 		IConsoleCmdExec(action);
 	}
 	fmt::print(stderr, "NET574 action {}\n", action);
-});
+}
+static IntervalTimer<TimerGameRealtime> control_timer({std::chrono::milliseconds{1}, TimerGameRealtime::ALWAYS}, [](auto) { RunControl(); });
+/* The game's clocks stand still in the menu, where a client waits for its map. */
+static IntervalTimer<TimerWindow> menu_timer(std::chrono::milliseconds{1}, [](auto) { if (_game_mode == GM_MENU) RunControl(); });
 
 static IntervalTimer<TimerGameTick> stop_timer({TimerGameTick::NONE, 1}, [](auto) {
 	if (!armed || saved || !_networking || (!_network_server && !MyClient::IsConnected()) || TimerGameTick::counter < stop_tick) return;
