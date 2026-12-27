@@ -30,7 +30,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, newgrf_drawing, preload
+from . import core, files, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines
@@ -215,6 +215,11 @@ def pause(label: str, rounds: int) -> Step:
     return Step(label, f"wait {rounds}", (), (), rounds)
 
 
+def close(label: str, wait: int = 10) -> Step:
+    """Close the game's window."""
+    return Step(label, "quit", (), ("quit",), wait)
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -240,6 +245,16 @@ class Script:
     files: Mapping[str, str] = field(default_factory=dict)
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # Whether the game loads the save, or else starts at the title screen.
+    loads: bool = True
+    # Whether a last step closes the window; otherwise the last of `steps` ends the game.
+    closes: bool = True
+    # Whether the original ends without an exit save.
+    saveless: bool = False
+    # Whether the title screen shows the revision of the build, which no two share.
+    shows_revision: bool = False
+    # The files beside the game's binary that it has to do without.
+    without: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -1367,15 +1382,43 @@ industry_list = CTRL+SHIFT+J
             *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
         ),
     ),
+    # The title screen asks nothing before the game ends.
+    "gui-close-title": Script(
+        "32bpp-anim", (), loads=False, saveless=True, shows_revision=True
+    ),
+    # A game asks, unless it saves itself, as every other script has it do.
+    "gui-close-game": Script(
+        "32bpp-anim",
+        (
+            close("close the window for the first time"),
+            click("the question: answer no", 270, 260),
+            close("close the window for the second time"),
+            unseen(click("the question: answer yes", 367, 260)),
+        ),
+        settings={"gui": {"autosave_on_exit": "false"}},
+        closes=False,
+        saveless=True,
+    ),
+    # Without a graphics set the game asks whether to download one.
+    "gui-bootstrap": Script(
+        "32bpp-anim",
+        (unseen(click("the question: answer no", 395, 267)),),
+        loads=False,
+        closes=False,
+        saveless=True,
+        without=files.GRAPHICS_SETS,
+    ),
 }
 
 
 def steps(name: str) -> list[Step]:
     """The scenario's steps between the two that every script has."""
+    script = SCRIPTS[name]
+    loaded = "the save is loaded" if script.loads else "the game has started"
     return [
-        Step("the save is loaded", "enter", (), ("enter", "motion 320 240"), LOADING),
-        *SCRIPTS[name].steps,
-        Step("the window is closed", "quit", (), ("quit",), 1, visible=False),
+        Step(loaded, "enter", (), ("enter", "motion 320 240"), LOADING),
+        *script.steps,
+        *([unseen(close("the window is closed", 1))] if script.closes else []),
     ]
 
 
@@ -1401,9 +1444,10 @@ def scenarios(soak: bool) -> list[Scenario]:
     return [
         {
             "name": name,
-            "kind": "save",
+            "kind": "save" if script.loads else "title",
             "gui": name,
-            "save": str(script.save),
+            **({"save": str(script.save)} if script.loads else {}),
+            **({"saveless": True} if script.saveless else {}),
             "save_config": True,
             "video": "-vsdl:no_threads",
             "ticks": 1,
@@ -1424,14 +1468,30 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     ]
     if sanitized():
         libraries.insert(0, preload.address_sanitizer(job.env))
-    save = comparable_save(scenario, job)
-    if SCRIPTS[scenario["gui"]].newgrf_lookups:
-        save = newgrf_drawing.lookup_save(save, save.parent)
-    return {
-        **scenario,
-        "save": str(save),
-        "preload": ":".join(libraries),
-    }
+    script = SCRIPTS[scenario["gui"]]
+    prepared: Scenario = {**scenario, "preload": ":".join(libraries)}
+    if script.without:
+        folder = job.out / scenario["name"] / "runtime"
+        prepared["executables"] = {
+            role: runtime_without(script.without, folder / role, job, role)
+            for role in job.binaries
+        }
+    if script.loads:
+        save = comparable_save(scenario, job)
+        if script.newgrf_lookups:
+            save = newgrf_drawing.lookup_save(save, save.parent)
+        prepared["save"] = str(save)
+    return prepared
+
+
+def runtime_without(
+    without: tuple[str, ...], folder: Path, job: core.Job, role: str
+) -> Path:
+    """A link to the role's binary, in a folder that lacks some files of the build."""
+    folder.mkdir(parents=True)
+    files.bring_along(job.builds[role], folder, without)
+    (folder / "openttd").symlink_to(job.binaries[role])
+    return folder / "openttd"
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -1695,7 +1755,9 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     reference, candidate = run["dir"].parent / "reference", run["dir"]
     if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:
         return  # There is nothing complete to compare with.
-    parts = {"frames": frame_problem(name, reference, candidate)}
+    parts: dict[str, str | None] = {}
+    if not SCRIPTS[name].shows_revision:
+        parts["frames"] = frame_problem(name, reference, candidate)
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
             command_lines(reference), command_lines(candidate)
@@ -1758,7 +1820,8 @@ def main() -> int:
         job = core.Job({"reference": binary}, {"reference": build}, out, 300, env)
         found = next(s for s in scenarios(False) if s["name"] == name)
         scenario = prepare(found, job, cast(Result, {}))
-        run = job.reference(scenario, out / "run")
+        executable = scenario.get("executables", {}).get("reference")
+        run = job.reference(scenario, out / "run", executable=executable)
     print(f"exit {run['exit']} after {run['seconds']} s")
     if run["exit"] != 0:
         print("\n".join(run["log"][-5:]))

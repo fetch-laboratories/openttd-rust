@@ -143,7 +143,8 @@ def write_config(scenario: Scenario, build: Path, run_dir: Path) -> None:
     if "savegame_format" not in scenario.get("settings", {}).get("misc", {}):
         text = set_option(text, "misc", "savegame_format = none")
     # The null video driver writes save/autosave/exit.sav when it stops.
-    text = set_option(text, "gui", "autosave_on_exit = true")
+    if "autosave_on_exit" not in scenario.get("settings", {}).get("gui", {}):
+        text = set_option(text, "gui", "autosave_on_exit = true")
     (run_dir / "openttd.cfg").write_text(text)
 
 
@@ -410,6 +411,8 @@ def prepare_game(
         ]
     elif scenario["kind"] == "regression":
         game = ["-g", f"ai/{scenario['test']}/test.sav", "-d", "script=2", "-Q"]
+    elif scenario["kind"] == "title":
+        game = []
     else:
         game = ["-g", "-G", str(scenario["seed"])]
     for module in hook_modules(scenario, "game_args"):

@@ -59,6 +59,14 @@ def setting_problems(scenario: Scenario, runs: Mapping[Role, Run]) -> list[str]:
     return problems
 
 
+def exit_save_problems(
+    scenario: Scenario, mode: Mode, exits: list[Path | None]
+) -> list[str]:
+    if scenario.get("saveless"):
+        return [f"{mode}: an exit save was written"] if any(exits) else []
+    return [] if all(exits) else [f"{mode}: an exit save is missing"]
+
+
 def run_scenario(
     scenario: Scenario,
     binaries: dict[str, Path],
@@ -188,8 +196,7 @@ def run_scenario(
                 )
                 if warning:
                     result["problems"].append(f"{mode}: {role} logged {warning!r}")
-            if not all(exits):
-                result["problems"].append(f"{mode}: an exit save is missing")
+            result["problems"] += exit_save_problems(scenario, mode, exits)
             periodic = [
                 [p.name for p in runs[role]["snapshots"] if p.name != "exit.sav"]
                 for role in ("reference", "candidate")
