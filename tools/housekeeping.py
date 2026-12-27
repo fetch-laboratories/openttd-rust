@@ -639,18 +639,15 @@ def worktree_refusal(
 
 
 def named(name: str, references: str) -> bool:
-    """Whether the text names the folder: a T3 name anywhere, and one that is also a
-    plain word only within a path."""
-    whole = re.escape(name)
-    if re.fullmatch(r"[A-Za-z]+", name):
-        return bool(re.search(rf"/{whole}(?![\w.-])", references))
-    return bool(re.search(rf"(?<![\w.-]){whole}(?![\w-])", references))
+    """Whether the text names the whole folder, alone or in a path. A name that is
+    also a plain word counts only in a path or marked as code."""
+    before = r"[/`]" if re.fullmatch(r"[A-Za-z]+", name) else r"(?<![\w.-])"
+    return bool(re.search(rf"{before}{re.escape(name)}(?![\w-]|\.\w)", references))
 
 
 def retained_refusal(main: Path, path: Path, references: str) -> str | None:
     """Roadmap or issue references and retained evidence keep a worktree whole."""
-    # A whole folder name: `trial` is no reference to a folder in "a trial's end".
-    if named(path.name, references) or str(path) in references:
+    if named(path.name, references):
         return "referenced by roadmap or open issue/PR"
     local = main / ".local"
     deep = max(local.glob("deep/*/report.json"), default=None)

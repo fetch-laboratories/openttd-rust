@@ -222,6 +222,11 @@ class HousekeepingTests(unittest.TestCase):
         for name, text, kept in (
             ("trial", "a trial of the trials, trial by trial", False),
             ("trial", "see `/tmp/x/trial`.", True),
+            ("trial", "kept: /tmp/x/trial. And", True),
+            ("trial", "Keep the `trial` worktree", True),
+            ("trial", "/w/trial/.local", True),
+            ("trial", "/w/trial-longer, /w/trial.md and `trial-longer`", False),
+            ("t3-18", "/w/t3-18-longer", False),
             ("t3-18", "in t3-185c0669", False),
             ("t3-18", "in t3-18-b", False),
             ("t3-18", "kept: t3-18.", True),
