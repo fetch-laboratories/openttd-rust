@@ -123,7 +123,7 @@ Running since 2026-12-27 01:23 UTC; the state of each PR is in its status commen
 | --- | --- |
 | #1598, #1523 PR 2; #1600, #730 PR 2; #1447 PRs 3a and 7; #1448 PR 1; #1400 PR 2b (ends phase 4) | Being written, or in review |
 | Cadences | Platform passed at merge 415 ([52064554206](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52064554206)); next at 425. Stocktake taken at merge 418; next at 430. Housekeeping ran at 415 and 420 |
-| Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) is this interval's batch, dispatched; a new one opens at the next stocktake |
+| Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) is this interval's batch (#1605). [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects for the one after merge 430 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-418`, `.local/stocktake-418/`, `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
