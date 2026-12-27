@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Windows MSVC Rust builds (and deferred macOS arm64, ADR 0044) against cmake/Rust.cmake.
+"""Check Windows MSVC Rust builds against cmake/Rust.cmake.
 
 Rust consumers need WITH_RUST, the original assertion flags and (Windows) only
 the static release CRT; Windows refuses unsupported configurations; the archive
@@ -22,10 +22,8 @@ from windows_console import console_copy
 
 import migration
 
-# Consumer: compile source suffix and binary. Tools builds hold the first;
-# macOS (deferred under ADR 0044) game builds hold the first three.
+# Consumer: compile source suffix and binary. A generators-only build holds none.
 CONSUMERS = {
-    "settingsgen": ("/settingsgen/settingsgen.cpp", "src/settingsgen/settingsgen"),
     "game": ("/openttd.cpp", "openttd"),
     "tests": ("/tests/test_main.cpp", "openttd_test"),
     "abi": ("/migration/windows-abi.cpp", "openttd_rust_abi"),
@@ -181,9 +179,13 @@ def check_build(
             raise RuntimeError(
                 f"{log}: native libraries differ from the configure query"
             )
-    count = 1 if label == "tools" else 4 if windows else 3
-    commands = json.loads((build / "compile_commands.json").read_text())
-    for consumer, (suffix, binary) in list(CONSUMERS.items())[:count]:
+    count = 0 if label == "tools" else 3 if windows else 2
+    consumers = list(CONSUMERS.items())[:count]
+    # CMake writes no compile commands for a build that compiles no C++.
+    commands = (
+        json.loads((build / "compile_commands.json").read_text()) if consumers else []
+    )
+    for consumer, (suffix, binary) in consumers:
         matching = [
             entry["command"]
             for entry in commands
@@ -249,23 +251,11 @@ def freshness(out: Path, tools: Path, configuration: dict[str, Any]) -> None:
     stamp = tools / "rust-build-configuration.txt"
     original = stamp.read_bytes()
     changed = os.environ | {"CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "2"}
-    minimum = configuration["deployment_target"]
-    darwin = configuration["platform"] == "Darwin"
     for name in ("unchanged", "changed", "restored", "restored-unchanged"):
-        env = changed if name == "changed" and not darwin else None
-        expected = configuration
-        flags = []
-        if darwin:
-            # Cargo tracks profile flags itself; the deployment minimum also
-            # needs CMake's configuration dependency to invalidate the crate.
-            target = "12.0" if name == "changed" and minimum != "12.0" else minimum
-            if name == "changed" and target == minimum:
-                target = "11.0"
-            flags = [f"-DCMAKE_OSX_DEPLOYMENT_TARGET={target}"]
-            expected = configuration | {"deployment_target": target}
+        env = changed if name == "changed" else None
         before = archive.stat().st_mtime_ns
         for step, argv in (
-            ("configure", ["cmake", "-S", migration.ROOT, "-B", tools, *flags]),
+            ("configure", ["cmake", "-S", migration.ROOT, "-B", tools]),
             ("build", ["cmake", "--build", tools, "--target", "tools", "-j", "4"]),
         ):
             if run(argv, out / f"freshness-{name}-{step}.log", env).returncode:
@@ -278,7 +268,7 @@ def freshness(out: Path, tools: Path, configuration: dict[str, Any]) -> None:
             (current == original) == (name == "changed")
             or rebuilt == unchanged
             or successful != hashlib.sha256(current).hexdigest()
-            or migration.rust_configuration(tools) != expected
+            or migration.rust_configuration(tools) != configuration
         ):
             raise RuntimeError(f"Freshness {name}: stamp, rebuild or metadata is wrong")
 
@@ -288,11 +278,6 @@ def fresh_generators(out: Path, tools: Path, exe: str) -> None:
     shutil.rmtree(generated, ignore_errors=True)
     generated.mkdir()
     lang = migration.ROOT / "src/lang"
-    table = migration.ROOT / "src/table"
-    ini = re.findall(
-        r"\$\{CMAKE_CURRENT_SOURCE_DIR\}/(\w+\.ini)",
-        (table / "settings/CMakeLists.txt").read_text(),
-    )
     strgen: list[object] = [
         tools / f"src/strgen/strgen{exe}",
         "-s",
@@ -300,19 +285,14 @@ def fresh_generators(out: Path, tools: Path, exe: str) -> None:
         "-d",
         generated,
     ]
-    settingsgen: list[object] = [tools / f"src/settingsgen/settingsgen{exe}"]
-    settingsgen += ["-o", generated / "settings.h"]
-    settingsgen += ["-b", table / "settings.h.preamble"]
-    settingsgen += ["-a", table / "settings.h.postamble"]
     for name, argv in (
         ("strgen-header", strgen),
         ("strgen-english", [*strgen, lang / "english.txt"]),
         ("strgen-french", [*strgen, lang / "french.txt"]),
-        ("settingsgen", [*settingsgen, *(table / "settings" / name for name in ini)]),
     ):
         if run(argv, out / f"fresh-{name}.log").returncode:
             raise RuntimeError(f"Fresh {name} failed; see its log")
-    for name in ("strings.h", "english.lng", "french.lng", "settings.h"):
+    for name in ("strings.h", "english.lng", "french.lng"):
         if not (generated / name).is_file() or not (generated / name).stat().st_size:
             raise RuntimeError(f"Fresh generator output {name} is missing or empty")
 

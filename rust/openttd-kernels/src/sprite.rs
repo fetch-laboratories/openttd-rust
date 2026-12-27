@@ -1,9 +1,25 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The sprite-layout records of `sprite.h` and `core/geometry_type.hpp`, in their native layouts.
+//! The sprite-layout records of `sprite.h` and `core/geometry_type.hpp`, in their native layouts,
+//! and drawing them (`sprite.cpp`).
 //!
 //! C++ builds these records in its constant tables (`table/*.h`) and in the `NewGRF` sprite
 //! layouts Rust allocates; both languages read them in place.
-use crate::gfx_type::PalSpriteID;
+use crate::bitmath_func::{gb, has_bit};
+use crate::geometry_type::Point;
+use crate::gfx_func::screen::gui_zoom;
+use crate::gfx_func::sprites::draw_sprite;
+use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID, SpriteType};
+use crate::landscape::remap_coords;
+use crate::spritecache::get_sprite;
+use crate::sprites::{
+    PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, SPRITE_MASK,
+    SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
+};
+use crate::transparency::{TransparencyOption, is_invisibility_set, is_transparency_set};
+use crate::viewport::sprites::{
+    add_child_sprite_screen, add_sortable_sprite_to_draw, draw_ground_sprite, make_transparent,
+};
+use crate::zoom_func::{scale_sprite_trad, un_scale_gui};
 
 /// `Coord3D<T>`: a coordinate with three dimensions.
 #[repr(C)]
@@ -54,6 +70,15 @@ impl DrawTileSeqStruct {
     pub const fn is_parent_sprite(&self) -> bool {
         self.origin.z as u8 != 0x80
     }
+
+    /// The base object.
+    const fn bounds(&self) -> SpriteBounds {
+        SpriteBounds {
+            origin: self.origin,
+            extent: self.extent,
+            offset: self.offset,
+        }
+    }
 }
 
 /// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`.
@@ -83,6 +108,249 @@ impl DrawTileSpriteSpan {
         // SAFETY: The caller's contract.
         unsafe { self.seq.as_slice() }
     }
+}
+
+/// `SpriteLayoutPaletteTransform`: applies `PALETTE_MODIFIER_TRANSPARENT` and
+/// `PALETTE_MODIFIER_COLOUR` to a palette entry of a sprite layout entry.
+///
+/// Note: Not usable for OTTD internal spritelayouts from `table/xxx_land.h` as
+/// `PALETTE_MODIFIER_TRANSPARENT` is only set when to use the default palette.
+///
+/// `image` is the sprite to draw, `pal` the palette from the sprite layout and `default_pal` the
+/// default recolour sprite to use (typically company colour resp. random industry/house colour).
+fn sprite_layout_palette_transform(
+    image: SpriteID,
+    pal: PaletteID,
+    default_pal: PaletteID,
+) -> PaletteID {
+    if has_bit(image, PALETTE_MODIFIER_TRANSPARENT) || has_bit(image, PALETTE_MODIFIER_COLOUR) {
+        if pal == 0 { default_pal } else { pal }
+    } else {
+        PAL_NONE
+    }
+}
+
+/// How the sprites of a sequence are drawn.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TileSeqStyle {
+    /// Sprite-Offset for original sprites
+    pub(crate) orig_offset: i32,
+    /// Sprite-Offset for `NewGRF` defined sprites
+    pub(crate) newgrf_offset: u32,
+    /// The default recolour sprite to use (typically company colour)
+    pub(crate) default_palette: PaletteID,
+    /// Whether child sprite offsets are interpreted signed or unsigned
+    pub(crate) child_offset_is_unsigned: bool,
+}
+
+impl TileSeqStyle {
+    /// The sprite and the palette of an entry, which has a sprite.
+    fn image(&self, entry: &DrawTileSeqStruct) -> (SpriteID, PaletteID) {
+        let PalSpriteID {
+            sprite: mut image,
+            mut pal,
+        } = entry.image;
+        image = image.wrapping_add(if has_bit(image, SPRITE_MODIFIER_CUSTOM_SPRITE) {
+            self.newgrf_offset
+        } else {
+            self.orig_offset.cast_unsigned()
+        });
+        if has_bit(pal, SPRITE_MODIFIER_CUSTOM_SPRITE) {
+            pal = pal.wrapping_add(self.newgrf_offset);
+        }
+        let pal = sprite_layout_palette_transform(image, pal, self.default_palette);
+        (image, pal)
+    }
+
+    /// The offset of a child sprite.
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "the original's static_cast<uint8_t> of an offset"
+    )]
+    fn child_offset(&self, entry: &DrawTileSeqStruct) -> Point {
+        let offset = |value: i8| {
+            if self.child_offset_is_unsigned {
+                i32::from(value as u8)
+            } else {
+                i32::from(value)
+            }
+        };
+        Point {
+            x: offset(entry.origin.x),
+            y: offset(entry.origin.y),
+        }
+    }
+}
+
+/// Whether an entry has no sprite: TTD sprite 0 means no sprite.
+fn has_no_sprite(image: SpriteID) -> bool {
+    gb(image, 0, SPRITE_WIDTH) == 0 && !has_bit(image, SPRITE_MODIFIER_CUSTOM_SPRITE)
+}
+
+/// `DrawCommonTileSeq`: draws a tile sprite sequence. `world` is the position of the tile to draw
+/// on, `seq` the sprite and subsprites to draw, and `to` the transparency bit that toggles drawing
+/// of these sprites.
+pub(crate) fn draw_common_tile_seq(
+    world: Coord3D<i32>,
+    seq: &[DrawTileSeqStruct],
+    to: TransparencyOption,
+    style: &TileSeqStyle,
+) {
+    let mut parent_sprite_encountered = false;
+    let mut skip_childs = false;
+    for dtss in seq {
+        if skip_childs {
+            if !dtss.is_parent_sprite() {
+                continue;
+            }
+            skip_childs = false;
+        }
+
+        let image = dtss.image.sprite;
+        if has_no_sprite(image)
+            || (is_invisibility_set(to) && !has_bit(image, SPRITE_MODIFIER_OPAQUE))
+        {
+            skip_childs = dtss.is_parent_sprite();
+            continue;
+        }
+
+        let (image, pal) = style.image(dtss);
+        let transparent = !has_bit(image, SPRITE_MODIFIER_OPAQUE) && is_transparency_set(to);
+
+        if dtss.is_parent_sprite() {
+            parent_sprite_encountered = true;
+            add_sortable_sprite_to_draw(image, pal, world, &dtss.bounds(), transparent, None);
+        } else {
+            let offs = style.child_offset(dtss);
+            if parent_sprite_encountered {
+                add_child_sprite_screen(image, pal, offs.x, offs.y, transparent);
+            } else {
+                let (image, pal) = if transparent {
+                    make_transparent(image)
+                } else {
+                    (image, pal)
+                };
+                draw_ground_sprite(image, pal, None, offs);
+            }
+        }
+    }
+}
+
+/// `DrawCommonTileSeqInGUI`: draws a tile sprite sequence in the GUI. `x` and `y` are the position
+/// to draw to, and `seq` the sprite and subsprites to draw.
+#[expect(unsafe_code, reason = "reads the header of a loaded sprite")]
+pub(crate) fn draw_common_tile_seq_in_gui(
+    x: i32,
+    y: i32,
+    seq: &[DrawTileSeqStruct],
+    style: &TileSeqStyle,
+) {
+    let mut child_offset = Point { x: 0, y: 0 };
+
+    let mut skip_childs = false;
+    for dtss in seq {
+        if skip_childs {
+            if !dtss.is_parent_sprite() {
+                continue;
+            }
+            skip_childs = false;
+        }
+
+        if has_no_sprite(dtss.image.sprite) {
+            skip_childs = dtss.is_parent_sprite();
+            continue;
+        }
+
+        let (image, pal) = style.image(dtss);
+        let zoom = gui_zoom();
+
+        if dtss.is_parent_sprite() {
+            let pt = remap_coords(
+                dtss.origin.x.into(),
+                dtss.origin.y.into(),
+                dtss.origin.z.into(),
+            );
+            draw_sprite(
+                image,
+                pal,
+                x.wrapping_add(un_scale_gui(pt.x)),
+                y.wrapping_add(un_scale_gui(pt.y)),
+                None,
+                zoom,
+            );
+
+            let spr = get_sprite(image & SPRITE_MASK, SpriteType::Normal);
+            // SAFETY: The sprite cache returned the sprite just now, and the borrow makes no call
+            // to it.
+            let spr = unsafe { &*spr };
+            child_offset.x = un_scale_gui(pt.x.wrapping_add(spr.x_offs.into()));
+            child_offset.y = un_scale_gui(pt.y.wrapping_add(spr.y_offs.into()));
+        } else {
+            let offs = style.child_offset(dtss);
+            draw_sprite(
+                image,
+                pal,
+                x.wrapping_add(child_offset.x)
+                    .wrapping_add(scale_sprite_trad(offs.x)),
+                y.wrapping_add(child_offset.y)
+                    .wrapping_add(scale_sprite_trad(offs.y)),
+                None,
+                zoom,
+            );
+        }
+    }
+}
+
+/// `DrawCommonTileSeq`, whose sequence is a span of a constant table or of a `NewGRF`'s layout.
+///
+/// # Safety
+/// `ti` is readable, and `seq` names a span of live elements.
+#[expect(unsafe_code, reason = "a C ABI export that borrows the caller's span")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_draw_common_tile_seq(
+    ti: *const Coord3D<i32>,
+    seq: *const DrawTileSeqSpan,
+    to: TransparencyOption,
+    orig_offset: i32,
+    newgrf_offset: u32,
+    default_palette: u32,
+    child_offset_is_unsigned: bool,
+) {
+    let style = TileSeqStyle {
+        orig_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned,
+    };
+    // SAFETY: This function's contract.
+    let (world, seq) = unsafe { (ti.read(), (*seq).as_slice()) };
+    draw_common_tile_seq(world, seq, to, &style);
+}
+
+/// `DrawCommonTileSeqInGUI`, as [`openttd_rust_draw_common_tile_seq`].
+///
+/// # Safety
+/// `seq` names a span of live elements.
+#[expect(unsafe_code, reason = "a C ABI export that borrows the caller's span")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_draw_common_tile_seq_in_gui(
+    x: i32,
+    y: i32,
+    seq: *const DrawTileSeqSpan,
+    orig_offset: i32,
+    newgrf_offset: u32,
+    default_palette: u32,
+    child_offset_is_unsigned: bool,
+) {
+    let style = TileSeqStyle {
+        orig_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned,
+    };
+    // SAFETY: This function's contract.
+    let seq = unsafe { (*seq).as_slice() };
+    draw_common_tile_seq_in_gui(x, y, seq, &style);
 }
 
 crate::abi::layouts! {

@@ -299,16 +299,6 @@ public:
 	}
 
 	/**
-	 * Check whether the map has been initialized, as to not try to save the map
-	 * during crashlog when the map is not there yet.
-	 * @return true when the map has been allocated/initialized.
-	 */
-	static bool IsInitialized()
-	{
-		return _rust_map.base != nullptr;
-	}
-
-	/**
 	 * Returns an iterable ensemble of all Tiles
 	 * @return an iterable ensemble of all Tiles
 	 */

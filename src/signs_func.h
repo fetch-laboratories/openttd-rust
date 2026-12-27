@@ -15,8 +15,6 @@
 
 struct Window;
 
-void UpdateSignVirtCoord(Sign *si);
-void UpdateAllSignVirtCoords();
 void PlaceProc_Sign(TileIndex tile);
 bool CompanyCanEditSign(const Sign *si);
 

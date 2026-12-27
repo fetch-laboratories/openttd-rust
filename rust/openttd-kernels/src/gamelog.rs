@@ -2,18 +2,14 @@
 //! `gamelog.h` and `gamelog.cpp`: logging of fundamental changes to the game, and printing the
 //! log.
 //!
-//! The log is process-wide. Contract: every access holds the game-state mutex, but for two
-//! kinds of caller.
-//!
-//! - [`stop_any_action`] also runs on the save thread, when a threaded save fails. It loads
-//!   the action type alone and touches nothing else while no action is active.
-//! - The crash handler reads the log and logs the emergency savegame. The log, and the state it
-//!   names, may be damaged or in the middle of a change, and reading it can crash again, as in
-//!   the original. On Unix a `longjmp` then leaves the entry, so what an entry holds is memory
-//!   alone. On Windows the native handler catches the second crash but not a panic. So nothing
-//!   here takes a lock or marks the log as in use, and nothing indexes it with a check of its
-//!   own. [`test_emergency`] runs before a second crash can be caught at all: it only walks the
-//!   records.
+//! The log is process-wide. Contract: every access holds the game-state mutex, but for the crash
+//! handler, which reads the log and logs the emergency savegame. The log, and the state it
+//! names, may be damaged or in the middle of a change, and reading it can crash again, as in
+//! the original. On Unix a `longjmp` then leaves the entry, so what an entry holds is memory
+//! alone. On Windows the native handler catches the second crash but not a panic. So nothing
+//! here takes a lock or marks the log as in use, and nothing indexes it with a check of its
+//! own. [`test_emergency`] runs before a second crash can be caught at all: it only walks the
+//! records.
 //!
 //! No borrow of the log spans a call to a service: a body reads one record, ends the borrow and
 //! takes the next record by its index.
@@ -127,7 +123,7 @@ pub(crate) fn stop_action() {
 }
 
 /// `StopAnyAction`: [`stop_action`] if an action is in progress.
-fn stop_any_action() {
+pub(crate) fn stop_any_action() {
     if action_type() != GamelogActionType::GLAT_NONE {
         stop_action();
     }
@@ -135,7 +131,7 @@ fn stop_any_action() {
 
 /// `Reset`: resets and frees all memory allocated - used before loading or starting a new game.
 #[expect(unsafe_code, reason = "accesses of the serialized global")]
-fn reset() {
+pub(crate) fn reset() {
     native_assert!(action_type() == GamelogActionType::GLAT_NONE);
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { (*data()).action.clear() };
@@ -436,7 +432,7 @@ pub(crate) fn print(mut proc: impl FnMut(&[u8])) {
 }
 
 /// `PrintConsole`: print the gamelog data to the console.
-fn print_console() {
+pub(crate) fn print_console() {
     print(|s| iconsole_print(CC_WARNING, s));
 }
 
@@ -473,7 +469,7 @@ fn change(change: LoggedChange) {
 }
 
 /// `Emergency`: logs a emergency savegame.
-fn emergency() {
+pub(crate) fn emergency() {
     /* Terminate any active action */
     stop_any_action();
     start_action(GamelogActionType::GLAT_EMERGENCY);
@@ -482,7 +478,7 @@ fn emergency() {
 }
 
 /// `TestEmergency`: finds out if current game is a loaded emergency savegame.
-fn test_emergency() -> bool {
+pub(crate) fn test_emergency() -> bool {
     changes().any(|lc| matches!(lc, LoggedChange::EmergencySave))
 }
 
@@ -536,7 +532,7 @@ pub(crate) fn oldver(savegame_type: SavegameType) {
 }
 
 /// `Setting`: logs change in game settings. Only non-networksafe settings are logged.
-fn setting(name: &[u8], oldval: i32, newval: i32) {
+pub(crate) fn setting(name: &[u8], oldval: i32, newval: i32) {
     native_assert!(action_type() == GamelogActionType::GLAT_SETTING);
 
     change(LoggedChange::SettingChanged(LoggedChangeSettingChanged {
@@ -818,7 +814,7 @@ fn info(last_ottd_rev: &mut u32, ever_modified: &mut u8, removed_newgrfs: &mut b
 /// `GetOverriddenIdentifier`: try to find the overridden GRF identifier of the given GRF, the
 /// 'previous' version of `c`. Returns the GRF identifier or that of `c` if none could be found,
 /// also with an empty log, whose last action the original reads all the same.
-fn get_overridden_identifier(c: &GRFConfig) -> &GRFIdentifier {
+pub(crate) fn get_overridden_identifier(c: &GRFConfig) -> &GRFIdentifier {
     let Some(la) = actions().last() else {
         return &c.ident;
     };
@@ -867,27 +863,6 @@ pub extern "C" fn openttd_rust_gamelog_reset() {
     reset();
 }
 
-/// `_gamelog.PrintConsole()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_print_console() {
-    print_console();
-}
-
-/// `_gamelog.Emergency()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_emergency() {
-    emergency();
-}
-
-/// `_gamelog.TestEmergency()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_test_emergency() -> u8 {
-    test_emergency().into()
-}
-
 /// `_gamelog.Setting(name, oldval, newval)`.
 ///
 /// # Safety
@@ -928,15 +903,6 @@ pub extern "C" fn openttd_rust_gamelog_info(
     removed_newgrfs: &mut bool,
 ) {
     info(last_ottd_rev, ever_modified, removed_newgrfs);
-}
-
-/// `&_gamelog.GetOverriddenIdentifier(c)`: live until the log or the config next changes.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_get_overridden_identifier(
-    c: &GRFConfig,
-) -> *const GRFIdentifier {
-    get_overridden_identifier(c)
 }
 
 #[cfg(test)]

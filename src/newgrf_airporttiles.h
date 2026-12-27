@@ -36,7 +36,6 @@ struct AirportTileScopeResolver : public ScopeResolver {
 		openttd_rust_airport_tile_scope_new(&this->state, ats, tile.base(), StationRecordOrNull(st));
 	}
 
-	uint32_t GetRandomBits() const override;
 	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
 

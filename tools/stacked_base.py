@@ -149,6 +149,41 @@ def queue_clash(
     return None
 
 
+def conflicts(run: Git, base: str, head: str) -> tuple[str, list[str]]:
+    """The commit that joins `head` to `base`, or an empty name with the files that
+    conflict."""
+    try:
+        return join(run, base, [head]), []
+    except subprocess.CalledProcessError as error:
+        # `git merge-tree` exits 1 on a conflict.
+        if error.returncode != 1:
+            raise
+        return "", sorted(set(CONFLICTED.findall(error.output)))
+
+
+def clashes(
+    run: Git, tip: str, head: str, others: Iterable[tuple[int, str]]
+) -> dict[int, list[str]]:
+    """Those of the PRs `others`, given with their heads, that `head` cannot merge
+    behind on the protected `tip`, each taken alone, and the files that conflict.
+    Files either side conflicts on with `tip` itself are no other PR's conflict;
+    any other file is named even when one or both sides conflict with `tip`, so
+    that a port takes the base once, after the PRs ahead land (#1442)."""
+    others = list(others)
+    fetch(run, [tip, head, *(sha for _, sha in others)])
+    # Joined first: two heads alone also conflict over what the base has since
+    # taken from one of them.
+    ours, with_tip = conflicts(run, tip, head)
+    found = {}
+    for number, sha in others:
+        theirs, their_tip = conflicts(run, tip, sha)
+        files = conflicts(run, theirs or sha, ours or head)[1]
+        stale = {*with_tip, *their_tip}
+        if files := [name for name in files if name not in stale]:
+            found[number] = files
+    return found
+
+
 def payload() -> dict[str, Any]:
     path = os.getenv("GITHUB_EVENT_PATH")
     return json.loads(Path(path).read_text()) if path else {}

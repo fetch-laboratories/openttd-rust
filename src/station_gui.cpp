@@ -1432,9 +1432,8 @@ struct StationViewWindow : public Window {
 		this->SetWidgetDisabledState(WID_SV_CLOSE_AIRPORT, !st->Record().facilities.Test(StationFacility::Airport) || st->Record().owner != _local_company || st->Record().owner == OWNER_NONE); // Also consider SE, where _local_company == OWNER_NONE
 		this->SetWidgetLoweredState(WID_SV_CLOSE_AIRPORT, st->Record().facilities.Test(StationFacility::Airport) && st->Record().airport.blocks.Test(AirportBlock::AirportClosed));
 
-		extern const Station *_viewport_highlight_station;
 		this->SetWidgetDisabledState(WID_SV_CATCHMENT, st->Record().facilities.None());
-		this->SetWidgetLoweredState(WID_SV_CATCHMENT, _viewport_highlight_station == st);
+		this->SetWidgetLoweredState(WID_SV_CATCHMENT, _viewport_highlight_station == &st->Record());
 
 		this->DrawWidgets();
 

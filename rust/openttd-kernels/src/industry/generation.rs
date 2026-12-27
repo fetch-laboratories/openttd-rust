@@ -364,8 +364,7 @@ mod tests {
     extern "C" fn command_post() -> &'static crate::command_post::Services {
         const POST: crate::command_post::Services = crate::command_post::Services {
             command: commands,
-            network: crate::test_tables::unreachable0,
-            session: crate::test_tables::unreachable0,
+            ..crate::test_tables::COMMAND_POST
         };
         &POST
     }
@@ -437,8 +436,8 @@ mod tests {
         settings_game().economy.multiple_industry_per_town.set(true);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
+        crate::command_post::bind(command_post());
         let shared = crate::test_kit::leak(crate::services::Services {
-            command_post,
             station_catchment: catchment,
             sprite_groups,
             ..crate::services::fixture()
@@ -550,8 +549,8 @@ mod tests {
             .set(crate::landscape_type::LandscapeType::from_underlying(0));
         settings_game().economy.multiple_industry_per_town.set(true);
         settings_game().station.serve_neutral_industries.set(false);
+        crate::command_post::bind(command_post());
         let shared = crate::test_kit::leak(crate::services::Services {
-            command_post,
             station_catchment: catchment,
             sprite_groups,
             ..crate::services::fixture()

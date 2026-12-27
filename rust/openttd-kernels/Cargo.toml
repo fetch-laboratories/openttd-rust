@@ -20,6 +20,16 @@ freetype = []
 fontconfig = ["freetype"]
 # Native `WITH_HARFBUZZ` with the two libraries it lays text out with (CMake `Harfbuzz_FOUND`).
 harfbuzz = ["freetype", "icu-i18n"]
+# CMake `OpusFile_FOUND`: `soundloader/opus.rs` calls the installed opusfile library.
+opusfile = []
+# Native `WITH_CURL` (CMake `CURL_FOUND`): `http_curl.rs` calls the installed libcurl, but on Windows.
+curl = []
+# Native `WITH_LIBLZMA` (CMake `LIBLZMA_FOUND`): `lzma.rs` calls the installed liblzma.
+liblzma = []
+# Native `WITH_LZO` (CMake `LZO_FOUND`): `lzo.rs` calls the installed LZO library.
+lzo = []
+# Native `WITH_ZLIB` (CMake `ZLIB_FOUND`): `zlib.rs` calls the installed zlib, over which `png.rs` reads and writes.
+zlib = []
 
 [lib]
 crate-type = ["staticlib"]
@@ -38,10 +48,23 @@ libc = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_IO",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [build-dependencies]
+openttd-core = { workspace = true }
 openttd-strgen = { workspace = true }

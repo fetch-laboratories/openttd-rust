@@ -1394,7 +1394,7 @@ public:
 
 			/* Load button */
 			case WID_SCMF_LOAD: {
-				auto cmf = ParseCompanyManagerFaceCode(_company_manager_face);
+				auto cmf = ParseCompanyManagerFaceCode(RustBytesView(_company_manager_face));
 				if (cmf.has_value()) this->face = *cmf;
 				ShowErrorMessage(GetEncodedString(STR_FACE_LOAD_DONE), {}, WL_INFO);
 				this->UpdateData();
@@ -1409,7 +1409,7 @@ public:
 
 			/* Save button */
 			case WID_SCMF_SAVE:
-				_company_manager_face = FormatCompanyManagerFaceCode(this->face);
+				RustBytesAssign(_company_manager_face, FormatCompanyManagerFaceCode(this->face));
 				ShowErrorMessage(GetEncodedString(STR_FACE_SAVE_DONE), {}, WL_INFO);
 				break;
 

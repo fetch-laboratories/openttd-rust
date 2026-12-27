@@ -167,6 +167,16 @@ pub(crate) unsafe fn langpack<'a>() -> &'a LoadedLanguagePack {
     unsafe { &*LANGPACK.get() }
 }
 
+/// `GetEllipsis`: get the ellipsis string for the current language.
+///
+/// # Safety
+/// During `'a` no pack is read ([`read_language_pack`]).
+#[expect(unsafe_code, reason = "a borrow of the static")]
+pub(crate) unsafe fn get_ellipsis<'a>() -> &'a [u8] {
+    // SAFETY: The caller's contract.
+    unsafe { langpack() }.ellipsis.as_slice()
+}
+
 /// `_current_text_dir`.
 #[expect(unsafe_code, reason = "a load of the static")]
 pub(crate) fn current_text_dir() -> TextDirection {
@@ -314,6 +324,9 @@ fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
     /* Create a collator instance for our current locale. */
     #[cfg(feature = "icu-i18n")]
     crate::icu::open_collator(isocode(&lang.header));
+
+    #[cfg(feature = "harfbuzz")]
+    crate::gfx_layout_icu::initialize_layouter(isocode(&lang.header));
 
     true
 }
@@ -554,6 +567,15 @@ pub(crate) mod testing {
         }
         pack.langtab_num = [TAB_SIZE; _];
         pack.strings = NativeVec::from_vec(strings);
+    }
+
+    /// Load a pack of empty strings, unless the test has loaded one.
+    #[expect(unsafe_code, reason = "a load of the static of the test's own process")]
+    pub(crate) fn install_empty_strings() {
+        // SAFETY: Each test has its own process, and nothing loads a pack now.
+        if unsafe { (*LANGPACK.get()).strings.is_empty() } {
+            install_strings(&[]);
+        }
     }
 
     /// A text that prints the `count` numbers it takes, as [`formatted`] gives it.

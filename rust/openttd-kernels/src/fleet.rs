@@ -16,6 +16,7 @@
 //! deletion.
 
 use crate::autoreplace_base::EngineRenewID;
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
@@ -24,6 +25,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::group::{
     GroupFlag, GroupRef, GroupStatistics, GroupStatisticsRef, is_all_group_id, is_default_group_id,
@@ -32,7 +34,7 @@ use crate::group_cmd::AlterGroupMode;
 use crate::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::raw_field::{read_field, record_accessors, write_field};
-use crate::services::{CommandCost, Cost};
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::sprites::PAL_NONE;
 use crate::table::strings::STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION;
@@ -182,12 +184,6 @@ impl GroupServices {
     /// The orders table, for the shared order chains, `Vehicle::GetIfValid` and the backups.
     fn orders(&self) -> &'static crate::orders::Leaves {
         self.vehicles.orders()
-    }
-    /// The native `CommandCost` at `out`, written through the shared cost services.
-    #[expect(unsafe_code, reason = "reads the process-lifetime cost table")]
-    fn cost(&self, out: *mut CommandCost) -> Cost<'static> {
-        // SAFETY: The module's table contract.
-        Cost(out, unsafe { &*self.station_commands().cost })
     }
     /// `Utf8StringLength(text)`.
     fn utf8_length(&self, text: &[u8]) -> usize {
@@ -542,6 +538,17 @@ pub(crate) struct CmdCreateGroup {
 
 command_args!(CMD_CREATE_GROUP: CmdCreateGroup { vt, parent_group } -> (GroupID,));
 
+impl PostedCommand for CmdCreateGroup {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        (cmd_create_group(
+            crate::command_post::groups(),
+            out,
+            flags,
+            *self,
+        ),)
+    }
+}
+
 /// `CmdCreateGroup`: create a new vehicle group. The cost of this operation or an error is
 /// written to `cost`; returns the new group's ID, or `GroupID::Invalid`.
 #[expect(
@@ -630,6 +637,12 @@ pub(crate) struct CmdDeleteGroup {
 }
 
 command_args!(CMD_DELETE_GROUP: CmdDeleteGroup { group_id });
+
+impl PostedCommand for CmdDeleteGroup {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_delete_group(crate::command_post::groups(), out, flags, *self);
+    }
+}
 
 /// `CmdDeleteGroup`: add all vehicles in the given group to the default group and then
 /// deletes the group. The cost of this operation or an error is written to `cost`.
@@ -740,6 +753,12 @@ pub(crate) struct CmdAlterGroup<'a> {
 
 command_args!(CMD_ALTER_GROUP: for<'a> CmdAlterGroup<'a> { mode, group_id, parent_id, text });
 
+impl PostedCommand for CmdAlterGroup<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_alter_group(crate::command_post::groups(), out, flags, *self);
+    }
+}
+
 /// `CmdAlterGroup`: alter a group. The cost of this operation or an error is written to
 /// `cost`.
 #[expect(
@@ -829,7 +848,7 @@ pub(crate) fn cmd_alter_group(
                 }
 
                 propagate_child_livery(w, g, true);
-                (w.shared().screen_dirty)();
+                mark_whole_screen_dirty();
             }
         }
     } else {
@@ -916,6 +935,17 @@ pub(crate) struct CmdAddVehicleGroup {
 command_args!(CMD_ADD_VEHICLE_GROUP: CmdAddVehicleGroup {
     group_id, veh_id, add_shared, vli,
 } -> (GroupID,));
+
+impl PostedCommand for CmdAddVehicleGroup {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        (cmd_add_vehicle_group(
+            crate::command_post::groups(),
+            out,
+            flags,
+            *self,
+        ),)
+    }
+}
 
 /// `CmdAddVehicleGroup`: add a vehicle to a group. The cost of this operation or an error is
 /// written to `cost`; returns the group the vehicles were added to, or `GroupID::Invalid`.
@@ -1041,6 +1071,12 @@ pub(crate) struct CmdAddSharedVehicleGroup {
 
 command_args!(CMD_ADD_SHARED_VEHICLE_GROUP: CmdAddSharedVehicleGroup { id_g, r#type });
 
+impl PostedCommand for CmdAddSharedVehicleGroup {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_add_shared_vehicle_group(crate::command_post::groups(), out, flags, *self);
+    }
+}
+
 /// `CmdAddSharedVehicleGroup`: add all shared vehicles of all vehicles from a group. The cost
 /// of this operation or an error is written to `cost`.
 pub(crate) fn cmd_add_shared_vehicle_group(
@@ -1105,6 +1141,12 @@ pub(crate) struct CmdRemoveAllVehiclesGroup {
 }
 
 command_args!(CMD_REMOVE_ALL_VEHICLES_GROUP: CmdRemoveAllVehiclesGroup { group_id });
+
+impl PostedCommand for CmdRemoveAllVehiclesGroup {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_remove_all_vehicles_group(crate::command_post::groups(), out, flags, *self);
+    }
+}
 
 /// `CmdRemoveAllVehiclesGroup`: remove all vehicles from a group. The cost of this operation or
 /// an error is written to `cost`.
@@ -1171,6 +1213,12 @@ pub(crate) struct CmdSetGroupLivery {
 
 command_args!(CMD_SET_GROUP_LIVERY: CmdSetGroupLivery { group_id, primary, colour });
 
+impl PostedCommand for CmdSetGroupLivery {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_group_livery(crate::command_post::groups(), out, flags, *self);
+    }
+}
+
 /// `CmdSetGroupLivery`: set the livery for a vehicle group. The cost of this operation or an
 /// error is written to `cost`.
 #[expect(
@@ -1219,7 +1267,7 @@ pub(crate) fn cmd_set_group_livery(
         }
 
         propagate_child_livery(w, g, true);
-        (w.shared().screen_dirty)();
+        mark_whole_screen_dirty();
     }
 }
 
@@ -1257,6 +1305,12 @@ pub(crate) struct CmdSetGroupFlag {
 }
 
 command_args!(CMD_SET_GROUP_FLAG: CmdSetGroupFlag { group_id, flag, value, recursive });
+
+impl PostedCommand for CmdSetGroupFlag {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_group_flag(out, flags, *self);
+    }
+}
 
 /// `CmdSetGroupFlag`: (un)set group flag from a group. The cost of this operation or an error
 /// is written to `cost`.
@@ -1676,193 +1730,6 @@ pub extern "C" fn openttd_rust_fleet_statistics_get(
 }
 // The bodies' C++ callers.
 
-/// `CmdCreateGroup`, writing its cost to `out`; the tuple's `GroupID`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_create_group(
-    w: &'static GroupServices,
-    flags: u16,
-    vt: u8,
-    parent_group: u16,
-    out: *mut CommandCost,
-) -> u16 {
-    cmd_create_group(
-        w,
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdCreateGroup {
-            vt: VehicleType::from_underlying(vt),
-            parent_group: GroupID::from_base(parent_group),
-        },
-    )
-    .base()
-}
-/// `CmdDeleteGroup`, writing its cost to `out`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_delete_group(
-    w: &'static GroupServices,
-    flags: u16,
-    group_id: u16,
-    out: *mut CommandCost,
-) {
-    cmd_delete_group(
-        w,
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdDeleteGroup {
-            group_id: GroupID::from_base(group_id),
-        },
-    );
-}
-/// `CmdAlterGroup`, writing its cost to `out`.
-///
-/// # Safety
-/// `text` is readable for its size.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and reads a live text span"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_alter_group(
-    w: &'static GroupServices,
-    flags: u16,
-    mode: u8,
-    group_id: u16,
-    parent_id: u16,
-    text: crate::services::ByteSpan,
-    out: *mut CommandCost,
-) {
-    cmd_alter_group(
-        w,
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdAlterGroup {
-            mode: AlterGroupMode::from_underlying(mode),
-            group_id: GroupID::from_base(group_id),
-            parent_id: GroupID::from_base(parent_id),
-            // SAFETY: This function's contract; the input span is live for this call.
-            text: unsafe { text.bytes() },
-        },
-    );
-}
-/// `CmdAddVehicleGroup`, writing its cost to `out`; the tuple's `GroupID`. The identifier
-/// crosses as its four members.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_add_vehicle_group(
-    w: &'static GroupServices,
-    flags: u16,
-    group_id: u16,
-    veh_id: u32,
-    add_shared: bool,
-    r#type: u8,
-    vtype: u8,
-    company: u8,
-    index: u32,
-    out: *mut CommandCost,
-) -> u16 {
-    cmd_add_vehicle_group(
-        w,
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdAddVehicleGroup {
-            group_id: GroupID::from_base(group_id),
-            veh_id: VehicleID::from_base(veh_id),
-            add_shared,
-            vli: VehicleListIdentifier {
-                r#type: VehicleListType::from_underlying(r#type),
-                vtype: VehicleType::from_underlying(vtype),
-                company: CompanyID::from_base(company),
-                index,
-            },
-        },
-    )
-    .base()
-}
-/// `CmdAddSharedVehicleGroup`, writing its cost to `out`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_add_shared_group(
-    w: &'static GroupServices,
-    flags: u16,
-    id_g: u16,
-    r#type: u8,
-    out: *mut CommandCost,
-) {
-    cmd_add_shared_vehicle_group(
-        w,
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdAddSharedVehicleGroup {
-            id_g: GroupID::from_base(id_g),
-            r#type: VehicleType::from_underlying(r#type),
-        },
-    );
-}
-/// `CmdRemoveAllVehiclesGroup`, writing its cost to `out`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_remove_vehicles_group(
-    w: &'static GroupServices,
-    flags: u16,
-    group_id: u16,
-    out: *mut CommandCost,
-) {
-    cmd_remove_all_vehicles_group(
-        w,
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdRemoveAllVehiclesGroup {
-            group_id: GroupID::from_base(group_id),
-        },
-    );
-}
-/// `CmdSetGroupLivery`, writing its cost to `out`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_set_livery(
-    w: &'static GroupServices,
-    flags: u16,
-    group_id: u16,
-    primary: bool,
-    colour: u8,
-    out: *mut CommandCost,
-) {
-    cmd_set_group_livery(
-        w,
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdSetGroupLivery {
-            group_id: GroupID::from_base(group_id),
-            primary,
-            colour: Colours::from_underlying(colour),
-        },
-    );
-}
-/// `CmdSetGroupFlag`, writing its cost to `out`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_flag_command(
-    w: &'static GroupServices,
-    flags: u16,
-    group_id: u16,
-    flag: u8,
-    value: bool,
-    recursive: bool,
-    out: *mut CommandCost,
-) {
-    cmd_set_group_flag(
-        w.cost(out),
-        DoCommandFlags::from_base(flags),
-        CmdSetGroupFlag {
-            group_id: GroupID::from_base(group_id),
-            flag: GroupFlag::from_underlying(flag),
-            value,
-            recursive,
-        },
-    );
-}
 /// `GetGroupNumEngines`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

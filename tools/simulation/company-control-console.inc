@@ -4,45 +4,78 @@
 #include "vehicle-record-fixture.hpp"
 #include "network/network_type.h"
 #include "town.h"
+#include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
-#include "window_func.h"
+#include "window_gui.h"
 
-static bool _company_control_capture = false, _company_control_transfer = false;
+static bool _company_control_capture = false;
+[[maybe_unused]] static bool _company_control_transfer = false; ///< Read by the original's wrapped command alone.
 static std::vector<std::string_view> _company_control_events;
 /** The vehicle whose seeded colour map shows where `ResetVehicleColourMap` ran, or null. */
 static Vehicle *_company_control_coloured = nullptr;
-static void CompanyControlEvent(std::string_view name, int cls = 0, int number = 0, int data = 0)
+#ifdef WITH_RUST
+extern "C" uint8_t openttd_test_take_whole_screen_dirty();
+#endif
+static void CompanyControlRecord(std::string_view name, int cls = 0, int number = 0, int data = 0)
 {
-	if (!_company_control_capture) return;
 	/* Each notification precedes the reset: the seeded colour map is still in place. */
 	if (name != "colourmap" && _company_control_coloured != nullptr && FIXTURE_FIELD(_company_control_coloured, colourmap) == PAL_NONE) FixtureAbort(__LINE__);
 	_company_control_events.push_back(name);
 	fmt::print(stderr, "COMPANY-CONTROL event {} {} {} {} current {} local {}\n", name, cls, number, data, _current_company.base(), _local_company.base());
 }
-#define COMPANY_CONTROL_WRAP0(symbol, name) \
-	extern "C" void __real_##symbol(); \
-	extern "C" void __wrap_##symbol() { CompanyControlEvent(name); __real_##symbol(); }
-COMPANY_CONTROL_WRAP0(_Z24CloseConstructionWindowsv, "construction")
-COMPANY_CONTROL_WRAP0(_Z20MarkWholeScreenDirtyv, "screen")
-#undef COMPANY_CONTROL_WRAP0
-extern "C" void __real__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass, WindowNumber, int, bool);
-extern "C" void __wrap__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass cls, WindowNumber number, int data, bool gui)
+/** The candidate marks the screen in Rust, past any wrap: record the mark before the next event, or after the last. */
+static void CompanyControlScreen()
 {
-	CompanyControlEvent("data", cls, number, data);
-	__real__Z20InvalidateWindowData11WindowClass12WindowNumberib(cls, number, data, gui);
+#ifdef WITH_RUST
+	if (_company_control_capture && openttd_test_take_whole_screen_dirty() != 0) CompanyControlRecord("screen");
+#endif
 }
-extern "C" void __real__Z27InvalidateWindowClassesData11WindowClassib(WindowClass, int, bool);
-extern "C" void __wrap__Z27InvalidateWindowClassesData11WindowClassib(WindowClass cls, int data, bool gui)
+static void CompanyControlEvent(std::string_view name, int cls = 0, int number = 0, int data = 0)
 {
-	CompanyControlEvent("classes", cls, 0, data);
-	__real__Z27InvalidateWindowClassesData11WindowClassib(cls, data, gui);
+	if (!_company_control_capture) return;
+	CompanyControlScreen();
+	CompanyControlRecord(name, cls, number, data);
 }
-extern "C" void __real__Z14SetWindowDirty11WindowClass12WindowNumber(WindowClass, WindowNumber);
-extern "C" void __wrap__Z14SetWindowDirty11WindowClass12WindowNumber(WindowClass cls, WindowNumber number)
+/** Start to record events. */
+static void CompanyControlStart()
 {
-	CompanyControlEvent("dirty", cls, number);
-	__real__Z14SetWindowDirty11WindowClass12WindowNumber(cls, number);
+#ifdef WITH_RUST
+	openttd_test_take_whole_screen_dirty();
+#endif
+	_company_control_events.clear(); _company_control_capture = true;
 }
+/** Stop to record events. */
+static void CompanyControlStop()
+{
+	CompanyControlScreen();
+	_company_control_capture = false;
+}
+#ifndef WITH_RUST
+extern "C" void __real__Z20MarkWholeScreenDirtyv();
+extern "C" void __wrap__Z20MarkWholeScreenDirtyv() { CompanyControlEvent("screen"); __real__Z20MarkWholeScreenDirtyv(); }
+#endif
+/** The windows that notifications of company control tell, each of which records what it is told. The candidate calls them in Rust, past any wrap of the C++ functions. */
+static WindowDesc _company_control_listener_desc(WDP_MANUAL, {}, 0, 0, WC_NONE, WC_NONE, WindowDefaultFlag::NoClose, {});
+struct CompanyControlListener : Window {
+	CompanyControlListener(WindowClass cls, WindowNumber number) : Window(_company_control_listener_desc)
+	{ this->window_class = cls; this->window_number = number; }
+	void OnInvalidateData(int data, bool gui_scope) override
+	{
+		CompanyControlEvent(gui_scope ? "gui-data" : "data", this->window_class, this->window_number, data);
+	}
+};
+/** A construction window that records each request to close it, and stays open while events are recorded. */
+static WindowDesc _company_control_construction_desc(WDP_MANUAL, {}, 0, 0, WC_NONE, WC_NONE, WindowDefaultFlag::Construction, {});
+struct CompanyControlConstruction : Window {
+	CompanyControlConstruction() : Window(_company_control_construction_desc) { this->window_class = WC_BUILD_VEHICLE; }
+	void Close(int data) override
+	{
+		CompanyControlEvent("construction");
+		if (!_company_control_capture) this->Window::Close(data);
+	}
+};
+#ifndef WITH_RUST
+/* The candidate runs the nested command in Rust. */
 extern "C" CommandCost __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(DoCommandFlags, VehicleID, uint16_t, bool, bool);
 extern "C" CommandCost __wrap__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(DoCommandFlags flags, VehicleID id, uint16_t interval, bool custom, bool percent)
 {
@@ -53,6 +86,7 @@ extern "C" CommandCost __wrap__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFla
 	}
 	return __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(flags, id, interval, custom, percent);
 }
+#endif
 /** The key at `i` of the company's allow list. */
 static std::string_view CompanyControlKey(const Company *c, size_t i)
 {
@@ -79,14 +113,21 @@ static void CompanyControlProbe()
 	for (Vehicle *v : Vehicle::Iterate()) { coloured = v; break; }
 	if (coloured == nullptr) FixtureAbort(__LINE__);
 	_company_control_coloured = coloured;
+	const std::array<Window *, 7> listeners{
+		new CompanyControlConstruction(),
+		new CompanyControlListener(WC_SEND_NETWORK_MSG, DESTTYPE_TEAM),
+		new CompanyControlListener(WC_COMPANY, 0),
+		new CompanyControlListener(WC_SIGN_LIST, 0), new CompanyControlListener(WC_GOALS_LIST, 0),
+		new CompanyControlListener(WC_COMPANY_COLOUR, 0), new CompanyControlListener(WC_CLIENT_LIST, 0),
+	};
 	for (CompanyID target : {CompanyID(0), CompanyID(1), COMPANY_SPECTATOR, COMPANY_SPECTATOR, OWNER_NONE, CompanyID(0)}) {
 		bool switching = _local_company != target;
 		FIXTURE_FIELD(coloured, colourmap) = 0x305;
-		_company_control_events.clear(); _company_control_capture = true;
+		CompanyControlStart();
 		SetLocalCompany(target);
 		if (FIXTURE_FIELD(coloured, colourmap) == PAL_NONE) CompanyControlEvent("colourmap");
-		_company_control_capture = false;
-		const std::vector<std::string_view> expected = switching ? std::vector<std::string_view>{"data", "classes", "construction", "screen", "classes", "classes", "classes", "colourmap"} : std::vector<std::string_view>{"screen", "classes", "classes", "classes", "colourmap"};
+		CompanyControlStop();
+		const std::vector<std::string_view> expected = switching ? std::vector<std::string_view>{"data", "data", "construction", "screen", "data", "data", "data", "colourmap"} : std::vector<std::string_view>{"screen", "data", "data", "data", "colourmap"};
 		if (_company_control_events != expected || _current_company != target || _local_company != target) FixtureAbort(__LINE__);
 		fmt::print(stderr, "COMPANY-CONTROL local {} {}\n", target.base(), switching);
 	}
@@ -106,10 +147,10 @@ static void CompanyControlProbe()
 	if (!CompanyMembers(company).allow_list.empty()) FixtureAbort(__LINE__);
 	const std::string key(64, 'a'), upper(64, 'A'), missing(64, 'b'), nonhex(64, 'z');
 	auto command = [&](std::string_view name, bool execute, CompanyAllowListCtrlAction action, const std::string &value, bool success, bool changed) {
-		_company_control_events.clear(); _company_control_capture = true;
-		auto cost = CmdCompanyAllowListCtrl(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, action, value);
-		_company_control_capture = false;
-		const std::vector<std::string_view> expected = changed ? std::vector<std::string_view>{"data", "dirty"} : std::vector<std::string_view>{};
+		CompanyControlStart();
+		auto cost = CommandProc<CMD_COMPANY_ALLOW_LIST_CTRL>::Run(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, action, value);
+		CompanyControlStop();
+		const std::vector<std::string_view> expected = changed ? std::vector<std::string_view>{"data"} : std::vector<std::string_view>{};
 		if (cost.Succeeded() != success || _company_control_events != expected) FixtureAbort(__LINE__);
 		fmt::print(stderr, "COMPANY-CONTROL allow {} {} {} {}\n", name, cost.Succeeded(), cost.GetErrorMessage(), CompanyMembers(company).allow_list.size());
 	};
@@ -130,6 +171,8 @@ static void CompanyControlProbe()
 	command("restore", true, CALCA_ADD, upper, true, true);
 	command("nonhex", true, CALCA_ADD, nonhex, true, true);
 	if (CompanyMembers(company).allow_list.size() != 2 || CompanyControlKey(company, 0) != upper || CompanyControlKey(company, 1) != nonhex) FixtureAbort(__LINE__);
+	for (Window *w : listeners) w->Close();
+	Window::DeleteClosedWindows();
 	SaveRandomSeeds(&after);
 	if (!SameRandom(before, after)) FixtureAbort(__LINE__);
 	fmt::print(stderr, "COMPANY-CONTROL complete rng-unchanged true\n");

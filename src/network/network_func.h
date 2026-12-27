@@ -24,13 +24,22 @@
 #include "../openttd.h"
 #include "../company_type.h"
 #include "../string_type.h"
+#include "../rust/owned_bytes.h"
 
 extern ClientID _network_own_client_id;
 extern "C" ClientID _redirect_console_to_client; ///< If not invalid, redirect the console output to a client; Rust's (console.rs), used in place.
 extern uint8_t _network_reconnect;
-extern StringList _network_bind_list;
-extern StringList _network_host_list;
-extern StringList _network_ban_list;
+
+/* Rust owns the lists (network_internal.rs); they are read in place. */
+extern "C" {
+extern RustVector<RustVector<uint8_t>> _network_bind_list; ///< The addresses to bind on.
+extern RustVector<RustVector<uint8_t>> _network_host_list; ///< The servers we know.
+extern RustVector<RustVector<uint8_t>> _network_ban_list; ///< The banned clients.
+void openttd_rust_string_list_append(RustVector<RustVector<uint8_t>> *list, OpenTTDByteSpan item);
+/** Replaces the strings of the list; no item is one of them. */
+void openttd_rust_string_list_assign(RustVector<RustVector<uint8_t>> *list, const OpenTTDByteSpan *items, size_t count);
+void openttd_rust_string_list_erase(RustVector<RustVector<uint8_t>> *list, size_t index);
+}
 
 uint8_t NetworkSpectatorCount();
 bool NetworkIsValidClientName(std::string_view client_name);

@@ -12,7 +12,7 @@ row names the owner issue that retires the fixture calling those members (#737).
 Free functions get the same treatment: a file-scope definition with no
 `Class::` qualifier is uncalled when its name appears nowhere but as the name
 of its own definition heads and in declarations, in any tracked C++ or
-Objective-C++ file under src/ or tools/ (tests and consoles included), in a src/ `.ini` table, or
+Objective-C++ file under src/ or tools/ (tests and consoles included), or
 as a call (`Name(`) in a tools/ Python file, which may embed a console's C++. --report-uncalled lists
 those, and those that only tests and tools call. An export whose only production
 references sit in uncalled free functions is a row in
@@ -285,22 +285,20 @@ def free_uses(sources: dict[str, str], names: set[str]) -> dict[str, set[str]]:
     """For each name, the files that use it outside definition heads and declarations."""
     used: dict[str, set[str]] = {}
     for path, source in sources.items():
-        raw = path.endswith((".ini", ".py"))
         if path.endswith(".py"):
             called = re.findall(r"\b(\w+)\s*\(", source)
             for name in names.intersection(called):
                 used.setdefault(name, set()).add(path)
             continue
-        if not raw:
-            for name, start, body, _ in free_definitions(source):
-                own = re.search(rf"\b{name}\s*\(", source[start:body])
-                if own is not None:
-                    at = start + own.start()
-                    source = source[:at] + " " * len(name) + source[at + len(name) :]
-            source = NON_MACRO_DIRECTIVE.sub("", source)
+        for name, start, body, _ in free_definitions(source):
+            own = re.search(rf"\b{name}\s*\(", source[start:body])
+            if own is not None:
+                at = start + own.start()
+                source = source[:at] + " " * len(name) + source[at + len(name) :]
+        source = NON_MACRO_DIRECTIVE.sub("", source)
         for name, statement in statement_uses(source, names):
-            if path not in used.get(name, ()) and (
-                raw or not declares(statement, name, typed=True)
+            if path not in used.get(name, ()) and not declares(
+                statement, name, typed=True
             ):
                 used.setdefault(name, set()).add(path)
     return used
@@ -311,7 +309,7 @@ def production_cpp(path: str) -> bool:
     return (
         path.startswith("src/")
         and not path.startswith("src/tests/")
-        and not path.endswith((".ini", ".py"))
+        and not path.endswith(".py")
     )
 
 
@@ -387,19 +385,19 @@ def uncalled_free_functions(
     sources = {
         path: (
             text
-            if path.endswith((".ini", ".py"))
+            if path.endswith(".py")
             else re.sub(
                 r"\bextern\s+(?=\w)", "", without_comments(text, path, strings=True)
             )
         )
         for path, text in files.items()
         if path.startswith(("src/", "tools/"))
-        and Path(path).suffix in {".cpp", ".h", ".hpp", ".inc", ".mm", ".ini", ".py"}
+        and Path(path).suffix in {".cpp", ".h", ".hpp", ".inc", ".mm", ".py"}
         and not path.startswith("src/3rdparty/")
         and path not in OWN_FILES
     }
     for path, source in sources.items():
-        if not path.endswith((".ini", ".py")):
+        if not path.endswith(".py"):
             try:
                 free_definitions(source)
             except ValueError as error:
@@ -602,7 +600,7 @@ def scan(
 
 
 def tracked_sources(*folders: str) -> dict[str, str]:
-    """Tracked C++, Rust, `.ini` and Python sources under folders (default src/ and rust/)."""
+    """Tracked C++, Rust and Python sources under folders (default src/ and rust/)."""
     paths = subprocess.run(
         ["git", "ls-files", *(folders or ("src", "rust"))],
         cwd=ROOT,
@@ -613,8 +611,7 @@ def tracked_sources(*folders: str) -> dict[str, str]:
     return {
         path: (ROOT / path).read_text(errors="replace")
         for path in paths
-        if Path(path).suffix
-        in {".cpp", ".h", ".hpp", ".inc", ".mm", ".rs", ".ini", ".py"}
+        if Path(path).suffix in {".cpp", ".h", ".hpp", ".inc", ".mm", ".rs", ".py"}
     }
 
 

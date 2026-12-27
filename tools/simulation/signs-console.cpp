@@ -14,7 +14,11 @@
 #include "saveload/saveload.h"
 #include "signs_cmd.h"
 #include "town.h"
+#ifdef WITH_RUST
+#include "viewport_func.h"
+#else
 #include "viewport_kdtree.h"
+#endif
 
 static std::string Hex(std::string_view text)
 {

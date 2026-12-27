@@ -20,7 +20,6 @@
 #include "../object_map.h"
 #include "../clear_map.h"
 #include "services_rail.h"
-#include "services_viewport.h"
 #include "services_newgrf.h"
 #include "../road_internal.h"
 #include "../tree_map.h"
@@ -28,13 +27,10 @@
 #include "../landscape.h"
 #include "../water.h"
 #include "../newgrf_generic.h"
-#include "../sound_func.h"
 #include "../signal_func.h"
 #include "../effectvehicle_func.h"
 #include "../viewport_func.h"
 
-inline OpenTTDFoundationSlope RustApplyFoundation(Foundation foundation, Slope slope) noexcept { int z = ApplyFoundationToSlope(foundation, slope); return {.z = z, .slope = slope}; }
 inline bool RustAmbientSoundEnabled() noexcept { return HasGrfMiscBit(GrfMiscBit::AmbientSoundCallback); }
-inline void RustPlayTileSound(uint32_t tile, uint16_t sound) noexcept { SndPlayTileFx(sound, TileIndex{tile}); }
 
 #endif /* RUST_SERVICES_LANDSCAPE_H */

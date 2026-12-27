@@ -18,13 +18,11 @@
 
 #if defined(CORE_BOUNDARY_INTEGER)
 /*
- * From integer_probe.cpp; build -O0 -DSETTINGSGEN with src/core/{string_consumer,string_builder,utf8}.cpp.
+ * From integer_probe.cpp; build -O0 with src/core/{string_consumer,string_builder,utf8}.cpp.
  * 1. Ordered sinks observe synchronous PutBuffer calls, including empty UTF-8 writes; they retire
  *    with the C++ BaseStringBuilder facade.
- * 2. SETTINGSGEN fatal timing: the logger never returns, so the fork's ReadClamped/SkipClamped and
- *    ReadIntegerBase must log before committing the cursor (6 parser and 10 consumer cases).
- * 3. Peek/Read borrowed views start at the cursor. 2 and 3 retire with the C++ StringConsumer
- *    glue (src/core/string_consumer.{hpp,cpp}).
+ * 2. Peek/Read borrowed views start at the cursor. They retire with the C++ StringConsumer glue
+ *    (src/core/string_consumer.{hpp,cpp}).
  */
 #include "core/string_consumer.hpp"
 #include "core/string_builder.hpp"
@@ -34,9 +32,6 @@
 
 namespace integer_boundary {
 
-static StringConsumer *logging_consumer = nullptr;
-struct Fatal { std::string line; };
-
 static std::string Hex(std::string_view bytes)
 {
 	std::string result;
@@ -44,14 +39,6 @@ static std::string Hex(std::string_view bytes)
 		result += "0123456789abcdef"[byte >> 4];
 		result += "0123456789abcdef"[byte & 15];
 	}
-	return result;
-}
-
-static std::string Unhex(std::string_view hex)
-{
-	std::string result;
-	if (hex == "-") return result;
-	for (size_t i = 0; i < hex.size(); i += 2) result += static_cast<char>(std::stoi(std::string(hex.substr(i, 2)), nullptr, 16));
 	return result;
 }
 
@@ -123,93 +110,17 @@ static int OrderedSinks()
 
 } // namespace integer_boundary
 
-#if defined(SETTINGSGEN)
-[[noreturn]] void FatalErrorI(const std::string &message)
-{
-	using namespace integer_boundary;
-	throw Fatal{"fatal " + std::to_string(logging_consumer->GetBytesRead()) + ' ' + Hex(message)};
-}
-#endif
+void DebugPrint(std::string_view, int, std::string &&) { std::abort(); }
 
 int IntegerBoundary()
 {
 	using namespace integer_boundary;
 	int failures = OrderedSinks();
-	/* Fatal timing: {record, original stdout line}. */
-	static const std::pair<std::string_view, std::string_view> api_fatal[] = {
-		{"8 1 0 0 2d307866665441494c", "fatal 0 496e7465676572206f7574206f662072616e67653a20272d3078666627"},
-		{"8 1 0 0 2d30783130305441494c", "fatal 0 496e7465676572206f7574206f662072616e67653a2027313030272b275441494c27"},
-		{"32 1 0 0 30782d", "fatal 0 43616e6e6f7420706172736520696e74656765723a2027272b272d27"},
-		{"32 0 10 0 2d31", "fatal 0 43616e6e6f7420706172736520696e74656765723a2027272b272d3127"},
-		{"16 1 0 0 307800ff0a", "fatal 0 43616e6e6f7420706172736520696e74656765723a2027272b2700ff0a27"},
-		{"64 0 10 0 393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393900ff0a21", "fatal 0 496e7465676572206f7574206f662072616e67653a20273939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939272b2700ff0a2127"},
-	};
-	for (auto [record, want] : api_fatal) {
-		std::istringstream input{std::string(record)};
-		unsigned width, is_signed, base, clamp;
-		std::string hex;
-		input >> width >> is_signed >> base >> clamp >> hex;
-		std::string bytes = Unhex(hex);
-		StringConsumer read{std::string_view(bytes)};
-		logging_consumer = &read;
-		std::string got = "returned";
-		try {
-			switch (width * 2 + is_signed) {
-				case 17: (void)read.ReadIntegerBase<int8_t>(base, 42, clamp); break;
-				case 33: (void)read.ReadIntegerBase<int16_t>(base, 42, clamp); break;
-				case 64: (void)read.ReadIntegerBase<uint32_t>(base, 42, clamp); break;
-				case 65: (void)read.ReadIntegerBase<int32_t>(base, 42, clamp); break;
-				case 128: (void)read.ReadIntegerBase<uint64_t>(base, 42, clamp); break;
-				default: std::abort();
-			}
-		} catch (const Fatal &fatal) { got = fatal.line; }
-		failures += Check(record, got, want);
-	}
-	static const std::pair<std::string_view, std::string_view> consumer_fatal[] = {
-		{"1 1 8 4100ff", "fatal 1 536f757263652062756666657220746f6f2073686f72743a2038203e2032"},
-		{"2 1 8 4100ff", "fatal 1 536f757263652062756666657220746f6f2073686f72743a2038203e2032"},
-		{"3 3 0 414243", "fatal 3 536f757263652062756666657220746f6f2073686f72743a2031203e2030"},
-		{"4 2 0 414243", "fatal 2 536f757263652062756666657220746f6f2073686f72743a2032203e2031"},
-		{"5 1 0 414243", "fatal 1 536f757263652062756666657220746f6f2073686f72743a2034203e2032"},
-		{"6 1 0 414243", "fatal 1 536f757263652062756666657220746f6f2073686f72743a2038203e2032"},
-		{"13 0 0 -", "fatal 0 536f757263652062756666657220746f6f2073686f72743a2031203e2030"},
-		{"14 0 0 -", "fatal 0 536f757263652062756666657220746f6f2073686f72743a2031203e2030"},
-		{"13 3 0 414243", "fatal 3 536f757263652062756666657220746f6f2073686f72743a2031203e2030"},
-		{"14 3 0 414243", "fatal 3 536f757263652062756666657220746f6f2073686f72743a2031203e2030"},
-	};
-	for (auto [record, want] : consumer_fatal) {
-		std::istringstream input{std::string(record)};
-		unsigned operation;
-		size_t offset, requested;
-		std::string hex;
-		input >> operation >> offset >> requested >> hex;
-		std::string bytes = Unhex(hex);
-		StringConsumer consumer{bytes.empty() ? std::string_view{} : std::string_view(bytes)};
-		logging_consumer = &consumer;
-		std::string got = "returned";
-		try {
-			consumer.Skip(offset);
-			switch (operation) {
-				case 1: (void)consumer.Read(requested); break;
-				case 2: consumer.Skip(requested); break;
-				case 3: (void)consumer.ReadUint8(42); break;
-				case 4: (void)consumer.ReadUint16LE(42); break;
-				case 5: (void)consumer.ReadUint32LE(42); break;
-				case 6: (void)consumer.ReadUint64LE(42); break;
-				case 13: (void)consumer.ReadUtf8(42); break;
-				case 14: consumer.SkipUtf8(); break;
-				default: std::abort();
-			}
-		} catch (const Fatal &fatal) { got = fatal.line; }
-		failures += Check(record, got, want);
-	}
-
 	/* Borrowed-view identity: every original Peek/Read case returned a view at the cursor. */
 	for (unsigned operation : {0U, 1U}) {
 		for (auto [offset, requested] : std::initializer_list<std::pair<size_t, size_t>>{{1, 0}, {3, 0}, {1, 1}, {1, 2}}) {
 			std::string bytes("A\0\xff", 3);
 			StringConsumer consumer{std::string_view(bytes)};
-			logging_consumer = &consumer;
 			consumer.Skip(offset);
 			auto view = operation == 0 ? consumer.Peek(requested) : consumer.Read(requested);
 			failures += Check("view at cursor", std::to_string(view.data() == bytes.data() + offset), "1");

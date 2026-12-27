@@ -96,11 +96,9 @@ inline std::string_view GetTownCachedName(const Town *t)
  */
 inline Town *GetTownByTile(TileIndex tile) { return _town_pool.Get(GetTownIndex(tile).base()); }
 
-void UpdateTownVirtCoord(Town *t);
 
 uint32_t GetWorldPopulation();
 
-void UpdateAllTownVirtCoords();
 inline void ClearAllTownCachedNames() { openttd_rust_town_clear_cached_names(); }
 void ShowTownViewWindow(TownID town);
 void ExpandTown(Town *t);
@@ -131,7 +129,6 @@ using TownActions = EnumBitSet<TownAction, uint8_t>;
 DECLARE_INCREMENT_DECREMENT_OPERATORS(TownAction);
 
 Town *ClosestTownFromTile(TileIndex tile, uint threshold);
-HouseZone GetTownRadiusGroup(const Town *t, TileIndex tile);
 TownActions GetMaskOfTownActions(CompanyID cid, const Town *t);
 uint GetDefaultTownsForMapSize();
 bool GenerateTowns(TownLayout layout, std::optional<uint> number = std::nullopt);

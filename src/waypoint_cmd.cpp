@@ -18,7 +18,6 @@
 #include "tilehighlight_func.h"
 #include "strings_func.h"
 #include "viewport_func.h"
-#include "viewport_kdtree.h"
 #include "station_kdtree.h"
 #include "window_func.h"
 #include "timer/timer_game_calendar.h"
@@ -44,22 +43,6 @@
 #include "safeguards.h"
 
 /**
- * Update the virtual coords needed to draw the waypoint sign.
- */
-void Waypoint::UpdateVirtCoord()
-{
-	Point pt = RemapCoords2(TileX(this->Record().xy) * TILE_SIZE, TileY(this->Record().xy) * TILE_SIZE);
-	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeWaypoint(this->index));
-
-	this->sign.UpdatePosition(pt.x, pt.y - 32 * ZOOM_BASE, GetString(STR_WAYPOINT_NAME, this->index));
-
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeWaypoint(this->index));
-
-	/* Recenter viewport */
-	InvalidateWindowData(WC_WAYPOINT_VIEW, this->index);
-}
-
-/**
  * Get the axis for a new rail waypoint. This means that if it is a valid
  * tile to build a waypoint on it returns a valid Axis, otherwise an
  * invalid one.
@@ -83,89 +66,6 @@ Axis GetAxisForNewRoadWaypoint(TileIndex tile)
 	return static_cast<Axis>(openttd_rust_waypoint_road_axis(&GetRustStationCommandServices(), tile.base()));
 }
 
-
-/**
- * Convert existing rail to waypoint. Eg build a waypoint station over
- * piece of rail
- * @param flags type of operation
- * @param start_tile northern most tile where waypoint will be built
- * @param axis orientation (Axis)
- * @param width width of waypoint
- * @param height height of waypoint
- * @param spec_class custom station class
- * @param spec_index custom station id
- * @param station_to_join station ID to join (NEW_STATION if build new one)
- * @param adjacent allow waypoints directly adjacent to other waypoints.
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildRailWaypoint(DoCommandFlags flags, TileIndex start_tile, Axis axis, uint8_t width, uint8_t height, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
-{
-	CommandCost cost, ret;
-	openttd_rust_waypoint_build_rail(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), start_tile.base(), axis, width, height, spec_class, spec_index, station_to_join.base(), adjacent);
-	return cost;
-}
-
-/**
- * Build a road waypoint on an existing road.
- * @param flags type of operation.
- * @param start_tile northern most tile where waypoint will be built.
- * @param axis orientation (Axis).
- * @param width width of waypoint.
- * @param height height of waypoint.
- * @param spec_class custom road stop class.
- * @param spec_index custom road stop id.
- * @param station_to_join station ID to join (NEW_STATION if build new one).
- * @param adjacent allow waypoints directly adjacent to other waypoints.
- * @return the cost of this operation or an error.
- */
-CommandCost CmdBuildRoadWaypoint(DoCommandFlags flags, TileIndex start_tile, Axis axis, uint8_t width, uint8_t height, RoadStopClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
-{
-	CommandCost cost, ret;
-	openttd_rust_waypoint_build_road(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), start_tile.base(), axis, width, height, spec_class, spec_index, station_to_join.base(), adjacent);
-	return cost;
-}
-
-/**
- * Build a buoy.
- * @param flags operation to perform
- * @param tile tile where to place the buoy
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildBuoy(DoCommandFlags flags, TileIndex tile)
-{
-	CommandCost cost, ret;
-	openttd_rust_waypoint_build_buoy(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base());
-	return cost;
-}
-
-
-/**
- * Rename a waypoint.
- * @param flags type of operation
- * @param waypoint_id id of waypoint
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenameWaypoint(DoCommandFlags flags, StationID waypoint_id, const std::string &text)
-{
-	CommandCost cost;
-	openttd_rust_waypoint_rename(&GetRustStationCommandServices(), RustCommandCost(&cost), flags.base(), waypoint_id.base(), reinterpret_cast<const uint8_t *>(text.data()), text.size());
-	return cost;
-}
-
-/**
- * Move a waypoint name.
- * @param flags type of operation
- * @param waypoint_id id of waypoint
- * @param tile to move the waypoint name to
- * @return the cost of this operation or an error and the waypoint ID
- */
-std::tuple<CommandCost, StationID> CmdMoveWaypointName(DoCommandFlags flags, StationID waypoint_id, TileIndex tile)
-{
-	CommandCost cost;
-	auto id = openttd_rust_waypoint_move_name(&GetRustStationCommandServices(), RustCommandCost(&cost), flags.base(), waypoint_id.base(), tile.base());
-	return {std::move(cost), StationID(id)};
-}
 
 /**
  * Callback function that is called after a name is moved

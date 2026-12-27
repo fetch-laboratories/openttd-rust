@@ -13,56 +13,77 @@
 #include "gfx_type.h"
 #include "window_type.h"
 #include "string_type.h"
+#include "rust/string_services.h"
+#include "rust/call_ffi.h"
+
+/** Handler of a hotkey of a window that need not be open. */
+typedef EventState (*GlobalHotkeyHandlerFunc)(int hotkey);
+
+#include "abi-record-hotkeys.h"
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_hotkey_list_add(const OpenTTDHotkeyList &list, OpenTTDByteSpan name, int32_t num, const uint16_t *keycodes, size_t count);
+int32_t OPENTTD_RUST_CALL openttd_rust_hotkey_list_check_match(const OpenTTDHotkeyList &list, uint16_t keycode);
+size_t OPENTTD_RUST_CALL openttd_rust_hotkey_list_register(OpenTTDByteSpan ini_group, GlobalHotkeyHandlerFunc global_hotkey_handler);
+void OPENTTD_RUST_CALL openttd_rust_load_hotkeys_from_config();
+void OPENTTD_RUST_CALL openttd_rust_save_hotkeys_to_config();
+}
 
 /**
  * All data for a single hotkey. The name (for saving/loading a configfile),
  * a list of keycodes and a number to help identifying this hotkey.
  */
 struct Hotkey {
-	Hotkey(uint16_t default_keycode, const std::string &name, int num);
-	Hotkey(const std::vector<uint16_t> &default_keycodes, const std::string &name, int num);
-
-	void AddKeycode(uint16_t keycode);
-
-	const std::string name;
-	int num;
-	std::set<uint16_t> keycodes;
-};
-
-struct IniFile;
-
-/**
- * List of hotkeys for a window.
- */
-struct HotkeyList {
-	typedef EventState (*GlobalHotkeyHandlerFunc)(int hotkey);
-
-	HotkeyList(const std::string &ini_group, const std::vector<Hotkey> &items, GlobalHotkeyHandlerFunc global_hotkey_handler = nullptr);
-	~HotkeyList();
-
-	void Load(const IniFile &ini);
-	void Save(IniFile &ini) const;
-
-	int CheckMatch(uint16_t keycode, bool global_only = false) const;
-
-	GlobalHotkeyHandlerFunc global_hotkey_handler;
-private:
-	const std::string ini_group;
-	std::vector<Hotkey> items;
+	/**
+	 * Create a new Hotkey object with a single default keycode.
+	 * @param default_keycode The default keycode for this hotkey, or 0 for none.
+	 * @param name The name of this hotkey.
+	 * @param num Number of this hotkey, should be unique within the hotkey list.
+	 */
+	Hotkey(uint16_t default_keycode, const std::string &name, int num) : name(name), num(num)
+	{
+		if (default_keycode != 0) this->keycodes.push_back(default_keycode);
+	}
 
 	/**
-	 * Dummy private copy constructor to prevent compilers from
-	 * copying the structure, which fails due to _hotkey_lists.
+	 * Create a new Hotkey object with multiple default keycodes.
+	 * @param default_keycodes The default keycodes.
+	 * @param name The name of this hotkey.
+	 * @param num Number of this hotkey, should be unique within the hotkey list.
 	 */
-	HotkeyList(const HotkeyList &other);
+	Hotkey(const std::vector<uint16_t> &default_keycodes, const std::string &name, int num) : name(name), num(num), keycodes(default_keycodes) {}
+
+	std::string name;
+	int num;
+	std::vector<uint16_t> keycodes;
+};
+
+/**
+ * List of hotkeys for a window. Rust (`hotkeys.rs`) holds the hotkeys, and has a place for each list by its name.
+ */
+struct HotkeyList : OpenTTDHotkeyList {
+	HotkeyList(const std::string &ini_group, const std::vector<Hotkey> &items, GlobalHotkeyHandlerFunc global_hotkey_handler = nullptr) :
+		OpenTTDHotkeyList{openttd_rust_hotkey_list_register(RustByteSpan(ini_group), global_hotkey_handler)}
+	{
+		for (const Hotkey &hotkey : items) {
+			openttd_rust_hotkey_list_add(*this, RustByteSpan(hotkey.name), hotkey.num, hotkey.keycodes.data(), hotkey.keycodes.size());
+		}
+	}
+
+	HotkeyList(const HotkeyList &) = delete;
+
+	/**
+	 * Check if a keycode is bound to something.
+	 * @param keycode The keycode that was pressed.
+	 * @return The number of the matching hotkey or -1.
+	 */
+	int CheckMatch(uint16_t keycode) const { return openttd_rust_hotkey_list_check_match(*this, keycode); }
 };
 
 bool IsQuitKey(uint16_t keycode);
 
-void LoadHotkeysFromConfig();
-void SaveHotkeysToConfig();
-
-
-void HandleGlobalHotkeys(char32_t key, uint16_t keycode);
+/** Load the hotkeys from the config file. */
+inline void LoadHotkeysFromConfig() { openttd_rust_load_hotkeys_from_config(); }
+/** Save the hotkeys to the config file. */
+inline void SaveHotkeysToConfig() { openttd_rust_save_hotkeys_to_config(); }
 
 #endif /* HOTKEYS_H */

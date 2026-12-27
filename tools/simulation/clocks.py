@@ -125,13 +125,6 @@ def build_native_probes(
                                 text, "bool TimerGameEconomy::UsingWallclockUnits"
                             )
                         )
-                    for timer in ("IntervalTimer", "TimeoutTimer"):
-                        bodies.append(
-                            "template <>\n"
-                            + probe.body(
-                                text, f"void {timer}<TimerGame{clock}>::Elapsed"
-                            )
-                        )
             else:
                 for clock in ("common", "calendar", "economy"):
                     text = (source / f"src/timer/timer_game_{clock}.cpp").read_text()

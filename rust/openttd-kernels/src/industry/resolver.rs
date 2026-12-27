@@ -1135,12 +1135,6 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_scope_new(
     unsafe { out.write(ResolverContext::industry_tile(industry, tile)) };
 }
 /// # Safety
-/// Live context; a non-null owner remains live through the immediate read.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_resolver_random(c: *const ResolverContext) -> u32 {
-    unsafe { (*c).random_bits() }
-}
-/// # Safety
 /// Live context and table.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_tile_random(

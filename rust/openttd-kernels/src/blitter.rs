@@ -41,7 +41,8 @@ mod sse;
 
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::game_state::ServiceSlot;
-use crate::gfx_type::{Colour, DrawPixelInfo, Palette, PaletteID, PixelColour, SpriteType};
+use crate::gfx_func::screen::screen_address;
+use crate::gfx_type::{Colour, Palette, PaletteID, PixelColour, SpriteType};
 use crate::raw_field::read_field;
 use crate::services::ByteSpan;
 use crate::spritecache_type::Sprite;
@@ -178,12 +179,6 @@ crate::abi::service_table! {
         pub has_anim_buffer: extern "C" fn() -> u8,
         /// `VideoDriver::GetInstance()->MakeDirty(left, top, width, height)`.
         pub make_dirty: extern "C" fn(i32, i32, i32, i32),
-        /// `_screen`.
-        pub screen: *const DrawPixelInfo,
-        /// `_screen_disable_anim`.
-        pub screen_disable_anim: *const bool,
-        /// `WITH_COCOA`.
-        pub with_cocoa: bool,
         /// `DEDICATED`.
         pub with_dedicated: bool,
         /// `WITH_OPENGL`.
@@ -203,29 +198,21 @@ pub(crate) fn services() -> &'static Services {
 }
 
 /// `_screen.pitch`.
-#[expect(unsafe_code, reason = "a field-sized load of the native screen")]
+#[expect(unsafe_code, reason = "a field-sized load of the screen")]
 fn screen_pitch() -> i32 {
-    read_field!(services().screen, pitch)
-}
-
-/// `_screen_disable_anim`: whether the output is not to the screen, so that there can't be any
-/// animation stuff and the parent class draws.
-#[expect(unsafe_code, reason = "loads a native flag")]
-fn screen_disable_anim() -> bool {
-    // SAFETY: The contract of `blitter`: the flag lives for the process.
-    unsafe { services().screen_disable_anim.read() }
+    read_field!(screen_address(), pitch)
 }
 
 /// `_screen.dst_ptr`.
-#[expect(unsafe_code, reason = "a field-sized load of the native screen")]
+#[expect(unsafe_code, reason = "a field-sized load of the screen")]
 fn screen_dst_ptr() -> *mut c_void {
-    read_field!(services().screen, dst_ptr)
+    read_field!(screen_address(), dst_ptr)
 }
 
 /// Whether `video` lies in the screen, or at its end.
-#[expect(unsafe_code, reason = "field-sized loads of the native screen")]
+#[expect(unsafe_code, reason = "field-sized loads of the screen")]
 fn is_on_screen(video: *const c_void) -> bool {
-    let screen = services().screen;
+    let screen = screen_address();
     let (width, height) = (read_field!(screen, width), read_field!(screen, height));
     let end = common::pixel::<Colour>(screen_dst_ptr(), width, height, screen_pitch());
     video >= screen_dst_ptr().cast_const() && video <= end.cast_const().cast()
@@ -391,9 +378,11 @@ impl BlitterKind {
         match self {
             Self::NULL => true,
             _ if services.with_dedicated => false,
-            Self::BPP32_SSE2 | Self::BPP32_SSE2_ANIM => services.with_sse && cpu::has_sse2(),
-            Self::BPP32_SSSE3 => services.with_sse && cpu::has_ssse3(),
-            Self::BPP32_SSE4 | Self::BPP32_SSE4_ANIM => services.with_sse && cpu::has_sse4_1(),
+            Self::BPP32_SSE2 | Self::BPP32_SSE2_ANIM => services.with_sse && crate::cpu::has_sse2(),
+            Self::BPP32_SSSE3 => services.with_sse && crate::cpu::has_ssse3(),
+            Self::BPP32_SSE4 | Self::BPP32_SSE4_ANIM => {
+                services.with_sse && crate::cpu::has_sse4_1()
+            }
             Self::BPP40_ANIM => services.with_opengl,
             _ => true,
         }
@@ -437,29 +426,6 @@ impl BlitterKind {
     }
 }
 
-/// The CPU features that `HasCPUIDFlag` reads for the SSE blitters.
-mod cpu {
-    /// Declare one feature's test, false on other architectures.
-    macro_rules! feature {
-        ($function:ident, $feature:tt, $flag:literal) => {
-            #[doc = concat!("`HasCPUIDFlag(", $flag, ")`.")]
-            pub(super) fn $function() -> bool {
-                #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-                {
-                    std::arch::is_x86_feature_detected!($feature)
-                }
-                #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-                {
-                    false
-                }
-            }
-        };
-    }
-    feature!(has_sse2, "sse2", "1, 3, 26");
-    feature!(has_ssse3, "ssse3", "1, 2, 9");
-    feature!(has_sse4_1, "sse4.1", "1, 2, 19");
-}
-
 /// The kind of the blitter that `SelectBlitter` made the active one.
 static CURRENT: AtomicU8 = AtomicU8::new(BlitterKind::INVALID.0);
 
@@ -471,13 +437,18 @@ pub fn get_current_blitter() -> Option<BlitterKind> {
     (kind != BlitterKind::INVALID).then_some(kind)
 }
 
+/// `BlitterFactory::GetCurrentBlitter`, for a caller that runs only after startup selected one.
+pub(crate) fn current_blitter() -> &'static dyn Blitter {
+    get_current_blitter()
+        .and_then(BlitterKind::blitter)
+        .expect("startup selects a blitter before it loads or draws anything")
+}
+
 /// `BlitterFactory::GetBlitterFactory`: the blitter with the given name, or the default one for
 /// an empty name. `None` when there isn't one with the wanted name, or it is not usable.
 pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> {
     let default_blitter = if services.with_dedicated {
         "null"
-    } else if services.with_cocoa {
-        "32bpp-anim"
     } else {
         "8bpp-optimized"
     };

@@ -2,6 +2,7 @@
 //! Common build transaction, including speculative construction and RNG rollback.
 use super::{construct, mass, rail, refit};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
@@ -18,7 +19,6 @@ use crate::table::strings::{
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleType;
-#[repr(C)]
 pub struct Result {
     pub id: u32,
     pub capacity: refit::Capacity,
@@ -65,6 +65,34 @@ pub(crate) struct CmdBuildVehicle {
 command_args!(CMD_BUILD_VEHICLE: CmdBuildVehicle {
     tile, eid, use_free_vehicles, cargo, client_id,
 } -> (crate::vehicle_type::VehicleID, u32, u16, crate::cargo_type::CargoArray));
+
+impl PostedCommand for CmdBuildVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let built = with_costs(out.1, |[temporary, refit_temporary]| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_build_vehicle(
+                    crate::command_post::vehicle_build(),
+                    out.0,
+                    temporary.0,
+                    refit_temporary.0,
+                    flags,
+                    *self,
+                )
+            }
+        });
+        (
+            crate::vehicle_type::VehicleID::from_base(built.id),
+            built.capacity.total,
+            built.capacity.mail,
+            built.capacity.cargo,
+        )
+    }
+}
 
 /// `CmdBuildVehicle`: build a vehicle. Returns the new vehicle ID and the
 /// refitted capacity, mail capacity (aircraft) and cargo capacities; the cost
@@ -350,42 +378,4 @@ pub(crate) unsafe fn cmd_build_vehicle(
         random_func::restore_random_seeds(&seeds);
     }
     result
-}
-
-/// # Safety
-/// As `cmd_build_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_build(
-    s: &'static Services,
-    out: *mut CommandCost,
-    temporary: *mut CommandCost,
-    refit_temporary: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    engine: u16,
-    use_free: bool,
-    cargo: u8,
-    client: u32,
-) -> Result {
-    unsafe {
-        cmd_build_vehicle(
-            s,
-            out,
-            temporary,
-            refit_temporary,
-            DoCommandFlags::from_base(flags),
-            CmdBuildVehicle {
-                tile: TileIndex::from_base(tile),
-                eid: EngineID::from_base(engine),
-                use_free_vehicles: use_free,
-                cargo: CargoType::from_base(cargo),
-                client_id: ClientID::from_underlying(client),
-            },
-        )
-    }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compare strgen/settingsgen with the pinned original's.
+"""Compare strgen and the setting tables with the pinned original's.
 
-settingsgen's output; strgen's strings.h and every language file, and for good and
+The tables' bytes; strgen's strings.h and every language file, and for good and
 malformed input its files, both output streams and exit code. Both tools get the same
 relative paths in directories of their own, so that messages compare unedited.
 The former integer_probe.cpp parser/builder/consumer observations now live in
@@ -25,6 +25,7 @@ REFERENCE = probe.REFERENCE
 TOOLS = probe.ROOT / ".local/build-tools-rust"
 OUT = probe.ROOT / ".local/generator-comparison"
 LANG = REFERENCE / "src/lang"
+TABLES = "src/table/settings"
 TREES = {
     "reference": (migration.REFERENCE_BUILD / "src").resolve(),
     "candidate": TOOLS / "src",
@@ -328,38 +329,26 @@ def pragma_cases() -> list[Case]:
     ]
 
 
-def compare_settings(env: Mapping[str, str]) -> int:
-    settings_dir = REFERENCE / "src/table/settings"
-    settings_inputs = [
-        str(settings_dir / name)
-        for name in re.findall(
-            r"\$\{CMAKE_CURRENT_SOURCE_DIR\}/(\w+\.ini)",
-            (settings_dir / "CMakeLists.txt").read_text(),
-        )
+def compare_settings() -> int:
+    """The setting tables, from which build/settingsgen.rs makes table::settings, are the
+    original's: the same files with the same bytes."""
+    tables = [
+        {path.name: path.read_bytes() for path in (tree / TABLES).glob("*.ini")}
+        for tree in (REFERENCE, probe.ROOT)
     ]
-    outputs = []
-    for name, tool_dir in TREES.items():
-        output = OUT / f"{name}-settings.h"
-        output.unlink(missing_ok=True)
-        command = [
-            str(tool_dir / "settingsgen/settingsgen"),
-            "-o",
-            str(output),
-            "-b",
-            str(REFERENCE / "src/table/settings.h.preamble"),
-            "-a",
-            str(REFERENCE / "src/table/settings.h.postamble"),
-            *settings_inputs,
-        ]
-        probe.compile(command, OUT / f"{name}-settingsgen.log", env, cwd=OUT)
-        outputs.append(output.read_bytes())
-    assert outputs[0] == outputs[1], "settingsgen output mismatch"
-    return 1
+    assert tables[0], "the original has no setting table"
+    differing = {
+        name
+        for name in tables[0].keys() | tables[1].keys()
+        if tables[0].get(name) != tables[1].get(name)
+    }
+    assert not differing, f"setting tables differ from the original's: {differing}"
+    return len(tables[0])
 
 
 def main() -> None:
     probe.output("generator-comparison")
-    settings = compare_settings(probe.ENV)
+    settings = compare_settings()
     languages, pragmas, written = language_cases(), pragma_cases(), written_cases()
     cases = [*languages, *pragmas, *written]
     assert len({case.name for case in cases}) == len(cases), "a case name repeats"
@@ -375,11 +364,12 @@ def main() -> None:
         assert outcomes[case.name].code == 0, f"{case.name} failed in both"
     for case in pragmas:
         assert outcomes[case.name].code == 2, f"{case.name} passed in both"
-    generated = settings + sum(
+    generated = sum(
         len(outcomes[case.name].files) - len(case.files) for case in languages
     )
     probe.passed(
         "Generator comparison",
+        setting_tables=settings,
         generated_outputs=generated,
         malformed_strgen_pragmas=len(pragmas),
     )

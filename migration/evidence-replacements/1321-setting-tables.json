@@ -1,0 +1,24 @@
+[
+  {
+    "retires": [
+      "ctest:Save/load registry - the Rust list holds each native chunk record once, in the original's order"
+    ],
+    "oracle": "No expectation of its own: it held the Rust registry's native entries to the records of the native chunk handlers. OPTS and PATS were the last native chunks, so both are gone. The order of the chunks is that of the bytes of every save that a scenario compares with the original's.",
+    "observations": {
+      "No chunk is registered twice": [
+        "rust:lib:saveload::chunks::tests::each_chunk_is_registered_once"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "case:generator-comparison.py: Generator comparison passed: 74 generated outputs, 4 malformed strgen pragmas"
+    ],
+    "oracle": "The original's settingsgen output: one of the 74 outputs was its table/settings.h. The candidate generates no C++ table, so the comparison holds the 20 input files to the original's bytes, and the capture of the original's compiled tables holds every field of the Rust ones.",
+    "observations": {
+      "Every field of every setting descriptor": [
+        "rust:lib:table::settings::tests::every_descriptor_matches_the_original"
+      ]
+    }
+  }
+]

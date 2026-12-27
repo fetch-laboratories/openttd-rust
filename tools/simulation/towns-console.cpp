@@ -23,6 +23,7 @@
 #include "town_cmd.h"
 #include "townname_func.h"
 #include "house.h"
+#include "command-fixture.hpp"
 #include "house-spec-fixture.hpp"
 #include "override-manager-fixture.hpp"
 #include "sprite-group-fixture.hpp"
@@ -101,7 +102,7 @@ extern "C" void __wrap__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0
 static TileIndex Site()
 {
 	for (TileIndex tile{}; tile < Map::Size(); ++tile) {
-		auto [cost, money, id] = CmdFoundTown({}, tile, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Site test");
+		auto [cost, money, id] = CommandProc<CMD_FOUND_TOWN>::Run({}, tile, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Site test");
 		if (cost.Succeeded()) return tile;
 	}
 	std::abort();
@@ -266,14 +267,14 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	FIXTURE_FIELD(station, town) = town; FIXTURE_FIELD(station, owner) = company->index;
 	fmt::print(stderr, "TOWN action-mask {} {}\n", GetMaskOfTownActions(company->index, town).base(), GetMaskOfTownActions(COMPANY_SPECTATOR, town).base());
 	for (TownAction action{}; action < TownAction::Bribe; ++action) {
-		Cost("action-test", CmdDoTownAction({}, id, action)); Cost("action-exec", CmdDoTownAction(DoCommandFlag::Execute, id, action));
+		Cost("action-test", CommandProc<CMD_DO_TOWN_ACTION>::Run({}, id, action)); Cost("action-exec", CommandProc<CMD_DO_TOWN_ACTION>::Run(DoCommandFlag::Execute, id, action));
 	}
 	/* The reloaded game counts both this and the bought rights down. */
 	town->unwanted[company->index] = 6;
 	delete station;
 	/* Real founded town and real command-built map contents; explicit shells cover later veto phases. */
 	owner.Change(OWNER_DEITY);
-	auto [founded, unused, removed] = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Deleted town");
+	auto [founded, unused, removed] = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Deleted town");
 	Cost("delete-found", founded, unused, removed); if (founded.Failed()) std::abort();
 	Town *target = Towns().Get(removed.base());
 	/* Build an oil rig through the original industry command, then require the
@@ -293,8 +294,8 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	IndustryID oilrig = IndustryID::Invalid();
 	std::set<IndustryID> original_industries; for (const Industry *i : Industries().Iterate()) original_industries.insert(i->index);
 	for (TileIndex at{}; at < Map::Size(); ++at) {
-		if (!IsTileType(at, MP_WATER) || CmdBuildIndustry({}, at, IndustryType{5}, 0, true, 123).Failed()) continue;
-		CommandCost built = CmdBuildIndustry(DoCommandFlag::Execute, at, IndustryType{5}, 0, true, 123); Cost("delete-oilrig-build", built);
+		if (!IsTileType(at, MP_WATER) || CommandProc<CMD_BUILD_INDUSTRY>::Run({}, at, IndustryType{5}, 0, true, 123).Failed()) continue;
+		CommandCost built = CommandProc<CMD_BUILD_INDUSTRY>::Run(DoCommandFlag::Execute, at, IndustryType{5}, 0, true, 123); Cost("delete-oilrig-build", built);
 		if (built.Failed()) std::abort();
 		Industry *industry = nullptr; for (Industry *i : Industries().Iterate()) if (!original_industries.contains(i->index)) industry = i;
 		if (industry == nullptr) std::abort();
@@ -304,8 +305,8 @@ static bool CommandsScenario(std::span<std::string_view> args)
 		break;
 	}
 	restrictions.Restore();
-	if (oilrig == IndustryID::Invalid()) { Cost("fixture-oilrig", CmdBuildIndustry({}, TileXY(8, 8), IndustryType{5}, 0, true, 123)); std::abort(); }
-	CommandCost oilrig_refusal = CmdDeleteTown(DoCommandFlag::Execute, removed); Cost("delete-oilrig-refusal", oilrig_refusal);
+	if (oilrig == IndustryID::Invalid()) { Cost("fixture-oilrig", CommandProc<CMD_BUILD_INDUSTRY>::Run({}, TileXY(8, 8), IndustryType{5}, 0, true, 123)); std::abort(); }
+	CommandCost oilrig_refusal = CommandProc<CMD_DELETE_TOWN>::Run(DoCommandFlag::Execute, removed); Cost("delete-oilrig-refusal", oilrig_refusal);
 	fmt::print(stderr, "TOWN oilrig-refusal {} {}\n", oilrig_refusal.Failed(), Industries().IsValidID(oilrig.base()));
 	for (TileIndex part : Industries().Get(oilrig.base())->location) if (IsTileType(part, MP_INDUSTRY)) { Cost("delete-oilrig-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, part)); break; }
 	if (!Station::CanAllocateItem()) std::abort();
@@ -316,17 +317,17 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	_station_kdtree.Insert(veto->index);
 #endif
 	FIXTURE_FIELD(veto, town) = target; FIXTURE_FIELD(veto, owner) = company->index;
-	Cost("delete-station-veto", CmdDeleteTown(DoCommandFlag::Execute, removed));
+	Cost("delete-station-veto", CommandProc<CMD_DELETE_TOWN>::Run(DoCommandFlag::Execute, removed));
 	delete veto;
 	if (!Waypoint::CanAllocateItem()) std::abort();
 	Waypoint *waypoint = new Waypoint(target->xy); FIXTURE_FIELD(waypoint, town) = target; FIXTURE_FIELD(waypoint, owner) = company->index;
-	Cost("delete-waypoint-veto", CmdDeleteTown({}, removed)); delete waypoint;
+	Cost("delete-waypoint-veto", CommandProc<CMD_DELETE_TOWN>::Run({}, removed)); delete waypoint;
 	Depot *depot = FixtureNewDepot(target->xy); depot->town = target;
-	Cost("delete-depot-veto", CmdDeleteTown({}, removed)); DeleteDepot(depot);
+	Cost("delete-depot-veto", CommandProc<CMD_DELETE_TOWN>::Run({}, removed)); DeleteDepot(depot);
 	bool industry_built = false;
 	for (TileIndex at{}; at < Map::Size(); ++at) {
-		if (!IsTileType(at, MP_CLEAR) || CmdBuildIndustry({}, at, IndustryType{0}, 0, true, 321).Failed()) continue;
-		CommandCost built = CmdBuildIndustry(DoCommandFlag::Execute, at, IndustryType{0}, 0, true, 321); Cost("delete-industry-build", built);
+		if (!IsTileType(at, MP_CLEAR) || CommandProc<CMD_BUILD_INDUSTRY>::Run({}, at, IndustryType{0}, 0, true, 321).Failed()) continue;
+		CommandCost built = CommandProc<CMD_BUILD_INDUSTRY>::Run(DoCommandFlag::Execute, at, IndustryType{0}, 0, true, 321); Cost("delete-industry-build", built);
 		if (built.Failed()) std::abort();
 		GetIndustryByTile(at)->town = target; industry_built = true; break;
 	}
@@ -342,13 +343,13 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	for (TileIndex at = TileXY(5, 5); at < Map::Size() - Map::SizeX() * 5; ++at) {
 		bool free = TileX(at) > 3 && TileX(at) < Map::MaxX() - 5;
 		for (int x = -1; x <= 4 && free; ++x) free &= IsTileType(at + x, MP_CLEAR) && GetTileSlope(at + x) == SLOPE_FLAT && !IsBridgeAbove(at + x);
-		if (!free || CmdBuildBridge({}, at + 3, at, TRANSPORT_ROAD, BridgeType{0}, ROADTYPE_ROAD).Failed()) continue;
-		CommandCost built = CmdBuildBridge(DoCommandFlag::Execute, at + 3, at, TRANSPORT_ROAD, BridgeType{0}, ROADTYPE_ROAD); Cost("delete-bridge-build", built);
+		if (!free || CommandProc<CMD_BUILD_BRIDGE>::Run({}, at + 3, at, TRANSPORT_ROAD, BridgeType{0}, ROADTYPE_ROAD).Failed()) continue;
+		CommandCost built = CommandProc<CMD_BUILD_BRIDGE>::Run(DoCommandFlag::Execute, at + 3, at, TRANSPORT_ROAD, BridgeType{0}, ROADTYPE_ROAD); Cost("delete-bridge-build", built);
 		if (built.Failed()) std::abort();
 		MakeRoadNormal(at - 1, ROAD_X, ROADTYPE_ROAD, INVALID_ROADTYPE, removed, OWNER_TOWN, OWNER_NONE); bridge_built = true; break;
 	}
 	owner.Change(OWNER_DEITY);
-	if (!bridge_built) { Cost("fixture-bridge", CmdBuildBridge({}, TileXY(45, 42), TileXY(42, 42), TRANSPORT_ROAD, BridgeType{0}, ROADTYPE_ROAD)); std::abort(); }
+	if (!bridge_built) { Cost("fixture-bridge", CommandProc<CMD_BUILD_BRIDGE>::Run({}, TileXY(45, 42), TileXY(42, 42), TRANSPORT_ROAD, BridgeType{0}, ROADTYPE_ROAD)); std::abort(); }
 	if (!FixtureCanAllocateObject()) std::abort();
 	Object *detached = nullptr;
 	for (TileIndex at{}; at < Map::Size(); ++at) if (IsTileType(at, MP_CLEAR) && GetTileSlope(at) == SLOPE_FLAT && !IsBridgeAbove(at)) { BuildObject(OBJECT_TRANSMITTER, at, OWNER_NONE, target); detached = GetObjectByTile(at); break; }
@@ -356,12 +357,12 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	if (!FixtureCanAllocatePackets() || !FixtureCanAllocateSubsidy()) std::abort();
 	auto *packet = FixtureNewPacket(StationID::Invalid(), 7, {removed, SourceType::Town});
 	auto *subsidy = FixtureNewSubsidy(CargoType{0}, {removed, SourceType::Town}, {id, SourceType::Town}, 12); auto subsidy_id = subsidy->index;
-	Cost("delete-test", CmdDeleteTown({}, removed));
-	CommandCost deleted = CmdDeleteTown(DoCommandFlag::Execute, removed); Cost("delete-exec", deleted);
+	Cost("delete-test", CommandProc<CMD_DELETE_TOWN>::Run({}, removed));
+	CommandCost deleted = CommandProc<CMD_DELETE_TOWN>::Run(DoCommandFlag::Execute, removed); Cost("delete-exec", deleted);
 	fmt::print(stderr, "TOWN deleted-dependencies {} {}\n", !Subsidies().IsValidID(subsidy_id.base()), !FixturePacketSource(packet).IsValid()); FixtureDeletePacket(packet);
 	fmt::print(stderr, "TOWN deletion {} {} {}\n", deleted.Succeeded(), !Towns().IsValidID(removed.base()), detached->town != nullptr && detached->town != target);
 	/* Reuse the released ID through the actual founding command. */
-	auto [reused, extra, reused_id] = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Reused town");
+	auto [reused, extra, reused_id] = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Reused town");
 	Cost("delete-reuse", reused, extra, reused_id); fmt::print(stderr, "TOWN deletion-reuse {}\n", reused.Succeeded() && reused_id == removed);
 	mode.Restore(); money.Restore(); other_money.Restore(); owner.Restore(); roads.Restore(); buildings.Restore(); rights.Restore(); bribes.Restore();
 	SetGeneratingWorldProgress(GWP_GAME_START, 1);
@@ -370,11 +371,11 @@ static bool CommandsScenario(std::span<std::string_view> args)
 		Backup<GameMode> cleanup_mode(_game_mode, GM_EDITOR); Backup<CompanyID> cleanup_owner(_current_company, OWNER_DEITY);
 		while (Towns().GetNumItems() != 0) {
 			TownID last = (*Towns().Iterate().begin())->index;
-			CommandCost cost = CmdDeleteTown(DoCommandFlag::Execute, last); Cost("delete-final", cost); if (cost.Failed()) std::abort();
+			CommandCost cost = CommandProc<CMD_DELETE_TOWN>::Run(DoCommandFlag::Execute, last); Cost("delete-final", cost); if (cost.Failed()) std::abort();
 		}
 		fmt::print(stderr, "TOWN final-town {} {}\n", Towns().GetNumItems(), FixtureObjectCount());
 		/* Keep the simulation valid after the final-town input. */
-		auto recovery = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Recovery town");
+		auto recovery = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Recovery town");
 		Cost("delete-final-recover", recovery); if (std::get<0>(recovery).Failed()) std::abort();
 		cleanup_owner.Restore(); cleanup_mode.Restore();
 	}
@@ -499,7 +500,7 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 	Backup<GameMode> mode(_game_mode, GM_EDITOR);
 	Backup<CompanyID> owner(_current_company, OWNER_DEITY);
 	Backup<bool> roads(_settings_game.economy.allow_town_roads, true);
-	auto [cost, unused, town_id] = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_LARGE, true, TL_2X2_GRID, false, 0, "Definition town");
+	auto [cost, unused, town_id] = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_LARGE, true, TL_2X2_GRID, false, 0, "Definition town");
 	HouseDefinitionNeed(cost.Succeeded(), "founding");
 	HouseDefinitionNeed(OccupiedDefinitionTiles() > 0, "natural-placement");
 	const auto founded = AllowConstructionTiles();
@@ -507,7 +508,7 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 	HouseDefinitionNeed(founded.first == 0 && founded.second > 0, "allow-construction-founding");
 	Town *town = Towns().Get(town_id.base());
 	uint population = town->cache.population;
-	HouseDefinitionNeed(CmdExpandTown(DoCommandFlag::Execute, town_id, 128, {TownExpandMode::Buildings, TownExpandMode::Roads}).Succeeded(), "expand-command");
+	HouseDefinitionNeed(CommandProc<CMD_EXPAND_TOWN>::Run(DoCommandFlag::Execute, town_id, 128, {TownExpandMode::Buildings, TownExpandMode::Roads}).Succeeded(), "expand-command");
 	HouseDefinitionNeed(town->cache.population > population, "growth");
 	const auto expanded = AllowConstructionTiles();
 	fmt::print(stderr, "TOWN definition-allow-construction expansion {} {}\n", expanded.first, expanded.second);
@@ -588,8 +589,8 @@ static bool TownsScenario(std::span<std::string_view> args)
 	TileIndex site = Site();
 	Town *initial = *Towns().Iterate().begin(); TownNameParams initial_params(initial); std::string generated_name = GetTownName(initial);
 	bool generated_duplicate = !VerifyTownName(initial->townnameparts, &initial_params);
-	Cost("custom-generated", CmdFoundTown({}, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, generated_name));
-	Cost("custom-initial", CmdRenameTown(DoCommandFlag::Execute, initial->index, generated_name));
+	Cost("custom-generated", CommandProc<CMD_FOUND_TOWN>::Run({}, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, generated_name));
+	Cost("custom-initial", CommandProc<CMD_RENAME_TOWN>::Run(DoCommandFlag::Execute, initial->index, generated_name));
 	fmt::print(stderr, "TOWN automatic {} {}\n", generated_duplicate, !VerifyTownName(initial->townnameparts, &initial_params));
 	owner.Change(company->index);
 #ifdef WITH_RUST
@@ -597,12 +598,12 @@ static bool TownsScenario(std::span<std::string_view> args)
 #else
 	Backup<Money> money(company->money, 1000000000000LL);
 #endif
-	Cost("test", CmdFoundTown({}, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town"));
-	auto [cost, unused, id] = CmdFoundTown(DoCommandFlag::Execute, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town");
+	Cost("test", CommandProc<CMD_FOUND_TOWN>::Run({}, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town"));
+	auto [cost, unused, id] = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town");
 	Cost("found", cost, unused, id); if (cost.Failed()) std::abort();
 	Town *town = Towns().Get(id.base());
-	Cost("duplicate", CmdFoundTown({}, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town"));
-	Cost("rename-duplicate", CmdRenameTown(DoCommandFlag::Execute, id, "Migration town"));
+	Cost("duplicate", CommandProc<CMD_FOUND_TOWN>::Run({}, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town"));
+	Cost("rename-duplicate", CommandProc<CMD_RENAME_TOWN>::Run(DoCommandFlag::Execute, id, "Migration town"));
 	/* The cached name is the town's own custom name while it has one, and its separate cache otherwise. */
 #ifdef WITH_RUST
 	auto name = [town] { return RustBytesView(town->name); };
@@ -610,17 +611,17 @@ static bool TownsScenario(std::span<std::string_view> args)
 	auto name = [town] { return std::string_view(town->name); };
 #endif
 	auto custom = [town, name] { return GetTownCachedName(town).data() == name().data(); };
-	Cost("reset", CmdRenameTown(DoCommandFlag::Execute, id, {}));
+	Cost("reset", CommandProc<CMD_RENAME_TOWN>::Run(DoCommandFlag::Execute, id, {}));
 	bool reset = name().empty() && !custom();
-	Cost("rename", CmdRenameTown(DoCommandFlag::Execute, id, "Migration renamed"));
+	Cost("rename", CommandProc<CMD_RENAME_TOWN>::Run(DoCommandFlag::Execute, id, "Migration renamed"));
 	fmt::print(stderr, "TOWN lifetime {} {}\n", reset, name() == "Migration renamed" && custom());
-	Cost("long", CmdRenameTown(DoCommandFlag::Execute, id, std::string(32, 'x')));
+	Cost("long", CommandProc<CMD_RENAME_TOWN>::Run(DoCommandFlag::Execute, id, std::string(32, 'x')));
 	owner.Change(OWNER_DEITY);
-	Cost("deity", CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_LARGE, true, TL_2X2_GRID, false, 0, "Deity city"));
+	Cost("deity", CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_LARGE, true, TL_2X2_GRID, false, 0, "Deity city"));
 	owner.Change(company->index);
 	Backup<GameMode> mode(_game_mode, GM_EDITOR);
 	const uint expected_id = Towns().GetNumItems();
-	auto [editor, editor_money, editor_id] = CmdFoundTown(DoCommandFlag::Execute, TileIndex{}, TSZ_SMALL, false, TL_3X3_GRID, true, 0, "Editor town");
+	auto [editor, editor_money, editor_id] = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, TileIndex{}, TSZ_SMALL, false, TL_3X3_GRID, true, 0, "Editor town");
 	Cost("editor", editor, editor_money, editor_id); fmt::print(stderr, "TOWN reuse {}\n", editor.Succeeded() && editor_id.base() == expected_id);
 	fmt::print(stderr, "TOWN generate {}\n", GenerateTowns(TL_RANDOM, 30));
 	Randomizer names = _random; uint32_t parts = 0; const bool named = GenerateTownName(names, &parts);

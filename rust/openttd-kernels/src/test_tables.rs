@@ -183,7 +183,6 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 /// `crate::services::Services` with every callback unreachable.
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Tables of other owners.
-    command_post: unreachable0,
     company_identity: unreachable0,
     map: ptr::null_mut(),
     movement: ptr::null(),
@@ -204,29 +203,15 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Game state, read as values.
     revision: unreachable0,
     // Map reads and writes.
-    apply_foundation: unreachable2,
     // Pools.
     station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
     // NewGRF files and callbacks.
-    sound_data_assign: unreachable2,
-    sound_entries_construct: unreachable2,
-    sound_entries_destroy: unreachable2,
-    sound_entries_relocate: unreachable3,
     sprite_groups: unreachable0,
     // Native library operations.
-    init_thread: unreachable1,
-    kdtree_partition: unreachable2,
     network_client_info: unreachable1,
     string_data: unreachable2,
     utf8_length: unreachable2,
-    // Presentation: sound, dirty marks and cost animation.
-    cost_animation: unreachable4,
-    mark_dirty: unreachable1,
-    mark_dirty_height: unreachable2,
-    play_sound: unreachable2,
-    play_tile_sound: unreachable3,
-    screen_dirty: unreachable0,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,
@@ -274,7 +259,6 @@ pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::C
     company: unreachable0,
     shared: &SHARED,
     cost: &COMMAND_COSTS,
-    shift_pressed: unreachable0,
     error_message: unreachable4,
     estimate: unreachable3,
 };
@@ -317,6 +301,9 @@ pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
 /// The tables' default vehicle pool: no vehicles, and room for some.
 pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
+/// The tables' default renewal pool: no renewals.
+pub(crate) const NO_RENEWALS: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
 pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
@@ -330,7 +317,6 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     crate::landscape_cmd::LandscapeServices {
         commands: ptr::null(),
         costs: ptr::null(),
-        mark_dirty_height: unreachable2,
         shared: ptr::null(),
         tile_procs: ptr::null(),
     };
@@ -389,7 +375,6 @@ pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
         vehicles: &VEHICLE,
         change_vehicle_news: unreachable2,
         change_vehicle_view_window: unreachable2,
-        change_vehicle_viewports: unreachable2,
         get_best_fitting_sub_type: unreachable3,
         invalidate_autoreplace_window: unreachable2,
     };
@@ -402,7 +387,7 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     renew_delete: unreachable1,
     renew_new: unreachable0,
     renew_new_at: unreachable1,
-    renew_pool: std::ptr::null(),
+    renew_pool: NO_RENEWALS,
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
@@ -414,34 +399,7 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
     crate::company_identity::Services::TEST_TABLE;
 
 /// `crate::company::Services` with every callback unreachable.
-pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
-    cost: &COMMAND_COSTS,
-    finance: &FINANCE,
-    identity: &COMPANY_IDENTITY,
-    shared: &SHARED,
-    engines: unreachable0,
-    objectives: unreachable0,
-    settings: unreachable0,
-    station_lifecycle: unreachable0,
-    allocate_company: unreachable2,
-    change_window_owner: unreachable2,
-    close_company_windows: unreachable1,
-    close_construction_windows: unreachable0,
-    company_admin_remove: unreachable2,
-    company_manager_face: unreachable0,
-    delete_company: unreachable1,
-    draw_string_company_colour: unreachable1,
-    network_admin_company_new: unreachable1,
-    network_clients_to_spectators: unreachable1,
-    network_server: unreachable0,
-    new_competitor_timeout_has_fired: unreachable0,
-    new_competitor_timeout_reset: unreachable1,
-    set_default_company_settings: unreachable2,
-    show_buy_company_dialog: unreachable2,
-    show_company_finances: unreachable1,
-    snd_play_fx: unreachable1,
-    sync_company_settings: unreachable1,
-};
+pub(crate) const COMPANY: crate::company::Services = crate::company::Services::TEST_TABLE;
 
 /// `crate::packet::Services` with every callback unreachable.
 pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
@@ -455,37 +413,7 @@ pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
 
 /// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
-    crate::network_connection::Services {
-        admin_error: unreachable2,
-        admin_joined: unreachable1,
-        admin_quit: unreachable1,
-        allocate_info: unreachable3,
-        auth: unreachable1,
-        auth_create: unreachable1,
-        client_id: unreachable1,
-        client_name: unreachable1,
-        client_playas: unreachable1,
-        client_public_key: unreachable1,
-        clients_connected: ptr::null_mut(),
-        clients_on: ptr::null_mut(),
-        enable_encryption: unreachable4,
-        get_client_ip: unreachable1,
-        info: unreachable1,
-        join_date: unreachable1,
-        map_begin: unreachable1,
-        map_create: unreachable1,
-        map_destroy: unreachable1,
-        map_end: unreachable1,
-        map_enqueue: unreachable1,
-        map_front: unreachable1,
-        peer_public_key: unreachable1,
-        revision_compatible: unreachable1,
-        send_client_info: unreachable2,
-        send_config: unreachable1,
-        send_game_info: unreachable1,
-        unique_name: unreachable1,
-        valid_name: unreachable1,
-    };
+    crate::network_connection::Services::TEST_TABLE;
 
 /// `crate::settings_table::Services` with every callback unreachable.
 pub(crate) const SETTINGS: crate::settings_table::Services =
@@ -497,49 +425,15 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
 
 /// `crate::network_dispatch::Services` with every callback unreachable.
 pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
-    crate::network_dispatch::Services {
-        client_chat: unreachable3,
-        client_id: unreachable1,
-        client_move: unreachable3,
-        client_rcon: unreachable3,
-        client_set_name: unreachable3,
-        map_load_args: unreachable1,
-        packet_end: unreachable1,
-        server_banned: unreachable3,
-        server_chat: unreachable3,
-        server_client_info: unreachable3,
-        server_config_update: unreachable3,
-        server_error: unreachable3,
-        server_external_chat: unreachable3,
-        server_full: unreachable3,
-        server_game_info: unreachable3,
-        server_move: unreachable3,
-        server_rcon: unreachable3,
-        text_begin: unreachable1,
-    };
+    crate::network_dispatch::Services::TEST_TABLE;
 
 /// `crate::command_post::Services` with every callback unreachable.
-pub(crate) const COMMAND_POST: crate::command_post::Services = crate::command_post::Services {
-    command: unreachable0,
-    network: unreachable0,
-    session: unreachable0,
-};
+pub(crate) const COMMAND_POST: crate::command_post::Services =
+    crate::command_post::Services::TEST_TABLE;
 
 /// `crate::network_command::Services` with every callback unreachable.
 pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
-    crate::network_command::Services {
-        admin_log: unreachable2,
-        callback: unreachable1,
-        callback_count: 0,
-        company: &COMPANY,
-        execute: unreachable2,
-        has_unpack: unreachable2,
-        network: unreachable0,
-        next_client: unreachable2,
-        next_info: unreachable1,
-        replace_client_id: unreachable3,
-        sanitize_strings: unreachable2,
-    };
+    crate::network_command::Services::TEST_TABLE;
 
 /// `crate::network_frame::Services` with every callback unreachable.
 pub(crate) const NETWORK_FRAME: crate::network_frame::Services =
@@ -556,7 +450,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 
 /// `crate::cargo_payment::Services` with every callback unreachable.
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
-    feeder_animation: unreachable5,
     finance: ptr::null(),
     resolver: ptr::null(),
     shared: ptr::null(),
@@ -585,59 +478,38 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     visits: ptr::null(),
     world: unreachable0,
 
-    cursor_fix_at: ptr::null_mut(),
-    display_opt: ptr::null(),
-    file_to_saveload_abstract: ptr::null(),
     is_network_server: ptr::null_mut(),
 
     ask_survey: unreachable0,
     autosave_frequency: unreachable1,
-    check_caches: unreachable0,
     fix_title_zoom: unreachable0,
     generate_id: unreachable0,
-    get_save_load_error_message: unreachable2,
-    get_save_load_error_type: unreachable2,
     has_gui: unreachable0,
     leave_survey: unreachable0,
-    load_arguments: unreachable1,
-    load_config: unreachable0,
     music: unreachable0,
     network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
     pause_change: unreachable2,
     pause_query: unreachable2,
-    process_async_save: unreachable0,
     rail_gui: unreachable0,
     reinit_gui_after_toggle_elrail: unreachable1,
-    reset_file_mode: unreachable0,
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
-    set_sound_ini_set: unreachable1,
     sound: unreachable0,
     sound_has_output: unreachable0,
-    sound_ini_set_empty: unreachable0,
     vehicle_calendar_tables: unreachable0,
-    window_tick: unreachable0,
 
     console_exception: unreachable1,
-    desync_save: unreachable1,
     failed: unreachable1,
-    heightmap_screenshot: unreachable1,
-    intro_load: unreachable1,
-    load: unreachable2,
     network_actions: unreachable1,
     newgrfs_scanned: unreachable2,
-    post_ai: unreachable1,
-    real_time: unreachable1,
     road_begin: unreachable1,
     road_end: unreachable1,
-    save: unreachable1,
     script_unwind: unreachable1,
     state_frame_begin: unreachable1,
     state_frame_end: unreachable2,
-    tick_timer: unreachable1,
     vehicle_end: unreachable1,
     vehicle_tick_begin: unreachable1,
     world_frame_begin: unreachable1,
@@ -654,26 +526,15 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     landscape: ptr::null(),
     objects: ptr::null(),
     town: ptr::null(),
-    busy: unreachable1,
-    close_windows: unreachable0,
     dedicated: unreachable0,
     exit_game: unreachable0,
-    hide_windows: unreachable0,
-    modal: unreachable0,
-    place_cursor: unreachable0,
     prepare_progress: unreachable0,
-    reset_object: unreachable0,
-    reset_windows: unreachable0,
-    scroll: unreachable1,
     set_exit: unreachable0,
     set_modal: unreachable1,
     setup_windows: unreachable0,
-    show_error: unreachable0,
     show_grf_error: unreachable0,
     show_progress: unreachable0,
     show_windows: unreachable0,
-    startup_companies: unreachable0,
-    unshow_error: unreachable0,
     callback: unreachable2,
     exception_kind: unreachable1,
     increase_progress: unreachable2,
@@ -684,7 +545,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     landscape_end: unreachable1,
     object_begin: unreachable1,
     object_end: unreachable1,
-    save: unreachable1,
     script_unwind: unreachable1,
     session_end: unreachable1,
     session_frame: unreachable1,

@@ -1,0 +1,151 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/timer_window.rs | impl<T: WindowState> IntervalTimer<T> | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "timer_window::IntervalTimer",
+    "source_contract": "`IntervalTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
+    "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
+    "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
+    "retiring_owner": "#1507 PR 5b (the first ported window with a timer)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/timer_window.rs | struct IntervalTimer | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "timer_window::IntervalTimer",
+    "source_contract": "`IntervalTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
+    "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
+    "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
+    "retiring_owner": "#1507 PR 5b (the first ported window with a timer)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/timer_window.rs | impl<T: WindowState> TimeoutTimer<T> | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "timer_window::TimeoutTimer",
+    "source_contract": "`TimeoutTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
+    "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
+    "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
+    "retiring_owner": "#1508, #1509 or #1518 (the first ported window with a timeout)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/timer_window.rs | struct TimeoutTimer | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "timer_window::TimeoutTimer",
+    "source_contract": "`TimeoutTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
+    "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
+    "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
+    "retiring_owner": "#1508, #1509 or #1518 (the first ported window with a timeout)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | hotkeys::HotkeyList.global_hotkey_handler": 1,
+      "rust/expanded.rs | window_gui::Services.handle_edit_box": 1,
+      "rust/expanded.rs | window_gui::Services.handle_edit_box_key": 1,
+      "rust/expanded.rs | window_gui::Services.network_draw_chat_message": 1,
+      "rust/expanded.rs | window_gui::Services.process_pending_performance_measurements": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_click": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_ctrl_state_change": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_drag_drop": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_dropdown_close": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_dropdown_select": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_editbox_changed": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_hotkey": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_key_press": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_mouse_drag": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_mouse_loop": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_mouse_over": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_mouse_wheel": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_place_presize": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_query_text_finished": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_realtime_tick": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_right_click": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_scroll": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_timeout": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_tooltip": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_vehicle_select": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.on_vehicles_select": 1,
+      "rust/expanded.rs | window_gui::WindowHandlerTable.show_newgrf_inspect_window": 1
+    },
+    "reason": "22 callbacks of windows, which complete the handler table but for the five that wait for #1508. First callers in Rust: on_click and on_dropdown_select, the default bodies of OnHotkey and OnDropdownClose; on_ctrl_state_change, on_hotkey, on_key_press, on_mouse_loop, on_realtime_tick and on_timeout, this change's keyboard and UpdateWindows; on_drag_drop, on_mouse_drag, on_mouse_over, on_mouse_wheel, on_place_presize, on_right_click, on_scroll, on_tooltip and show_newgrf_inspect_window, the mouse in PR 4b; on_dropdown_close, on_editbox_changed, on_query_text_finished, on_vehicle_select and on_vehicles_select, the RustWindow of PR 5a. Four bodies that are still C++: the two of edit boxes, the pending performance measurements and the chat's drawing. And the handler of a list of hotkeys, a function of its window's file. The slot set_config_dir goes.",
+    "existing_alternatives": "None: Rust reaches a C++ window only through its handler table. The rows are added at once so that PRs 4a, 4b and 5a, which are written side by side, share one commit.",
+    "retirement_condition": "The rows and the handler with the last C++ window; the four others with their bodies.",
+    "retiring_owner": "#1508 to #1519 (the rows and the handler, with the C++ windows); #1508 (edit boxes); #1510 (performance); #1519 (chat)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | _caret_timer": 1,
+      "rust/expanded.rs | openttd_rust_can_continue_realtime_tick": 1,
+      "rust/expanded.rs | openttd_rust_focused_window_is_console": 1,
+      "rust/expanded.rs | openttd_rust_handle_ctrl_changed": 1,
+      "rust/expanded.rs | openttd_rust_handle_keypress": 1,
+      "rust/expanded.rs | openttd_rust_hotkey_list_add": 1,
+      "rust/expanded.rs | openttd_rust_hotkey_list_check_match": 1,
+      "rust/expanded.rs | openttd_rust_hotkey_list_register": 1,
+      "rust/expanded.rs | openttd_rust_load_hotkeys_from_config": 1,
+      "rust/expanded.rs | openttd_rust_save_hotkeys_to_config": 1,
+      "rust/expanded.rs | openttd_rust_update_windows": 1,
+      "rust/expanded.rs | openttd_rust_window_base_on_dropdown_close": 1,
+      "rust/expanded.rs | openttd_rust_window_base_on_hotkey": 1
+    },
+    "reason": "The faces of the keyboard and of UpdateWindows for the video drivers, those of the hotkeys for their C++ lists and for the start and end of the game, the two default bodies that C++ windows inherit, and _caret_timer, which textbuf.cpp reads in place. Six exports go: four of ini files, the text effects' movement and the scheduled events.",
+    "existing_alternatives": "The C++ bodies, which this change deletes.",
+    "retirement_condition": "Each with its last C++ caller.",
+    "retiring_owner": "#1522 (the drivers' calls); #1508 (_caret_timer); #1508 to #1519 (the lists of hotkeys, the default bodies and the realtime tick, with the C++ windows); #1400 (loading and saving the hotkeys)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-hotkeys.h": 4,
+      "abi-table-window_gui.h": 27
+    },
+    "reason": "The declarations of those slots, and the record by which a C++ list of hotkeys names its place in the Rust table.",
+    "existing_alternatives": "None: they follow from the Rust declarations.",
+    "retirement_condition": "With the slots, and the last C++ list of hotkeys.",
+    "retiring_owner": "#1508 to #1519"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-hotkeys.inc": 1,
+      "generated/abi-visit-OpenTTDWindowHandler.hpp": 22,
+      "generated/abi-visit-OpenTTDWindowSystemServices.hpp": 4
+    },
+    "reason": "Generated visitors of those slots and the layout check of that record; no C++ is written by hand outside src/.",
+    "existing_alternatives": "None: they follow from the Rust declarations.",
+    "retirement_condition": "With the slots, and the last C++ list of hotkeys.",
+    "retiring_owner": "#1508 to #1519"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/content_protocol-console.cpp": 1,
+      "tools/simulation/drawing-primitives-console.cpp": 2
+    },
+    "reason": "The content server's fixture is compiled for both games, and passes the time to the timers of windows through the export where the original has TimerManager<TimerWindow>::Elapsed. The drawing fixture calls the cursor's tick and drawing through two exports, whose faces in gfx_func.h no longer have a caller in the game.",
+    "existing_alternatives": "C++ definitions in the game that only these fixtures would call.",
+    "retirement_condition": "With the fixtures.",
+    "retiring_owner": "#736"
+  }
+]

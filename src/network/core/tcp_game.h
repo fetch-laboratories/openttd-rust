@@ -130,25 +130,6 @@ enum PacketGameType : uint8_t {
 	PACKET_END,                          ///< Must ALWAYS be on the end of this list!! (period)
 };
 
-/** Command parameters in Rust storage; a back-insertion container for EndianBufferWriter. */
-class CommandData : public OpenTTDCommandData {
-public:
-	using value_type = uint8_t;
-
-	CommandData() : OpenTTDCommandData{} {}
-	CommandData(const CommandData &) = delete;
-	CommandData(CommandData &&other) noexcept : OpenTTDCommandData{other} { static_cast<OpenTTDCommandData &>(other) = {}; }
-	CommandData &operator=(const CommandData &) = delete;
-	CommandData &operator=(CommandData &&) = delete;
-	~CommandData() { openttd_rust_command_data_free(this); }
-
-	void push_back(uint8_t byte)
-	{
-		if (this->size == this->capacity) openttd_rust_command_data_grow(this);
-		this->data[this->size++] = byte;
-	}
-};
-
 /** Command parameters of a queued packet. */
 inline std::span<const uint8_t> CommandPacketData(const OpenTTDCommandPacket &cp) { return {cp.data.data, cp.data.size}; }
 

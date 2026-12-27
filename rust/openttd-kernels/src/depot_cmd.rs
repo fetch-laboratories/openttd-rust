@@ -1,13 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Command handling for depots (`depot_cmd.cpp`).
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::depot_base::{DepotRef, iterate_depots};
 use crate::depot_type::{DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
 use crate::endian_buffer::command_args;
 use crate::map_func::World;
-use crate::services::{
-    ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost, Services as Shared,
-};
+use crate::services::{ByteSpan, CommandCostServices, CommandServices, Cost, Services as Shared};
 use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -37,6 +36,20 @@ pub(crate) struct CmdRenameDepot<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_DEPOT: for<'a> CmdRenameDepot<&'a [u8]> { depot_id, text });
+
+impl PostedCommand for CmdRenameDepot<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_depot(
+            (crate::command_post::services().depots)(),
+            out,
+            flags,
+            CmdRenameDepot {
+                depot_id: self.depot_id,
+                text: ByteSpan::of(self.text),
+            },
+        );
+    }
+}
 
 /// `IsUniqueDepotName`: check whether the given name is globally unique amongst depots.
 fn is_unique_depot_name(name: ByteSpan) -> bool {
@@ -99,28 +112,6 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
         );
     }
     out.zero();
-}
-
-/// `CmdRenameDepot`'s native entry, over its positional arguments.
-///
-/// # Safety
-/// The services, the native output and the borrowed text stay live for the synchronous
-/// entry.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_depot_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    depot_id: DepotID,
-    text: ByteSpan,
-) {
-    cmd_rename_depot(
-        s,
-        Cost(out, s.costs),
-        DoCommandFlags::from_base(flags),
-        CmdRenameDepot { depot_id, text },
-    );
 }
 
 #[cfg(test)]

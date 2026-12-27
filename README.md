@@ -68,7 +68,6 @@ OpenTTD has been ported to several platforms and operating systems.
 The currently supported platforms are:
 
 - Linux (SDL (OpenGL and non-OpenGL))
-- macOS (universal) (Cocoa)
 - Windows (Win32 GDI / OpenGL)
 
 Other platforms may also work (in particular various BSD systems), but we don't actively test or maintain these.
@@ -202,14 +201,17 @@ See `src/3rdparty/fmt/LICENSE.rst` for the complete license text.
 The JSON parser and writer in `rust/openttd-kernels/src/json.rs` and `rust/openttd-kernels/src/json/dtoa.rs` are ported from the nlohmann json implementation, which is licensed under the MIT license.
 See the start of these files for the complete license text.
 
+The reader and writer of PNG files in `rust/openttd-kernels/src/png.rs` and `rust/openttd-kernels/src/png` are an altered version of parts of libpng, which is licensed under the PNG Reference Library License.
+See the start of `rust/openttd-kernels/src/png.rs` for the complete license text.
+
 The OpenGL API in `src/3rdparty/opengl` is licensed under the MIT license.
 See `src/3rdparty/opengl/khrplatform.h` for the complete license text.
 
 The catch2 implementation in `src/3rdparty/catch2` is licensed under the Boost Software License, Version 1.0.
 See `src/3rdparty/catch2/LICENSE.txt` for the complete license text.
 
-The icu scriptrun implementation in `src/3rdparty/icu` is licensed under the Unicode license.
-See `src/3rdparty/icu/LICENSE` for the complete license text.
+The icu scriptrun implementation in `rust/openttd-kernels/src/scriptrun.rs` is licensed under the Unicode license.
+See `rust/openttd-kernels/src/scriptrun/LICENSE` for the complete license text.
 
 The maintained Rust cryptography crates are pinned in `Cargo.lock`.
 See `rust/THIRD_PARTY_NOTICES.txt` for their notices and the retained Monocypher construction attribution.

@@ -65,25 +65,6 @@ RoadTypes &_roadtypes_hidden_mask = *reinterpret_cast<RoadTypes *>(openttd_rust_
 RoadTypes &_roadtypes_road = *reinterpret_cast<RoadTypes *>(openttd_rust_road_mask());
 RoadTypes &_roadtypes_tram = *reinterpret_cast<RoadTypes *>(openttd_rust_tram_mask());
 
-void ResolveRoadTypeGUISprites(RoadTypeInfo *rti)
-{
-	SpriteID cursors_base = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_CURSORS);
-	if (cursors_base != 0) {
-		rti->gui_sprites.build_y_road = cursors_base +  0;
-		rti->gui_sprites.build_x_road = cursors_base +  1;
-		rti->gui_sprites.auto_road    = cursors_base +  2;
-		rti->gui_sprites.build_depot  = cursors_base +  3;
-		rti->gui_sprites.build_tunnel = cursors_base +  4;
-		rti->gui_sprites.convert_road = cursors_base +  5;
-		rti->cursor.road_swne         = cursors_base +  6;
-		rti->cursor.road_nwse         = cursors_base +  7;
-		rti->cursor.autoroad          = cursors_base +  8;
-		rti->cursor.depot             = cursors_base +  9;
-		rti->cursor.tunnel            = cursors_base + 10;
-		rti->cursor.convert_road      = cursors_base + 11;
-	}
-}
-
 /** Invalid RoadBits on slopes.  */
 
 static Foundation GetRoadFoundation(Slope tileh, RoadBits bits);
@@ -925,41 +906,10 @@ const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 	return services;
 }
 static const OpenTTDRoadCommandServices *RoadServices() noexcept { return &GetRustRoadCommandServices(); }
-CommandCost CmdBuildRoad(DoCommandFlags flags, TileIndex tile, RoadBits pieces, RoadType rt, DisallowedRoadDirections toggle_drd, TownID town_id)
-{
-	CommandCost cost, ret;
-	openttd_rust_road_build(RoadServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), pieces, rt, toggle_drd, town_id.base());
-	return cost;
-}
-CommandCost CmdBuildLongRoad(DoCommandFlags flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, DisallowedRoadDirections drd, bool start_half, bool end_half, bool is_ai)
-{
-	CommandCost cost, last_error, ret;
-	openttd_rust_road_build_long(RoadServices(), RustCommandCost(&cost), RustCommandCost(&last_error), RustCommandCost(&ret), flags.base(), end_tile.base(), start_tile.base(), rt, axis, drd, start_half, end_half, is_ai);
-	return cost;
-}
-std::tuple<CommandCost, Money> CmdRemoveLongRoad(DoCommandFlags flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, bool start_half, bool end_half)
-{
-	CommandCost cost, last_error, ret, scratch;
-	Money extra(openttd_rust_road_remove_long(RoadServices(), RustCommandCost(&cost), RustCommandCost(&last_error), RustCommandCost(&ret), RustCommandCost(&scratch), flags.base(), end_tile.base(), start_tile.base(), rt, axis, start_half, end_half));
-	return {std::move(cost), extra};
-}
-CommandCost CmdBuildRoadDepot(DoCommandFlags flags, TileIndex tile, RoadType rt, DiagDirection dir)
-{
-	CommandCost cost, ret;
-	openttd_rust_road_build_depot(RoadServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), rt, dir);
-	return cost;
-}
 
 void UpdateNearestTownForRoadTiles(bool invalidate)
 {
 	openttd_rust_road_nearest_towns(RoadServices(), invalidate);
-}
-
-CommandCost CmdConvertRoad(DoCommandFlags flags, TileIndex tile, TileIndex area_start, RoadType to_type, bool diagonal)
-{
-	CommandCost cost, error, ret;
-	openttd_rust_road_convert(RoadServices(), RustCommandCost(&cost), RustCommandCost(&error), RustCommandCost(&ret), flags.base(), tile.base(), area_start.base(), to_type, diagonal);
-	return cost;
 }
 
 /** Tile callback functions for road tiles */

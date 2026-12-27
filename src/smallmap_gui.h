@@ -20,6 +20,7 @@ void BuildLinkStatsLegend();
 
 void BuildIndustriesLegend();
 void ShowSmallMap();
+void CenterSmallMapOnCurrentPos();
 void BuildLandLegend();
 void BuildOwnerLegend();
 

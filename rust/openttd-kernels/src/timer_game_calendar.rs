@@ -39,6 +39,7 @@ common::timer_game!(
         ORIGINAL_BASE_YEAR,
         ORIGINAL_MAX_YEAR,
         ORIGINAL_END_YEAR,
+        DEF_START_YEAR,
         DEF_END_YEAR,
         MAX_YEAR,
         MIN_YEAR,
@@ -191,10 +192,7 @@ pub(crate) fn elapsed(delta: TElapsed, console_exception: *mut ConsoleException)
 
     // Make a temporary copy of the timers, as a timer's callback might add/remove other timers.
     // SAFETY: The serialised timer set, borrowed for the copy only.
-    let timers: Vec<_> = unsafe { &*common::CALENDAR.get() }
-        .values()
-        .copied()
-        .collect();
+    let timers: Vec<_> = unsafe { &*common::CALENDAR.get() }.iter().collect();
 
     if !common::dispatch(&timers, Trigger::DAY, console_exception) {
         return false;

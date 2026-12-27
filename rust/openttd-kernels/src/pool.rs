@@ -847,7 +847,7 @@ pub(crate) trait PoolRecord: Sized + 'static {
 /// Implements [`PoolRecord`] for a record with its ID in the field `index`, and [`PoolId`] for
 /// that ID, from what the original's `Pool<Titem, Tindex, Tgrowth_step, Tpool_type, Tcache>`
 /// and pool name state: `pool_record!(Depot, DepotID(u16), "Depot", 64)`, with the ID's base
-/// type in brackets and a last `cache` where `Tcache` is set.
+/// type in brackets and a last `cache` where `Tcache` is set, which the sanitized build ignores.
 macro_rules! pool_record {
     ($record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal $(, $cache:ident)?) => {
         impl $crate::pool::PoolRecord for $record {
@@ -874,7 +874,9 @@ macro_rules! pool_record {
         $crate::pool::pool_id!($id);
     };
     (@cache) => {
-        true
+        // AddressSanitizer sees a read of a freed item only if the pool frees it, so the
+        // sanitized build keeps no freed items for reuse (#1533).
+        !cfg!(openttd_sanitized)
     };
 }
 pub(crate) use pool_record;

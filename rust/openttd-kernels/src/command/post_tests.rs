@@ -1,0 +1,439 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! The order of effects of one post, over recording tables: `CmdScrollViewport`, whose first
+//! argument is a tile and whose execution ends the active tool and scrolls the main view.
+use super::{
+    CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
+};
+use crate::command_type::{
+    CommandFlag, CommandFlags, CommandType, Commands, DoCommandFlag, DoCommandFlags,
+};
+use crate::company_type::Owner;
+use crate::geometry_type::Rect;
+use crate::network_command::CommandCallback;
+use crate::script_instance::{Raised, ScriptUnwind};
+use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
+use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
+use crate::strings_type::StringID;
+use crate::test_kit::{FAKE_COMMAND_COSTS, leak};
+use crate::test_tables::const_true0;
+use crate::tile_type::TileIndex;
+use crate::tilehighlight_type::HighLightStyle;
+use crate::town_type::TownID;
+use crate::viewport::placing::set_object_to_place;
+use crate::viewport_cmd::CmdScrollViewport;
+use crate::viewport_type::{ViewportRef, ViewportScrollTarget};
+use crate::window_func::testing::{open_window, take};
+use crate::window_gui::{WindowHandlerTable, WindowRecord};
+use crate::window_type::{WindowClass, WindowNumber};
+use std::cell::{Cell, RefCell};
+
+/// The tile (3, 5) of the 64 by 64 map.
+const TILE: TileIndex = TileIndex::from_base(5 * 64 + 3);
+/// The middle of that tile in the middle of the main view, of 2560 by 1920 at this zoom.
+const SCROLLED: &str = "scroll to -1024 -384";
+
+/// `{CommandFlag::Deity}`, the flag this test's current company needs.
+extern "C" fn flags(_: u8) -> u16 {
+    CommandFlags::from_element(CommandFlag::Deity).base()
+}
+extern "C" fn other_management(_: u8) -> u8 {
+    CommandType::OtherManagement.to_underlying()
+}
+
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
+thread_local! {
+    /// What the post did, in order.
+    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static NETWORKING: Cell<bool> = const { Cell::new(false) };
+    static COMMAND: Cell<Option<&'static CommandServices>> = const { Cell::new(None) };
+    static NETWORK: Cell<Option<&'static crate::network_command::Services>> =
+        const { Cell::new(None) };
+    /// The view of the main window, and whether its scroll is logged.
+    static MAIN_VIEW: Cell<Option<ViewportRef>> = const { Cell::new(None) };
+    static IS_SCROLLED: Cell<bool> = const { Cell::new(false) };
+    static COMPANY: Cell<Option<&'static crate::company::Services>> = const { Cell::new(None) };
+}
+fn log(entry: String) {
+    let scrolled = MAIN_VIEW
+        .get()
+        .is_some_and(|view| view.dest_scrollpos_x() != 0);
+    if scrolled && !IS_SCROLLED.replace(true) {
+        log(format!("scroll to {}", dest_of_main_view()));
+    }
+    LOG.with_borrow_mut(|log| log.push(entry));
+}
+/// Where the main view goes, in its coordinates.
+fn dest_of_main_view() -> String {
+    let view = MAIN_VIEW.get().expect("the main window has a view");
+    format!("{} {}", view.dest_scrollpos_x(), view.dest_scrollpos_y())
+}
+extern "C" fn networking() -> bool {
+    NETWORKING.get()
+}
+extern "C" fn deity() -> u8 {
+    Owner::OWNER_DEITY.base()
+}
+/// Log the rising texts since the last call.
+fn log_texts() {
+    for text in crate::texteff::testing::take() {
+        log(format!("text {:?} {:?}", text.position, text.msg));
+    }
+}
+extern "C" fn estimate(cost: i64, x: i32, y: i32) {
+    log(format!("estimate {x} {y} {cost}"));
+}
+extern "C" fn error_message(summary: ByteSpan, x: i32, y: i32, _: *const CommandCost) {
+    let expected = crate::strings_func::get_encoded_string(MESSAGE, &[]);
+    assert_eq!(
+        crate::news_func::testing::bytes(summary),
+        expected.as_bytes()
+    );
+    log(format!("error {x} {y}"));
+}
+extern "C" fn native_callback(
+    index: u8,
+    cmd: u8,
+    result: *const CommandCost,
+    tile: u32,
+    args: ByteSpan,
+    results: ByteSpan,
+) {
+    assert_eq!((args.size, results.size), (0, 0));
+    log_texts();
+    let succeeded = (FAKE_COMMAND_COSTS.success)(result);
+    log(format!("callback {index} {cmd} {tile} {succeeded}"));
+}
+extern "C" fn command() -> &'static CommandServices {
+    COMMAND.get().unwrap()
+}
+extern "C" fn network() -> &'static crate::network_command::Services {
+    NETWORK.get().unwrap()
+}
+extern "C" fn company() -> *const crate::company::Services {
+    COMPANY.get().unwrap()
+}
+
+/// The message the posts show.
+const MESSAGE: StringID = StringID::from_base(0x123);
+
+/// A single-player game on a flat map whose local company is the deity.
+fn install() {
+    crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |_, _| {});
+    let movement = Box::leak(Box::new(crate::test_tables::MOVEMENT));
+    let shared = leak(crate::services::Services {
+        movement: &raw const *movement,
+        company_identity: crate::test_kit::company_identity,
+        local_company: deity,
+        ..*crate::map_func::fixture::recording()
+    });
+    movement.shared = shared;
+    let finance = leak(crate::company::FinanceServices {
+        networking,
+        pool: crate::test_kit::no_company_pool(),
+        ..crate::test_tables::FINANCE
+    });
+    crate::test_kit::valid_companies(&[]);
+    let companies = leak(crate::company::Services {
+        finance,
+        network_server: const_true0,
+        shared,
+        ..crate::test_tables::COMPANY
+    });
+    COMPANY.set(Some(companies));
+    COMMAND.set(Some(leak(CommandServices {
+        command_flags: flags,
+        command_type: other_management,
+        command_valid: crate::test_tables::const_true1,
+        company,
+        cost: &FAKE_COMMAND_COSTS,
+        error_message,
+        estimate,
+        finance,
+        shared,
+        ..crate::test_tables::COMMANDS
+    })));
+    NETWORK.set(Some(leak(crate::network_command::Services {
+        company: companies,
+        native_callback,
+        ..crate::test_tables::NETWORK_COMMAND
+    })));
+    crate::command_post::bind(leak(crate::command_post::Services {
+        command,
+        network,
+        ..crate::test_tables::COMMAND_POST
+    }));
+    crate::company_func::set_current_company(Owner::OWNER_DEITY);
+    crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+    crate::viewport::testing::bind_shared(shared);
+    crate::viewport::testing::bind_window_openers();
+    crate::texteff::testing::take();
+    take();
+    let screen = Rect {
+        left: 0,
+        top: 0,
+        right: 640,
+        bottom: 480,
+    };
+    let number = WindowNumber::from_base(0);
+    let main = open_window(
+        WindowClass::WC_MAIN_WINDOW,
+        number,
+        screen,
+        Some(crate::viewport::testing::view(screen)),
+        &NO_TOOL_CALLBACKS,
+    );
+    open_window(TOOL_WINDOW, number, screen, None, &TOOL_CALLBACKS);
+    MAIN_VIEW.set(main.viewport());
+}
+
+/// The window of the tool that is active before each post.
+const TOOL_WINDOW: WindowClass = WindowClass::WC_BUILD_TOOLBAR;
+extern "C" fn abort_tool(_: *mut WindowRecord) {
+    log("reset object".to_owned());
+}
+extern "C" fn abort_no_tool(_: *mut WindowRecord) {}
+/// Without a tool the main window is the one that is told.
+static NO_TOOL_CALLBACKS: WindowHandlerTable = WindowHandlerTable {
+    on_place_object_abort: abort_no_tool,
+    ..WindowHandlerTable::TEST_TABLE
+};
+static TOOL_CALLBACKS: WindowHandlerTable = WindowHandlerTable {
+    on_place_object_abort: abort_tool,
+    ..WindowHandlerTable::TEST_TABLE
+};
+
+/// Post the scroll with a message and a callback; whether it succeeded, and its effects.
+fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
+    // The post scrolls from the map's corner, which `log` sees with the next entry.
+    let view = MAIN_VIEW.get().expect("the main window has a view");
+    view.set_dest_scrollpos_x(0);
+    IS_SCROLLED.set(false);
+    set_object_to_place(
+        SPR_CURSOR_MOUSE,
+        PAL_NONE,
+        HighLightStyle::HT_NONE,
+        TOOL_WINDOW,
+        WindowNumber::from_base(0),
+    );
+    LOG.take();
+    let succeeded = CmdScrollViewport {
+        tile: TILE,
+        target,
+        r#ref: 0x0403_0201,
+    }
+    .post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION);
+    log_texts();
+    (succeeded, LOG.take())
+}
+
+/// `InternalPost` runs a command, which costs nothing here, then calls the callback. A failure
+/// opens the error window with the caller's message before its callback. An estimate shows
+/// the cost and calls none.
+#[test]
+fn a_local_post_shows_its_result_and_then_calls_back() {
+    install();
+    let cmd = Commands::CMD_SCROLL_VIEWPORT.to_underlying();
+    let tile = TILE.base();
+    assert_eq!(
+        post(ViewportScrollTarget::VST_EVERYONE),
+        (
+            true,
+            vec![
+                "reset object".to_owned(),
+                SCROLLED.to_owned(),
+                format!("callback 13 {cmd} {tile} true"),
+            ]
+        )
+    );
+    let unknown = ViewportScrollTarget::from_underlying(9);
+    assert_eq!(
+        post(unknown),
+        (
+            false,
+            vec![
+                "error 48 80".to_owned(),
+                format!("callback 13 {cmd} {tile} false"),
+            ]
+        )
+    );
+    crate::gfx_func::screen::set_shift_pressed(true);
+    assert_eq!(
+        post(ViewportScrollTarget::VST_EVERYONE),
+        (true, vec!["estimate 48 80 0".to_owned()])
+    );
+}
+
+/// In a network game the post queues the message, the callback's index and the packed
+/// arguments after its test run, and shows and calls nothing. A failed test run opens the
+/// error window and sends nothing.
+#[test]
+fn a_networked_post_queues_the_command_and_calls_nothing() {
+    install();
+    NETWORKING.set(true);
+    assert_eq!(post(ViewportScrollTarget::VST_EVERYONE), (true, Vec::new()));
+    let queued = crate::network_command::queued_for_test();
+    let [packet] = queued.as_slice() else {
+        panic!("one queued command, not {}", queued.len());
+    };
+    assert_eq!(
+        (packet.cmd, packet.err_msg, packet.callback, packet.company),
+        (
+            Commands::CMD_SCROLL_VIEWPORT,
+            MESSAGE,
+            CommandCallback::CcPlaySound_EXPLOSION,
+            Owner::OWNER_DEITY
+        )
+    );
+    assert_eq!(packet.data.as_slice(), [0x43, 1, 0, 0, 0, 1, 2, 3, 4]);
+
+    let (succeeded, effects) = post(ViewportScrollTarget::from_underlying(9));
+    assert!(!succeeded);
+    assert_eq!(effects, ["error 48 80"]);
+    assert_eq!(crate::network_command::queued_for_test().len(), 1);
+}
+
+/// `Post` of a command with `CommandFlag::Location` checks the location it is given, and a
+/// tile outside the map ends the post with nothing shown.
+#[test]
+fn a_post_at_a_tile_outside_the_map_does_nothing() {
+    install();
+    let action = crate::town::commands::CmdDoTownAction {
+        town_id: TownID::from_base(0),
+        action: crate::town::TownAction::from_underlying(0),
+    };
+    let outside = TileIndex::from_base(64 * 64);
+    assert!(!action.post_at(outside, MESSAGE, CommandCallback::CcPlaySound_EXPLOSION));
+    assert_eq!(LOG.take(), Vec::<String>::new());
+    assert_eq!(crate::company_func::current_company(), Owner::OWNER_DEITY);
+}
+
+/// A command that adds to its cost, as the area commands do.
+struct AddsCost {
+    tile: TileIndex,
+    amount: i64,
+}
+crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: AddsCost { tile, amount });
+impl PostedCommand for AddsCost {
+    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+        out.add_cost(self.amount);
+    }
+}
+
+/// `InternalPostResult` shows what a command cost or earned at its tile, before the callback.
+#[test]
+fn a_local_post_shows_its_cost_before_it_calls_back() {
+    install();
+    crate::viewport::testing::bind();
+    let cmd = Commands::CMD_MONEY_CHEAT.to_underlying();
+    let tile = TILE.base();
+    let pt = crate::landscape::remap_coords(48, 80, 0);
+    let income = AddsCost {
+        tile: TILE,
+        amount: -7,
+    };
+    assert!(income.post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION));
+    log_texts();
+    let msg = crate::strings_func::get_encoded_string(
+        crate::table::strings::STR_INCOME_FLOAT_INCOME,
+        &[crate::strings_type::StringParameterData::Integer(7)],
+    );
+    assert_eq!(
+        LOG.take(),
+        [
+            format!("text {:?} {msg:?}", (pt.x, pt.y)),
+            format!("callback 13 {cmd} {tile} true"),
+        ]
+    );
+}
+
+/// `Do` runs the test and the execution each from an empty `CommandCost`, so an executed
+/// command costs what one run of it adds. `CmdMoneyCheat` gives its amount as income.
+#[test]
+fn a_run_takes_its_cost_from_the_execution_alone() {
+    install();
+    let cost = |out: Cost<'_>, ()| (out.succeeded(), out.get_cost());
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    let adds = AddsCost {
+        tile: TILE,
+        amount: 5,
+    };
+    assert_eq!(adds.run(execute, cost), (true, 5));
+    let cheat = crate::misc_cmd::CmdMoneyCheat { amount: 7 };
+    assert_eq!(cheat.run(DoCommandFlags::EMPTY, cost), (true, -7));
+}
+
+/// A command that returns how often it has run, and raises in the run `raise_in`.
+struct CountsRuns {
+    tile: TileIndex,
+    raise_in: u32,
+}
+crate::endian_buffer::command_args!(CMD_CLEAR_AREA: CountsRuns { tile, raise_in } -> (i64,));
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
+thread_local! {
+    static RUNS: Cell<u32> = const { Cell::new(0) };
+}
+impl PostedCommand for CountsRuns {
+    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+        out.add_cost(5);
+        RUNS.set(RUNS.get() + 1);
+        (i64::from(RUNS.get()),)
+    }
+    fn proc_unwinding(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        _: *mut ScriptUnwind,
+    ) -> Result<Self::Results, Raised> {
+        let results = self.proc(out, flags);
+        if RUNS.get() == self.raise_in {
+            return Err(Raised);
+        }
+        Ok(results)
+    }
+}
+
+/// The native `Do` of a command with the arguments `args` as an execution, outside any other
+/// command: whether it returned, its cost, its extra result and the number of its runs.
+fn native_do(args: CountsRuns) -> (bool, bool, i64, i64, u32) {
+    RUNS.set(0);
+    let mut command = Posting::new(args);
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    let result = crate::test_kit::FakeCost::new();
+    let returned = do_unwinding(&mut command, result.cost(), execute, std::ptr::null_mut());
+    let counter = RecursiveCommandCounter::new();
+    assert!(is_top_level(), "the command left its nesting level");
+    drop(counter);
+    let cost = result.cost();
+    (
+        returned.is_ok(),
+        cost.succeeded(),
+        cost.get_cost(),
+        command.additional_money(),
+        RUNS.get(),
+    )
+}
+
+/// The native `Do` returns the cost and the results of the execution, not of the test run nor
+/// of both; a tile outside the map gives an error, the results of `Tret{}` and no run.
+#[test]
+fn a_native_do_returns_what_its_last_run_gave() {
+    install();
+    let at = |tile| CountsRuns { tile, raise_in: 0 };
+    assert_eq!(native_do(at(TILE)), (true, true, 5, 2, 2));
+    let outside = TileIndex::from_base(64 * 64);
+    assert_eq!(native_do(at(outside)), (true, false, 0, 0, 0));
+}
+
+/// A procedure that raises ends the native `Do` at once: no execution follows a raised test
+/// run, and the nesting level is restored after either.
+#[test]
+fn a_raised_native_do_leaves_its_nesting_level() {
+    install();
+    for raise_in in [1, 2] {
+        let (returned, .., runs) = native_do(CountsRuns {
+            tile: TILE,
+            raise_in,
+        });
+        assert_eq!((returned, runs), (false, raise_in));
+    }
+}

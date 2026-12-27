@@ -13,6 +13,7 @@
 #include "base.hpp"
 #include "../debug.h"
 #include "../string_func.h"
+#include "../rust/owned_bytes.h"
 
 
 /**
@@ -44,7 +45,7 @@ public:
 	static void GetBlittersInfo(std::back_insert_iterator<std::string> &output_iterator);
 };
 
-extern std::string _ini_blitter;
+extern "C" RustVector<uint8_t> _ini_blitter; ///< The blitter as stored in the configuration file: Rust's static (driver.rs).
 extern bool _blitter_autodetected;
 
 #endif /* BLITTER_FACTORY_HPP */

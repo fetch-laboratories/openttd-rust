@@ -12,23 +12,18 @@
 
 #include "rust/json.hpp"
 
-void SurveyMemoryToText(JsonRef survey, uint64_t memory);
-
 void SurveyCompanies(JsonRef survey);
 void SurveyCompiler(JsonRef survey);
 void SurveyGameSession(JsonRef survey);
 void SurveyConfiguration(JsonRef survey);
 void SurveyFont(JsonRef survey);
 void SurveyGameScript(JsonRef survey);
-void SurveyGamelog(JsonRef survey);
 void SurveyGrfs(JsonRef survey);
 void SurveyLibraries(JsonRef survey);
+void SurveyOS(JsonRef survey);
 void SurveyPlugins(JsonRef survey);
 void SurveyOpenTTD(JsonRef survey);
 void SurveySettings(JsonRef survey, bool skip_if_default);
 void SurveyTimers(JsonRef survey);
-
-/* Defined in os/<os>/survey_<os>.cpp. */
-void SurveyOS(JsonRef json);
 
 #endif /* SURVEY_H */

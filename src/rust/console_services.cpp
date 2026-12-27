@@ -7,11 +7,13 @@
 #include "shared_services_table.h"
 #include "../console_func.h"
 #include "../console_internal.h"
+#include "../fios.h"
+#include "../genworld.h"
 #include "../network/network.h"
 #include "../network/network_admin.h"
 #include "../network/network_func.h"
-#include "../timer/timer.h"
-#include "../timer/timer_game_tick.h"
+#include "../saveload/saveload.h"
+#include "../saveload/saveload_error.hpp"
 #include <exception>
 #include "../safeguards.h"
 
@@ -23,7 +25,6 @@ static std::string_view ConsoleView(OpenTTDByteSpan span)
 
 void IConsoleInit() { openttd_rust_console_init(); }
 void IConsoleFree() { openttd_rust_console_free(); }
-bool CloseConsoleLogIfActive() { return openttd_rust_console_close_log() != 0; }
 void IConsolePrint(TextColour colour_code, std::string_view string) { openttd_rust_console_print(colour_code, ConsoleSpan(string)); }
 
 /**
@@ -49,16 +50,6 @@ static_assert(std::is_same_v<std::underlying_type_t<ConsoleHookResult>, uint8_t>
 	openttd_rust_console_cmd_register(ConsoleSpan(name), reinterpret_cast<const void *>(proc), reinterpret_cast<uint8_t (*)(bool)>(hook));
 }
 
-/**
- * Register a an alias for an already existing command in the console
- * @param name name of the alias that will be used
- * @param cmd name of the command that 'name' will be alias of
- */
-/* static */ void IConsole::AliasRegister(const std::string &name, std::string_view cmd)
-{
-	openttd_rust_console_alias_register(ConsoleSpan(name), ConsoleSpan(cmd));
-}
-
 /** Run a C++ command: whether it succeeded, or 2 with its exception in the caller's slot. */
 static uint8_t RunConsoleCommand(const void *proc, const OpenTTDByteSpan *argv, size_t count, void *exception) noexcept
 {
@@ -72,11 +63,15 @@ static uint8_t RunConsoleCommand(const void *proc, const OpenTTDByteSpan *argv, 
 	}
 }
 
-/** Check whether profiling is active and should be finished. */
-static TimeoutTimer<TimerGameTick> _profiling_finish_timeout({ TimerGameTick::Priority::NONE, 0 }, []()
+/** Raise the error of a corrupt savegame into the caller's slot. */
+static void RaiseCorrupt(OpenTTDByteSpan message, void *exception) noexcept
 {
-	openttd_rust_newgrf_profilers_finish_all();
-});
+	try {
+		SlErrorCorrupt(std::string{ConsoleView(message)});
+	} catch (...) {
+		*static_cast<std::exception_ptr *>(exception) = std::current_exception();
+	}
+}
 
 static const OpenTTDConsoleServices _rust_console_services{
 	.admin_console = [](OpenTTDByteSpan origin, OpenTTDByteSpan string) noexcept { NetworkAdminConsole(ConsoleView(origin), ConsoleView(string)); },
@@ -86,18 +81,18 @@ static const OpenTTDConsoleServices _rust_console_services{
 		}
 		return false;
 	},
+	.clear_buffer = []() noexcept { IConsoleClearBuffer(); },
 	.gui_free = []() noexcept { IConsoleGUIFree(); },
 	.gui_init = []() noexcept { IConsoleGUIInit(); },
 	.gui_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept { IConsoleGUIPrint(static_cast<TextColour>(colour_code), std::string{ConsoleView(string)}); },
 	.is_valid_console_colour = [](uint16_t colour_code) noexcept { return IsValidConsoleColour(static_cast<TextColour>(colour_code)); },
 	.network_dedicated = &_network_dedicated,
-	.newgrf_developer_tool_hook = [](bool echo) noexcept -> uint8_t { return ConHookNewGRFDeveloperTool(echo); },
-	.profiling_timeout_abort = []() noexcept { _profiling_finish_timeout.Abort(); },
-	.profiling_timeout_reset = [](uint32_t ticks) noexcept { _profiling_finish_timeout.Reset({ TimerGameTick::Priority::NONE, ticks }); },
+	.raise_corrupt = RaiseCorrupt,
 	.run_command = RunConsoleCommand,
 	.server_send_admin_rcon = [](uint8_t admin_index, uint16_t colour_code, OpenTTDByteSpan string) noexcept { NetworkServerSendAdminRcon(AdminID{admin_index}, static_cast<TextColour>(colour_code), ConsoleView(string)); },
 	.server_send_rcon = [](uint32_t client_id, uint16_t colour_code, OpenTTDByteSpan string) noexcept { NetworkServerSendRcon(static_cast<ClientID>(client_id), static_cast<TextColour>(colour_code), ConsoleView(string)); },
 	.shared = &_rust_shared_services,
+	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
 	.std_lib_register = []() noexcept { IConsoleStdLibRegister(); },
 };
 /* Bound before main, so the first message of the start reads the settings. */

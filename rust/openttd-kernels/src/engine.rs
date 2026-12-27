@@ -23,6 +23,7 @@ pub(crate) mod records;
 #[cfg(test)]
 mod tests;
 
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -37,6 +38,7 @@ use crate::engine_type::{
     MAX_LENGTH_ENGINE_NAME_CHARS, RailVehicleTypes, pack_engine_name_d_param,
 };
 use crate::error::{WarningLevel, show_error_message};
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
@@ -52,7 +54,7 @@ use crate::road::availability::{add_date_introduced_road_types, get_company_road
 use crate::road::get_road_type_info;
 use crate::road_type::RoadType;
 use crate::script_event_types::ScriptEvent;
-use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost};
+use crate::services::{CalendarYmd, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::strings_func::get_encoded_string;
@@ -900,6 +902,13 @@ pub(crate) struct CmdSetVehicleVisibility {
 
 command_args!(CMD_SET_VEHICLE_VISIBILITY: CmdSetVehicleVisibility { engine_id, hide });
 
+impl PostedCommand for CmdSetVehicleVisibility {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_set_vehicle_visibility(crate::command_post::engines(), out, flags, *self);
+    }
+}
+
 /// `CmdSetVehicleVisibility`: set the visibility of an engine.
 fn cmd_set_vehicle_visibility(
     s: &Services,
@@ -935,6 +944,13 @@ pub(crate) struct CmdWantEnginePreview {
 
 command_args!(CMD_WANT_ENGINE_PREVIEW: CmdWantEnginePreview { engine_id });
 
+impl PostedCommand for CmdWantEnginePreview {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_want_engine_preview(crate::command_post::engines(), out, flags, *self);
+    }
+}
+
 /// `CmdWantEnginePreview`: accept an engine prototype. XXX - it is possible that the
 /// top-company changes while you are waiting to accept the offer? Then it becomes invalid
 fn cmd_want_engine_preview(
@@ -969,6 +985,13 @@ pub(crate) struct CmdEngineCtrl {
 }
 
 command_args!(CMD_ENGINE_CTRL: CmdEngineCtrl { engine_id, company_id, allow });
+
+impl PostedCommand for CmdEngineCtrl {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_engine_ctrl(crate::command_post::engines(), out, flags, *self);
+    }
+}
 
 /// `CmdEngineCtrl`: allow or forbid a specific company to use an engine.
 fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdEngineCtrl) {
@@ -1197,6 +1220,13 @@ pub(crate) struct CmdRenameEngine<'a> {
 
 command_args!(CMD_RENAME_ENGINE: for<'a> CmdRenameEngine<'a> { engine_id, text });
 
+impl PostedCommand for CmdRenameEngine<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        hit(ENGINE_ENTRIES);
+        cmd_rename_engine(crate::command_post::engines(), out, flags, *self);
+    }
+}
+
 /// `CmdRenameEngine`: rename an engine.
 fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdRenameEngine<'_>) {
     let CmdRenameEngine { engine_id, text } = cmd;
@@ -1225,7 +1255,7 @@ fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: Cm
             e.set_name(text.to_vec());
         }
 
-        (s.shared().screen_dirty)();
+        mark_whole_screen_dirty();
     }
 }
 
@@ -1424,107 +1454,6 @@ pub extern "C" fn openttd_rust_engine_monthly(s: &Services) {
 pub extern "C" fn openttd_rust_engine_clear_hidden(s: &Services, cid: u8) {
     hit(ENGINE_ENTRIES);
     clear_engines_hidden_flag_of_company(s, CompanyID::from_base(cid));
-}
-
-/// `CmdSetVehicleVisibility`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_visibility(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-    hide: bool,
-) {
-    hit(ENGINE_ENTRIES);
-    let cmd = CmdSetVehicleVisibility {
-        engine_id: EngineID::from_base(engine_id),
-        hide,
-    };
-    cmd_set_vehicle_visibility(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
-}
-
-/// `CmdWantEnginePreview`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_want_preview(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-) {
-    hit(ENGINE_ENTRIES);
-    let cmd = CmdWantEnginePreview {
-        engine_id: EngineID::from_base(engine_id),
-    };
-    cmd_want_engine_preview(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
-}
-
-/// `CmdEngineCtrl`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_control(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-    company_id: u8,
-    allow: bool,
-) {
-    hit(ENGINE_ENTRIES);
-    let cmd = CmdEngineCtrl {
-        engine_id: EngineID::from_base(engine_id),
-        company_id: CompanyID::from_base(company_id),
-        allow,
-    };
-    cmd_engine_ctrl(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
-}
-
-/// `CmdRenameEngine`.
-///
-/// # Safety
-/// `text` is readable for its length, and may be null only when empty.
-#[allow(unsafe_code, reason = "the exported symbol and its borrowed text")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    engine_id: u16,
-    text: ByteSpan,
-) {
-    hit(ENGINE_ENTRIES);
-    let text: &[u8] = if text.size == 0 {
-        &[]
-    } else {
-        // SAFETY: The caller's contract: the command's string, live for the call.
-        unsafe { std::slice::from_raw_parts(text.data, text.size) }
-    };
-    let cmd = CmdRenameEngine {
-        engine_id: EngineID::from_base(engine_id),
-        text,
-    };
-    cmd_rename_engine(
-        s,
-        Cost(out, s.company.cost),
-        DoCommandFlags::from_base(flags),
-        cmd,
-    );
 }
 
 /// `IsEngineBuildable`.

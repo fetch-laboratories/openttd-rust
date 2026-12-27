@@ -29,7 +29,7 @@ use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::game_text::{self, LanguageStrings};
 use crate::openttd::GameMode;
-use crate::script_config::{ScriptConfig, ScriptSettingSource};
+use crate::script_config::{ScriptConfig, ScriptSettingSource, with_record};
 use openttd_strgen::strgen_base::Fatal;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -147,7 +147,7 @@ impl StructHandler for SlGameLanguageString {
         let length = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
             with_globals(|g| g.strings) as usize
         } else {
-            get_struct_list_length(services, u32::MAX as usize)?
+            get_struct_list_length(u32::MAX as usize)?
         };
 
         for _ in 0..length {
@@ -200,7 +200,7 @@ impl RustChunkHandler for GstrChunkHandler {
 
         game_text::start_load();
 
-        while next_row(services)?.is_some() {
+        while next_row()?.is_some() {
             let mut ls = LanguageStrings::default();
             sl_object(services, (&raw mut ls).cast(), &slt)?;
             game_text::add_loaded(ls);
@@ -259,15 +259,6 @@ fn set_version(version: i32) {
     with_globals(|g| g.version = version);
 }
 
-/// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
-/// returns; `f` reaches the record's scanner and nothing that reaches the record.
-#[expect(unsafe_code, reason = "the slots' live records")]
-fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -> R) -> R {
-    // SAFETY: The module's contract: a live record its slot holds, which no other borrow
-    // reaches during `f`.
-    f(unsafe { &mut *config })
-}
-
 /// `_game_saveload_settings = config->SettingsToString()`.
 fn set_settings_from(config: *mut ScriptConfig) {
     with_globals(|g| {
@@ -301,7 +292,7 @@ fn debug_no_longer_available() {
 /// `_game_mode == GM_MENU || (_networking && !_network_server)`.
 fn is_menu_or_client() -> bool {
     crate::session::game_mode() == GameMode::GM_MENU
-        || crate::ai::is_client(crate::script_instance::services().companies())
+        || crate::ai::is_client(crate::command_post::company())
 }
 
 /// `SaveReal_GSDT`: the row of the `GameScript`.
@@ -380,7 +371,7 @@ impl RustChunkHandler for GsdtChunkHandler {
         let config = crate::game_config::get_config(ScriptSettingSource::SSS_FORCE_GAME);
         with_record(config, |c| c.change(None, -1, false));
 
-        if iterate_array(services)? == -1 {
+        if iterate_array()? == -1 {
             return Ok(());
         }
 
@@ -389,7 +380,7 @@ impl RustChunkHandler for GsdtChunkHandler {
 
         if is_menu_or_client() {
             crate::script_instance::load_empty(services)?;
-            if iterate_array(services)? != -1 {
+            if iterate_array()? != -1 {
                 return Err(corrupt("Too many GameScript configs"));
             }
             return Ok(());
@@ -402,7 +393,7 @@ impl RustChunkHandler for GsdtChunkHandler {
         let data = crate::script_instance::load(services, version())?;
         with_record(config, |c| c.set_to_load_data(data));
 
-        if iterate_array(services)? != -1 {
+        if iterate_array()? != -1 {
             return Err(corrupt("Too many GameScript configs"));
         }
         Ok(())

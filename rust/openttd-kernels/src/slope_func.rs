@@ -9,6 +9,7 @@
 //! `services.cpp` asserts every value.
 
 /// Compatibility types and constants from the original type header.
+use crate::landscape::SLOPE_TO_SPRITE_OFFSET;
 pub use crate::slope_type::{Corner, Foundation, Slope};
 
 use crate::direction_type::{Axis, DiagDirection};
@@ -203,6 +204,43 @@ pub fn special_rail_foundation(corner: Corner) -> Foundation {
             .wrapping_add(corner.to_underlying()),
     )
 }
+/// `HalftileSlope`: adds a halftile slope to a slope: `corner` of the slope `s` is the corner of
+/// the halftile.
+pub fn halftile_slope(s: Slope, corner: Corner) -> Slope {
+    native_assert!(is_valid_corner(corner));
+    s | Slope::SLOPE_HALFTILE | Slope::from_underlying(corner.to_underlying().wrapping_shl(6))
+}
+/// `IsFoundation`: tests for `FOUNDATION_NONE`.
+#[must_use]
+pub fn is_foundation(f: Foundation) -> bool {
+    f != Foundation::FOUNDATION_NONE
+}
+/// `IsLeveledFoundation`: tests if the foundation is a leveled foundation.
+#[must_use]
+pub fn is_leveled_foundation(f: Foundation) -> bool {
+    f == Foundation::FOUNDATION_LEVELED
+}
+/// `GetHalftileFoundationCorner`: returns the halftile corner of a halftile-foundation, which
+/// is not `FOUNDATION_STEEP_BOTH`.
+pub fn get_halftile_foundation_corner(f: Foundation) -> Corner {
+    native_assert!(crate::math::is_inside_mm(
+        usize::from(f.to_underlying()),
+        usize::from(Foundation::FOUNDATION_HALFTILE_W.to_underlying()),
+        usize::from(Foundation::FOUNDATION_HALFTILE_N.to_underlying()) + 1,
+    ));
+    Corner::from_underlying(
+        f.to_underlying()
+            .wrapping_sub(Foundation::FOUNDATION_HALFTILE_W.to_underlying()),
+    )
+}
+/// `GetRailFoundationCorner`: returns the track corner of a special rail foundation.
+pub fn get_rail_foundation_corner(f: Foundation) -> Corner {
+    native_assert!(is_special_rail_foundation(f));
+    Corner::from_underlying(
+        f.to_underlying()
+            .wrapping_sub(Foundation::FOUNDATION_RAIL_W.to_underlying()),
+    )
+}
 /// `IsNonContinuousFoundation`: tests if a foundation is a non-continuous foundation, i.e.
 /// halftile-foundation or `FOUNDATION_STEEP_BOTH`.
 pub const fn is_non_continuous_foundation(f: Foundation) -> bool {
@@ -220,6 +258,11 @@ pub const fn is_special_rail_foundation(f: Foundation) -> bool {
         Foundation::FOUNDATION_RAIL_W.to_underlying() as usize,
         Foundation::FOUNDATION_RAIL_N.to_underlying() as usize + 1,
     )
+}
+
+/// `SlopeToSpriteOffset`: returns the sprite offset for a given slope.
+pub(crate) fn slope_to_sprite_offset(s: Slope) -> u32 {
+    SLOPE_TO_SPRITE_OFFSET[usize::from(s.to_underlying())].into()
 }
 
 #[cfg(test)]

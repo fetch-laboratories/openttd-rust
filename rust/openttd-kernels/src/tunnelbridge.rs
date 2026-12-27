@@ -11,6 +11,7 @@ use crate::direction_type::DiagDirection;
 use crate::map_func::{Map, World};
 use crate::services::Services;
 use crate::tile_type::TileIndex;
+use crate::viewport::{mark_tile_dirty_by_tile, mark_tile_dirty_with_bridge};
 
 /// `MarkBridgeDirty(begin, end, direction, bridge_height)`: mark bridge tiles dirty. The
 /// bridge does not need to exist, everything is passed via parameters. `begin` is the start
@@ -27,15 +28,16 @@ pub(crate) fn mark_bridge_dirty_between(
     let delta = world.dimensions.tile_offs_by_diag_dir(direction);
     let mut t = begin;
     while t != end {
-        (s.mark_dirty_height)(
-            t.base(),
+        mark_tile_dirty_with_bridge(
+            s,
+            t,
             bridge_height
                 .wrapping_sub(crate::tile_map::tile_height_in(&world, t))
                 .cast_signed(),
         );
         t += delta;
     }
-    (s.mark_dirty)(end.base());
+    mark_tile_dirty_by_tile(s, end);
 }
 
 /// `MarkBridgeDirty(tile)`: mark the bridge tiles dirty, from the bridge head `tile`.

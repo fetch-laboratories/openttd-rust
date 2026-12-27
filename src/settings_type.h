@@ -26,16 +26,6 @@
 #include "timetable.h"
 #include "rust/rust_vector.h"
 
-/* Used to validate sizes of "max" value in settings. */
-const size_t MAX_SLE_UINT8 = UINT8_MAX;
-const size_t MAX_SLE_UINT16 = UINT16_MAX;
-const size_t MAX_SLE_UINT32 = UINT32_MAX;
-const size_t MAX_SLE_UINT = UINT_MAX;
-const size_t MAX_SLE_INT8 = INT8_MAX;
-const size_t MAX_SLE_INT16 = INT16_MAX;
-const size_t MAX_SLE_INT32 = INT32_MAX;
-const size_t MAX_SLE_INT = INT_MAX;
-
 /** Settings profiles and highscore tables. */
 enum SettingsProfile : uint8_t {
 	SP_BEGIN = 0,
@@ -159,9 +149,6 @@ extern GameSettings _settings_newgame;
 
 extern uint8_t _old_diff_level; ///< Old difficulty level from old savegames.
 extern uint8_t _old_units; ///< Old units from old savegames.
-
-/** Free the strings of a local GameSettings that a load filled. */
-void openttd_rust_game_settings_free_strings(const GameSettings *);
 
 /** Old vehicle settings, which were game settings before, and are company settings now. (Needed for savegame conversion) */
 extern VehicleDefaultSettings _old_vds;

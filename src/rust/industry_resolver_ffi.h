@@ -40,7 +40,6 @@ extern "C" {
 void openttd_rust_storage_industry(const OpenTTDSharedServices *, const OpenTTDIndustryResolverContext *, uint32_t, int32_t);
 uint32_t openttd_rust_industry_variable(const OpenTTDIndustryResolverContext *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *, const OpenTTDIndustryResolverServices *);
 uint32_t openttd_rust_industry_tile_variable(const OpenTTDIndustryResolverContext *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *, const OpenTTDIndustryResolverServices *);
-uint32_t openttd_rust_industry_resolver_random(const OpenTTDIndustryResolverContext *);
 uint32_t openttd_rust_industry_tile_random(const OpenTTDIndustryResolverContext *, const OpenTTDIndustryResolverServices *);
 uint32_t openttd_rust_industry_tile_triggers(const OpenTTDIndustryResolverContext *, const OpenTTDIndustryResolverServices *);
 void openttd_rust_industries_scope_new(OpenTTDIndustryResolverContext *, uint32_t, Industry *, uint8_t, uint32_t);

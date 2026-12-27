@@ -58,6 +58,7 @@ use crate::track_func::{
 };
 use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::witness;
 use crate::yapf_base::{CYapfBaseT, Yapf};
 use crate::yapf_common::{octile_distance_cost, set_origin_two_way};
@@ -1167,7 +1168,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 return false;
             }
             self.world.set_rail_station_reservation(*tile, true);
-            (self.s.mark_dirty)(tile.base());
+            mark_tile_dirty_by_tile(self.s, *tile);
             *tile = self.world.dimensions.tile_add(*tile, diff);
             if !(self.world.is_compatible_train_station_tile(*tile, start)
                 && *tile != self.origin_tile)
@@ -1219,7 +1220,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             {
                 self.signals_set_to_red.push((tile, rev_td));
                 self.set_signal_state_by_trackdir(tile, rev_td, SignalState::SIGNAL_STATE_RED);
-                (self.s.mark_dirty)(tile.base());
+                mark_tile_dirty_by_tile(self.s, tile);
                 witness::hit(witness::RAIL_SIGNALS_RED);
             }
 
@@ -3477,8 +3478,8 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ")
     }
-    extern "C" fn probe_mark(tile: u32) {
-        PROBE_MARKS.with_borrow_mut(|m| m.push((PROBE_START - tile, probe_line())));
+    fn probe_mark(tile: TileIndex) {
+        PROBE_MARKS.with_borrow_mut(|m| m.push((PROBE_START - tile.base(), probe_line())));
     }
 
     /// The probe's map, bound to this thread until dropped: inner tiles plain
@@ -3550,10 +3551,10 @@ mod tests {
         let s: &'static Services = Box::leak(Box::new(Services {
             movement,
             pbs_services,
-            mark_dirty: probe_mark,
             ..crate::services::fixture()
         }));
         movement.shared = s;
+        crate::viewport::testing::observe_marks(probe_mark);
         PBS.set(Box::leak(Box::new(PbsServices {
             shared: s,
             train: &crate::test_tables::TRAIN_LEAVES,

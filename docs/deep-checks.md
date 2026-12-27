@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Deep checks run only on user request. At phase 2's exit the memory check of [#1533](https://github.com/fetch-laboratories/openttd-rust/issues/1533) runs in place of all members (the user's decision, 2026-12-25): the soak and TSan members found no fault of the candidate, and the sanitized games mostly repeat a comparison that every PR gets.
+- Deep checks run only on user request. At phase 2's exit the [memory check](#memory-check) runs in place of all members (the user's decision, 2026-12-25): the soak and TSan members found no fault of the candidate, and the sanitized games mostly repeat a comparison that every PR gets.
 - Root runs requested members (all by default) on the integrated tip in the background and reads the report before the next integration after completion.
 - Do not restart an interrupted run without a request. Continuing an unfinished run at its own tip with `deep --continue` is the same run and needs no new request.
 - A failure alone does not block integration: bisect since the last clean deep check. New divergences follow the [rollback rule](root-workflow.md#automatic-rollback-and-wind-down); older ones go on the sub-issue of #156 that fits or in new issues.
@@ -30,6 +30,36 @@ python3 tools/migration.py deep --continue --jobs 4   # while exit status is 3
 - Soak and sanitized members resume per scenario in `.local/simulation/<time>-<member>` (refusing changed build/link inputs); threaded, TSan, and multiplayer rerun whole. Two consecutive interrupted calls with zero new results end as incomplete evidence.
 - Sanitized Cargo tests run once per call entering the sanitized member. Housekeeping keeps unfinished runs, referenced dirs, and their worktree.
 
+## Memory check
+
+It looks for memory faults of the candidate that no PR check sees. [Planted faults](https://github.com/fetch-laboratories/openttd-rust/issues/1533#issuecomment-8084277682) chose its parts: a part stays only if it alone catches one.
+
+```sh
+python3 tools/migration.py sanitized-tests --jobs 4
+python3 tools/migration.py build --jobs 4   # the probes of some scenarios link this tree
+python3 tools/migration.py simulate --sanitize --candidate-alone --jobs 8 --timeout 7200 \
+    --run-dir .local/simulation/memory-check \
+    $(grep -v '^#' tools/simulation/memory-check.txt)
+python3 tools/migration.py simulate --memcheck --jobs 4 --timeout 7200 \
+    $(grep -v '^#' tools/simulation/memcheck.txt)
+python3 tools/migration.py simulate --threaded
+python3 tools/migration.py simulate --multiplayer
+```
+
+- The games run at half of `--jobs`. A call that is cut off continues when it is repeated unchanged at the same commit: `--run-dir` keeps each scenario's result.
+- **Sanitized games** are the part that the rule keeps. They alone caught a vehicle read after its deletion and a read one past an order list.
+- **Sanitized Cargo tests** run first: they catch memory faults in about two minutes with no game build.
+- **Memcheck games** (`simulate --memcheck`, `tools/simulation/memcheck.txt`) run the ordinary build under Valgrind, the candidate alone, in about half an hour. They alone see uninitialized reads and accesses inside libraries ASan does not instrument; every report fails its scenario, leaks aside. The ten games cover raw-storage and in-place record construction (`MaybeUninit`, `set_len`, pool/map storage, `from_raw_parts`, buffer copies). What they miss: games started by a scenario's own module (`run_own_game`/`open_own_game` in `tools/simulation/game.py`), network/encryption peers, and parts of the script API, airport/station NewGRF definitions and 32-bit blitter.
+- **The set** (`tools/simulation/memory-check.txt`) covers Rust lines changed since merge 210 together with scenarios that delete records while other code acts on them (crashes, floods, bankruptcy, sales, expiring orders, closures). Adding tile-drawing scenes once ported is tracked on [#1447](https://github.com/fetch-laboratories/openttd-rust/issues/1447).
+- The sanitized build's caching pool frees its records (`openttd_sanitized` in `pool.rs`): ASan cannot see a read of a record that the pool keeps for reuse.
+
+**It does not see:**
+
+- a read of memory never written on a path that the ten memcheck games do not take;
+- a broken aliasing rule where each access is valid, such as a write through a shared reference: only review finds it ([Miri](https://github.com/fetch-laboratories/openttd-rust/issues/939#issuecomment-8084361161) might);
+- a write past a field but inside its object, unless the game's result changes;
+- a fault in the precompiled standard library's own accesses, or on a path that no scenario of the set takes.
+
 ## Sanitized games
 
 | Command | Limits |
@@ -39,6 +69,8 @@ python3 tools/migration.py deep --continue --jobs 4   # while exit status is 3
 | `migration.py simulate --multiplayer` | Spectator networking and server unpause only (no client build commands, release-version, or arbitrary NewGRF interop). |
 | `migration.py build --sanitize` / `simulate --sanitize [NAME...]` | Linux only; no name runs every scenario; precompiled stdlib is uninstrumented. |
 
+- `simulate --sanitize --candidate-alone [NAME...]` looks only for the candidate's own memory faults: it runs the candidate in every role and compares nothing. A scenario whose candidate leaves a report, fails or writes no exit save then runs both games as usual, and a report that the original does not make fails it. It reads the reports of preparation games too, which the ordinary sanitized run does not, so a report that both games make only while preparing fails and needs a look at the original's log. Scenarios share no prepared input in this mode.
+- `python3 tools/migration.py sanitized-tests [FILTER...]` runs the Cargo tests under ASan and Rust's unsafe precondition checks without building a game. Each test has a process of its own, so neither the thread count nor the order can change a result.
 - Common sanitizer reports are recorded as original behavior; candidate-only reports fail; reference-only reports are recorded. UBSan suppressions (`tools/simulation/ubsan-suppressions.txt`) name the scenario and original site.
 - Known original memory stops (`REFERENCE_STOPS` in `tools/simulation/sanitizers.py`) skip original comparison: they must fail reference with the recorded proof while passing candidate in both roles cleanly, and are listed in `sanitizers.reference_stops` (never reported upstream).
 - Deterministic sanitized launcher games use a 1 GiB stack (or hard limit if lower). Continued sanitized runs with probes also need an ordinary `build` beside `build --sanitize`.

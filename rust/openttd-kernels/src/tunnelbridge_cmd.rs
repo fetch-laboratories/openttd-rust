@@ -19,6 +19,7 @@ use crate::bridge::{
 };
 use crate::bridge_map::MakeRoadBridgeRamp;
 use crate::bridge_type::{BridgePieces, BridgeType};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, price};
@@ -30,6 +31,7 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{Price, TUNNELBRIDGE_TRACKBIT_FACTOR};
 use crate::endian_buffer::command_args;
 use crate::house::HouseZone;
+use crate::landscape::apply_foundation_to_slope;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
 use crate::rail::{rail_build_cost, rail_clear_cost, val_param_rail_type};
@@ -69,6 +71,7 @@ use crate::track_func::{axis_to_track, diag_dir_to_diag_track};
 use crate::train::Handle;
 use crate::transport_type::TransportType;
 use crate::tunnelbridge::get_tunnel_bridge_length;
+use crate::viewport::mark_tile_dirty_with_bridge;
 use crate::witness as w;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -124,6 +127,12 @@ command_args!(CMD_BUILD_BRIDGE: CmdBuildBridge {
     tile_end, tile_start, transport_type, bridge_type, road_rail_type,
 });
 
+impl PostedCommand for CmdBuildBridge {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        Ctx::of_tables().build_bridge(out, flags, *self);
+    }
+}
+
 /// `CmdBuildTunnel`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildTunnel {
@@ -136,6 +145,12 @@ pub(crate) struct CmdBuildTunnel {
 }
 
 command_args!(CMD_BUILD_TUNNEL: CmdBuildTunnel { start_tile, transport_type, road_rail_type });
+
+impl PostedCommand for CmdBuildTunnel {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        Ctx::of_tables().build_tunnel(out, flags, *self);
+    }
+}
 
 /// `Company::Get(id)`, resolved at its first access in the entry.
 struct CompanyGet {
@@ -163,6 +178,31 @@ struct Ctx<'a> {
     world: World<'a>,
 }
 
+impl Ctx<'_> {
+    /// `CmdBuildBridge` with its scratch results.
+    fn build_bridge(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildBridge) {
+        with_costs(
+            self.cost,
+            |[ret, terraform_cost_north, terraform_cost_south]| {
+                self.cmd_build_bridge(
+                    cost,
+                    ret,
+                    terraform_cost_north,
+                    terraform_cost_south,
+                    flags,
+                    args,
+                );
+            },
+        );
+    }
+    /// `CmdBuildTunnel` with its scratch result.
+    fn build_tunnel(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildTunnel) {
+        with_costs(self.cost, |[ret]| {
+            self.cmd_build_tunnel(cost, ret, flags, args);
+        });
+    }
+}
+
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
 /// entry: company counters, scratch results, towns and the nested commands of other
 /// owners.
@@ -171,6 +211,11 @@ struct Ctx<'a> {
     reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        // SAFETY: The table lives for the process.
+        Self::new(unsafe { &*crate::command_post::tile_owners().tunnel_bridge })
+    }
     /// The entry's context over the tunnel/bridge table and the tables it names.
     fn new(s: &'a TunnelBridgeServices) -> Self {
         // SAFETY: native immutable process-lifetime tables.
@@ -187,11 +232,6 @@ impl<'a> Ctx<'a> {
             company: unsafe { &*s.company },
             world: World::new(shared),
         }
-    }
-    /// A native `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
-        // SAFETY: the result lives only for the synchronous body.
-        unsafe { crate::command::with_cost(self.cost, body) }
     }
     /// `c->infrastructure.rail[rt] += delta` of the live company record `c`.
     fn add_rail_infrastructure(c: *mut CompanyInfrastructure, rt: RailType, delta: u32) {
@@ -341,7 +381,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
-        (self.shared.mark_dirty_height)(tile.base(), bridge_level_offset);
+        mark_tile_dirty_with_bridge(self.shared, tile, bridge_level_offset);
     }
     /// `TileHeight(tile)`.
     fn tile_height(&self, tile: TileIndex) -> u32 {
@@ -428,13 +468,6 @@ impl<'a> Ctx<'a> {
     fn closest_town_from_tile(&self, tile: TileIndex, threshold: u32) -> *const Town {
         crate::town::spatial::closest_town_from_tile(self.shared, tile, threshold)
     }
-    /// `ApplyFoundationToSlope(f, s)`: the height change, with `s` the slope on top of the
-    /// foundation.
-    fn apply_foundation_to_slope(&self, f: Foundation, s: &mut Slope) -> i32 {
-        let applied = (self.shared.apply_foundation)(f, *s);
-        *s = applied.slope;
-        applied.z
-    }
 
     /// `CheckBridgeSlope`: determines the foundation for the bridge head, and tests if the
     /// resulting slope is valid. `bridge_piece` is the direction of the bridge head, `axis`
@@ -454,7 +487,7 @@ impl<'a> Ctx<'a> {
                 || bridge_piece == BridgePieces::BRIDGE_PIECE_SOUTH);
 
         let f = get_bridge_foundation(*tileh, axis);
-        *z = z.wrapping_add(self.apply_foundation_to_slope(f, tileh));
+        *z = z.wrapping_add(apply_foundation_to_slope(f, tileh));
 
         let valid_inclined = if bridge_piece == BridgePieces::BRIDGE_PIECE_NORTH {
             if axis == Axis::AXIS_X {
@@ -1974,10 +2007,6 @@ pub(crate) fn terraform_tile_tunnel_bridge(
     x.terraform_tile_tunnel_bridge(x.c(cost), x.c(res), tile, flags, z_new, tileh_new);
 }
 
-// The exports below are the native facades' shims: each takes the command's parameters as
-// base integers and builds the command's argument struct, with the original's local results
-// on this stack frame. Every entry shares the module's contract.
-
 /// `_build_tunnel_endtile`, for the GUI.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
@@ -2002,63 +2031,6 @@ pub extern "C" fn openttd_rust_bridge_available(
         bridge_len,
         DoCommandFlags::from_base(flags),
     );
-}
-
-/// `CmdBuildBridge`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_bridge(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile_end: u32,
-    tile_start: u32,
-    transport_type: u8,
-    bridge_type: u32,
-    road_rail_type: u8,
-) {
-    let x = Ctx::new(s);
-    let args = CmdBuildBridge {
-        tile_end: TileIndex::from_base(tile_end),
-        tile_start: TileIndex::from_base(tile_start),
-        transport_type: TransportType::from_underlying(transport_type),
-        bridge_type,
-        road_rail_type,
-    };
-    x.with_cost(|ret| {
-        x.with_cost(|terraform_cost_north| {
-            x.with_cost(|terraform_cost_south| {
-                x.cmd_build_bridge(
-                    x.c(cost),
-                    ret,
-                    terraform_cost_north,
-                    terraform_cost_south,
-                    DoCommandFlags::from_base(flags),
-                    args,
-                );
-            });
-        });
-    });
-}
-
-/// `CmdBuildTunnel`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_tunnel(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    start_tile: u32,
-    transport_type: u8,
-    road_rail_type: u8,
-) {
-    let x = Ctx::new(s);
-    let args = CmdBuildTunnel {
-        start_tile: TileIndex::from_base(start_tile),
-        transport_type: TransportType::from_underlying(transport_type),
-        road_rail_type,
-    };
-    x.with_cost(|ret| x.cmd_build_tunnel(x.c(cost), ret, DoCommandFlags::from_base(flags), args));
 }
 
 crate::abi::layouts! {

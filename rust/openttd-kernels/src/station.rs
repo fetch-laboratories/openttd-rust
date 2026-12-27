@@ -359,6 +359,12 @@ pub struct Catchment {
     tiles: BitmapTileArea,
     industries_near: IndustryList,
 }
+impl Catchment {
+    /// `Station::industries_near`.
+    pub(crate) fn industries_near(&self) -> &IndustryList {
+        &self.industries_near
+    }
+}
 /// The canonical catchment of a live station owner.
 /// # Safety
 /// `st` is live; the pointer is used only for immediate borrows.
@@ -384,12 +390,8 @@ pub(crate) unsafe fn for_each_industry_near(
 /// `TileIsInCatchment`.
 /// # Safety
 /// `st` is a live station.
-pub(crate) unsafe fn tile_is_in_catchment(
-    st: *mut BaseStation,
-    tile: TileIndex,
-    c: &Ctx<'_>,
-) -> bool {
-    unsafe { (*catchment(st)).tiles.has_tile(tile, c.map) }
+pub(crate) unsafe fn tile_is_in_catchment(st: *mut BaseStation, tile: TileIndex, map: Map) -> bool {
+    unsafe { (*catchment(st)).tiles.has_tile(tile, map) }
 }
 /// `rect.IsEmpty()` of a live station owner.
 /// # Safety
@@ -833,7 +835,7 @@ pub(crate) fn for_all_stations_around_tiles(
         for tile in ta.tiles(c.map) {
             /* Test if the tile is within the station's catchment */
             // SAFETY: Live owner; the membership borrow ends before `func`.
-            if unsafe { tile_is_in_catchment(st, tile, c) }
+            if unsafe { tile_is_in_catchment(st, tile, c.map) }
                 && func(StationListEntry { station: st, id }, tile)
             {
                 break;
@@ -891,7 +893,7 @@ fn add_nearby_stations_by_catchment(
     // SAFETY: Live town owner; the membership reads do not mutate the set.
     unsafe {
         for_each_station(nearby, |st| {
-            if tile_is_in_catchment(st.station, tile, c) {
+            if tile_is_in_catchment(st.station, tile, c.map) {
                 stations.insert(st.station, st.id);
             }
         });
@@ -1015,14 +1017,14 @@ pub(crate) unsafe fn catchment_is_empty(st: *mut BaseStation) -> bool {
 /// `st` is a live station whose catchment the visits do not reset.
 pub(crate) unsafe fn for_each_catchment_tile(
     st: *mut BaseStation,
-    c: &Ctx<'_>,
+    map: Map,
     mut visit: impl FnMut(TileIndex),
 ) {
     let bitmap = unsafe { &raw const (*catchment(st)).tiles };
-    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
+    let mut it = unsafe { BitmapTileIterator::new(bitmap, map) };
     while it.tile() != TileIndex::INVALID_TILE {
         visit(it.tile());
-        unsafe { it.advance(bitmap, c.map) };
+        unsafe { it.advance(bitmap, map) };
     }
 }
 
@@ -1084,18 +1086,6 @@ pub unsafe extern "C" fn openttd_rust_station_catchment_tiles(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_rect_empty_abi(r: *const StationRect) -> u8 {
     u8::from(unsafe { (*r).is_empty() })
-}
-/// Native `StationRect::PtInExtendedRect`.
-/// # Safety
-/// `r` is a live rectangle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rect_pt_in_extended_rect_abi(
-    r: *const StationRect,
-    x: i32,
-    y: i32,
-    distance: i32,
-) -> u8 {
-    u8::from(unsafe { (*r).pt_in_extended_rect(x, y, distance) })
 }
 /// Native `StationRect::BeforeAddTile`; `false` is the too-spread-out error.
 /// # Safety

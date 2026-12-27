@@ -9,14 +9,13 @@ import struct
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer
-from .console_adapter import console_adapter
-from .registry import sanitized
+from .console_adapter import RESOLVER_ORDER, console_adapter
 
 NAME = "network-protocol-loopback"
 # A rejected or dropped client leaves both processes running; without this the
@@ -37,13 +36,20 @@ INVALID_ADMISSION = re.compile(
 # timeout when smaller. A passing step takes about two seconds; the per-game
 # timeout equals the shard job's limit, which cancelled the job before (#693).
 STEP_LIMIT = 120
-# The original's TCPConnecter::CheckActivity stores Status::Resolving after its
-# resolver thread may already have stored Connecting; the connecter then never
-# connects and reports nothing (#693). Its log shows a resolve and no attempt.
-RESOLVED = "resolved in:"
-SIGNATURE = "TCPConnecter stuck in Resolving (#693)"
-# The race is the pair of stores in the first and the start-up lock in the second.
-RACE_FILES = ("src/network/core/tcp_connect.cpp", "src/thread.h")
+REFUSAL = re.compile(r"only available to a network server|forbidden|Only the server")
+# What only a server may run, for a client to try, and the log of its console.
+SERVER_ONLY = (
+    "pause",
+    "unpause",
+    "resetengines",
+    "start_ai",
+    "stop_ai 1",
+    "reload_ai 1",
+    "rescan_ai",
+    "rescan_game",
+)
+REFUSED = "exec scripts/refused.scr"
+REFUSED_LOG = "refused.txt"
 CALLBACK = "_Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE"
 
 
@@ -55,45 +61,17 @@ class Summary(TypedDict):
     command_payloads: list[str]
     callbacks: int
     replayed: int
+    refused: list[str]
     rejected: str
     rng: list[int]
 
 
 class Result(core.Result, total=False):
     network_protocol: dict[str, Summary]
-    network_protocol_retries: int
 
 
 class StepExpired(RuntimeError):
-    """A bounded wait of a session ended without what it waited for.
-    `connecting` names the client of a connection wait that timed out while
-    that client still ran: the only wait the #693 stall can explain."""
-
-    def __init__(self, message: str, connecting: "Peer | None" = None) -> None:
-        super().__init__(message)
-        self.connecting = connecting
-
-
-class Stalled(RuntimeError):
-    """A session failed with a client stuck on the #693 signature."""
-
-    def __init__(self, message: str, peer: str) -> None:
-        super().__init__(message)
-        self.peer = peer
-
-
-# One address line of a resolve block: `... - 127.0.0.2:3979 (IPv4)`.
-ADDRESS = re.compile(r" - \S+ \(IPv[46]\)\s*$")
-
-
-def stuck_resolving(lines: Sequence[str]) -> bool:
-    """The #693 signature: the log ends on a resolve block, the `resolved in:`
-    line and at least one address line, with nothing after it."""
-    resolved = [n for n, line in enumerate(lines) if RESOLVED in line]
-    if not resolved:
-        return False
-    after = [line for line in lines[resolved[-1] + 1 :] if line.strip()]
-    return bool(after) and all(ADDRESS.search(line) for line in after)
+    """A bounded wait of a session ended without what it waited for."""
 
 
 def step_limit(timeout: int) -> int:
@@ -140,6 +118,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_Z25GetRustNetworkTcpServicesv"
             if candidate
             else "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
+            *RESOLVER_ORDER,
         ),
         replace_objects=replaced,
     )
@@ -174,6 +153,10 @@ class Peer:
                     with self.condition:
                         self.lines.append(line.rstrip())
                         self.condition.notify_all()
+        except OSError as error:
+            # How a pseudo-terminal ends once no process has it open.
+            if error.errno != errno.EIO:
+                raise
         finally:
             with self.condition:
                 self.ended = True
@@ -185,10 +168,8 @@ class Peer:
         count: int = 1,
         failure: re.Pattern[str] | None = None,
         allowed: re.Pattern[str] | None = None,
-        connecting: bool = False,
     ) -> None:
-        """Wait for `count` markers, allowing one full match of `allowed`.
-        `connecting` marks a wait for this client's own connection."""
+        """Wait for `count` markers, allowing one full match of `allowed`."""
 
         def failed() -> list[str]:
             if failure is None:
@@ -221,8 +202,7 @@ class Peer:
                 why = "the process ended" if self.ended else f"{self.step} s passed"
                 raise StepExpired(
                     f"{self.folder.name}: missing {marker} of {count} ({why}); "
-                    f"last line: {self.last()}",
-                    self if connecting and not self.ended else None,
+                    f"last line: {self.last()}"
                 )
 
     def last(self) -> str:
@@ -282,17 +262,6 @@ class Peer:
             release.write("release\n")
 
 
-def sanitizer_environment(folder: Path) -> dict[str, str]:
-    """A sanitized run's options for a game the module starts itself, as
-    `prepare_game` gives every other game: leak detection off, reports in
-    the game's folder."""
-    if not sanitized():
-        return {}
-    from . import sanitizers
-
-    return sanitizers.environment(folder)
-
-
 def start(
     binary: Path,
     folder: Path,
@@ -317,6 +286,8 @@ def start(
                         if key.startswith("locale.")
                     },
                     "gui": {"threaded_saves": "false"},
+                    # The server compresses the map that it sends, on its save thread.
+                    "misc": {"savegame_format": "zlib" if mode == "server" else "none"},
                     "network": {
                         "server_game_type": "local",
                         "server_port": str(port),
@@ -339,6 +310,8 @@ def start(
         "network574 server\n" if mode == "server" else ""
     )
     (scripts / "on_client.scr").write_text(f"network574 {mode}\n")
+    refused = [f"script {folder / REFUSED_LOG}", *SERVER_ONLY, "script"]
+    (scripts / "refused.scr").write_text("\n".join(refused) + "\n")
     if mode == "hold":
         (folder / "hold-map").touch()
         os.mkfifo(folder / "map-release")
@@ -357,13 +330,13 @@ def start(
         "-mnull",
         *arguments,
         "-d",
-        "net=9,desync=1",
+        "net=9,desync=1,sl=1",
     ]
     (folder / "command.json").write_text(json.dumps(command))
-    process = subprocess.Popen(
+    process = core.open_own_game(
         command,
-        cwd=folder,
-        env=env
+        folder,
+        env
         | {
             "HOME": str(folder),
             "XDG_DATA_HOME": str(folder / "data"),
@@ -374,13 +347,7 @@ def start(
             "OPENTTD_PROTOCOL_STOP": str(
                 core.rows(source, "DATE")[0]["tick_counter"] + 20
             ),
-        }
-        | sanitizer_environment(folder),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
+        },
     )
     return Peer(process, folder, timeout)
 
@@ -429,6 +396,44 @@ def check_reconnect_seen(joiner: Peer, welcomes: list[int]) -> None:
             raise RuntimeError(f"joiner missed {receiver} for client {client_id}")
     if any("Unknown client (" in line for line in joiner.lines):
         raise RuntimeError("joiner received a quit for an unknown client")
+
+
+def reconnect(issuer: Peer) -> None:
+    """Let a joined client try what only a server may run, and then join anew."""
+    issuer.trigger(REFUSED)
+    issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
+    issuer.trigger("reconnect 1")
+
+
+def refused_lines(issuer: Peer) -> list[str]:
+    """What the issuer's console said of the commands that only a server may run: one line for
+    each, which names the command it refuses."""
+    log = (issuer.folder / REFUSED_LOG).read_text().splitlines()
+    refused = [
+        re.sub(r"^\[[-0-9: ]+\] ", "", line)
+        for line in log
+        if "Console log" not in line
+    ]
+    wrong = [line for line in refused if not REFUSAL.search(line)]
+    if len(refused) != len(SERVER_ONLY) or wrong:
+        raise RuntimeError(f"the client's refused commands logged {refused}")
+    return refused
+
+
+def check_threaded_saves(peers: list[Peer]) -> None:
+    """The server's save thread wrote the maps that it sent."""
+    if any(
+        "Cannot create savegame thread" in line for peer in peers for line in peer.lines
+    ):
+        raise RuntimeError("the server saved a map without its thread")
+
+
+def unpack(save: Path) -> None:
+    """Rewrite the server's compressed save as the uncompressed one that is compared."""
+    packed = save.read_bytes()
+    if packed[:4] != b"OTTZ":
+        raise RuntimeError("the server's save is not compressed")
+    save.write_bytes(b"OTTN" + packed[4:8] + zlib.decompress(packed[8:]))
 
 
 def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
@@ -481,6 +486,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         raise RuntimeError("quit or invalid-admission reason differs")
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
+    unpack(saves[0])
     stats: core.Stats = core.empty_stats()
     for save in saves[1:]:
         if core.compare_saves(saves[0], save, stats=stats):
@@ -496,10 +502,12 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         for line in peer.lines
     ):
         raise RuntimeError("network sync failure")
+    check_threaded_saves(peers)
     return {
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": len(callbacks),
         "replayed": replayed,
+        "refused": refused_lines(issuer),
         "rejected": rejected.hex(),
         "rng": [final[f"random_state[{i}]"] for i in (0, 1)],
     }
@@ -590,7 +598,7 @@ def session(
                 env,
             )
             peers.append(issuer)
-            issuer.wait("NET574 ready issuer", failure=JOIN_FAILURE, connecting=True)
+            issuer.wait("NET574 ready issuer", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", failure=JOIN_FAILURE)
             joiner = start(
                 binaries[client_role],
@@ -604,7 +612,7 @@ def session(
             )
             peers.append(joiner)
             # Decrypted SERVER_MAP_DONE, before its handler runs.
-            joiner.wait(" 23 17", failure=JOIN_FAILURE, connecting=True)
+            joiner.wait(" 23 17", failure=JOIN_FAILURE)
             issuer.trigger("issue")
             issuer.wait("NET574 callback ", 8)
             joiner.release()
@@ -612,8 +620,8 @@ def session(
             joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             rejected = invalid_admission(server, host, port)
-            issuer.trigger("reconnect 1")
-            issuer.wait("NET574 ready issuer", 2, SEND_ERROR, connecting=True)
+            reconnect(issuer)
+            issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
             assert server.process.stdin is not None
             server.process.stdin.write("unpause\n")
@@ -644,21 +652,9 @@ def session(
 
 
 def failure(error: Exception, peers: list[Peer]) -> Exception:
-    """The session's error, with any cleanup problem in its message. Only a
-    connection wait that timed out while its own client still runs, with that
-    client's log ending on a resolve block, is the #693 stall; and a session
-    whose cleanup also failed is never retried."""
-    client = error.connecting if isinstance(error, StepExpired) else None
-    stuck = (
-        client is not None
-        and client.process.poll() is None
-        and stuck_resolving(client.lines)
-    )
+    """The session's error, with any cleanup problem in its message."""
     if problems := clean_up(peers):
         return RuntimeError(f"{error}; cleanup: " + "; ".join(problems))
-    if stuck and client is not None:
-        name = client.folder.name
-        return Stalled(f"{error}; {name}: {SIGNATURE}", name)
     return error
 
 
@@ -688,79 +684,19 @@ def clean_up(peers: list[Peer]) -> list[str]:
     return problems
 
 
-def connecter_differs() -> str | None:
-    """Why the candidate's connecter source is not the pinned original's, or
-    None when both race files are identical. CI's checkout is shallow, so the
-    pinned commit is fetched when this clone lacks it."""
-    commit = json.loads((core.ROOT / "migration/baseline.json").read_text())["commit"]
-
-    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(
-            ["git", *args], cwd=core.ROOT, capture_output=True, timeout=STEP_LIMIT
-        )
-
-    try:
-        if git("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0:
-            git("fetch", "--quiet", "--depth=1", "--no-tags", "origin", commit)
-        shown = {path: git("show", f"{commit}:{path}") for path in RACE_FILES}
-    except (OSError, subprocess.SubprocessError) as error:
-        return f"the pinned original could not be read ({error})"
-    for path in RACE_FILES:
-        pinned = shown[path]
-        if pinned.returncode != 0:
-            return f"the pinned original's {path} could not be read"
-        current = core.ROOT / path
-        try:
-            if current.read_bytes() != pinned.stdout:
-                return f"{path} differs from the pinned original's"
-        except OSError as error:
-            return f"the candidate's {path} could not be read ({error})"
-    return None
-
-
-def sessions(
-    play: Callable[[Path, str], tuple[Path, Summary]], folder: Path, result: Result
-) -> tuple[dict[str, Path], dict[str, Summary]]:
-    """Both server roles' sessions. A session that stalls on the #693 signature
-    runs once more in a fresh folder, at most once per scenario run and only
-    while both race files equal the pinned original's; the retry is a warning
-    annotation and a count in the report."""
-    saves: dict[str, Path] = {}
-    summaries: dict[str, Summary] = {}
-    result["network_protocol_retries"] = 0
-    for role in ("reference", "candidate"):
-        try:
-            saves[role], summaries[role] = play(folder / role, role)
-            continue
-        except Stalled as stall:
-            if result["network_protocol_retries"]:
-                raise RuntimeError(f"{stall}; a second stall in this run") from stall
-            if reason := connecter_differs():
-                raise RuntimeError(f"{stall}; no retry: {reason}") from stall
-            result["network_protocol_retries"] = 1
-            print(
-                f"::warning::{NAME}: {stall.peer} of the {role}-server session stalled "
-                f"with {SIGNATURE}; running that session once more",
-                flush=True,
-            )
-        saves[role], summaries[role] = play(folder / f"{role}-retry", role)
-    return saves, summaries
-
-
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("network_protocol"):
         return scenario
     folder = job.out / NAME / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
     executables = job.prepared_console("network_protocol", adapter, folder)
-    saves, summaries = sessions(
-        lambda where, role: session(
-            executables, source, where, role, job.timeout, job.env
-        ),
-        folder,
-        result,
-    )
-    for key in ("command_payloads", "callbacks", "rejected", "rng"):
+    saves: dict[str, Path] = {}
+    summaries: dict[str, Summary] = {}
+    for role in core.ROLES:
+        saves[role], summaries[role] = session(
+            executables, source, folder / role, role, job.timeout, job.env
+        )
+    for key in ("command_payloads", "callbacks", "refused", "rejected", "rng"):
         if summaries["reference"][key] != summaries["candidate"][key]:
             raise RuntimeError(f"mixed server-role {key} differs")
     if core.compare_pair(saves):

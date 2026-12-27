@@ -31,6 +31,14 @@ static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile 
 	return GetGlobalVariable(param, value, grffile);
 #endif
 }
+/* The candidate's scopes answer in Rust, without the original's virtual member. */
+#ifdef WITH_RUST
+static void FixtureStorePSA(TownScopeResolver &scope, uint pos, int32_t value) { openttd_rust_town_scope_store(&GetHouseResolverServices(), &scope.context, scope.ro.CommonState(), pos, value); }
+static void FixtureStorePSA(IndustriesScopeResolver &scope, uint pos, int32_t value) { openttd_rust_storage_industry(&GetRustSharedServices(), &scope.context, pos, value); }
+static void FixtureStorePSA(AirportScopeResolver &scope, uint pos, int32_t value) { openttd_rust_storage_airport(&scope.state, scope.ro.CommonState(), pos, value); }
+#else
+static void FixtureStorePSA(ScopeResolver &scope, uint pos, int32_t value) { scope.StorePSA(pos, value); }
+#endif
 struct StorageMembers { uint32_t grfid; uint8_t feature; uint32_t tile; };
 static StorageMembers Members(const PersistentStorage *psa) { return {psa->grfid, static_cast<uint8_t>(psa->feature), psa->tile.base()}; }
 static void CommonAction2(Industry *industry, GRFFile &grf)
@@ -235,7 +243,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 	/* The store, rollback and ownership policy moved to newgrf_storage::evidence_tests;
 	 * these writes reach the native resolver facades and feed the PSAC save below. */
 	ro.SetRegister(0x100, -1);
-	writable.StorePSA(0, INT32_MIN); writable.StorePSA(255, INT32_MAX); ind.StorePSA(15, -393); airport.StorePSA(255, 393);
+	FixtureStorePSA(writable, 0, INT32_MIN); FixtureStorePSA(writable, 255, INT32_MAX); FixtureStorePSA(ind, 15, -393); FixtureStorePSA(airport, 255, 393);
 	Require(town->psa_list.size() == 1 && industry->psa != nullptr && FIXTURE_FIELD(station, airport).psa != nullptr);
 	Require(Members(industry->psa).grfid == GetIndustrySpec(industry->type)->grf_prop.grfid && Members(FIXTURE_FIELD(station, airport).psa).grfid == grf.grfid);
 	Require(ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393));
@@ -245,17 +253,17 @@ static bool StorageScenario(std::span<std::string_view> args)
 	{
 		Backup<IndustryID> invalid(industry->index, IndustryID::Invalid());
 		IndustriesScopeResolver temporary(ro, industry->location.tile, industry, industry->type);
-		temporary.StorePSA(15, 7);
+		FixtureStorePSA(temporary, 15, 7);
 		Require(temporary.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393));
 		invalid.Restore();
 	}
 	/* A second file's array, which the reload check counts. */
 	FixtureGRFFile other; other.grfid = 0x39354321;
-	TownResolverObject second(&other, town, false); second.SetRegister(0x100, -1); second.town_scope.StorePSA(0, 99);
+	TownResolverObject second(&other, town, false); second.SetRegister(0x100, -1); FixtureStorePSA(second.town_scope, 0, 99);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_COMMAND);
 	CommonAction2(industry, grf);
 	/* Real PSAC saving restores temporary payloads; the next switch still visits them. */
-	writable.StorePSA(0, 4); ind.StorePSA(15, 5); airport.StorePSA(255, 6);
+	FixtureStorePSA(writable, 0, 4); FixtureStorePSA(ind, 15, 5); FixtureStorePSA(airport, 255, 6);
 	Require(args.size() == 3 && SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK);
 	Require(writable.GetVariable(0x7C, 0, available) == 0x80000000 && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && FixtureStorageValue(FIXTURE_FIELD(station, airport).psa, 255) == 393);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);

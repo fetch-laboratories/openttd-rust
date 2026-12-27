@@ -69,8 +69,6 @@ public:
 
 	/** Wrapper function for GameScanner::GetConsoleList */
 	static void GetConsoleList(std::string &output, bool newest_only);
-	/** Wrapper function for GameScanner::GetConsoleLibraryList */
-	static void GetConsoleLibraryList(std::string &output);
 	/** Wrapper function for GameScanner::GetInfoList */
 	static const ScriptInfoList *GetInfoList();
 	/** Wrapper function for GameScanner::GetUniqueInfoList */

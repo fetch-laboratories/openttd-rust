@@ -12,6 +12,13 @@ pub const TILE_SIZE: u32 = 16;
 /// `TILE_HEIGHT`, shared by raw-to-pixel map consumers.
 pub const TILE_HEIGHT: u32 = 8;
 
+/// `TILE_PIXELS`: pixel distance between tile columns/rows in `ZOOM_BASE`; the pin's `uint`, held
+/// as the `int` the sums with it are stored to.
+pub(crate) const TILE_PIXELS: i32 = 32;
+/// `MAX_BUILDING_PIXELS`: maximum height of a building in pixels in `ZOOM_BASE`. (Also applies to
+/// "bridge buildings" on the bridge floor.) Held as `TILE_PIXELS`.
+pub(crate) const MAX_BUILDING_PIXELS: i32 = 200;
+
 /// `MAX_TILE_HEIGHT`.
 pub const MAX_TILE_HEIGHT: u32 = 255;
 
@@ -109,11 +116,23 @@ impl TileType {
 
 /// `MAX_MAP_HEIGHT_LIMIT`.
 pub const MAX_MAP_HEIGHT_LIMIT: u32 = MAX_TILE_HEIGHT;
+/// Lowest possible peak value for heightmap creation.
+pub const MIN_HEIGHTMAP_HEIGHT: u32 = 1;
+/// Lowest possible peak value for world generation.
+pub const MIN_CUSTOM_TERRAIN_TYPE: u32 = 1;
+/// Lower bound of maximum allowed heightlevel (in the construction settings).
+pub const MIN_MAP_HEIGHT_LIMIT: u32 = 15;
 /// `MIN_SNOWLINE_HEIGHT`: minimum snowline height.
 pub const MIN_SNOWLINE_HEIGHT: u32 = 2;
 /// `DEF_SNOWLINE_HEIGHT`: default snowline height. The pin's `uint`, held as `u8` since every
 /// user stores it to a `uint8_t` field.
 pub const DEF_SNOWLINE_HEIGHT: u8 = 10;
+/// Maximum allowed snowline height.
+pub const MAX_SNOWLINE_HEIGHT: u32 = MAX_TILE_HEIGHT - 2;
+/// Default snow coverage.
+pub const DEF_SNOW_COVERAGE: u32 = 40;
+/// Default desert coverage.
+pub const DEF_DESERT_COVERAGE: u32 = 50;
 
 /// Native `TropicZone`, retaining every underlying `u8` value.
 #[repr(transparent)]

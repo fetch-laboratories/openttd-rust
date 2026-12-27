@@ -62,10 +62,12 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_args(scenario: Scenario) -> list[str]:
+    return arguments(BLITTERS[scenario["name"]]) if scenario.get("draw") else []
+
+
+def arguments(blitter: str) -> list[str]:
     # The driver messages name the blitter that `check_blitter` expects.
-    if not scenario.get("draw"):
-        return []
-    return ["-b", BLITTERS[scenario["name"]], "-d", "driver=1"]
+    return ["-b", blitter, "-d", "driver=1"]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -82,12 +84,17 @@ def file_digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def comparable_save(scenario: Mapping[str, Any], job: core.Job) -> Path:
-    """Copy a save without GLOG history, which would make only the candidate append
-    a load-revision event; both roles must draw with identical base graphics."""
+def check_base_graphics(job: core.Job) -> None:
+    """Both roles must draw with identical base graphics."""
     sets = [tree_digest(job.builds[role] / "baseset") for role in job.builds]
     if not sets[0] or sets[0] != sets[-1]:
         raise RuntimeError("reference and candidate base graphics differ")
+
+
+def comparable_save(scenario: Mapping[str, Any], job: core.Job) -> Path:
+    """Copy a save without GLOG history, which would make only the candidate append
+    a load-revision event."""
+    check_base_graphics(job)
     save, _ = normalize(Path(scenario["save"]), job.out / scenario["name"] / "source")
     return save
 
@@ -120,10 +127,15 @@ def check(
     role: str,
     result: dict[str, Any],
 ) -> None:
+    if scenario.get("draw"):
+        check_images(run, mode, role, result, BLITTERS[scenario["name"]])
+
+
+def check_images(
+    run: dict[str, Any], mode: str, role: str, result: dict[str, Any], blitter: str
+) -> None:
     """Compare the candidate's image with the sibling reference run's, byte for byte."""
-    if not scenario.get("draw"):
-        return
-    check_blitter(run["dir"], BLITTERS[scenario["name"]])
+    check_blitter(run["dir"], blitter)
     path = image(run, mode, role)
     if role == "reference":
         return

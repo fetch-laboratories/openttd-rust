@@ -22,7 +22,6 @@
 
 
 void ShowStationViewWindow(StationID station);
-void UpdateAllStationVirtCoords();
 void ClearAllStationCachedNames();
 
 CargoArray GetProductionAroundTiles(TileIndex tile, int w, int h, int rad);

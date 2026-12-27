@@ -962,13 +962,18 @@ pub(crate) fn allocate_water_regions(s: &Services) {
     }
 }
 
+/// The opaque [`Regions`] of C++.
+pub struct OpenTTDWaterRegions {
+    _private: [u8; 0],
+}
+
 /// The current map's water regions, for `OpenTTDWaterGroundServices::water_regions` and the
 /// C++ facades.
 #[expect(unsafe_code, reason = "exports the owner's address under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_regions() -> *mut Regions {
+pub extern "C" fn openttd_rust_water_regions() -> *mut OpenTTDWaterRegions {
     // SAFETY: A load of the owner's address, serialized by the game-state mutex.
-    unsafe { *WATER_REGIONS.get() }
+    unsafe { *WATER_REGIONS.get() }.cast()
 }
 
 /// `PrintWaterRegionDebugInfo`.

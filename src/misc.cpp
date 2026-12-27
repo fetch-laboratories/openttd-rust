@@ -19,6 +19,7 @@
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
 #include "texteff.hpp"
+#include "town.h"
 #include "gfx_func.h"
 #include "gamelog.h"
 #include "animated_tile_func.h"
@@ -29,11 +30,9 @@
 #include "game/game.hpp"
 #include "linkgraph/linkgraphschedule.h"
 #include "station_kdtree.h"
-#include "town_kdtree.h"
-#include "viewport_kdtree.h"
+#include "viewport_func.h"
 #include "rust/console_ffi.h"
 #include "rust/crypto_ffi.h"
-#include "saveload/saveload_internal.h"
 
 #include "rust/tile_loop_cursor.h"
 
@@ -86,6 +85,8 @@ void GenerateSavegameId()
 	SetSavegameId(GenerateUid("OpenTTD Savegame ID"));
 }
 
+extern "C" void openttd_rust_old_names_initialize(); ///< Initialize the old names table memory.
+
 void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settings)
 {
 	/* Make sure there isn't any window that can influence anything
@@ -115,7 +116,7 @@ void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settin
 			/* Otherwise, we always keep the economy date synced with the calendar date. */
 			TimerGameEconomy::SetDate(TimerGameEconomy::Date{new_date.base()}, 0);
 		}
-		InitializeOldNames();
+		openttd_rust_old_names_initialize();
 	}
 
 	LinkGraphSchedule::Clear();

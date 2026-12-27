@@ -1,5 +1,3 @@
-add_subdirectory(cocoa)
-
 if(NOT OPTION_DEDICATED)
     add_files(
         allegro_v.cpp

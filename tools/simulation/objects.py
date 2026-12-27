@@ -47,7 +47,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_Z31IncreaseGeneratingWorldProgress16GenWorldProgress",
             "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",
         ),
-        replace_objects=("/src/object_cmd.cpp.o", "/src/saveload/saveload.cpp.o"),
+        replace_objects=("/src/object_cmd.cpp.o",),
         native_test_support=True,
     )
 
@@ -59,21 +59,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     scenario = {**scenario, "save": str(source)}
     executables = job.prepared_console("objects", adapter, folder)
-    if scenario["objects"] == "gaps":
-        for kind in ("valid", "header", "partial", "excess", "fixed", "riff"):
-            logs: dict[str, list[str]] = {}
-            probe: Scenario = {**scenario, "console": ["objects_scenario anit-" + kind]}
-            runs = job.capture_pair(probe, executables, folder, "anit-" + kind)
-            for role, run in runs.items():
-                logs[role] = [x for x in run["log"] if x.startswith("OBJECT ")]
-                if (
-                    run["exit"]
-                    or len(logs[role]) != 2
-                    or logs[role][-1:] != ["OBJECT animation-load-complete " + kind]
-                ):
-                    raise RuntimeError(f"{role}: missing actual ANIT {kind} evidence")
-            if logs["reference"] != logs["candidate"]:
-                raise RuntimeError(f"actual ANIT {kind} differs: {logs}")
     if scenario["objects"] != "reload":
         return {
             **scenario,

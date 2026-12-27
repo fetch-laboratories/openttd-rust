@@ -53,6 +53,7 @@ use crate::group::GroupRef;
 use crate::group_type::GroupID;
 use crate::industry::record::INDUSTRY_POOL;
 use crate::industry_type::{IndustryID, IndustryType};
+use crate::industrytype::NativeVec;
 use crate::industrytype::get_industry_spec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_callbacks::{CallbackID, VehicleCallbackMask};
@@ -94,6 +95,12 @@ use crate::{language, town, townname, vehicle_base};
 use openttd_core::string_consumer::StringConsumer;
 use openttd_core::utf8;
 use std::convert::Infallible;
+
+/// `_config_language_file`: the file (name) stored in the configuration. C++ reads and writes it
+/// in place, under the game-state mutex.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_config_language_file")]
+pub(crate) static CONFIG_LANGUAGE_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// `_scan_for_gender_data`: are we scanning for the gender of the current string? (instead of
 /// formatting it)

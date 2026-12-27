@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Exercise sanitized-game report capture and the original/candidate-only split (#505)."""
 
+import ast
+import contextlib
+import io
 import shutil
 import subprocess
 import sys
@@ -8,13 +11,22 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import patch
 
-from simulation import configuration, core, game, sanitizers
+from simulation import (
+    candidate_alone,
+    cli,
+    configuration,
+    core,
+    game,
+    memcheck,
+    sanitizers,
+)
 
 import migration
 
-# Overflows a signed int in Grow, then reads freed memory when given two arguments.
+# Leaks, overflows a signed int in Grow, then reads freed memory when given two arguments.
 PROBE = r"""
 #include <climits>
 #include <cstdio>
@@ -25,6 +37,8 @@ int main(int argc, char **)
 	std::fprintf(stderr, "[t] dbg: before\n");
 	int grown = Grow(INT_MAX - 1 + (argc > 1));
 	std::fprintf(stderr, "[t] dbg: after %d\n", grown & 1);
+	void *volatile leaked = std::malloc(8);
+	leaked = nullptr;
 	int *freed = static_cast<int *>(std::malloc(sizeof(int)));
 	std::free(freed);
 	return argc > 2 ? freed[0] : 0;
@@ -34,18 +48,20 @@ int main(int argc, char **)
 UBSAN = "UBSan {} in Grow(int): signed integer overflow: N + N cannot be represented in type 'int'"
 
 
+def build_probe(root: Path) -> None:
+    (root / "probe.cpp").write_text(PROBE)
+    flags = migration.SANITIZER_FLAGS.split()
+    subprocess.run(
+        ["g++", "-O1", "-g", *flags, "probe.cpp", "-o", "probe"], cwd=root, check=True
+    )
+
+
 @unittest.skipUnless(shutil.which("g++"), "needs g++ with its sanitizer runtimes")
 class SanitizedGameTests(unittest.TestCase):
     def test_launched_game_reports_split_from_its_compared_log(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "probe.cpp").write_text(PROBE)
-            flags = migration.SANITIZER_FLAGS.split()
-            subprocess.run(
-                ["g++", "-O1", "-g", *flags, "probe.cpp", "-o", "probe"],
-                cwd=root,
-                check=True,
-            )
+            build_probe(root)
             for arguments, exit_code, kinds in (
                 (["x"], 0, {"UBSan"}),
                 (["x", "y"], 1, {"UBSan", "ASan"}),
@@ -94,6 +110,414 @@ class SanitizedGameTests(unittest.TestCase):
                             ),
                             reports,
                         )
+
+    def test_a_game_that_a_module_starts_leaves_its_reports(self) -> None:
+        """#1533: its leaks change nothing, and its reports are read, not compared."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_probe(root)
+            run_dir = root / "games/run"
+            sanitized = replace(
+                configuration.configuration(), sanitize=True, candidate_build=root
+            )
+            with patch.object(configuration, "_current", sanitized):
+                games = [
+                    core.run_own_game(
+                        [str(root / "probe"), *arguments],
+                        run_dir,
+                        cwd=root,
+                        env={},
+                        timeout=60,
+                    )
+                    for arguments in ([], ["x"], ["x", "y"])
+                ]
+                found = candidate_alone.reports(root / "games").reports
+            self.assertEqual([game.returncode for game in games], [0, 0, 1])
+            for game, after in zip(games, (1, 0, 0), strict=True):
+                self.assertEqual(
+                    game.stderr.decode(),
+                    f"[t] dbg: before\n[t] dbg: after {after}\n",
+                )
+            self.assertEqual({key.split()[0] for key in found}, {"UBSan", "ASan"})
+            self.assertFalse(run_dir.exists())
+
+    def test_a_plan_that_a_module_builds_runs_with_the_options(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_probe(root)
+            sanitized = replace(
+                configuration.configuration(), sanitize=True, candidate_build=root
+            )
+            exits = []
+            with (
+                patch.object(configuration, "_current", sanitized),
+                patch.object(game, "GAME_LOCK", root / "game.lock"),
+            ):
+                for arguments in ([], ["x", "y"]):
+                    run_dir = root / f"run-{len(arguments)}"
+                    run_dir.mkdir()
+                    plan: core.Plan = {
+                        "dir": run_dir,
+                        "command": [str(root / "probe"), *arguments],
+                        "env": {},
+                        "build": root,
+                        "timeout": 60,
+                        "isolate": False,
+                        "instructions": None,
+                        "native_threads": False,
+                    }
+                    exits.append(core.execute_game(plan)["exit"])
+                found = candidate_alone.reports(root).reports
+            self.assertEqual(exits, [0, 1])
+            self.assertEqual({key.split()[0] for key in found}, {"UBSan", "ASan"})
+
+
+# What the simulation modules start themselves that is no game of a scenario. Every
+# game goes through `game.py`, which gives a sanitized one its options.
+OTHER_PROGRAMS = {
+    "clocks.policy_cases": "a native probe of the clock",
+    "console_adapter": "compilers",
+    "content_protocol.certificate": "openssl",
+    "downloads.download": "curl",
+    "instructions": "ar, ldd and Valgrind's version",
+    "multiplayer.session": "`simulate --multiplayer`, which is no scenario",
+    "preload": "rustc and gcc",
+    "reference_counts": "git",
+    "runtime": "compilers",
+}
+STARTS = {"run", "Popen", "call", "check_call", "check_output"}
+
+
+def program_starts(path: Path) -> set[str]:
+    """`module.function` of each call in `path` that starts a program."""
+    found = set()
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef):
+            function = node.name
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and (
+                (node.func.value.id == "subprocess" and node.func.attr in STARTS)
+                or (
+                    node.func.value.id == "os"
+                    and node.func.attr.startswith(("exec", "spawn", "posix_spawn"))
+                )
+                or (node.func.attr == "benchmark_run")
+            )
+        ):
+            found.add(f"{path.stem}.{function}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(path.read_text()), "")
+    return found
+
+
+class OwnGameTests(unittest.TestCase):
+    def test_no_module_starts_a_game_without_the_shared_launcher(self) -> None:
+        folder = core.ROOT / "tools/simulation"
+        starts = {
+            start
+            for path in folder.glob("*.py")
+            if path.stem not in ("game", "game_launcher")
+            for start in program_starts(path)
+        }
+        unknown = {
+            start
+            for start in starts
+            if not {start, start.split(".")[0]} & OTHER_PROGRAMS.keys()
+        }
+        self.assertEqual(
+            unknown, set(), "a game starts through run_own_game or open_own_game"
+        )
+        used = starts | {start.split(".")[0] for start in starts}
+        self.assertEqual(OTHER_PROGRAMS.keys() - used, set())
+
+
+OVERFLOW = (
+    "../src/a.cpp:3:7: runtime error: shift exponent 64\n"
+    "    #0 0x5c5 in Foo(int) ../src/a.cpp:3\n\n"
+)
+OVERFLOW_KEY = "UBSan src/a.cpp in Foo(int): shift exponent N"
+
+
+MEMCHECK_XML = """<valgrindoutput><args>
+<vargv><exe>/usr/bin/valgrind.bin</exe><arg>--quiet</arg></vargv>
+<argv><exe>/run/openttd-rust</exe></argv></args>
+<error><kind>UninitCondition</kind><stack>
+<frame><obj>/lib/libc.so.6</obj><fn>memcmp</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>kernels::orders::reallocate::h0123456789abcdef</fn>
+<file>orders.rs</file><line>372</line></frame></stack>
+<auxwhat>created by</auxwhat><stack><frame><obj>/run/openttd-rust</obj><fn>x</fn></frame></stack>
+</error>
+<error><kind>InvalidRead</kind><stack>
+<frame><obj>/lib/libc.so.6</obj><fn>__strlen_avx2</fn></frame></stack></error>
+<error><kind>Leak_DefinitelyLost</kind><stack><frame><fn>malloc</fn></frame></stack></error>
+<error><kind>InvalidWrite</kind><stack>"""
+
+
+class CandidateAloneTests(unittest.TestCase):
+    """`simulate --sanitize --candidate-alone` (#1533)."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.out = Path(scratch.name)
+        self.games: list[tuple[str, str]] = []
+        self.pairs: list[core.Scenario] = []
+        self.exit: int | str = 0
+        self.save = "exit.sav"
+        # What the candidate's plain game, or a preparation game, writes.
+        self.stderr = ""
+        self.prepared_stderr: str | None = None
+        self.memcheck = ""
+        self.prepare_error: Exception | None = None
+        # The pair's result.
+        self.original: list[str] = []
+        self.pair_problems: list[str] = []
+        for name, value in (
+            ("run_game", self.game),
+            ("prepare_scenario", self.prepare),
+        ):
+            patcher = patch.object(candidate_alone, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def prepare(
+        self, scenario: core.Scenario, job: core.Job, result: core.Result
+    ) -> core.Scenario:
+        self.assertEqual(set(job.binaries.values()), {Path("candidate")})
+        self.assertEqual(set(job.builds.values()), {Path("candidate-build")})
+        self.assertEqual(job.env[candidate_alone.CANDIDATE_BOTH], "1")
+        if self.prepared_stderr is not None:
+            folder = job.out / scenario["name"] / "input/reference/capture"
+            folder.mkdir(parents=True)
+            (folder / "stderr.log").write_text(self.prepared_stderr)
+        if self.prepare_error is not None:
+            raise self.prepare_error
+        cast(dict[str, Any], scenario)["prepared"] = True
+        return {**scenario, "role_inputs": {"candidate": {"save": "candidate.sav"}}}
+
+    def game(self, scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
+        binary, folder, desync = arguments[0], cast(Path, arguments[2]), arguments[5]
+        self.assertEqual(scenario["save"], "candidate.sav")
+        self.assertEqual(desync, folder.parent.name == "snapshots")
+        self.games.append((str(binary), folder.parent.name))
+        folder.mkdir(parents=True)
+        (folder / "stderr.log").write_text("" if desync else self.stderr)
+        if self.memcheck and not desync:
+            (folder / memcheck.REPORTS).mkdir()
+            (folder / memcheck.REPORTS / "report.7.xml").write_text(self.memcheck)
+        return {"exit": self.exit, "snapshots": [folder / self.save]}
+
+    def pair(self, scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
+        self.assertNotIn("prepared", scenario)
+        self.pairs.append(scenario)
+        self.assertEqual(
+            arguments,
+            (
+                {"reference": Path("reference"), "candidate": Path("candidate")},
+                {
+                    "reference": Path("reference-build"),
+                    "candidate": Path("candidate-build"),
+                },
+                self.out,
+                20,
+                10,
+                {"A": "B"},
+                0,
+            ),
+        )
+        return {
+            "scenario": "one",
+            "differences": [],
+            "problems": list(self.pair_problems),
+            "sanitizer": {"original": self.original},
+        }
+
+    def run_one(self, pair: bool = True) -> dict[str, Any]:
+        self.games.clear()
+        self.pairs.clear()
+        return dict(
+            candidate_alone.run(
+                cast(Any, self.pair) if pair else None,
+                cast(Any, {"name": "one"}),
+                {"reference": Path("reference"), "candidate": Path("candidate")},
+                {
+                    "reference": Path("reference-build"),
+                    "candidate": Path("candidate-build"),
+                },
+                self.out,
+                20,
+                10,
+                {"A": "B"},
+                0,
+            )
+        )
+
+    def test_a_report_in_a_shared_preparation_folder_is_read(self) -> None:
+        """`disasters`, `effects` and `aircraft` prepare beside the scenario."""
+        roots = []
+
+        def prepare(
+            scenario: core.Scenario, job: core.Job, result: core.Result
+        ) -> core.Scenario:
+            roots.append(job.out)
+            folder = job.out / "disaster-fixtures/world/sanitizer"
+            folder.mkdir(parents=True)
+            (folder / "report.7").write_text(
+                "==7==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
+                "    #0 0x55 in tile::hash ../rust/a.rs:5\n"
+            )
+            raise RuntimeError("the fixture's game failed")
+
+        with patch.object(candidate_alone, "prepare_scenario", prepare):
+            result = self.run_one()
+        self.assertEqual(roots, [self.folder()])
+        self.assertFalse(result["passed"])
+        self.assertIn("heap-use-after-free", result["problems"][0])
+
+    def folder(self) -> Path:
+        return self.out / candidate_alone.FOLDER / "one"
+
+    def test_a_clean_candidate_runs_no_original(self) -> None:
+        result = self.run_one()
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(self.pairs, [])
+        self.assertEqual(
+            self.games, [("candidate", "snapshots"), ("candidate", "plain")]
+        )
+        self.assertFalse(self.folder().exists())
+        self.assertTrue(cli.clean_alone(result))
+
+    def test_a_report_the_original_also_makes_is_not_a_fault(self) -> None:
+        self.stderr, self.original = OVERFLOW, [OVERFLOW_KEY]
+        result = self.run_one()
+        self.assertEqual(len(self.pairs), 1)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result["candidate_alone"]["reports"], [OVERFLOW_KEY])
+        self.assertFalse(cli.clean_alone(result))
+
+    def test_a_report_of_the_candidate_fails_though_the_pair_passes(self) -> None:
+        """The pair may not repeat it: it reads no preparation game's reports."""
+        self.prepared_stderr = OVERFLOW
+        result = self.run_one()
+        self.assertEqual(len(self.pairs), 1)
+        self.assertFalse(result["passed"])
+        self.assertIn(f"candidate alone: {OVERFLOW_KEY}", result["problems"])
+        self.assertTrue(self.folder().exists())
+
+    def test_a_failed_rust_precondition_is_a_report(self) -> None:
+        self.stderr = (
+            "unsafe precondition(s) violated: ptr::copy_nonoverlapping requires\n"
+        )
+        result = self.run_one()
+        self.assertFalse(result["passed"])
+        self.assertIn("ptr::copy_nonoverlapping", result["problems"][0])
+
+    def test_an_asan_report_is_read_from_its_file(self) -> None:
+        def prepare(
+            scenario: core.Scenario, job: core.Job, result: core.Result
+        ) -> core.Scenario:
+            folder = job.out / "one/input/server/sanitizer"
+            folder.mkdir(parents=True)
+            (folder / "report.7").write_text(
+                "==7==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
+                "    #0 0x55 in tile::hash ../rust/a.rs:5\n"
+            )
+            return {**scenario, "save": "candidate.sav"}
+
+        with patch.object(candidate_alone, "prepare_scenario", prepare):
+            result = self.run_one()
+        self.assertIn("heap-use-after-free", result["problems"][0])
+
+    def test_a_failed_game_or_missing_save_fails(self) -> None:
+        for code, save, shown in (
+            (1, "exit.sav", "candidate exited with 1"),
+            ("timeout", "exit.sav", "candidate exited with timeout"),
+            (0, "dmp_cmds_1.sav", "an exit save is missing"),
+        ):
+            with self.subTest(shown):
+                self.exit, self.save = code, save
+                result = self.run_one()
+                self.assertEqual(len(self.pairs), 1)
+                self.assertFalse(result["passed"])
+                self.assertIn(shown, result["problems"][0])
+
+    def test_a_failed_preparation_is_the_pairs_to_judge(self) -> None:
+        self.prepare_error = RuntimeError("needs two games")
+        result = self.run_one()
+        self.assertEqual(self.games, [])
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(
+            result["candidate_alone"]["unprepared"], ["RuntimeError: needs two games"]
+        )
+        self.pair_problems = ["snapshots: candidate exited with 1"]
+        self.assertFalse(self.run_one()["passed"])
+
+    def test_without_a_pair_a_report_fails_with_its_site(self) -> None:
+        """`simulate --memcheck`: a game's XML, cut off as a stopped game leaves it."""
+        self.assertTrue(self.run_one(pair=False)["passed"])
+        self.memcheck = MEMCHECK_XML
+        result = self.run_one(pair=False)
+        self.assertEqual(self.pairs, [])
+        self.assertFalse(result["passed"])
+        self.assertEqual(
+            result["problems"],
+            [
+                "Memcheck InvalidRead in __strlen_avx2",
+                "Memcheck UninitCondition in kernels::orders::reallocate (orders.rs:372)",
+            ],
+        )
+        self.assertTrue(self.folder().exists())
+        self.memcheck, self.prepare_error = "", RuntimeError("no console")
+        self.assertEqual(
+            self.run_one(pair=False)["problems"], ["RuntimeError: no console"]
+        )
+
+    def test_the_option_needs_sanitized_games(self) -> None:
+        for sanitize, extra in ((False, []), (True, ["--self"])):
+            with (
+                self.subTest(sanitize=sanitize),
+                patch.object(migration, "SANITIZE", sanitize),
+                patch.object(configuration, "_current", configuration.configuration()),
+                patch.object(
+                    sys, "argv", ["simulate.py", "--candidate-alone", *extra, "--list"]
+                ),
+                contextlib.redirect_stderr(io.StringIO()) as shown,
+                self.assertRaises(SystemExit),
+            ):
+                cli.main(migration)
+            self.assertIn("--candidate-alone requires --sanitize", shown.getvalue())
+
+    def test_memcheck_wraps_each_game_of_the_ordinary_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            command = memcheck.command(Path(directory))
+            self.assertEqual(command[0], "valgrind")
+            self.assertIn(f"--xml-file={directory}/memcheck/report.%p.xml", command)
+            self.assertTrue((Path(directory) / "memcheck").is_dir())
+        for sanitize, extra, found, message in (
+            (True, [], True, "runs the ordinary candidate alone"),
+            (False, ["--self"], True, "runs the ordinary candidate alone"),
+            (False, ["--prepare-aircraft-save"], True, "or fixture preparation"),
+            (False, [], False, "needs valgrind on PATH"),
+        ):
+            with (
+                self.subTest(message, sanitize=sanitize),
+                patch.object(migration, "SANITIZE", sanitize),
+                patch.object(memcheck, "installed", return_value=found),
+                patch.object(configuration, "_current", configuration.configuration()),
+                patch.object(
+                    sys, "argv", ["simulate.py", "--memcheck", *extra, "--list"]
+                ),
+                contextlib.redirect_stderr(io.StringIO()) as shown,
+                self.assertRaises(SystemExit),
+            ):
+                cli.main(migration)
+            self.assertIn(message, shown.getvalue())
 
 
 class ReportTests(unittest.TestCase):

@@ -31,7 +31,6 @@ const fn tile((x, y): (u32, u32)) -> TileIndex {
 
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     leak(crate::station_cmd::CommandServicesTable {
-        virtual_coord: crate::test_tables::noop1,
         ..crate::test_tables::STATION_COMMANDS
     })
 }
@@ -44,11 +43,14 @@ struct Signs {
 impl Signs {
     fn new() -> Self {
         let pool = Box::leak(Box::new(TestStations::new()));
-        let map = TestMap::new(6, 6).with_shared(|s| {
-            s.station_pool = pool.slot();
-            s.station_commands = station_commands;
-            s.kdtree_partition = crate::kdtree::test_partition;
-        });
+        let map = TestMap::new(6, 6)
+            .with_shared(|s| {
+                s.station_pool = pool.slot();
+                s.station_commands = station_commands;
+            })
+            .with_movement();
+        crate::viewport::testing::bind();
+        crate::window_func::testing::take();
         rebuild_station_kdtree(map.shared());
         let stations = (0..)
             .zip(SIGNS)

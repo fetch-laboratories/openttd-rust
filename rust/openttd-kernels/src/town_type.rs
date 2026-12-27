@@ -183,7 +183,7 @@ impl TownLayout {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TownFounding(u8);
-crate::enum_type::impl_underlying!(TownFounding, u8; from_underlying, #[cfg(test)] to_underlying);
+crate::enum_type::impl_underlying!(TownFounding, u8);
 impl TownFounding {
     /// Used for iterations and limit testing.
     pub const TF_BEGIN: Self = Self(0);
@@ -201,7 +201,7 @@ impl TownFounding {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownCargoGenMode(u8);
-crate::enum_type::impl_underlying!(TownCargoGenMode, u8; from_underlying);
+crate::enum_type::impl_underlying!(TownCargoGenMode, u8);
 impl TownCargoGenMode {
     /// First cargo generation mode.
     pub const TCGM_BEGIN: Self = Self(0);

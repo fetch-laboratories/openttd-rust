@@ -17,11 +17,6 @@
 
 #include "../safeguards.h"
 
-/* static */ bool AI::CanStartNew()
-{
-	return openttd_rust_ai_can_start_new() != 0;
-}
-
 /* static */ void AI::StartNew(CompanyID company)
 {
 	RustScriptFrame([=](ScriptUnwind *unwind) { openttd_rust_ai_start_new(unwind, company.base()); });
@@ -73,11 +68,6 @@
 /* static */ void AI::GetConsoleList(std::string &output, bool newest_only)
 {
 	AI::GetScannerInfo()->GetConsoleList(output, newest_only);
-}
-
-/* static */ void AI::GetConsoleLibraryList(std::string &output)
-{
-	AI::GetScannerLibrary()->GetConsoleList(output, true);
 }
 
 /* static */ const ScriptInfoList *AI::GetInfoList()

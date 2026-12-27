@@ -51,6 +51,7 @@ use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
+use crate::viewport::mark_tile_dirty_by_tile;
 
 use crate::station_type::{
     StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
@@ -226,19 +227,6 @@ pub(crate) unsafe fn get_random_bits(scope: *const RoadStopScopeResolver) -> u32
     bits
 }
 
-/// `RoadStopScopeResolver::GetRandomBits`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_bits`].
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_random_bits(
-    scope: *const RoadStopScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_bits(scope) }
-}
-
 /// `RoadStopScopeResolver::GetRandomTriggers`.
 ///
 /// # Safety
@@ -252,19 +240,6 @@ pub(crate) unsafe fn get_random_triggers(scope: *const RoadStopScopeResolver) ->
     } else {
         u32::from(base_station_base::waiting_random_triggers(st).base())
     }
-}
-
-/// `RoadStopScopeResolver::GetRandomTriggers`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_random_triggers`].
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_random_triggers(
-    scope: *const RoadStopScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_random_triggers(scope) }
 }
 
 /// `st->town`, or `ClosestTownFromTile(tile, UINT_MAX)` where there is no station: the town
@@ -1266,7 +1241,7 @@ pub(crate) fn trigger_road_stop_randomisation(
                 random_bits |= (random_func::random() & reseed) as u8;
                 base_station_base::set_road_stop_random_bits(st, cur_tile, random_bits);
 
-                (shared.mark_dirty)(cur_tile.base());
+                mark_tile_dirty_by_tile(shared, cur_tile);
             }
         }
     };

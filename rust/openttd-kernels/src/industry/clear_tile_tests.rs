@@ -40,7 +40,6 @@ thread_local! {
         rail_commands: ptr::null(),
         road: ptr::null(),
         train: ptr::null(),
-        vehicles: ptr::null(),
         water_regions,
     });
     static STATIONS: &'static crate::station_cmd::CommandServicesTable =
@@ -67,8 +66,8 @@ fn step() {
 }
 /// `DoClearSquare`'s `MarkTileDirtyByTile` of the tile, which has no water to keep: it follows
 /// `MakeClear` at once.
-extern "C" fn mark_dirty(tile: u32) {
-    assert_eq!(tile, TILE.base());
+fn mark_dirty(tile: TileIndex) {
+    assert_eq!(tile, TILE);
     let shared = CATCHMENT.with(|t| t.shared);
     assert!(is_clear_grass(shared, TILE));
     step();
@@ -81,8 +80,8 @@ fn is_clear_grass(shared: *const crate::services::Services, tile: TileIndex) -> 
     map.is_tile_type(tile, TileType::MP_CLEAR)
         && crate::clear_map::ClearTile::new(&map, tile).is_clear_ground(ClearGround::CLEAR_GRASS)
 }
-extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-    REGIONS.with(RefCell::as_ptr)
+extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+    REGIONS.with(RefCell::as_ptr).cast()
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER.with(|t| ptr::from_ref(*t))
@@ -153,7 +152,7 @@ fn clear_tile(shared: &crate::services::Services) {
 #[test]
 fn clear_tile_industry_closes_before_destroying() {
     let mut map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
-        s.mark_dirty = mark_dirty;
+        crate::viewport::testing::observe_marks(mark_dirty);
         // The tile lies on the map's playable north-eastern edge.
         settings_game().construction.freeform_edges.set(false);
         s.sprite_groups = crate::saveload::test_codec::test_sprite_groups;

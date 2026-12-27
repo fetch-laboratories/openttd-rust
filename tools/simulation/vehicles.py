@@ -173,8 +173,9 @@ def check(
     )
     if surviving + counts["deleted"] != visits:
         raise RuntimeError("scheduler survival accounting")
+    # `crossings` and `bytes` may be 0: only the warning of an old vehicle still calls C++.
     maintenance_required = (
-        ["entries", "crossings", "bytes"]
+        ["entries"]
         if scenario.get("vehicle_maintenance") or scenario["name"] == OPUS
         else []
     )

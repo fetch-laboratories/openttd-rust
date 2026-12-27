@@ -44,6 +44,16 @@
 #include "safeguards.h"
 
 
+/** Get the settings with SettingFlag::Sandbox. */
+static std::vector<const SettingDesc *> GetSandboxSettings()
+{
+	std::vector<const SettingDesc *> collection;
+	openttd_rust_sandbox_settings(&collection, [](void *target, const OpenTTDSettingDesc *sd) noexcept {
+		static_cast<std::vector<const SettingDesc *> *>(target)->push_back(static_cast<const SettingDesc *>(sd));
+	});
+	return collection;
+}
+
 /**
  * The 'amount' to cheat with.
  * This variable is semantically a constant value, but because the cheat
@@ -247,7 +257,7 @@ struct CheatWindow : Window {
 
 	CheatWindow(WindowDesc &desc) : Window(desc)
 	{
-		this->sandbox_settings = GetFilteredSettingCollection([](const SettingDesc &sd) { return sd.flags.Test(SettingFlag::Sandbox); });
+		this->sandbox_settings = GetSandboxSettings();
 		this->InitNested();
 	}
 

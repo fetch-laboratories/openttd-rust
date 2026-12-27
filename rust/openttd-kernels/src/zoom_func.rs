@@ -1,9 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Functions related to zooming, from `zoom_func.h`. The functions that read `_gui_zoom` and
-//! `_gui_scale` are still C++.
+//! Functions related to zooming, from `zoom_func.h`.
 //!
 //! Every shift is by a level from `ZoomLevel::Min` to `ZoomLevel::Max`, as in the original.
-use crate::zoom_type::ZoomLevel;
+use crate::gfx_func::screen::{gui_scale, gui_zoom};
+use crate::math::clamp;
+use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
 
 /// `ScaleByZoom`: scale by zoom level, usually shift left (when zoom > `ZoomLevel::Min`).
 #[must_use]
@@ -28,14 +29,35 @@ pub const fn un_scale_by_zoom_lower(value: i32, zoom: ZoomLevel) -> i32 {
     value >> zoom.to_underlying()
 }
 
+/// `UnScaleGUI`: short-hand to apply GUI zoom level. `value` is the pixel amount at
+/// `ZoomLevel::Min` (full zoom in); returns the pixel amount at the current interface size.
+pub(crate) fn un_scale_gui(value: i32) -> i32 {
+    un_scale_by_zoom(value, gui_zoom())
+}
+
+/// `ScaleZoomGUI`: scale zoom level relative to GUI zoom.
+pub(crate) fn scale_zoom_gui(value: ZoomLevel) -> ZoomLevel {
+    let scaled =
+        value.to_underlying() + (gui_zoom().to_underlying() - ZoomLevel::Normal.to_underlying());
+    clamp(
+        ZoomLevel::from_underlying(scaled),
+        ZoomLevel::Min,
+        ZoomLevel::Max,
+    )
+}
+
+/// `ScaleSpriteTrad`: scale traditional pixel dimensions to GUI zoom level, for drawing sprites.
+/// `value` is the pixel amount at `ZOOM_BASE` (traditional "normal" interface size); returns the
+/// pixel amount at the current interface size.
+pub(crate) fn scale_sprite_trad(value: i32) -> i32 {
+    un_scale_gui(value.wrapping_mul(ZOOM_BASE))
+}
+
 /// `ScaleGUITrad`: scale traditional pixel dimensions to GUI zoom level.
 /// `value` is the pixel amount at `ZOOM_BASE` (traditional "normal" interface size); returns the
 /// pixel amount at the current interface size.
-#[expect(unsafe_code, reason = "one load of the native `_gui_scale`")]
 pub(crate) fn scale_gui_trad(value: i32) -> i32 {
-    // SAFETY: The table names the process-wide variable, which changes under the game-state mutex.
-    let gui_scale = unsafe { crate::gfxinit::services().gui_scale.read() };
-    value.wrapping_mul(gui_scale) / 100
+    value.wrapping_mul(gui_scale()) / 100
 }
 
 #[cfg(test)]

@@ -13,7 +13,6 @@
 #include "company_base.h"
 #include "roadveh.h"
 #include "viewport_func.h"
-#include "viewport_kdtree.h"
 #include "command_func.h"
 #include "news_func.h"
 #include "aircraft.h"
@@ -59,7 +58,7 @@ BaseStation::~BaseStation()
 	CloseWindowById(WC_SHIPS_LIST,    VehicleListIdentifier(VL_STATION_LIST, VEH_SHIP,     this->Record().owner, this->index).ToWindowNumber());
 	CloseWindowById(WC_AIRCRAFT_LIST, VehicleListIdentifier(VL_STATION_LIST, VEH_AIRCRAFT, this->Record().owner, this->index).ToWindowNumber());
 
-	this->sign.MarkDirty();
+	openttd_rust_station_mark_sign_dirty(this->record);
 }
 
 Station::Station(TileIndex tile) :
@@ -90,16 +89,6 @@ void BaseStation::PostDestructor(size_t)
 	InvalidateWindowData(WC_SELECT_STATION, 0, 0);
 }
 
-
-/* static */ void Station::RecomputeCatchmentForAll()
-{
-	openttd_rust_station_recompute_catchment_for_all(&GetRustStationCatchmentServices());
-}
-
-bool StationRect::PtInExtendedRect(int x, int y, int distance) const
-{
-	return openttd_rust_station_rect_pt_in_extended_rect(reinterpret_cast<const OpenTTDStationRect *>(this), x, y, distance);
-}
 
 bool StationRect::IsEmpty() const
 {
@@ -146,9 +135,7 @@ const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcep
 {
 	static const OpenTTDStationLifecycleServices services{
 		.catchment = &GetRustStationCatchmentServices(),
-		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },
 		.shared = &GetRustSharedServices(),
-		.sign_valid = RustStationSignValid,
 	};
 	return services;
 }

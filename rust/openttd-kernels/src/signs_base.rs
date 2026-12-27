@@ -9,7 +9,6 @@
 //!
 //! The sign pool's items are the [`Sign`] records themselves; no C++ shell exists, and the
 //! generated declaration is C++'s `Sign`, which C++ reads in place through a view of the pool.
-//! C++'s drawing (phase 5) alone writes `sign`, through `TrackedViewportSign`'s own methods.
 //!
 //! Contract: every access runs with the game-state mutex held. A [`SignRef`] is live from the
 //! lookup or allocation that returns it until its deletion, and each access is one field-sized
@@ -33,7 +32,7 @@ crate::abi::shared_records! {
         pub index: SignID => "SignID",
         /// Text of the sign.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Location of the drawn sign, which only C++ writes.
+        /// Location of the drawn sign
         pub sign: TrackedViewportSign => "TrackedViewportSign",
         /// World X coordinate.
         pub x: i32,
@@ -116,13 +115,9 @@ impl SignRef {
         get index: SignID;
         both x, set_x: i32;
         both y, set_y: i32;
-        set z, set_z: i32;
+        both z, set_z: i32;
         both owner, set_owner: Owner;
-    }
-
-    record_accessors! {
-        self => self.0, sign;
-        get kdtree_valid: bool;
+        both sign, set_sign: TrackedViewportSign;
     }
 }
 

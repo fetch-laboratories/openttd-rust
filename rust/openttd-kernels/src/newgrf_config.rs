@@ -22,6 +22,7 @@ use crate::fileio_func::tar::tar_scanner_do_scan;
 use crate::fileio_func::{TarScannerMode, TarScannerModes, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::industrytype::NativeVec;
 use crate::md5::{MD5Hash, md5_of_file};
 use crate::newgrf::GrfLoadingStage;
@@ -39,7 +40,7 @@ use crate::window_type::{
 use std::ops::ControlFlow;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// `GRFConfigFlag`: GRF config bit flags.
 #[repr(transparent)]
@@ -184,7 +185,6 @@ impl FindGRFConfigMode {
     /// Find newest Grf
     pub const FGCM_NEWEST: Self = Self(2);
     /// Find newest Grf, ignoring Grfs with `GRFConfigFlag::Invalid` set
-    #[cfg(test)]
     pub const FGCM_NEWEST_VALID: Self = Self(3);
     /// Use first found
     pub const FGCM_ANY: Self = Self(4);
@@ -580,6 +580,8 @@ impl Clone for GRFConfig {
 /// `std::make_unique<GRFConfig>(config)`: a config the caller owns, freed by
 /// [`delete_config`] or by the list that takes it.
 pub(crate) fn new_config(config: GRFConfig) -> *mut GRFConfig {
+    #[cfg(test)]
+    tests::LIVE_CONFIGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Box::into_raw(Box::new(config))
 }
 
@@ -589,6 +591,8 @@ pub(crate) fn new_config(config: GRFConfig) -> *mut GRFConfig {
     reason = "a config the caller owns (the module's contract)"
 )]
 pub(crate) fn delete_config(config: *mut GRFConfig) {
+    #[cfg(test)]
+    tests::LIVE_CONFIGS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
     // SAFETY: The module's contract: the config came from `new_config` and its owner gives it
     // up here.
     drop(unsafe { Box::from_raw(config) });
@@ -679,6 +683,16 @@ pub(crate) fn grfconfig() -> *mut GRFConfigList {
     GRFCONFIG.get()
 }
 
+/// `&_grfconfig_newgame`.
+pub(crate) fn grfconfig_newgame() -> *mut GRFConfigList {
+    GRFCONFIG_NEWGAME.get()
+}
+
+/// `&_grfconfig_static`.
+pub(crate) fn grfconfig_static() -> *mut GRFConfigList {
+    GRFCONFIG_STATIC.get()
+}
+
 /// The number of configs in a live list.
 #[expect(unsafe_code, reason = "a live list (the module's contract)")]
 pub(crate) fn list_len(list: *const GRFConfigList) -> usize {
@@ -758,6 +772,15 @@ pub(crate) fn copy_grf_config_list(
     // Clear destination as it will be overwritten
     clear_grf_config_list(dst);
     append_grf_config_list(dst, src, init_only);
+}
+
+/// `dst = std::move(src)` of two distinct live lists: `dst`'s configs and buffer are freed, `dst`
+/// takes `src`'s buffer and `src` is left empty.
+#[expect(unsafe_code, reason = "two live lists (the module's contract)")]
+pub(crate) fn move_grf_config_list(dst: *mut GRFConfigList, src: *mut GRFConfigList) {
+    clear_grf_config_list(dst);
+    // SAFETY: This function's contract; the two borrows are of distinct lists.
+    unsafe { *dst = std::mem::take(&mut *src) };
 }
 
 /// `RemoveDuplicatesFromGRFConfigList`: removes duplicates from lists of `GRFConfigs`. These
@@ -1152,7 +1175,7 @@ pub(crate) fn erase_grf_configs(list: *mut GRFConfigList, first: usize, end: usi
 }
 
 /// `GRFBuildParamList`: build a string containing space separated parameter values.
-fn grf_build_param_list(c: &GRFConfig) -> String {
+pub(crate) fn grf_build_param_list(c: &GRFConfig) -> String {
     let values: Vec<_> = c.param.iter().map(u32::to_string).collect();
     values.join(" ")
 }
@@ -1406,8 +1429,7 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_clear(list: *mut GRFConfig
     clear_grf_config_list(list);
 }
 
-/// `dst = std::move(src)`: `dst`'s configs and buffer are freed, `dst` takes `src`'s buffer and
-/// `src` is left empty.
+/// [`move_grf_config_list`] for C++.
 ///
 /// # Safety
 /// `dst` and `src` name live, distinct lists.
@@ -1417,9 +1439,7 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_move(
     dst: *mut GRFConfigList,
     src: *mut GRFConfigList,
 ) {
-    clear_grf_config_list(dst);
-    // SAFETY: This function's contract; the two borrows are of distinct lists.
-    unsafe { *dst = std::mem::take(&mut *src) };
+    move_grf_config_list(dst, src);
 }
 
 /// The destructor of a list C++ owns: its configs and buffer are freed, and the list is left
@@ -1464,18 +1484,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_append_static(dst: *mut GR
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_reset_grf_config(defaults: bool) {
     reset_grf_config(defaults);
-}
-
-/// `IsGoodGRFConfigList`.
-///
-/// # Safety
-/// `grfconfig` names a live list other than `_all_grfs`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live list")]
-pub unsafe extern "C" fn openttd_rust_is_good_grf_config_list(
-    grfconfig: *mut GRFConfigList,
-) -> GRFListCompatibility {
-    is_good_grf_config_list(grfconfig)
 }
 
 /// `FindGRFConfig`; a null `md5sum` is none.
@@ -1625,7 +1633,6 @@ pub(crate) fn scan_newgrf_files(
     on_scanned: Option<impl FnOnce() -> bool>,
 ) -> bool {
     let grf = crate::gfxinit::grf_services();
-    let mark_whole_screen_dirty = || (grf.shared().screen_dirty)();
 
     // First set the modal progress. This ensures that it will eventually let go of the paint
     // mutex.

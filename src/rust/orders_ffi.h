@@ -67,32 +67,18 @@ void openttd_rust_insert_order(OpenTTDVehicle *, const void *, uint8_t, const Op
 uint8_t openttd_rust_process_orders(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
 uint16_t openttd_rust_service_interval_clamped(int32_t, bool);
 void openttd_rust_remove_destination(uint8_t, uint16_t, uint8_t, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_insert(uint16_t, uint32_t, uint8_t, const void *, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_delete(uint16_t, uint32_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_skip(uint16_t, uint32_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_move(uint16_t, uint32_t, uint8_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_modify(uint16_t, uint32_t, uint8_t, uint8_t, uint16_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_clone(uint16_t, uint8_t, uint32_t, uint32_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_refit(uint16_t, uint32_t, uint8_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_command_clear_backup(uint16_t, uint32_t, uint32_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_timetable_change(uint16_t, uint32_t, uint8_t, uint8_t, uint16_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_timetable_bulk(uint16_t, uint32_t, uint8_t, uint16_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_timetable_on_time(uint16_t, uint32_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_timetable_start(uint16_t, uint32_t, uint8_t, uint64_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_timetable_autofill(uint16_t, uint32_t, uint8_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
 struct RustPoolCore *openttd_rust_order_backup_pool();
 void openttd_rust_backup_create(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_restore(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_clear_user(uint32_t, uint32_t);
-void openttd_rust_backup_reset(uint32_t, const OpenTTDOrdersLeaves *);
-void openttd_rust_backup_tile_clear(uint32_t, uint8_t, const OpenTTDOrdersLeaves *);
+void openttd_rust_backup_reset(uint32_t);
+void openttd_rust_backup_tile_clear(uint32_t, uint8_t);
 uint64_t openttd_rust_orders_start_tick(int32_t);
 int32_t openttd_rust_orders_start_date(uint64_t);
 OpenTTDOrderListRecord *openttd_rust_order_list_new(uint16_t);
 void openttd_rust_order_list_delete(OpenTTDOrderListRecord *);
 void openttd_rust_order_vector_insert(OpenTTDOrderVector *, size_t, const void *);
 void openttd_rust_order_vector_assign(OpenTTDOrderVector *, const void *, size_t);
-void openttd_rust_old_orders_clear();
 }
 const OpenTTDOrdersLeaves &GetRustOrdersLeaves();
 #endif /* RUST_ORDERS_FFI_H */

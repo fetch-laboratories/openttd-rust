@@ -13,7 +13,7 @@
 
 use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
-    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, View, slc_null, slc_var, sle_condvar,
+    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condvar,
     sle_condvar_proc, sle_reflist, sle_var, sleg_struct, sleg_structlist, tables,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
@@ -30,8 +30,9 @@ use crate::linkgraph::live::{BaseEdge, BaseNode, LinkGraph};
 use crate::linkgraph_schedule::{self, Services, State};
 use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
 use crate::pool::PoolId;
-use crate::settings_type::settings_game;
+use crate::settings_type::{GameSettings, settings_game};
 use crate::station_type::StationID;
+use crate::table::settings::LINKGRAPH_SETTINGS;
 use crate::witness;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -168,7 +169,7 @@ impl StructHandler for SlLinkgraphEdge {
                 let mut used_size = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
                     usize::from(max_size)
                 } else {
-                    get_struct_list_length(services, usize::from(u16::MAX))?
+                    get_struct_list_length(usize::from(u16::MAX))?
                 };
 
                 /* ... but as that wasted a lot of space we save a sparse matrix now. */
@@ -207,7 +208,7 @@ impl StructHandler for SlLinkgraphEdge {
             node_edges.sort_unstable_by_key(|edge| edge.dest_node);
         } else {
             /* Edge data is now a simple vector and not any kind of matrix. */
-            let size = get_struct_list_length(services, usize::from(u16::MAX))?;
+            let size = get_struct_list_length(usize::from(u16::MAX))?;
             for _ in 0..size {
                 // SAFETY: The module's contract: the node being loaded; the borrow ends
                 // before the codec loads the new edge in place.
@@ -304,7 +305,7 @@ impl StructHandler for SlLinkgraphNode {
             // SAFETY: The module's contract: the codec's serialized thread.
             unsafe { *NUM_NODES.get() }
         } else {
-            get_struct_list_length(services, usize::from(u16::MAX))? as u16
+            get_struct_list_length(usize::from(u16::MAX))? as u16
         };
         // SAFETY: The module's contract: the graph being loaded, which nothing else borrows.
         unsafe { (*lg).init(u32::from(length)) };
@@ -408,18 +409,21 @@ static JOB_SAVELOADS: std::sync::OnceLock<Vec<SaveLoad>> = std::sync::OnceLock::
 /// It's necessary to keep a copy of the settings for each link graph job so that you can
 /// change the settings while in-game and still not mess with current link graph runs. Of
 /// course the settings have to be saved and loaded, too, to avoid desyncs.
-fn link_graph_job_desc(services: &OpenTTDSaveLoadServices) -> &'static [SaveLoad] {
+fn link_graph_job_desc() -> &'static [SaveLoad] {
     /* Build the SaveLoad array on first call and don't touch it later on */
     JOB_SAVELOADS.get_or_init(|| {
-        /* Each row's extra data is the offset of its member of the LinkGraphSettings. Use it
-         * together with the address of the settings struct inside the job to find the final
-         * memory address. */
-        let settings = schedule(services).linkgraph_settings();
-        let mut saveloads: Vec<SaveLoad> = View::Native(settings)
-            .entries(services)
-            .map(|member| SaveLoad::relocated(services, member, offset_of!(LinkGraphJob, settings)))
+        /* A row's offset is that of its member in the GameSettings. The job holds the
+         * LinkGraphSettings alone. */
+        let mut saveloads: Vec<SaveLoad> = LINKGRAPH_SETTINGS
+            .iter()
+            .filter(|sd| sd.save.is_currently_valid())
+            .map(|sd| {
+                let member = sd.save.offset() - offset_of!(GameSettings, linkgraph);
+                sd.save
+                    .relocated(offset_of!(LinkGraphJob, settings) + member)
+            })
             .collect();
-        saveloads.extend(JOB_DESC.iter().map(SaveLoad::copy));
+        saveloads.extend(JOB_DESC.iter().cloned());
         saveloads
     })
 }
@@ -527,7 +531,7 @@ impl RustChunkHandler for Lgrp {
         let slt = sl_compat_table_header(services, &LINK_GRAPH_DESC, &LINKGRAPH_SL_COMPAT)?;
         let graphs = schedule(services).graphs();
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let id = LinkGraphID::from_base(index as u16);
             // The errors of `new (LinkGraphID(index)) LinkGraph()`, returned before the
             // allocation so that no Rust frame spans the native throw.
@@ -560,7 +564,7 @@ impl RustChunkHandler for Lgrj {
     chunk!(b"LGRJ", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let desc = link_graph_job_desc(services);
+        let desc = link_graph_job_desc();
         sl_table_header(services, desc)?;
 
         for (index, lgj) in JOB_POOL.iter_slots() {
@@ -572,13 +576,10 @@ impl RustChunkHandler for Lgrj {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let slt = sl_compat_table_header(
-            services,
-            link_graph_job_desc(services),
-            &LINKGRAPH_JOB_SL_COMPAT,
-        )?;
+        let slt =
+            sl_compat_table_header(services, link_graph_job_desc(), &LINKGRAPH_JOB_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let lgj = JOB_POOL
                 .allocate_at(LinkGraphJobID::from_base(index as u16), |index| {
                     LinkGraphJob::new_empty(index, settings_game().linkgraph.get())
@@ -612,12 +613,12 @@ impl RustChunkHandler for Lgrs {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &SCHEDULE_DESC, &LINKGRAPH_SCHEDULE_SL_COMPAT)?;
 
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? == -1 {
             return Ok(());
         }
         sl_object(services, linkgraph_schedule::instance().cast(), &slt)?;
         witness::hit(witness::SCHEDULE_IMPORT);
-        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? != -1 {
             return Err(corrupt("Too many LGRS entries"));
         }
         Ok(())

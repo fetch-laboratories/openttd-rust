@@ -53,7 +53,7 @@ use crate::table::strings::{
     STR_NEWS_ORDER_REFIT_FAILED, STR_NEWS_TRAIN_IS_WAITING, STR_PERCENT_DOWN, STR_PERCENT_NONE,
     STR_PERCENT_UP, STR_PERCENT_UP_DOWN,
 };
-use crate::texteff::{TextEffectID, hide_filling_percent};
+use crate::texteff::hide_filling_percent;
 use crate::tile_type::TileType;
 use crate::timer_game_tick::tick_counter;
 use crate::track_type::TrackBits;
@@ -62,7 +62,8 @@ use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_transactions::refit;
 use crate::vehicle_type::VehicleRandomTrigger;
 use crate::vehicle_type::{VehicleID, VehicleType};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::viewport::mark_tile_dirty_by_tile;
+use crate::widgets::WID_VV_START_STOP;
 use crate::window_func::{
     invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
 };
@@ -80,8 +81,6 @@ crate::abi::service_table! {
         pub loading: &'static Loading = &crate::test_tables::STATION_LOADING,
         /// The refit table.
         pub refit: &'static refit::Services = &refit::Services::TEST_TABLE,
-        /// `RemoveTextEffect(effect_id)`. Growth record: retires with the text effects (#1404).
-        pub remove_text_effect: extern "C" fn(TextEffectID),
         /// The link graph schedule table.
         pub schedule: &'static ScheduleServices = &ScheduleServices::TEST_TABLE,
         /// The shared table.
@@ -931,11 +930,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         get_window_class_for_vehicle_type(v.r#type()),
         WindowNumber::from(v.owner()),
     );
-    set_window_widget_dirty(
-        WindowClass::WC_VEHICLE_VIEW,
-        index,
-        VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
-    );
+    set_window_widget_dirty(WindowClass::WC_VEHICLE_VIEW, index, WID_VV_START_STOP);
     set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, index);
     set_window_dirty(
         WindowClass::WC_STATION_VIEW,
@@ -999,7 +994,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     // SAFETY: The live station's queue owner; the vehicle's record is its key.
     unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 
-    hide_filling_percent(s.remove_text_effect, v);
+    hide_filling_percent(v);
     v.set_trip_occupancy(percent_filled(v, None, s) as i8);
 
     let world = crate::map_func::World::new(s.shared);
@@ -1070,7 +1065,7 @@ pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
             }
 
             witness::hit(witness::VISITS_LOADING_DEPART);
-            (s.vehicles().play_leave_station_sound)(v);
+            crate::sound::play_leave_station_sound(s.vehicles(), v, false);
 
             leave_station(v, s);
 
@@ -1134,7 +1129,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             /* Clear path reservation */
             crate::map_func::World::new(s.shared).set_depot_reservation(t.vehicle().tile(), false);
             if settings_client().gui.show_track_reservation.get() {
-                (s.shared.mark_dirty)(t.vehicle().tile().base());
+                mark_tile_dirty_by_tile(s.shared, t.vehicle().tile());
             }
 
             crate::signal::Signals::new(s.shared).update_signals_on_segment(
@@ -1342,7 +1337,12 @@ fn depot_refit_result(
             // `Money` subtraction saturates.
             v.set_profit_this_year(v.profit_this_year().saturating_sub(cost.wrapping_shl(8)));
             if owner_is_local_company(v, s) {
-                (s.shared.cost_animation)(v.x_pos(), v.y_pos(), v.z_pos(), cost);
+                crate::texteff::show_cost_or_income_animation(
+                    v.x_pos(),
+                    v.y_pos(),
+                    v.z_pos(),
+                    cost,
+                );
             }
         }
     } else {

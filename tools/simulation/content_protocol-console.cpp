@@ -4,16 +4,20 @@
 #include "3rdparty/fmt/ranges.h"
 #include "console_internal.h"
 #include "core/string_consumer.hpp"
+#include "network/core/http.h"
 #include "network/network_content.h"
+#include "network/network_coordinator.h"
 #include "network/network_func.h"
+#include "network/network_gamelist.h"
+#include "network/network_internal.h"
+#include "network/network_survey.h"
+#include "settings_type.h"
 #include "timer/timer_manager.h"
 #include "timer/timer_window.h"
+#include "resolver-order.hpp"
 #include <chrono>
-#include <condition_variable>
 #include <cstdlib>
 #include <fstream>
-#include <mutex>
-#include <netdb.h>
 #include <thread>
 
 static std::string Hex(std::string_view text)
@@ -71,36 +75,14 @@ struct ProbeCallback : ContentCallback {
 	}
 };
 
-/* TCPConnecter::CheckActivity stores Status::Resolving after it has started the resolver
- * thread. A resolver that finishes first has its Status::Connecting overwritten, and the
- * connecter never connects (#693). The game thread stores inside NetworkBackgroundLoop,
- * so a resolver waits here until a call that ended after it started. */
-static std::mutex _pump_mutex;
-static std::condition_variable _pump_ended;
-static uint64_t _pumps; ///< Ended NetworkBackgroundLoop calls, under the mutex.
-static const std::thread::id _game_thread = std::this_thread::get_id();
-
-extern "C" int __real_getaddrinfo(const char *, const char *, const addrinfo *, addrinfo **);
-extern "C" int __wrap_getaddrinfo(const char *node, const char *service, const addrinfo *hints, addrinfo **res)
-{
-	if (std::this_thread::get_id() != _game_thread) {
-		/* Bounded, as a connecter's destructor joins its resolver on the game thread. */
-		std::unique_lock lock(_pump_mutex);
-		bool ordered = _pump_ended.wait_for(lock, std::chrono::seconds(2), [entered = _pumps]() { return _pumps > entered; });
-		fmt::print(stderr, "RESOLVE {}\n", ordered ? "ordered" : "expired");
-	}
-	return __real_getaddrinfo(node, service, hints, res);
-}
-
 static void Pump()
 {
 	NetworkBackgroundLoop();
-	{
-		std::lock_guard lock(_pump_mutex);
-		_pumps++;
-	}
-	_pump_ended.notify_all();
+#ifdef WITH_RUST
+	openttd_rust_window_elapsed(10);
+#else
 	TimerManager<TimerWindow>::Elapsed(std::chrono::milliseconds(10));
+#endif
 	std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 
@@ -149,10 +131,51 @@ static std::unique_ptr<ContentInfo> Stub(std::string_view text)
 	return ci;
 }
 
+/** One transfer through the C++ callback; chunk sizes follow transport segmentation, so only the total is printed. */
+struct FetchCallback : HTTPCallback {
+	size_t total = 0;
+	std::string end;
+	void OnFailure() override { this->end += "failed"; }
+#ifdef WITH_RUST
+	void OnReceiveData(const char *data, size_t length) override
+#else
+	void OnReceiveData(std::unique_ptr<char[]> data, size_t length) override
+#endif
+	{
+		this->total += length;
+		if (data == nullptr) this->end += "done";
+	}
+	bool IsCancelled() const override { return false; }
+};
+
 static std::string Environment(const char *name)
 {
 	const char *value = std::getenv(name);
 	return value == nullptr ? "" : value;
+}
+
+/** Fetch a path from the server whose address the scenario gives under this name. */
+static void Fetch(std::string_view server, std::string_view path, std::string_view data)
+{
+	static std::vector<std::unique_ptr<FetchCallback>> callbacks; // A request may outlive a wait that ends early.
+	FetchCallback &callback = *callbacks.emplace_back(std::make_unique<FetchCallback>());
+	NetworkHTTPSocketHandler::Connect(Environment(fmt::format("CONTENT_PROBE_{}", server).c_str()) + std::string(path), &callback, std::string(data));
+	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+	while (callback.end.empty() && std::chrono::steady_clock::now() < end) Pump();
+	fmt::print(stderr, "CONTENT fetched {} {} {}\n", path, callback.end.empty() ? "timeout" : callback.end, callback.total);
+}
+
+/** Query the server the scenario gives under this name, as often as asked before the first answer, until the last
+ * query and the Game Coordinator have theirs: a second query of one invite code fails at once. */
+static void Query(std::string_view server, int count)
+{
+	std::string address = Environment(fmt::format("CONTENT_PROBE_{}", server).c_str());
+	for (int i = 0; i < count; i++) NetworkQueryServer(address);
+	const NetworkGame *item = NetworkGameListAddItem(address);
+	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	auto pending = [item]() { return item->refreshing || _network_coordinator_client.connecting; };
+	while (pending() && std::chrono::steady_clock::now() < end) Pump();
+	fmt::print(stderr, "CONTENT {} {} status={}\n", pending() ? "timeout" : "queried", server, static_cast<int>(item->status));
 }
 
 /** The game's answer to each case of address/cases.txt, in the form of its lines. */
@@ -280,6 +303,16 @@ static bool ContentProbe(std::span<std::string_view> args)
 		_network_content_client.CloseConnection();
 	} else if (op == "connect") {
 		_network_content_client.Connect();
+	} else if (op == "fetch" && (args.size() == 4 || args.size() == 5)) {
+		Fetch(args[2], args[3], args.size() == 5 ? args[4] : std::string_view{});
+	} else if (op == "env" && args.size() == 4) {
+		/* The variable takes the value of the scenario's own. */
+		setenv(std::string(args[2]).c_str(), Environment(fmt::format("CONTENT_PROBE_{}", args[3]).c_str()).c_str(), 1);
+	} else if (op == "query" && args.size() == 4) {
+		Query(args[2], ParseInteger<int>(args[3]).value_or(0));
+	} else if (op == "survey") {
+		_settings_client.network.participate_survey = PS_YES;
+		_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true);
 	} else if (op == "addresses") {
 		AddressCases();
 		AddressLookups();

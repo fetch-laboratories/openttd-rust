@@ -18,15 +18,17 @@
 #include "../economy_type.h"
 #include "../effectvehicle_func.h"
 #include "../engine_type.h"
+#include "../gfx_func.h"
 #include "../language.h"
 #include "../linkgraph/linkgraph.h"
 #include "../linkgraph/linkgraph_type.h"
 #include "../newgrf.h"
 #include "../newgrf_callbacks.h"
 #include "../newgrf_commons.h"
-#include "../newgrf_sound.h"
+#include "../newgrf_debug.h"
 #include "../object_type.h"
 #include "../order_type.h"
+#include "../palette_func.h"
 #include "../rail.h"
 #include "../rail_map.h"
 #include "../road.h"
@@ -44,7 +46,51 @@
 #include "../train.h"
 #include "../vehicle_base.h"
 #include "../vehiclelist.h"
+#include "../widgets/vehicle_widget.h"
+#include "../table/sprites.h"
 #include "../viewport_func.h"
+#include "../window_gui.h"
+/* The values and layouts of widget_type.rs, window_gui.rs, window_type.rs and gfx_type.rs for widgets and windows. */
+static_assert(WWT_EMPTY == 0 && WWT_PANEL == 1 && WWT_INSET == 2 && WWT_IMGBTN == 3 && WWT_IMGBTN_2 == 4 && WWT_ARROWBTN == 5 && WWT_TEXTBTN == 6 && WWT_TEXTBTN_2 == 7 && WWT_BOOLBTN == 8 && WWT_IMGTEXTBTN == 9 && WWT_LABEL == 10 && WWT_TEXT == 11);
+static_assert(WWT_MATRIX == 12 && WWT_FRAME == 13 && WWT_CAPTION == 14 && WWT_DEBUGBOX == 15 && WWT_SHADEBOX == 16 && WWT_DEFSIZEBOX == 17 && WWT_STICKYBOX == 18 && WWT_RESIZEBOX == 19 && WWT_CLOSEBOX == 20 && WWT_DROPDOWN == 21 && WWT_EDITBOX == 22);
+static_assert(WWT_LAST == 23 && NWID_HORIZONTAL == 24 && NWID_HORIZONTAL_LTR == 25 && NWID_VERTICAL == 26 && NWID_MATRIX == 27 && NWID_SPACER == 28 && NWID_SELECTION == 29 && NWID_LAYER == 30 && NWID_VIEWPORT == 31 && NWID_BUTTON_DROPDOWN == 32 && NWID_HSCROLLBAR == 33 && NWID_VSCROLLBAR == 34 && WWT_MASK == 0x7F && WWB_PUSHBUTTON == 1 << 7);
+static_assert(WPT_ATTRIBUTE_BEGIN == 36 && WPT_RESIZE == 37 && WPT_MINSIZE == 38 && WPT_MINTEXTLINES == 39 && WPT_FILL == 40 && WPT_DATATIP == 41 && WPT_PADDING == 42 && WPT_PIPSPACE == 43 && WPT_PIPRATIO == 44);
+static_assert(WPT_TEXTSTYLE == 45 && WPT_ALIGNMENT == 46 && WPT_SCROLLBAR == 47 && WPT_ASPECT == 48 && WPT_TOOLBARSIZE == 49 && WPT_ATTRIBUTE_END == 50 && WPT_FUNCTION == 51 && WPT_ENDCONTAINER == 52 && WPT_FUNCTION_RUST == 53);
+static_assert(NWidgetDisplayFlag::Lowered == 0 && NWidgetDisplayFlag::Disabled == 1 && NWidgetDisplayFlag::NoTransparency == 2 && NWidgetDisplayFlag::ShadeGrey == 3 && NWidgetDisplayFlag::ShadeDimmed == 4 && NWidgetDisplayFlag::DropdownActive == 5 && NWidgetDisplayFlag::ScrollbarUp == 6 && NWidgetDisplayFlag::ScrollbarDown == 7 && NWidgetDisplayFlag::Highlight == 8);
+static_assert(AWV_DECREASE == 0 && AWV_INCREASE == 1 && AWV_LEFT == 2 && AWV_RIGHT == 3 && SBS_OFF == 0 && SBS_DOWN == 1 && TC_FROMSTRING == 0 && SPR_COMPANY_ICON == 747);
+static_assert(to_underlying(FrameFlag::Transparent) == 0 && to_underlying(FrameFlag::BorderOnly) == 1 && to_underlying(FrameFlag::Lowered) == 2 && to_underlying(FrameFlag::Darkened) == 3);
+static_assert(to_underlying(WindowFlag::Timeout) == 0 && to_underlying(WindowFlag::DisableVpScroll) == 5);
+static_assert(to_underlying(WindowFlag::SizingRight) == 2 && to_underlying(WindowFlag::SizingLeft) == 3 && to_underlying(WindowFlag::Sticky) == 4 && to_underlying(WindowFlag::WhiteBorder) == 6 && to_underlying(WindowFlag::Highlighted) == 7);
+static_assert(WDP_MANUAL == 0 && WDP_AUTO == 1 && WDP_CENTER == 2 && WDP_ALIGN_TOOLBAR == 3 && to_underlying(WindowDefaultFlag::Construction) == 0 && to_underlying(WindowDefaultFlag::NoClose) == 3 && to_underlying(WindowFlag::Centred) == 8 && WHITE_BORDER_DURATION == 3);
+static_assert(SHADE_DARKER == 1 && SHADE_DARK == 2 && SHADE_NORMAL == 3 && SHADE_LIGHT == 4 && SHADE_LIGHTER == 5 && SHADE_LIGHTEST == 6);
+static_assert(WC_ERRMSG == 9 && WC_QUERY_STRING == 11 && WC_CONFIRM_POPUP_QUERY == 12 && WC_DROPDOWN_MENU == 16 && WC_OSK == 17 && WC_GRF_PARAMETERS == 20 && WC_TEXTFILE == 21 && WC_NEWS_WINDOW == 31 && WC_GENERATE_LANDSCAPE == 65 && WC_NETWORK_WINDOW == 67 && WC_NETWORK_ASK_RELAY == 70);
+static_assert(WC_SCEN_LAND_GEN == 64 && WC_BUY_COMPANY == 87 && WC_CUSTOM_CURRENCY == 92 && WC_CONSOLE == 95 && WC_BOOTSTRAP == 96 && WC_HIGHSCORE == 97 && WC_ENDSCREEN == 98 && WC_SAVE_PRESET == 103);
+static_assert(to_underlying(NWidgetClass::Base) == 0 && to_underlying(NWidgetClass::Container) == 1 && to_underlying(NWidgetClass::Stacked) == 2 && to_underlying(NWidgetClass::Layer) == 3 && to_underlying(NWidgetClass::Horizontal) == 4 && to_underlying(NWidgetClass::HorizontalLTR) == 5 && to_underlying(NWidgetClass::Vertical) == 6 && to_underlying(NWidgetClass::Matrix) == 7 && to_underlying(NWidgetClass::Spacer) == 8 && to_underlying(NWidgetClass::Background) == 9 && to_underlying(NWidgetClass::Viewport) == 10 && to_underlying(NWidgetClass::Scrollbar) == 11 && to_underlying(NWidgetClass::Leaf) == 12);
+static_assert(ST_SMALLEST == 0 && ST_RESIZE == 1 && to_underlying(AspectFlag::ResizeX) == 0 && to_underlying(AspectFlag::ResizeY) == 1);
+static_assert(NWidContainerFlag::EqualSize == 0 && NWidContainerFlag::BigFirst == 1 && RWV_SHOW_BEVEL == 0);
+static_assert(SZSP_VERTICAL == INT32_MAX / 2 && SZSP_HORIZONTAL == SZSP_VERTICAL + 1 && SZSP_BEGIN == SZSP_VERTICAL && INVALID_WIDGET == -1);
+static_assert(Scrollbar::SS_SMALL == 1 && Scrollbar::SS_BIG == 2 && Scrollbar::npos == INT32_MAX);
+static_assert(WKC_SHIFT == 0x8000 && WKC_CTRL == 0x4000 && WKC_ALT == 0x2000 && WKC_META == 0x1000 && WKC_GLOBAL_HOTKEY == 0x0800 && WKC_ESC == 1 && WKC_BACKSPACE == 2 && WKC_INSERT == 3 && WKC_DELETE == 4 && WKC_PAGEUP == 5 && WKC_PAGEDOWN == 6 && WKC_END == 7 && WKC_HOME == 8);
+static_assert(WKC_LEFT == 9 && WKC_UP == 10 && WKC_DOWN == 12 && WKC_RETURN == 13 && WKC_SPACE == 32 && WKC_F1 == 33 && WKC_F2 == 34 && WKC_F3 == 35 && WKC_F4 == 36 && WKC_F5 == 37 && WKC_F6 == 38 && WKC_F7 == 39 && WKC_F8 == 40);
+static_assert(WKC_F9 == 41 && WKC_F10 == 42 && WKC_F11 == 43 && WKC_F12 == 44 && WKC_BACKQUOTE == 45 && WKC_PAUSE == 46 && WKC_NUM_DIV == 138 && WKC_NUM_MUL == 139 && WKC_NUM_MINUS == 140 && WKC_NUM_PLUS == 141 && WKC_NUM_ENTER == 142 && WKC_NUM_DECIMAL == 143 && WKC_SLASH == 144);
+static_assert(WKC_SEMICOLON == 145 && WKC_EQUALS == 146 && WKC_L_BRACKET == 147 && WKC_BACKSLASH == 148 && WKC_R_BRACKET == 149 && WKC_SINGLEQUOTE == 150 && WKC_COMMA == 151 && WKC_PERIOD == 152 && WKC_MINUS == 153);
+static_assert(ES_HANDLED == 0 && ES_NOT_HANDLED == 1 && WC_NONE == 0 && SA_CENTER == (SA_HOR_CENTER | SA_VERT_CENTER));
+static_assert(SPR_WINDOW_RESIZE_RIGHT == SPR_OPENTTD_BASE + 44 && SPR_ARROW_DOWN == SPR_OPENTTD_BASE + 45 && SPR_ARROW_UP == SPR_OPENTTD_BASE + 46 && SPR_ARROW_LEFT == SPR_OPENTTD_BASE + 47 && SPR_ARROW_RIGHT == SPR_OPENTTD_BASE + 48);
+static_assert(SPR_PIN_UP == SPR_OPENTTD_BASE + 51 && SPR_PIN_DOWN == SPR_OPENTTD_BASE + 52 && SPR_WINDOW_RESIZE_LEFT == SPR_OPENTTD_BASE + 149 && SPR_WINDOW_SHADE == SPR_OPENTTD_BASE + 151 && SPR_WINDOW_UNSHADE == SPR_OPENTTD_BASE + 152);
+static_assert(SPR_WINDOW_DEBUG == SPR_OPENTTD_BASE + 153 && SPR_IMG_DELETE_LEFT == SPR_OPENTTD_BASE + 166 && SPR_IMG_DELETE_RIGHT == SPR_OPENTTD_BASE + 167 && SPR_WINDOW_DEFSIZE == SPR_OPENTTD_BASE + 168 && SPR_CLOSEBOX == 143);
+/** Whether the range of classes that a cast to \a Base accepts holds \a NWID exactly when \a NWID derives from it. */
+template <class Base, class NWID>
+static constexpr bool CLASS_RANGE_AGREES = std::is_base_of_v<Base, NWID> == (NWID::FIRST_CLASS >= Base::FIRST_CLASS && NWID::LAST_CLASS <= Base::LAST_CLASS);
+template <class NWID>
+static constexpr bool CLASS_RANGES_AGREE = CLASS_RANGE_AGREES<NWidgetBase, NWID> && CLASS_RANGE_AGREES<NWidgetContainer, NWID> && CLASS_RANGE_AGREES<NWidgetStacked, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetLayer, NWID> && CLASS_RANGE_AGREES<NWidgetPIPContainer, NWID> && CLASS_RANGE_AGREES<NWidgetHorizontal, NWID> && CLASS_RANGE_AGREES<NWidgetHorizontalLTR, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetVertical, NWID> && CLASS_RANGE_AGREES<NWidgetMatrix, NWID> && CLASS_RANGE_AGREES<NWidgetResizeBase, NWID> && CLASS_RANGE_AGREES<NWidgetSpacer, NWID>
+	&& CLASS_RANGE_AGREES<NWidgetCore, NWID> && CLASS_RANGE_AGREES<NWidgetBackground, NWID> && CLASS_RANGE_AGREES<NWidgetViewport, NWID> && CLASS_RANGE_AGREES<NWidgetScrollbar, NWID> && CLASS_RANGE_AGREES<NWidgetLeaf, NWID>;
+static_assert(CLASS_RANGES_AGREE<NWidgetStacked> && CLASS_RANGES_AGREE<NWidgetLayer> && CLASS_RANGES_AGREE<NWidgetHorizontal> && CLASS_RANGES_AGREE<NWidgetHorizontalLTR> && CLASS_RANGES_AGREE<NWidgetVertical> && CLASS_RANGES_AGREE<NWidgetMatrix>);
+static_assert(CLASS_RANGES_AGREE<NWidgetSpacer> && CLASS_RANGES_AGREE<NWidgetBackground> && CLASS_RANGES_AGREE<NWidgetViewport> && CLASS_RANGES_AGREE<NWidgetScrollbar> && CLASS_RANGES_AGREE<NWidgetLeaf>);
+/* The record of a window is a base without padding at its end, behind the vtable pointer of Window. */
+static_assert(sizeof(OpenTTDWindow) == offsetof(OpenTTDWindow, unused) + sizeof(OpenTTDWindow::unused) && sizeof(OpenTTDWindow::unused) < alignof(OpenTTDWindow));
+
 #ifdef WITH_FREETYPE
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -53,11 +99,32 @@
 #ifdef WITH_FONTCONFIG
 #include <fontconfig/fontconfig.h>
 #endif /* WITH_FONTCONFIG */
+#ifdef WITH_HARFBUZZ
+#include <hb.h>
+#endif /* WITH_HARFBUZZ */
+#ifdef WITH_ICU_I18N
+#include <unicode/ubidi.h>
+#include <unicode/ubrk.h>
+#include <unicode/uscript.h>
+#endif /* WITH_ICU_I18N */
+#include "../table/sprites.h"
 #include "../safeguards.h"
 
 static_assert(CBID_VEHICLE_VISUAL_EFFECT == 16);
 
-static_assert(TILE_HEIGHT == 8 && TILE_SIZE == 16);
+static_assert(TILE_HEIGHT == 8 && TILE_SIZE == 16 && TILE_PIXELS == 32 && MAX_BUILDING_PIXELS == 200);
+static_assert(SPR_SELECT_TILE == 752 && SPR_DOT == 774 && SPR_HALFTILE_SELECTION_FLAT == SPR_OPENTTD_BASE && SPR_HALFTILE_SELECTION_DOWN == SPR_OPENTTD_BASE + 4 && SPR_HALFTILE_SELECTION_UP == SPR_OPENTTD_BASE + 8);
+static_assert(PALETTE_TILE_RED_PULSATING == 771 && PALETTE_SEL_TILE_RED == 772 && PALETTE_SEL_TILE_BLUE == 773 && SPRITE_MASK == MAX_SPRITES - 1);
+
+static_assert(S8BPP_NONE == 0 && S8BPP_HARDWARE == 2);
+static_assert(TC_INVALID == 0xFF && TC_IS_PALETTE_COLOUR == 0x100 && TC_NO_SHADE == 0x200 && TC_FORCED == 0x400);
+static_assert(FILLRECT_CHECKER == 1 && FILLRECT_RECOLOUR == 2);
+static_assert(SA_LEFT == 0 && SA_HOR_CENTER == 1 && SA_RIGHT == 2 && SA_HOR_MASK == 3 && SA_TOP == 0 && SA_VERT_CENTER == 4 && SA_BOTTOM == 8 && SA_VERT_MASK == 12 && SA_FORCE == 16);
+static_assert(SPM_NONE == 0 && SPM_REDRAW == 2);
+static_assert(MIN_INTERFACE_SCALE == 100 && MAX_INTERFACE_SCALE == 500);
+static_assert(SPR_CURSOR_MOUSE == 0 && SPR_CURSOR_ZZZ == 1);
+static_assert(PALETTE_CRASH == 804 && PALETTE_ALL_BLACK == SPR_PALETTE_BASE && PALETTE_TEXT_RECOLOUR == 31 && PALETTE_WIDTH == 24);
+static_assert(PC_WHITE.p == 15);
 /* Values of the shared Rust header modules (tile_type.rs, slope_func.rs and the like). */
 static_assert(MP_CLEAR == 0 && MP_RAILWAY == 1 && MP_ROAD == 2 && MP_HOUSE == 3 && MP_TREES == 4 && MP_STATION == 5 && MP_WATER == 6 && MP_VOID == 7 && MP_INDUSTRY == 8 && MP_TUNNELBRIDGE == 9 && MP_OBJECT == 10);
 static_assert(INVALID_TILE.base() == UINT32_MAX && TILE_HEIGHT_STEP == 50 && CALLBACK_FAILED == 0xFFFF && INVALID_STRING_ID == 0xFFFF && SPECSTR_TOWNNAME_START == 0x20C0 && BUILTIN_TOWNNAME_GENERATOR_COUNT == 21 && SPECSTR_COMPANY_NAME_START == 0x70EA && SPECSTR_ANDCO_NAME == 0x70E6 && SPECSTR_PRESIDENT_NAME == 0x70E7 && MAX_LANG == 0x7F);
@@ -118,6 +185,16 @@ static_assert(RAILTYPE_END == 64 && ROADTYPE_END == 63);
 static_assert(GSF_AIRPORTS == 0x0D && GSF_TRAMTYPES == 0x13);
 static_assert(MAX_CATCHMENT == 10 && CalendarTime::MAX_YEAR.base() == 5000000);
 
+/* The styles, methods and modes of placing, and its cursors. */
+static_assert(HT_SPECIAL == 0x030 && HT_DRAG == 0x040 && HT_VEHICLE == 0x100 && HT_DIAGONAL == 0x200);
+static_assert(VPM_X_OR_Y == 0 && VPM_FIX_X == 1 && VPM_FIX_Y == 2 && VPM_X_AND_Y == 3 && VPM_X_AND_Y_LIMITED == 4 && VPM_FIX_HORIZONTAL == 5 && VPM_FIX_VERTICAL == 6 && VPM_X_LIMITED == 7 && VPM_Y_LIMITED == 8 && VPM_RAILDIRS == 0x40 && VPM_SIGNALDIRS == 0x80);
+static_assert(ZOOM_IN == 0 && ZOOM_OUT == 1 && ZOOM_NONE == 2 && TCC_EXIT_VIEWPORT == 3);
+static_assert(WSM_NONE == 0 && WSM_DRAGDROP == 1 && WSM_SIZING == 2 && WSM_PRESIZE == 3 && WSM_DRAGGING == 4);
+static_assert(WC_MAIN_WINDOW == 0 && WC_TOOLTIPS == 10 && WC_INVALID == 0xFFFF && WID_VV_LOCATION == 4);
+static_assert(SPR_CURSOR_DEMOLISH_FIRST == 704 && SPR_CURSOR_DEMOLISH_1 == 705 && SPR_CURSOR_DEMOLISH_2 == 706 && SPR_CURSOR_DEMOLISH_LAST == 707);
+static_assert(SPR_CURSOR_LOWERLAND_FIRST == 699 && SPR_CURSOR_LOWERLAND_1 == 700 && SPR_CURSOR_LOWERLAND_LAST == 701 && SPR_CURSOR_RAISELAND_FIRST == 696 && SPR_CURSOR_RAISELAND_1 == 697 && SPR_CURSOR_RAISELAND_LAST == 698);
+static_assert(SPR_CURSOR_PICKSTATION_FIRST == 716 && SPR_CURSOR_PICKSTATION_1 == 717 && SPR_CURSOR_PICKSTATION_LAST == 718 && SPR_CURSOR_BUILDSIGNALS_FIRST == 1292 && SPR_CURSOR_BUILDSIGNALS_LAST == 1293 && ANIMCURSOR_FLAG == 1U << 31);
+
 static_assert(PR_BUILD_INDUSTRY == 48 && PR_CLEAR_INDUSTRY == 49 && PR_BUILD_INDUSTRY_RAW == 58);
 
 #ifdef WITH_FREETYPE
@@ -147,3 +224,17 @@ static_assert(FcResultMatch == 0 && FcMatchPattern == 0 && std::is_same_v<FcBool
 static_assert(offsetof(FcFontSet, nfont) == 0 && offsetof(FcFontSet, fonts) == 8);
 #	endif
 #endif /* WITH_FONTCONFIG */
+
+#ifdef WITH_HARFBUZZ
+/* The library's values and records of harfbuzz.rs. */
+static_assert(HB_DIRECTION_LTR == 4 && HB_DIRECTION_RTL == 5 && HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES == 0);
+static_assert(sizeof(hb_direction_t) == 4 && sizeof(hb_script_t) == 4 && sizeof(hb_buffer_cluster_level_t) == 4);
+static_assert(sizeof(hb_glyph_info_t) == 20 && offsetof(hb_glyph_info_t, codepoint) == 0 && offsetof(hb_glyph_info_t, cluster) == 8);
+static_assert(sizeof(hb_glyph_position_t) == 20 && offsetof(hb_glyph_position_t, x_advance) == 0 && offsetof(hb_glyph_position_t, x_offset) == 8 && offsetof(hb_glyph_position_t, y_offset) == 12);
+#endif /* WITH_HARFBUZZ */
+
+#ifdef WITH_ICU_I18N
+/* The library's values for the text layout, of icu.rs and scriptrun.rs. */
+static_assert(UBRK_LINE == 2 && UBIDI_LTR == 0 && UBIDI_RTL == 1 && std::is_same_v<UBiDiLevel, uint8_t>);
+static_assert(USCRIPT_COMMON == 0 && USCRIPT_INHERITED == 1 && sizeof(UScriptCode) == 4);
+#endif /* WITH_ICU_I18N */

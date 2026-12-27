@@ -100,7 +100,7 @@ pub(super) fn company_renewal(s: &Services, client_settings: Option<CompanySetti
      */
     let c = CompanyRef::get_if_valid(
         s,
-        get_first_playable_company_id(crate::command_post::company(s)),
+        get_first_playable_company_id(crate::command_post::company()),
     );
     if let (Some(settings), Some(c)) = (client_settings, c) {
         c.set_settings(settings);

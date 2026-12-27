@@ -13,7 +13,7 @@
 //! Rust owns `tile_loop`, `animate`, construction-stage progression, builtin lifts, house cargo
 //! acceptance and production (`add_accepted_cargo_of_house`, `add_produced_cargo_town`,
 //! `add_accepted_cargo_town`), `clear_tile_town`, `get_foundation_town`, `terraform_tile_town`,
-//! rebuilding and placement (`CmdPlaceHouse` / `openttd_rust_house_place`),
+//! rebuilding and placement (`CmdPlaceHouse`),
 //! `trigger_house_animation_watched_cargo_accepted`, `economy_towns_yearly`, cache rebuild
 //! (`openttd_rust_house_rebuild_caches`), and full update ([`update_houses_and_towns`]).
 //! Sprite callbacks and animation control delegate to `town::resolver::HouseAnimationBase` and
@@ -38,6 +38,7 @@ use super::{
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
@@ -62,6 +63,7 @@ use crate::newgrf_spritegroup::ResolverObjectMethods;
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
+use crate::services::Cost;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::PlaceHouses;
@@ -79,6 +81,7 @@ use crate::timer_game_tick::tick_counter;
 use crate::town_type::{
     RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes,
 };
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::witness;
 use std::cell::{OnceCell, RefCell};
 
@@ -146,15 +149,31 @@ pub(crate) struct CmdPlaceHouse {
 
 command_args!(CMD_PLACE_HOUSE: CmdPlaceHouse { tile, house, is_protected, replace });
 
+impl PostedCommand for CmdPlaceHouse {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let house = house(
+            crate::command_post::town_founding().growth,
+            crate::command_post::shared(),
+        );
+        house.cmd_place_house(
+            HouseCommandCall {
+                result: out.0,
+                flags,
+            },
+            *self,
+        );
+    }
+}
+
 /// Execution flags and result storage for the house command.
 #[derive(Clone, Copy)]
-struct HouseCommandCall {
-    result: *mut CommandCost,
-    flags: DoCommandFlags,
+pub(super) struct HouseCommandCall {
+    pub(super) result: *mut CommandCost,
+    pub(super) flags: DoCommandFlags,
 }
 
 /// Immutable native tables for one synchronous entry.
-struct House<'a> {
+pub(super) struct House<'a> {
     l: &'a Leaves,
     s: &'a Services,
     h: &'a HouseServices,
@@ -178,7 +197,7 @@ impl<'a> House<'a> {
         unsafe { crate::newgrf::GRFFileRef::of(self.s, (*hs).grf_prop.props.grffile.cast()) }
     }
 }
-fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
+pub(super) fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
     // SAFETY: Native immutable static tables outlive every synchronous entry.
     let (l, s) = unsafe { (&*leaves, &*services) };
     // SAFETY: The leaves table references the static house table.
@@ -248,7 +267,7 @@ impl<'a> House<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.s, tile);
     }
     fn get_house_north_part(&self, house: &mut HouseID) -> TileIndexDiff {
         get_house_north_part(house, self.map())
@@ -323,15 +342,15 @@ impl<'a> House<'a> {
         unsafe {
             crate::station::for_each_station(list, |near| {
                 let st = near.station;
-                let mut covers_area = crate::station::tile_is_in_catchment(st, tile, &c);
+                let mut covers_area = crate::station::tile_is_in_catchment(st, tile, c.map);
                 if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, below, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, below, c.map);
                 }
                 if flags.any(BuildingFlags::BUILDING_2_TILES_X) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, right, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, right, c.map);
                 }
                 if flags.any(BuildingFlags::BUILDING_HAS_4_TILES) {
-                    covers_area |= crate::station::tile_is_in_catchment(st, diagonal, &c);
+                    covers_area |= crate::station::tile_is_in_catchment(st, diagonal, c.map);
                 }
                 if covers_area && !crate::station::catchment_covers_town(st, super::index(town), &c)
                 {
@@ -363,7 +382,7 @@ impl<'a> House<'a> {
         if self.world().is_house_completed(tile) {
             // SAFETY: Live owner; presentation callbacks run after the write.
             unsafe {
-                change_population(self.l, town, -i32::from((*hs).population));
+                change_population(self.s, town, -i32::from((*hs).population));
             }
         }
         // SAFETY: Immediate owner mutations; no service runs while accessed.
@@ -587,7 +606,7 @@ impl<'a> House<'a> {
             let population = unsafe { (*HouseSpec::get(world.get_house_type(tile))).population };
             // SAFETY: Live owner; presentation callbacks follow the write.
             unsafe {
-                change_population(self.l, town, i32::from(population));
+                change_population(self.s, town, i32::from(population));
             }
             world.reset_house_age(tile);
         }
@@ -1101,7 +1120,7 @@ impl<'a> House<'a> {
         crate::landscape_cmd::clear_command(unsafe { &*self.h.commands }, result, tile, flags);
     }
     /// `CmdPlaceHouse`; test clears write into the result, replaced on success.
-    fn cmd_place_house(&self, call: HouseCommandCall, args: CmdPlaceHouse) {
+    pub(super) fn cmd_place_house(&self, call: HouseCommandCall, args: CmdPlaceHouse) {
         let tile = args.tile;
         let house = args.house;
         let replace = args.replace;
@@ -1621,30 +1640,7 @@ pub(crate) unsafe fn terraform_tile_town(
 ) {
     house(leaves, services).terraform_tile_town(result, tile, flags, z_new, tileh_new);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_place(
-    leaves: *const Leaves,
-    services: *const Services,
-    result: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    id: u16,
-    protected: bool,
-    replace: bool,
-) {
-    house(leaves, services).cmd_place_house(
-        HouseCommandCall {
-            result,
-            flags: DoCommandFlags::from_base(flags),
-        },
-        CmdPlaceHouse {
-            tile: TileIndex::from_base(tile),
-            house: id,
-            is_protected: protected,
-            replace,
-        },
-    );
-}
+
 /// `AddAcceptedCargoOfHouse`: determine accepted cargo for a house.
 /// # Safety
 /// Live immutable tables; `town` is a live town or null for a prototype.
@@ -1738,6 +1734,10 @@ pub unsafe extern "C" fn openttd_rust_house_rebuild_caches(
     leaves: *const Leaves,
     services: *const Services,
 ) {
+    house(leaves, services).rebuild_town_caches();
+}
+/// `RebuildTownCaches`.
+pub(crate) fn rebuild_town_caches(leaves: &Leaves, services: &Services) {
     house(leaves, services).rebuild_town_caches();
 }
 /// `UpdateHousesAndTowns`, for a load and a `NewGRF` reload.

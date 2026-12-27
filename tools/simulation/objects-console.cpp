@@ -6,7 +6,7 @@
  */
 
 /** @file objects-console.cpp Identical inputs to unchanged original and Rust-backed bodies. */
-#include "saveload/saveload.cpp" // Unchanged native reader/dispatcher; relink replaces this object.
+#include "stdafx.h"
 #include "genworld.h"
 void ObjectProbeSetProgress(GenWorldProgress, uint);
 void ObjectProbeIncreaseProgress(GenWorldProgress);
@@ -23,15 +23,8 @@ using HiddenObjectArea = OpenTTDObjectHiddenArea;
 static HiddenObjectArea HideObjectForTunnel(TileIndex t) { return openttd_rust_object_tunnel_hide(t.base(), Map::LogX()); }
 static void RestoreObjectFirstTile(HiddenObjectArea h) { openttd_rust_object_restore_first(h); }
 static bool IsObjectIndirectlyCleared(TileIndex t) { return openttd_rust_object_indirectly_cleared_abi(t.base(), Map::LogX()) != 0; }
-/* A top-level command lifecycle around no procedure: it clears the cleared-object areas. */
-static void ResetScratch()
-{
-	CommandCost none;
-	const auto &services = GetRustCommandServices();
-	RecursiveCommandCounter top;
-	openttd_rust_command_do_test(&services, top.IsTopLevel(), 0);
-	openttd_rust_command_do_tested(&services, reinterpret_cast<OpenTTDCommandCost *>(&none), 0, top.IsTopLevel());
-}
+extern "C" void openttd_test_clear_object_areas();
+static void ResetScratch() { openttd_test_clear_object_areas(); }
 #else
 class AbortGenerateWorldSignal {};
 struct HiddenObjectArea { size_t index; uint32_t first_tile; };
@@ -44,6 +37,7 @@ static HiddenObjectArea HideObjectForTunnel(TileIndex t) {
 static void RestoreObjectFirstTile(HiddenObjectArea h) { _cleared_object_areas[h.index].first_tile = TileIndex(h.first_tile); }
 static bool IsObjectIndirectlyCleared(TileIndex t) { auto *p = FindClearedObject(t); return p != nullptr && p->first_tile != t; }
 #endif
+#include "command-fixture.hpp"
 #include "grf-file-fixture.hpp"
 #include "object-spec-fixture.hpp"
 static int cancellation = -1;
@@ -112,7 +106,12 @@ static void ObjectPolicyProbe(Object *o, ObjectSpec *spec)
 			bool available = incoming; uint32_t value = r->object_scope.GetVariable(var, 0, available);
 			fmt::print(stderr, "OBJECT query {} {} {} {} {}\n", r == &live ? 0 : r == &empty ? 1 : 2, var, incoming, available, value);
 		}
-		fmt::print(stderr, "OBJECT random {}\n", r->object_scope.GetRandomBits());
+#ifdef WITH_RUST
+		uint32_t bits = openttd_rust_object_random_bits(&r->object_scope.context);
+#else
+		uint32_t bits = r->object_scope.GetRandomBits();
+#endif
+		fmt::print(stderr, "OBJECT random {}\n", bits);
 	}
 	for (TileIndex t : {o->location.tile + 1, INVALID_TILE}) {
 		ObjectResolverObject other(spec, o, t);
@@ -300,7 +299,6 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 static bool ObjectsScenario(std::span<std::string_view> args)
 {
 	if (args.size() < 2) return false;
-	if (args[1].starts_with("anit-")) AnimationLoadProbe(args[1].substr(5));
 	Company *c = *Company::Iterate().begin();
 	Backup<CompanyID> company(_current_company, c->index);
 	if (args[1] == "inspect") {
@@ -353,7 +351,7 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 			file.grf_version = version; Result("owned", build(OBJECT_OWNED_LAND, tile));
 			ResetScratch(); SetBridgeMiddle(tile, AXIS_X);
 			RecursiveCommandCounter nested;
-			Result("bridge-after-clear", CmdBuildObject(DoCommandFlag::Execute, tile, OBJECT_TRANSMITTER, 0));
+			Result("bridge-after-clear", CommandProc<CMD_BUILD_OBJECT>::Run(DoCommandFlag::Execute, tile, OBJECT_TRANSMITTER, 0));
 			fmt::print(stderr, "OBJECT cleared-before-bridge {}\n", IsTileType(tile, MP_CLEAR));
 			ClearBridgeMiddle(tile);
 		}

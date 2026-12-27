@@ -21,6 +21,7 @@ use super::{
 };
 use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
@@ -79,8 +80,6 @@ pub struct Services {
     pub(crate) change_vehicle_news: extern "C" fn(u32, u32),
     /// `ChangeVehicleViewWindow(from_index, to_index)` (`vehicle_gui.cpp`).
     pub(crate) change_vehicle_view_window: extern "C" fn(u32, u32),
-    /// `ChangeVehicleViewports(from_index, to_index)` (`window.cpp`).
-    pub(crate) change_vehicle_viewports: extern "C" fn(u32, u32),
     /// `GetBestFittingSubType(v_from, v_for, dest_cargo_type)` (`vehicle_gui.cpp`).
     pub(crate) get_best_fitting_sub_type: extern "C" fn(VehicleRef, VehicleRef, CargoType) -> u8,
     /// `InvalidateAutoreplaceWindow(e, id_g)` (`autoreplace_gui.cpp`).
@@ -883,9 +882,9 @@ fn copy_head_specific_things(
         add_profit_last_year(groups, new_head);
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
+        crate::window_func::change_vehicle_viewports(old_head.index(), new_head.index());
         let from_index = old_head.index().base();
         let to_index = new_head.index().base();
-        (w.change_vehicle_viewports)(from_index, to_index);
         (w.change_vehicle_view_window)(from_index, to_index);
         (w.change_vehicle_news)(from_index, to_index);
     }
@@ -1322,6 +1321,17 @@ pub(crate) struct CmdAutoreplaceVehicle {
 
 command_args!(CMD_AUTOREPLACE_VEHICLE: CmdAutoreplaceVehicle { veh_id });
 
+impl PostedCommand for CmdAutoreplaceVehicle {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_autoreplace_vehicle(
+            crate::command_post::vehicles().transactions,
+            out,
+            flags,
+            *self,
+        );
+    }
+}
+
 /// `CmdAutoreplaceVehicle`: autoreplaces a vehicle; trains are replaced as a whole chain,
 /// free wagons in depot are replaced on their own. The cost of this operation or an error is
 /// written to `cost`.
@@ -1485,6 +1495,17 @@ command_args!(CMD_SET_AUTOREPLACE: CmdSetAutoReplace {
     id_g, old_engine_type, new_engine_type, when_old,
 });
 
+impl PostedCommand for CmdSetAutoReplace {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_auto_replace(
+            crate::command_post::vehicles().transactions,
+            out,
+            flags,
+            *self,
+        );
+    }
+}
+
 /// `CmdSetAutoReplace`: change engine renewal parameters. The cost of this operation or an
 /// error is written to `cost`.
 pub(crate) fn cmd_set_auto_replace(
@@ -1596,60 +1617,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_valid_abi(
     ))
 }
 
-/// [`cmd_autoreplace_vehicle`], for `CmdAutoreplaceVehicle`'s C++ facade; `cost` is the
-/// facade's result.
-/// # Safety
-/// `w` is the live transaction table and `cost` the caller's live `CommandCost`.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_autoreplace(
-    w: *const Services,
-    cost: *mut crate::services::CommandCost,
-    flags: u16,
-    veh_id: u32,
-) {
-    // SAFETY: The caller's live transaction table.
-    let w = unsafe { &*w };
-    cmd_autoreplace_vehicle(
-        w,
-        Cost(cost, w.build().refit.common.base.cost),
-        DoCommandFlags::from_base(flags),
-        CmdAutoreplaceVehicle {
-            veh_id: VehicleID::from_base(veh_id),
-        },
-    );
-}
-
-/// [`cmd_set_auto_replace`], for `CmdSetAutoReplace`'s C++ facade; `cost` is the facade's
-/// result.
-/// # Safety
-/// `w` is the live transaction table and `cost` the caller's live `CommandCost`.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_set_rule(
-    w: *const Services,
-    cost: *mut crate::services::CommandCost,
-    flags: u16,
-    id_g: u16,
-    old_engine_type: u16,
-    new_engine_type: u16,
-    when_old: u8,
-) {
-    // SAFETY: The caller's live transaction table.
-    let w = unsafe { &*w };
-    cmd_set_auto_replace(
-        w,
-        Cost(cost, w.build().refit.common.base.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetAutoReplace {
-            id_g: GroupID::from_base(id_g),
-            old_engine_type: EngineID::from_base(old_engine_type),
-            new_engine_type: EngineID::from_base(new_engine_type),
-            when_old: when_old != 0,
-        },
-    );
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDFleetTransactionServices" ["fleet"] => Services {
@@ -1659,7 +1626,6 @@ crate::abi::layouts! {
         vehicles,
         change_vehicle_news,
         change_vehicle_view_window,
-        change_vehicle_viewports,
         get_best_fitting_sub_type,
         invalidate_autoreplace_window,
     };

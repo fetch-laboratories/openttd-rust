@@ -39,6 +39,8 @@ crate::abi::service_table! {
         /// `NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey` of the
         /// settings' key pair.
         pub auth_client_key: extern "C" fn(),
+        /// `ChangeNetworkRestartTime(reset)`.
+        pub change_restart_time: extern "C" fn(u8),
         /// `CheckClientAndServerName()`.
         pub check_names: extern "C" fn(),
         /// `ServerNetworkAdminSocketHandler::CloseListeners()`.
@@ -56,22 +58,16 @@ crate::abi::service_table! {
         pub coordinator_close_server: extern "C" fn(),
         /// `_network_coordinator_client.Register()`.
         pub coordinator_register: extern "C" fn(),
-        /// `TCPConnecter::Create<TCPClientConnecter>(_network_join.connection_string)`.
-        pub create_client_connecter: extern "C" fn(),
         /// `FillStaticNetworkServerGameInfo()`.
         pub fill_game_info: extern "C" fn(),
         /// `InitializeNetworkPools(close_admins)`.
         pub initialize_pools: extern "C" fn(bool),
         /// `_network_join.connection_string`.
         pub join_connection: extern "C" fn() -> ByteSpan,
-        /// `TCPConnecter::KillAll()`.
-        pub kill_connecters: extern "C" fn(),
         /// `ServerNetworkAdminSocketHandler::Listen(port)`.
         pub listen_admins: extern "C" fn(u16) -> bool,
         /// `ServerNetworkGameSocketHandler::Listen(port)`.
         pub listen_clients: extern "C" fn(u16) -> bool,
-        /// `ChangeNetworkRestartTime(true)`.
-        pub reset_restart_time: extern "C" fn(),
         /// `ci->client_playas = company`.
         pub set_info_company: extern "C" fn(*mut c_void, u8),
         /// Fill `_network_join` from the resolved connection string, the company and the password.
@@ -154,7 +150,7 @@ fn close_client(s: &Services, f: &FrameServices) {
 /// The tail `NetworkClose` runs on both branches.
 fn close_end(s: &Services, f: &FrameServices, close_admins: bool) {
     socket::process_deferred(f);
-    (s.kill_connecters)();
+    crate::tcp_connect::kill_all();
     (s.set_networking)(false);
     (s.set_network_server)(false);
     crate::network_command::free_local_command_queue();
@@ -287,7 +283,8 @@ pub(crate) fn join_end(s: &Services, f: &FrameServices) {
         crate::network_internal::NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING,
     );
     (f.client.show_join_window)();
-    (s.create_client_connecter)();
+    // SAFETY: The connection string is live native storage, copied at once.
+    crate::tcp_connect::create_client(unsafe { (s.join_connection)().bytes() });
 }
 
 /// `NetworkClientConnectGame`'s arguments.
@@ -469,7 +466,7 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     }
     /* Update the static game info to set the values from the new game. */
     (s.update_game_info)();
-    (s.reset_restart_time)();
+    (s.change_restart_time)(1);
     if (unsafe { &*(session.world)() }.dedicated)() {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
         (s.admins_welcome)();
@@ -638,7 +635,8 @@ mod tests {
     extern "C" fn coordinator_close_client() {
         event(String::from("coordinator_close_client"));
     }
-    extern "C" fn kill_connecters() {
+    /// The end of the connecter that is pending when the server starts.
+    extern "C" fn destroy(_: *mut crate::tcp_connect::TCPConnecter) {
         event(String::from("kill_connecters"));
     }
     extern "C" fn udp_initialize() {
@@ -703,7 +701,6 @@ mod tests {
             coordinator_close_client,
             fill_game_info: nothing,
             initialize_pools: nothing1,
-            kill_connecters,
             listen_clients,
             set_network_server: nothing1,
             set_networking: nothing1,
@@ -788,12 +785,15 @@ mod tests {
             events.extend(started.iter().chain(tail).map(|e| String::from(*e)));
             events
         };
+        // It outlives the two starts that stop before the disconnect.
+        crate::tcp_connect::tests::create_idle(destroy);
         assert_eq!(run(b"exec scripts/pre_server.scr 0"), (Err(()), pre(1)));
         assert_eq!(run(b"exec scripts/pre_dedicated.scr 0"), (Err(()), pre(2)));
         assert_eq!(
             run(b"exec scripts/on_server.scr 0"),
             (Err(()), after_pre(&["exec scripts/on_server.scr 0"]))
         );
+        crate::tcp_connect::tests::create_idle(destroy);
         assert_eq!(
             run(b""),
             (

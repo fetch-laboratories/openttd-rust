@@ -28,7 +28,7 @@
  */
 std::optional<std::string> GetClipboardContents();
 
-int _caret_timer;
+extern "C" int32_t _caret_timer; ///< Rust defines it (`window/update.rs`).
 
 
 /**

@@ -1,0 +1,25 @@
+[
+  {
+    "retires": [
+      "source:src/tests/town_growth.cpp",
+      "ctest:Town cache - a snapshot keeps the values it copied"
+    ],
+    "oracle": "CheckCaches of the pinned original (src/cachecheck.cpp), which keeps a copy of each town's cache, rebuilds the caches and reports a difference. The retired case tested the fork's own C++ copy of the cache, which goes with cachecheck.cpp; the Rust copy is private to the check. The Rust test runs the whole check on a town whose population is not that of its map's houses. The warning's text and level are the original's literals. No platform field: the observations use fixed-width values only.",
+    "observations": {
+      "The copy of a town's cache keeps the old population, so that the check reports the one the rebuild changed": [
+        "rust:lib:cachecheck::tests::a_wrong_town_cache_is_reported"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Company economy - session loop posts each competitor through its caller"
+    ],
+    "oracle": "OnTick_Companies of the pinned original (src/company_cmd.cpp). The retired case observed the posts and the timeout through two slots of the C++ company table, which go with the C++ timer. The Rust test drives the same body with the same settings, random state and literals (two posts, one post after the limit drops, a timeout of 24284 ticks, and the drawn state) and reads the Rust timer. The companies-competitors scenario compares the session loop's posts with the running original. No platform field: the observations use fixed-width values only.",
+    "observations": {
+      "Each competitor's post returns to the caller before the next one, the limit is read again before each, and the timeout is reset after the last to 24284 ticks with one draw from OWNER_NONE's state": [
+        "rust:lib:company::tests::competitor_tests::competitor_posts_return_before_each_post"
+      ]
+    }
+  }
+]

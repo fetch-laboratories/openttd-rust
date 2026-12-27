@@ -11,6 +11,10 @@ use crate::services::ByteSpan;
 
 /// `MAX_COMPANIES`: `CompanyID::End().base()`.
 pub const MAX_COMPANIES: u8 = CompanyID::End.base();
+/// The minimum interval (in minutes) between competitors.
+pub const MIN_COMPETITORS_INTERVAL: u32 = 0;
+/// The maximum interval (in minutes) between competitors.
+pub const MAX_COMPETITORS_INTERVAL: u32 = 500;
 
 /// Opaque native `Company`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -158,7 +162,7 @@ pub const MAX_HISTORY_QUARTERS: usize = 24;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CompanyRemoveReason(u8);
-crate::enum_type::impl_underlying!(CompanyRemoveReason, u8; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(CompanyRemoveReason, u8; to_underlying, from_underlying);
 impl CompanyRemoveReason {
     /// The company is manually removed.
     pub const CRR_MANUAL: Self = Self(0);

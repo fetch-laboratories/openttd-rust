@@ -463,12 +463,11 @@ class NIHRailType : public NIHelper {
 	uint32_t GetGRFID(uint) const override               { return 0; }
 	std::span<const BadgeID> GetBadges(uint index) const override { return GetRailTypeInfo(GetRailType(TileIndex{index}))->badges; }
 
-	uint Resolve(uint index, uint var, uint param, bool &avail) const override
+	uint Resolve(uint index, uint var, [[maybe_unused]] uint param, bool &avail) const override
 	{
 		/* There is no unique GRFFile for the tile. Multiple GRFs can define different parts of the railtype.
 		 * However, currently the NewGRF Debug GUI does not display variables depending on the GRF (like 0x7F) anyway. */
-		RailTypeResolverObject ro(nullptr, TileIndex{index}, TCX_NORMAL, RTSG_END);
-		return ro.GetScope(VSG_SCOPE_SELF)->GetVariable(var, param, avail);
+		return openttd_rust_inspect_rail_type(index, var, &avail);
 	}
 };
 
@@ -639,12 +638,11 @@ class NIHRoadType : public NIHelper {
 		return GetRoadTypeInfo(rt)->badges;
 	}
 
-	uint Resolve(uint index, uint var, uint param, bool &avail) const override
+	uint Resolve(uint index, uint var, [[maybe_unused]] uint param, bool &avail) const override
 	{
 		/* There is no unique GRFFile for the tile. Multiple GRFs can define different parts of the railtype.
 		 * However, currently the NewGRF Debug GUI does not display variables depending on the GRF (like 0x7F) anyway. */
-		RoadTypeResolverObject ro(nullptr, TileIndex{index}, TCX_NORMAL, ROTSG_END);
-		return ro.GetScope(VSG_SCOPE_SELF)->GetVariable(var, param, avail);
+		return openttd_rust_inspect_road_type(index, var, &avail);
 	}
 };
 

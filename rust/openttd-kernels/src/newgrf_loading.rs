@@ -62,6 +62,7 @@ use crate::table::strings::{
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyYear;
 use crate::timer_game_tick::{set_tick_counter, tick_counter};
+use crate::transparency::{display_opt, set_display_opt};
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
 use std::ptr::{self, NonNull};
@@ -102,11 +103,10 @@ crate::abi::layouts! {
     };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         engine, engines, finance,
-        generic, houses, objects, stations, types,
+        generic, houses, objects, stations,
         game_loop_pause, update_newgrf_scan_status, user_error,
-        display_opt, set_display_opt,
         add_badge_classes_to_configuration,
-        industry_legend, linkstats_legend, snd_copy_to_pool,
+        industry_legend, linkstats_legend,
         sort_industries
     };
 }
@@ -341,8 +341,6 @@ pub struct Services {
     objects: *const crate::objects::ObjectServices,
     /// The station definitions' table.
     pub(crate) stations: *const crate::station_definitions::Services,
-    /// The type registry's table.
-    pub(crate) types: *const crate::type_registry::Services,
 
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
@@ -351,20 +349,13 @@ pub struct Services {
     /// `UserError("{}", message)`, which does not return.
     pub(crate) user_error: extern "C" fn(*const u8, usize),
 
-    /// `_display_opt`.
-    pub(crate) display_opt: extern "C" fn() -> u8,
-    /// Store `_display_opt`.
-    set_display_opt: extern "C" fn(u8),
-
     /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
     /// badge windows, which retires with them (#3, phase 5).
     add_badge_classes_to_configuration: extern "C" fn(),
     /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
     industry_legend: extern "C" fn(),
     /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
-    linkstats_legend: extern "C" fn(),
-    /// `SndCopyToPool` (`sound.cpp`), which allocates its entries from the Rust pool.
-    pub(crate) snd_copy_to_pool: extern "C" fn(),
+    pub(crate) linkstats_legend: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
     sort_industries: extern "C" fn(),
 }
@@ -412,16 +403,6 @@ impl Services {
     pub(crate) fn engine(&self) -> &crate::engine_loading::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.engine }
-    }
-
-    /// The type registry's table.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime table the loader table names"
-    )]
-    pub(crate) fn types(&self) -> &'static crate::type_registry::Services {
-        // SAFETY: The module's contract: the table is process-lifetime.
-        unsafe { &*self.types }
     }
 }
 
@@ -666,10 +647,10 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::bridge::reset_bridges();
 
     // Reset rail type information
-    crate::type_registry::reset_rail_types(s.types());
+    crate::type_registry::reset_rail_types();
 
     // Copy/reset original road type info data
-    crate::type_registry::reset_road_types(s.types());
+    crate::type_registry::reset_road_types();
 
     // Allocate temporary refit/cargo class data
     crate::engine_loading::resize_gted(crate::engine_capabilities::get_pool_size(
@@ -744,7 +725,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     // Clear all GRF overrides
     unsafe { &mut *crate::engine_loading::GRF_ID_OVERRIDES.get() }.clear();
 
-    crate::newgrf_sound::initialize_sound_pool(s);
+    crate::newgrf_sound::initialize_sound_pool();
     crate::newgrf_spritegroup::clean_pool();
     crate::newgrf_act2::reset_callbacks(false);
 }
@@ -3029,7 +3010,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let economy_date_fract = timer::economy_date_fract();
 
     let tick_counter = tick_counter();
-    let display_opt = (s.display_opt)();
+    let display_opt = display_opt();
 
     if (s.finance.networking)() {
         timer::set_calendar_year(settings_game().game_creation.starting_year.get());
@@ -3051,7 +3032,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         timer::set_economy_date_fract(0);
 
         set_tick_counter(0);
-        (s.set_display_opt)(0);
+        set_display_opt(0);
     }
 
     initialize_patch_flags();
@@ -3237,7 +3218,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     timer::set_economy_date_fract(economy_date_fract);
 
     set_tick_counter(tick_counter);
-    (s.set_display_opt)(display_opt);
+    set_display_opt(display_opt);
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
@@ -3250,19 +3231,14 @@ pub(crate) const TEST_TABLE: Services = Services {
     houses: std::ptr::null(),
     objects: std::ptr::null(),
     stations: std::ptr::null(),
-    types: std::ptr::null(),
 
     game_loop_pause: crate::test_tables::unreachable0,
     update_newgrf_scan_status: crate::test_tables::unreachable3,
     user_error: crate::test_tables::unreachable2,
 
-    display_opt: crate::test_tables::unreachable0,
-    set_display_opt: crate::test_tables::unreachable1,
-
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,
-    snd_copy_to_pool: crate::test_tables::unreachable0,
     sort_industries: crate::test_tables::unreachable0,
 };
 

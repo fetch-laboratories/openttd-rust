@@ -1,0 +1,14 @@
+[
+  {
+    "retires": [
+      "ctest:ICU ScriptRun"
+    ],
+    "oracle": "The text and the table of runs of ICU's own srtest.cpp, copied unchanged. The Rust test gives the scripts of its characters itself, as it links no ICU; the scenario text-layout lays the same text out with ICU's scripts in both games.",
+    "observations": {
+      "The script runs of a text of eight scripts, with one outside the first plane": [
+        "rust:lib:scriptrun::tests::the_runs_of_icus_own_test",
+        "scenario:text-layout"
+      ]
+    }
+  }
+]

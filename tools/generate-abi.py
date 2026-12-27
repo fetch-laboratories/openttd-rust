@@ -53,6 +53,7 @@ PRIMITIVES = {
     "i16": "int16_t",
     "i32": "int32_t",
     "i64": "int64_t",
+    "f64": "double",
 }
 TRANSPARENT = re.compile(
     r"#\[repr\(transparent\)\][^;{]*?\bstruct\s+(\w+)\s*\("

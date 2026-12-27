@@ -23,6 +23,13 @@ permissions:
   contents: read
   pull-requests: read
 
+env:
+  # A stalled transfer fails after a minute instead of hanging to the job's limit, and
+  # actions/checkout, our fetch loops and rustup then retry it (#1528).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  RUSTUP_DOWNLOAD_TIMEOUT: 60
+
 concurrency:
   group: quick-ci-${{ inputs.checkout-ref && github.run_id || github.ref == 'refs/heads/rust-migration' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/rust-migration' }}
@@ -88,10 +95,17 @@ jobs:
         trap 'rm -rf "$tmpdir"' EXIT
         url="https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz"
         sha256="4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811"
-        curl -fsSL --retry 3 "$url" -o "$tmpdir/cargo-audit.tgz"
+        curl -fsSL --retry 3 --connect-timeout 30 --speed-time 60 "$url" -o "$tmpdir/cargo-audit.tgz"
         echo "$sha256  $tmpdir/cargo-audit.tgz" | sha256sum -c -
         tar -xzf "$tmpdir/cargo-audit.tgz" -C "$tmpdir" --strip-components=1
-        "$tmpdir/cargo-audit" audit --file ./Cargo.lock
+        # It clones the advisory database with no time limit of its own. Only a clone
+        # that ran out of time (124) is retried, never a finding.
+        for attempt in 1 2 3; do
+          code=0
+          timeout 120 "$tmpdir/cargo-audit" audit --file ./Cargo.lock || code=$?
+          if [ "$code" != 124 ]; then exit "$code"; fi
+        done
+        exit "$code"
 
   python:
     name: Python checks

@@ -13,6 +13,7 @@
 #include "window_type.h"
 #include "string_type.h"
 #include "strings_type.h"
+#include "rust/owned_bytes.h"
 
 /** Flags used in ShowQueryString() call */
 enum class QueryStringFlag : uint8_t {
@@ -37,6 +38,6 @@ static const uint OSK_KEYBOARD_ENTRIES = 50;
  * The number of characters has to be OSK_KEYBOARD_ENTRIES. However, these
  * have to be UTF-8 encoded, which means up to 4 bytes per character.
  */
-extern std::string _keyboard_opt[2];
+extern "C" RustVector<uint8_t> _keyboard_opt[2]; ///< Rust's static (textbuf_gui.rs).
 
 #endif /* TEXTBUF_GUI_H */

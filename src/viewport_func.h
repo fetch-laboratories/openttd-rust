@@ -17,25 +17,32 @@
 #include "tile_map.h"
 #include "station_type.h"
 #include "vehicle_type.h"
+#include "rust/viewport_ffi.h"
 
 static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference is displayed as 50m.
 
-void SetSelectionRed(bool);
+inline void SetSelectionRed(bool b) { openttd_rust_set_selection_red(b); }
 
-void InitializeWindowViewport(Window *w, int x, int y, int width, int height, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-Viewport *IsPtInWindowViewport(const Window *w, int x, int y);
-Point TranslateXYToTileCoord(const Viewport &vp, int x, int y, bool clamp_to_map = true);
-Point GetTileBelowCursor();
-void UpdateViewportPosition(Window *w, uint32_t delta_ms);
+inline Point GetTileBelowCursor()
+{
+	Point pt;
+	openttd_rust_get_tile_below_cursor(&pt);
+	return pt;
+}
 
-bool MarkAllViewportsDirty(int left, int top, int right, int bottom);
+/**
+ * Mark all viewports that display an area as dirty (in need of repaint).
+ * @param left   Left   edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
+ * @param top    Top    edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
+ * @param right  Right  edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
+ * @param bottom Bottom edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
+ * @return true if at least one viewport has a dirty block
+ * @ingroup dirty
+ */
+inline bool MarkAllViewportsDirty(int left, int top, int right, int bottom) { return openttd_rust_mark_all_viewports_dirty(left, top, right, bottom) != 0; }
 
 bool DoZoomInOutWindow(ZoomStateChange how, Window *w);
-void ZoomInOrOutToCursorWindow(bool in, Window * w);
-void ConstrainAllViewportsZoom();
-Point GetTileZoomCenterWindow(bool in, Window * w);
 void FixTitleGameZoom(int zoom_adjust = 0);
-void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out);
 
 /**
  * Zoom a viewport as far as possible in the given direction.
@@ -48,67 +55,80 @@ inline void MaxZoomInOut(ZoomStateChange how, Window *w)
 	while (DoZoomInOutWindow(how, w)) {};
 }
 
-void OffsetGroundSprite(int x, int y);
+/* The faces of `viewport/sprites.rs`, which describes them. */
 
-void DrawGroundSprite(SpriteID image, PaletteID pal, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0);
-void DrawGroundSpriteAt(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0);
-void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, bool transparent = false, const SubSprite *sub = nullptr);
-void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool transparent = false, const SubSprite *sub = nullptr, bool scale = true, bool relative = true);
-std::string *ViewportAddString(const DrawPixelInfo *dpi, const ViewportSign *sign, ViewportStringFlags flags, Colours colour);
+inline void OffsetGroundSprite(int x, int y) { openttd_rust_offset_ground_sprite(x, y); }
+
+inline void DrawGroundSpriteAt(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0)
+{
+	const Coord3D<int32_t> offset(x, y, z);
+	openttd_rust_draw_ground_sprite_at(image, pal, &offset, sub, extra_offs_x, extra_offs_y);
+}
+
+inline void DrawGroundSprite(SpriteID image, PaletteID pal, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0)
+{
+	DrawGroundSpriteAt(image, pal, 0, 0, 0, sub, extra_offs_x, extra_offs_y);
+}
 
 inline void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, const Coord3D<int32_t> &world, const SpriteBounds &bounds, bool transparent = false, const SubSprite *sub = nullptr)
 {
-	AddSortableSpriteToDraw(image, pal, world.x, world.y, world.z, bounds, transparent, sub);
+	openttd_rust_add_sortable_sprite(image, pal, &world, &bounds, transparent, sub);
 }
 
-void StartSpriteCombine();
-void EndSpriteCombine();
+inline void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, bool transparent = false, const SubSprite *sub = nullptr)
+{
+	AddSortableSpriteToDraw(image, pal, Coord3D<int32_t>(x, y, z), bounds, transparent, sub);
+}
 
-bool HandleViewportClicked(const Viewport &vp, int x, int y);
-void SetRedErrorSquare(TileIndex tile);
-void SetTileSelectSize(int w, int h);
-void SetTileSelectBigSize(int ox, int oy, int sx, int sy);
+inline void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool transparent = false) { openttd_rust_add_child_sprite(image, pal, x, y, transparent); }
 
-void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom);
+inline void StartSpriteCombine() { openttd_rust_start_sprite_combine(); }
+inline void EndSpriteCombine() { openttd_rust_end_sprite_combine(); }
 
-bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false);
-bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false);
+inline bool HandleViewportClicked(const Viewport &vp, int x, int y) { return openttd_rust_handle_viewport_clicked(&vp, x, y) != 0; }
 
-void RebuildViewportOverlay(Window *w);
+/**
+ * Set a tile to display a red error square.
+ * @param tile Tile that should show the red error square.
+ */
+inline void SetRedErrorSquare(TileIndex tile) { openttd_rust_set_red_error_square(tile.base()); }
 
-bool ScrollMainWindowToTile(TileIndex tile, bool instant = false);
-bool ScrollMainWindowTo(int x, int y, int z = -1, bool instant = false);
+/**
+ * Highlight \a w by \a h tiles at the cursor.
+ * @param w Width of the highlighted tiles rectangle.
+ * @param h Height of the highlighted tiles rectangle.
+ */
+inline void SetTileSelectSize(int w, int h) { openttd_rust_set_tile_select_size(w, h); }
 
-void UpdateAllVirtCoords();
+inline void SetTileSelectBigSize(int ox, int oy, int sx, int sy) { openttd_rust_set_tile_select_big_size(ox, oy, sx, sy); }
+
+
+inline bool ScrollMainWindowToTile(TileIndex tile, bool instant = false) { return openttd_rust_scroll_main_window_to_tile(tile.base(), instant) != 0; }
+inline bool ScrollMainWindowTo(int x, int y, int z = -1, bool instant = false) { return openttd_rust_scroll_main_window_to(x, y, z, instant) != 0; }
+
+inline void UpdateAllVirtCoords() { openttd_rust_update_all_virt_coords(); }
+inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 
-extern Point _tile_fract_coords;
-
-void MarkTileDirtyByTile(TileIndex tile, int bridge_level_offset, int tile_height_override);
+extern "C" Point _tile_fract_coords;
 
 /**
  * Mark a tile given by its index dirty for repaint.
  * @param tile The tile to mark dirty.
- * @param bridge_level_offset Height of bridge on tile to also mark dirty. (Height level relative to north corner.)
  * @ingroup dirty
  */
-inline void MarkTileDirtyByTile(TileIndex tile, int bridge_level_offset = 0)
-{
-	MarkTileDirtyByTile(tile, bridge_level_offset, TileHeight(tile));
-}
-
-Point GetViewportStationMiddle(const Viewport &vp, const Station *st);
+inline void MarkTileDirtyByTile(TileIndex tile) { openttd_rust_mark_tile_dirty(tile.base()); }
 
 struct Station;
 struct Waypoint;
 struct Town;
 
+Point GetViewportStationMiddle(const Viewport &vp, const Station *st);
 void SetViewportCatchmentStation(const Station *st, bool sel);
 void SetViewportStationRect(const Station *st, bool sel);
 void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel);
 void SetViewportWaypointRect(const Waypoint *wp, bool sel);
-void SetViewportCatchmentTown(const Town *t, bool sel);
-void MarkCatchmentTilesDirty();
+inline void SetViewportCatchmentTown(const Town *t, bool sel) { openttd_rust_set_viewport_catchment_town(t, sel); }
 
 template <class T>
 void SetViewportCatchmentSpecializedStation(const T *st, bool sel);

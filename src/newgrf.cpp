@@ -24,7 +24,6 @@
 #include "landscape.h"
 #include "newgrf_badge_config.h"
 #include "newgrf_cargo.h"
-#include "newgrf_sound.h"
 #include "newgrf_station.h"
 #include "industrytype.h"
 #include "newgrf_canal.h"
@@ -49,7 +48,6 @@
 #include "rust/cargo_registry_ffi.h"
 #include "rust/station_definition_table.h"
 
-#include "rust/type_registry_ffi.h"
 
 #include "safeguards.h"
 
@@ -111,13 +109,4 @@ void ResetPersistentNewGRFData()
 	openttd_rust_grf_reset_persistent();
 }
 
-const OpenTTDTypeRegistryServices &GetRustTypeRegistryServices() noexcept
-{
-	static const OpenTTDTypeRegistryServices table = {
-		.resolve_rail_type_gui_sprites = [](OpenTTDRailTypeInfo *rti) noexcept { ResolveRailTypeGUISprites(static_cast<RailTypeInfo *>(rti)); },
-		.resolve_road_type_gui_sprites = [](OpenTTDRoadTypeInfo *rti) noexcept { ResolveRoadTypeGUISprites(static_cast<RoadTypeInfo *>(rti)); },
-		.shared = &GetRustSharedServices(),
-	};
-	return table;
-}
 #include "rust/newgrf_loading_services.inc"

@@ -31,12 +31,14 @@ struct OpenTTDTownCommandServices;
 extern "C" {
 void openttd_rust_town_rebuild_index(const OpenTTDSharedServices *);
 Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
-uint8_t openttd_rust_town_radius_group(const Town *, const OpenTTDSharedServices *, uint32_t);
 const CargoSpec *openttd_rust_town_first_cargo(uint8_t);
 uint16_t openttd_rust_town_climate_mask(uint8_t);
 uint32_t openttd_rust_town_world_population();
 OpenTTDTownSlots openttd_rust_town_global_id_counts();
 RustPoolCore *openttd_rust_town_pool();
+/** Show the zone of a town's local authority, or hide it. */
+void openttd_rust_town_show_local_authority(uint16_t index, bool shown);
+void openttd_rust_town_hide_local_authorities();
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();
 }

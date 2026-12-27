@@ -8,13 +8,11 @@
 /** @file services.cpp Direct shared-world leaves for Rust game owners. */
 #include "../stdafx.h"
 #include "cargo_registry_ffi.h"
-#include "command_post_ffi.h"
 #include "environment_services.h"
 #include "services_ffi.h"
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
-#include "services_viewport.h"
 #include "station_command_ffi.h"
 #include "station_catchment_ffi.h"
 #include "road_command_ffi.h"
@@ -56,7 +54,6 @@
 #include "../road_internal.h"
 #include "../spriteloader/sprite_file_type.hpp"
 #include "../pbs.h"
-#include "../thread.h"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"
 #include "services_linkgraph.h"
@@ -99,16 +96,6 @@ static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
 
-/** Stateless STL permutation primitive; storage and tree control flow belong to Rust. */
-static size_t RustKdtreePartition(OpenTTDKdtreeKey *keys, size_t count) noexcept
-{
-	auto *end = keys + count;
-	auto *mid = keys + count / 2;
-	std::nth_element(keys, mid, end, [](const OpenTTDKdtreeKey &a, const OpenTTDKdtreeKey &b) { return a.coordinate < b.coordinate; });
-	auto split = mid->coordinate;
-	return std::partition(keys, end, [=](const OpenTTDKdtreeKey &k) { return k.coordinate < split; }) - keys;
-}
-
 /** `FatalError` of a message Rust formatted. */
 static void RustFatalError(const uint8_t *message, size_t size) noexcept { FatalErrorI(std::string(reinterpret_cast<const char *>(message), size)); }
 
@@ -122,7 +109,6 @@ static void RustBadVariantAccess() noexcept
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Tables of other owners. */
-	.command_post = GetRustCommandPostServices,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
 	.map = &_rust_map,
 	.movement = &_rust_movement_services,
@@ -147,23 +133,12 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		};
 		return &revision;
 	},
-	/* Map reads and writes. */
-	.apply_foundation = RustApplyFoundation,
 	/* Pools. */
 	.station_pool = &_station_pool.descriptor,
 	.vehicle_pool = &_vehicle_pool.descriptor,
 	/* NewGRF files and callbacks. */
-	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
-	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
-	.sound_entries_destroy = [](SoundEntry *first, size_t count) noexcept { std::destroy_n(first, count); },
-	.sound_entries_relocate = [](SoundEntry *target, SoundEntry *source, size_t count) noexcept { std::uninitialized_move_n(source, count, target); std::destroy_n(source, count); },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
-	.init_thread = [](OpenTTDByteSpan name) noexcept {
-		SetCurrentThreadName(std::string{RustByteSpanView(name)});
-		CrashLog::InitThread();
-	},
-	.kdtree_partition = RustKdtreePartition,
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.string_data = [](const void *ptr, size_t *length) noexcept {
 		const std::string &str = *static_cast<const std::string *>(ptr);
@@ -171,13 +146,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		return reinterpret_cast<const uint8_t *>(str.data());
 	},
 	.utf8_length = RustUtf8Length,
-	/* Presentation: sound, dirty marks and cost animation. */
-	.cost_animation = RustCostOrIncomeAnimation,
-	.mark_dirty = RustMarkTileDirty,
-	.mark_dirty_height = RustMarkTileDirtyHeight,
-	.play_sound = RustPlayTileSound,
-	.play_tile_sound = RustGRFPlayTileSound,
-	.screen_dirty = RustScreenDirty,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,
@@ -203,6 +171,23 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #endif
 #if (defined(WITH_HARFBUZZ) && defined(WITH_FREETYPE) && defined(WITH_ICU_I18N)) != defined(OPENTTD_RUST_HARFBUZZ)
 #	error "The Rust archive's harfbuzz feature must match this game's WITH_HARFBUZZ"
+#endif
+
+/* Rust calls libcurl (cargo feature curl) where this game has it. */
+#if defined(WITH_CURL) != defined(OPENTTD_RUST_CURL)
+#	error "The Rust archive's curl feature must match this game's WITH_CURL"
+#endif
+
+/* And the libraries of the savegame formats (cargo features liblzma and lzo). */
+#if defined(WITH_LIBLZMA) != defined(OPENTTD_RUST_LIBLZMA)
+#	error "The Rust archive's liblzma feature must match this game's WITH_LIBLZMA"
+#endif
+#if defined(WITH_LZO) != defined(OPENTTD_RUST_LZO)
+#	error "The Rust archive's lzo feature must match this game's WITH_LZO"
+#endif
+/* And zlib (cargo feature zlib). */
+#if defined(WITH_ZLIB) != defined(OPENTTD_RUST_ZLIB)
+#	error "The Rust archive's zlib feature must match this game's WITH_ZLIB"
 #endif
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */

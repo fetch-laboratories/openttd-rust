@@ -24,7 +24,9 @@ use crate::fileio_type::Subdirectory;
 use crate::fontcache::spritefontcache::initialize_unicode_glyph_map;
 use crate::fontcache::{clear_font_caches, get_font_aa_state};
 use crate::game_state::{GameState, ServiceSlot};
-use crate::gfx_type::{FontSize, FontSizes, PaletteType, SpriteID, Support8bpp};
+use crate::gfx_func::cursor::update_cursor_size;
+use crate::gfx_func::screen::support8bpp;
+use crate::gfx_type::{FontSizes, PaletteType, SpriteID, Support8bpp};
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_config::{
@@ -45,7 +47,7 @@ use crate::sprites::{MAX_SPRITES, SPR_NEWGRFS_BASE, SPR_OPENTTD_BASE};
 use crate::table::landscape_sprite::{
     LANDSCAPE_SPRITEINDEXES_ARCTIC, LANDSCAPE_SPRITEINDEXES_TOYLAND, LANDSCAPE_SPRITEINDEXES_TROPIC,
 };
-use crate::zoom_type::ZoomLevel;
+use crate::transparency::is_displayed;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -57,30 +59,24 @@ crate::abi::service_table! {
         pub blitter_autodetected: *const bool,
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
         pub clear_system_sprites: extern "C" fn(),
-        /// `_font_zoom`: sprite font zoom level (not clamped).
-        pub font_zoom: *const ZoomLevel,
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
-        /// `_gui_scale`: GUI scale, 100 is 100%.
-        pub gui_scale: *const i32,
+        /// `VideoDriver::GetInstance() != nullptr`.
+        pub has_video_driver: extern "C" fn() -> u8,
         /// `NetworkAfterNewGRFScan`.
         pub network_after_newgrf_scan: extern "C" fn(),
         /// `VideoDriver::GetInstance()->QueueOnMainThread` of
         /// [`openttd_rust_real_change_blitter`] with the name, which lives for the process.
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),
-        /// `ReInitAllWindows(false)`.
-        pub reinit_all_windows: extern "C" fn(),
-        /// `Layouter::ResetFontCache`.
-        pub reset_layout_cache: extern "C" fn(FontSize),
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
         /// `ShowInfoI(message)`.
         pub show_info: extern "C" fn(ByteSpan),
-        /// `_support8bpp`.
-        pub support8bpp: *const Support8bpp,
-        /// `UpdateCursorSize`.
-        pub update_cursor_size: extern "C" fn(),
+        /// `if (_networking) NetworkUndrawChatMessage()`.
+        pub undraw_chat_message: extern "C" fn(),
+        /// `VideoDriver::GetInstance()->UseSystemCursor()`.
+        pub use_system_cursor: extern "C" fn() -> u8,
     }
 }
 
@@ -389,7 +385,7 @@ fn current_blitter() -> BlitterKind {
 fn clear_caches() {
     clear_font_caches(FontSizes::ALL);
     gfx_clear_sprite_cache();
-    (services().reinit_all_windows)();
+    crate::window::opening::re_init_all_windows(false);
 }
 
 /// `RealChangeBlitter`.
@@ -475,14 +471,9 @@ const REPLACEMENT_BLITTERS: [ReplacementBlitter; 9] = [
 ];
 
 /// The depth required by some `NewGRF` of the current configuration, or by the fonts.
-#[expect(
-    unsafe_code,
-    reason = "the current configs and the native 8bpp support"
-)]
+#[expect(unsafe_code, reason = "the current configs")]
 fn get_depth_wanted_by_grf() -> u8 {
-    // SAFETY: The table names the process-wide variable; one load.
-    let support8bpp = unsafe { services().support8bpp.read() };
-    let mut depth_wanted_by_grf = if support8bpp == Support8bpp::S8BPP_NONE {
+    let mut depth_wanted_by_grf = if support8bpp() == Support8bpp::S8BPP_NONE {
         32
     } else {
         8
@@ -535,10 +526,7 @@ fn switch_new_grf_blitter() -> bool {
     };
     let depth_wanted_by_grf = get_depth_wanted_by_grf();
 
-    let animation_wanted = crate::bitmath_func::has_bit(
-        (grf_services().display_opt)(),
-        DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
-    );
+    let animation_wanted = is_displayed(DisplayOptions::DO_FULL_ANIMATION);
     let cur_blitter = current_blitter().name();
     let blitters = crate::blitter::services();
 
@@ -610,7 +598,7 @@ pub(crate) fn gfx_load_sprites() {
     load_sprite_tables();
     gfx_init_palettes();
 
-    (s.update_cursor_size)();
+    update_cursor_size();
 }
 
 /// Bind the native table.

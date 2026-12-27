@@ -17,13 +17,6 @@
 
 #include "safeguards.h"
 
-extern std::string _config_file;
-extern std::string _highscore_file;
-extern std::string _hotkeys_file;
-extern std::string _windows_file;
-extern std::string _private_file;
-extern std::string _secrets_file;
-extern std::string _favs_file;
 extern std::string _log_file;
 
 /* fileio_type.rs and fileio_func.rs number these. */
@@ -193,7 +186,6 @@ extern void DetermineBasePaths(std::string_view exe);
  */
 void DeterminePaths(std::string_view exe, bool only_local_path)
 {
-	const std::string config_file = _config_file;
 	const OpenTTDPathSetup setup{
 #if defined(WITH_PERSONAL_DIR)
 		.personal_dir = RustByteSpan(PERSONAL_DIR),
@@ -210,35 +202,15 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 #else
 		.global_data_dir = {},
 #endif
-		.config_file = RustByteSpan(config_file),
 #if defined(_WIN32)
 		.determine_base_paths = [](OpenTTDByteSpan path) noexcept { DetermineBasePaths(RustByteSpanView(path)); },
 #else
 		.determine_base_paths = [](OpenTTDByteSpan) noexcept {}, // Rust has the body.
 #endif
-		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
-			std::string config_dir{RustByteSpanView(span)};
-			if (_config_file.empty()) _config_file = config_dir + "openttd.cfg";
-			_highscore_file = config_dir + "hs.dat";
-			_hotkeys_file = config_dir + "hotkeys.cfg";
-			_windows_file = config_dir + "windows.cfg";
-			_private_file = config_dir + "private.cfg";
-			_secrets_file = config_dir + "secrets.cfg";
-			_favs_file = config_dir + "favs.cfg";
-		},
 	};
 	openttd_rust_determine_paths(RustByteSpan(exe), only_local_path, setup);
 
 	_log_file = fmt::format("{}openttd.log", RustBytesView(_personal_dir));
-}
-
-/**
- * Sanitizes a filename, i.e. removes all illegal characters from it.
- * @param filename the filename
- */
-void SanitizeFilename(std::string &filename)
-{
-	openttd_rust_sanitize_filename(reinterpret_cast<uint8_t *>(filename.data()), filename.size());
 }
 
 /**
@@ -336,18 +308,4 @@ uint FileScanner::Scan(std::string_view extension, const std::string &directory,
 std::optional<FileHandle> FileHandle::Open(const std::string &filename, std::string_view mode)
 {
 	return FileHandle::Adopt(openttd_rust_file_open(RustByteSpan(filename), RustByteSpan(mode)));
-}
-
-/**
- * Create the RandomAccesFile.
- * @param filename Name of the file at the disk.
- * @param subdir   The sub directory to search this file in.
- */
-RandomAccessFile::RandomAccessFile(std::string_view filename, Subdirectory subdir)
-{
-	switch (openttd_rust_random_access_file_open(this, RustByteSpan(filename), subdir)) {
-		case 1: UserError("Cannot open file '{}'", filename);
-		case 2: UserError("Cannot read file '{}'", filename);
-		default: break;
-	}
 }

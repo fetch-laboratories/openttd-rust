@@ -21,7 +21,6 @@
 #include "company_base.h"
 #include "station_base.h"
 #include "waypoint_base.h"
-#include "texteff.hpp"
 #include "strings_func.h"
 #include "window_func.h"
 #include "querystring_gui.h"
@@ -38,6 +37,7 @@
 #include "pathfinder/water_regions.h"
 
 #include "widgets/misc_widget.h"
+#include "widgets/osk_widget.h"
 
 #include "table/strings.h"
 
@@ -503,82 +503,6 @@ void ShowEstimatedCostOrIncome(Money cost, int x, int y)
 	ShowErrorMessage(GetEncodedString(msg, cost), {}, WL_INFO, x, y);
 }
 
-/**
- * Display animated income or costs on the map. Does nothing if cost is zero.
- * @param x    World X position of the animation location.
- * @param y    World Y position of the animation location.
- * @param z    World Z position of the animation location.
- * @param cost Estimated cost (or income if negative).
- */
-void ShowCostOrIncomeAnimation(int x, int y, int z, Money cost)
-{
-	if (cost == 0) {
-		return;
-	}
-	Point pt = RemapCoords(x, y, z);
-	StringID msg = STR_INCOME_FLOAT_COST;
-
-	if (cost < 0) {
-		cost = -cost;
-		msg = STR_INCOME_FLOAT_INCOME;
-	}
-	AddTextEffect(GetEncodedString(msg, cost), pt.x, pt.y, Ticks::DAY_TICKS, TE_RISING);
-}
-
-/**
- * Display animated feeder income.
- * @param x        World X position of the animation location.
- * @param y        World Y position of the animation location.
- * @param z        World Z position of the animation location.
- * @param transfer Estimated feeder income.
- * @param income   Real income from goods being delivered to their final destination.
- */
-void ShowFeederIncomeAnimation(int x, int y, int z, Money transfer, Money income)
-{
-	Point pt = RemapCoords(x, y, z);
-
-	if (income == 0) {
-		AddTextEffect(GetEncodedString(STR_FEEDER, transfer), pt.x, pt.y, Ticks::DAY_TICKS, TE_RISING);
-	} else {
-		StringID msg = STR_FEEDER_COST;
-		if (income < 0) {
-			income = -income;
-			msg = STR_FEEDER_INCOME;
-		}
-		AddTextEffect(GetEncodedString(msg, transfer, income), pt.x, pt.y, Ticks::DAY_TICKS, TE_RISING);
-	}
-}
-
-/**
- * Display vehicle loading indicators.
- * @param x       World X position of the animation location.
- * @param y       World Y position of the animation location.
- * @param z       World Z position of the animation location.
- * @param percent Estimated feeder income.
- * @param string  String which is drawn on the map.
- * @return        TextEffectID to be used for future updates of the loading indicators.
- */
-TextEffectID ShowFillingPercent(int x, int y, int z, uint8_t percent, StringID string)
-{
-	Point pt = RemapCoords(x, y, z);
-
-	assert(string != STR_NULL);
-
-	return AddTextEffect(GetEncodedString(string, percent), pt.x, pt.y, 0, TE_STATIC);
-}
-
-/**
- * Update vehicle loading indicators.
- * @param te_id   TextEffectID to be updated.
- * @param string  String which is printed.
- */
-void UpdateFillingPercent(TextEffectID te_id, uint8_t percent, StringID string)
-{
-	assert(string != STR_NULL);
-
-	UpdateTextEffect(te_id, GetEncodedString(string, percent));
-}
-
 static constexpr std::initializer_list<NWidgetPart> _nested_tooltips_widgets = {
 	NWidget(WWT_EMPTY, INVALID_COLOUR, WID_TT_BACKGROUND),
 };
@@ -685,6 +609,168 @@ void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition
 	if (text.empty() || !_cursor.in_window) return;
 
 	new TooltipsWindow(parent, std::move(text), close_tooltip);
+}
+
+/**
+ * Get the current input text buffer.
+ * @return The currently focused input text buffer or nullptr if no input focused.
+ */
+/* virtual */ const Textbuf *Window::GetFocusedTextbuf() const
+{
+	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) {
+		return &this->GetQueryString(this->nested_focus->GetIndex())->text;
+	}
+
+	return nullptr;
+}
+
+/**
+ * Get the current caret position if an edit box has the focus.
+ * @return Top-left location of the caret, relative to the window.
+ */
+/* virtual */ Point Window::GetCaretPosition() const
+{
+	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX && !this->querystrings.empty()) {
+		return this->GetQueryString(this->nested_focus->GetIndex())->GetCaretPosition(this, this->nested_focus->GetIndex());
+	}
+
+	Point pt = {0, 0};
+	return pt;
+}
+
+/**
+ * Get the bounding rectangle for a text range if an edit box has the focus.
+ * @param from Start of the string range.
+ * @param to End of the string range.
+ * @return Rectangle encompassing the string range, relative to the window.
+ */
+/* virtual */ Rect Window::GetTextBoundingRect(size_t from, size_t to) const
+{
+	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) {
+		return this->GetQueryString(this->nested_focus->GetIndex())->GetBoundingRect(this, this->nested_focus->GetIndex(), from, to);
+	}
+
+	Rect r = {0, 0, 0, 0};
+	return r;
+}
+
+/**
+ * Get the character that is rendered at a position by the focused edit box.
+ * @param pt The position to test.
+ * @return Index of the character position or -1 if no character is at the position.
+ */
+/* virtual */ ptrdiff_t Window::GetTextCharacterAtPosition(const Point &pt) const
+{
+	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) {
+		return this->GetQueryString(this->nested_focus->GetIndex())->GetCharAtPosition(this, this->nested_focus->GetIndex(), pt);
+	}
+
+	return -1;
+}
+
+/**
+ * Process keypress for editbox widget.
+ * @param wid Editbox widget.
+ * @param key     the Unicode value of the key.
+ * @param keycode the untranslated key code including shift state.
+ * @return #ES_HANDLED if the key press has been handled and no other
+ *         window should receive the event.
+ */
+EventState Window::HandleEditBoxKey(WidgetID wid, char32_t key, uint16_t keycode)
+{
+	QueryString *query = this->GetQueryString(wid);
+	if (query == nullptr) return ES_NOT_HANDLED;
+
+	int action = QueryString::ACTION_NOTHING;
+
+	switch (query->text.HandleKeyPress(key, keycode)) {
+		case HKPR_EDITING:
+			this->SetWidgetDirty(wid);
+			this->OnEditboxChanged(wid);
+			break;
+
+		case HKPR_CURSOR:
+			this->SetWidgetDirty(wid);
+			/* For the OSK also invalidate the parent window */
+			if (this->window_class == WC_OSK) this->InvalidateData();
+			break;
+
+		case HKPR_CONFIRM:
+			if (this->window_class == WC_OSK) {
+				this->OnClick(Point(), WID_OSK_OK, 1);
+			} else if (query->ok_button >= 0) {
+				this->OnClick(Point(), query->ok_button, 1);
+			} else {
+				action = query->ok_button;
+			}
+			break;
+
+		case HKPR_CANCEL:
+			if (this->window_class == WC_OSK) {
+				this->OnClick(Point(), WID_OSK_CANCEL, 1);
+			} else if (query->cancel_button >= 0) {
+				this->OnClick(Point(), query->cancel_button, 1);
+			} else {
+				action = query->cancel_button;
+			}
+			break;
+
+		case HKPR_NOT_HANDLED:
+			return ES_NOT_HANDLED;
+
+		default: break;
+	}
+
+	switch (action) {
+		case QueryString::ACTION_DESELECT:
+			this->UnfocusFocusedWidget();
+			break;
+
+		case QueryString::ACTION_CLEAR:
+			if (query->text.GetText().empty()) {
+				/* If already empty, unfocus instead */
+				this->UnfocusFocusedWidget();
+			} else {
+				query->text.DeleteAll();
+				this->SetWidgetDirty(wid);
+				this->OnEditboxChanged(wid);
+			}
+			break;
+
+		default:
+			break;
+	}
+
+	return ES_HANDLED;
+}
+
+/**
+ * Insert a text string at the cursor position into the edit box widget.
+ * @param wid Edit box widget.
+ * @param str Text string to insert.
+ */
+/* virtual */ void Window::InsertTextString(WidgetID wid, std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end)
+{
+	QueryString *query = this->GetQueryString(wid);
+	if (query == nullptr) return;
+
+	if (query->text.InsertString(str, marked, caret, insert_location, replacement_end) || marked) {
+		this->SetWidgetDirty(wid);
+		this->OnEditboxChanged(wid);
+	}
+}
+
+/**
+ * Handle text input.
+ * @param str Text string to input.
+ * @param marked Is the input a marked composition string from an IME?
+ * @param caret Move the caret to this point in the insertion string.
+ */
+void HandleTextInput(std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end)
+{
+	if (!EditBoxInGlobalFocus()) return;
+
+	_focused_window->InsertTextString(_focused_window->window_class == WC_CONSOLE ? 0 : _focused_window->nested_focus->GetIndex(), str, marked, caret, insert_location, replacement_end);
 }
 
 void QueryString::HandleEditBox(Window *w, WidgetID wid)

@@ -7,10 +7,8 @@
 #include "company_adapter.h"
 #include "house_resolver_table.h"
 #include "station_definition_table.h"
-#include "type_registry_ffi.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
-#include "../sound_func.h"
 #include "../string_func.h"
 #include "services_newgrf.h"
 #include "environment_services.h"
@@ -30,27 +28,20 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.houses = &GetHouseResolverServices(),
 		.objects = &GetRustObjectServices(),
 		.stations = &GetStationDefinitionServices(),
-		.types = &GetRustTypeRegistryServices(),
 
 		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
 		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 
-		.display_opt = []() noexcept { return _display_opt; },
-		.set_display_opt = [](uint8_t display_opt) noexcept { _display_opt = display_opt; },
-
 		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
-		.snd_copy_to_pool = []() noexcept { SndCopyToPool(); },
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
 	};
 	return services;
 }
 #include "abi-visit-OpenTTDGrfLoadingServices.hpp"
-#include "abi-visit-OpenTTDTypeRegistryServices.hpp"
 bool CheckAbi_grf_loading()
 {
-	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(s) && AbiServicesComplete(*s.types);
+	return AbiServicesComplete(GetRustGrfLoadingServices());
 }

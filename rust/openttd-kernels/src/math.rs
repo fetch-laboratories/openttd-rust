@@ -70,6 +70,18 @@ pub(crate) const fn ceil(a: u32, b: u32) -> u32 {
     ceil_div(a, b).wrapping_mul(b)
 }
 
+/// `std::lcm` of two `uint`s: their least common multiple, which is 0 if one of them is 0.
+pub(crate) const fn lcm(m: u32, n: u32) -> u32 {
+    if m == 0 || n == 0 {
+        return 0;
+    }
+    let (mut divisor, mut rest) = (m, n);
+    while rest != 0 {
+        (divisor, rest) = (rest, divisor % rest);
+    }
+    (m / divisor).wrapping_mul(n)
+}
+
 /// `ToPercent8`: converts a "fract" value 0..255 to "percent" value 0..100. `i` is the value
 /// to convert, range 0..255; returns a value in range 0..100.
 pub(crate) fn to_percent8(i: u32) -> u32 {

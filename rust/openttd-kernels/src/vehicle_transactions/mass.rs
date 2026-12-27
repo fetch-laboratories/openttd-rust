@@ -1,42 +1,21 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Depot and list command dispatch with retained, transaction-local selection.
 use super::{CommonServices, SelectionServices, depot_list, generate_list};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
-use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
-use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
+use crate::vehiclelist::VehicleListIdentifier;
 
-/// The native `VehicleListIdentifier`, with the native `Valid()` result the
-/// typed identifier recomputes.
-#[repr(C)]
-pub struct ListId {
-    pub kind: u8,
-    pub vehicle_type: u8,
-    pub company: u8,
-    pub index: u32,
-    pub valid: bool,
-}
 #[repr(C)]
 pub struct Services {
     pub common: &'static CommonServices,
     pub selection: &'static SelectionServices,
-}
-impl ListId {
-    /// The typed identifier.
-    fn identifier(&self) -> VehicleListIdentifier {
-        VehicleListIdentifier {
-            r#type: VehicleListType::from_underlying(self.kind),
-            vtype: VehicleType::from_underlying(self.vehicle_type),
-            company: CompanyID::from_base(self.company),
-            index: self.index,
-        }
-    }
 }
 /// The command's local `VehicleList`.
 struct List(Vec<crate::vehicle::VehicleRef>);
@@ -109,6 +88,28 @@ pub(crate) struct CmdMassStartStopVehicle {
 command_args!(CMD_MASS_START_STOP: CmdMassStartStopVehicle {
     tile, do_start, vehicle_list_window, vli,
 });
+
+impl PostedCommand for CmdMassStartStopVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        with_costs(out.1, |[item]| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_mass_start_stop_vehicle(
+                    crate::command_post::vehicle_build().mass,
+                    out.0,
+                    item.0,
+                    flags,
+                    *self,
+                );
+            };
+        });
+    }
+}
+
 /// `CmdMassStartStopVehicle`: starts or stops a lot of vehicles.
 ///
 /// # Safety
@@ -171,34 +172,7 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
     }
     (b.cost.zero)(cost);
 }
-/// # Safety
-/// As `cmd_mass_start_stop_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_mass_start(
-    s: &Services,
-    cost: *mut CommandCost,
-    item: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    start: bool,
-    window: bool,
-    id: &ListId,
-) {
-    unsafe {
-        cmd_mass_start_stop_vehicle(
-            s,
-            cost,
-            item,
-            DoCommandFlags::from_base(flags),
-            CmdMassStartStopVehicle {
-                tile: TileIndex::from_base(tile),
-                do_start: start,
-                vehicle_list_window: window,
-                vli: id.identifier(),
-            },
-        );
-    }
-}
+
 /// `CmdDepotSellAllVehicles`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDepotSellAllVehicles {
@@ -208,6 +182,29 @@ pub(crate) struct CmdDepotSellAllVehicles {
     pub(crate) vehicle_type: VehicleType,
 }
 command_args!(CMD_DEPOT_SELL_ALL_VEHICLES: CmdDepotSellAllVehicles { tile, vehicle_type });
+
+impl PostedCommand for CmdDepotSellAllVehicles {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        with_costs(out.1, |[item, last_error]| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_depot_sell_all_vehicles(
+                    crate::command_post::vehicle_build().mass,
+                    out.0,
+                    item.0,
+                    last_error.0,
+                    flags,
+                    *self,
+                );
+            };
+        });
+    }
+}
+
 /// `CmdDepotSellAllVehicles`: sells all vehicles in a depot.
 ///
 /// # Safety
@@ -260,32 +257,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
         (b.cost.move_cost)(cost, last_error);
     }
 }
-/// # Safety
-/// As `cmd_depot_sell_all_vehicles`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_depot_sell(
-    s: &Services,
-    cost: *mut CommandCost,
-    item: *mut CommandCost,
-    last_error: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    kind: u8,
-) {
-    unsafe {
-        cmd_depot_sell_all_vehicles(
-            s,
-            cost,
-            item,
-            last_error,
-            DoCommandFlags::from_base(flags),
-            CmdDepotSellAllVehicles {
-                tile: TileIndex::from_base(tile),
-                vehicle_type: VehicleType::from_underlying(kind),
-            },
-        );
-    }
-}
+
 /// `CmdDepotMassAutoReplace`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDepotMassAutoReplace {
@@ -295,6 +267,25 @@ pub(crate) struct CmdDepotMassAutoReplace {
     pub(crate) vehicle_type: VehicleType,
 }
 command_args!(CMD_DEPOT_MASS_AUTOREPLACE: CmdDepotMassAutoReplace { tile, vehicle_type });
+
+impl PostedCommand for CmdDepotMassAutoReplace {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe {
+            cmd_depot_mass_auto_replace(
+                crate::command_post::vehicle_build().mass,
+                out.0,
+                flags,
+                *self,
+            );
+        };
+    }
+}
+
 /// `CmdDepotMassAutoReplace`: autoreplace all vehicles in the depot.
 ///
 /// # Safety
@@ -361,28 +352,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
         };
     }
 }
-/// # Safety
-/// As `cmd_depot_mass_auto_replace`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_depot_replace(
-    s: &Services,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    kind: u8,
-) {
-    unsafe {
-        cmd_depot_mass_auto_replace(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdDepotMassAutoReplace {
-                tile: TileIndex::from_base(tile),
-                vehicle_type: VehicleType::from_underlying(kind),
-            },
-        );
-    }
-}
+
 /// `CmdSendVehicleToDepot` for one vehicle: `v->SendToDepot(flags, depot_cmd)`
 /// after `Vehicle::GetIfValid` and `IsPrimaryVehicle`.
 unsafe fn send_one(
@@ -475,6 +445,27 @@ pub(crate) struct CmdSendVehicleToDepot {
 
 command_args!(CMD_SEND_VEHICLE_TO_DEPOT: CmdSendVehicleToDepot { veh_id, depot_cmd, vli });
 
+impl PostedCommand for CmdSendVehicleToDepot {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        with_costs(out.1, |[item]| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_send_vehicle_to_depot(
+                    crate::command_post::vehicle_build().mass,
+                    out.0,
+                    item.0,
+                    flags,
+                    *self,
+                );
+            };
+        });
+    }
+}
+
 /// `CmdSendVehicleToDepot`: send a vehicle to the depot.
 ///
 /// # Safety
@@ -508,35 +499,8 @@ pub(crate) unsafe fn cmd_send_vehicle_to_depot(
         send_one(s, cost, flags, cmd.veh_id, cmd.depot_cmd);
     }
 }
-/// # Safety
-/// As `cmd_send_vehicle_to_depot`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_send(
-    s: &Services,
-    cost: *mut CommandCost,
-    item: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    command: u8,
-    list_id: &ListId,
-) {
-    unsafe {
-        cmd_send_vehicle_to_depot(
-            s,
-            cost,
-            item,
-            DoCommandFlags::from_base(flags),
-            CmdSendVehicleToDepot {
-                veh_id: VehicleID::from_base(id),
-                depot_cmd: DepotCommandFlags::from_base(command),
-                vli: list_id.identifier(),
-            },
-        );
-    }
-}
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDVehicleListId" ["probe"] => ListId { kind, vehicle_type, company, index, valid, };
     "OpenTTDVehicleMassServices" ["probe"] => crate::vehicle_transactions::mass::Services { common, selection, };
 }

@@ -8,10 +8,10 @@
 //! Industry construction, funding and prospecting transaction. The result is a native stack
 //! `CommandCost`; specs and layouts are immutable.
 use super::{
-    ConstructionRequest, INDUSTRY_POOL, Industry, IndustryCost, IndustryCostServices, LayoutHandle,
-    Services, SpecHandle, TileServices,
+    ConstructionRequest, INDUSTRY_POOL, Industry, IndustryCost, LayoutHandle, Services, SpecHandle,
 };
 use crate::bitmath_func::{gb, has_bit};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
@@ -34,6 +34,7 @@ use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
 use crate::openttd::GameMode;
 use crate::random_func;
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::slope_func::{complement_slope, is_steep_slope};
@@ -59,13 +60,21 @@ use std::{cell::OnceCell, ptr};
 pub struct ConflictKinds {
     pub kinds: [u8; 3],
 }
-#[repr(C)]
 pub struct TransactionContext {
     pub map: super::Map,
     pub production: *const Services,
-    pub tiles: *const TileServices,
     pub command_checks: *const crate::services::CommandServices,
-    pub costs: *const IndustryCostServices,
+}
+impl TransactionContext {
+    /// `GetIndustryTransactionContext()`.
+    fn of_tables() -> Self {
+        let production = super::production();
+        Self {
+            map: super::tick_map(production),
+            production,
+            command_checks: crate::command_post::command(),
+        }
+    }
 }
 /// `_ignore_industry_restrictions`, which the scenario editor's fund window sets around a
 /// build. The game-state mutex serializes every access, and C++ stores it in place.
@@ -908,7 +917,7 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
     // SAFETY: The caller's contract covers the nested tables.
     unsafe {
         let s: &Services = &*context.production;
-        let cost = crate::services::Cost(out.cast(), ((s.shared().command_post)().command)().cost);
+        let cost = crate::services::Cost(out.cast(), crate::command_post::command().cost);
         Engine {
             context,
             coordinates: OnceCell::new(),
@@ -933,6 +942,19 @@ pub(crate) struct CmdBuildIndustry {
     pub(crate) seed: u32,
 }
 command_args!(CMD_BUILD_INDUSTRY: CmdBuildIndustry { tile, it, first_layout, fund, seed });
+
+impl PostedCommand for CmdBuildIndustry {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let context = TransactionContext::of_tables();
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_build_industry(out.0.cast(), flags, *self, &context) };
+    }
+}
+
 /// `CmdBuildIndustry`: build/fund an industry. The result in `out` holds the cost of this
 /// operation or an error.
 ///
@@ -1140,35 +1162,7 @@ pub(crate) unsafe fn cmd_build_industry(
     e.cost
         .expense_money(ExpensesType::EXPENSES_OTHER, construction);
 }
-/// # Safety
-/// As `cmd_build_industry`; the transaction tables are live.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn openttd_rust_industry_build(
-    out: *mut IndustryCost,
-    tile: u32,
-    kind: u8,
-    flags: u16,
-    first_layout: u32,
-    fund: bool,
-    seed: u32,
-    context: *const TransactionContext,
-) {
-    unsafe {
-        cmd_build_industry(
-            out,
-            DoCommandFlags::from_base(flags),
-            CmdBuildIndustry {
-                tile: TileIndex::from_base(tile),
-                it: IndustryType::from_base(kind),
-                first_layout,
-                fund,
-                seed,
-            },
-            &*context,
-        );
-    }
-}
+
 /// `CreateNewIndustry` called directly from Rust (`place_industry`), allocating the native
 /// stack `CommandCost` through the shared `CommandCostStorage` boundary.
 ///
@@ -1182,16 +1176,14 @@ pub(super) unsafe fn create_new_industry_with_services(
 ) -> *mut Industry {
     let shared = s.shared();
     let world = crate::map_func::World::new(shared);
-    let cmd = ((shared.command_post)().command)();
+    let cmd = crate::command_post::command();
     let context = TransactionContext {
         map: super::Map {
             size_x: world.dimensions.size_x(),
             size_y: world.size_y(),
         },
         production: s,
-        tiles: s.resolver().tile,
         command_checks: cmd,
-        costs: ptr::null(),
     };
     // SAFETY: `cmd.cost` is the process-lifetime command-cost table; `with_cost` keeps the
     // native stack `CommandCost` alive for the closure.
@@ -1307,9 +1299,7 @@ mod tests {
                 size_y: 64,
             },
             production: ptr::null(),
-            tiles: ptr::null(),
             command_checks: &raw const command_checks,
-            costs: ptr::null(),
         };
         let out = crate::test_kit::FakeCost::new();
         // Original CmdBuildIndustry rejects the type before any world observation.

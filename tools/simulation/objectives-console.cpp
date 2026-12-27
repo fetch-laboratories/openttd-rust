@@ -13,6 +13,7 @@
 #include "league_cmd.h"
 #include "league_base.h"
 #include "industry.h"
+#include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
 #include "town.h"
 #include "vehicle_base.h"
@@ -241,7 +242,7 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 		Backup<bool> server(_network_server, true);
 		Observe<CMD_GOAL_QUESTION>("question-missing-client-test", {}, 46, UINT32_MAX, true, 1, GQT_QUESTION, text);
 		/* Network replay executes after its earlier test; the client can leave in between. */
-		Outcome("question-missing-client-execute", CmdGoalQuestion(run, 46, UINT32_MAX, true, 1, GQT_QUESTION, text));
+		Outcome("question-missing-client-execute", CommandProc<CMD_GOAL_QUESTION>::Run(run, 46, UINT32_MAX, true, 1, GQT_QUESTION, text));
 		server.Restore();
 	}
 	capture_events = false;

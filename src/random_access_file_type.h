@@ -19,10 +19,10 @@
  * This is mostly intended to be used for things that can be read from GRFs when needed, so
  * the graphics but also the sounds. This also ties into the spritecache as it uses these
  * files to load the sprites from when needed.
+ * Rust opens every one (`random_access_file_type.rs`).
  */
 class RandomAccessFile : protected OpenTTDRandomAccessFile {
 public:
-	RandomAccessFile(std::string_view filename, Subdirectory subdir);
 	RandomAccessFile(const RandomAccessFile&) = delete;
 	void operator=(const RandomAccessFile&) = delete;
 

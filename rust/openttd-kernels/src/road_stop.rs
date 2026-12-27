@@ -679,9 +679,7 @@ pub unsafe extern "C" fn openttd_rust_road_stop_leave(
     }
 }
 /// `CheckCaches`' strict checking of the road stop cache entries.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_stop_check_caches(s: &Services) {
+pub(crate) fn check_caches(s: &Services) {
     for rs in ROADSTOP_POOL.iter() {
         if World::new(s).is_bay_road_stop_tile(xy(rs)) {
             continue;

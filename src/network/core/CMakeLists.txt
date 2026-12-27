@@ -1,6 +1,5 @@
 add_files(
     address.h
-    config.cpp
     config.h
     core.h
     network_game_info.cpp
@@ -13,7 +12,6 @@ add_files(
     tcp.h
     tcp_admin.cpp
     tcp_admin.h
-    tcp_connect.cpp
     tcp_content.cpp
     tcp_content.h
     tcp_content_type.h
@@ -28,17 +26,4 @@ add_files(
     tcp_turn.h
     udp.cpp
     udp.h
-)
-
-add_files(
-    http_curl.cpp
-    CONDITION CURL_FOUND
-)
-add_files(
-    http_winhttp.cpp
-    CONDITION WIN32
-)
-add_files(
-    http_none.cpp
-    CONDITION NOT CURL_FOUND AND NOT WIN32
 )

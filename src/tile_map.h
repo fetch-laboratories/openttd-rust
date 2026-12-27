@@ -33,18 +33,6 @@
 }
 
 /**
- * Returns the height of a tile, also for tiles outside the map (virtual "black" tiles).
- *
- * @param x X coordinate of the tile, may be outside the map.
- * @param y Y coordinate of the tile, may be outside the map.
- * @return The height in the same unit as TileHeight.
- */
-inline uint TileHeightOutsideMap(int x, int y)
-{
-	return TileHeight(TileXY(Clamp(x, 0, Map::MaxX()), Clamp(y, 0, Map::MaxY())));
-}
-
-/**
  * Sets the height of a tile.
  *
  * This function sets the height of the northern corner of a tile.
@@ -59,31 +47,6 @@ inline void SetTileHeight(Tile tile, uint height)
 	assert(tile < Map::Size());
 	assert(height <= MAX_TILE_HEIGHT);
 	tile.height() = height;
-}
-
-/**
- * Returns the height of a tile in pixels.
- *
- * This function returns the height of the northern corner of a tile in pixels.
- *
- * @param tile The tile to get the height
- * @return The height of the tile in pixel
- */
-inline uint TilePixelHeight(Tile tile)
-{
-	return TileHeight(tile) * TILE_HEIGHT;
-}
-
-/**
- * Returns the height of a tile in pixels, also for tiles outside the map (virtual "black" tiles).
- *
- * @param x X coordinate of the tile, may be outside the map.
- * @param y Y coordinate of the tile, may be outside the map.
- * @return The height in pixels in the same unit as TilePixelHeight.
- */
-inline uint TilePixelHeightOutsideMap(int x, int y)
-{
-	return TileHeightOutsideMap(x, y) * TILE_HEIGHT;
 }
 
 /**
@@ -292,7 +255,6 @@ inline std::tuple<Slope, int> GetTilePixelSlope(TileIndex tile)
 	return {s, h * TILE_HEIGHT};
 }
 
-std::tuple<Slope, int> GetTilePixelSlopeOutsideMap(int x, int y);
 
 /**
  * Get bottom height of the tile

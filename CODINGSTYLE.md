@@ -305,7 +305,6 @@ OpenTTD used to vertically-align inline Doxygen comments as shown above. OpenTTD
 * Use // at the end of a command line to indicate comments.
 ** However, use /* */ after # preprocessor statements as // causes warnings in some compilers and/or might have unwanted side effects.
 * C++ is defined using the ASCII character set. Do not use other character sets, not even in comments.
-* OpenTTD includes some Objective-C sources (*.mm, used by OSX), which has a special object method invocation syntax: "[ obj doStuff:foo ]". Please use spaces on the inside of the brackets to differentiate from the C array syntax.
 
 ## Documentation
 We use [Doxygen](http://doxygen.org/) to automatically generate documentation from the source code. It scans the source files for *recognizable* comments.

@@ -3,7 +3,7 @@
 The pinned BaNaNaS sets load through the original `[newgrf]` new-game
 configuration, so loading, Action2/3 and callbacks run on real programs; the
 scenario AI builds a train and buses from them. `newgrf-profile` runs the same sets under the
-console's NewGRF profiler (#1399)."""
+console's NewGRF profiler, then lists their types and reloads them (#1399)."""
 
 import csv
 import gzip
@@ -78,6 +78,12 @@ newgrf_profile abort
 newgrf_profile stop
 newgrf_profile unselect all
 newgrf_profile list
+dump_info roadtypes
+dump_info railtypes
+dump_info cargotypes
+reload_newgrfs
+newgrf_profile list
+dump_info cargotypes
 script
 """,
 }
@@ -90,6 +96,9 @@ PROFILE_MARKERS = (
     "Profiling will automatically stop after 1500 ticks.",
     "No valid amount of ticks was given",
     "microseconds over 1500 ticks.",
+    # The industry set's cargoes, and its line among the files that `dump_info` names.
+    ", GRF: 4F472B33, ",
+    "  GRF: 4F472B33 = ",
 )
 
 
@@ -155,16 +164,20 @@ def install(scenario: Scenario, run_dir: Path) -> None:
             (run_dir / name).write_text(text.replace("<run>", str(run_dir)))
 
 
+# Where both builds look for the personal files of a run, whose HOME is its folder.
+PERSONAL_FOLDERS = (
+    ".openttd",
+    ".openttd-rust",
+    "xdg-data/openttd",
+    "xdg-data/openttd-rust",
+)
+
+
 def install_sets(run_dir: Path) -> None:
     """Place the pinned set archives in both builds' personal NewGRF folders."""
     paths = community_ai.fetch()
     # OpenTTD scans complete content archives, retaining their packaged notices.
-    for personal in (
-        ".openttd",
-        ".openttd-rust",
-        "xdg-data/openttd",
-        "xdg-data/openttd-rust",
-    ):
+    for personal in PERSONAL_FOLDERS:
         target = run_dir / personal / "newgrf"
         target.mkdir(parents=True, exist_ok=True)
         for package in community_ai.packages():

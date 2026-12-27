@@ -21,8 +21,7 @@ static void GenerationSetAbort(GWAbortProc *proc) { GenerateWorldSetAbortCallbac
 static bool GenerationLoadHeightmap(DetailedFileType type, std::string_view filename)
 {
 #ifdef WITH_RUST
-	RustHeightmapInput input(filename);
-	return openttd_test_load_heightmap(&GetRustLandscapeGenerationServices(), &input.view, type);
+	return openttd_test_load_heightmap(&GetRustLandscapeGenerationServices(), type, RustByteSpan(filename)) != 0;
 #else
 	return LoadHeightmap(type, filename);
 #endif

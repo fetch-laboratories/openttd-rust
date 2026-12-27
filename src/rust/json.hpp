@@ -15,16 +15,12 @@ extern "C" {
 OpenTTDRustJson *OPENTTD_RUST_CALL openttd_rust_json_create();
 void OPENTTD_RUST_CALL openttd_rust_json_destroy(OpenTTDRustJson *root);
 OpenTTDRustJson *OPENTTD_RUST_CALL openttd_rust_json_member(OpenTTDRustJson *value, OpenTTDByteSpan key);
-const OpenTTDRustJson *OPENTTD_RUST_CALL openttd_rust_json_find(const OpenTTDRustJson *value, OpenTTDByteSpan key);
 OpenTTDRustJson *OPENTTD_RUST_CALL openttd_rust_json_append(OpenTTDRustJson *value);
-size_t OPENTTD_RUST_CALL openttd_rust_json_size(const OpenTTDRustJson *value);
-const OpenTTDRustJson *OPENTTD_RUST_CALL openttd_rust_json_element(const OpenTTDRustJson *value, size_t index);
 void OPENTTD_RUST_CALL openttd_rust_json_set_array(OpenTTDRustJson *value);
 void OPENTTD_RUST_CALL openttd_rust_json_set_boolean(OpenTTDRustJson *value, bool boolean);
 void OPENTTD_RUST_CALL openttd_rust_json_set_integer(OpenTTDRustJson *value, int64_t integer);
 void OPENTTD_RUST_CALL openttd_rust_json_set_unsigned(OpenTTDRustJson *value, uint64_t integer);
 void OPENTTD_RUST_CALL openttd_rust_json_set_string(OpenTTDRustJson *value, OpenTTDByteSpan string);
-OpenTTDByteSpan OPENTTD_RUST_CALL openttd_rust_json_string(const OpenTTDRustJson *value);
 OpenTTDByteSpan OPENTTD_RUST_CALL openttd_rust_json_type_name(const OpenTTDRustJson *value);
 uint8_t OPENTTD_RUST_CALL openttd_rust_json_dump(const OpenTTDRustJson *value, int32_t indent, void (OPENTTD_RUST_CALL *sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
 }
@@ -40,37 +36,6 @@ class JsonError : public std::runtime_error {
 	message += RustByteSpanView(openttd_rust_json_type_name(value));
 	throw JsonError(message);
 }
-
-/** A JSON value to read. */
-class JsonView {
-	const OpenTTDRustJson *value;
-
-public:
-	explicit JsonView(const OpenTTDRustJson *value) : value(value) {}
-
-	/** The member \a key of an object that has it. */
-	JsonView operator[](std::string_view key) const
-	{
-		const OpenTTDRustJson *member = openttd_rust_json_find(this->value, RustByteSpan(key));
-		if (member == nullptr && RustByteSpanView(openttd_rust_json_type_name(this->value)) != "object") ThrowJsonTypeError(this->value, "[json.exception.type_error.305] cannot use operator[] with a string argument with ");
-		assert(member != nullptr);
-		return JsonView{member};
-	}
-
-	/** How many values a loop over this one visits: the elements of an array, none for null, or the value itself. */
-	size_t size() const { return openttd_rust_json_size(this->value); }
-
-	/** The value that such a loop visits at \a index. */
-	JsonView At(size_t index) const { return JsonView{openttd_rust_json_element(this->value, index)}; }
-
-	/** The text of a string. */
-	std::string GetString() const
-	{
-		OpenTTDByteSpan string = openttd_rust_json_string(this->value);
-		if (string.data == nullptr) ThrowJsonTypeError(this->value, "[json.exception.type_error.302] type must be string, but is ");
-		return std::string{RustByteSpanView(string)};
-	}
-};
 
 /**
  * A reference to a JSON value to fill. It stays valid while the value's object gains members, but
@@ -137,9 +102,6 @@ public:
 	Json(const Json &) = delete;
 	Json &operator=(const Json &) = delete;
 	~Json() { openttd_rust_json_destroy(this->value); }
-
-	/** The value to read. */
-	JsonView View() const { return JsonView{this->value}; }
 
 	/**
 	 * The value's text.

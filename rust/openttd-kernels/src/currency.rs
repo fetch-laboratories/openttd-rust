@@ -302,6 +302,10 @@ pub(crate) fn get_currency() -> CurrencySpecRef {
 }
 
 impl CurrencySpecRef {
+    /// The record's address.
+    pub(crate) fn as_ptr(self) -> *mut CurrencySpec {
+        self.0
+    }
     record_accessors! {
         self => self.0;
         both rate, set_rate: u16;

@@ -21,6 +21,7 @@
 
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
@@ -33,9 +34,10 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
-use crate::services::{CommandCost, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{TreePlacer, settings_client, settings_game};
+use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -51,6 +53,7 @@ use crate::tree_map::{
     TREE_COUNT_TOYLAND, TreeGround, TreeGrowthStage, TreeType, get_tree_count, get_tree_density,
     get_tree_ground, get_tree_growth, get_tree_type,
 };
+use crate::viewport::mark_tile_dirty_by_tile;
 
 /// Where to place trees while in-game?
 #[repr(transparent)]
@@ -139,22 +142,34 @@ pub struct TreeServices {
     pub sin: extern "C" fn(f32) -> f32,
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The parameters of `CmdPlantTree`, in the original's order.
-    "OpenTTDPlantTreeArgs" ["probe"] => pub struct CmdPlantTree {
-        /// End tile of area-drag.
-        pub tile: TileIndex,
-        /// Start tile of area-drag of tree plantation.
-        pub start_tile: TileIndex,
-        /// Tree type, `TREE_INVALID` means random.
-        pub tree_to_plant: u8,
-        /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
-        pub diagonal: bool,
-    }
+/// The parameters of `CmdPlantTree`, in the original's order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdPlantTree {
+    /// End tile of area-drag.
+    pub(crate) tile: TileIndex,
+    /// Start tile of area-drag of tree plantation.
+    pub(crate) start_tile: TileIndex,
+    /// Tree type, `TREE_INVALID` means random.
+    pub(crate) tree_to_plant: u8,
+    /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
+    pub(crate) diagonal: bool,
 }
 
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
+
+impl PostedCommand for CmdPlantTree {
+    #[expect(unsafe_code, reason = "the process-lifetime tables")]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The tables live for the process.
+        let trees = unsafe {
+            Trees::new(
+                crate::command_post::tile_procs().trees,
+                crate::command_post::shared(),
+            )
+        };
+        cmd_plant_tree(&trees, crate::command_post::command(), flags, self, out);
+    }
+}
 
 /// The immutable service tables of one entry. They are C++ statics, never world storage, so
 /// holding them across reentrant services is sound.
@@ -176,7 +191,7 @@ impl Trees<'_> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s.mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.s, tile);
     }
     /// `ChangeTownRating(t, add, max, flags)` for `_current_company`; `t` is not null.
     fn change_town_rating(&self, t: *const Town, add: i32, max: i32, flags: DoCommandFlags) {
@@ -1113,10 +1128,8 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
             let r = random_func::random();
 
             if chance16_i(1, 200, r) && settings.ambient {
-                (c.s.play_sound)(
-                    tile.base(),
-                    u16::from(FOREST_SOUNDS[gb(r, 16, 2) as usize].to_underlying()),
-                );
+                let sound = FOREST_SOUNDS[gb(r, 16, 2) as usize];
+                snd_play_tile_fx(c.s, sound.into(), tile);
             }
         }
 
@@ -1163,7 +1176,7 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSet
                     } else {
                         SoundFx::SND_34_ARCTIC_SNOW_1
                     };
-                    (c.s.play_sound)(tile.base(), u16::from(sound.to_underlying()));
+                    snd_play_tile_fx(c.s, sound.into(), tile);
                 }
             }
             return;
@@ -1530,32 +1543,6 @@ pub unsafe extern "C" fn openttd_rust_trees_place_group(
         count,
         set_zone,
     )
-}
-
-/// `CmdPlantTree`, writing its result to the native slot `out`.
-/// # Safety
-/// Tables are live and immutable; game thread only. Services are `noexcept`. `args` and the
-/// native result slot live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_trees_cmd_plant(
-    flags: u16,
-    args: *const CmdPlantTree,
-    out: *mut CommandCost,
-    services: *const TreeServices,
-    shared: *const Services,
-    commands: *const CommandServices,
-) {
-    // SAFETY: The caller's contract.
-    unsafe {
-        let commands = &*commands;
-        cmd_plant_tree(
-            &Trees::new(services, shared),
-            commands,
-            DoCommandFlags::from_base(flags),
-            &*args,
-            Cost(out, commands.cost),
-        );
-    }
 }
 
 crate::abi::layouts! {

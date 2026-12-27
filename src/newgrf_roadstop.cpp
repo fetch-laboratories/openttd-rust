@@ -25,7 +25,6 @@
 #include "viewport_func.h"
 #include "rust/roadstop_resolver_table.h"
 #include "rust/services_station.h"
-#include "newgrf_sound.h"
 
 #include "table/strings.h"
 
@@ -41,16 +40,6 @@ template class NewGRFClass<RoadStopSpec, RoadStopClassID, ROADSTOP_CLASS_MAX>;
 RoadStopScopeResolver::RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *roadstopspec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view)
 	: ScopeResolver(ro), state{tile, StationRecordOrNull(st), roadstopspec, CargoType{}, type, view, roadtype}
 {
-}
-
-uint32_t RoadStopScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_roadstop_random_bits(&this->state);
-}
-
-uint32_t RoadStopScopeResolver::GetRandomTriggers() const
-{
-	return openttd_rust_roadstop_random_triggers(&this->state);
 }
 
 uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const

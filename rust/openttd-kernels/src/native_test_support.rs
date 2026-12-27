@@ -20,17 +20,20 @@ use crate::clear_map::{
     get_industry_index_of_field, is_clear_ground, is_snow_tile, require_field,
 };
 use crate::direction_type::DiagDirection;
+use crate::fileio_type::{DetailedFileType, SaveLoadOperation, Subdirectory};
 use crate::genworld::GWAbortProc;
 use crate::gfx_type::SpriteType;
-use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::GenerationServices;
 use crate::map_func::{MapStorage, TileTypeAccess, World};
 use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
-use crate::services::Services;
+use crate::openttd::GameMode;
+use crate::services::{ByteSpan, Services};
+use crate::session::LoadInput;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
 };
+use std::sync::OnceLock;
 
 /// `CommandCost(message)` into `out` through the production cost writer, for the native
 /// observation that the `error` callback receives all 32 bits of a string.
@@ -41,6 +44,66 @@ pub extern "C" fn openttd_test_command_cost_error(
     message: u32,
 ) {
     crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
+}
+
+/// `SafeLoad(filename, fop, dft, newgm, subdir)`, for `session-console.cpp`: 1 when it loaded, and
+/// 0 also where the frame then holds an exception or a continuation.
+///
+/// # Safety
+/// `filename` views live bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_safe_load(
+    s: &crate::session::Services,
+    frame: *mut crate::session::Frame,
+    filename: ByteSpan,
+    fop: SaveLoadOperation,
+    dft: DetailedFileType,
+    newgm: GameMode,
+    subdir: Subdirectory,
+) -> u8 {
+    let input = LoadInput::File {
+        // SAFETY: This function's contract.
+        filename: unsafe { filename.bytes() }.to_vec(),
+        fop,
+        dft,
+        subdir,
+    };
+    let loaded = crate::session::Session::new(s, frame).safe_load(input, newgm);
+    u8::from(loaded == Ok(true))
+}
+
+/// `GetSaveLoadErrorMessage()`, its encoded bytes sunk into the target, for `session-console.cpp`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_save_load_error_message(
+    sink: crate::news_func::Sink,
+    target: *mut std::ffi::c_void,
+) {
+    let message = crate::saveload::control::get_save_load_error_message();
+    let bytes = message.as_bytes();
+    sink(target, bytes.as_ptr(), bytes.len());
+}
+
+/// What [`after_load_game`](crate::afterload::sequence::after_load_game) calls with 1 on entry
+/// and with 0 on every return.
+static AFTER_LOAD_OBSERVER: OnceLock<extern "C" fn(u8)> = OnceLock::new();
+
+/// Have every later `AfterLoadGame` call `observer`, for `orders-console.cpp`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_observe_after_load(observer: extern "C" fn(u8)) {
+    AFTER_LOAD_OBSERVER.get_or_init(|| observer);
+}
+
+/// Tell the observer, if any, that `AfterLoadGame` starts or returns.
+pub(crate) fn observe_after_load(entering: bool) {
+    if let Some(observer) = AFTER_LOAD_OBSERVER.get() {
+        observer(entering.into());
+    }
+}
+
+/// Whether the whole screen was marked for repaint since the last call.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_take_whole_screen_dirty() -> u8 {
+    crate::gfx_func::screen::take_whole_screen_dirty().into()
 }
 
 /// `MockGfxLoadSprites`: every sprite of the base set and its extra sprites, as an empty image.
@@ -171,18 +234,19 @@ pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbort
 
 /// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.
 /// # Safety
-/// As `landscape_generation::load_heightmap`.
+/// As `landscape_generation::load_heightmap`; `filename` views live bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
+pub unsafe extern "C" fn openttd_test_load_heightmap(
     a: *const GenerationServices,
-    input: *const HeightmapInput,
     dft: u8,
+    filename: ByteSpan,
 ) -> u8 {
+    // SAFETY: This function's contract.
     u8::from(unsafe {
         crate::landscape_generation::load_heightmap(
             a,
-            input,
             crate::fileio_type::DetailedFileType::from_underlying(dft),
+            filename.bytes(),
         )
     })
 }
@@ -212,47 +276,6 @@ pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
 ) {
     // SAFETY: The caller's contract: a live packet of the pool, which no list holds.
     unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
-}
-
-/// The station kd-tree's builds, insertions, removals and searches over
-/// fixed ids, compared with the original `Kdtree` template.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_tree_sequence(
-    s: *const Services,
-    context: *mut std::ffi::c_void,
-    visit: extern "C" fn(*mut std::ffi::c_void, u32, u16),
-) {
-    let s = unsafe { &*s };
-    let xy = |id: u16, dim: usize| if dim == 0 { id % 3 } else { id % 5 };
-    let split = |keys: &mut [crate::kdtree::SplitKey<u16>]| crate::kdtree::native_split(s, keys);
-    let mut tree = crate::kdtree::Kdtree::new();
-    let observe = |tree: &crate::kdtree::Kdtree<u16>, phase| {
-        tree.contained([0, 0], [10, 10], &xy, |id| visit(context, phase, id));
-        tree.contained([1, 1], [2, 4], &xy, |id| visit(context, phase + 100, id));
-        if tree.count() != 0 {
-            visit(context, phase + 200, tree.nearest([1, 2], &xy));
-        }
-    };
-    tree.build(0..20, &xy, &split);
-    observe(&tree, 0);
-    let mut first = Vec::new();
-    tree.contained([0, 0], [10, 10], &xy, |id| first.push(id));
-    for (phase, id) in [(1, first[0]), (2, first[1])] {
-        tree.remove(id, &xy, &split);
-        observe(&tree, phase);
-    }
-    for id in 20..40 {
-        tree.insert(id, &xy, &split);
-        observe(&tree, u32::from(id));
-    }
-    for (phase, id) in [(40, 20), (41, 30), (42, 39)] {
-        tree.remove(id, &xy, &split);
-        observe(&tree, phase);
-    }
-    tree.build([], &xy, &split);
-    observe(&tree, 43);
-    tree.insert(12, &xy, &split);
-    observe(&tree, 44);
 }
 
 // Mixed widths force padding; the recursive pointer checks the generated native type.
@@ -338,10 +361,56 @@ pub extern "C" fn openttd_test_network_wait_queue() -> *const crate::network_com
     crate::network_command::wait_queue()
 }
 
-/// `_local_wait_queue.clear()` through the queue's own clear.
+/// `NetworkDistributeCommands()`, then `NetworkExecuteLocalCommandQueue()`, for the commands
+/// console, which runs the command it queued.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_network_wait_queue_clear() {
-    crate::network_command::clear_wait_queue();
+pub extern "C" fn openttd_test_network_run_queued_commands() {
+    let tables = crate::command_post::services();
+    let network = (tables.network)();
+    crate::network_command::distribute_commands(network);
+    crate::network_command::execute_local_command_queue((tables.session)(), network);
+}
+
+/// `RecursiveCommandCounter` construction for the console fixtures, which hold the counter
+/// until `openttd_test_command_leave`; returns `IsTopLevel()`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_command_enter() -> u8 {
+    std::mem::forget(crate::command::RecursiveCommandCounter::new());
+    u8::from(crate::command::is_top_level())
+}
+
+/// `RecursiveCommandCounter` destruction for the console fixtures.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_command_leave() {
+    crate::command::RecursiveCommandCounter::leave();
+}
+
+/// `_cleared_object_areas.clear()`, as a top-level command begins, for the objects console.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_clear_object_areas() {
+    crate::objects::clear_areas();
+}
+
+/// `CommandTraits<cmd>::proc(flags, args...)` for the console fixtures, whose `CommandCost` is
+/// `out`. No fixture starts an AI with it, so nothing raises.
+/// # Safety
+/// `cmd` is a valid command, `args` its packed arguments and `out` a `CommandCost()`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_command_proc(
+    cmd: crate::command_type::Commands,
+    args: crate::services::ByteSpan,
+    flags: u16,
+    out: *mut crate::services::CommandCost,
+    results: &mut crate::command::PackedResults,
+) {
+    // SAFETY: The caller's contract.
+    let args = unsafe { args.bytes() };
+    let out = crate::services::Cost(out, crate::command_post::command().cost);
+    let flags = crate::command_type::DoCommandFlags::from_base(flags);
+    crate::command_table::entry(cmd).unpack(args, |command| {
+        let _ = command.run_proc(out, flags, std::ptr::null_mut());
+        command.write_results(results);
+    });
 }
 
 /// A deep copy of an engine's bindings, which no pool owns.
@@ -625,15 +694,6 @@ pub unsafe extern "C" fn openttd_test_industry_new(
         crate::industry::Industry::new(index, TileIndex::from_base(tile))
     })
 }
-/// `new (TownID(index)) Town()`, in the free slot `index` of the production pool.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_town_new_at(index: u16) -> *mut crate::town::Town {
-    crate::town::record::TOWN_POOL
-        .allocate_at(crate::town_type::TownID::from_base(index), |index| {
-            crate::town::Town::new(index, TileIndex::INVALID_TILE)
-        })
-        .expect("a free slot")
-}
 /// `Industry{}` with no index, for a fixture's own storage, which holds no industry yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_industry_default(industry: *mut crate::industry::Industry) {
@@ -712,4 +772,11 @@ pub extern "C" fn openttd_test_debug_print_exchange(
     print: crate::debug::DebugPrint,
 ) -> crate::debug::DebugPrint {
     crate::debug::exchange_debug_print(print)
+}
+
+/// `_sounds`, for `tools/simulation/sound-pool-fixture.hpp`.
+#[unsafe(no_mangle)]
+extern "C" fn openttd_test_sounds()
+-> *mut crate::industrytype::NativeVec<crate::sound_type::SoundEntry> {
+    crate::newgrf_sound::sounds()
 }

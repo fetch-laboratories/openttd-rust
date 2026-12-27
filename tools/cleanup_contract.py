@@ -296,12 +296,39 @@ def rule_name(site: str) -> str:
     return re.sub(r"\s+|r#", "", site.rsplit(" | ", 1)[1].split(" ", 1)[1])
 
 
+def covers(entry: dict[str, Any], proposal: dict[str, Any]) -> bool:
+    """Whether an accepted entry excepts at least what the proposal does.
+
+    It matches on every field but the WORDING ones, or it is a growth record
+    of the same counter whose files and counts include the proposal's: growth
+    that only shrank, as after a base update moved lines into the base, needs
+    no new acceptance (#1574). The counter's totals, which other merges move,
+    are not compared then.
+    """
+    if bound(entry) == bound(proposal):
+        return True
+    if proposal.get("kind") != "growth":
+        return False
+    totals = ("added", "old", "new")
+    same = {k: v for k, v in bound(entry).items() if k not in totals}
+    if same != {k: v for k, v in bound(proposal).items() if k not in totals}:
+        return False
+    accepted, added = entry.get("added"), proposal.get("added")
+    if not isinstance(accepted, dict) or not isinstance(added, dict):
+        return False
+    return all(
+        is_int(count) and is_int(accepted.get(path)) and count <= accepted[path]
+        for path, count in added.items()
+    )
+
+
 def reviewed(proposal: dict[str, Any], comments: list[str], author: str) -> bool:
     """Require another attributed agent to accept the record's bound fields.
 
     An accepted entry matches the proposal on every field but the WORDING ones,
     so rewording a reason keeps the acceptance, and an edit elsewhere in the
-    excepted file or item keeps it too, at every later head.
+    excepted file or item keeps it too, at every later head. A growth record
+    that only shrank keeps it as well (`covers`).
     """
     if not author:
         return False
@@ -311,7 +338,7 @@ def reviewed(proposal: dict[str, Any], comments: list[str], author: str) -> bool
             continue
         for record in acceptances(body, f"comment {n} by {attribution[1]}"):
             if any(
-                isinstance(entry, dict) and bound(entry) == bound(proposal)
+                isinstance(entry, dict) and covers(entry, proposal)
                 for entry in record["accept"]
             ):
                 return True

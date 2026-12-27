@@ -18,17 +18,20 @@ pub(crate) mod refit;
 use crate::aircraft::AirVehicleFlags;
 use crate::airport::AirportMovementStates;
 use crate::bitmath_func::has_bit;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::company_service_interval;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
 use crate::fleet::GroupServices;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_func::get_service_interval_clamped;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
+use crate::services::Cost;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
@@ -44,7 +47,7 @@ use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_START_STOP;
 use crate::window_func::{
     invalidate_window_classes_data, invalidate_window_data, set_window_classes_dirty,
     set_window_dirty, set_window_widget_dirty,
@@ -108,6 +111,21 @@ pub(crate) struct CmdRenameVehicle<T = ByteSpan> {
 
 command_args!(CMD_RENAME_VEHICLE: for<'a> CmdRenameVehicle<&'a [u8]> { veh_id, text });
 
+impl PostedCommand for CmdRenameVehicle<&[u8]> {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let cmd = CmdRenameVehicle {
+            veh_id: self.veh_id,
+            text: ByteSpan::of(self.text),
+        };
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_rename_vehicle(crate::command_post::vehicles().base, out.0, flags, cmd) };
+    }
+}
+
 /// `CmdRenameVehicle`: give a custom name to your vehicle.
 ///
 /// # Safety
@@ -135,32 +153,11 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     if flags.test(DoCommandFlag::Execute) {
         v.set_name(if reset { ByteSpan::EMPTY } else { text });
         invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 1, false);
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
     }
     (s.cost.zero)(cost);
 }
-/// # Safety
-/// As `cmd_rename_vehicle`. Panics abort.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_rename(
-    s: &TransactionServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    text: ByteSpan,
-) {
-    unsafe {
-        cmd_rename_vehicle(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdRenameVehicle {
-                veh_id: VehicleID::from_base(id),
-                text,
-            },
-        );
-    }
-}
+
 /// `CmdChangeServiceInt`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdChangeServiceInt {
@@ -177,6 +174,20 @@ pub(crate) struct CmdChangeServiceInt {
 command_args!(CMD_CHANGE_SERVICE_INT: CmdChangeServiceInt {
     veh_id, serv_int, is_custom, is_percent,
 });
+
+impl PostedCommand for CmdChangeServiceInt {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe {
+            cmd_change_service_int(crate::command_post::vehicles().base, out.0, flags, *self);
+        };
+    }
+}
+
 /// `CmdChangeServiceInt`: change the service interval of a vehicle.
 ///
 /// # Safety
@@ -216,32 +227,6 @@ pub(crate) unsafe fn cmd_change_service_int(
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(veh_id));
     }
     (s.cost.zero)(cost);
-}
-/// # Safety
-/// As `cmd_change_service_int`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_service_interval(
-    s: &TransactionServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    interval: u16,
-    custom: bool,
-    percent: bool,
-) {
-    unsafe {
-        cmd_change_service_int(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdChangeServiceInt {
-                veh_id: VehicleID::from_base(id),
-                serv_int: interval,
-                is_custom: custom,
-                is_percent: percent,
-            },
-        );
-    }
 }
 
 #[repr(C)]
@@ -552,6 +537,17 @@ command_args!(CMD_SELL_VEHICLE: CmdSellVehicle {
     v_id, sell_chain, backup_order, client_id,
 }, location);
 
+impl PostedCommand for CmdSellVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_sell_vehicle(crate::command_post::vehicles(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdSellVehicle`: sell a vehicle.
 ///
 /// # Safety
@@ -634,6 +630,17 @@ pub(crate) struct CmdStartStopVehicle {
 command_args!(CMD_START_STOP_VEHICLE: CmdStartStopVehicle {
     veh_id, evaluate_startstop_cb,
 }, location);
+
+impl PostedCommand for CmdStartStopVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_start_stop_vehicle(crate::command_post::vehicles(), out.0, flags, *self) };
+    }
+}
 
 /// `CmdStartStopVehicle`: start/stop a vehicle.
 ///
@@ -756,7 +763,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(veh_id),
-            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
+            WID_VV_START_STOP,
         );
         set_window_dirty(
             WindowClass::WC_VEHICLE_DEPOT,
@@ -771,54 +778,6 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         );
     }
     (b.cost.zero)(cost);
-}
-/// # Safety
-/// As `cmd_sell_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_sell(
-    s: &CommonServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    chain: bool,
-    backup: bool,
-    client: u32,
-) {
-    unsafe {
-        cmd_sell_vehicle(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdSellVehicle {
-                v_id: VehicleID::from_base(id),
-                sell_chain: chain,
-                backup_order: backup,
-                client_id: ClientID::from_underlying(client),
-            },
-        );
-    }
-}
-/// # Safety
-/// As `cmd_start_stop_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_startstop(
-    s: &CommonServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    evaluate: bool,
-) {
-    unsafe {
-        cmd_start_stop_vehicle(
-            s,
-            cost,
-            DoCommandFlags::from_base(flags),
-            CmdStartStopVehicle {
-                veh_id: VehicleID::from_base(id),
-                evaluate_startstop_cb: evaluate,
-            },
-        );
-    }
 }
 
 crate::abi::layouts! {

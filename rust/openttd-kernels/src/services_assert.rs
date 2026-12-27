@@ -223,12 +223,19 @@ macro_rules! native_check {
 }
 pub(crate) use native_check;
 
-/// The shared table, for a body that no table reaches as a parameter: string formatting.
+/// The shared table, for a body that no table reaches as a parameter: string formatting and
+/// the sprite lookups that C++ drawing calls.
 #[expect(unsafe_code, reason = "a reference to the bound shared table")]
 pub(crate) fn shared() -> &'static crate::services::Services {
     let shared = SHARED.load(Ordering::Acquire);
     // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared table.
     unsafe { shared.as_ref() }.expect("the game binds the shared table before main")
+}
+
+/// Whether a test has bound a shared table.
+#[cfg(test)]
+pub(crate) fn is_shared_bound() -> bool {
+    !SHARED.load(Ordering::Acquire).is_null()
 }
 
 /// The canonical native `NOT_REACHED` operation, independent of assertion policy, reporting
@@ -462,11 +469,21 @@ pub(crate) unsafe fn bind_test_policy(failed: Failed, shared: &'static crate::se
 /// a build without assertions. The failure entry stays as the isolating spawn bound it. The
 /// table and its statics are leaked for the rest of the process.
 #[cfg(test)]
-#[allow(
+pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
+    let table = crate::services::Services {
+        not_reached,
+        ..crate::test_tables::SHARED
+    };
+    bind_test_services(&table, assertions);
+}
+
+/// [`bind_test_table`] with every service of `table` but its map statics.
+#[cfg(test)]
+#[expect(
     unsafe_code,
     reason = "Copies this thread's map statics into a leaked table that is never written"
 )]
-pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
+pub(crate) fn bind_test_services(table: &crate::services::Services, assertions: bool) {
     let statics = crate::map::MapStorage {
         assertions,
         // SAFETY: This thread's fixture statics live for the thread.
@@ -474,8 +491,7 @@ pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
     };
     let shared = Box::leak(Box::new(crate::services::Services {
         map: Box::leak(Box::new(statics)),
-        not_reached,
-        ..crate::test_tables::SHARED
+        ..*table
     }));
     require_isolated_child();
     // SAFETY: The leaked statics are never written, so every read sees `assertions` set.

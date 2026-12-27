@@ -8,6 +8,7 @@
 /** @file roads-console.cpp Road-command inputs, included by the shared signal fixture. */
 #include "town.h"
 #include "vehicle-record-fixture.hpp"
+#include "command-fixture.hpp"
 #include "industry-pool-fixture.hpp"
 #include "tunnelbridge.h"
 #include "water_map.h"
@@ -365,7 +366,7 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 #endif
 	RoadRun<CMD_REMOVE_LONG_ROAD>("money-remove", t(12, 20), t(2, 20), ROADTYPE_ROAD, AXIS_X, false, true);
 	for (DoCommandFlags flags : {DoCommandFlags{}, DoCommandFlags{DoCommandFlag::Execute}}) {
-		auto [cost, extra] = CmdRemoveLongRoad(flags, t(12, 20), t(2, 20), ROADTYPE_ROAD, AXIS_X, false, true);
+		auto [cost, extra] = CommandProc<CMD_REMOVE_LONG_ROAD>::Run(flags, t(12, 20), t(2, 20), ROADTYPE_ROAD, AXIS_X, false, true);
 		RoadPrint(flags.Test(DoCommandFlag::Execute) ? "money-body-exec" : "money-body-test", cost, extra);
 	}
 	SignalRichCompany(owner);

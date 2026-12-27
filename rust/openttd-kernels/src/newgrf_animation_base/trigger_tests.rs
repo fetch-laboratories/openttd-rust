@@ -81,8 +81,8 @@ enum Clear {
     RoadStop(*mut RoadStopSpec),
     Airport,
 }
-extern "C" fn dirty(tile: u32) {
-    EVENTS.with_borrow_mut(|e| e.push(Event::Dirty(TileIndex::from_base(tile))));
+fn dirty(tile: TileIndex) {
+    EVENTS.with_borrow_mut(|e| e.push(Event::Dirty(tile)));
 }
 /// Record the callback and clear the triggers [`CLEAR`] names. A speed callback answers 2, a
 /// next-frame callback 9, and any other changes nothing (`0xFD`).
@@ -176,7 +176,7 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     GROUPS.set(groups);
     crate::timer_game_tick::set_tick_counter(4);
     let map = TestMap::new(6, 6).with_shared(|s| {
-        s.mark_dirty = dirty;
+        crate::viewport::testing::observe_marks(dirty);
         s.sprite_groups = sprite_groups;
         s.station_pool = stations.slot();
     });

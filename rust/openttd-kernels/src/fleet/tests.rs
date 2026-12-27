@@ -127,9 +127,6 @@ extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     identity()
 }
-extern "C" fn screen_dirty() {
-    call("screen");
-}
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -154,7 +151,6 @@ pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Serv
     company_identity,
     station_commands,
     utf8_length,
-    screen_dirty,
     ..SHARED
 };
 

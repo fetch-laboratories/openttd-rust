@@ -2,7 +2,7 @@
 #ifndef SIMULATION_CLOCK_FIXTURE_HPP
 #define SIMULATION_CLOCK_FIXTURE_HPP
 #ifdef WITH_RUST
-#include "rust/clock_native.hpp"
+#include "rust/clock_ffi.h"
 #include "rust/debug_ffi.h"
 #include "session-fixture.hpp"
 extern "C" OpenTTDDebugPrint *openttd_test_debug_print_exchange(OpenTTDDebugPrint *print);
@@ -60,6 +60,7 @@ template <typename Clock> static bool FixtureClockElapsed()
 	const auto saved_pause = _pause_mode;
 	if (_game_mode == GM_EDITOR) _game_mode = GM_NORMAL;
 	_pause_mode = {};
+	fixture.BeginAnimation();
 	openttd_rust_session_state_loop(&fixture.services, nullptr);
 	if (fixture.print != nullptr) openttd_test_debug_print_exchange(fixture.print);
 	// The intentional phase stop leaves storage entered, just like a real

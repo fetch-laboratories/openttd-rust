@@ -17,7 +17,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 	static const OpenTTDStationCommandServices services{
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
-		.catchment_dirty = []() noexcept { MarkCatchmentTilesDirty(); },
 		.close_station_inspect = RustStationCloseInspect,
 		.close_stop_inspect = RustRoadStopCloseInspect,
 		.command = &GetRustCommandServices(),
@@ -37,7 +36,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.town_view_dirty = [](const Town *town) noexcept { SetWindowDirty(WC_TOWN_VIEW, town->index); },
 		.train = &GetTrainServices(),
 		.vehicle = &GetRustVehicleServices(),
-		.virtual_coord = [](OpenTTDBaseStation *st) noexcept { st->shell->UpdateVirtCoord(); },
 	};
 	return services;
 }

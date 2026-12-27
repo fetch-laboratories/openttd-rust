@@ -8,12 +8,14 @@
 //! Complete town founding, placement and generation; owners are never borrowed
 //! across native callbacks. Cancellation returns to its native exception frame.
 use super::record::get_cached_name;
+use super::update_town_virt_coord;
 use super::{
     Engine, Leaves, TOWN_GROWTH_DESERT, TOWN_GROWTH_WINTER, TOWN_POOL, Town, TownFlags, names,
     town_ticks_to_game_ticks, update_town_radius,
 };
 use crate::cargotype::TownAcceptanceEffect;
 use crate::clear_map::ClearGround;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::price;
 use crate::company_func::{current_company, set_current_company};
@@ -23,9 +25,11 @@ use crate::endian_buffer::command_args;
 use crate::landscape_type::LandscapeType;
 use crate::openttd::GameMode;
 use crate::overflowsafe_type::mul_i64;
+use crate::services::Cost;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::settings_type::settings_game;
 use crate::settings_type::settings_newgame;
+use crate::station_cmd::update_all_station_virt_coords;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMode, TownID};
@@ -83,14 +87,10 @@ crate::abi::service_table! {
         pub growth: *const Leaves,
         /// `IncreaseGeneratingWorldProgress(GWP_TOWN)`; false when it cancels.
         pub increase_progress: extern "C" fn(*mut c_void) -> bool,
-        /// The missing money of `CmdFoundTown`, for its [`Frame`].
-        pub money_deficit: extern "C" fn(*mut c_void, *const CommandCost),
         /// `SetGeneratingWorldProgress(GWP_TOWN, total)`; false when it cancels.
         pub set_progress: extern "C" fn(*mut c_void, u32) -> bool,
         /// The shared table.
         pub shared: *const Services,
-        /// `UpdateAllStationVirtCoords()`.
-        pub update_station_coords: extern "C" fn(),
     }
 }
 /// Arguments of `town_cmd.cpp::DoCreateTown` after the town itself.
@@ -419,8 +419,7 @@ impl<'a> Founding<'a> {
                 break;
             }
         }
-        // SAFETY: The table's contract: an immutable process-lifetime table.
-        observed!((unsafe { &*self.s.growth }.update_virt)(town));
+        observed!(update_town_virt_coord(self.shared, town));
         observed!((self.s.directory_rebuild)());
         engine.set_num_houses(engine.num_houses().wrapping_sub(x as u32));
         // SAFETY: The live town under construction; no reference to it is held.
@@ -593,42 +592,12 @@ unsafe fn initialize_layout(state: *mut Town, layout: TownLayout, map: crate::ma
 pub unsafe extern "C" fn openttd_rust_town_default_number(s: *const FoundingServices) -> u32 {
     unsafe { Founding::new(&*s) }.get_default_towns_for_map_size()
 }
-/// Found a town (`town_cmd.cpp::CmdFoundTown`), and return its ID.
-/// # Safety
-/// Tables, native stack frames, command cost and input bytes remain live for this call. Owners are supplied by the pool and no borrow crosses a callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_found(
-    s: *const FoundingServices,
-    road: *const crate::road_cmd::CommandContext,
-    frame: *mut Frame,
-    result: *mut CommandCost,
-    tile: Tile,
-    size: TownSize,
-    city: bool,
-    layout: TownLayout,
-    random_location: bool,
-    townnameparts: u32,
-    text: ByteSpan,
-    flags: u16,
-) -> TownID {
-    let context = FoundTownContext { s, road, frame };
-    let cmd = CmdFoundTown {
-        tile,
-        size,
-        city,
-        layout,
-        random_location,
-        townnameparts,
-        text,
-    };
-    unsafe { cmd_found_town(context, result, DoCommandFlags::from_base(flags), cmd) }
-}
-/// The tables and native frames of one `CmdFoundTown` invocation.
+
+/// The tables and the road context of one `CmdFoundTown` invocation.
 #[derive(Clone, Copy)]
 pub(crate) struct FoundTownContext {
     pub s: *const FoundingServices,
     pub road: *const crate::road_cmd::CommandContext,
-    pub frame: *mut Frame,
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdFoundTown`, in command order.
 #[derive(Clone, Copy)]
@@ -644,20 +613,47 @@ pub(crate) struct CmdFoundTown<T = ByteSpan> {
 command_args!(CMD_FOUND_TOWN: for<'a> CmdFoundTown<&'a [u8]> {
     tile, size, city, layout, random_location, townnameparts, text,
 } -> (i64, TownID));
-/// `CmdFoundTown`: create a new town. Returns the ID of the new town, `TownID::Invalid` where
-/// the command makes none. The missing money goes to the native frame.
+
+impl PostedCommand for CmdFoundTown<&[u8]> {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let cmd = CmdFoundTown {
+            tile: self.tile,
+            size: self.size,
+            city: self.city,
+            layout: self.layout,
+            random_location: self.random_location,
+            townnameparts: self.townnameparts,
+            text: ByteSpan::of(self.text),
+        };
+        crate::road_cmd::with_context(out.1, |road| {
+            let context = FoundTownContext {
+                s: crate::command_post::town_founding(),
+                road,
+            };
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe { cmd_found_town(context, out.0, flags, cmd) }
+        })
+    }
+}
+
+/// `CmdFoundTown`: create a new town. Returns the missing money, and the ID of the new town,
+/// `TownID::Invalid` where the command makes none.
 /// # Safety
-/// Live tables, native frames, result storage and text bytes for the call.
+/// Live tables, road context, result storage and text bytes for the call.
 pub(crate) unsafe fn cmd_found_town(
     context: FoundTownContext,
     result: *mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdFoundTown,
-) -> TownID {
+) -> (i64, TownID) {
     // Multidimensional arrays have to have defined length of non-first dimension.
     const price_mult: [[i32; TownSize::TSZ_RANDOM.to_underlying() as usize + 1]; 2] =
         [[15, 25, 40, 25], [20, 35, 55, 35]];
-    let FoundTownContext { s, road, frame } = context;
+    let FoundTownContext { s, road } = context;
     let CmdFoundTown {
         tile,
         size,
@@ -680,7 +676,7 @@ pub(crate) unsafe fn cmd_found_town(
     )));
     if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
         w::hit(w::TOWN_INVALID);
-        return TownID::Invalid;
+        return (0, TownID::Invalid);
     }
     let editor = crate::session::game_mode() == GameMode::GM_EDITOR;
     let company = current_company();
@@ -694,16 +690,16 @@ pub(crate) unsafe fn cmd_found_town(
     if !editor && company != CompanyID::OWNER_DEITY {
         let setting = settings_game().economy.found_town.get();
         if setting == TownFounding::TF_FORBIDDEN || size == TownSize::TSZ_LARGE || random_location {
-            return TownID::Invalid;
+            return (0, TownID::Invalid);
         }
         if setting != TownFounding::TF_CUSTOM_LAYOUT
             && layout != settings_game().economy.town_layout.get()
         {
-            return TownID::Invalid;
+            return (0, TownID::Invalid);
         }
     } else if company == CompanyID::OWNER_DEITY && random_location {
         // Random parameter is not allowed for Game Scripts.
-        return TownID::Invalid;
+        return (0, TownID::Invalid);
     }
     if text.size == 0 {
         // If supplied name is empty, townnameparts has to generate unique automatic name.
@@ -718,31 +714,31 @@ pub(crate) unsafe fn cmd_found_town(
         } {
             w::hit(w::TOWN_DUPLICATE);
             observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
-            return TownID::Invalid;
+            return (0, TownID::Invalid);
         }
     } else {
         // If name is not empty, it has to be unique custom name.
         if observed!((f.shared.utf8_length)(text.data, text.size))
             >= MAX_LENGTH_TOWN_NAME_CHARS as usize
         {
-            return TownID::Invalid;
+            return (0, TownID::Invalid);
         }
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
             observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
-            return TownID::Invalid;
+            return (0, TownID::Invalid);
         }
     }
     // Allocate town struct.
     if !TOWN_POOL.can_allocate(1) {
         observed!((f.cost.error)(result, STR_ERROR_TOO_MANY_TOWNS.base()));
-        return TownID::Invalid;
+        return (0, TownID::Invalid);
     }
     if !random_location {
         if let Some(error) = f.town_can_be_placed_here(tile, false) {
             observed!((f.cost.error)(result, error.base()));
-            return TownID::Invalid;
+            return (0, TownID::Invalid);
         }
     }
     let mut cost = price(Price::PR_BUILD_TOWN);
@@ -762,13 +758,13 @@ pub(crate) unsafe fn cmd_found_town(
             crate::company::get_available_money_for_command(command.finance)
         } {
             w::hit(w::TOWN_MONEY);
-            observed!((f.s.money_deficit)(frame.cast(), result));
+            let extra_money = observed!((f.cost.money)(result));
             observed!((f.cost.expense_money)(
                 result,
                 ExpensesType::EXPENSES_OTHER.to_underlying(),
                 0
             ));
-            return TownID::Invalid;
+            return (extra_money, TownID::Invalid);
         }
         let previous = crate::genworld::generating();
         crate::genworld::set_generating(true);
@@ -800,7 +796,7 @@ pub(crate) unsafe fn cmd_found_town(
         crate::genworld::set_generating(previous);
         let Some(town) = town else {
             observed!((f.cost.error)(result, STR_ERROR_NO_SPACE_FOR_TOWN.base()));
-            return TownID::Invalid;
+            return (0, TownID::Invalid);
         };
         let new_town = super::index(town);
         if text.size != 0 {
@@ -808,8 +804,7 @@ pub(crate) unsafe fn cmd_found_town(
             unsafe {
                 names::set_town_name(town, text);
             }
-            // SAFETY: The table's contract: an immutable process-lifetime table.
-            observed!((unsafe { &*f.s.growth }.update_virt)(town));
+            observed!(update_town_virt_coord(f.shared, town));
         }
         if crate::session::game_mode() != GameMode::GM_EDITOR {
             // 't' can't be nullptr since 'random' is false outside scenedit
@@ -819,9 +814,9 @@ pub(crate) unsafe fn cmd_found_town(
             let current = current_company();
             found_town_news(current, new_town, tile);
         }
-        return new_town;
+        return (0, new_town);
     }
-    TownID::Invalid
+    (0, TownID::Invalid)
 }
 /// `CmdFoundTown`'s news item and script events for `town`, founded at `tile` by `current`.
 fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
@@ -871,9 +866,9 @@ pub unsafe extern "C" fn openttd_rust_town_generate_abi(
     number: u32,
     result: *mut bool,
 ) -> u8 {
-    let context = FoundTownContext { s, road, frame };
+    let context = FoundTownContext { s, road };
     let number = has_number.then_some(number);
-    u8::from(unsafe { generate_towns(context, layout, number, &mut *result) })
+    u8::from(unsafe { generate_towns(context, frame, layout, number, &mut *result) })
 }
 /// Generate towns for the Scenario Editor Random Towns button or world generation.
 /// `number == None` uses the game settings (`town_cmd.cpp::GenerateTowns`).
@@ -881,11 +876,12 @@ pub unsafe extern "C" fn openttd_rust_town_generate_abi(
 /// Tables and native stack frames remain live; Only named progress services report cancellation; scratch drops before native rethrow.
 pub(crate) unsafe fn generate_towns(
     context: FoundTownContext,
+    frame: *mut Frame,
     layout: TownLayout,
     number: Option<u32>,
     result: &mut bool,
 ) -> bool {
-    let FoundTownContext { s, road, frame } = context;
+    let FoundTownContext { s, road } = context;
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
     let mut current_number = 0_u32;
@@ -991,20 +987,7 @@ pub(crate) unsafe fn generate_towns(
     *result = success;
     true
 }
-/// Rename a town (server-only; `town_cmd.cpp::CmdRenameTown`).
-/// # Safety
-/// Tables, command cost and input bytes remain live under the game mutex. Pool resolution supplies the sole owner; mutation ends before native callbacks.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_rename(
-    s: *const FoundingServices,
-    result: *mut CommandCost,
-    town_id: TownID,
-    text: ByteSpan,
-    flags: u16,
-) {
-    let cmd = CmdRenameTown { town_id, text };
-    unsafe { cmd_rename_town(&*s, result, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRenameTown<T = ByteSpan> {
@@ -1012,6 +995,22 @@ pub(crate) struct CmdRenameTown<T = ByteSpan> {
     pub text: T,
 }
 command_args!(CMD_RENAME_TOWN: for<'a> CmdRenameTown<&'a [u8]> { town_id, text });
+
+impl PostedCommand for CmdRenameTown<&[u8]> {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let cmd = CmdRenameTown {
+            town_id: self.town_id,
+            text: ByteSpan::of(self.text),
+        };
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_rename_town(crate::command_post::town_founding(), out.0, flags, cmd) };
+    }
+}
+
 /// `CmdRenameTown`: rename a town (server-only).
 /// # Safety
 /// Live tables, result storage and text bytes for the call.
@@ -1052,8 +1051,7 @@ pub(crate) unsafe fn cmd_rename_town(
             (*town).cached_name.clear();
             names::set_town_name(town, text);
         }
-        // SAFETY: The table's contract: an immutable process-lifetime table.
-        observed!((unsafe { &*f.s.growth }.update_virt)(town));
+        observed!(update_town_virt_coord(f.shared, town));
         observed!(invalidate_window_data(
             WindowClass::WC_TOWN_DIRECTORY,
             WindowNumber::from_base(0),
@@ -1064,7 +1062,7 @@ pub(crate) unsafe fn cmd_rename_town(
             f.shared
         ));
         observed!(crate::industry::clear_all_industry_cached_names());
-        observed!((f.s.update_station_coords)());
+        observed!(update_all_station_virt_coords(f.shared));
     }
     observed!((f.cost.zero)(result));
 }

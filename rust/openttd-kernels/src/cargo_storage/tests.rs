@@ -219,6 +219,32 @@ pub(crate) unsafe fn counts_and_keys(list: *const CargoList) -> Vec<(u16, u16)> 
         .collect()
 }
 
+/// The packet pool keeps a deleted packet's bytes for the next one, as the original's `Tcache`
+/// pool, except in the build of `tools/migration.py sanitized-tests`, which runs with
+/// `ASAN_OPTIONS` set: there the bytes are freed, so that `AddressSanitizer` sees a later read.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the fixture builds, reads or frees raw lists, packets and records"
+)]
+fn a_deleted_packet_is_kept_for_reuse_but_in_the_sanitized_build() {
+    let _pool = packets();
+    let first = cargo(1, 10, 0);
+    // SAFETY: The live packet created above, which no list holds.
+    unsafe { CargoPacket::delete(first) };
+    // SAFETY: The pool's live descriptor, which the process's one test reaches.
+    let kept = unsafe { (*crate::pool::PoolCore::descriptor(CARGOPACKET_POOL.core())).alloc_cache };
+    if std::env::var_os("ASAN_OPTIONS").is_some() {
+        assert!(kept.is_null());
+        return;
+    }
+    assert_eq!(kept.cast(), first);
+    let second = cargo(1, 20, 0);
+    assert_eq!(second, first);
+    // SAFETY: As above.
+    unsafe { CargoPacket::delete(second) };
+}
+
 #[test]
 #[expect(
     unsafe_code,

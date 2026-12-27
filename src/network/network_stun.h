@@ -20,7 +20,7 @@ private:
 	bool sent_result = false; ///< Did we sent the result of the STUN connection?
 
 public:
-	std::shared_ptr<TCPConnecter> connecter{}; ///< Connecter instance.
+	TCPConnecterHandle connecter{}; ///< Connecter instance.
 	NetworkAddress local_addr;         ///< Local addresses of the socket.
 
 	NetworkRecvStatus CloseConnection(bool error = true) override;

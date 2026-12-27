@@ -17,6 +17,7 @@ thread_local! {
 pub(crate) extern "C" fn sprite_groups() -> *const Services {
     leak(Services {
         airport: AIRPORTS.get(),
+        house: leak(crate::town::resolver::ResolverServices::TEST_TABLE),
         shared: &crate::test_tables::SHARED,
         ..super::TEST_TABLE
     })

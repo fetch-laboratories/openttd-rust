@@ -1369,11 +1369,10 @@ mod tests {
     #[expect(unsafe_code, reason = "drives generation over the test's own tables")]
     fn a_cancelled_generation_frees_the_height_map() {
         use crate::genworld::{GenWorldMode, GenWorldProgress, abortp};
-        use crate::heightmap::Input;
         use crate::landscape_generation::{
             GenerationServices, OpenTTDGenerationFrame, generate_landscape,
         };
-        use crate::test_tables::{unreachable1, unreachable2};
+        use crate::test_tables::unreachable1;
         use std::cell::Cell;
         thread_local! {
             /// The progress calls left before the cancellation.
@@ -1425,14 +1424,6 @@ mod tests {
             increase_progress,
             begin_loop: unreachable1,
             end_loop: unreachable1,
-            file_to_saveload_detailed: std::ptr::null(),
-        };
-        let input = Input {
-            context: std::ptr::null_mut(),
-            png: unreachable2,
-            bmp_header: unreachable2,
-            bmp_bitmap: unreachable2,
-            finish: unreachable1,
         };
         for (call, cancelled) in [
             (0, (false, 0, 0)),
@@ -1444,12 +1435,7 @@ mod tests {
             // SAFETY: The test's own live tables; no native frame is dereferenced.
             let generated = unsafe {
                 let mode = GenWorldMode::GWM_NEWGAME;
-                generate_landscape(
-                    &raw const table,
-                    std::ptr::null_mut(),
-                    &raw const input,
-                    mode,
-                )
+                generate_landscape(&raw const table, std::ptr::null_mut(), mode)
             };
             assert!(!generated);
             assert_eq!(CANCELLED.take(), Some(cancelled));

@@ -126,8 +126,6 @@ pub struct CommandServices {
     pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
     /// `GetRustSharedServices()`: the shared table.
     pub shared: &'static Services,
-    /// `_shift_pressed`.
-    pub shift_pressed: extern "C" fn() -> bool,
 }
 
 impl CommandServices {
@@ -209,8 +207,6 @@ pub(crate) use crate::services_assert::shared;
 #[derive(Clone, Copy)]
 pub struct Services {
     // Tables of other owners.
-    /// `GetRustCommandPostServices`: the command post table.
-    pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
     /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
     /// native static-init cycles.
     pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
@@ -245,58 +241,21 @@ pub struct Services {
     /// The variables of `rev.h`: a record constant for the process, read through
     /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
     pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
-    // Map reads and writes.
-    /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
-    pub apply_foundation:
-        extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
     // Pools.
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
     /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
     pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
     // NewGRF files and callbacks.
-    /// `target->data = source->data`: the native assignment, which counts the owners.
-    pub sound_data_assign:
-        extern "C" fn(*mut crate::sound_type::SoundEntry, *const crate::sound_type::SoundEntry),
-    /// `std::uninitialized_value_construct_n(first, count)`: the entries `_sounds.insert` adds.
-    pub sound_entries_construct: extern "C" fn(*mut crate::sound_type::SoundEntry, usize),
-    /// `std::destroy_n(first, count)`: the entries `_sounds.clear` ends.
-    pub sound_entries_destroy: extern "C" fn(*mut crate::sound_type::SoundEntry, usize),
-    /// `std::uninitialized_move_n(source, count, target)`, then `std::destroy_n(source,
-    /// count)`: the entries `_sounds` moves as it grows.
-    pub sound_entries_relocate: extern "C" fn(
-        *mut crate::sound_type::SoundEntry,
-        *mut crate::sound_type::SoundEntry,
-        usize,
-    ),
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     // Native library operations.
-    /// `SetCurrentThreadName(name)`, then `CrashLog::InitThread()`: `StartNewThread`'s first
-    /// statements on the new thread. Growth record: the platform's thread leaves, which retire
-    /// with #1523.
-    pub init_thread: extern "C" fn(ByteSpan),
-    /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
-    pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
     /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
     pub network_client_info: extern "C" fn(u32) -> *mut c_void,
     /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
     pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `Utf8StringLength`.
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
-    // Presentation: sound, dirty marks and cost animation.
-    /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
-    pub cost_animation: extern "C" fn(i32, i32, i32, i64),
-    /// `MarkTileDirtyByTile` with the default bridge offset.
-    pub mark_dirty: extern "C" fn(u32),
-    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
-    pub mark_dirty_height: extern "C" fn(u32, i32),
-    /// `SndPlayTileFx(sound, tile)`.
-    pub play_sound: extern "C" fn(u32, u16),
-    /// `PlayTileSound(file, sound_id, tile)`.
-    pub play_tile_sound: extern "C" fn(*const crate::newgrf::GRFFile, u16, u32),
-    /// `MarkWholeScreenDirty`.
-    pub screen_dirty: extern "C" fn(),
     // Fatal and diagnostic paths.
     /// Native `std::bad_variant_access` of `std::get`; it does not return.
     pub bad_variant_access: extern "C" fn(),
@@ -378,7 +337,6 @@ crate::abi::layouts! {
         infrastructure_dirty,
         landscape_commands,
         shared,
-        shift_pressed,
     };
     "OpenTTDCommandCostServices" ["probe"] => crate::services::CommandCostServices {
         add,
@@ -402,7 +360,6 @@ crate::abi::layouts! {
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
         // Tables of other owners.
-        command_post,
         company_identity,
         map,
         movement,
@@ -419,30 +376,15 @@ crate::abi::layouts! {
         set_local_company_id,
         // Game state, read as values.
         revision,
-        // Map reads and writes.
-        apply_foundation,
         // Pools.
         station_pool,
         vehicle_pool,
         // NewGRF files and callbacks.
-        sound_data_assign,
-        sound_entries_construct,
-        sound_entries_destroy,
-        sound_entries_relocate,
         sprite_groups,
         // Native library operations.
-        init_thread,
-        kdtree_partition,
         network_client_info,
         string_data,
         utf8_length,
-        // Presentation: sound, dirty marks and cost animation.
-        cost_animation,
-        mark_dirty,
-        mark_dirty_height,
-        play_sound,
-        play_tile_sound,
-        screen_dirty,
         // Fatal and diagnostic paths.
         bad_variant_access,
         fatal_error,
@@ -461,21 +403,11 @@ crate::abi::layouts! {
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture() -> Services {
-    extern "C" fn tile(_: u32) {}
-    extern "C" fn tile_offset(_: u32, _: i32) {}
-    extern "C" fn play_sound(_: u32, _: u16) {}
-    extern "C" fn apply_foundation(
-        _: crate::slope_type::Foundation,
-        slope: crate::slope_type::Slope,
-    ) -> FoundationSlope {
-        FoundationSlope { z: 0, slope }
-    }
     extern "C" fn local_company() -> u8 {
         u8::MAX
     }
     Services {
         // Tables of other owners.
-        command_post: crate::test_tables::unreachable0,
         company_identity: crate::test_kit::no_companies,
         map: crate::map_func::fixture::statics(),
         movement: std::ptr::null(),
@@ -496,30 +428,15 @@ pub fn fixture() -> Services {
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
         revision: crate::test_tables::unreachable0,
-        // Map reads and writes.
-        apply_foundation,
         // Pools.
         station_pool: crate::test_tables::NO_STATIONS,
         vehicle_pool: crate::test_tables::NO_VEHICLES,
         // NewGRF files and callbacks.
-        sound_data_assign: crate::test_tables::unreachable2,
-        sound_entries_construct: crate::test_tables::unreachable2,
-        sound_entries_destroy: crate::test_tables::unreachable2,
-        sound_entries_relocate: crate::test_tables::unreachable3,
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
-        init_thread: crate::test_tables::unreachable1,
-        kdtree_partition: crate::test_tables::unreachable2,
         network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,
-        // Presentation: sound, dirty marks and cost animation.
-        cost_animation: crate::test_tables::unreachable4,
-        mark_dirty: tile,
-        mark_dirty_height: tile_offset,
-        play_sound,
-        play_tile_sound: crate::test_tables::unreachable3,
-        screen_dirty: crate::test_tables::unreachable0,
         // Fatal and diagnostic paths.
         bad_variant_access: crate::test_tables::unreachable0,
         fatal_error: crate::test_tables::unreachable2,
@@ -537,6 +454,14 @@ impl Cost<'_> {
     /// `CommandCost()`: a successful result of no cost.
     pub(crate) fn zero(self) {
         (self.1.zero)(self.0);
+    }
+    /// `success ? CommandCost() : CMD_ERROR`.
+    pub(crate) fn succeed_if(self, success: bool) {
+        if success {
+            self.zero();
+        } else {
+            crate::command_func::cmd_error(self);
+        }
     }
     /// `CommandCost(msg)`: an error with a message.
     pub(crate) fn error(self, msg: StringID) {

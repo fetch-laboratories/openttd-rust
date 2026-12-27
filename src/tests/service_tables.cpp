@@ -7,9 +7,11 @@
 #include "../rust/subsidy_table.h"
 #include "../rust/service_table_check.hpp"
 #include "../company_type.h"
+#include "../core/geometry_type.hpp"
 #include "../newgrf_text_type.h"
 #include "abi-visit-OpenTTDSubsidyServices.hpp"
 #include "../settings_type.h"
+#include "../rust/settings_ffi.h"
 #include "../rust/settings_table_ffi.h"
 #include "../rust/newgrf_vehicle_table.h"
 #include "../rust/landscape_command_ffi.h"
@@ -46,6 +48,11 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle) \
 	X(vehicle_cmd) \
 	X(vehiclelist) \
+	X(viewport) \
+	X(rust_window) \
+	X(window_openers) \
+	X(widget) \
+	X(window) \
 	X(engine) \
 	X(engine_capabilities) \
 	X(aircraft_cmd) \
@@ -54,6 +61,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(vehicle_services) \
 	X(ground_physics) \
 	X(company_adapter) \
+	X(crash_log) \
 	X(command_post) \
 	X(autoreplace_cmd) \
 	X(network_client) \
@@ -64,27 +72,29 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(network_dispatch) \
 	X(network_frame) \
 	X(network_lifecycle) \
+	X(network_survey) \
 	X(network_tcp) \
+	X(tcp_connect) \
 	X(packet) \
 	X(landscape) \
 	X(fios) \
 	X(genworld) \
 	X(gfxinit) \
 	X(session) \
-	X(social_integration) \
 	X(object_cmd) \
-	X(oldloader) \
 	X(subsidy) \
 	X(spritegroup) \
 	X(console) \
 	X(process) \
 	X(grf_loading) \
+	X(screenshot) \
 	X(settings) \
 	X(script_instance) \
 	X(script_scanner)
 #define OPENTTD_DECLARE_ABI_CHECK(unit) extern bool CheckAbi_##unit();
 OPENTTD_ABI_CHECKED_UNITS(OPENTTD_DECLARE_ABI_CHECK)
 #ifdef _WIN32
+OPENTTD_DECLARE_ABI_CHECK(gfx_layout_native)
 OPENTTD_DECLARE_ABI_CHECK(native_fontcache)
 #endif
 
@@ -93,6 +103,7 @@ TEST_CASE("Rust ABI - actual production callback tables are complete")
 #define OPENTTD_CHECK_ABI(unit) CHECK(CheckAbi_##unit());
 	OPENTTD_ABI_CHECKED_UNITS(OPENTTD_CHECK_ABI)
 #ifdef _WIN32
+	OPENTTD_CHECK_ABI(gfx_layout_native)
 	OPENTTD_CHECK_ABI(native_fontcache)
 #endif
 }

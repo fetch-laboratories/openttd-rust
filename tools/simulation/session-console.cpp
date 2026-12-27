@@ -5,6 +5,7 @@
 #include "console_internal.h"
 #include "console_func.h"
 #include "openttd.h"
+#include "progress.h"
 #include "company_base.h"
 #include "company_func.h"
 #include "core/backup_type.hpp"
@@ -15,6 +16,7 @@
 #include "timer/timer_game_tick.h"
 #include "saveload/saveload.h"
 #include "fios.h"
+#include "command-fixture.hpp"
 #include "storage-fixture.hpp"
 #include "newgrf_config.h"
 #include "misc_cmd.h"
@@ -39,13 +41,33 @@ template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
 template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
 #ifdef WITH_RUST
-#include "rust/clock_native.hpp"
+#include "clock-relay.hpp"
 #include "rust/script_core_ffi.h"
 #include "rust/script_host_ffi.h"
 #include "rust/script_instance_table.h"
+#include "rust/session_native.hpp"
+#include "rust/string_sink_ffi.h"
 #endif
 extern void MakeNewgameSettingsLive();
+#ifdef WITH_RUST
+extern "C" uint8_t openttd_test_safe_load(const OpenTTDSessionServices *, OpenTTDSessionFrame *, OpenTTDByteSpan filename, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory);
+extern "C" void openttd_test_save_load_error_message(OpenTTDRustStringSink sink, void *target);
+static bool SafeLoad(const std::string &filename, SaveLoadOperation fop, DetailedFileType dft, GameMode newgm, Subdirectory subdir, std::nullptr_t)
+{
+	OpenTTDSessionFrame frame;
+	bool result = openttd_test_safe_load(&GetRustSessionServices(), &frame, RustByteSpan(filename), fop, dft, newgm, subdir) != 0;
+	frame.Rethrow();
+	return result;
+}
+static EncodedString GetSaveLoadErrorMessage()
+{
+	std::string message;
+	openttd_test_save_load_error_message(RustStringAppend, &message);
+	return RustEncodedString(message);
+}
+#else
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
+#endif
 extern bool _in_modal_progress;
 static bool session_active = false;
 static int session_failure = 0, session_scans = 0;
@@ -331,7 +353,7 @@ static bool SessionScenario(std::span<std::string_view> args)
 		f.clear_limit = f.terraform_limit = f.tree_limit = f.build_object_limit = 0;
 	}
 	SessionObserve("before-normal"); StateGameLoop(); SessionSave(folder, "normal");
-	CmdPause(DoCommandFlag::Execute, PauseMode::Normal, true);
+	CommandProc<CMD_PAUSE>::Run(DoCommandFlag::Execute, PauseMode::Normal, true);
 	StateGameLoop(); SessionSave(folder, "paused");
 	_in_modal_progress = true; StateGameLoop(); SessionObserve("modal-paused");
 	_pause_mode = {}; StateGameLoop(); SessionObserve("modal"); _in_modal_progress = false;

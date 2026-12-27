@@ -990,16 +990,16 @@ protected:
 		for (const Town *t : _town_pool.Iterate()) {
 			/* Remap the town coordinate */
 			Point pt = this->RemapTile(TileX(t->xy), TileY(t->xy));
-			int x = pt.x - this->subscroll - (t->cache.sign.width_small >> 1);
+			int x = pt.x - this->subscroll - (t->cache.sign.base.width_small >> 1);
 			int y = pt.y + vertical_padding;
 
 			/* Check if the town sign is within bounds */
-			if (x + t->cache.sign.width_small > dpi->left &&
+			if (x + t->cache.sign.base.width_small > dpi->left &&
 					x < dpi->left + dpi->width &&
 					y + GetCharacterHeight(FS_SMALL) > dpi->top &&
 					y < dpi->top + dpi->height) {
 				/* And draw it. */
-				DrawString(x, x + t->cache.sign.width_small, y, GetString(STR_SMALLMAP_TOWN, t->index));
+				DrawString(x, x + t->cache.sign.base.width_small, y, GetString(STR_SMALLMAP_TOWN, t->index));
 			}
 		}
 	}
@@ -1911,16 +1911,16 @@ int SmallMapWindow::map_height_limit = -1;
  *       Both children should be both horizontally and vertically resizable and horizontally fillable.
  *       The bar should have a minimal size with a zero-size legends display. Child padding is not supported.
  */
-class NWidgetSmallmapDisplay : public NWidgetContainer {
+class NWidgetSmallmapDisplay : public NWidgetCustom<NWidgetContainer> {
 	const SmallMapWindow *smallmap_window = nullptr; ///< Window manager instance.
 public:
-	NWidgetSmallmapDisplay() : NWidgetContainer(NWID_VERTICAL) {}
+	NWidgetSmallmapDisplay() : NWidgetCustom(NWID_VERTICAL) {}
 
 	void SetupSmallestSize(Window *w) override
 	{
 		assert(this->children.size() == 2);
-		NWidgetBase *display = this->children.front().get();
-		NWidgetBase *bar = this->children.back().get();
+		NWidgetBase *display = this->children.front();
+		NWidgetBase *bar = this->children.back();
 
 		display->SetupSmallestSize(w);
 		bar->SetupSmallestSize(w);
@@ -1944,8 +1944,8 @@ public:
 		this->current_y = given_height;
 
 		assert(this->children.size() == 2);
-		NWidgetBase *display = this->children.front().get();
-		NWidgetBase *bar = this->children.back().get();
+		NWidgetBase *display = this->children.front();
+		NWidgetBase *bar = this->children.back();
 
 		if (sizing == ST_SMALLEST) {
 			this->smallest_x = given_width;
@@ -2067,28 +2067,11 @@ void ShowSmallMap()
 	AllocateWindowDescFront<SmallMapWindow>(_smallmap_desc, 0);
 }
 
-/**
- * Scrolls the main window to given coordinates.
- * @param x x coordinate
- * @param y y coordinate
- * @param z z coordinate; -1 to scroll to terrain height
- * @param instant scroll instantly (meaningful only when smooth_scrolling is active)
- * @return did the viewport position change?
- */
-bool ScrollMainWindowTo(int x, int y, int z, bool instant)
+/** Center the small map on the current center of the viewport, if it is open. */
+void CenterSmallMapOnCurrentPos()
 {
-	bool res = ScrollWindowTo(x, y, z, GetMainWindow(), instant);
-
-	/* If a user scrolls to a tile (via what way what so ever) and already is on
-	 * that tile (e.g.: pressed twice), move the smallmap to that location,
-	 * so you directly see where you are on the smallmap. */
-
-	if (res) return res;
-
 	SmallMapWindow *w = dynamic_cast<SmallMapWindow*>(FindWindowById(WC_SMALLMAP, 0));
 	if (w != nullptr) w->SmallMapCenterOnCurrentPos();
-
-	return res;
 }
 
 /**

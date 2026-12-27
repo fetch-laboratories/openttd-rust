@@ -10,6 +10,9 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+# What an adapter that includes resolver-order.hpp wraps.
+RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo")
+
 
 def link_target(build: Path) -> str:
     """The game the tree links: the Rust build's, else the original's."""
@@ -60,7 +63,8 @@ def console_adapter(
         if command is None:
             raise RuntimeError(f"not a compile command: {compile_args[0]}")
         command, compile_env = probe.cached(command, env, directory)
-        subprocess.run(command, cwd=directory, env=compile_env, check=True)
+        folder_of = probe.compile_folder(command, directory)
+        subprocess.run(command, cwd=folder_of, env=compile_env, check=True)
         return folder / f"openttd-{kind}"
     # Preflight's adapter build (#1072) needs CI's diagnostics and symbol
     # resolution, not debug info: dropping it leaves both unchanged.
@@ -68,7 +72,8 @@ def console_adapter(
     if checking:
         compile_args.append("-g0")
     compile_args, compile_env = probe.cached(compile_args, env, directory)
-    subprocess.run(compile_args, cwd=directory, env=compile_env, check=True)
+    folder_of = probe.compile_folder(compile_args, directory) if checking else directory
+    subprocess.run(compile_args, cwd=folder_of, env=compile_env, check=True)
     target = link_target(build)
     link_args = link_line(build, env)
     binary = folder / f"openttd-{kind}"

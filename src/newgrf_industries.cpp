@@ -37,21 +37,6 @@
 	return openttd_rust_industry_variable(&this->context, this->ro.CommonState(), variable, parameter, &available, &GetIndustryResolverServices());
 }
 
-/* virtual */ uint32_t IndustriesScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_industry_resolver_random(&this->context);
-}
-
-/* virtual */ uint32_t IndustriesScopeResolver::GetRandomTriggers() const
-{
-	return 0;
-}
-
-/* virtual */ void IndustriesScopeResolver::StorePSA(uint pos, int32_t value)
-{
-	openttd_rust_storage_industry(&GetRustSharedServices(), &this->context, pos, value);
-}
-
 /**
  * Constructor of the industries resolver.
  * @param tile %Tile owned by the industry.

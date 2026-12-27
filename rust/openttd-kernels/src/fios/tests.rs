@@ -4,6 +4,7 @@
 use super::*;
 use crate::fileio_func::fixture::{TestSearchPaths, tar_entry};
 use crate::fileio_func::tar;
+use crate::screenshot::set_screenshot_format;
 use crate::tcp_content_type::ContentType;
 use crate::test_kit::{TestDir, leak};
 use std::path::Path;
@@ -19,18 +20,6 @@ fn bytes(span: ByteSpan) -> Vec<u8> {
     unsafe { span.bytes() }.to_vec()
 }
 
-extern "C" fn is_root(path: ByteSpan) -> u8 {
-    u8::from(bytes(path) == b"/")
-}
-extern "C" fn is_hidden_file(path: ByteSpan) -> u8 {
-    let path = bytes(path);
-    u8::from(path.rsplit(|&c| c == PATHSEPCHAR).next().unwrap()[0] == b'.')
-}
-#[expect(unsafe_code, reason = "the caller's live list")]
-extern "C" fn get_drives(file_list: *mut c_void) {
-    // SAFETY: `fios_get_file_list` passes its list, and the name is live.
-    unsafe { openttd_rust_file_list_add_drive(&mut *file_list.cast(), ByteSpan::of(b"D:")) };
-}
 extern "C" fn os_string_compare(_: ByteSpan, _: ByteSpan) -> i32 {
     0
 }
@@ -55,11 +44,7 @@ fn install() {
             ..crate::string_func::Services::TEST_TABLE
         }));
         openttd_rust_fios_bind(leak(Services {
-            fios_get_drives: get_drives,
-            fios_is_hidden_file: is_hidden_file,
-            fios_is_root: is_root,
             personal_dir: ByteSpan::of(b".openttd"),
-            with_png: 1,
         }));
     }
 }
@@ -80,11 +65,21 @@ fn titles(items: &[FiosItem]) -> Vec<(FiosType, String)> {
         .collect()
 }
 
-/// The list of the kind for the purpose, with directories.
+/// The list of the kind for the purpose, with directories but without the drives, which are the
+/// last items and those of this machine.
 fn list(kind: AbstractFileType, fop: SaveLoadOperation) -> Vec<(FiosType, String)> {
     let mut items = FiosItems::new();
     build_file_list(&mut items, kind, fop, true);
-    titles(&items)
+    let mut items = titles(&items);
+    let drives = items
+        .iter()
+        .rev()
+        .take_while(|item| item.0 == FiosType::FIOS_TYPE_DRIVE)
+        .count();
+    // Not `assert_eq`: a failure shows nothing of the machine.
+    assert!((drives != 0) == cfg!(windows), "only Windows has drives");
+    items.truncate(items.len() - drives);
+    items
 }
 
 /// Set the time of the file that is `seconds` and `nanoseconds` after 1970.
@@ -117,19 +112,19 @@ fn the_lists_of_the_window() {
         dir.write(name, b"");
     }
     let parent = (FiosType::FIOS_TYPE_PARENT, "..".to_owned());
-    let drive = (FiosType::FIOS_TYPE_DRIVE, "D:".to_owned());
     let folder = |name| (FiosType::FIOS_TYPE_DIR, native(name));
     let item = |r#type, title: &str| (r#type, title.to_owned());
 
-    assert_eq!(
-        list(AbstractFileType::FT_SAVEGAME, SAVE),
-        [
-            parent.clone(),
-            folder(".openttd/"),
-            item(FiosType::FIOS_TYPE_FILE, "a.sav"),
-            drive.clone(),
-        ]
-    );
+    // On Windows the name says nothing of whether a folder is hidden.
+    let mut expected = vec![
+        parent.clone(),
+        folder(".openttd/"),
+        item(FiosType::FIOS_TYPE_FILE, "a.sav"),
+    ];
+    if cfg!(windows) {
+        expected.insert(1, folder(".hidden/"));
+    }
+    assert_eq!(list(AbstractFileType::FT_SAVEGAME, SAVE), expected);
     let scenario = item(FiosType::FIOS_TYPE_SCENARIO, "a.scn");
     let folders = [folder("heightmap/"), folder("more/")];
     assert_eq!(
@@ -137,7 +132,7 @@ fn the_lists_of_the_window() {
         [
             &[parent.clone()][..],
             &folders,
-            &[scenario.clone(), drive.clone()],
+            std::slice::from_ref(&scenario)
         ]
         .concat()
     );
@@ -153,7 +148,6 @@ fn the_lists_of_the_window() {
             ),
             scenario,
             item(FiosType::FIOS_TYPE_SCENARIO, "c.scn"),
-            drive.clone(),
         ]
     );
 
@@ -174,21 +168,20 @@ fn the_lists_of_the_window() {
             parent.clone(),
             item(FiosType::FIOS_TYPE_JSON, "Named town"),
             item(FiosType::FIOS_TYPE_JSON, "town.json"),
-            drive.clone(),
         ]
     );
-    assert_eq!(list(AbstractFileType::FT_TOWN_DATA, SAVE), [parent, drive]);
+    assert_eq!(list(AbstractFileType::FT_TOWN_DATA, SAVE), [parent]);
 
-    let picture = tar_entry("dir/map.png", b'0', b"");
+    let picture = tar_entry("dir/map.bmp", b'0', b"");
     for (folder, tar, r#type) in [
-        ("scenario/heightmap/", "in.tar", FiosType::FIOS_TYPE_PNG),
+        ("scenario/heightmap/", "in.tar", FiosType::FIOS_TYPE_BMP),
         ("scenario/", "out.tar", FiosType::FIOS_TYPE_INVALID),
     ] {
         let path = dir.write(&native(&format!("{folder}{tar}")), &picture);
         assert!(tar::add_file(Subdirectory::SCENARIO_DIR, &path));
         // The list has a file by the name of its tar, without the folder.
-        let name = native(&format!("{tar}/dir/map.png"));
-        let found = fios_get_heightmap_list_callback(LOAD, name.as_bytes(), b".PNG");
+        let name = native(&format!("{tar}/dir/map.bmp"));
+        let found = fios_get_heightmap_list_callback(LOAD, name.as_bytes(), b".BMP");
         assert_eq!(found.0, r#type);
     }
 }
@@ -292,8 +285,9 @@ fn a_file_name_gets_its_extension_once() {
     assert!(fios_browse_to(set, native("/s/").as_bytes()));
     made(fios_make_savegame_name(b"a.SAV"), "/s/a.SAV");
     made(fios_make_savegame_name(b"a.b"), "/s/a.b.sav");
-    made(fios_make_heightmap_name(b"a.Png", b"png"), "/s/a.Png");
-    made(fios_make_heightmap_name(b"a", b"png"), "/s/a.png");
+    set_screenshot_format(b"bmp");
+    made(fios_make_heightmap_name(b"a.Bmp"), "/s/a.Bmp");
+    made(fios_make_heightmap_name(b"a"), "/s/a.bmp");
     crate::session::set_game_mode(GameMode::GM_EDITOR);
     made(fios_make_savegame_name(b"a.sav"), "/s/a.sav.scn");
 }
@@ -446,4 +440,21 @@ fn a_rescan_keeps_the_scenarios() {
     // The checksum of "other", by `md5sum`.
     let other = 0x795f_3202_b17c_b6bc_3d4b_771d_8c6c_9eaf_u128.to_be_bytes();
     assert_eq!(found(&content(0, other), true), Some(second));
+}
+
+/// What the system says of this machine's folders, without a value in a failure.
+#[test]
+fn the_system_knows_its_root_and_its_free_space() {
+    let (root, folder): (&[u8], &[u8]) = if cfg!(windows) {
+        (b"C:\\", b"C:\\a")
+    } else {
+        (b"/", b"/a")
+    };
+    assert!(system::fios_is_root(root));
+    assert!(!system::fios_is_root(folder));
+    let dir = TestDir::new();
+    let path = fs2ottd(dir.path().as_os_str());
+    assert!(system::fios_get_disk_free_space(&path).is_some());
+    let missing = fs2ottd(dir.path().join("missing").as_os_str());
+    assert!(system::fios_get_disk_free_space(&missing).is_none());
 }

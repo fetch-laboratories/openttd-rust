@@ -500,28 +500,6 @@ pub(crate) unsafe fn house_get_random_triggers(
         )
     }
 }
-/// `HouseScopeResolver::GetRandomBits`, for the C++ scope's override.
-///
-/// # Safety
-/// As [`house_get_random_bits`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_random_bits(
-    s: &ResolverServices,
-    scope: *const HouseScope,
-) -> u32 {
-    unsafe { house_get_random_bits(s, scope) }
-}
-/// `HouseScopeResolver::GetRandomTriggers`, for the C++ scope's override.
-///
-/// # Safety
-/// As [`house_get_random_bits`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_random_triggers(
-    s: &ResolverServices,
-    scope: *const HouseScope,
-) -> u32 {
-    unsafe { house_get_random_triggers(s, scope) }
-}
 /// Activate a search around a central tile, looking for houses that fit the requested
 /// characteristics (`GetDistanceFromNearbyHouse`). `parameter` bits 0..5 are the radius
 /// of the search and bits 6..7 the search type: 0 = houseID, 1 = classID, 2 = grfID.

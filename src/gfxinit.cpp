@@ -10,12 +10,14 @@
 #include "stdafx.h"
 #include "debug.h"
 #include "newgrf.h"
-#include "gfx_layout.h"
 #include "gfx_func.h"
 #include "blitter/factory.hpp"
+#include "network/network.h"
 #include "network/network_func.h"
 #include "video/video_driver.hpp"
+#include "viewport_func.h"
 #include "window_func.h"
+#include "window_gui.h"
 #include "zoom_type.h"
 #include "rust/gfxinit_table.h"
 #include "rust/newgrf_loading_ffi.h"
@@ -30,17 +32,14 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
 	.blitter_autodetected = &_blitter_autodetected,
 	.clear_system_sprites = []() noexcept { VideoDriver::GetInstance()->ClearSystemSprites(); },
-	.font_zoom = reinterpret_cast<const int8_t *>(&_font_zoom),
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
-	.gui_scale = &_gui_scale,
+	.has_video_driver = []() noexcept -> uint8_t { return VideoDriver::GetInstance() != nullptr; },
 	.network_after_newgrf_scan = []() noexcept { NetworkAfterNewGRFScan(); },
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
-	.reinit_all_windows = []() noexcept { ReInitAllWindows(false); },
-	.reset_layout_cache = [](uint8_t size) noexcept { Layouter::ResetFontCache(static_cast<FontSize>(size)); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
-	.support8bpp = &_support8bpp,
-	.update_cursor_size = []() noexcept { UpdateCursorSize(); },
+	.undraw_chat_message = []() noexcept { if (_networking) NetworkUndrawChatMessage(); },
+	.use_system_cursor = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->UseSystemCursor(); },
 };
 /* Bound before main, as -h lists the base sets while the command line is read. */
 [[maybe_unused]] static const bool _rust_gfxinit_bound = (openttd_rust_gfxinit_bind(&_rust_gfxinit_services), true);

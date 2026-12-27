@@ -20,6 +20,7 @@ enum TrackBits : uint8_t;
 enum Track : uint8_t;
 enum Foundation : uint8_t;
 enum DiagDirection : uint8_t;
+enum Direction : uint8_t;
 enum class Roadside : uint8_t;
 enum RoadBits : uint8_t;
 enum RoadType : uint8_t;
@@ -38,17 +39,10 @@ struct OpenTTDRailCommandServices;
 struct OpenTTDTrainServices;
 struct OpenTTDRoadLeaves;
 struct OpenTTDAircraftLeaves;
-struct OpenTTDWaterGroundServices {
-	const OpenTTDAircraftLeaves *aircraft;
-	const OpenTTDCommandServices *commands;
-	const OpenTTDCompanyServices *company; ///< Current-company exchange.
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDRailCommandServices *rail_commands;
-	const OpenTTDRoadLeaves *road;
-	const OpenTTDTrainServices *train;
-	const OpenTTDVehicleServices *vehicles;
-	OpenTTDWaterRegions *(*water_regions)() noexcept OPENTTD_SERVICE_DEFAULT(water_regions);
-};
+/** The table (abi-table-water_ground.h) is defined only where C++ fills or checks it. */
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
-extern "C" void openttd_rust_clear_square(uint32_t, const OpenTTDSharedServices *);
+extern "C" {
+int32_t openttd_rust_apply_foundation_to_slope(Foundation, Slope *);
+uint8_t openttd_rust_is_watered_tile(uint32_t, Direction);
+}
 #endif /* RUST_GROUND_FFI_H */

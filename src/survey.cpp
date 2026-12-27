@@ -11,7 +11,6 @@
 
 #include "survey.h"
 
-#include "settings_table.h"
 #include "network/network.h"
 #include "rev.h"
 #include "settings_type.h"
@@ -39,11 +38,6 @@
 #ifdef WITH_FONTCONFIG
 #	include <fontconfig/fontconfig.h>
 #endif /* WITH_FONTCONFIG */
-#ifdef WITH_PNG
-	/* pngconf.h, included by png.h doesn't like something in the
-	 * freetype headers. As such it's not alphabetically sorted. */
-#	include <png.h>
-#endif /* WITH_PNG */
 #ifdef WITH_FREETYPE
 #	include <ft2build.h>
 #	include FT_FREETYPE_H
@@ -72,73 +66,8 @@
 
 #include "safeguards.h"
 
-/**
- * List of all the generic setting tables.
- *
- * There are a few tables that are special and not processed like the rest:
- * - _currency_settings
- * - _misc_settings
- * - _company_settings
- * - _win32_settings
- * As such, they are not part of this list.
- */
-static auto &GenericSettingTables()
-{
-	static const SettingTable _generic_setting_tables[] = {
-		_difficulty_settings,
-		_economy_settings,
-		_game_settings,
-		_gui_settings,
-		_linkgraph_settings,
-		_locale_settings,
-		_multimedia_settings,
-		_network_settings,
-		_news_display_settings,
-		_pathfinding_settings,
-		_script_settings,
-		_world_settings,
-	};
-	return _generic_setting_tables;
-}
-
-/**
- * Convert a settings table to JSON.
- *
- * @param survey The JSON object.
- * @param table The settings table to convert.
- * @param object The object to get the settings from.
- * @param skip_if_default If true, skip any settings that are on their default value.
- */
-static void SurveySettingsTable(JsonRef survey, const SettingTable &table, void *object, bool skip_if_default)
-{
-	for (auto &desc : table) {
-		const SettingDesc *sd = GetSettingDesc(desc);
-		/* Skip any old settings we no longer save/load. */
-		if (!SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)) continue;
-
-		const auto &name = sd->GetName();
-		if (skip_if_default && sd->IsDefaultValue(object)) continue;
-		survey[name] = sd->FormatValue(object);
-	}
-}
-
-/**
- * Convert settings to JSON.
- *
- * @param survey The JSON object.
- */
-void SurveySettings(JsonRef survey, bool skip_if_default)
-{
-	SurveySettingsTable(survey, _misc_settings, nullptr, skip_if_default);
-#if defined(_WIN32) && !defined(DEDICATED)
-	SurveySettingsTable(survey, _win32_settings, nullptr, skip_if_default);
-#endif
-	for (auto &table : GenericSettingTables()) {
-		SurveySettingsTable(survey, table, &_settings_game, skip_if_default);
-	}
-	SurveySettingsTable(survey, _currency_settings, &GetCustomCurrency(), skip_if_default);
-	SurveySettingsTable(survey, _company_settings, &_settings_client.company, skip_if_default);
-}
+/** Convert settings to JSON; skip_if_default leaves out any settings that are on their default value. */
+void SurveySettings(JsonRef survey, bool skip_if_default) { openttd_rust_survey_settings(survey.Get(), skip_if_default); }
 
 /**
  * Convert compiler information to JSON.
@@ -209,8 +138,9 @@ void SurveyGameSession(JsonRef survey)
 {
 	survey["id"] = GetSavegameId();
 	survey["seconds"] = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - _game_session_stats.start_time).count();
-	if (_game_session_stats.savegame_size.has_value()) {
-		survey["savegame_size"] = _game_session_stats.savegame_size.value();
+	size_t savegame_size;
+	if (openttd_rust_savegame_size(&savegame_size) != 0) {
+		survey["savegame_size"] = savegame_size;
 	}
 }
 
@@ -308,16 +238,6 @@ void SurveyGameScript(JsonRef survey)
 }
 
 /**
- * Writes the gamelog data to the buffer.
- *
- * @param survey The JSON object.
- */
-void SurveyGamelog(JsonRef survey)
-{
-	openttd_rust_survey_gamelog(survey.Get());
-}
-
-/**
  * Convert compiled libraries information to JSON.
  *
  * @param survey The JSON object.
@@ -363,10 +283,6 @@ void SurveyLibraries(JsonRef survey)
 	survey["lzo"] = lzo_version_string();
 #endif
 
-#ifdef WITH_PNG
-	survey["png"] = png_get_libpng_ver(nullptr);
-#endif /* WITH_PNG */
-
 #ifdef WITH_SDL2
 	SDL_version sdl2_v;
 	SDL_GetVersion(&sdl2_v);
@@ -395,14 +311,11 @@ void SurveyPlugins(JsonRef survey)
 }
 
 /**
- * Change the bytes of memory into a textual version rounded up to the biggest unit.
+ * Convert information of the operating system to JSON.
  *
- * For example, 16751108096 would become 16 GiB.
- *
- * @param survey The JSON object to set to the textual representation.
- * @param memory The bytes of memory.
+ * @param survey The JSON object.
  */
-void SurveyMemoryToText(JsonRef survey, uint64_t memory)
+void SurveyOS(JsonRef survey)
 {
-	openttd_rust_survey_memory_to_text(survey.Get(), memory);
+	openttd_rust_survey_os(survey.Get());
 }

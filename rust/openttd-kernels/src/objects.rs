@@ -20,6 +20,7 @@
 //! and stores through an address at the original's point and holds no reference across a
 //! call, and no address is used after the deletion of its object.
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
 use crate::company_func::{current_company, set_current_company};
@@ -67,6 +68,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
 use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
@@ -345,6 +347,10 @@ fn dirty_town_authority(t: *const Town) {
 }
 
 impl<'a> Ctx<'a> {
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        Self::new(table(crate::command_post::tile_owners().objects))
+    }
     /// The context of the object table `s`.
     fn new(s: &'a ObjectServices) -> Self {
         Self {
@@ -621,7 +627,7 @@ pub(crate) fn build_object(
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
         }
-        (c.shared.mark_dirty)(t.base());
+        mark_tile_dirty_by_tile(c.shared, t);
     }
 
     inc_type_count(r#type);
@@ -654,7 +660,7 @@ fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
         // We encode the company HQ size in the animation state.
         let map = c.map();
         map.set_animation_frame(t, map.get_animation_frame(t).wrapping_add(1));
-        (c.shared.mark_dirty)(t.base());
+        mark_tile_dirty_by_tile(c.shared, t);
     }
     crate::witness::hit(crate::witness::OBJECT_HQ_GROW);
 }
@@ -753,57 +759,34 @@ pub unsafe extern "C" fn openttd_rust_object_colours(
     update_object_colours(unsafe { &*s }, c, c.index());
 }
 
+/// Arguments of `CmdBuildObject`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildObject {
+    /// tile where the object will be located
+    pub(crate) tile: TileIndex,
+    /// the object type to build
+    pub(crate) r#type: ObjectType,
+    /// the view for the object
+    pub(crate) view: u8,
+}
+
+/// Arguments of `CmdBuildObjectArea`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildObjectArea {
+    /// end tile of area dragging
+    pub(crate) tile: TileIndex,
+    /// start tile of area dragging
+    pub(crate) start_tile: TileIndex,
+    /// the object type to build
+    pub(crate) r#type: ObjectType,
+    /// the view for the object
+    pub(crate) view: u8,
+    /// Whether to use the Orthogonal (0) or Diagonal (1) iterator.
+    pub(crate) diagonal: bool,
+}
+
 crate::abi::shared_records! {
     fn abi_record;
-    /// Arguments of `CmdBuildObject`, in command order.
-    #[derive(Clone, Copy)]
-    "OpenTTDCmdBuildObject" ["object"] => pub struct CmdBuildObject {
-        /// tile where the object will be located
-        pub tile: TileIndex,
-        /// the object type to build
-        pub r#type: ObjectType,
-        /// the view for the object
-        pub view: u8,
-    }
-    /// Arguments of `CmdBuildObjectArea`, in command order.
-    #[derive(Clone, Copy)]
-    "OpenTTDCmdBuildObjectArea" ["object"] => pub struct CmdBuildObjectArea {
-        /// end tile of area dragging
-        pub tile: TileIndex,
-        /// start tile of area dragging
-        pub start_tile: TileIndex,
-        /// the object type to build
-        pub r#type: ObjectType,
-        /// the view for the object
-        pub view: u8,
-        /// Whether to use the Orthogonal (0) or Diagonal (1) iterator.
-        pub diagonal: bool,
-    }
-    /// The command results `CmdBuildObject` fills: its own and those of the commands it
-    /// calls.
-    #[derive(Clone, Copy)]
-    "OpenTTDBuildObjectCosts" ["object"] => pub struct BuildObjectCosts {
-        /// The command's result.
-        pub out: *mut CommandCost => "OpenTTDCommandCost *",
-        /// The result of a called command or check.
-        pub tmp: *mut CommandCost => "OpenTTDCommandCost *",
-        /// The result of a check inside a called body.
-        pub aux: *mut CommandCost => "OpenTTDCommandCost *",
-    }
-    /// The command results `CmdBuildObjectArea` fills.
-    #[derive(Clone, Copy)]
-    "OpenTTDBuildObjectAreaCosts" ["object"] => pub struct BuildObjectAreaCosts {
-        /// The command's result.
-        pub out: *mut CommandCost => "OpenTTDCommandCost *",
-        /// `ret`, the result of each `CMD_BUILD_OBJECT`.
-        pub ret: *mut CommandCost => "OpenTTDCommandCost *",
-        /// The result of a command or check inside `CmdBuildObject`.
-        pub tmp: *mut CommandCost => "OpenTTDCommandCost *",
-        /// The result of a check inside a body `CmdBuildObject` calls.
-        pub aux: *mut CommandCost => "OpenTTDCommandCost *",
-        /// `last_error`.
-        pub last: *mut CommandCost => "OpenTTDCommandCost *",
-    }
     /// `ObjectScopeResolver`'s members: the object scope of an `ObjectResolverObject`.
     #[derive(Clone, Copy)]
     "OpenTTDObjectScope" ["object_scope"] => pub struct ObjectScope {
@@ -847,17 +830,6 @@ struct Costs<'a> {
     aux: Cost<'a>,
 }
 
-impl<'a> Costs<'a> {
-    /// The results of the record `costs`.
-    fn of(c: Ctx<'a>, costs: &BuildObjectCosts) -> Self {
-        Self {
-            out: c.cost(costs.out),
-            tmp: c.cost(costs.tmp),
-            aux: c.cost(costs.aux),
-        }
-    }
-}
-
 /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`, into `out`.
 fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
     crate::landscape_cmd::clear_command(c.commands(), out.0, tile, flags);
@@ -866,7 +838,25 @@ fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileI
 command_args!(CMD_BUILD_OBJECT_AREA: CmdBuildObjectArea {
     tile, start_tile, r#type, view, diagonal,
 });
+
+impl PostedCommand for CmdBuildObjectArea {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        with_costs(out.1, |[ret, tmp, aux, last]| {
+            let called = Costs { out: ret, tmp, aux };
+            cmd_build_object_area(Ctx::of_tables(), out, last, called, flags, self);
+        });
+    }
+}
+
 command_args!(CMD_BUILD_OBJECT: CmdBuildObject { tile, r#type, view });
+
+impl PostedCommand for CmdBuildObject {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        with_costs(out.1, |[tmp, aux]| {
+            cmd_build_object(Ctx::of_tables(), Costs { out, tmp, aux }, flags, self);
+        });
+    }
+}
 
 /// `CmdBuildObject`: build an object object. `flags` is the type of operation; the result is
 /// the cost of this operation or an error.
@@ -1183,29 +1173,6 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     crate::witness::hit(crate::witness::OBJECT_BUILD_COMMAND);
 }
 
-/// `CmdBuildObject`, for the native command facade.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live records"
-)]
-pub unsafe extern "C" fn openttd_rust_object_build_command(
-    s: *const ObjectServices,
-    costs: *const BuildObjectCosts,
-    flags: u16,
-    args: *const CmdBuildObject,
-) {
-    // SAFETY: The caller passes the installed table, its live results and its arguments.
-    let (s, costs, args) = unsafe { (&*s, &*costs, &*args) };
-    let c = Ctx::new(s);
-    cmd_build_object(
-        c,
-        Costs::of(c, costs),
-        DoCommandFlags::from_base(flags),
-        args,
-    );
-}
-
 /// `Command<CMD_BUILD_OBJECT>::Do(flags, tile, type, view)`, into `costs.out`.
 fn build_object_do(
     c: Ctx<'_>,
@@ -1221,14 +1188,17 @@ fn build_object_do(
 }
 
 /// `CmdBuildObjectArea`: construct multiple objects in an area. `flags` is the operation to
-/// conduct; the result is the cost of this operation or an error.
+/// conduct; the result, in `cost`, is the cost of this operation or an error. `called` takes
+/// the results of each `CMD_BUILD_OBJECT`.
 #[expect(
     unsafe_code,
     reason = "field-sized loads and stores of a live spec (the module contract)"
 )]
 fn cmd_build_object_area(
     c: Ctx<'_>,
-    costs: &BuildObjectAreaCosts,
+    cost: Cost<'_>,
+    last_error: Cost<'_>,
+    called: Costs<'_>,
     flags: DoCommandFlags,
     args: &CmdBuildObjectArea,
 ) {
@@ -1240,14 +1210,7 @@ fn cmd_build_object_area(
         diagonal,
     } = *args;
     let map = c.map();
-    let cost = c.cost(costs.out);
-    let ret = c.cost(costs.ret);
-    let last_error = c.cost(costs.last);
-    let called = Costs {
-        out: ret,
-        tmp: c.cost(costs.tmp),
-        aux: c.cost(costs.aux),
-    };
+    let ret = called.out;
     if start_tile >= map.types.count() {
         return cost.error(StringID::INVALID_STRING_ID);
     }
@@ -1326,23 +1289,6 @@ fn cmd_build_object_area(
         cost.take(last_error);
     }
     crate::witness::hit(crate::witness::OBJECT_AREA);
-}
-
-/// `CmdBuildObjectArea`, for the native command facade.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live records"
-)]
-pub unsafe extern "C" fn openttd_rust_object_build_area(
-    s: *const ObjectServices,
-    costs: *const BuildObjectAreaCosts,
-    flags: u16,
-    args: *const CmdBuildObjectArea,
-) {
-    // SAFETY: The caller passes the installed table, its live results and its arguments.
-    let (s, costs, args) = unsafe { (&*s, &*costs, &*args) };
-    cmd_build_object_area(Ctx::new(s), costs, DoCommandFlags::from_base(flags), args);
 }
 
 /// `GetFoundation_Object`.

@@ -38,6 +38,7 @@ use crate::slope_type::Foundation;
 use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::track_type::TrackBits;
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
 
 /// `CheckBuildAbove_Clear`: can always build above clear tiles.
@@ -107,7 +108,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         ClearGround::CLEAR_GRASS,
         if crate::genworld::generating() { 3 } else { 0 },
     );
-    (s.mark_dirty)(tile.base());
+    mark_tile_dirty_by_tile(s, tile);
     if remove {
         // SAFETY: the native getter supplies the process-lifetime station table.
         unsafe { crate::station_cmd::remove_docking_tile((s.station_commands)(), tile) };
@@ -117,16 +118,8 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
     // SAFETY: the table addresses the current serialized map's region owner; no region
     // borrow crosses a leaf.
     unsafe {
-        crate::water_regions::invalidate_water_region(&mut *(water.water_regions)(), s, tile);
+        crate::water_regions::invalidate_water_region(&mut *water.regions(), s, tile);
     }
-}
-
-/// # Safety
-/// The table and its native map services stay live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_clear_square(tile: u32, s: *const Services) {
-    // SAFETY: the caller's contract.
-    do_clear_square(TileIndex::from_base(tile), unsafe { &*s });
 }
 
 /// Landscape branch witnesses, also hit by the water and station loops.
@@ -225,7 +218,7 @@ impl<'a> TileLoop<'a> {
         tile + self.world.dimensions.tile_offs_by_diag_dir(dir)
     }
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s().mark_dirty)(tile.base());
+        mark_tile_dirty_by_tile(self.s(), tile);
     }
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
         self.world
@@ -836,12 +829,8 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
                     hit(Witness::RoadWorkStart);
 
                     if c.sound_ambient() {
-                        (s.play_sound)(
-                            tile.base(),
-                            u16::from(
-                                crate::sound_type::SoundFx::SND_21_ROAD_WORKS.to_underlying(),
-                            ),
-                        );
+                        let sound = crate::sound_type::SoundFx::SND_21_ROAD_WORKS.into();
+                        crate::sound::snd_play_tile_fx(s, sound, tile);
                     }
                     let _ = crate::effect::create_effect_vehicle_above(
                         (w.dimensions.tile_x(tile) * crate::tile_type::TILE_SIZE + 7) as i32,

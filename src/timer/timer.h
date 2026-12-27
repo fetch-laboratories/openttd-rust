@@ -22,7 +22,6 @@ template <typename TTimerType>
 class BaseTimer {
 public:
 	using TPeriod = typename TTimerType::TPeriod;
-	using TElapsed = typename TTimerType::TElapsed;
 	using TStorage = typename TTimerType::TStorage;
 
 	/**
@@ -48,11 +47,7 @@ public:
 
 	TPeriod period; ///< The period of the timer.
 	TStorage storage = {}; ///< The storage of the timer.
-	[[no_unique_address]] std::conditional_t<IsRustGameClock<TTimerType>, RustClockBinding, RustEmptyClockBinding> clock_binding{};
-
-protected:
-	virtual void Elapsed(TElapsed delta) = 0;
-	friend class TimerManager<TTimerType>;
+	std::conditional_t<IsRustGameClock<TTimerType>, RustClockBinding, RustTimerBinding> clock_binding{}; ///< What Rust calls the timer through.
 };
 
 /**
@@ -61,8 +56,6 @@ protected:
  * The callback receives how many times the timer has fired since the last time it fired.
  * It will always try to fire every interval, but in times of severe stress it might be late.
  *
- * Each Timer-type needs to implement the Elapsed() method, and call the callback if needed.
- *
  * Setting the period to zero disables the interval. It can be reenabled at any time by
  * calling SetInterval() with a non-zero period.
  */
@@ -70,7 +63,6 @@ template <typename TTimerType>
 class IntervalTimer : public BaseTimer<TTimerType> {
 public:
 	using TPeriod = typename TTimerType::TPeriod;
-	using TElapsed = typename TTimerType::TElapsed;
 
 	/**
 	 * Create a new interval timer.
@@ -84,9 +76,13 @@ public:
 	{
 		if constexpr (IsRustGameClock<TTimerType>) {
 			RustClockBind(*this, {[](const void *context, void *) noexcept {
-				const_cast<IntervalTimer *>(static_cast<const IntervalTimer *>(context))->Elapsed(1);
+				static_cast<const IntervalTimer *>(context)->callback(1);
 				return uint8_t{1};
 			}, this}, nullptr);
+		} else {
+			this->clock_binding = {[](const void *timer, uint32_t count, void *exception) noexcept {
+				return RustTimerCallback(exception, [&] { static_cast<const IntervalTimer *>(static_cast<const BaseTimer<TTimerType> *>(timer))->callback(count); });
+			}, nullptr};
 		}
 	}
 
@@ -109,8 +105,6 @@ public:
 
 private:
 	std::function<void(uint)> callback;
-
-	void Elapsed(TElapsed count) override;
 };
 
 /**
@@ -119,9 +113,9 @@ private:
  */
 template <typename TTimerType>
 class TimeoutTimer : public BaseTimer<TTimerType> {
+	static_assert(!std::is_same_v<TTimerType, TimerGameRealtime>, "Rust's real time clock has no timeouts: nothing uses one");
 public:
 	using TPeriod = typename TTimerType::TPeriod;
-	using TElapsed = typename TTimerType::TElapsed;
 
 	/**
 	 * Create a new timeout timer.
@@ -139,9 +133,13 @@ public:
 	{
 		if constexpr (IsRustGameClock<TTimerType>) {
 			RustClockBind(*this, {[](const void *context, void *) noexcept {
-				const_cast<TimeoutTimer *>(static_cast<const TimeoutTimer *>(context))->Elapsed(1);
+				static_cast<const TimeoutTimer *>(context)->callback();
 				return uint8_t{1};
 			}, this}, &this->fired);
+		} else {
+			this->clock_binding = {[](const void *timer, uint32_t, void *exception) noexcept {
+				return RustTimerCallback(exception, [&] { static_cast<const TimeoutTimer *>(static_cast<const BaseTimer<TTimerType> *>(timer))->callback(); });
+			}, &this->fired};
 		}
 	}
 
@@ -190,8 +188,6 @@ public:
 
 private:
 	std::function<void()> callback;
-
-	void Elapsed(TElapsed count) override;
 };
 
 #include "../rust/clock_registration.hpp"

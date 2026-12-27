@@ -287,6 +287,14 @@ impl World<'_> {
         if t < tile2 { t } else { tile2 }
     }
 
+    /// `GetWaterTileRandomBits`: get the random bits of the water tile. Requires
+    /// `IsTileType(t, MP_WATER)`.
+    #[inline]
+    pub(crate) fn get_water_tile_random_bits(&self, t: TileIndex) -> u8 {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_WATER));
+        Self::byte(self.types.m4(t))
+    }
+
     /// `IsLock`: is there a lock on a given water tile?
     #[inline]
     pub(crate) fn is_lock(&self, t: TileIndex) -> bool {

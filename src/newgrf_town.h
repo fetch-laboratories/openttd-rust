@@ -32,7 +32,6 @@ struct TownScopeResolver : public ScopeResolver {
 	TownScopeResolver(ResolverObject &ro, Town *t, bool readonly);
 
 	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
-	void StorePSA(uint reg, int32_t value) override;
 };
 
 /** Resolver of town properties. */

@@ -9,7 +9,6 @@
 
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter};
-#[cfg(test)]
 use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::group_type::GroupID;
 use crate::order_type::DestinationID;
@@ -76,7 +75,6 @@ impl CommandArg for VehicleListIdentifier {
         self.index.write(w);
     }
 }
-#[cfg(test)]
 impl ReadArg<'_> for VehicleListIdentifier {
     const TYPE: &'static str = "VehicleListIdentifier";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {

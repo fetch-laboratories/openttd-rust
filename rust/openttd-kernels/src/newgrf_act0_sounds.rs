@@ -35,7 +35,6 @@ pub(crate) fn sound_effect_change_info(
     if first == last {
         return Ok(ret);
     }
-    let shared = grffile.shared();
 
     if grffile.sound_offset() == 0 {
         grf_msg!(1, "SoundEffectChangeInfo: No effects defined, skipping");
@@ -81,7 +80,7 @@ pub(crate) fn sound_effect_change_info(
                     let old_sound = get_sound(orig_sound);
 
                     // Literally copy the data of the new sound over the original
-                    old_sound.assign(shared, 0, sound);
+                    old_sound.assign(0, sound);
                 }
             }
 

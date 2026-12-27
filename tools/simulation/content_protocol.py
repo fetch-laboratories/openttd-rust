@@ -3,7 +3,8 @@
 A scripted TCP content server and HTTP mirror on loopback replace the live content
 service. Both record every request; the console adapter records callbacks, state and
 errors. Inputs are synthesized here, so no third-party content is fetched or stored.
-Addresses and listening sockets are observed on the same run.
+Transfers with redirects, errors and an untrusted certificate, a survey, and addresses and
+listening sockets are observed on the same run; every server is this scenario's own.
 """
 
 import gzip
@@ -13,15 +14,17 @@ import io
 import json
 import re
 import socket
+import ssl
 import struct
+import subprocess
 import tarfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import core, network_protocol, newgrf_loading
-from .console_adapter import console_adapter
+from . import core, newgrf_loading
+from .console_adapter import RESOLVER_ORDER, console_adapter
 
 NAME = "content-protocol"
 
@@ -350,27 +353,70 @@ class ContentServer:
 CASES = core.ROOT / "rust/openttd-kernels/src/address/cases.txt"
 
 
+def agent(value: str | None) -> str:
+    """The user agent without the revision, in which the two builds differ."""
+    return re.sub(r"^OpenTTD/\S+$", "OpenTTD/<revision>", value or "-")
+
+
+class Replies(http.server.BaseHTTPRequestHandler):
+    """How the scenario's HTTP server answers."""
+
+    protocol_version = "HTTP/1.0"
+
+    def reply(self, status: int, body: bytes, length: int | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body) if length is None else length))
+        self.end_headers()
+        self.wfile.write(body)
+        self.wfile.flush()
+
+    def fetch(self) -> None:
+        """The transfers of the `fetch` steps."""
+        _, _, kind, *rest = self.path.split("/")
+        if kind == "redirect" and rest[0] != "0":
+            self.send_response(302)
+            self.send_header("Location", f"/fetch/redirect/{int(rest[0]) - 1}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif kind == "short":
+            self.reply(200, b"0123456789", 100)
+        elif kind.isdigit():
+            self.reply(int(kind), b"error")
+        else:
+            self.reply(200, b"arrived")
+
+
+def mirror_line(cid: int, url: str, size: int | str | None = None) -> str:
+    """The mirror's answer for one content."""
+    return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
+
+
 def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
-    def line(cid: int, url: str, size: int | str | None = None) -> str:
-        return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
-
-    class Mirror(http.server.BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.0"
-
+    class Mirror(Replies):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
             pass
 
-        def reply(self, status: int, body: bytes, length: int | None = None) -> None:
-            self.send_response(status)
-            self.send_header(
-                "Content-Length", str(len(body) if length is None else length)
+        def note(self) -> None:
+            """What the server sees of a request."""
+            headers = " ".join(
+                f"{name}={self.headers.get(name, '-')}"
+                for name in ("Content-Type", "Accept")
             )
-            self.end_headers()
-            self.wfile.write(body)
-            self.wfile.flush()
+            log.append(
+                f"request {self.command} {self.path} {self.request_version} "
+                f"{headers} agent={agent(self.headers.get('User-Agent'))}"
+            )
 
         def do_POST(self) -> None:
+            self.note()
             body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/survey":
+                # A survey names the time and the machine, so only its form is kept.
+                log.append(f"survey {sorted(json.loads(body))}")
+                return self.reply(200, b"")
+            if self.path.startswith("/fetch/"):
+                log.append(f"fetch {body.decode()!r}")
+                return self.fetch()
             log.append(f"post {body.decode()!r}")
             ids = [int(i) for i in body.split()]
             port = cast(http.server.HTTPServer, self.server).server_port
@@ -378,15 +424,18 @@ def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
             if ids in ([121], [128]):
                 return self.reply(500, b"")
             lines = {
-                120: line(120, f"{files}/s120.tar.gz"),
-                122: line(122, "ottd://fallback"),
-                123: line(123, f"{files}/stall/s123.tar.gz"),
-                125: line(125, f"{files}/s125.tar.gz", "abc"),
-                126: line(126, f"{files}/s126tar"),
+                120: mirror_line(120, f"{files}/s120.tar.gz"),
+                122: mirror_line(122, "ottd://fallback"),
+                123: mirror_line(123, f"{files}/stall/s123.tar.gz"),
+                125: mirror_line(125, f"{files}/s125.tar.gz", "abc"),
+                126: mirror_line(126, f"{files}/s126tar"),
             }
             self.reply(200, "".join(lines[i] for i in ids if i in lines).encode())
 
         def do_GET(self) -> None:
+            self.note()
+            if self.path.startswith("/fetch/"):
+                return self.fetch()
             log.append(f"get {self.path}")
             name = self.path.rsplit("/", 1)[-1]
             data = FILES[int(name[1:4])]
@@ -488,7 +537,34 @@ STEPS = [
     "state",
     "clear",
     "state",
+    # Transfers: the last redirect libcurl follows and the first it does not, errors of the
+    # server and the connection, and a certificate nobody trusts.
+    "fetch HTTP /fetch/redirect/5",
+    "fetch HTTP /fetch/redirect/6",
+    "fetch HTTP /fetch/404",
+    "fetch HTTP /fetch/429",
+    "fetch HTTP /fetch/short",
+    "fetch CLOSED /fetch/closed",
+    "fetch HTTPS /fetch/secure",
+    "fetch HTTP /fetch/form a=1",
+    "fetch HTTP /fetch/json {1}",
+    "survey",
     "addresses",
+    # Connecting: a server that refuses, and a name with two addresses of which one refuses.
+    "mark",
+    "env OTTD_CONTENT_SERVER_CS REFUSED",
+    "connect",
+    "wait fail 1",
+    "env OTTD_CONTENT_SERVER_CS NAMED",
+    "connect",
+    "wait connect 1",
+    "close",
+    "wait disconnect 1",
+    # Queries: no server, a full one, and an invite code asked for twice while the Game
+    # Coordinator refuses.
+    "query REFUSED 1",
+    "query FULL 1",
+    "query CODE 2",
 ]
 
 
@@ -531,9 +607,10 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    """The lines on lookups and listening, for the run that has the steps."""
+    """The lines on transfers, lookups, listening and connecting, for the run that has the
+    steps."""
     probed = "content_protocol" in scenario and "console" in scenario
-    return ["-d", "net=3"] if probed else []
+    return ["-d", "net=9"] if probed else []
 
 
 def installed_states(trace: list[str]) -> dict[int, str]:
@@ -559,29 +636,32 @@ INSTALLED_STATES = {
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    """The console with `getaddrinfo` wrapped, so that no resolver finishes before
-    the game thread has stored `Status::Resolving` (#693). That race is the
-    original connecter's, so the wrapper goes when #730 ports it."""
-    if reason := network_protocol.connecter_differs():
-        raise RuntimeError(
-            f"{NAME} orders the original connecter's threads, and {reason}: remove "
-            "the getaddrinfo wrapper with the port of the connecter (#730)"
-        )
     return console_adapter(
         build,
         folder,
         env,
         core.ROOT / "tools/simulation/content_protocol-console.cpp",
         "content_protocol",
-        wraps=("getaddrinfo",),
+        wraps=RESOLVER_ORDER,
     )
 
 
-def observe(run: Run, server: ContentServer, mirror: list[str]) -> list[str]:
-    """Ordered callbacks, state, errors and requests; HTTP chunk sizes become totals."""
+def observe(
+    run: Run, server: ContentServer, mirror: list[str], ports: dict[int, str]
+) -> list[str]:
+    """Ordered callbacks, state, errors and requests; HTTP chunk sizes become totals, and
+    this run's ports the names of what listens there."""
+    log = [
+        re.sub(
+            r":(\d+)\b",
+            lambda m: f":<{ports[int(m[1])]}>" if int(m[1]) in ports else m[0],
+            line,
+        )
+        for line in run["log"]
+    ]
     lines = [
         line
-        for line in run["log"]
+        for line in log
         if line.startswith("CONTENT ") or "[tcp/content]" in line or "integer" in line
     ]
     totals: dict[str, int] = {}
@@ -594,27 +674,57 @@ def observe(run: Run, server: ContentServer, mirror: list[str]) -> list[str]:
             continue
         trace.append(line)
     trace += [f"bytes {cid} {total}" for cid, total in sorted(totals.items())]
+    # Lines of the worker thread have no order to those of the game's, so each kind has its own.
     trace += [
         line
         for pattern in LINES
-        for line in run["log"]
+        for line in log
         if re.match(r"dbg: \[net:\d\] " + pattern, line)
     ]
-    trace += [line for line in run["log"] if line.startswith("ADDRESS ")]
+    trace += [line for line in log if line.startswith("ADDRESS ")]
     return trace + server.log + mirror
 
 
 # The kinds of debug lines the trace takes.
 LINES = (
+    # The sizes of a transfer's parts follow the transport.
+    r"HTTP (?!callback: \d+ bytes)",
+    r"(Using certificate|No certificate)",
     r"(getaddrinfo|Could not|Listening|Setting|Failed to get)",
     r"(Detected broadcast|  \d+\) )",
+    r"Survey: ",
+    # The connecter's own, from the game's thread and the resolver's.
+    r"(\S+ (resolved in:|did not resolve)|- |Attempting to connect|Connected to|Timeout)",
+    r"(NetworkQueryServer|Query::|Coordinator::)",
 )
 
 
 REQUIRED = (
+    "CONTENT fetched /fetch/redirect/5 done 7",
+    "CONTENT fetched /fetch/redirect/6 failed 0",
+    "CONTENT fetched /fetch/404 failed 0",
+    "CONTENT fetched /fetch/429 failed 0",
+    "CONTENT fetched /fetch/short failed 10",
+    "CONTENT fetched /fetch/closed failed 0",
+    "CONTENT fetched /fetch/secure failed 0",
+    "secure handshake refused",
+    "CONTENT fetched /fetch/form done 7",
+    "CONTENT fetched /fetch/json done 7",
+    "fetch 'a=1'",
+    "fetch '{1}'",
+    "dbg: [net:1] Survey: survey results sent",
     "dbg: [net:3] Detected broadcast addresses:",
     "dbg: [net:3] Listening on 127.0.0.1:0 (IPv4)",
     "CONTENT event connect true",
+    "CONTENT event connect false",
+    "dbg: [net:1] Could not connect to 127.0.0.1:<refused> (IPv4): Connection refused",
+    "dbg: [net:6] - [::1]:<server> (IPv6)",
+    "dbg: [net:3] Connected to localhost:<server>",
+    "dbg: [net:5] - using 127.0.0.1:<server> (IPv4)",
+    "CONTENT queried REFUSED status=0",
+    "CONTENT queried FULL status=2",
+    "CONTENT queried CODE status=0",
+    "dbg: [net:9] Coordinator::SendConnectToClient(+content574)",
     "CONTENT event complete 120",
     "get /files/s120.tar.gz",
     "get /files/stall/s123.tar.gz",
@@ -629,6 +739,85 @@ REQUIRED = (
 )
 
 
+def certificate(folder: Path) -> ssl.SSLContext:
+    """A context with a certificate made here, which no store of the system trusts."""
+    folder.mkdir(parents=True, exist_ok=True)
+    key, cert = folder / "key.pem", folder / "cert.pem"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"]
+        + ["-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"]
+        + ["-keyout", str(key), "-out", str(cert)],
+        check=True,
+        capture_output=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    return context
+
+
+class SecureServer:
+    """A server whose handshake every client that checks certificates breaks off."""
+
+    def __init__(self, context: ssl.SSLContext) -> None:
+        self.context = context
+        self.log: list[str] = []
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.listener.accept()
+            except OSError:
+                return
+            conn.settimeout(10)
+            try:
+                with self.context.wrap_socket(conn, server_side=True) as secure:
+                    if data := secure.recv(65536):
+                        self.log.append(f"secure request {data[:20]!r}")
+            except OSError:
+                self.log.append("secure handshake refused")
+
+    def close(self) -> None:
+        """End the server; its log is complete afterwards."""
+        # Closing alone does not wake the thread that waits for a client.
+        self.listener.shutdown(socket.SHUT_RDWR)
+        self.thread.join(timeout=30)
+        self.listener.close()
+        if self.thread.is_alive():
+            raise RuntimeError("the secure server does not end")
+
+
+class FullServer:
+    """A game server that answers a query with `PACKET_SERVER_FULL`."""
+
+    def __init__(self) -> None:
+        self.log: list[str] = []
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self) -> None:
+        try:
+            conn, _ = self.listener.accept()
+        except OSError:
+            return
+        with conn:
+            conn.settimeout(10)
+            self.log.append(f"query {conn.recv(3).hex()}")
+            conn.sendall(packet(0))
+
+    def close(self) -> None:
+        """End the server; its log is complete afterwards."""
+        # Closing alone does not wake a thread that still waits for a client.
+        self.listener.shutdown(socket.SHUT_RDWR)
+        self.thread.join(timeout=30)
+        self.listener.close()
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "content_protocol" not in scenario:
         return scenario
@@ -636,6 +825,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     scenario = {**scenario, "save": str(source)}
     executables = job.prepared_console("content_protocol", adapter, folder)
+    context = certificate(folder)
     cases = [
         f"ADDRESS {line}"
         for line in CASES.read_text().splitlines()
@@ -649,6 +839,12 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             ("127.0.0.1", 0), mirror_handler(mirror)
         )
         httpd.daemon_threads = True
+        secure = SecureServer(context)
+        # Bound but not listening: the port refuses, and nobody else can take it.
+        closed = socket.socket()
+        closed.bind(("127.0.0.1", 0))
+        refused = closed.getsockname()[1]
+        full = FullServer()
         address = f"http://127.0.0.1:{httpd.server_address[1]}"
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
@@ -666,7 +862,17 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                     **job.env,
                     "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{server.port}",
                     "OTTD_CONTENT_MIRROR_URI": address + "/mirror",
+                    "OTTD_SURVEY_URI": address + "/survey",
                     "CONTENT_PROBE_CASES": str(CASES),
+                    "CONTENT_PROBE_CLOSED": f"http://127.0.0.1:{refused}",
+                    "CONTENT_PROBE_CODE": "+content574",
+                    "CONTENT_PROBE_FULL": f"127.0.0.1:{full.port}",
+                    "CONTENT_PROBE_HTTP": address,
+                    "CONTENT_PROBE_HTTPS": f"https://127.0.0.1:{secure.port}",
+                    "CONTENT_PROBE_NAMED": f"localhost:{server.port}",
+                    "CONTENT_PROBE_REFUSED": f"127.0.0.1:{refused}",
+                    "OTTD_COORDINATOR_CS": f"127.0.0.1:{refused}",
+                    "OTTD_STUN_CS": f"127.0.0.1:{refused}",
                 },
                 False,
                 # The original HTTP queue requires its native HttpThread worker.
@@ -676,7 +882,11 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             httpd.shutdown()
             httpd.server_close()
             server.close()
-        traces[role] = observe(run, server, mirror)
+            secure.close()
+            full.close()
+            closed.close()
+        ports = {server.port: "server", refused: "refused", full.port: "full"}
+        traces[role] = observe(run, server, mirror + secure.log + full.log, ports)
         # Successful scenario directories are removed by the shared runner.
         (job.out / f"{NAME}-{role}-trace.json").write_text(
             json.dumps(traces[role], indent=2) + "\n"

@@ -5,7 +5,6 @@
 #include "landscape_generation_ffi.h"
 #include "ground_ffi.h"
 #include "road_command_services.h"
-#include "heightmap_services.hpp"
 #include <exception>
 #include <optional>
 OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandContext *) noexcept;
@@ -18,10 +17,5 @@ static_assert(sizeof(RustGenerationLoop) <= sizeof(OpenTTDGenerationLoopStorage)
 static_assert(alignof(RustGenerationLoop) <= alignof(OpenTTDGenerationLoopStorage));
 struct OpenTTDGenerationFrame {
 	std::exception_ptr cancellation;
-};
-
-struct OpenTTDLandscapeGenerationCall {
-	OpenTTDGenerationFrame frame;
-	RustHeightmapInput heightmap;
 };
 #endif /* RUST_LANDSCAPE_GENERATION_FRAME_HPP */

@@ -237,6 +237,30 @@ class CaseNameTests(unittest.TestCase):
         self.assertEqual(found, [])
         self.assertIn("Vehicle maintenance consumed native ABI", cases)
 
+    def test_a_bundled_library_case_counts_only_as_a_case(self) -> None:
+        library = "src/3rdparty/lib/tests"
+        files = {
+            f"base:{library}/CMakeLists.txt": "add_test_files(\n    a.cpp\n)\n",
+            f"base:{library}/a.cpp": 'TEST_CASE("Library case")\n',
+        }
+
+        def git(command: str, *args: str) -> str:
+            if command == "show":
+                return files[args[0]]
+            return "\n".join(name.removeprefix("base:") for name in files)
+
+        inventory: hi.NativeInventory = {
+            "native_sources": [],
+            "native_tests": [],
+            "native_targets": [],
+        }
+        with (
+            patch.object(hi, "git", git),
+            patch.object(hi, "native_inventory", return_value=inventory),
+        ):
+            cases = hi.native_cases("base")
+        self.assertEqual(cases, ({"Library case": f"{library}/a.cpp"}, []))
+
 
 class ReplacementTests(unittest.TestCase):
     # This existing production test checks the unchanged Monocypher vectors,
@@ -362,12 +386,12 @@ mod tests {
             )
 
     def test_only_a_dropped_target_may_go_without_a_replacement(self) -> None:
-        """The archive keeps the browser build's link-only target, and its loss
-        excuses no other (ADR 0044)."""
-        dropped = "WASM::WASM"
+        """The archive keeps the targets of the browser and macOS builds, and their
+        loss excuses no other (ADR 0044)."""
         base = copy.deepcopy(RECORDED)
-        self.assertIn(dropped, base["native_targets"])
-        self.assertNotIn(dropped, TREE["native_targets"])
+        for dropped in ("WASM::WASM", "Iconv::Iconv"):
+            self.assertIn(dropped, base["native_targets"])
+            self.assertNotIn(dropped, TREE["native_targets"])
         for lost in (None, "openttd_rust_abi"):
             tree = copy.deepcopy(TREE)
             tree["comparisons"] = copy.deepcopy(RECORDED["comparisons"])

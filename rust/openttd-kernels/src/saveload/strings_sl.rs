@@ -149,7 +149,7 @@ impl RustChunkHandler for NameChunkHandler {
     chunk!(b"NAME", CH_READONLY);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             if index as usize >= NUM_OLD_STRINGS {
                 return Err(corrupt("Invalid old name index"));
             }
@@ -227,7 +227,7 @@ mod tests {
     /// replaced. Other string IDs give an empty name.
     #[test]
     fn old_names_are_converted_by_version() {
-        let mut codec = TestCodec::new(SaveLoadVersion(36));
+        let codec = TestCodec::new(SaveLoadVersion(36));
         initialize_old_names();
         let cell = [
             b'A', 0xA4, 0xA6, 0xA8, 0xB4, 0xB8, 0xBC, 0xBD, 0xBE, 0x01, 0xE9, 0, b'Z',
@@ -243,56 +243,10 @@ mod tests {
         .collect();
         assert_eq!(copy_from_old_name(old_name(2)), expected.as_bytes());
         assert_eq!(copy_from_old_name(StringID::from_base(2)), b"");
-        codec.set_version(SaveLoadVersion(37));
+        crate::saveload::set_version(SaveLoadVersion(37));
         // An invalid byte is skipped and an unprintable character replaced.
         with_old_names(|names| names[3] = vec![b'a', 0xFF, 0x01, b'b']);
         assert_eq!(copy_from_old_name(old_name(3)), b"a?b");
-        reset_old_names();
-    }
-}
-
-#[cfg(test)]
-mod conversion_tests {
-    use super::super::test_codec::TestCodec;
-    use super::super::{OpenTTDSaveLoadServices, SaveLoadVersion, VarType, VarTypes, write_value};
-    use super::{initialize_old_names, reset_old_names, with_old_names};
-    use std::ffi::c_void;
-
-    /// `std::string::resize` over a `Vec<u8>` the test owns.
-    #[allow(unsafe_code, reason = "the test's string and the codec's output slot")]
-    extern "C" fn resize(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool {
-        // SAFETY: The test passes its `Vec<u8>` and the codec its output slot.
-        unsafe {
-            let string = &mut *ptr.cast::<Vec<u8>>();
-            string.resize(length, 0);
-            *data = string.as_mut_ptr();
-        }
-        true
-    }
-
-    /// An `SLE_VAR_NAME` value is a custom name's string ID: the codec converts the name it
-    /// names and stores it into the native string, resized to the converted length.
-    #[test]
-    fn old_name_value_is_copied_into_the_string() {
-        let codec = TestCodec::new(SaveLoadVersion(36));
-        initialize_old_names();
-        with_old_names(|names| names[5] = vec![b'N', 0xA4, b'1', 0]);
-        let services = OpenTTDSaveLoadServices {
-            string_resize: resize,
-            ..codec.services()
-        };
-        let mut string = b"previous".to_vec();
-        let id = (15 << 11) | 5;
-        assert_eq!(
-            write_value(
-                &services,
-                (&raw mut string).cast(),
-                VarType::from(VarTypes::SLE_VAR_NAME),
-                i64::from(id),
-            ),
-            Ok(())
-        );
-        assert_eq!(string, "N\u{20AC}1".as_bytes());
         reset_old_names();
     }
 }

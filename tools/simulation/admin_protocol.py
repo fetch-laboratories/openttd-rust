@@ -6,7 +6,8 @@ socket when this scenario is written, so every expectation is the original's.
 A plain game client of the same build joins, founds a company and quits, and a
 first-party Game Script answers admin-port events. Packets, connection states,
 the server's admin debug lines and the client's chat log are compared per step.
-No console C++ is added: the server is driven by RCON and its standard input.
+The server is driven by RCON and its standard input; both games are those of
+`network-protocol-loopback`, whose console orders the client's resolver.
 """
 
 import datetime
@@ -26,8 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer
-from .network_protocol import Peer, StepExpired, clean_up, sanitizer_environment
+from . import core, multiplayer, network_protocol
+from .network_protocol import Peer, StepExpired, clean_up
 
 NAME = "admin-protocol"
 HOST = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
@@ -372,6 +373,8 @@ def write_config(folder: Path, binary: Path, network: dict[str, str]) -> None:
     settings = {
         "gui": {"threaded_saves": "false"},
         "game_creation": {"map_x": "6", "map_y": "6"},
+        # So that `start_ai` is refused.
+        "ai": {"ai_in_multiplayer": "false"},
         "network": {"participate_survey": "no"} | network,
     }
     core.write_config(
@@ -381,31 +384,36 @@ def write_config(folder: Path, binary: Path, network: dict[str, str]) -> None:
     )
 
 
-def launch(
-    binary: Path, folder: Path, arguments: list[str], timeout: int, env: dict[str, str]
-) -> Peer:
+def start(
+    binary: Path,
+    folder: Path,
+    arguments: list[str],
+    env: dict[str, str],
+    output: int = subprocess.PIPE,
+) -> subprocess.Popen[str]:
+    """Start a game that writes to the file descriptor `output`, or to a pipe."""
     command = [str(binary), "-X", "-x", "-c", str(folder / "openttd.cfg"), "-snull"]
     command += ["-mnull", *arguments]
     (folder / "command.json").write_text(json.dumps(command))
-    process = subprocess.Popen(
+    return core.open_own_game(
         command,
-        cwd=folder,
-        env=env
+        folder,
+        env
         | {
             "HOME": str(folder),
             "XDG_DATA_HOME": str(folder / "data"),
             "XDG_CONFIG_HOME": str(folder / "config"),
             "XDG_CACHE_HOME": str(folder / "cache"),
             "SDL_VIDEODRIVER": "offscreen",
-        }
-        | sanitizer_environment(folder),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
+        },
+        output,
     )
-    return Peer(process, folder, timeout)
+
+
+def launch(
+    binary: Path, folder: Path, arguments: list[str], timeout: int, env: dict[str, str]
+) -> Peer:
+    return Peer(start(binary, folder, arguments, env), folder, timeout)
 
 
 def start_server(
@@ -443,6 +451,8 @@ def start_server(
     shutil.copytree(GAME, folder / "game/admin-protocol-game")
     (folder / "scripts").mkdir()
     (folder / "scripts/game_start.scr").write_text("pause\n")
+    for name, script in SERVER_SCRIPTS.items():
+        (folder / "scripts" / name).write_text(script)
     return launch(binary, folder, ["-D", "-G", str(SEED), "-d", "net=6"], timeout, env)
 
 
@@ -594,6 +604,7 @@ def session_steps(
     client_id = client_join(run, events)
     polls = poll(run, events, client_id)
     rcon_console(run)
+    server_commands(run)
     authorized_keys(run)
     chat(run, events, client_id)
     game_script(run, events)
@@ -692,6 +703,32 @@ def rcon_console(run: Session) -> None:
     run.record("rcon-console")
     run.quit(console)
     run.record("console-quit")
+
+
+# What a server's admin runs by RCON, each of whose lines is a packet. The last five are refused:
+# in multiplayer, by the settings, and on a dedicated server.
+SERVER_COMMANDS = (
+    "companies",
+    "list_cmds",
+    "dump_info railtypes",
+    "exec scripts/outer.scr",
+    "resetengines",
+    "start_ai",
+    "part",
+    "fps_wnd",
+    "reload_newgrfs",
+)
+SERVER_SCRIPTS = {
+    "outer.scr": 'echo "outer begins"\nexec scripts/inner.scr\necho "outer ends"\n',
+    "inner.scr": 'echo "inner returns"\nreturn\necho never\n',
+}
+
+
+def server_commands(run: Session) -> None:
+    """The output of commands that a remote console runs on the server."""
+    for command in SERVER_COMMANDS:
+        run.rcon(command)
+    run.record("server-commands")
 
 
 def authorized_keys(run: Session) -> None:
@@ -976,6 +1013,8 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "ping": ("ping:126*2",),
     "rcon-console": ("monitor:120", "monitor:125", "console:121"),
     "console-quit": ("console:closed",),
+    # The list of the commands, the rail types, and what the others print.
+    "server-commands": ("monitor:120*104", "monitor:125*9"),
     # A reply per add, remove and refusal, two lists' titles and one key.
     "authorized-keys": ("monitor:120*7", "monitor:125*6"),
     "chat": ("events:119",),
@@ -1151,12 +1190,15 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if not scenario.get("admin_protocol"):
         return scenario
     folder = job.out / NAME / "input"
+    executables = job.prepared_console(
+        "network_protocol", network_protocol.adapter, folder
+    )
     # Each session waits out a game month at the game's own speed, nearly idle, so the
     # two builds' sessions run side by side.
     with ThreadPoolExecutor(len(core.ROLES)) as pool:
         running = {
             role: pool.submit(
-                session, job.binaries[role], folder / role, job.timeout, job.env
+                session, executables[role], folder / role / "game", job.timeout, job.env
             )
             for role in core.ROLES
         }

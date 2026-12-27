@@ -18,7 +18,6 @@
 #include "train.h"
 #include "ship.h"
 #include "roadveh.h"
-#include "newgrf_sound.h"
 #include "tunnelbridge_map.h"
 #include "strings_func.h"
 #include "timer/timer_game_calendar.h"
@@ -50,7 +49,6 @@
 #include "rust/company_adapter.h"
 #include "rust/road_command_services.h"
 #include "rust/services_rail.h"
-#include "rust/services_viewport.h"
 
 #include "safeguards.h"
 
@@ -107,7 +105,7 @@ Foundation GetBridgeFoundation(Slope tileh, Axis axis)
  */
 bool HasBridgeFlatRamp(Slope tileh, Axis axis)
 {
-	return openttd_rust_bridge_flat_ramp(&GetRustSharedServices(), tileh, axis);
+	return openttd_rust_bridge_flat_ramp(tileh, axis) != 0;
 }
 
 /**
@@ -191,39 +189,6 @@ CommandCost CheckBridgeAvailability(BridgeType bridge_type, uint bridge_len, DoC
 	return cost;
 }
 
-
-/**
- * Build a Bridge
- * @param flags type of operation
- * @param tile_end end tile
- * @param tile_start start tile
- * @param transport_type transport type.
- * @param bridge_type bridge type (hi bh)
- * @param road_rail_type rail type or road types.
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, uint8_t road_rail_type)
-{
-	CommandCost cost;
-	openttd_rust_build_bridge(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), flags.base(), tile_end.base(), tile_start.base(), transport_type, bridge_type, road_rail_type);
-	return cost;
-}
-
-
-/**
- * Build Tunnel.
- * @param flags type of operation
- * @param start_tile start tile of tunnel
- * @param transport_type transport type
- * @param road_rail_type railtype or roadtype
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, TransportType transport_type, uint8_t road_rail_type)
-{
-	CommandCost cost;
-	openttd_rust_build_tunnel(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), flags.base(), start_tile.base(), transport_type, road_rail_type);
-	return cost;
-}
 
 /**
  * Draw a single pillar sprite.

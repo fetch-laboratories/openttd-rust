@@ -12,12 +12,12 @@
 #include "newgrf_airporttiles.h"
 #include "newgrf_badge.h"
 #include "newgrf_spritegroup.h"
-#include "newgrf_sound.h"
 #include "station_base.h"
 #include "water.h"
 #include "landscape.h"
 #include "company_base.h"
 #include "town.h"
+#include "viewport_func.h"
 #include "rust/airport_resolver_ffi.h"
 #include "rust/services_station.h"
 
@@ -40,11 +40,6 @@ StationGfx GetTranslatedAirportTileID(StationGfx gfx)
 /* virtual */ uint32_t AirportTileScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
 	return openttd_rust_airport_tile_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
-}
-
-/* virtual */ uint32_t AirportTileScopeResolver::GetRandomBits() const
-{
-	return openttd_rust_airport_tile_random_bits(&this->state);
 }
 
 /**

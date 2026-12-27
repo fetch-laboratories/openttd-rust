@@ -30,7 +30,6 @@ extern "C" {
 uint8_t openttd_rust_movement_enter(const OpenTTDMovementServices *, OpenTTDVehicle *, uint32_t, int32_t, int32_t);
 uint32_t openttd_rust_movement_track_status(const OpenTTDMovementServices *, uint32_t, TransportType, uint32_t, DiagDirection);
 int32_t openttd_rust_movement_pixel_z(const OpenTTDMovementServices *, int32_t, int32_t, bool);
-int32_t openttd_rust_movement_outside_z(const OpenTTDMovementServices *, int32_t, int32_t);
 OpenTTDFoundationSlope openttd_rust_movement_foundation_slope(const OpenTTDMovementServices *, uint32_t);
 Foundation openttd_rust_movement_foundation(const OpenTTDMovementServices *, uint32_t, Slope);
 Foundation openttd_rust_rail_foundation(Slope, TrackBits);

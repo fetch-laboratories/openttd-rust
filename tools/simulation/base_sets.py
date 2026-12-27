@@ -9,7 +9,6 @@ the game reports before it goes on to the title screen.
 
 import hashlib
 import re
-import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -410,18 +409,25 @@ def scenarios(_soak: bool) -> list[Scenario]:
     ]
 
 
-def corrupt_graphics(build: Path) -> dict[str, bytes]:
-    """The build's graphics set under another name, with one checksum changed."""
+def copy_graphics(build: Path, name: str, shortname: str) -> dict[str, bytes]:
+    """The files of the build's graphics set, under another name."""
     listing = next(iter(sorted((build / "baseset/opengfx").glob("*.obg"))))
     text = listing.read_text(encoding="utf-8")
-    text = re.sub(r"(?m)^name\s*=.*$", "name = corrupt graphics", text, count=1)
-    text = re.sub(r"(?m)^shortname\s*=.*$", "shortname = CGFX", text, count=1)
-    text = re.sub(
-        r"(?m)^(\S+\.grf\s*=\s*)[0-9a-fA-F]{32}", rf"\g<1>{WRONG}", text, count=1
-    )
+    text = re.sub(r"(?m)^name\s*=.*$", f"name = {name}", text, count=1)
+    text = re.sub(r"(?m)^shortname\s*=.*$", f"shortname = {shortname}", text, count=1)
     return {path.name: path.read_bytes() for path in listing.parent.glob("*.grf")} | {
         "copy.obg": text.encode()
     }
+
+
+def corrupt_graphics(build: Path) -> dict[str, bytes]:
+    """A copy of the build's graphics set with one checksum changed."""
+    copy = copy_graphics(build, "corrupt graphics", "CGFX")
+    text = copy["copy.obg"].decode()
+    text = re.sub(
+        r"(?m)^(\S+\.grf\s*=\s*)[0-9a-fA-F]{32}", rf"\g<1>{WRONG}", text, count=1
+    )
+    return copy | {"copy.obg": text.encode()}
 
 
 def use(case: Used, role: str, folder: Path, job: core.Job) -> tuple[int, list[str]]:
@@ -435,12 +441,13 @@ def use(case: Used, role: str, folder: Path, job: core.Job) -> tuple[int, list[s
         contents |= corrupt_graphics(job.builds[role])
     tree = {f"home/.{game}/baseset/{name}": data for name, data in contents.items()}
     files.lay_out(files.Case(case.name, (), tree), run, binary, game)
-    completed = subprocess.run(
+    completed = core.run_own_game(
         [
             str(binary),
             *("-c", str(run / "openttd.cfg"), "-snull", "-mnull", "-vnull:ticks=1"),
             *(case.option, case.name),
         ],
+        run,
         cwd=job.builds[role],
         env=job.env
         | {
@@ -448,9 +455,7 @@ def use(case: Used, role: str, folder: Path, job: core.Job) -> tuple[int, list[s
             "XDG_DATA_HOME": str(run / "data"),
             "XDG_CONFIG_HOME": str(run / "config"),
         },
-        capture_output=True,
         timeout=job.timeout,
-        check=False,
     )
     output = completed.stderr.decode(errors="surrogateescape")
     output = output.replace(str(run), "<RUN>").replace(f"/.{game}/", "/.openttd/")

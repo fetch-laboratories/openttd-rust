@@ -1390,38 +1390,6 @@ mod tests {
         }
     }
 
-    /// `ApplyFoundationToSlope` (`landscape.cpp`) for the foundations this
-    /// fixture's slopes reach: none, and an inclined one.
-    extern "C" fn apply_foundation(
-        f: crate::slope_type::Foundation,
-        slope: crate::slope_type::Slope,
-    ) -> crate::services::FoundationSlope {
-        use crate::slope_type::{Corner, Foundation, Slope};
-        let highest = || crate::slope_func::get_highest_slope_corner(slope, || unreachable!());
-        let z = i32::from(crate::slope_func::is_steep_slope(slope));
-        let slope = match f {
-            Foundation::FOUNDATION_NONE => {
-                return crate::services::FoundationSlope { z: 0, slope };
-            }
-            Foundation::FOUNDATION_INCLINED_X => {
-                if matches!(highest(), Corner::CORNER_W | Corner::CORNER_S) {
-                    Slope::SLOPE_SW
-                } else {
-                    Slope::SLOPE_NE
-                }
-            }
-            Foundation::FOUNDATION_INCLINED_Y => {
-                if matches!(highest(), Corner::CORNER_S | Corner::CORNER_E) {
-                    Slope::SLOPE_SE
-                } else {
-                    Slope::SLOPE_NW
-                }
-            }
-            _ => unreachable!("the fixture's slopes take no other foundation"),
-        };
-        crate::services::FoundationSlope { z, slope }
-    }
-
     /// The road type limit is charged once per accepted continuation, after the
     /// transient rejection, destination, junction and cost-limit checks: a second charge
     /// would add 200 to the accepted cost, a destination and the start pay none, and the
@@ -1445,9 +1413,7 @@ mod tests {
         // ROAD_X with its one-way bits.
         const ONE_WAY_X: u8 = 0b1010 | 0x20;
         for mode in [Rejected, Junction, Destination, MaxCost, Accepted, Startup] {
-            let s = road_services(40, |s| {
-                s.apply_foundation = apply_foundation;
-            });
+            let s = road_services(40, |_| {});
             let mut map = TestMap::new(6, 6);
             for t in [ROW + 3, ROW + 2, ROW + 1, ROW] {
                 road_tile(&mut map, t, ONE_WAY_X);

@@ -24,7 +24,7 @@
 ## Fidelity
 
 - The pinned original defines correct behavior over its whole reachable input domain, quirks included ([ADR 0002](adr/0002-original-game-is-the-specification.md)). Track known existing divergences as issues.
-- Add no guards, assertions, rejections or fatal paths absent from the original, and drop none it has (`tile + offset` is not `TileAdd`).
+- Add no guards, assertions, rejections or fatal paths absent from the original, and drop none it has (`tile + offset` is not `TileAdd`). Sole exception: an assertion about a borrow that only Rust has, in builds that assert (`assert_none_borrowed` in `window/rust_window.rs`).
 - Keep native error boxes and crash reasons on native fatal paths (do not use `panic!`/`unreachable!`/`assert!` in production; use `.expect("reason")` only for unreachable invariants the original cannot violate). A `switch` with `NOT_REACHED` stays a `match` taking the native unreachable path.
 - Match original operators and control flow: use `wrapping_*` or `as` casts where C++ wraps or truncates. Release builds keep `overflow-checks = true` and `panic = "abort"` to catch missing explicit wraps and may only back up operations that cannot overflow in the original.
 - Keep the exact RNG draw sequence (and widths) and every state write at its original observation point. Reads with no write, call or random draw between them may be reordered or shared.
@@ -62,7 +62,7 @@ Changed bodies call each callee through its single shared binding, even while a 
   - *Allowed:* the single shared typed field accessor of an unmoved C++ record (with a growth record naming the retiring owner), regardless of caller count. Multi-field or caller-shaped readers remain a fault.
 - **Rust→C++→Rust bounce:** a C++ forwarding body or virtual whose overrides only call Rust exports (dispatch on type in Rust and drop overrides once C++ callers retire). Calling unported original C++ that later reaches Rust storage is not a bounce.
 - **Moved field behind a service**, or a Rust-called service routed through `Record()`.
-- **Hot-path or per-call allocation** absent in the original, including a process-wide scratch pool (`GameState<Vec<...>>`) replacing a local container. The original's own static vector gets an `ORIGINAL_STATICS` entry in `code-standards-inventory.py`.
+- **Hot-path or per-call allocation** absent in the original, including a process-wide scratch pool (`GameState<Vec<...>>`) replacing a local container. The original's own static vector or string gets an `ORIGINAL_STATICS` entry in `code-standards-inventory.py`.
   - *Allowed* where the original allocates per call (e.g., YAPF node list / open-list heap): clear scratch on entry and comment the original container + measured allocation cost.
 - **Opcode dispatch** (`mode` parameter switching between operations) or whole-record copies.
 - **Resolving an owner per field** instead of once per entry.
@@ -111,12 +111,12 @@ Changed bodies call each callee through its single shared binding, even while a 
   - `saveload::chunks::chunk!` for a chunk handler's ID and type, `saveload::descriptor::tables!` for a struct handler's tables, `saveload::next_row` for a chunk's rows.
   - `abi::service_table!` for every new service table, and for an existing one a change touches. Four large ones (shared, session, world generation, NewGRF loading) shrink with every port and stay handwritten until #1400 PR 2 converts what is left of them.
   - `game_state::ServiceSlot` and `services::{ByteSpan, ffi_slice, ffi_slice_mut}`.
-- **Test kit:** Reuse `map_func::fixture::{TestMap, install, without_tiles}` for a test's map, `services_assert::isolate_test!` for a test that needs its own process, `test_kit::{FakeCost, FAKE_COMMAND_COSTS, ScopedTls}` and `test_tables::{noop*, const_*}`. Cargo runs each Rust test in a process of its own (`tools/test_processes.py`, #1440), so a new test takes no lock against other tests (`GLOBAL_LOCK`, `FixtureLock`).
+- **Test kit:** Reuse `map_func::fixture::{TestMap, install, without_tiles}` for a test's map, `services_assert::isolate_test!` for a test that needs its own process, `test_kit::{FakeCost, FAKE_COMMAND_COSTS, ScopedTls}` and `test_tables::{noop*, const_*}`. Cargo runs each Rust test in its own process (`tools/test_processes.py`), so new tests need no cross-test mutex.
 - **Style overrides:** Generic Rust style guidelines yield to [original vocabulary](#original-vocabulary), [fidelity](#fidelity), [where `unsafe` sits](#where-unsafe-sits) and [storage ports](#storage-ports).
 
 ### Original vocabulary
 
-- Define each original enum, flag set, ID and named constant once in the module named after its original header (`track_type.rs` for `track_type.h`) as a `#[repr(transparent)]` wrapper over the original integer with associated constants and only the original's operators — never a Rust `enum` (unlisted C++ values are UB in Rust `enum`).
+- Define each original enum, flag set, ID and named constant once in the module named after its original header (`track_type.rs` for `track_type.h`) as a `#[repr(transparent)]` wrapper over the original integer with associated constants and only the original's operators — never a Rust `enum` (unlisted C++ values are UB in Rust `enum`). Widget IDs are the exception: plain `WidgetID` constants that the build writes from `src/widgets/*.h` (`widgets.rs`), as the original's callbacks take a `WidgetID` and several windows add an index to one.
 - Use named constants where the original does; keep literals the original writes as literals. Import `table::strings` constants by name (never raw string IDs).
 - Access the raw integer through wrapper accessors only at ABI, save, bitfield or integer-arithmetic boundaries.
 - Name record field accessors after the original member (`cur_speed()` / `set_cur_speed()` for `cur_speed`, not `speed()`).

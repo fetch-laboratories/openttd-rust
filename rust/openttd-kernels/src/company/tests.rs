@@ -23,6 +23,7 @@ fn company_event(
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod financial_command_tests {
     use crate::company::*;
+    use crate::table::strings::{STR_INCOME_FLOAT_COST, STR_INCOME_FLOAT_INCOME};
     use std::cell::{Cell, RefCell};
 
     const MONEY: [i64; 7] = [i64::MIN, -1, 0, 9_999, 10_000, 30_000_000, i64::MAX];
@@ -115,8 +116,31 @@ mod financial_command_tests {
     extern "C" fn invalidate(id: u8) {
         record([3, i64::from(id), 0]);
     }
-    extern "C" fn animation(x: i32, _: i32, _: i32, cost: i64) {
-        record([53, i64::from(x / 16), cost]);
+    /// The trace of the text that `ShowCostOrIncomeAnimation` shows for `cost`, or none for a
+    /// cost of zero, at the flat map's tile 1.
+    fn trace_animation(cost: i64) {
+        let shown: Vec<_> = crate::texteff::testing::take()
+            .into_iter()
+            .map(|te| (te.position, te.msg))
+            .collect();
+        let (string, amount) = if cost < 0 {
+            (STR_INCOME_FLOAT_INCOME, cost.saturating_neg())
+        } else {
+            (STR_INCOME_FLOAT_COST, cost)
+        };
+        let pt = crate::landscape::remap_coords(16, 0, 0);
+        let msg = crate::strings_func::get_encoded_string(
+            string,
+            &[crate::strings_type::StringParameterData::Integer(
+                amount.cast_unsigned(),
+            )],
+        );
+        if cost == 0 {
+            assert_eq!(shown, []);
+        } else {
+            assert_eq!(shown, [((pt.x, pt.y), msg)]);
+        }
+        record([53, 1, cost]);
     }
     extern "C" fn colour(_: CompanyID) -> crate::gfx_type::TextColour {
         crate::gfx_type::TextColour::from_underlying(0)
@@ -177,7 +201,6 @@ mod financial_command_tests {
             .set(infinite_money);
         let shared = leak(crate::services::Services {
             company_identity,
-            cost_animation: animation,
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         });
@@ -200,6 +223,8 @@ mod financial_command_tests {
                 crate::table::strings::STR_COMPANY_NAME,
                 1,
             )]);
+            crate::viewport::testing::bind();
+            crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
             assert!(OWNERS.get().iter().all(|p| p.is_null()));
             OWNERS.set(std::array::from_fn(|id| {
                 pool()
@@ -281,31 +306,54 @@ mod financial_command_tests {
                 1
             };
             let flags = if self.execute {
-                crate::command_type::DoCommandFlags::from_element(
-                    crate::command_type::DoCommandFlag::Execute,
-                )
-                .base()
+                DoCommandFlags::from_element(DoCommandFlag::Execute)
             } else {
-                0
+                DoCommandFlags::EMPTY
             };
             let mut result = CLEAR;
-            let out = (&raw mut result).cast::<CommandCost>();
+            let out = Cost((&raw mut result).cast::<CommandCost>(), s.cost);
+            let (amount, company) = (self.amount, CompanyID::from_base(id));
+            let cmd = LoanCommand::from_underlying(variant);
             match self.op {
-                21 => openttd_rust_company_give_money(&s, out, flags, self.amount, id),
-                22 => openttd_rust_company_increase_loan(&s, out, flags, variant, self.amount),
-                23 => openttd_rust_company_decrease_loan(&s, out, flags, variant, self.amount),
-                24 => openttd_rust_company_set_max_loan(&s, out, flags, id, self.amount),
-                25 => openttd_rust_company_change_bank_balance(
+                21 => {
+                    let args = CmdGiveMoney {
+                        money: amount,
+                        dest_company: company,
+                    };
+                    cmd_give_money(&s, out, flags, args);
+                }
+                22 => cmd_increase_loan(&s, out, flags, CmdIncreaseLoan { cmd, amount }),
+                23 => cmd_decrease_loan(&s, out, flags, CmdDecreaseLoan { cmd, amount }),
+                24 => cmd_set_company_max_loan(
                     &s,
                     out,
                     flags,
-                    u32::from(variant % 2),
-                    self.amount,
-                    id,
-                    if variant == 14 { 0 } else { variant },
+                    CmdSetCompanyMaxLoan { company, amount },
                 ),
+                25 => {
+                    let args = CmdChangeBankBalance {
+                        tile: TileIndex::from_base(u32::from(variant % 2)),
+                        delta: amount,
+                        company,
+                        expenses_type: ExpensesType::from_underlying(if variant == 14 {
+                            0
+                        } else {
+                            variant
+                        }),
+                    };
+                    cmd_change_bank_balance(&s, out, flags, args);
+                }
                 _ => unreachable!(),
             }
+            // The animation of a changed balance is over tile 1, not over tile 0.
+            if self.op == 25
+                && self.execute
+                && result.error == CLEAR.error
+                && !variant.is_multiple_of(2)
+            {
+                trace_animation(super::super::neg(self.amount));
+            }
+            assert_eq!(crate::texteff::testing::take(), []);
             result
         }
     }
@@ -779,19 +827,9 @@ mod control_tests {
 mod competitor_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
-    use std::cell::RefCell;
 
-    thread_local! {
-        static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn yes() -> bool {
-        true
-    }
     extern "C" fn no() -> bool {
         false
-    }
-    extern "C" fn reset_timeout(ticks: u32) {
-        TRACE.with(|t| t.borrow_mut().push(format!("timeout {ticks}")));
     }
     use crate::test_kit::leak;
     fn services() -> Services {
@@ -810,8 +848,6 @@ mod competitor_tests {
                 pool: crate::test_kit::no_company_pool(),
                 ..COMPANY_IDENTITY
             }),
-            new_competitor_timeout_has_fired: yes,
-            new_competitor_timeout_reset: reset_timeout,
             ..COMPANY
         }
     }
@@ -822,7 +858,7 @@ mod competitor_tests {
         let saved_mode = crate::session::game_mode();
         crate::session::set_game_mode(GameMode::GM_NORMAL);
         for change_limit in [false, true] {
-            TRACE.with(|t| t.borrow_mut().clear());
+            NEW_COMPETITOR_TIMEOUT.abort();
             // SAFETY: The process-wide tick cursor, which the process's one test reaches.
             let cursor = unsafe { *openttd_rust_company_tick() };
             settings_game().difficulty.max_no_competitors.set(2);
@@ -839,7 +875,7 @@ mod competitor_tests {
             let mut posts = 0;
             while on_tick_companies(&s, &mut tick) {
                 assert!(
-                    TRACE.with(|t| t.borrow().is_empty()),
+                    NEW_COMPETITOR_TIMEOUT.has_fired(),
                     "the caller posts before the timeout"
                 );
                 posts += 1;
@@ -851,13 +887,16 @@ mod competitor_tests {
             // The competitor timeout reads the same settings and game mode in place.
             settings_game().difficulty.competitors_interval.set(1);
             settings_game().difficulty.max_no_competitors.set(1);
-            assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 1);
+            assert!(new_competitor_timeout(&s));
             settings_game().difficulty.max_no_competitors.set(0);
-            assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 0);
+            assert!(!new_competitor_timeout(&s));
             settings_game().difficulty.max_no_competitors.set(1);
             settings_game().difficulty.competitors_interval.set(0);
-            assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 0);
-            assert_eq!(TRACE.with(|t| t.borrow().clone()), ["timeout 24284"]);
+            assert!(!new_competitor_timeout(&s));
+            assert!(!NEW_COMPETITOR_TIMEOUT.has_fired());
+            // SAFETY: As above.
+            let period = unsafe { NEW_COMPETITOR_TIMEOUT.period_value().read() };
+            assert_eq!(period, 24_284);
             // SAFETY: As above.
             assert_eq!(unsafe { (*state).state }, [0x225A_849F, 0xE024_68AB]);
             // SAFETY: As above.
@@ -869,6 +908,51 @@ mod competitor_tests {
             );
         }
         crate::session::set_game_mode(saved_mode);
+    }
+}
+
+/// The callbacks of a command table that posts `CMD_COMPANY_CTRL`.
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+mod control_tables {
+    /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
+    /// `ServerSetting`.
+    pub(super) extern "C" fn control_flags(cmd: u8) -> u16 {
+        use crate::command_type::{CommandFlag, CommandFlags};
+        assert_eq!(
+            cmd,
+            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
+        );
+        CommandFlags::from_element(CommandFlag::Spectator)
+            .with(CommandFlags::from_element(CommandFlag::ClientID))
+            .with(CommandFlags::from_element(CommandFlag::NoEst))
+            .base()
+    }
+    pub(super) extern "C" fn control_type(cmd: u8) -> u8 {
+        assert_eq!(
+            cmd,
+            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
+        );
+        crate::command_type::CommandType::ServerSetting.to_underlying()
+    }
+    pub(super) extern "C" fn control_valid(cmd: u8) -> bool {
+        cmd < crate::command_type::Commands::CMD_END.to_underlying()
+    }
+    /// The owner scratch's tables: no tile changes owner in the fixture's world.
+    pub(super) extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices
+    {
+        const TILES: crate::landscape_cmd::TileServices = crate::landscape_cmd::TileServices {
+            owners: &crate::tile_owner::Services::TEST_TABLE,
+            ..crate::test_tables::LANDSCAPE_TILES
+        };
+        const TABLE: crate::landscape_cmd::LandscapeServices =
+            crate::landscape_cmd::LandscapeServices {
+                tile_procs: &TILES,
+                ..crate::test_tables::LANDSCAPE
+            };
+        &TABLE
+    }
+    pub(super) extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
+        &crate::road_cmd::RoadCommandServices::TEST_TABLE
     }
 }
 
@@ -901,7 +985,6 @@ mod startup_tests {
         static SERVER: Cell<bool> = const { Cell::new(false) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
         static OWN_CLIENT: Cell<u32> = const { Cell::new(0) };
-        static POST: Cell<*const crate::command_post::Services> = const { Cell::new(std::ptr::null()) };
         static NETWORK: Cell<*const crate::network_command::Services> = const { Cell::new(std::ptr::null()) };
         static FRAME: Cell<*const crate::network_frame::Services> = const { Cell::new(std::ptr::null()) };
         static ENGINES: Cell<*const crate::engine::Services> = const { Cell::new(std::ptr::null()) };
@@ -931,6 +1014,7 @@ mod startup_tests {
                 );
                 "chat"
             }
+            Effect::CloseConstructionWindows => "construction",
             Effect::InvalidateWindowClassesData(..) => "classes",
             _ => "window",
         };
@@ -966,13 +1050,6 @@ mod startup_tests {
     }
     extern "C" fn legend() {
         trace("legend");
-    }
-    extern "C" fn screen_dirty() {
-        trace("screen");
-    }
-    extern "C" fn command_post() -> &'static crate::command_post::Services {
-        // SAFETY: Leaked by `services` for the test process.
-        unsafe { &*POST.get() }
     }
     extern "C" fn network_command() -> &'static crate::network_command::Services {
         // SAFETY: As above.
@@ -1023,26 +1100,12 @@ mod startup_tests {
         trace(format!("allocate, ai {is_ai}"));
         c.record()
     }
-    /// `_company_manager_face`: style 1 with valid bits of its own.
-    extern "C" fn favourite() -> ByteSpan {
-        ByteSpan::of(b"default/face2:1048608")
-    }
-    /// The settings of company `id`'s record, as Rust resolved them.
-    fn record_settings(id: u8) -> *mut crate::settings_type::CompanySettings {
-        CompanyRef(pool().record(CompanyID::from_base(id))).settings()
-    }
-    extern "C" fn default_settings(
-        id: CompanyID,
-        settings: *mut crate::settings_type::CompanySettings,
-    ) {
-        assert_eq!(id, CompanyID::from_base(ID));
-        assert_eq!(settings, record_settings(ID));
-        trace("settings");
-    }
     extern "C" fn admin_new(c: *mut OpenTTDCompany) {
         assert_eq!(c, handle());
         trace("admin");
     }
+    /// The client's own `engine_renew_money`, no default.
+    const CLIENT_RENEW_MONEY: i32 = 70_000;
     /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
     const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
     /// The favourite face's command on its way to the server: the packet's company, command and
@@ -1057,6 +1120,17 @@ mod startup_tests {
     ) {
         // SAFETY: The live packet the sender passes.
         let packet = unsafe { std::slice::from_raw_parts((*p).data, (*p).size) };
+        if packet[4] == Commands::CMD_CHANGE_COMPANY_SETTING.to_underlying() {
+            // `SyncCompanySettings` sends the one setting whose client value is no default.
+            assert_eq!(packet[3], ID);
+            let name = b"engine_renew_money";
+            assert!(packet.windows(name.len()).any(|bytes| bytes == name));
+            let mut end = CLIENT_RENEW_MONEY.to_le_bytes().to_vec();
+            end.push(0);
+            assert!(packet.ends_with(&end));
+            trace("sync");
+            return;
+        }
         let vehicle = COLOURED.get().expect("the fixture's vehicle");
         let command = Commands::CMD_SET_COMPANY_MANAGER_FACE.to_underlying();
         let mut expected = vec![ID, command, 0, 0, 0, 8, 0];
@@ -1074,12 +1148,6 @@ mod startup_tests {
         }
         trace("face");
     }
-    extern "C" fn no_callback(_: usize) -> *const std::ffi::c_void {
-        std::ptr::null()
-    }
-    extern "C" fn unpacks(_: u8, _: usize) -> bool {
-        true
-    }
     extern "C" fn client_game() -> *mut crate::network_socket::GameSocket {
         Box::into_raw(Box::new(crate::network_socket::GameSocket {
             base: std::ptr::null_mut(),
@@ -1095,26 +1163,14 @@ mod startup_tests {
             tcp: std::ptr::null_mut(),
         }))
     }
-    extern "C" fn sync(settings: *const crate::settings_type::CompanySettings) {
-        assert_eq!(
-            settings,
-            record_settings(current_company().base()).cast_const()
-        );
-        trace("sync");
-    }
-    extern "C" fn close_construction() {
-        trace("construction");
-    }
 
     use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
         leak(crate::services::Services {
             utf8_length,
-            screen_dirty,
             company_identity,
             local_company: local,
             set_local_company_id: set_local,
-            command_post,
             network_client_info: no_client,
             type_availability,
             movement: leak(crate::movement::MovementServices { ..MOVEMENT }),
@@ -1143,6 +1199,7 @@ mod startup_tests {
     /// network leg (`NetworkServerNewCompany`) seeing a non-server company table.
     fn services(network: bool, is_server: bool) -> &'static Services {
         reset();
+        crate::gfx_func::testing::watch_screen();
         NETWORKING.set(network);
         SERVER.set(is_server);
         let shared = shared();
@@ -1170,12 +1227,20 @@ mod startup_tests {
             engines,
             network_server: server,
             allocate_company: allocate,
-            company_manager_face: favourite,
-            set_default_company_settings: default_settings,
             network_admin_company_new: admin_new,
-            sync_company_settings: sync,
-            close_construction_windows: close_construction,
             ..COMPANY
+        });
+        // Style 1 with valid bits of its own.
+        crate::company_func::set_company_manager_face(b"default/face2:1048608");
+        crate::settings_table::SERVICES.exchange(leak(crate::settings_table::Services {
+            shared,
+            ..crate::test_tables::SETTINGS
+        }));
+        let client = &crate::settings_type::settings_client().company;
+        crate::settings::set_default_company_settings(CompanyID::from_base(ID), client.as_ptr());
+        client.set(crate::settings_type::CompanySettings {
+            engine_renew_money: CLIENT_RENEW_MONEY.cast_unsigned(),
+            ..client.get()
         });
         // `NetworkServerNewCompany` reads the network command's own company table, which is
         // no server.
@@ -1185,9 +1250,6 @@ mod startup_tests {
                 ..*s
             }),
             network: network_frame,
-            callback: no_callback,
-            callback_count: 1,
-            has_unpack: unpacks,
             ..NETWORK_COMMAND
         });
         NETWORK.set(command);
@@ -1205,7 +1267,8 @@ mod startup_tests {
             }),
             ..NETWORK_FRAME
         }));
-        POST.set(leak(crate::command_post::Services {
+        crate::command_post::bind(leak(crate::command_post::Services {
+            command: crate::script_instance::tests::command,
             network: network_command,
             ..COMMAND_POST
         }));
@@ -1280,14 +1343,7 @@ mod startup_tests {
         result
     }
     /// Everything `DoStartupNewCompany` does before `AI::StartNew`.
-    const STARTED: [&str; 6] = [
-        "allocate, ai true",
-        "settings",
-        "window",
-        "window",
-        "window",
-        "legend",
-    ];
+    const STARTED: [&str; 5] = ["allocate, ai true", "window", "window", "window", "legend"];
 
     /// Arm company 2's AI start: the scripts' company table is this test's, and the running
     /// configuration has an info, so `AI::StartNew` reaches the recording instance leaves.
@@ -1372,6 +1428,120 @@ mod startup_tests {
         });
     }
 
+    thread_local! {
+        static COMMAND: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
+    }
+    extern "C" fn command() -> &'static crate::services::CommandServices {
+        // SAFETY: Leaked by `posting_services` for the test process.
+        unsafe { &*COMMAND.get() }
+    }
+    /// [`services`] of an offline game whose command table posts `CMD_COMPANY_CTRL` over them.
+    fn posting_services() -> &'static Services {
+        use super::control_tables::{
+            control_flags, control_type, control_valid, landscape_commands, road_commands,
+        };
+        let s = services(false, false);
+        crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |_, _| {});
+        let shared = leak(crate::services::Services {
+            map: crate::map_func::fixture::recording().map,
+            road_commands,
+            ..*s.shared
+        });
+        COMMAND.set(leak(crate::services::CommandServices {
+            command_flags: control_flags,
+            command_type: control_type,
+            command_valid: control_valid,
+            landscape_commands,
+            finance: s.finance,
+            shared,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+            ..*crate::script_instance::tests::command()
+        }));
+        crate::command_post::bind(leak(crate::command_post::Services {
+            command,
+            network: network_command,
+            ..COMMAND_POST
+        }));
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        s
+    }
+
+    /// Undo what a raised start leaves: the company, and the storage mode of the command, which
+    /// the exception skipped the end of.
+    fn after_a_raise(info: *mut crate::script_info::Info) {
+        disarm_start(info);
+        pool().remove(CompanyID::from_base(ID));
+        crate::newgrf_storage::switch_mode(
+            crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_COMMAND,
+            false,
+        );
+    }
+
+    /// The tick clock posts for the timeout in its session, once: a post that throws leaves the
+    /// timeout due, and one that returns fires it.
+    #[test]
+    fn the_timeout_posts_through_the_session() {
+        extern "C" fn script_unwind(_: *mut crate::session::Frame) -> *mut ScriptUnwind {
+            std::ptr::null_mut()
+        }
+        colour_scope(|| {
+            let s = posting_services();
+            settings_game().difficulty.max_no_competitors.set(1);
+            settings_game().difficulty.competitors_interval.set(1);
+            let info = arm_start(s);
+            let services = crate::session::Services {
+                company: s,
+                script_unwind,
+                ..crate::test_tables::SESSION
+            };
+            let session = crate::session::Session::new(&services, std::ptr::null_mut());
+            NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 2));
+            let elapse = || {
+                let result = crate::timer_game_tick::elapsed(&session, 1, std::ptr::null_mut());
+                let started = crate::company_base::is_valid_id(s, CompanyID::from_base(ID));
+                (result, started, NEW_COMPETITOR_TIMEOUT.has_fired())
+            };
+            assert_eq!(elapse(), (Ok(()), false, false));
+            crate::script_instance::tests::raise("ai_initialize");
+            assert_eq!(elapse(), (Err(()), true, false), "the start raises");
+            after_a_raise(info);
+
+            let info = arm_start(s);
+            assert_eq!(elapse(), (Ok(()), true, true));
+            assert_eq!(elapse(), (Ok(()), true, true));
+            disarm_start(info);
+            finish();
+        });
+    }
+
+    /// `start_ai` whose AI raises has thrown: what follows it in its line does not run.
+    #[test]
+    fn a_raised_start_ai_ends_its_line() {
+        colour_scope(|| {
+            let s = posting_services();
+            crate::console_cmds::iconsole_std_lib_register();
+            crate::console::alias_register(b"both", b"start_ai; echo after");
+            crate::news_func::testing::observe(None);
+            let both = || {
+                crate::news_func::testing::take();
+                let result =
+                    crate::console_func::iconsole_cmd_exec(b"both", 0, std::ptr::null_mut());
+                let echoed = crate::news_func::testing::take()
+                    .contains(&Effect::IConsolePrint(1, b"after".to_vec()));
+                (result, echoed)
+            };
+            let info = arm_start(s);
+            crate::script_instance::tests::raise("ai_initialize");
+            assert_eq!(both(), (Err(crate::console::Threw), false));
+            after_a_raise(info);
+
+            let info = arm_start(s);
+            assert_eq!(both(), (Ok(()), true));
+            disarm_start(info);
+            finish();
+        });
+    }
+
     /// A raise in the AI's initialization leaves the new company in the pool and returns at
     /// once: no events, and the command skips the admin announcement, the script-window
     /// invalidations and its cost.
@@ -1450,6 +1620,44 @@ mod startup_tests {
         });
     }
 
+    /// A key that enters the allow list is told to the client list, then marks the company's window.
+    /// One that is there tells nobody.
+    #[test]
+    fn a_new_key_of_the_allow_list_is_told_to_the_windows() {
+        use crate::window_func::testing::{Effect as Window, take};
+        colour_scope(|| {
+            let s = services(false, false);
+            do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid).unwrap();
+            let company = CompanyID::from_base(ID);
+            set_current_company(company);
+            let told = [
+                Window::InvalidateWindowData(
+                    WindowClass::WC_CLIENT_LIST,
+                    WindowNumber::from_base(0),
+                    0,
+                    false,
+                ),
+                Window::SetWindowDirty(WindowClass::WC_COMPANY, company.into()),
+            ];
+            for expected in [&told[..], &[]] {
+                take();
+                cmd_company_allow_list_ctrl(
+                    s,
+                    crate::services::Cost(std::ptr::null_mut(), &COSTS),
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
+                    CmdCompanyAllowListCtrl {
+                        action: CompanyAllowListCtrlAction::CALCA_ADD,
+                        public_key: ByteSpan::of(&[b'a'; 64]),
+                    },
+                );
+                assert_eq!(take(), expected);
+            }
+            finish();
+        });
+    }
+
     /// A network client's new company switches the local company before the face and
     /// settings sync, and only when the client asked for it.
     #[test]
@@ -1471,20 +1679,22 @@ mod startup_tests {
                             "local",
                             "classes",
                             "construction",
-                            "screen",
                             "classes",
                             "classes",
                             "classes",
                             "colourmap",
                             "face",
                             "sync",
-                            "screen",
                         ]
                         .map(str::to_owned),
                     );
                 }
                 expected.extend(["classes", "classes", "classes", "zero"].map(str::to_owned));
                 assert_eq!(traced(), expected, "matching client {matching_client}");
+                assert_eq!(
+                    crate::gfx_func::testing::take_whole_screen_dirty(),
+                    matching_client
+                );
                 assert_eq!(
                     LOCAL.get(),
                     if matching_client {
@@ -1664,9 +1874,6 @@ mod evidence_tests {
         // SAFETY: The test's own record, out of the pool and no longer referenced.
         unsafe { crate::vehicle_base::VehicleRecord::delete(part) };
     }
-    extern "C" fn screen_dirty() {
-        trace("screen");
-    }
     /// The identity table the shared table reaches: the world's company pool.
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         thread_local! {
@@ -1730,13 +1937,10 @@ mod evidence_tests {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn settings() -> &'static crate::settings_table::Services {
-        &SETTINGS
-    }
     extern "C" fn objectives() -> &'static crate::objectives::Services {
         &OBJECTIVES
     }
-    extern "C" fn change_window_owner(old: Owner, new: Owner) {
+    fn change_window_owner(old: Owner, new: Owner) {
         // The stations have their new owner by now.
         let station = station_owner().base();
         trace(format!(
@@ -1745,7 +1949,7 @@ mod evidence_tests {
             new.base()
         ));
     }
-    extern "C" fn close_company_windows(c: CompanyID) {
+    fn close_company_windows(c: CompanyID) {
         trace(format!("close windows {}", c.base()));
     }
     extern "C" fn delete_company(c: *mut OpenTTDCompany) {
@@ -1759,7 +1963,12 @@ mod evidence_tests {
         trace(format!("{effect:?}"));
     }
     fn window_call(effect: &crate::window_func::testing::Effect) {
-        trace(format!("{effect:?}"));
+        use crate::window_func::testing::Effect as Window;
+        match *effect {
+            Window::ChangeWindowOwner(old, new) => change_window_owner(old, new),
+            Window::CloseCompanyWindows(company) => close_company_windows(company),
+            _ => trace(format!("{effect:?}")),
+        }
     }
 
     use crate::test_kit::leak;
@@ -1776,7 +1985,6 @@ mod evidence_tests {
         crate::services::Services {
             local_company,
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
-            screen_dirty,
             company_identity,
             station_pool: station_pool(),
             station_commands,
@@ -1812,6 +2020,7 @@ mod evidence_tests {
         TABLE.with(|t| *t)
     }
     fn services() -> Services {
+        crate::gfx_func::testing::watch_screen();
         let shared = shared();
         Services {
             shared,
@@ -1831,10 +2040,7 @@ mod evidence_tests {
                 admin_update,
                 ..COMPANY_IDENTITY
             }),
-            settings,
             objectives,
-            change_window_owner,
-            close_company_windows,
             delete_company,
             show_buy_company_dialog,
             network_server: no,
@@ -2024,9 +2230,7 @@ mod evidence_tests {
 
     /// The walk's calls of a takeover of company 1 by company 0 after its towns, in order.
     fn takeover_walk() -> Vec<String> {
-        ["window owner 1 0 station 0", "screen"]
-            .map(str::to_owned)
-            .to_vec()
+        vec!["window owner 1 0 station 0".to_owned()]
     }
 
     /// Evidence 3: `DoAcquireCompany`, hostile and not: the merger news with both names and, when not
@@ -2267,6 +2471,7 @@ mod evidence_tests {
         );
         assert!(read_field!(record(1).vehicle_defaults(), servint_ispercent));
         assert_eq!(traced(), takeover_walk());
+        assert!(crate::gfx_func::testing::take_whole_screen_dirty());
         assert_eq!(objectives_left(), objectives_kept());
         assert_eq!(awards(), [(0, 0), (1, 2)]);
         drop(world);
@@ -2317,8 +2522,9 @@ mod evidence_tests {
             ]
         );
         let mut steps = traced();
-        steps.retain(|s| s.starts_with("destroy") || s == "screen");
-        assert_eq!(steps, ["destroy vehicle 1", "destroy vehicle 0", "screen"]);
+        steps.retain(|s| s.starts_with("destroy"));
+        assert_eq!(steps, ["destroy vehicle 1", "destroy vehicle 0"]);
+        assert!(crate::gfx_func::testing::take_whole_screen_dirty());
         assert!(crate::group::GroupRef::iterate().next().is_none());
         assert_eq!(station_owner(), Owner::OWNER_NONE);
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
@@ -2457,50 +2663,12 @@ mod evidence_tests {
             reason.to_underlying()
         ));
     }
-    /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
-    /// `ServerSetting`.
-    extern "C" fn control_flags(cmd: u8) -> u16 {
-        use crate::command_type::{CommandFlag, CommandFlags};
-        assert_eq!(
-            cmd,
-            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
-        );
-        CommandFlags::from_element(CommandFlag::Spectator)
-            .with(CommandFlags::from_element(CommandFlag::ClientID))
-            .with(CommandFlags::from_element(CommandFlag::NoEst))
-            .base()
-    }
-    extern "C" fn control_type(cmd: u8) -> u8 {
-        assert_eq!(
-            cmd,
-            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
-        );
-        crate::command_type::CommandType::ServerSetting.to_underlying()
-    }
-    extern "C" fn control_valid(cmd: u8) -> bool {
-        cmd < crate::command_type::Commands::CMD_END.to_underlying()
-    }
-    /// The owner scratch's tables: no tile changes owner in the fixture's world.
-    extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
-        const TILES: crate::landscape_cmd::TileServices = crate::test_tables::LANDSCAPE_TILES;
-        const TABLE: crate::landscape_cmd::LandscapeServices =
-            crate::landscape_cmd::LandscapeServices {
-                tile_procs: &TILES,
-                ..crate::test_tables::LANDSCAPE
-            };
-        &TABLE
-    }
-    extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
-        &crate::road_cmd::RoadCommandServices::TEST_TABLE
-    }
+    use super::control_tables::{
+        control_flags, control_type, control_valid, landscape_commands, road_commands,
+    };
     thread_local! {
-        static POST: Cell<*const crate::command_post::Services> = const { Cell::new(std::ptr::null()) };
         static COMMAND: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
         static POST_COMPANY: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
-    }
-    extern "C" fn command_post() -> &'static crate::command_post::Services {
-        // SAFETY: Leaked by the test for the process.
-        unsafe { &*POST.get() }
     }
     extern "C" fn command() -> &'static crate::services::CommandServices {
         // SAFETY: As above.
@@ -2522,7 +2690,6 @@ mod evidence_tests {
             .set(FINITE);
         settings_game().difficulty.economy.set(FINITE);
         let shared = leak(crate::services::Services {
-            command_post,
             road_commands,
             ..*base.shared
         });
@@ -2542,10 +2709,9 @@ mod evidence_tests {
             company: post_company,
             shared,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            shift_pressed: no,
             ..COMMANDS
         }));
-        POST.set(leak(crate::command_post::Services {
+        crate::command_post::bind(leak(crate::command_post::Services {
             command,
             ..crate::test_tables::COMMAND_POST
         }));
@@ -2671,21 +2837,15 @@ mod evidence_tests {
     }
     thread_local! {
         static TAKEOVER: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
-        static TAKEOVER_SETTINGS: Cell<*const crate::settings_table::Services> =
-            const { Cell::new(std::ptr::null()) };
     }
     extern "C" fn takeover_company() -> *const Services {
         TAKEOVER.get()
-    }
-    extern "C" fn takeover_settings() -> &'static crate::settings_table::Services {
-        // SAFETY: Leaked by `takeover_services` for the test process.
-        unsafe { &*TAKEOVER_SETTINGS.get() }
     }
     struct TakeoverFixture {
         services: &'static Services,
         // Drop TLS guards before `_pool` so no thread-local points at a dropped descriptor.
         _orders: crate::test_kit::ScopedTls<*const crate::orders::Leaves>,
-        _settings: crate::test_kit::ScopedTls<*const crate::settings_table::Services>,
+        _settings: crate::game_state::ServiceGuard<crate::settings_table::Services>,
         _takeover: crate::test_kit::ScopedTls<*const Services>,
         _pool_view: crate::test_kit::ScopedTls<*const crate::pool::PoolDescriptor>,
         _pool: crate::test_kit::TestPool<
@@ -2756,13 +2916,11 @@ mod evidence_tests {
             groups,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
-        let settings = crate::test_kit::ScopedTls::set(
-            &TAKEOVER_SETTINGS,
-            leak(crate::settings_table::Services {
+        let settings =
+            crate::settings_table::SERVICES.guard(leak(crate::settings_table::Services {
                 transactions,
                 ..SETTINGS
-            }),
-        );
+            }));
         let s = leak(Services {
             shared,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
@@ -2771,7 +2929,6 @@ mod evidence_tests {
                 shared,
                 ..*base.identity
             }),
-            settings: takeover_settings,
             ..base
         });
         let takeover = crate::test_kit::ScopedTls::set(&TAKEOVER, s);
@@ -2845,8 +3002,7 @@ mod evidence_tests {
             v.set_service_interval_is_percent(true);
         });
         let takeover = takeover_services();
-        // SAFETY: `takeover_services` installed the table for the scope of `takeover`.
-        let transactions = unsafe { &*TAKEOVER_SETTINGS.get() }.transactions;
+        let transactions = crate::settings_table::services().transactions;
         set_current_company(CompanyID::from_base(1));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(flags_at_details));

@@ -48,7 +48,7 @@ runs:
       packages: >-
         ccache ninja-build libsdl2-dev liblzma-dev libpng-dev
         libcurl4-openssl-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev
-        libicu-dev liblzo2-dev openttd-opengfx
+        libicu-dev liblzo2-dev libopusfile-dev openttd-opengfx
   # Save only when this job holds an archive the restored set lacked, after dropping
   # the ones the indexes no longer offer, so the entry does not grow. The shards of
   # one run share a key: the first saves, and the others' saves are refused with a

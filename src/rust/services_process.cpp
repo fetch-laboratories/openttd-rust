@@ -32,17 +32,16 @@
 #include "../news_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
+#include "../tilehighlight_func.h"
 #include "../town.h"
 #include "../vehicle_gui.h"
+#include "../viewport_func.h"
 #include "../widgets/station_widget.h"
 #include "../widgets/vehicle_widget.h"
 #include "../window_func.h"
 #include "../window_type.h"
 #ifdef _WIN32
 #	include "../os/windows/win32.h"
-#endif
-#ifdef WITH_COCOA
-#	include "../os/macosx/string_osx.h"
 #endif
 #include "../safeguards.h"
 
@@ -202,8 +201,6 @@ static const OpenTTDStringServices _rust_string_services{
 	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
 #if defined(_WIN32)
 		return OTTDStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
-#elif defined(WITH_COCOA)
-		return MacOSStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
 #else
 		return 0;
 #endif
@@ -211,8 +208,6 @@ static const OpenTTDStringServices _rust_string_services{
 	.os_string_contains = []([[maybe_unused]] OpenTTDByteSpan str, [[maybe_unused]] OpenTTDByteSpan value, [[maybe_unused]] bool case_insensitive) noexcept -> int32_t {
 #if defined(_WIN32)
 		return Win32StringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
-#elif defined(WITH_COCOA)
-		return MacOSStringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
 #else
 		return -1;
 #endif
@@ -226,41 +221,40 @@ static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRE
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
 static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
 static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
-static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_SCRIPT_DEBUG == 99);
+static_assert(WC_BUILD_SIGNAL == 7 && WC_BUILD_STATION == 56 && WC_FOUND_TOWN == 61 && WC_CHEATS == 93 && WC_SPRITE_ALIGNER == 101);
+static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_CONSOLE == 95 && WC_SCRIPT_DEBUG == 99);
 static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST == 68 && WC_NETWORK_STATUS_WINDOW == 69 && WC_SEND_NETWORK_MSG == 72 && WC_COMPANY_LEAGUE == 81);
 static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
-static_assert(WC_SMALLMAP == 8 && WC_INCOME_GRAPH == 76 && WC_OPERATING_PROFIT == 77 && WC_DELIVERED_CARGO == 78 && WC_PERFORMANCE_HISTORY == 79 && WC_COMPANY_VALUE == 80 && WC_LINKGRAPH_LEGEND == 102);
+static_assert(WC_MAIN_WINDOW == 0 && WC_SMALLMAP == 8 && WC_ERRMSG == 9 && WC_TOOLTIPS == 10 && WC_INVALID == 0xFFFF && WC_INCOME_GRAPH == 76 && WC_OPERATING_PROFIT == 77 && WC_DELIVERED_CARGO == 78 && WC_PERFORMANCE_HISTORY == 79 && WC_COMPANY_VALUE == 80 && WC_LINKGRAPH_LEGEND == 102);
 static_assert(std::is_same_v<WidgetID, int32_t> && std::is_same_v<std::underlying_type_t<WindowClass>, uint16_t> && std::is_same_v<std::underlying_type_t<WindowNumberEnum>, uint8_t>);
 static_assert(TDIWD_POPULATION_CHANGE == 1 && TDIWD_FORCE_RESORT == 2);
 static_assert(VIWD_CONSIST_CHANGED == -3);
 static_assert(WID_SV_CLOSE_AIRPORT == 11);
-static_assert(WID_VV_START_STOP == 2 && WID_VV_REFIT == 7);
+static_assert(WID_VV_START_STOP == 2 && WID_VV_LOCATION == 4 && WID_VV_REFIT == 7);
 
 static const OpenTTDWindowServices _rust_window_services{
-	.close_window_by_class = [](uint16_t cls, int32_t data) noexcept { CloseWindowByClass(static_cast<WindowClass>(cls), data); },
-	.close_window_by_id = [](uint16_t cls, int32_t number, bool force, int32_t data) noexcept { CloseWindowById(static_cast<WindowClass>(cls), number, force, data); },
 	.delete_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.invalidate_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { InvalidateNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.invalidate_window_classes_data = [](uint16_t cls, int32_t data, bool gui_scope) noexcept { InvalidateWindowClassesData(static_cast<WindowClass>(cls), data, gui_scope); },
-	.invalidate_window_data = [](uint16_t cls, int32_t number, int32_t data, bool gui_scope) noexcept { InvalidateWindowData(static_cast<WindowClass>(cls), number, data, gui_scope); },
-	.set_window_classes_dirty = [](uint16_t cls) noexcept { SetWindowClassesDirty(static_cast<WindowClass>(cls)); },
-	.set_window_dirty = [](uint16_t cls, int32_t number) noexcept { SetWindowDirty(static_cast<WindowClass>(cls), number); },
-	.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget_index) noexcept { SetWindowWidgetDirty(static_cast<WindowClass>(cls), number, widget_index); },
 };
 [[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
 #include "abi-visit-OpenTTDWindowServices.hpp"
-static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
+static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_DRAWING == 8 && PFE_DRAWWORLD == 9 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
 static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
 static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
+
+extern void ConPrintFramerate(); // framerate_gui.cpp
 
 static const OpenTTDFramerateServices _rust_framerate_services{
 	.accumulator_begin = [](OpenTTDPerformanceAccumulator *storage, uint8_t elem) noexcept { new (storage) PerformanceAccumulator(static_cast<PerformanceElement>(elem)); },
 	.accumulator_end = [](OpenTTDPerformanceAccumulator *storage) noexcept { reinterpret_cast<PerformanceAccumulator *>(storage)->~PerformanceAccumulator(); },
 	.accumulator_reset = [](uint8_t elem) noexcept { PerformanceAccumulator::Reset(static_cast<PerformanceElement>(elem)); },
+	.con_print_framerate = []() noexcept { ConPrintFramerate(); },
 	.measurer_begin = [](OpenTTDPerformanceMeasurer *storage, uint8_t elem) noexcept { new (storage) PerformanceMeasurer(static_cast<PerformanceElement>(elem)); },
 	.measurer_end = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->~PerformanceMeasurer(); },
 	.measurer_paused = [](uint8_t elem) noexcept { PerformanceMeasurer::Paused(static_cast<PerformanceElement>(elem)); },
+	.measurer_set_expected_rate = [](OpenTTDPerformanceMeasurer *storage, double rate) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->SetExpectedRate(rate); },
 	.measurer_set_inactive = [](uint8_t elem) noexcept { PerformanceMeasurer::SetInactive(static_cast<PerformanceElement>(elem)); },
+	.show_framerate_window = []() noexcept { ShowFramerateWindow(); },
 };
 const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _rust_framerate_services; }
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);

@@ -60,6 +60,11 @@ permissions:
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
+  # A stalled transfer fails after a minute instead of hanging to the job's limit, and
+  # actions/checkout, our fetch loops and rustup then retry it (#1528).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  RUSTUP_DOWNLOAD_TIMEOUT: 60
 
 # Protected pushes queue without cancelling the running validation; a newer
 # push replaces a pending one, so a burst of merges validates the newest tip.
@@ -81,9 +86,12 @@ jobs:
         # Full runs every flavour (#860): each red cadence from 11-05 to 11-09 came from
         # Clang, GCC Dedicated or Windows x86. A covered push refreshes all three ccache
         # flavours. Direct cadence dispatch skips Linux because merge-queue Full already
-        # covers Clang, SDL2 and Dedicated. Native adds Clang so its annotation check sees
-        # Clang-only C++ test warnings before the queue (#904: #885's -Wmissing-field-initializers).
-        flavour: ${{ fromJSON((inputs.profile == 'platform' || inputs.profile == 'full' || (inputs.checkout-ref == '' && github.event_name == 'push')) && '["clang","sdl2","dedicated"]' || inputs.profile == 'native' && '["clang","sdl2"]' || '["sdl2"]') }}
+        # covers Clang, SDL2 and Dedicated. Native runs all three: Clang so its annotation check
+        # sees Clang-only C++ test warnings before the queue (#904: #885's
+        # -Wmissing-field-initializers), and Dedicated, on a free runner and shorter than Quick,
+        # because each Dedicated-only error first failed in the queue (#1358, #1359) or a paid
+        # platform run (#1567) (#1573).
+        flavour: ${{ fromJSON((inputs.profile == 'platform' || inputs.profile == 'full' || inputs.profile == 'native' || (inputs.checkout-ref == '' && github.event_name == 'push')) && '["clang","sdl2","dedicated"]' || '["sdl2"]') }}
 
     name: Linux (${{ matrix.flavour == 'clang' && 'Clang' || matrix.flavour == 'dedicated' && 'GCC - Dedicated' || 'GCC - SDL2' }})
 
@@ -145,7 +153,7 @@ jobs:
   # confirmed the save; after an unconfirmed save the job runs and refreshes the cache.
   windows:
     needs: [policy, platform-reference]
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' || github.event_name == 'workflow_dispatch') && inputs.profile != 'native' && needs.policy.outputs.windows-saved != 'true' }}
+    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' || github.event_name == 'workflow_dispatch') && needs.policy.outputs.windows-saved != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -160,6 +168,9 @@ jobs:
       checkout-ref: ${{ inputs.checkout-ref }}
       arch: ${{ matrix.arch }}
       semantic-subset: ${{ needs.platform-reference.result == 'success' }}
+      # Native builds and tests Windows before the queue on a free runner: each Windows-only
+      # error from 12-21 to 12-26 first failed in the queue or a paid platform run (#1573).
+      free-runner: ${{ inputs.profile == 'native' }}
       cache-only: ${{ inputs.checkout-ref == '' && github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' && needs.policy.outputs.covered == 'true' }}
 
   # Keeps the 32-bit Rust tests Windows x86 supplied, wherever that job ran them (#899),
@@ -192,7 +203,7 @@ jobs:
     - name: Clippy at 32 bits
       env:
         CLIPPY_CONF_DIR: ${{ github.workspace }}/migration/lints
-      run: cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support,openttd-kernels/icu-i18n,openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
+      run: cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support,openttd-kernels/icu-i18n,openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/opusfile,openttd-kernels/curl,openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
     - name: Workspace Rust tests at 32 bits
       run: cargo test --workspace --locked --target "$RUST_TARGET"
 
@@ -244,11 +255,9 @@ jobs:
         import json
         import os
         results = json.loads(os.environ['RESULTS'])
-        required = ['linux', 'check_annotations', 'rust-32bit']
-        if os.environ['PROFILE'] in ('platform', 'full'):
-            required.append('windows')
-        elif os.environ['PROFILE'] != 'native':
+        if os.environ['PROFILE'] not in ('native', 'platform', 'full'):
             raise SystemExit('Unsupported platform profile')
+        required = ['linux', 'windows', 'check_annotations', 'rust-32bit']
         failed = [job for job in required if results.get(job, {}).get('result') != 'success']
         if failed:
             raise SystemExit(f'Required builds/checks did not succeed: {failed}')

@@ -320,7 +320,7 @@ pub(crate) fn script_tile_list_station_coverage(
         }
 
         let w = script_host::world(s);
-        crate::station::for_each_catchment_tile(st, &Ctx::from_world(&w), |tile| {
+        crate::station::for_each_catchment_tile(st, w.dimensions, |tile| {
             add_tile(&w, list, tile);
         });
     }

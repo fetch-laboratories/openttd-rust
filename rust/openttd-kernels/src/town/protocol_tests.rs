@@ -29,7 +29,6 @@ use std::ptr;
 /// The fixture's `TownProtocolWorld`: observable counters and settings.
 #[derive(Default)]
 struct World {
-    population: u32,
     square_clears: u32,
     /// The tiles marked dirty.
     dirty: u32,
@@ -156,9 +155,9 @@ fn make_old_house() {
 /// between, are recorded from the map: `ClearMakeHouseTile`'s `MakeHouseTile` and
 /// `DoClearSquare`'s `MakeClear`. The synthetic map has no docking tiles and no water
 /// neighbours.
-extern "C" fn mark_dirty(tile: u32) {
+fn mark_dirty(index: TileIndex) {
     with(|w| w.dirty += 1);
-    let index = TileIndex::from_base(tile);
+    let tile = index.base();
     let (kind, house) = with_map(|map| {
         let kind = map.kind(index);
         let house = (kind == TileType::MP_HOUSE).then(|| {
@@ -167,6 +166,9 @@ extern "C" fn mark_dirty(tile: u32) {
         });
         (kind, house)
     });
+    if kind == TileType::MP_CLEAR {
+        CLEARED_SQUARE.set(true);
+    }
     with(|w| {
         if let Some(house) = house {
             w.writes.push((tile, house));
@@ -177,22 +179,11 @@ extern "C" fn mark_dirty(tile: u32) {
         }
     });
 }
-#[expect(
-    unsafe_code,
-    reason = "reads population from the fixture's live owner pointer"
-)]
-extern "C" fn update_virt(town: *mut Town) {
-    // SAFETY: The fixture's live owner; no other borrow spans this leaf.
-    let population = unsafe { (*owner()).cache.population };
-    with(|w| w.population = population);
-    with(|w| w.presentation.push(Presentation::UpdateVirtCoord(town)));
-}
 /// A native presentation call or a square clear, in the order the code under test made
 /// it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Presentation {
     Window(crate::window_func::testing::Effect),
-    UpdateVirtCoord(*mut Town),
     ClearSquare(u32),
 }
 fn window_call(effect: &crate::window_func::testing::Effect) {
@@ -300,11 +291,6 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
     // SAFETY: A live fixture cost.
     unsafe { *flag(cost) = ok };
 }
-/// `DoClearSquare`'s redraw, in an executed `ClearTile_Clear` only.
-extern "C" fn landscape_mark_dirty(tile: u32) {
-    CLEARED_SQUARE.set(true);
-    mark_dirty(tile);
-}
 /// The landscape command's one `cost.AddCost(clear_tile_proc(...))` per clear: count each
 /// clear (a placement's tests apart, which clear no square) and apply its result.
 #[expect(unsafe_code, reason = "reads the fixture's live owner")]
@@ -376,8 +362,8 @@ thread_local! {
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER_TABLE.get()
 }
-extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-    REGIONS.get()
+extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+    REGIONS.get().cast()
 }
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT_TABLE.get()
@@ -446,7 +432,7 @@ fn fixture_services() -> *mut Services {
     let mut movement = MOVEMENT;
     movement.shared = leak(movement_world);
     services.movement = leak(movement);
-    services.mark_dirty = mark_dirty;
+    crate::viewport::testing::observe_marks(mark_dirty);
     services.water_services = water_services;
     services.station_catchment = station_catchment;
     services.map = crate::map_func::fixture::statics();
@@ -481,8 +467,7 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut tiles = LANDSCAPE_TILES;
     tiles.owners = leak(owners);
     // SAFETY: Read once, before any later override; the copy keeps the setup's services.
-    let mut landscape_world = unsafe { services.read() };
-    landscape_world.mark_dirty = landscape_mark_dirty;
+    let landscape_world = unsafe { services.read() };
     let landscape_world = leak(landscape_world);
     // `Do` reads the map through the command table's shared table, as the landscape owner
     // reads it through its own: both are the one native shared table.
@@ -506,8 +491,8 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
+    crate::viewport::testing::bind();
     let mut leaves = TOWN_LEAVES;
-    leaves.update_virt = update_virt;
     leaves.build_bridge = no_bridge;
     leaves.build_tunnel = no_tunnel;
     leaves.houses = leak(houses);
@@ -831,19 +816,20 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     unsafe {
         spatial::openttd_rust_town_rebuild_index(services);
     }
-    // SAFETY: Live fixture tables, owner and cost.
-    unsafe {
-        house::openttd_rust_house_place(
-            leaves,
-            services,
-            (&raw mut cost).cast(),
-            1,
-            2080,
-            1,
-            true,
-            false,
-        );
-    }
+    house::house(leaves, services).cmd_place_house(
+        house::HouseCommandCall {
+            result: (&raw mut cost).cast(),
+            flags: crate::command_type::DoCommandFlags::from_element(
+                crate::command_type::DoCommandFlag::Execute,
+            ),
+        },
+        house::CmdPlaceHouse {
+            tile: TileIndex::from_base(2080),
+            house: 1,
+            is_protected: true,
+            replace: false,
+        },
+    );
     assert_eq!(
         (cost, with(|w| (w.landscape_clears, w.clears, w.animations))),
         (true, (4, 4, 4)),
@@ -856,14 +842,15 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
         "placement: (tile, house) writes"
     );
     // SAFETY: The fixture's live owner; no borrow spans these reads.
-    let (houses, ids) = unsafe {
+    let (population, houses, ids) = unsafe {
         (
+            (*owner).cache.population,
             (*owner).cache.num_houses,
             (*owner).cache.building_counts.id_count.clone(),
         )
     };
     assert_eq!(
-        (with(|w| w.population), houses),
+        (population, houses),
         (10, 2),
         "placement: population, houses"
     );
@@ -879,7 +866,11 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
                 0,
                 false
             )),
-            Presentation::UpdateVirtCoord(owner),
+            // `UpdateTownVirtCoord`.
+            Presentation::Window(Effect::SetWindowDirty(
+                WindowClass::WC_TOWN_VIEW,
+                WindowNumber::from_base(0)
+            )),
             Presentation::Window(Effect::InvalidateWindowData(
                 WindowClass::WC_TOWN_DIRECTORY,
                 WindowNumber::from_base(0),
@@ -984,7 +975,7 @@ extern "C" fn evaluated_and_failed(_: *const u8, _: usize, _: *const u8, _: usiz
 )]
 fn protocol_checks(assertions: bool) {
     // Commands the protocol reaches run nested, without the top-level money steps.
-    crate::command::openttd_rust_command_enter();
+    let nested = crate::command::RecursiveCommandCounter::new();
     // Process-wide registry scalar.
     let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::EMPTY);
     let saved_year = crate::timer_game_common::calendar_year();
@@ -1056,7 +1047,7 @@ fn protocol_checks(assertions: bool) {
     crate::type_registry::exchange_roadtypes_road(saved_mask);
     crate::timer_game_common::set_calendar_year(saved_year);
     crate::timer_game_common::set_calendar_date(saved_date);
-    crate::command::openttd_rust_command_leave();
+    drop(nested);
     OWNER.set(ptr::null_mut());
 }
 

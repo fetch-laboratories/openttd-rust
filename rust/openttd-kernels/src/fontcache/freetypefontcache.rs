@@ -29,7 +29,6 @@ use crate::spriteloader::{SpriteCollection, SpriteComponent, SpriteComponents};
 use crate::string_func::is_printable;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::ZoomLevel;
-use std::ffi::c_void;
 
 /// Maximum font size.
 const MAX_FONT_SIZE: i32 = 72;
@@ -216,9 +215,10 @@ impl FreeTypeFont {
         [self.face.family_name().as_slice(), &self.face.style_name()].join(b", ".as_slice())
     }
 
-    /// `GetOSHandle`: the address of the face in this value.
-    pub(super) const fn get_os_handle(&self) -> *const c_void {
-        (&raw const self.face).cast()
+    /// The font face associated with this font.
+    #[cfg(feature = "harfbuzz")]
+    pub(super) const fn face(self) -> Face {
+        self.face
     }
 
     /// `FT_Done_Face`.

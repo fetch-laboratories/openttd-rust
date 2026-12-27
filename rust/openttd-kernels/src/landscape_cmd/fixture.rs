@@ -32,7 +32,6 @@ struct Tables {
 thread_local! {
     static TABLES: Cell<Option<Tables>> = const { Cell::new(None) };
     static LOCAL: Cell<Owner> = const { Cell::new(CompanyID::from_base(0)) };
-    static DIRTY: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static REGIONS: RefCell<Option<crate::water_regions::Regions>> =
         const { RefCell::new(None) };
 }
@@ -57,14 +56,13 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn type_availability() -> *const crate::type_availability::Services {
     installed().types
 }
-extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-    REGIONS.with_borrow_mut(|r| std::ptr::from_mut(r.as_mut().expect("the fixture's regions")))
+extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+    REGIONS
+        .with_borrow_mut(|r| std::ptr::from_mut(r.as_mut().expect("the fixture's regions")))
+        .cast()
 }
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
-}
-extern "C" fn mark_dirty(tile: u32) {
-    DIRTY.with_borrow_mut(|tiles| tiles.push(tile));
 }
 
 /// A map of `2^log_x` by `2^log_y` tiles whose shared table reads this thread's values, which
@@ -84,7 +82,6 @@ fn test_map(
     let map = TestMap::new(log_x, log_y).with_shared(|s| {
         s.local_company = local_company;
         s.company_identity = crate::test_kit::company_identity;
-        s.mark_dirty = mark_dirty;
         s.road_commands = road_commands;
         s.station_commands = station_commands;
         s.station_pool = stations.slot();
@@ -127,7 +124,6 @@ fn install_tables(
         rail_commands: rail,
         road: std::ptr::null(),
         train: std::ptr::null(),
-        vehicles: std::ptr::null(),
         water_regions,
     });
     let water = leak(crate::water_cmd::WaterCommandServices {
@@ -161,7 +157,6 @@ fn install_tables(
             owners,
             ..tables::LANDSCAPE_TILES
         }),
-        ..tables::LANDSCAPE
     });
     let stations = leak(crate::station_cmd::CommandServicesTable {
         shared,
@@ -244,7 +239,7 @@ impl Commands {
                 ..tables::ANIMATION
             }));
         GAME.seed(1);
-        DIRTY.take();
+        crate::viewport::testing::take_marked_tiles();
         let commands = Self {
             map,
             companies,
@@ -293,7 +288,7 @@ impl Commands {
     }
     /// The tiles marked dirty since the last call.
     pub(crate) fn dirty() -> Vec<TileIndex> {
-        DIRTY.take().into_iter().map(TileIndex::from_base).collect()
+        crate::viewport::testing::take_marked_tiles()
     }
     /// `Company::Get(id)->infrastructure.water`.
     #[expect(unsafe_code, reason = "a read of the test's own company")]

@@ -8,7 +8,7 @@
       "The body after Tick stores the survivor's cargo age counter and motion counter and reads its period, subtype, tick counter and status, and its front's speed, type and status, on the canonical records": [
         "rust:lib:vehicle::scheduler::tests::post_tick::cargo_short_circuit_wrap_clamp_and_period_store",
         "rust:lib:vehicle::scheduler::tests::post_tick::hidden_stopped_and_type_gates",
-        "rust:lib:vehicle::scheduler::tests::post_tick::fresh_sound_observations_and_ship_subtype_short_circuit"
+        "rust:lib:vehicle::scheduler::tests::post_tick::running_and_periodic_sounds_and_ship_subtype_short_circuit"
       ]
     }
   }

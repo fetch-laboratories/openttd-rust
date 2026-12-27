@@ -15,7 +15,9 @@
 //! `_pf_data` is unsynchronised, as in the original, so each entry point is `unsafe`: its
 //! caller runs on the thread that runs the original's statement (the game loop's, or world
 //! generation's for the tile loop), serialized with every other framerate call by the
-//! game-state mutex. A guard ends on the thread that
+//! game-state mutex. `PFE_SOUND` alone is measured on the mixing thread, once at a time: its
+//! measurements are queued under a lock of `framerate_gui.cpp`, and only that thread stores its
+//! expected rate. A guard ends on the thread that
 //! began it, so neither guard is `Send` or `Sync`; its contract covers its drop. A guard's native object is constructed
 //! in, and destroyed from, storage that the caller keeps at one address until the guard drops;
 //! the guard itself holds only references and may move.
@@ -47,6 +49,12 @@ impl PerformanceElement {
     pub const PFE_GL_LANDSCAPE: Self = Self(6);
     /// Time spent waiting for link graph background jobs
     pub const PFE_GL_LINKGRAPH: Self = Self(7);
+    /// Speed of drawing world and GUI.
+    pub const PFE_DRAWING: Self = Self(8);
+    /// Time spent drawing world viewports in GUI
+    pub const PFE_DRAWWORLD: Self = Self(9);
+    /// Speed of mixing audio samples
+    pub const PFE_SOUND: Self = Self(11);
     /// Sum of all GS/AI scripts
     pub const PFE_ALLSCRIPTS: Self = Self(12);
     /// Game script execution
@@ -81,14 +89,20 @@ crate::abi::service_table! {
         pub accumulator_end: extern "C" fn(*mut PerformanceAccumulatorStorage),
         /// `PerformanceAccumulator::Reset(elem)`.
         pub accumulator_reset: extern "C" fn(u8),
+        /// `ConPrintFramerate()`.
+        pub con_print_framerate: extern "C" fn(),
         /// `new (storage) PerformanceMeasurer(elem)`.
         pub measurer_begin: extern "C" fn(*mut PerformanceMeasurerStorage, u8),
         /// `~PerformanceMeasurer()` on the object in `storage`.
         pub measurer_end: extern "C" fn(*mut PerformanceMeasurerStorage),
         /// `PerformanceMeasurer::Paused(elem)`.
         pub measurer_paused: extern "C" fn(u8),
+        /// `SetExpectedRate(rate)` of the object in `storage`.
+        pub measurer_set_expected_rate: extern "C" fn(*mut PerformanceMeasurerStorage, f64),
         /// `PerformanceMeasurer::SetInactive(elem)`.
         pub measurer_set_inactive: extern "C" fn(u8),
+        /// `ShowFramerateWindow()`.
+        pub show_framerate_window: extern "C" fn(),
     }
 }
 
@@ -101,15 +115,20 @@ crate::abi::layouts! {
 extern "C" fn discard_storage<T>(_: *mut T) {}
 extern "C" fn discard_begin<T>(_: *mut T, _: u8) {}
 extern "C" fn discard_element(_: u8) {}
+extern "C" fn discard_rate(_: *mut PerformanceMeasurerStorage, _: f64) {}
+extern "C" fn discard() {}
 /// Services before the native table binds: each measurement is discarded.
 static DISCARD: Services = Services {
     accumulator_begin: discard_begin,
     accumulator_end: discard_storage,
     accumulator_reset: discard_element,
+    con_print_framerate: discard,
     measurer_begin: discard_begin,
     measurer_end: discard_storage,
     measurer_paused: discard_element,
+    measurer_set_expected_rate: discard_rate,
     measurer_set_inactive: discard_element,
+    show_framerate_window: discard,
 };
 static SERVICES: AtomicPtr<Services> = AtomicPtr::new((&raw const DISCARD).cast_mut());
 
@@ -142,6 +161,16 @@ pub unsafe extern "C" fn openttd_rust_framerate_bind(services: *const Services) 
 fn services() -> &'static Services {
     // SAFETY: Either `DISCARD` or a process-lifetime table from `openttd_rust_framerate_bind`.
     unsafe { &*SERVICES.load(Ordering::Acquire) }
+}
+
+/// `ConPrintFramerate`: print performance statistics to game console.
+pub(crate) fn con_print_framerate() {
+    (services().con_print_framerate)();
+}
+
+/// `ShowFramerateWindow`: open the general framerate window.
+pub(crate) fn show_framerate_window() {
+    (services().show_framerate_window)();
 }
 
 /// RAII class for measuring simple elements of performance (`PerformanceMeasurer`).
@@ -193,6 +222,12 @@ impl<'a> PerformanceMeasurer<'a> {
     /// framerate call by the game-state mutex.
     pub(crate) unsafe fn paused(elem: PerformanceElement) {
         (services().measurer_paused)(elem.to_underlying());
+    }
+}
+impl PerformanceMeasurer<'_> {
+    /// Set the rate of expected cycles per second of a performance element.
+    pub(crate) fn set_expected_rate(&mut self, rate: f64) {
+        (self.services.measurer_set_expected_rate)(self.storage.as_mut_ptr(), rate);
     }
 }
 impl Drop for PerformanceMeasurer<'_> {
@@ -270,7 +305,7 @@ pub(crate) mod testing {
     /// One native framerate call, in the order the code under test made it. An end carries
     /// the element its begin wrote into the storage, and must end the innermost live scope at
     /// the address that scope began at.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
     pub(crate) enum Effect {
         AccumulatorBegin(PerformanceElement),
         AccumulatorEnd(PerformanceElement),
@@ -278,6 +313,7 @@ pub(crate) mod testing {
         MeasurerBegin(PerformanceElement),
         MeasurerEnd(PerformanceElement),
         MeasurerPaused(PerformanceElement),
+        MeasurerSetExpectedRate(PerformanceElement, f64),
         MeasurerSetInactive(PerformanceElement),
     }
 
@@ -343,6 +379,9 @@ pub(crate) mod testing {
     extern "C" fn measurer_paused(elem: u8) {
         push(Effect::MeasurerPaused(PerformanceElement(elem)));
     }
+    extern "C" fn measurer_set_expected_rate(storage: *mut PerformanceMeasurerStorage, rate: f64) {
+        push(Effect::MeasurerSetExpectedRate(read(storage.cast()), rate));
+    }
     extern "C" fn measurer_set_inactive(elem: u8) {
         push(Effect::MeasurerSetInactive(PerformanceElement(elem)));
     }
@@ -350,10 +389,13 @@ pub(crate) mod testing {
         accumulator_begin,
         accumulator_end,
         accumulator_reset,
+        con_print_framerate: super::discard,
         measurer_begin,
         measurer_end,
         measurer_paused,
+        measurer_set_expected_rate,
         measurer_set_inactive,
+        show_framerate_window: super::discard,
     };
 
     thread_local! {

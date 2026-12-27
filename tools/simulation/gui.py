@@ -9,19 +9,23 @@ To write a scenario, read positions from the images of the original that this ma
 for each step:
 
     python3 -m tools.simulation.gui gui-toolbar
+
+With `--where` it prints instead every window that is open after each step, with the ID,
+the type and the place of each widget, as gdb reads them from the original.
 """
 
+import argparse
 import array
 import contextlib
 import filecmp
 import json
+import math
 import os
+import re
 import shutil
-import subprocess
 import sys
-import threading
-from collections.abc import Generator, Iterator
-from dataclasses import dataclass, replace
+from collections.abc import Generator, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple, NotRequired, cast
 
@@ -31,17 +35,19 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core
+from . import core, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
-from .game import EXIT_STATUS, command_lines
-from .landscape import png_file
+from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
+from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
 from .registry import sanitized
 
 LIBRARY_SOURCE = ROOT / "rust/openttd-gui-input/src/lib.rs"
 SCRIPT, RECORD = "gui-script.txt", "gui-record.bin"
 SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
+# The same company four years later, with helicopters.
+LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
 
 LEFT, RIGHT = 1, 3  # SDL's button numbers.
 SHIFT, CTRL = 0x0001, 0x0040  # KMOD_LSHIFT, KMOD_LCTRL.
@@ -56,6 +62,7 @@ KEYS = {
     **{str((i + 1) % 10): (30 + i, ord(str((i + 1) % 10))) for i in range(10)},
     **{f"f{i + 1}": (58 + i, 0x4000003A + i) for i in range(12)},
     **{"return": (40, 13), "escape": (41, 27), "backspace": (42, 8), "space": (44, 32)},
+    **{"backquote": (53, 96), "pause": (72, 0x40000048)},
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
@@ -88,14 +95,26 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
+def with_ctrl(step: Step) -> Step:
+    """The step, with Ctrl held during its input."""
     scancode, keycode, mask = MODIFIER_KEYS["ctrl"]
+    down = f"key down {scancode} {keycode} {mask}"
+    act = (down, "round 1", *step.act, "round 1", f"key up {scancode} {keycode} 0")
+    return replace(step, what=f"ctrl+{step.what}", act=act)
+
+
+def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
     press = (f"button down {LEFT} {x} {y}", "round 2", f"button up {LEFT} {x} {y}")
-    if ctrl:
-        down = f"key down {scancode} {keycode} {mask}"
-        press = (down, "round 1", *press, "round 1", f"key up {scancode} {keycode} 0")
     approach = (f"motion {x} {y}", f"round {SETTLING}")
-    return Step(label, f"{'ctrl+' if ctrl else ''}click {x},{y}", approach, press, wait)
+    step = Step(label, f"click {x},{y}", approach, press, wait)
+    return with_ctrl(step) if ctrl else step
+
+
+def double_click(label: str, x: int, y: int, wait: int = 10) -> Step:
+    step = click(label, x, y, wait)
+    return replace(
+        step, what=f"double {step.what}", act=(*step.act, "round 2", *step.act)
+    )
 
 
 def drag(
@@ -112,18 +131,50 @@ def drag(
         (x + (to_x - x) * i // DRAGGING, y + (to_y - y) * i // DRAGGING)
         for i in range(1, DRAGGING + 1)
     ]
+    act = (
+        f"button down {button} {x} {y}",
+        "round 2",
+        *motions(path),
+        f"button up {button} {to_x} {to_y}",
+    )
+    held = "right " if button == RIGHT else ""
     return Step(
         label,
-        f"{'right ' if button == RIGHT else ''}drag {x},{y} to {to_x},{to_y}",
+        f"{held}drag {x},{y} to {to_x},{to_y}",
         (f"motion {x} {y}", f"round {SETTLING}"),
-        (
-            f"button down {button} {x} {y}",
-            "round 2",
-            *motions(path),
-            f"button up {button} {to_x} {to_y}",
-        ),
+        act,
         wait,
     )
+
+
+def hold(label: str, x: int, y: int, rounds: int, wait: int = 10) -> Step:
+    """Hold the button in one place for a number of rounds."""
+    step = click(label, x, y, wait)
+    act = (step.act[0], f"round {rounds}", step.act[2])
+    return replace(step, what=f"hold {x},{y} for {rounds}", act=act)
+
+
+def sweep(
+    label: str, start: tuple[int, int], end: tuple[int, int], *widths: int
+) -> Step:
+    """A drag that first goes around its start in ellipses of these half widths, which
+    are circles on the ground: a drag in every direction, for the price of the last."""
+    x, y = start
+    angles = [math.pi * i / 8 for i in range(16)]
+    around = [
+        (x + round(width * math.cos(a)), y + round(width * math.sin(a) / 2))
+        for width in widths
+        for a in angles
+    ]
+    step = drag(label, start, end)
+    act = (*step.act[:2], *motions(around), *step.act[2:])
+    return replace(step, what=f"{step.what} by way of circles {widths}", act=act)
+
+
+def during(step: Step, other: Step) -> Step:
+    """A drag with another input just before its button goes up."""
+    act = (*step.act[:-1], *other.act, "round 2", step.act[-1])
+    return replace(step, what=f"{step.what} with {other.what}", act=act)
 
 
 def wheel(label: str, x: int, y: int, notches: int, wait: int = 10) -> Step:
@@ -185,6 +236,15 @@ class Script:
     steps: tuple[Step, ...]
     # Commands that the original must send.
     commands: tuple[str, ...] = ()
+    # Client settings that the harness does not set by itself.
+    settings: Mapping[str, Mapping[str, int | bool | str]] = field(default_factory=dict)
+    save: Path = SAVE
+    # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
+    newgrf_lookups: bool = False
+    # Files by name that lie beside the configuration file when the game starts.
+    files: Mapping[str, str] = field(default_factory=dict)
+    # The files of screenshots that the original must write.
+    screenshots: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -218,6 +278,71 @@ MENUS = {
 
 def menu(name: str) -> Step:
     return click(f"main toolbar: open the {name} menu", MENUS[name], 11, 4)
+
+
+# What each number key makes transparent, with Ctrl, or invisible, with Shift as well.
+TRANSPARENCY = (
+    *("signs", "trees", "houses", "industries", "buildings"),
+    *("bridges", "structures", "catenary", "loading indicators"),
+)
+
+
+def autorail_pieces(where: str, x: int, y: int) -> tuple[Step, ...]:
+    """The six places in a tile, whose north corner is at a position, where autorail takes
+    another direction on flat land. On a slope some of them fall elsewhere."""
+    places = {
+        "upper": (0, 6),
+        "lower": (0, 26),
+        "left": (-22, 16),
+        "right": (22, 16),
+        "along the X axis": (12, 8),
+        "along the Y axis": (-12, 8),
+    }
+    return tuple(
+        move(f"autorail: {direction}, over {where}", x + across, y + down, 4)
+        for direction, (across, down) in places.items()
+    )
+
+
+def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
+    return (
+        menu("landscaping"),
+        click(f"landscaping menu: choose to place the sign {name!r}", 575, 73),
+        click(f"main view: place the sign {name!r}", x, y),
+        text(f"sign window: type {name!r}", name),
+        key(f"sign window: accept {name!r}", "return"),
+    )
+
+
+# The settings menu's entries for names and signs, with the place of each. The save has no
+# station without facilities, no waypoint and no competitor.
+DISPLAYED = {
+    "town names": 98,
+    "station names": 108,
+    "train stations": 118,
+    "lorry stations": 128,
+    "bus stops": 138,
+    "docks": 148,
+    "airports": 158,
+    "ghost stations": 168,
+    "waypoint names": 178,
+    "signs": 188,
+    "competitors' names": 198,
+}
+NOT_IN_SAVE = {"ghost stations", "waypoint names", "competitors' names"}
+
+
+def display_options(verb: str) -> tuple[Step, ...]:
+    """Choose each of the entries once."""
+    return tuple(
+        step
+        for name, y in DISPLAYED.items()
+        for chosen in (click(f"settings menu: {verb} the {name}", 120, y),)
+        for step in (
+            menu("settings"),
+            unseen(chosen) if name in NOT_IN_SAVE else chosen,
+        )
+    )
 
 
 SCRIPTS = {
@@ -287,6 +412,9 @@ SCRIPTS = {
             drag("industry directory: scroll sideways", (420, 395), (300, 395)),
             click("main view: open the industry", 115, 425),
             pause("the windows follow the running game", 60),
+            click("industry directory: scroll to the left by a page", 30, 395),
+            click("industry directory: scroll to the right by the arrow", 445, 395),
+            hold("industry directory: scroll on by the held arrow", 445, 395, 60),
         ),
         ("CmdRenameTown",),
     ),
@@ -333,6 +461,955 @@ SCRIPTS = {
             drag("town directory: make it larger", (225, 210), (300, 260)),
             click("town directory: keep this size", 281, 29, ctrl=True),
             click("town directory: keep it sticky", 294, 29, ctrl=True),
+            menu("settings"),
+            click("settings menu: open the game options again", 80, 28),
+            click("game options: turn to sound again", 318, 81),
+            click("game options: turn the effects down", 300, 126),
+            drag("game options: turn the music up", (330, 154), (460, 154)),
+        ),
+    ),
+    "gui-drawing": Script(
+        "32bpp-anim",
+        (
+            key("main view: show bounding boxes", "ctrl+b"),
+            click("main toolbar: zoom out", 430, 11),
+            click("main toolbar: zoom in", 409, 11),
+            key("main view: hide bounding boxes", "ctrl+b"),
+            key("show dirty blocks", "ctrl+i"),
+            move("main view: move over dirty blocks", 200, 300),
+            key("open the town directory", "f5"),
+            key("hide dirty blocks", "ctrl+i"),
+            key("show widget outlines", "ctrl+o"),
+            key("hide widget outlines", "ctrl+o"),
+            key("close the town directory", "delete"),
+            menu("help"),
+            click("help menu: open the sprite aligner", 560, 108),
+            click("sprite aligner: pick a sprite", 326, 51),
+            click("main view: pick the sprites of the transmitter", 157, 388),
+            click("sprite aligner: show the second one", 320, 85),
+            click("sprite aligner: zoom in", 326, 281),
+            key("close the sprite aligner", "delete"),
+            key("main view: make everything transparent", "x"),
+            key("main view: make everything opaque", "x"),
+            key("open the aircraft list", "shift+f4"),
+            # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
+            # wagon has one, however long the train is.
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
+            key("close the aircraft list", "delete"),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 408, 49),
+            move("main view: move there with the demolition", 300, 200),
+            pause("the cursor of the demolition changes", 60),
+            click("main toolbar: end the pause", 10, 11),
+            click("rail toolbar: choose the depot", 432, 49),
+            click("main view: build a depot", 440, 320),
+            key("rail toolbar: choose nothing", "escape"),
+            click("main view: open the depot", 440, 320),
+            click("depot: open the new vehicles", 355, 198),
+            click("new vehicles: choose the mail van", 130, 154),
+            click("new vehicles: buy one", 60, 271),
+            click("new vehicles: buy another", 60, 271),
+            click("new vehicles: choose the engine", 130, 120),
+            click("new vehicles: buy it", 60, 271),
+            drag("depot: take a van out of the train", (375, 82), (375, 120)),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: double the interface size", 283, 127, 30),
+            move("move the large cursor", 200, 400),
+        ),
+        ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        save=LATER_SAVE,
+    ),
+    # What `viewport.cpp` draws. The view starts at 2x out, two levels from the last.
+    "gui-viewport": Script(
+        "32bpp-anim",
+        (
+            wheel("main view: zoom out to 4x", 320, 240, -1),
+            drag("main view: scroll at 4x", (400, 300), (300, 200), button=RIGHT),
+            wheel("main view: zoom out to 8x", 320, 240, -1),
+            key("main view: scroll left at 8x", "left", held=15),
+            key("main view: scroll up at 8x, past the north corner", "up", held=30),
+            key("main view: scroll down at 8x", "down", held=30),
+            wheel("main view: zoom in to 4x", 320, 240, 1),
+            wheel("main view: zoom in to 2x", 320, 240, 1),
+            wheel("main view: zoom in to 1x", 320, 240, 1),
+            drag("main view: scroll at 1x", (400, 300), (330, 210), button=RIGHT),
+            wheel("main view: zoom in to 2x in", 320, 240, 1),
+            wheel("main view: zoom in to 4x in", 320, 240, 1),
+            key("main view: scroll at 4x in", "right", held=15),
+            wheel("main view: zoom out to 2x again", 320, 240, -3),
+            menu("towns"),
+            click("towns menu: open the town directory", 160, 28),
+            click("town directory: show the town of Runtston", 60, 94, 90),
+            key("close the town directory", "delete"),
+            key("main view: show bounding boxes", "ctrl+b"),
+            wheel("main view: zoom in with bounding boxes", 320, 240, 1),
+            wheel("main view: zoom out with bounding boxes", 320, 240, -1),
+            key("main view: hide bounding boxes", "ctrl+b"),
+            menu("map"),
+            click("map menu: open an extra viewport", 130, 38),
+            drag("extra viewport: move it over the main view", (120, 30), (330, 120)),
+            click("extra viewport: zoom out", 235, 355),
+            drag("extra viewport: scroll", (330, 220), (280, 190), button=RIGHT),
+            drag("main view: scroll below it", (100, 400), (160, 340), button=RIGHT),
+            drag("main view: scroll back", (160, 340), (20, 400), button=RIGHT),
+            key("close the extra viewport", "delete"),
+            *(
+                unseen(step) if number in unseen_here else step
+                for held, word, unseen_here, last in (
+                    ("ctrl", "transparent", {6, 8, 9}, 9),
+                    ("ctrl+shift", "invisible", {6, 8}, 8),
+                )
+                for number, what in enumerate(TRANSPARENCY[:last], 1)
+                for step in (key(f"make {what} {word}", f"{held}+{number}", 6),)
+            ),
+            key("main view: make everything opaque", "x"),
+            click("main toolbar: end the pause", 10, 11),
+            pause("vehicles and moving tiles are drawn again", 60),
+            # What `viewport/movement.rs` does: following a vehicle and what ends it,
+            # and scrolling and zooming below windows and at the limits.
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first", 400, 282),
+            click("road vehicles: close them", 6, 229),
+            double_click("vehicle window: let the main view follow it", 203, 29, 40),
+            drag(
+                "main view: scroll, which ends the following",
+                (400, 300),
+                (300, 340),
+                button=RIGHT,
+            ),
+            double_click(
+                "vehicle window: let the main view follow it again", 203, 29, 40
+            ),
+            key("main view: scroll by a key, which ends it too", "down", held=15),
+            click(
+                "vehicle window: open a view that follows it", 203, 29, 40, ctrl=True
+            ),
+            drag("vehicle window: move it over the view", (100, 29), (330, 180)),
+            drag(
+                "main view: scroll below both, up and left",
+                (100, 400),
+                (150, 440),
+                button=RIGHT,
+            ),
+            drag(
+                "main view: scroll below both, down and right",
+                (150, 440),
+                (60, 400),
+                button=RIGHT,
+            ),
+            wheel("main view: zoom in at a corner", 60, 420, 1),
+            wheel("main view: zoom out at another", 600, 420, -1),
+            wheel("extra view: zoom out off its centre", 40, 200, -1),
+            wheel("extra view: zoom in off its centre", 200, 330, 1),
+            key("close the windows", "delete"),
+            key("open the town directory", "f5"),
+            click("town directory: show the town of Runtston again", 60, 94, 90),
+            menu("map"),
+            click("map menu: open the small map", 130, 25),
+            drag("small map: scroll it", (400, 250), (330, 200), button=RIGHT),
+            click(
+                "town directory: show the town again, which moves the small map",
+                60,
+                94,
+                30,
+            ),
+            key("close the small map and the directory", "delete"),
+            wheel("main view: zoom out to 8x to reach the corners", 320, 240, -2),
+            key("main view: scroll beyond the north corner", "up", held=90),
+            key("main view: scroll beyond the west corner", "left", held=120),
+            key("main view: scroll beyond the south corner", "down", held=120),
+            key("main view: scroll beyond the east corner", "right", held=120),
+            menu("map"),
+            click("map menu: open an extra viewport", 130, 38),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to advanced", 474, 81),
+            click("game options: open the categories", 300, 113),
+            click("game options: show every setting", 300, 150),
+            click("game options: enter the filter", 300, 141),
+            text("game options: filter", "zoom", 20),
+            click("game options: open the largest zoom", 162, 192),
+            click("game options: allow no more than 2x", 162, 206, 30),
+            wheel("main view: zoom in as far as possible", 60, 420, 4),
+            wheel("extra view: zoom in as far as possible", 60, 150, 4),
+            click("game options: open the smallest zoom", 162, 176),
+            click("game options: allow no less than 1x", 170, 210, 30),
+        ),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+    ),
+    # What an extra viewport does itself (`viewport_gui.cpp`): its zoom buttons at the two
+    # limits, its other buttons, its number, and what `windows.cfg` keeps of it. The main
+    # view follows a vehicle, which moving the view away must end.
+    "gui-extra-viewport": Script(
+        "32bpp-anim",
+        (
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first shown", 400, 80),
+            click("road vehicles: close them", 6, 30),
+            double_click("vehicle window: let the main view follow it", 203, 264, 30),
+            key("close the vehicle window", "delete"),
+            menu("map"),
+            click("map menu: open an extra viewport, which cannot zoom in", 130, 38),
+            click("extra viewport: zoom out by the button", 33, 265),
+            click("extra viewport: zoom in by the button", 11, 265),
+            wheel("extra viewport: zoom out by the wheel to the limit", 60, 150, -3),
+            wheel("extra viewport: zoom in by the wheel to the limit", 60, 150, 3),
+            drag("extra viewport: scroll it", (120, 150), (60, 100), button=RIGHT),
+            click("extra viewport: move the main view to its place", 90, 265, 60),
+            drag("main view: scroll away", (400, 300), (330, 210), button=RIGHT),
+            click("extra viewport: move it to the main view's place", 190, 265, 60),
+            wheel("extra viewport: zoom out", 60, 150, -1),
+            click("extra viewport: move the main view, which is closer", 90, 265, 60),
+            drag("extra viewport: scroll it back", (60, 100), (120, 150), button=RIGHT),
+            click("extra viewport: move it, which is farther", 190, 265, 60),
+            drag("extra viewport: make it larger", (294, 284), (380, 340)),
+            click("extra viewport: keep it open", 379, 30, ctrl=True),
+            click("extra viewport: keep its size for others", 366, 30, ctrl=True),
+            menu("map"),
+            click("map menu: open a second one", 130, 38),
+            unseen(move("main view: point at a tile", 60, 420)),
+            key("open a third at the tile below the mouse", "v"),
+            unseen(move("main toolbar: point at no tile", 300, 11)),
+            key("open a fourth at the main view's place", "v"),
+            click("first extra viewport: close it", 6, 30),
+            key("open another, which takes its number", "v"),
+        ),
+        # `ZoomLevel::Normal` and `ZoomLevel::Out2x`.
+        settings={"gui": {"zoom_min": 2, "zoom_max": 3}},
+    ),
+    # What `viewport.cpp` draws over the tiles that a tool, a station or a town selects.
+    # Trees are invisible, as they would hide it.
+    "gui-highlight": Script(
+        "32bpp-anim",
+        (
+            drag("main view: scroll", (400, 400), (100, 200), button=RIGHT),
+            key("make trees invisible", "ctrl+shift+2"),
+            click("main view: open the town", 155, 350),
+            click("town window: show its coverage", 125, 178),
+            click("town window: open the local authority", 37, 178),
+            click("local authority: show the zone", 531, 28),
+            click("local authority: hide the zone", 531, 28),
+            click("town window: hide its coverage", 125, 178),
+            key("close the town's windows", "delete"),
+            click("main view: open the station", 192, 335),
+            click("station window: show its coverage", 125, 142),
+            key("close the station", "delete"),
+            wheel("main view: zoom in", 450, 200, 1),
+            click("main toolbar: end the pause", 10, 11, 4),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 560, 28),
+            click("landscaping: choose to raise land", 515, 49),
+            move("raise land: over flat land", 330, 250),
+            move("raise land: over a slope", 165, 215),
+            click("raise land: raise a corner", 321, 290),
+            click("raise land: raise another corner", 257, 386),
+            click("raise land: raise it again, for steep slopes", 257, 380),
+            move("raise land: over the top", 257, 372),
+            move("raise land: over a steep slope", 257, 395),
+            move("raise land: over a steep slope's side", 240, 390),
+            key("close the landscaping toolbar", "delete"),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose autorail", 386, 49),
+            click("autorail: build on half a tile", 321, 285),
+            *autorail_pieces("flat land", 385, 194),
+            *autorail_pieces("the half tile", 321, 276),
+            *autorail_pieces("the steep slope", 257, 370),
+            *autorail_pieces("the inclined slope", 175, 340),
+            drag("autorail: along the X axis", (420, 200), (260, 280)),
+            drag("autorail: along the Y axis", (240, 230), (360, 290)),
+            drag("autorail: to the right, upper", (200, 330), (380, 330)),
+            drag("autorail: to the right, lower", (200, 352), (380, 352)),
+            drag("autorail: down, on the right", (340, 220), (340, 400)),
+            drag("autorail: down, on the left", (300, 220), (300, 400)),
+            click("rail toolbar: remove", 607, 49),
+            move("autorail: remove, in red", 420, 200),
+            click("rail toolbar: choose the demolition", 408, 49),
+            drag("demolition: a rectangle", (450, 380), (450, 430)),
+            with_ctrl(drag("demolition: a diagonal one", (420, 370), (520, 420))),
+            click("rail toolbar: choose the tunnel", 585, 49),
+            click("tunnel: fail", 90, 350),
+            click("error message: close it", 6, 95),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: show the coverage", 390, 222),
+            move("station picker: over flat land", 250, 400),
+            move("station picker: over a slope", 170, 215),
+            click("rail toolbar: remove", 607, 49),
+            move("station picker: remove, in red", 250, 390),
+            key("close the rail toolbar", "delete"),
+            wheel("main view: zoom out", 320, 240, -1),
+            drag("main view: scroll to the edge", (100, 100), (400, 400), button=RIGHT),
+            menu("landscaping"),
+            click("landscaping menu: open it at the edge", 560, 28),
+            click("landscaping: choose to level land", 537, 49),
+            move("level land: beyond the edge", 100, 200),
+            move("level land: at the edge", 200, 290),
+            drag("level land: over the edge", (220, 300), (160, 230)),
+            click("landscaping: choose to raise land again", 515, 49),
+            click("raise land: fail, for the red square", 387, 373, 30),
+        ),
+        ("CmdLevelLand", "CmdBuildSingleRail", "CmdBuildRailroadTrack", "CmdClearArea"),
+    ),
+    # Tools that take a click or a drag (`viewport/placing.rs`, `viewport/drag.rs`): every
+    # method of dragging with its measuring tip, what ends a drag, and what else a click in
+    # a view does.
+    "gui-placing": Script(
+        "32bpp-anim",
+        (
+            drag("main view: scroll", (400, 400), (100, 200), button=RIGHT),
+            key("make trees invisible", "ctrl+shift+2"),
+            click("main toolbar: end the pause", 10, 11, 4),
+            key("open the finances", "f8"),
+            click("finances: borrow as much as possible", 70, 337, ctrl=True),
+            key("close the finances", "delete"),
+            wheel("main view: zoom in", 450, 200, 1),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose autoroad", 386, 48),
+            sweep(
+                "autoroad: along the X axis, over a slope",
+                (430, 120),
+                (260, 200),
+                40,
+                150,
+            ),
+            sweep(
+                "autoroad: along the Y axis, over a slope", (450, 290), (590, 352), 100
+            ),
+            click("road toolbar: choose the road along the X axis", 342, 48),
+            sweep("road along X: away from the line", (300, 330), (180, 340), 60, 200),
+            click("road toolbar: choose the road along the Y axis", 364, 48),
+            sweep("road along Y: away from the line", (60, 300), (180, 330), 50, 150),
+            during(
+                drag("road along Y: Escape during the drag", (250, 300), (330, 340)),
+                key("during the drag", "escape"),
+            ),
+            click("road toolbar: choose autoroad again", 386, 48),
+            click("road toolbar: choose the tunnel instead", 585, 48),
+            move("tunnel: over a slope", 175, 222),
+            move("tunnel: over flat land", 300, 260),
+            key("close the road toolbar", "delete"),
+            drag("main view: scroll again", (600, 420), (100, 170), button=RIGHT),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the vertical rail", 296, 49),
+            sweep(
+                "vertical rail: around, then to the right of the line",
+                (200, 300),
+                (270, 400),
+                40,
+                160,
+            ),
+            click("rail toolbar: choose the horizontal rail", 340, 49),
+            sweep(
+                "horizontal rail: around, then on the line, over a slope",
+                (150, 420),
+                (420, 420),
+                40,
+                160,
+            ),
+            click("rail toolbar: choose autorail", 386, 49),
+            sweep(
+                "autorail: from the left of a tile",
+                (350, 266),
+                (290, 296),
+                30,
+                40,
+                50,
+                180,
+            ),
+            sweep(
+                "autorail: from the right of a tile",
+                (460, 220),
+                (540, 220),
+                30,
+                40,
+                50,
+                180,
+            ),
+            sweep(
+                "autorail: from the middle of a tile",
+                (400, 340),
+                (400, 400),
+                30,
+                40,
+                50,
+                180,
+            ),
+            click("rail toolbar: choose the signals", 516, 49),
+            sweep("signals: along the rail", (180, 420), (380, 420), 40, 160),
+            click("rail toolbar: choose the station", 488, 49),
+            sweep(
+                "station: larger than the spread, then a small one",
+                (80, 330),
+                (110, 330),
+                300,
+                560,
+            ),
+            click("rail toolbar: choose the rail along the Y axis", 362, 49),
+            drag("rail along Y: build it", (450, 330), (610, 410)),
+            click("rail toolbar: choose the waypoint", 454, 49),
+            sweep(
+                "waypoint: along the X axis, beyond the limit",
+                (350, 266),
+                (350, 266),
+                100,
+                560,
+            ),
+            sweep(
+                "waypoint: along the Y axis, beyond the limit",
+                (512, 361),
+                (512, 361),
+                100,
+                560,
+            ),
+            key("close the rail toolbar", "delete"),
+            click("main view: open the waypoint", 512, 361),
+            click("waypoint window: show its coverage", 118, 138),
+            click("waypoint window: rename it", 17, 29),
+            click("waypoint name: choose to move it", 417, 254),
+            click("main view: move the waypoint's name", 523, 362),
+            key("close the waypoint", "delete"),
+            click("main view: open the station", 80, 330),
+            click("station window: rename it", 17, 29),
+            click("station name: choose to move it", 417, 254),
+            click("main view: move the station's name", 110, 320),
+            click("station window: show its coverage", 125, 142),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 408, 49),
+            click("demolition: a part of the covered station", 80, 330),
+            drag("demolition: the rest of the covered station", (60, 330), (130, 330)),
+            click("rail toolbar: choose the station again", 488, 49),
+            click("station: ask what to join", 480, 270, ctrl=True),
+            move("join window: the selection is frozen", 520, 420),
+            key("close the windows", "delete"),
+            key("open the rail toolbar for a drag", "shift+f7"),
+            click("rail toolbar: choose autorail to be closed", 386, 49),
+            during(
+                drag(
+                    "autorail: the toolbar closes during the drag",
+                    (480, 270),
+                    (560, 310),
+                ),
+                key("during the drag", "delete"),
+            ),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 560, 28),
+            click("landscaping: choose to level land", 537, 49),
+            sweep("level land: around, over a slope", (500, 180), (530, 200), 60, 200),
+            with_ctrl(
+                sweep(
+                    "level land: a diagonal one around", (200, 180), (230, 230), 60, 200
+                )
+            ),
+            key("close the landscaping toolbar", "delete"),
+            key("open the tree window", "shift+f11"),
+            click("tree window: choose a tree", 90, 100),
+            drag("trees: plant an area", (300, 300), (330, 380)),
+            key("close the tree window", "delete"),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the second", 400, 118),
+            click("vehicle window: open its orders", 240, 317),
+            click("road vehicles: open the first", 400, 82),
+            click("road vehicles: close them", 6, 29),
+            click("vehicle window: let the main view go there", 593, 277),
+            click("orders: choose where to go", 380, 366),
+            click("orders: miss the vehicle", 120, 120),
+            click("orders: pick the vehicle, to share its orders", 348, 243, ctrl=True),
+            key("orders: choose nothing", "escape"),
+            click("main view: click it", 364, 251),
+            click("main view: stop it", 372, 253, ctrl=True),
+            key("close the vehicles' windows", "delete"),
+            menu("waterways"),
+            click("waterways menu: open the toolbar", 520, 28),
+            click("waterways toolbar: choose the dock", 585, 49),
+            move("dock: at the shore", 408, 400),
+            move("dock: at another place of the shore", 380, 440),
+            move("dock: over land", 300, 200),
+            key("close the waterways toolbar", "delete"),
+            wheel("main view: zoom out", 320, 240, -2),
+            key("main view: scroll to the south corner", "down", held=40),
+            key("open the rail toolbar at the edge", "shift+f7"),
+            click("rail toolbar: choose the vertical rail at the edge", 296, 49),
+            sweep(
+                "vertical rail: beyond the map's south corner",
+                (278, 215),
+                (278, 230),
+                60,
+                300,
+            ),
+            click("rail toolbar: choose the horizontal rail at the edge", 340, 49),
+            sweep(
+                "horizontal rail: beyond the map's south corner",
+                (278, 215),
+                (278, 215),
+                60,
+                300,
+            ),
+        ),
+        (
+            *("CmdBuildLongRoad", "CmdBuildRailroadTrack", "CmdBuildSignalTrack"),
+            *("CmdBuildRailStation", "CmdBuildRailWaypoint", "CmdMoveWaypointName"),
+            *("CmdMoveStationName", "CmdClearArea", "CmdLevelLand", "CmdPlantTree"),
+            *("CmdCloneOrder", "CmdStartStopVehicle"),
+        ),
+        settings={"gui": {"smooth_scroll": "false"}},
+    ),
+    # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
+    # window, where the focus goes, and the news that waits for a frame.
+    "gui-windows": Script(
+        "32bpp-optimized",
+        (
+            key("open the small map", "f4", 4),
+            key("open the town directory", "f5", 4),
+            key("open the subsidies", "f6", 4),
+            key("open the stations", "f7", 4),
+            key("open the finances", "f8", 4),
+            key("open the operating profit graph", "f10", 4),
+            key("open the company league", "f11", 4),
+            key("open the industry directory", "f12", 4),
+            key("open the trains", "shift+f1", 4),
+            key("open the road vehicles", "shift+f2", 4),
+            click("operating profit graph: raise it", 300, 71),
+            click("subsidies: raise them", 30, 440),
+            click("stations: raise them", 200, 43),
+            click("operating profit graph: raise it again", 500, 71),
+            click("subsidies: close them, in the middle", 6, 343),
+            key("industry funding: raise it, as it is open", "f12"),
+            click("main toolbar: end the pause", 10, 11),
+            click("industry funding: fund a bank", 187, 285),
+            click("main view: fail to fund it", 560, 420),
+            click("town directory: open the sort orders beside the message", 520, 43),
+            click("stations: raise them, which closes the sort orders", 200, 43),
+            click("error message: close it", 370, 160),
+            key("industry funding: raise it, whose tool is active", "f12"),
+            click("industry funding: close it with its tool", 71, 99),
+            click("town directory: raise it", 500, 29),
+            double_click("town directory: open the keyboard for its filter", 580, 43),
+            click("keyboard: type a letter into the filter", 300, 260),
+            click("town directory: show the town, so the keyboard closes", 440, 56, 60),
+            click("town directory: make it sticky", 632, 29),
+            key("close the windows that are not sticky", "delete"),
+            click("town directory: close it", 416, 29),
+            click("main view: open the town", 320, 226),
+            click("town window: open the local authority", 37, 178),
+            click("town window: rename the town", 17, 29),
+            click("town window: close it with the question", 6, 29),
+            key("close the local authority", "delete"),
+            menu("industries"),
+            click("industries menu: open the industry directory", 360, 28),
+            click("industry directory: show an industry", 60, 80, 60),
+            key("close the industry directory", "delete"),
+            click("main view: open the industry", 320, 255),
+            click("industry window: open its cargo graph", 185, 168),
+            click("industry window: close it with the graph", 6, 29),
+            pause("the game goes on without the closed windows", 90),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: open the station picker", 488, 49),
+            move("station picker: a station under the mouse", 300, 300),
+            click("rail toolbar: close it with the picker and the tool", 291, 29),
+        ),
+        settings={"gui": {"smooth_scroll": "false"}},
+    ),
+    # Where a new window goes, by each attempt of the original to place one, and what moves and
+    # sizes a window later.
+    "gui-window-places": Script(
+        "32bpp-optimized",
+        (
+            key("open the stations, wider than the file's", "f7"),
+            key("open the finances, which are sticky", "f8"),
+            key("open the subsidies", "f6"),
+            key("open the town directory", "f5"),
+            key("open the trains", "shift+f1"),
+            key("open the road vehicles", "shift+f2"),
+            key("open the ships", "shift+f3"),
+            key("open the aircraft", "shift+f4"),
+            key("open the industry directory", "f12"),
+            key("open the income graph", "f9"),
+            key("open the company league", "f11"),
+            key("open the trees", "shift+f11"),
+            key("close all but the finances", "delete"),
+            click("finances: make them small", 391, 121),
+            click("finances: shade them", 285, 121),
+            click("finances: unshade them", 285, 121),
+            key("open the road vehicles again", "shift+f2"),
+            click("road vehicles: open one", 450, 234),
+            click("vehicle window: open its orders", 548, 117),
+            key("close them", "delete"),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            key("open the rail toolbar beside it", "shift+f7"),
+            click("rail toolbar: open the station picker under it", 325, 49),
+            key("station picker: close it", "escape"),
+            key("open the town directory", "f5"),
+            drag("town directory: make it as small as it goes", (224, 363), (4, 190)),
+            drag("town directory: move it under a toolbar", (60, 183), (420, 3)),
+            drag("town directory: make it larger to the edge", (584, 110), (638, 150)),
+            click("town directory: keep this size", 617, 29, ctrl=True),
+            click("town directory: keep it sticky", 632, 29, ctrl=True),
+            click("town directory: show a town", 400, 55, 60),
+            click("main view: open the town", 320, 226),
+            click("town window: open the local authority", 37, 332),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to advanced", 474, 81),
+            click("game options: enter the filter", 300, 141),
+            text("game options: filter", "status bar", 20),
+            click("game options: open the status bar's places", 162, 176),
+            click("game options: place it on the left", 172, 190),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: set the interface to twice its size", 282, 128, 20),
+            drag("game options: move it to the edge", (320, 56), (638, 400)),
+            key("close all but the finances again", "delete"),
+            key("open the stations at twice their size", "f7"),
+        ),
+        settings={"gui": {"smooth_scroll": "false"}},
+        files={
+            "windows.cfg": """\
+[list_stations]
+pref_sticky = false
+pref_width = 300
+pref_height = 100
+
+[list_subsidies]
+pref_sticky = maybe
+pref_width = wide
+pref_height = 20
+
+[company_finances]
+pref_sticky = true
+pref_width = 0
+pref_height = 0
+
+[game_options]
+pref_sticky = true
+
+[no_such_window]
+pref_sticky = true
+pref_width = 100
+"""
+        },
+    ),
+    # Keys: which window, list or edit box gets each, what `hotkeys.cfg` makes of them, and what
+    # the timers of windows do.
+    "gui-keys": Script(
+        "32bpp-optimized",
+        (
+            key("a key of two global lists: the first opens the sign list", "k"),
+            key("the same key again", "k"),
+            text("sign list: a letter that is a hotkey goes to the filter", "k"),
+            key("sign list: clear the filter", "escape"),
+            key("sign list: leave the empty filter", "escape"),
+            key("close the sign list", "delete"),
+            key("a global key opens the landscaping toolbar", "w"),
+            key("landscaping toolbar: its global key as its own", "q"),
+            key("landscaping toolbar: a key of its own", "u"),
+            key("stop placing", "escape"),
+            key("close the landscaping toolbar", "delete"),
+            key("a key of the main window goes before the toolbar's", "f5"),
+            key("the same key takes it back", "f5"),
+            key("a key that the main window refuses reaches the toolbar", "f8"),
+            key("close the finances", "delete"),
+            unseen(key("a key of an item without a value", "f6")),
+            unseen(key("a key of an item with an empty value", "f7")),
+            unseen(key("the default key of a changed item", "f12")),
+            key("the new key of that item opens the industry funding", "ctrl+shift+j"),
+            key("open the town directory", "n"),
+            unseen(key("town directory: focus the filter", "f")),
+            text("town directory: filter", "fun"),
+            unseen(key("town directory: an arrow moves the caret alone", "left", 4)),
+            key("town directory: a key the filter does not take", "f9"),
+            key(
+                "town directory: delete goes to the filter, which keeps the focus",
+                "delete",
+            ),
+            key("town directory: clear the filter", "escape"),
+            unseen(key("town directory: leave the empty filter", "escape")),
+            key("close all", "delete"),
+            with_ctrl(unseen(pause("Ctrl alone, whose key nothing has", 10))),
+            key("a global key opens the rail toolbar", "a"),
+            with_ctrl(pause("rail toolbar: Ctrl alone turns to removing", 10)),
+            click("main view: remove a rail where there is none", 120, 400),
+            pause("the error closes itself", 420),
+            key("rail toolbar: a second key of an item", "5"),
+            key("close the rail toolbar", "delete"),
+            key("scroll to the right", "right", held=15),
+            key("scroll faster to the right", "shift+right", held=15),
+            key("scroll up", "up", held=15),
+            key("scroll faster down", "shift+down", held=15),
+            key("scroll to the left", "left", held=15),
+            key("open the console", "backquote", 20),
+            text("console: type a command", "echo f5"),
+            key("console: delete a letter", "backspace"),
+            key("console: accept", "return"),
+            text("console: the typed key closes it", "`", 20),
+            key("open the town directory again", "n"),
+            unseen(click("town directory: enter the filter by a click", 180, 43)),
+            click("town directory: open the keyboard on the screen", 180, 43),
+            text("keyboard on the screen: type", "dun"),
+            key("keyboard on the screen: accept", "return"),
+            key("close all", "delete"),
+            click("main toolbar: zoom out", 430, 11, 2),
+            pause("main toolbar: the button rises after its timeout", 40),
+        ),
+        settings={"gui": {"auto_scrolling": 0}},
+        # The console's first lines, which are cleared, name the build. The keys are names that the
+        # original knows, in both spellings, and does not know, and keys that several lists claim.
+        files={
+            "scripts/autoexec.scr": "clear\n",
+            "hotkeys.cfg": """\
+[scenedit_maintoolbar]
+pause = SHIFT+A,CTRL+A,ALT+A,META+A,GLOBAL+A,GLOBAL+SHIFT+CTRL+ALT+META+Z
+fastforward = ESC,BACKSPACE,INS,DEL,PAGEUP,PAGEDOWN,END,HOME,RETURN,SPACE
+settings = F12,F11,F10,F9,F8,F7,F6,F5,F4,F3,F2,F1,BACKQUOTE,PAUSE
+saveload = NUM_DIV,NUM_MUL,NUM_MINUS,NUM_PLUS,NUM_ENTER,NUM_DOT
+gen_land = SLASH,SEMICOLON,EQUALS,L_BRACKET,BACKSLASH,R_BRACKET,SINGLEQUOTE,COMMA,PERIOD,MINUS
+gen_town = /,;,=,[,\\,],',.,-
+gen_industry = shift+f1, Ctrl + a ,\tz,0,9,!,~
+build_road = NOPE,A+B,AB,F13,,+,SHIFT+NOPE,Q
+build_tram = A,A,a
+build_docks = SHIFT+
+build_trees = SHIFT+CTRL
+build_sign = \u00e9,A\u00e9
+music
+land_info =
+terraform = "CTRL+L"
+
+[no_such_list]
+pause = F1
+
+[global]
+no_such_item = F1
+toggle_transparency = F5
+close_news = F8
+
+[signlist]
+focus_filter_box = GLOBAL+K
+
+[terraform]
+lower = GLOBAL+K,GLOBAL+Q
+
+[maintoolbar]
+town_list = N,F5
+subsidies
+station_list =
+industry_list = CTRL+SHIFT+J
+""",
+        },
+    ),
+    # Errors of the configuration: the settings' wait in a queue, and a NewGRF's is shown at once.
+    "gui-config-errors": Script(
+        "8bpp-optimized",
+        (
+            click("the missing NewGRF's error: close it", 188, 210),
+            click("the first setting's error: close it", 188, 210),
+            click("the second setting's error: close it", 188, 210),
+            click("the list's error: close it", 188, 210),
+        ),
+        settings={
+            "gui": {"autosave_interval": "many", "window_snap_radius": "3x"},
+            "music": {"custom_1": "1,2,3"},
+            "newgrf": {"missing.grf": "1"},
+        },
+    ),
+    # What `viewport.cpp` and `texteff.cpp` draw over the world. The tree of the signs gives
+    # the third one before the second, which is drawn over it.
+    "gui-signs": Script(
+        "32bpp-anim",
+        (
+            wheel("main view: zoom out to 4x", 320, 240, -1),
+            drag("main view: scroll", (545, 325), (320, 240), button=RIGHT),
+            wheel("main view: zoom in to 2x", 320, 240, 1),
+            *placed_sign("Alpha", 200, 340),
+            *placed_sign("Beta with a long name", 232, 340),
+            *placed_sign("Gamma with a long name", 184, 332),
+            *placed_sign("Over the stations", 330, 250),
+            click("main view: click the upper one of two signs", 205, 328),
+            key("sign window: close it", "escape"),
+            click("main view: click the lower one of two signs", 150, 324),
+            text("sign window: type more", " too"),
+            click("sign window: choose to move the sign", 400, 254),
+            click("main view: move the sign there", 420, 200),
+            click("main view: click the sign to delete", 240, 332),
+            click("sign window: delete the sign", 340, 254),
+            click("main view: click a station over a sign", 345, 246),
+            click("station window: rename the station", 18, 29),
+            text("station name: type more", " Port"),
+            key("station name: accept", "return"),
+            key("close the station", "delete"),
+            click("main view: click the town's name", 300, 226),
+            click("town window: rename the town", 18, 29),
+            text("town name: type more", "by"),
+            key("town name: accept", "return"),
+            key("close the town", "delete"),
+            key("make signs transparent", "ctrl+1"),
+            key("make signs invisible", "ctrl+shift+1"),
+            click("main view: click the town's name without signs", 300, 226),
+            key("close the town again", "delete"),
+            unseen(click("main view: click an invisible station", 280, 246)),
+            key("make signs opaque", "ctrl+1"),
+            wheel("main view: zoom out to 4x again", 320, 240, -1),
+            wheel("main view: zoom out to 8x", 320, 240, -1),
+            *display_options("hide"),
+            *display_options("show"),
+            wheel("main view: zoom in to 2x again", 320, 240, 2),
+            click("main toolbar: end the pause", 10, 11),
+            pause("vehicles arrive, for income and percentages", 450),
+            key("hide the loading indicators", "ctrl+9"),
+            key("show the loading indicators", "ctrl+9"),
+            pause("a vehicle loads", 60),
+            key("close the finances of the new year", "delete"),
+            pause("a train arrives", 200),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            click("landscaping: choose the demolition", 560, 49),
+            click("main view: clear trees, for a cost that rises", 120, 400, 15),
+            click("main toolbar: pause while it rises", 10, 11),
+            wheel("main view: zoom in to the cost", 120, 380, 1),
+            unseen(pause("the cost does not rise", 30)),
+        ),
+        (
+            *("CmdPlaceSign", "CmdRenameSign", "CmdMoveSign"),
+            *("CmdRenameStation", "CmdRenameTown", "CmdClearArea"),
+        ),
+        save=LATER_SAVE,
+    ),
+    # The widgets in a language written from right to left. Without NewGRFs only the house
+    # picker shows a matrix, and it opens only once a game setting allows it.
+    "gui-right-to-left": Script(
+        "32bpp-anim",
+        (
+            key("open the town directory", "f5"),
+            click("town directory: sort downwards", 590, 43),
+            click("town directory: open the sort orders", 505, 43),
+            click("town directory: sort by population", 530, 65),
+            drag("town directory: make it smaller", (416, 210), (450, 110)),
+            wheel("town directory: scroll by the wheel", 560, 90, -1),
+            drag("town directory: make it larger", (416, 110), (350, 200)),
+            click("town directory: shade it", 377, 29),
+            click("town directory: unshade it", 377, 29),
+            key("close the town directory", "delete"),
+            click("main toolbar: open the industries menu", 320, 11, 4),
+            click("industries menu: open the industry directory", 250, 28),
+            click("industry directory: scroll by the right arrow", 634, 201),
+            click("industry directory: scroll by the left arrow", 195, 201),
+            hold("industry directory: scroll on by the held arrow", 195, 201, 40),
+            drag("industry directory: scroll by the bar", (400, 201), (385, 201)),
+            click("industry directory: scroll back by a page", 624, 201),
+            click("industry directory: scroll on by a page", 210, 201),
+            key("close the industry directory", "delete"),
+            key("open the small map", "f4"),
+            drag("small map: scroll", (300, 120), (200, 150), button=RIGHT),
+            click("small map: show the vehicles", 169, 288),
+            key("close the small map", "delete"),
+            click("main toolbar: open the settings menu", 588, 11, 4),
+            click("settings menu: open the game options", 560, 28),
+            click("game options: turn to sound", 322, 81),
+            click("game options: turn the effects down", 400, 126),
+            drag("game options: turn the music up", (310, 154), (150, 154)),
+            click("game options: turn to advanced", 120, 81),
+            click("game options: expand all categories", 480, 325),
+            click("game options: scroll down by the arrow", 84, 308),
+            hold("game options: scroll down by the held arrow", 84, 308, 40),
+            click("game options: scroll down by a page", 84, 290),
+            drag("game options: scroll by the bar", (84, 185), (84, 250)),
+            # The caret may be in the dark half of its blinking.
+            unseen(click("game options: enter the filter", 300, 141)),
+            text("game options: filter", "placing", 20),
+            click("game options: open the choices for houses", 505, 192),
+            click("game options: allow the placing of houses", 480, 217),
+            key("close the game options", "delete"),
+            click("main toolbar: open the towns menu", 509, 11, 4),
+            click("towns menu: open the house picker", 480, 38),
+            click("house picker: choose the town centre", 570, 119),
+            click("house picker: choose another house", 388, 147),
+            *(click("house picker: make the pictures larger", 275, 59),) * 5,
+            wheel("house picker: scroll its matrix", 388, 122, -1),
+        ),
+        ("CmdChangeSetting",),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"settings_restriction_mode": 2},
+        },
+    ),
+    # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
+    # of the file on flat land and on a slope.
+    "gui-newgrf-lookups": Script(
+        "32bpp-optimized",
+        (
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose the signals", 511, 49),
+            click("rail toolbar: choose the depot", 432, 49),
+            click("rail toolbar: choose the tunnel", 585, 49),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: choose the file's class", 290, 116),
+            click("main toolbar: end the pause", 10, 11),
+            drag("main view: build a station on a slope", (388, 375), (324, 407)),
+            drag("main view: build one on flat land", (100, 420), (140, 440)),
+            key("close the rail toolbar", "delete"),
+            wheel("main view: zoom in", 364, 380, 2),
+            wheel("main view: zoom out", 364, 380, -2),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose the depot", 413, 49),
+            click("road toolbar: choose the bus station", 466, 49),
+            key("close the road toolbar", "delete"),
+            key("open the train list", "shift+f1"),
+            click("train list: open the second train", 480, 110),
+            click("train window: open the details", 241, 352),
+            key("close every window of the train", "shift+delete"),
+            key("open the train list again", "shift+f1"),
+            click("train list: open the available trains", 342, 248),
+            key("close every window of trains", "shift+delete"),
+            key("open the road vehicle list", "shift+f2"),
+            click("road vehicle list: open the available ones", 342, 248),
+            wheel("available vehicles: scroll to the bus", 120, 140, -20),
+            key("close every window of road vehicles", "shift+delete"),
+            key("open the ship list", "shift+f3"),
+            click("ship list: open the available ships", 342, 260),
+            key("close every window of ships", "shift+delete"),
+            key("open the aircraft list", "shift+f4"),
+            click("aircraft list: open the available aircraft", 342, 260),
+            wheel("available aircraft: scroll to the helicopters", 120, 140, -20),
+            key("close every window of aircraft", "shift+delete"),
+            menu("airports"),
+            click("airports menu: open the airport toolbar", 540, 33),
+            click("airport toolbar: choose the airport", 585, 49),
+            click("airport picker: open the classes", 519, 93),
+            click("airport picker: choose the large ones", 480, 116),
+            click("airport picker: choose the file's", 480, 265),
+            click("airport picker: choose the next layout", 631, 331),
+        ),
+        ("CmdBuildRailStation",),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+    ),
+    # Every picture the window takes. The game asks before it takes the whole world of this
+    # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.
+    "gui-screenshot": Script(
+        "8bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            menu("help"),
+            click("help menu: open the screenshot window", 560, 78),
+            click("screenshot window: take the screen", 70, 47),
+            click("screenshot window: take the view as it is", 70, 87),
+            click("screenshot window: take a heightmap", 70, 127),
+            click("screenshot window: take a map", 70, 147),
+            click("screenshot window: ask for the whole world", 70, 107),
+            click("the question: answer no", 270, 271),
+            click("screenshot window: ask for the view zoomed in", 70, 67),
+            click("the question: answer yes", 367, 271),
+        ),
+        settings={"misc": {"screenshot_format": "bmp"}},
+        save=ROOT / "migration/saves/road-flooding.sav",
+        screenshots=(
+            "Unnamed, 1955-06-08.bmp",
+            *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
         ),
     ),
 }
@@ -371,74 +1448,51 @@ def scenarios(soak: bool) -> list[Scenario]:
             "name": name,
             "kind": "save",
             "gui": name,
-            "save": str(SAVE),
+            "save": str(script.save),
             "save_config": True,
             "video": "-vsdl:no_threads",
             "ticks": 1,
             "short_checkpoint": True,
+            **({"settings": script.settings} if script.settings else {}),
         }
-        for name in SCRIPTS
+        for name, script in SCRIPTS.items()
     ]
 
 
-_BUILDING = threading.Lock()
-
-
-def library(folder: Path, env: dict[str, str]) -> Path:
-    """Compile the library once in a run. Not with Cargo, which would resolve the whole
-    workspace's crates, from the network on a machine that has none of them."""
-    finished = folder / "gui-input/libopenttd_gui_input.so"
-    with _BUILDING:
-        if finished.is_file():
-            return finished
-        finished.parent.mkdir(parents=True, exist_ok=True)
-        partial = finished.with_suffix(".partial")
-        command = [
-            *("rustc", "--edition", "2024", "--crate-name", "openttd_gui_input"),
-            *("--crate-type", "cdylib", "-O", "-C", "panic=abort"),
-            *(str(LIBRARY_SOURCE), "-o", str(partial)),
-        ]
-        built = subprocess.run(
-            command, cwd=ROOT, env=env, capture_output=True, text=True
-        )
-        if built.returncode:
-            raise RuntimeError(f"the gui input library does not build:\n{built.stderr}")
-        partial.rename(finished)
-    return finished
-
-
-def address_sanitizer(env: dict[str, str]) -> str:
-    """The full path of ASan's library, which must load before any other; the dynamic
-    linker does not find it by its bare name."""
-    found = subprocess.run(
-        ["gcc", "-print-file-name=libasan.so"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    if not Path(found).is_absolute():
-        raise RuntimeError("gcc has no libasan.so")
-    return found
-
-
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
-    libraries = [str(library(job.out, job.env))]
+    libraries = [
+        str(
+            preload.library(
+                LIBRARY_SOURCE, "openttd_gui_input", job.out / "gui-input", job.env
+            )
+        )
+    ]
     if sanitized():
-        libraries.insert(0, address_sanitizer(job.env))
+        libraries.insert(0, preload.address_sanitizer(job.env))
+    save = comparable_save(scenario, job)
+    if SCRIPTS[scenario["gui"]].newgrf_lookups:
+        save = newgrf_drawing.lookup_save(save, save.parent)
     return {
         **scenario,
-        "save": str(comparable_save(scenario, job)),
+        "save": str(save),
         "preload": ":".join(libraries),
     }
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
     (run_dir / SCRIPT).write_text(script_text(scenario["gui"]))
+    script = SCRIPTS[scenario["gui"]]
+    if script.newgrf_lookups:
+        newgrf_drawing.install_lookups(run_dir)
+    for file, contents in script.files.items():
+        (run_dir / file).parent.mkdir(exist_ok=True)
+        (run_dir / file).write_text(contents)
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-b", SCRIPTS[scenario["gui"]].blitter, "-d", "driver=1"]
+    script = SCRIPTS[scenario["gui"]]
+    levels = "driver=1,grf=1" if script.newgrf_lookups else "driver=1"
+    return ["-b", script.blitter, "-d", levels]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -620,14 +1674,30 @@ def first_change(reference: list[str], candidate: list[str]) -> str | None:
 
 
 def configuration_lines(run_dir: Path) -> list[str]:
-    """Every line of the configuration files the game wrote, but for the two that name
-    the build."""
+    """Every line of the configuration files the game wrote, byte for byte, but for the two
+    that name the build."""
     return [
         f"{path.name}: {line}"
         for path in sorted(run_dir.glob("*.cfg"))
-        for line in path.read_text().splitlines()
+        for line in path.read_bytes().decode("latin-1").split("\n")
         if not line.startswith(("version_string = ", "version_number = "))
     ]
+
+
+def screenshots(run_dir: Path) -> list[Path]:
+    return sorted((run_dir / "screenshot").glob("*"))
+
+
+def screenshot_problem(reference: Path, candidate: Path) -> str | None:
+    """The first file that one game did not write, or not with the same bytes."""
+    folders = (reference, candidate)
+    names = [[path.name for path in screenshots(folder)] for folder in folders]
+    if names[0] != names[1]:
+        return f"{names[0]} -> {names[1]}"
+    for a, b in zip(*map(screenshots, folders), strict=True):
+        if not filecmp.cmp(a, b, shallow=False):
+            return f"{a.name}: {a.stat().st_size} -> {b.stat().st_size} bytes differ"
+    return None
 
 
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
@@ -642,6 +1712,9 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     last = record.entries[-1].mark if record.entries else 0
     if last != 2 * len(steps(name)) - 1:
         problems.append(f"it ended in {described(name, last)}")
+    written = tuple(path.name for path in screenshots(run_dir))
+    if set(written) != set(SCRIPTS[name].screenshots):
+        problems.append(f"the original wrote the screenshots {written}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -655,6 +1728,8 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
+    if SCRIPTS[name].newgrf_lookups:
+        newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [
             f"{mode}: {problem}"
@@ -673,6 +1748,8 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     parts["configuration"] = first_change(
         configuration_lines(reference), configuration_lines(candidate)
     )
+    if SCRIPTS[name].screenshots:
+        parts["screenshots"] = screenshot_problem(reference, candidate)
     if differing := {part: found for part, found in parts.items() if found}:
         equal = [part for part in parts if part not in differing]
         result["problems"] += [
@@ -713,19 +1790,62 @@ def _original() -> Generator[tuple[Path, Path, dict[str, str]]]:
         yield build / "openttd", build, migration.environment()
 
 
+def print_places(name: str, job: core.Job, scenario: Scenario) -> int:
+    """Run the original below gdb and print where its windows are after each step."""
+    run_dir = job.out / "run"
+    plan = prepare_game(
+        scenario, job.binaries["reference"], job.builds["reference"], run_dir, 900
+    )
+    places = run_dir / "places.txt"
+    plan["env"]["OPENTTD_GUI_WHERE"] = str(places)
+    # gdb starts the launcher, so that the limit on threads and the preloaded library
+    # reach the game alone.
+    plan["command"] = [
+        *("gdb", "-batch", "-nx", "-x", str(ROOT / "tools/simulation/gui_where.py")),
+        *("--args", sys.executable, str(ROOT / "tools/simulation/game_launcher.py")),
+        *plan["command"],
+    ]
+    plan["native_threads"] = True
+    done = execute_game(plan)
+    lines = places.read_text().splitlines() if places.is_file() else []
+    if done["exit"] != 0 or f"mark {2 * len(steps(name)) - 1}" not in lines:
+        print((run_dir / "stderr.log").read_text()[-2000:])
+        return 1
+    before: list[str] = []
+    for part in "\n".join(lines).split("mark ")[1:]:
+        mark, _, shown = part.partition("\n")
+        index, is_input = divmod(int(mark), 2)
+        # The windows at the first mark of a step are those that the one before left.
+        if index == 0 or (is_input and steps(name)[index].approach):
+            continue
+        print(f"after {described(name, 2 * index - 1)}:")
+        # A window's widgets are indented below its own line.
+        windows = re.split(r"\n(?=  \S)", shown.rstrip("\n"))
+        for window in windows:
+            title = window.partition("\n")[0]
+            print(f"{title}, all as before" if window in before else window)
+        before = windows
+    return os.EX_OK
+
+
 def main() -> int:
     """Run the original on one scenario and write its screen after each step."""
-    if len(sys.argv) != 2 or sys.argv[1] not in SCRIPTS:
-        print(f"usage: python3 -m tools.simulation.gui {{{','.join(SCRIPTS)}}}")
-        return 2
-    name = sys.argv[1]
-    out = ROOT / ".local/gui" / name
+    arguments = argparse.ArgumentParser(prog="python3 -m tools.simulation.gui")
+    arguments.add_argument("name", choices=SCRIPTS)
+    arguments.add_argument(
+        "--where", action="store_true", help="print the places of windows and widgets"
+    )
+    parsed = arguments.parse_args()
+    name = parsed.name
+    out = ROOT / ".local/gui" / (f"{name}-where" if parsed.where else name)
     # A library built before an edit of its source must not be used again.
     shutil.rmtree(out, ignore_errors=True)
     with _original() as (binary, build, env):
         job = core.Job({"reference": binary}, {"reference": build}, out, 300, env)
         found = next(s for s in scenarios(False) if s["name"] == name)
         scenario = prepare(found, job, cast(Result, {}))
+        if parsed.where:
+            return print_places(name, job, scenario)
         run = job.reference(scenario, out / "run")
     print(f"exit {run['exit']} after {run['seconds']} s")
     if run["exit"] != 0:

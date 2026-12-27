@@ -168,7 +168,8 @@ class GeneratedAbiTests(unittest.TestCase):
                 )
                 visitor = fragments.get(f"abi-visit-{table.cpp}.hpp", "")
                 visits = re.findall(r'visit\("(\w+)", table\.(\w+)\);', visitor)
-                names = [field.name for field in table.fields]
+                # A slot that Rust takes as an `Option` may be null in a complete table.
+                names = [field.name for field in table.fields if not field.is_optional]
                 self.assertEqual(visits, [(field, field) for field in names])
                 self.assertNotIn("reinterpret_cast", visitor)
         for name, group, _, fields, width, _ in records:

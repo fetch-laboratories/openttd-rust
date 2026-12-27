@@ -21,7 +21,6 @@
 //! record outlives the entry that takes it. A record owns its loaded `ScriptData` list,
 //! whose drop reaches no configuration, scanner or script record.
 
-use std::ffi::c_void;
 use std::io::Write as _;
 
 use crate::debug::{Bytes, debug};
@@ -447,6 +446,18 @@ impl ScriptConfig {
     }
 }
 
+/// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
+/// returns; `f` reaches the record's scanner and nothing that reaches the record.
+#[expect(unsafe_code, reason = "the slots' live records")]
+pub(crate) fn with_record<R>(
+    config: *mut ScriptConfig,
+    f: impl FnOnce(&mut ScriptConfig) -> R,
+) -> R {
+    // SAFETY: The module's contract: a live record its slot holds, which no other borrow
+    // reaches during `f`.
+    f(unsafe { &mut *config })
+}
+
 impl Drop for ScriptConfig {
     /// `~ScriptConfig`: delete an Script configuration.
     fn drop(&mut self) {
@@ -658,26 +669,6 @@ pub unsafe extern "C" fn openttd_rust_script_config_string_to_settings(
 ) {
     // SAFETY: The caller's contract; the borrows end with the call.
     unsafe { (*config).string_to_settings(value.bytes()) };
-}
-
-/// [`ScriptConfig::settings_to_string`] for `SettingsToString`, appended to the caller's
-/// empty `std::string`.
-///
-/// # Safety
-/// `config` is a live record a slot holds, and `output` the caller's live `std::string`.
-#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_config_settings_to_string(
-    config: *const ScriptConfig,
-    output: *mut c_void,
-) {
-    // SAFETY: The caller's contract; the borrow ends with the call.
-    let config = unsafe { &*config };
-    config.settings_to_string(|bytes| {
-        // SAFETY: The caller's contract: `output` is its string, which is not part of the
-        // record.
-        unsafe { crate::string_services::append(output, bytes) };
-    });
 }
 
 #[cfg(test)]

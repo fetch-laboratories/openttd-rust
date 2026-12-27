@@ -52,6 +52,14 @@ pub(crate) fn with_native_debug<T>(debug: bool, body: impl FnOnce() -> T) -> T {
     body()
 }
 impl Map {
+    /// `Map::IsInitialized`: check whether the map has been initialized, as to not try to save the
+    /// map during crashlog when the map is not there yet.
+    #[expect(unsafe_code, reason = "a field-sized load of the map's static")]
+    pub(crate) fn is_initialized(shared: &crate::services::Services) -> bool {
+        // SAFETY: The shared table's contract: `map` names the process-lifetime map record.
+        !unsafe { (*shared.map).base }.is_null()
+    }
+
     /// `Map::Iterate`, over `Map::Size()` captured for a no-reset entry.
     #[inline]
     pub fn iterate(count: u32) -> impl DoubleEndedIterator<Item = TileIndex> + ExactSizeIterator {

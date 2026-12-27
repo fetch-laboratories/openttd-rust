@@ -19,7 +19,7 @@
 use crate::console_type::CC_DEBUG;
 use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
-use crate::local_time::LocalTime;
+use crate::local_time::DateTime;
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
@@ -189,7 +189,7 @@ static DEBUG_REMOTE_CONSOLE_QUEUES: Mutex<RemoteConsole> = Mutex::new(RemoteCons
 });
 
 /// `std::lock_guard`. A panic aborts, so no lock is ever poisoned.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -398,7 +398,7 @@ pub(crate) fn get_debug_string() -> String {
 /// returns the date, otherwise it returns an empty string.
 pub(crate) fn get_log_prefix(force: bool) -> String {
     if force || settings_client().gui.show_date_in_logs.get() {
-        format!("[{}] ", LocalTime::now().date_and_time())
+        format!("[{}] ", DateTime::local().date_and_time())
     } else {
         String::new()
     }
@@ -443,7 +443,7 @@ pub(crate) fn debug_send_remote_messages() {
 /// handling whereas the latter depends on the `gui.developer` setting's value.
 ///
 /// This is to be called from the `GameLoop` thread.
-fn debug_reconsider_send_remote_messages() {
+pub(crate) fn debug_reconsider_send_remote_messages() {
     let console = crate::console::services();
     let enable = settings_client().gui.developer.get() >= 2 || (console.admin_console_updates)();
 
@@ -549,6 +549,11 @@ pub(crate) mod tests {
             DEBUG_NET_LEVEL.store(9, Ordering::Relaxed);
         });
         LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
+    }
+
+    /// `_debug_desync_level = level`, after the first [`take`].
+    pub(crate) fn set_desync_level(level: c_int) {
+        DEBUG_DESYNC_LEVEL.store(level, Ordering::Relaxed);
     }
 
     #[test]

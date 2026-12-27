@@ -15,7 +15,7 @@
 //! derives its predicates from the session pause; the tick enters `tick` directly, which makes
 //! the network client decision, and the editor frame's other phases are outside this test.
 //! The scheduler's pause post runs the production command
-//! chain (`command_post::pause`, `command::post` and the session's `CmdPause`) over test-side
+//! chain (the post of `CmdPause` and the session's `CmdPause`) over test-side
 //! command, cost, finance and session leaves; its trace entry is recorded where the executed
 //! command reports the pause change, as the session pause state it leaves.
 use super::*;
@@ -27,7 +27,7 @@ use crate::linkgraph::{
 use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID};
 use crate::openttd::PauseModes;
 use crate::pool::{PoolCore, PoolDescriptor, PoolSlot};
-use crate::services::{ByteSpan, CommandServices};
+use crate::services::CommandServices;
 use crate::settings_type::LinkGraphSettings;
 use crate::test_kit::{TestPool, TestStations, leak};
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
@@ -62,7 +62,7 @@ struct Fixture {
     replacement: *mut GraphShell,
     services: *const Services,
     /// The session's and the command chain's tables, and `_networking`.
-    post: *const crate::command_post::Services,
+    post: Option<crate::game_state::ServiceGuard<crate::command_post::Services>>,
     command: *const CommandServices,
     session: *const crate::session::Services,
     world: *const crate::genworld::WorldServices,
@@ -75,7 +75,7 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     jobs: Vec::new(),
     replacement: null_mut(),
     services: std::ptr::null(),
-    post: std::ptr::null(),
+    post: None,
     command: std::ptr::null(),
     session: std::ptr::null(),
     world: std::ptr::null(),
@@ -272,15 +272,12 @@ fn linkgraph_framerate(effect: Effect) {
         _ => {}
     }
 }
-extern "C" fn init_thread(name: ByteSpan) {
-    assert!(name.same_bytes(ByteSpan::of(b"ottd:linkgraph")));
+fn new_thread(name: &'static str) {
+    assert_eq!(name, "ottd:linkgraph");
 }
 
 extern "C" fn networking() -> bool {
     with(|f| f.networking)
-}
-extern "C" fn yes() -> bool {
-    true
 }
 extern "C" fn world() -> *const crate::genworld::WorldServices {
     with(|f| f.world)
@@ -318,14 +315,6 @@ extern "C" fn pause_type(cmd: u8) -> u8 {
 }
 extern "C" fn command_valid(cmd: u8) -> bool {
     cmd < crate::command_type::Commands::CMD_END.to_underlying()
-}
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-extern "C" fn command_post() -> &'static crate::command_post::Services {
-    // SAFETY: Installed by the test for its whole run.
-    unsafe { &*with(|f| f.post) }
 }
 #[allow(
     unsafe_code,
@@ -489,6 +478,7 @@ fn install() -> InstallGuard {
 }
 /// [`install`], with `not_reached` as the shared table's `NOT_REACHED()`.
 fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard {
+    crate::thread::testing::observe_new_threads(new_thread);
     // The workers read the map's dimensions.
     crate::map_func::fixture::without_tiles(6, 1 << 12, true);
     settings_game().linkgraph.set(SETTINGS);
@@ -497,8 +487,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
         .command_pause_level
         .set(crate::command_type::CommandPauseLevel::NoActions);
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-        command_post,
-        init_thread,
         map: crate::map_func::fixture::statics(),
         not_reached,
         station_pool: leak(TestStations::new()).slot(),
@@ -526,7 +514,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
             shared,
             ..crate::test_tables::STATION_WORLD
         }),
-        ..Services::TEST_TABLE
     });
     with(|f| f.services = schedule);
     let guard = InstallGuard { schedule };
@@ -549,23 +536,20 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         finance,
         shared,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        shift_pressed: no,
         ..crate::test_tables::COMMANDS
     }));
-    let post: &'static _ = Box::leak(Box::new(crate::command_post::Services {
-        command,
-        session,
-        ..crate::test_tables::COMMAND_POST
-    }));
+    let post =
+        crate::command_post::bind_for_test(Box::leak(Box::new(crate::command_post::Services {
+            command,
+            session,
+            ..crate::test_tables::COMMAND_POST
+        })));
     let company: &'static _ = Box::leak(Box::new(crate::company::Services {
         finance,
         network_server: no,
         ..crate::test_tables::COMPANY
     }));
-    let worlds: &'static _ = Box::leak(Box::new(crate::genworld::WorldServices {
-        modal: yes,
-        ..crate::test_tables::WORLD
-    }));
+    crate::progress::set_modal_progress(true);
     let sessions: &'static _ = Box::leak(Box::new(crate::session::Services {
         company,
         shared,
@@ -578,10 +562,10 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         ..crate::test_tables::SESSION
     }));
     with(|f| {
-        f.post = post;
+        f.post = Some(post);
         f.command = commands;
         f.session = sessions;
-        f.world = worlds;
+        f.world = &crate::test_tables::WORLD;
     });
 }
 /// After the fixture's `ShiftDates` and `Clear`: each pooled graph's compression and first
@@ -707,7 +691,7 @@ impl Drop for InstallGuard {
         let _graphs = with(|f| {
             // Unpublish all five tables before dropping the graph pool.
             f.services = std::ptr::null();
-            f.post = std::ptr::null();
+            f.post = None;
             f.command = std::ptr::null();
             f.session = std::ptr::null();
             f.world = std::ptr::null();
@@ -726,7 +710,7 @@ fn a_panic_after_install_unpublishes_the_tables() {
         let _guard = install();
         published.set(with(|f| {
             !f.services.is_null()
-                && !f.post.is_null()
+                && f.post.is_some()
                 && !f.command.is_null()
                 && !f.session.is_null()
                 && !f.world.is_null()
@@ -739,7 +723,7 @@ fn a_panic_after_install_unpublishes_the_tables() {
     assert_eq!(payload.downcast_ref::<&str>(), Some(&AFTER_INSTALL));
     assert!(with(|f| {
         f.services.is_null()
-            && f.post.is_null()
+            && f.post.is_none()
             && f.command.is_null()
             && f.session.is_null()
             && f.world.is_null()

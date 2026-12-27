@@ -39,7 +39,6 @@
 #include "fios.h"
 #include "stringfilter_type.h"
 #include "dropdown_func.h"
-#include "town_kdtree.h"
 #include "town_cmd.h"
 #include "timer/timer.h"
 #include "timer/timer_game_calendar.h"
@@ -54,7 +53,6 @@
 
 #include "safeguards.h"
 
-TownKdtree _town_local_authority_kdtree{};
 
 typedef GUIList<const Town*, const bool &> GUITownList;
 
@@ -285,7 +283,7 @@ public:
 				bool new_show_state = !this->town->show_zone;
 				TownID index = this->town->index;
 
-				new_show_state ? _town_local_authority_kdtree.Insert(index) : _town_local_authority_kdtree.Remove(index);
+				openttd_rust_town_show_local_authority(index.base(), new_show_state);
 
 				this->town->show_zone = new_show_state;
 				this->SetWidgetLoweredState(widget, new_show_state);
@@ -382,7 +380,6 @@ public:
 
 	void OnPaint() override
 	{
-		extern const Town *_viewport_highlight_town;
 		this->SetWidgetLoweredState(WID_TV_CATCHMENT, _viewport_highlight_town == this->town);
 
 		this->DrawWidgets();
@@ -1357,7 +1354,7 @@ void ShowFoundTownWindow()
 
 void InitializeTownGui()
 {
-	_town_local_authority_kdtree.Clear();
+	openttd_rust_town_hide_local_authorities();
 }
 
 /**

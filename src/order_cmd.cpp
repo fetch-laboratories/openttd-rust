@@ -225,21 +225,6 @@ uint GetOrderDistance(VehicleOrderID prev, VehicleOrderID cur, const Vehicle *v,
 }
 
 /**
- * Add an order to the orderlist of a vehicle.
- * @param flags operation to perform
- * @param veh ID of the vehicle
- * @param sel_ord the selected order (if any). If the last order is given,
- *                        the order will be inserted before that one
- *                        the maximum vehicle order id is 254.
- * @param new_order order to insert
- * @return the cost of this operation or an error
- */
-CommandCost CmdInsertOrder(DoCommandFlags flags, VehicleID veh, VehicleOrderID sel_ord, const Order &new_order)
-{
-	CommandCost result; openttd_rust_command_insert(flags.base(), veh.base(), sel_ord, &new_order, &result, &GetRustOrdersLeaves()); return result;
-}
-
-/**
  * Insert a new order but skip the validation.
  * @param v       The vehicle to insert the order to.
  * @param new_o   The new order.
@@ -248,90 +233,6 @@ CommandCost CmdInsertOrder(DoCommandFlags flags, VehicleID veh, VehicleOrderID s
 void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord)
 {
 	openttd_rust_insert_order(RustVehicle(v), &new_o, sel_ord, &GetRustOrdersLeaves());
-}
-
-
-/**
- * Delete an order from the orderlist of a vehicle.
- * @param flags operation to perform
- * @param veh_id the ID of the vehicle
- * @param sel_ord the order to delete (max 255)
- * @return the cost of this operation or an error
- */
-CommandCost CmdDeleteOrder(DoCommandFlags flags, VehicleID veh_id, VehicleOrderID sel_ord)
-{
-	CommandCost result; openttd_rust_command_delete(flags.base(), veh_id.base(), sel_ord, &result, &GetRustOrdersLeaves()); return result;
-}
-
-
-/**
- * Goto order of order-list.
- * @param flags operation to perform
- * @param veh_id The ID of the vehicle which order is skipped
- * @param sel_ord the selected order to which we want to skip
- * @return the cost of this operation or an error
- */
-CommandCost CmdSkipToOrder(DoCommandFlags flags, VehicleID veh_id, VehicleOrderID sel_ord)
-{
-	CommandCost result; openttd_rust_command_skip(flags.base(), veh_id.base(), sel_ord, &result, &GetRustOrdersLeaves()); return result;
-}
-
-/**
- * Move an order inside the orderlist
- * @param flags operation to perform
- * @param veh the ID of the vehicle
- * @param moving_order the order to move
- * @param target_order the target order
- * @return the cost of this operation or an error
- * @note The target order will move one place down in the orderlist
- *  if you move the order upwards else it'll move it one place down
- */
-CommandCost CmdMoveOrder(DoCommandFlags flags, VehicleID veh, VehicleOrderID moving_order, VehicleOrderID target_order)
-{
-	CommandCost result; openttd_rust_command_move(flags.base(), veh.base(), moving_order, target_order, &result, &GetRustOrdersLeaves()); return result;
-}
-
-/**
- * Modify an order in the orderlist of a vehicle.
- * @param flags operation to perform
- * @param veh ID of the vehicle
- * @param sel_ord the selected order (if any). If the last order is given,
- *                the order will be inserted before that one
- *                the maximum vehicle order id is 254.
- * @param mof what data to modify (@see ModifyOrderFlags)
- * @param data the data to modify
- * @return the cost of this operation or an error
- */
-CommandCost CmdModifyOrder(DoCommandFlags flags, VehicleID veh, VehicleOrderID sel_ord, ModifyOrderFlags mof, uint16_t data)
-{
-	CommandCost result; openttd_rust_command_modify(flags.base(), veh.base(), sel_ord, mof, data, &result, &GetRustOrdersLeaves()); return result;
-}
-
-
-/**
- * Clone/share/copy an order-list of another vehicle.
- * @param flags operation to perform
- * @param action action to perform
- * @param veh_dst destination vehicle to clone orders to
- * @param veh_src source vehicle to clone orders from, if any (none for CO_UNSHARE)
- * @return the cost of this operation or an error
- */
-CommandCost CmdCloneOrder(DoCommandFlags flags, CloneOptions action, VehicleID veh_dst, VehicleID veh_src)
-{
-	CommandCost result; openttd_rust_command_clone(flags.base(), action, veh_dst.base(), veh_src.base(), &result, &GetRustOrdersLeaves()); return result;
-}
-
-/**
- * Add/remove refit orders from an order
- * @param flags operation to perform
- * @param veh VehicleIndex of the vehicle having the order
- * @param order_number number of order to modify
- * @param cargo CargoType
- * @return the cost of this operation or an error
- */
-CommandCost CmdOrderRefit(DoCommandFlags flags, VehicleID veh, VehicleOrderID order_number, CargoType cargo)
-{
-	CommandCost result; openttd_rust_command_refit(flags.base(), veh.base(), order_number, cargo, &result, &GetRustOrdersLeaves()); return result;
 }
 
 

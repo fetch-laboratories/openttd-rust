@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The content client from `network_content.cpp` and `tcp_content.cpp`: metadata, dependency
 //! resolution, request/cancellation/completion and download state, packet dispatch and the
-//! HTTP response decisions. Native leaves keep the socket shell, `ContentInfo` text and lists,
-//! files, decompression, HTTP transfers, timers and windows.
+//! HTTP transfers. Native leaves keep the socket shell, `ContentInfo` text and lists,
+//! files, decompression, timers and windows.
 //!
 //! The process-wide state is borrowed only inside `with`; every leaf runs after that borrow
 //! ends, because sockets, callbacks and errors can reenter these entries. Record pointers are
@@ -18,13 +18,15 @@ use crate::debug::{Bytes, debug};
 use crate::error::{WarningLevel, show_error_message};
 use crate::fios::has_scenario;
 use crate::game_state::GameState;
+use crate::http::{self, HttpCallback};
 use crate::network_config::{
     NETWORK_CONTENT_DESC_LENGTH, NETWORK_CONTENT_FILENAME_LENGTH, NETWORK_CONTENT_NAME_LENGTH,
     NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH, NETWORK_CONTENT_VERSION_LENGTH,
-    TCP_MTU,
+    TCP_MTU, network_content_mirror_uri_string,
 };
 use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
+use crate::os_abstraction::Socket;
 use crate::packet::{self, State as PacketState};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::has_script;
@@ -38,6 +40,7 @@ use crate::table::strings::{
     STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE,
     STR_CONTENT_ERROR_COULD_NOT_EXTRACT,
 };
+use crate::tcp_connect;
 use crate::tcp_content_type::{
     ContentID, ContentInfo, ContentInfoState, ContentType, PacketContentType,
 };
@@ -116,7 +119,7 @@ crate::abi::shared_records! {
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The socket shell, the records' text and lists, files, HTTP transfers and timers, which are
+    /// The socket shell, the records' text and lists, files and timers, which are
     /// native.
     "OpenTTDContentServices" ["network_content"] => pub struct Services {
         pub callback_complete: extern "C" fn(*mut ContentCallback, u32),
@@ -128,8 +131,6 @@ crate::abi::service_table! {
         pub client: *mut NetworkTCPSocketHandler,
         /// `CloseSocket`.
         pub close_socket: extern "C" fn(),
-        /// `TCPConnecter::Create<NetworkContentConnecter>` for the configured server.
-        pub connect: extern "C" fn(),
         /// `_openttd_content_version`.
         pub content_version: extern "C" fn() -> ByteSpan,
         pub dependencies: extern "C" fn(*const ContentInfo) -> IdSpan,
@@ -144,10 +145,6 @@ crate::abi::service_table! {
         /// `fwrite` to the current file.
         pub file_write: extern "C" fn(*const u8, usize) -> usize,
         pub filename: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-        /// `NetworkHTTPSocketHandler::Connect` for a file URL.
-        pub http_get: extern "C" fn(ByteSpan),
-        /// `NetworkHTTPSocketHandler::Connect` to the mirror with a request body.
-        pub http_mirror: extern "C" fn(ByteSpan),
         pub info_assign: extern "C" fn(*mut ContentInfo, *const ContentInfo),
         pub info_delete: extern "C" fn(*mut ContentInfo),
         pub info_new: extern "C" fn() -> *mut ContentInfo,
@@ -160,6 +157,8 @@ crate::abi::service_table! {
         pub name: extern "C" fn(*mut ContentInfo) -> *mut c_void,
         /// `_request_queue_timeout.Reset()`.
         pub queue_reset: extern "C" fn(),
+        /// Take the open socket `(intptr_t)sock`, and `Reopen()`.
+        pub socket_open: extern "C" fn(isize),
         pub string_assign: extern "C" fn(*mut c_void, *const c_void),
         pub string_empty: extern "C" fn(*const c_void) -> u8,
         /// Append an empty tag and return it.
@@ -221,7 +220,7 @@ static CLIENT: GameState<Client> = GameState::new(Client {
     is_connecting: false,
     last_activity: 0,
 });
-/// `is_cancelled`; the HTTP owner also reads it through `IsCancelled`.
+/// `is_cancelled`, which [`HttpHandler`] gives the HTTP client.
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
 fn with<R>(f: impl FnOnce(&mut Client) -> R) -> R {
@@ -324,7 +323,7 @@ fn connect(s: &Services) {
     }
     CANCELLED.store(false, Ordering::Relaxed);
     with(|c| c.is_connecting = true);
-    (s.connect)();
+    tcp_connect::create_content(NetworkContentConnecter(s));
 }
 
 fn close_connection(s: &Services) {
@@ -689,10 +688,8 @@ fn download_selected_content_http(s: &Services, content: &[ContentID]) {
 
     with(|c| c.http_response_index = -1);
 
-    (s.http_mirror)(ByteSpan {
-        data: content_request.as_ptr(),
-        size: content_request.len(),
-    });
+    let uri = network_content_mirror_uri_string();
+    http::connect(&uri, HttpHandler::of(s), content_request.into_bytes());
 }
 
 fn download_selected_content_fallback(s: &Services, content: &[ContentID]) {
@@ -844,6 +841,38 @@ fn after_download(s: &Services) {
     }
 }
 
+/// `ClientNetworkContentSocketHandler` as the `HTTPCallback` of its transfers.
+struct HttpHandler {
+    /// The one process-lifetime table that every export takes.
+    services: *const Services,
+}
+
+impl HttpHandler {
+    fn of(s: &Services) -> Box<dyn HttpCallback> {
+        Box::new(Self { services: s })
+    }
+
+    #[expect(unsafe_code, reason = "a reference to the process-lifetime table")]
+    fn services(&self) -> &Services {
+        // SAFETY: C++ passes every export the one table, which lives for the process.
+        unsafe { &*self.services }
+    }
+}
+
+impl HttpCallback for HttpHandler {
+    fn on_failure(&self) {
+        on_failure(self.services());
+    }
+
+    fn on_receive_data(&self, data: Option<&[u8]>) {
+        on_receive_data(self.services(), data);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        CANCELLED.load(Ordering::Relaxed)
+    }
+}
+
 /// `OnFailure`, also called to clean up after the last HTTP download.
 fn on_failure(s: &Services) {
     with(|c| {
@@ -864,8 +893,9 @@ fn on_failure(s: &Services) {
     }
 }
 
-fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
-    native_assert!(!has_data || !data.is_empty());
+/// `OnReceiveData`: `data` is `None` when all data has been received.
+fn on_receive_data(s: &Services, data: Option<&[u8]>) {
+    native_assert!(data.is_none_or(|data| !data.is_empty()));
     /* Ignore any latent data coming from a connection we closed. */
     let index = with(|c| c.http_response_index);
     if index == -2 {
@@ -873,7 +903,7 @@ fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
     }
 
     if index == -1 {
-        if has_data {
+        if let Some(data) = data {
             /* Append the rest of the response. */
             with(|c| c.http_response.extend_from_slice(data));
             return;
@@ -887,7 +917,7 @@ fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
         });
     }
 
-    if has_data {
+    if let Some(data) = data {
         /* We have data, so write it to the file. */
         if (s.file_write)(data.as_ptr(), data.len()) == data.len() {
             let ci = with(|c| c.cur_info);
@@ -1066,10 +1096,9 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
             return None;
         }
 
-        (s.http_get)(ByteSpan {
-            data: url.as_ptr(),
-            size: url.len(),
-        });
+        // A copy: a request that fails at once frees the response that the URL is part of.
+        let url = url.to_vec();
+        http::connect(&url, HttpHandler::of(s), Vec::new());
         return Some(());
     }
 }
@@ -1296,19 +1325,35 @@ pub extern "C" fn openttd_rust_content_connect(s: &Services) {
     connect(s);
 }
 
-/// `NetworkContentConnecter`; on success the native socket is already open.
-fn connected(s: &Services, success: bool) {
-    if success {
-        let now = (s.tcp().now)();
-        with(|c| c.last_activity = now);
-    }
-    with(|c| c.is_connecting = false);
-    on_connect(s, success);
-}
+/// `NetworkContentConnecter`: connect to the content server. It holds the one process-lifetime
+/// table that every export takes.
+#[derive(Debug)]
+pub(crate) struct NetworkContentConnecter(*const Services);
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_connected(s: &Services, success: bool) {
-    connected(s, success);
+impl NetworkContentConnecter {
+    #[expect(unsafe_code, reason = "a reference to the process-lifetime table")]
+    fn services(&self) -> &Services {
+        // SAFETY: C++ passes every export the one table, which lives for the process.
+        unsafe { &*self.0 }
+    }
+
+    /// `OnFailure`.
+    pub(crate) fn on_failure(&self) {
+        with(|c| c.is_connecting = false);
+        on_connect(self.services(), false);
+    }
+
+    /// `OnConnect`.
+    pub(crate) fn on_connect(&self, sock: Socket) {
+        let s = self.services();
+        (s.socket_open)(sock.to_service());
+        let now = (s.tcp().now)();
+        with(|c| {
+            c.last_activity = now;
+            c.is_connecting = false;
+        });
+        on_connect(s, true);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1528,36 +1573,6 @@ fn remove_callback(cb: *mut ContentCallback) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_remove_callback(cb: *mut ContentCallback) {
     remove_callback(cb);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_http_failure(s: &Services) {
-    on_failure(s);
-}
-
-/// # Safety
-/// Non-null `data` holds `length` readable bytes for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_content_http_data(
-    s: &Services,
-    data: *const u8,
-    length: usize,
-) {
-    let bytes = if data.is_null() {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(data, length) }
-    };
-    on_receive_data(s, bytes, !data.is_null());
-}
-
-fn is_cancelled() -> bool {
-    CANCELLED.load(Ordering::Relaxed)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_http_cancelled() -> u8 {
-    u8::from(is_cancelled())
 }
 
 #[cfg(test)]

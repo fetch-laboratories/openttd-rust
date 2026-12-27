@@ -23,14 +23,36 @@ enum CanalFeatureFlag : uint8_t {
 struct SpriteGroup;
 #include "abi-record-newgrf_canal.h"
 
-extern "C" WaterFeature *openttd_rust_water_feature();
+extern "C" {
+WaterFeature *openttd_rust_water_feature();
+SpriteID openttd_rust_canal_sprite(CanalFeature, uint32_t);
+uint32_t openttd_rust_canal_sprite_offset(CanalFeature, uint32_t, uint32_t);
+}
 
 /** Table of canal 'feature' sprite groups, the first of CF_END water features. */
 inline std::array<WaterFeature, CF_END> &_water_feature = *reinterpret_cast<std::array<WaterFeature, CF_END> *>(openttd_rust_water_feature());
 
+/**
+ * Lookup the base sprite to use for a canal.
+ * @param feature Which canal feature we want.
+ * @param tile Tile index of canal, if appropriate.
+ * @return Base sprite returned by GRF, or \c 0 if none.
+ */
+inline SpriteID GetCanalSprite(CanalFeature feature, TileIndex tile)
+{
+	return openttd_rust_canal_sprite(feature, tile.base());
+}
 
-SpriteID GetCanalSprite(CanalFeature feature, TileIndex tile);
-
-uint GetCanalSpriteOffset(CanalFeature feature, TileIndex tile, uint cur_offset);
+/**
+ * Get the new sprite offset for a water tile.
+ * @param feature    For which feature to get the new sprite offset.
+ * @param tile       Tile index of the canal/water tile.
+ * @param cur_offset Current sprite offset.
+ * @return New sprite offset.
+ */
+inline uint GetCanalSpriteOffset(CanalFeature feature, TileIndex tile, uint cur_offset)
+{
+	return openttd_rust_canal_sprite_offset(feature, tile.base(), cur_offset);
+}
 
 #endif /* NEWGRF_CANAL_H */

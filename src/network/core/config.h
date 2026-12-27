@@ -12,11 +12,33 @@
 #ifndef NETWORK_CORE_CONFIG_H
 #define NETWORK_CORE_CONFIG_H
 
-std::string_view NetworkCoordinatorConnectionString();
-std::string_view NetworkStunConnectionString();
-std::string_view NetworkContentServerConnectionString();
-std::string_view NetworkContentMirrorUriString();
-std::string_view NetworkSurveyUriString();
+/* The connection strings that C++ still asks of Rust (network_config.rs), each appended to an empty std::string. */
+extern "C" {
+void openttd_rust_network_coordinator_connection_string(void *text) noexcept;
+void openttd_rust_network_stun_connection_string(void *text) noexcept;
+void openttd_rust_network_survey_uri_string(void *text) noexcept;
+}
+
+inline std::string NetworkCoordinatorConnectionString()
+{
+	std::string text;
+	openttd_rust_network_coordinator_connection_string(&text);
+	return text;
+}
+
+inline std::string NetworkStunConnectionString()
+{
+	std::string text;
+	openttd_rust_network_stun_connection_string(&text);
+	return text;
+}
+
+inline std::string NetworkSurveyUriString()
+{
+	std::string text;
+	openttd_rust_network_survey_uri_string(&text);
+	return text;
+}
 
 static const uint16_t NETWORK_COORDINATOR_SERVER_PORT = 3976;           ///< The default port of the Game Coordinator server (TCP)
 static const uint16_t NETWORK_STUN_SERVER_PORT        = 3975;           ///< The default port of the STUN server (TCP)

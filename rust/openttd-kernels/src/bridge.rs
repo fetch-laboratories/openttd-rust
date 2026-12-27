@@ -21,8 +21,8 @@ use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::industrytype::NativeVec;
+use crate::landscape::apply_foundation_to_slope;
 use crate::raw_field::{record_accessors, write_field};
-use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
 use crate::slope_type::{Foundation, Slope};
@@ -275,8 +275,8 @@ pub(crate) fn get_bridge_foundation(tileh: Slope, axis: Axis) -> Foundation {
 }
 
 /// `HasBridgeFlatRamp`: determines if the track on a bridge ramp is flat or goes up/down.
-pub(crate) fn has_bridge_flat_ramp(s: &Services, tileh: Slope, axis: Axis) -> bool {
-    let tileh = (s.apply_foundation)(get_bridge_foundation(tileh, axis), tileh).slope;
+pub(crate) fn has_bridge_flat_ramp(mut tileh: Slope, axis: Axis) -> bool {
+    apply_foundation_to_slope(get_bridge_foundation(tileh, axis), &mut tileh);
     /* If the foundation slope is flat the bridge has a non-flat ramp and vice versa. */
     tileh != Slope::SLOPE_FLAT
 }
@@ -296,18 +296,8 @@ pub extern "C" fn openttd_rust_bridge_foundation(tileh: Slope, axis: Axis) -> Fo
 }
 
 /// `HasBridgeFlatRamp` for `tunnelbridge_cmd.cpp`, as 0 or 1.
-/// # Safety
-/// `s` is the native facade's immutable process-lifetime shared table.
-#[allow(
-    unsafe_code,
-    reason = "the export's #[unsafe(no_mangle)] and the table pointer it reads"
-)]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bridge_flat_ramp_abi(
-    s: *const Services,
-    tileh: Slope,
-    axis: Axis,
-) -> u8 {
-    // SAFETY: `s` is the canonical immutable table from the native facade.
-    u8::from(has_bridge_flat_ramp(unsafe { &*s }, tileh, axis))
+pub extern "C" fn openttd_rust_bridge_flat_ramp(tileh: Slope, axis: Axis) -> u8 {
+    u8::from(has_bridge_flat_ramp(tileh, axis))
 }

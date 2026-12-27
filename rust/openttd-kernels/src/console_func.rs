@@ -36,7 +36,7 @@ fn iconsole_init() {
     let services = console::services();
     (services.gui_init)();
 
-    crate::console_cmds::iconsole_std_lib_register(services);
+    crate::console_cmds::iconsole_std_lib_register();
     (services.std_lib_register)();
 }
 

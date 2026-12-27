@@ -133,6 +133,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         "session",
         # Game::GameLoop is Rust's in the candidate, whose probe rebinds the instance table.
         wraps=() if link_target(build) == "openttd-rust" else ("_ZN4Game8GameLoopEv",),
+        native_test_support=True,
     )
 
 

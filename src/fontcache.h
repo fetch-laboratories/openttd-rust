@@ -112,11 +112,13 @@ public:
 	 */
 	GlyphID MapCharToGlyph(char32_t key, bool fallback = true) const { return openttd_rust_map_char_to_glyph(this->fs, key, fallback); }
 
+#ifdef WITH_UNISCRIBE
 	/**
 	 * Get the native OS font handle, if there is one.
 	 * @return Opaque OS font handle.
 	 */
 	const void *GetOSHandle() const { return openttd_rust_get_font_os_handle(this->fs); }
+#endif /* WITH_UNISCRIBE */
 
 	/**
 	 * Get the name of this font.
@@ -153,13 +155,6 @@ public:
 
 inline constinit FontCache FontCache::fonts[FS_END]{FS_NORMAL, FS_SMALL, FS_LARGE, FS_MONO};
 
-/** Get the Sprite for a glyph */
-inline const Sprite *GetGlyph(FontSize size, char32_t key)
-{
-	FontCache *fc = FontCache::Get(size);
-	return fc->GetGlyph(fc->MapCharToGlyph(key));
-}
-
 /** Get the width of a glyph */
 inline uint GetGlyphWidth(FontSize size, char32_t key)
 {
@@ -187,11 +182,6 @@ inline FontCacheSubSetting *GetFontCacheSubSetting(FontSize fs)
 		case FS_MONO:   return &_fcsettings.mono;
 	}
 }
-
-/** Check if a glyph should be rendered with anti-aliasing. */
-inline bool GetFontAAState() { return openttd_rust_get_font_aa_state() != 0; }
-
-void SetFont(FontSize fontsize, const std::string &font, uint size);
 
 /** Initialize the glyph map. */
 inline void InitializeUnicodeGlyphMap() { openttd_rust_initialize_unicode_glyph_map(); }

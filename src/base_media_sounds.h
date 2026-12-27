@@ -11,16 +11,16 @@
 #define BASE_MEDIA_SOUNDS_H
 
 #include "base_media_base.h"
+#include "rust/owned_bytes.h"
 #include "abi-record-base_media_sounds.h"
 
 /** All data of a sounds set. */
 struct SoundsSet : BaseSet<OpenTTDSoundsSet> {};
 
 /** All data/functions related with replacing the base sounds */
-class BaseSounds : public BaseMedia<SoundsSet, OpenTTDBaseSetKind::Sounds> {
-public:
-	/** The set as saved in the config file. */
-	static inline std::string ini_set;
-};
+class BaseSounds : public BaseMedia<SoundsSet, OpenTTDBaseSetKind::Sounds> {};
+
+/** The set as saved in the config file: Rust's static (base_media_sounds.rs), read and written in place. */
+extern "C" RustVector<uint8_t> _base_sounds_ini_set;
 
 #endif /* BASE_MEDIA_SOUNDS_H */

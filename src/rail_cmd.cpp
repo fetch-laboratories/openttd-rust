@@ -64,47 +64,6 @@ enum SignalOffsets {
 	SIGNAL_TO_NORTH,
 };
 
-void ResolveRailTypeGUISprites(RailTypeInfo *rti)
-{
-	SpriteID cursors_base = GetCustomRailSprite(rti, INVALID_TILE, RTSG_CURSORS);
-	if (cursors_base != 0) {
-		rti->gui_sprites.build_ns_rail = cursors_base +  0;
-		rti->gui_sprites.build_x_rail  = cursors_base +  1;
-		rti->gui_sprites.build_ew_rail = cursors_base +  2;
-		rti->gui_sprites.build_y_rail  = cursors_base +  3;
-		rti->gui_sprites.auto_rail     = cursors_base +  4;
-		rti->gui_sprites.build_depot   = cursors_base +  5;
-		rti->gui_sprites.build_tunnel  = cursors_base +  6;
-		rti->gui_sprites.convert_rail  = cursors_base +  7;
-		rti->cursor.rail_ns   = cursors_base +  8;
-		rti->cursor.rail_swne = cursors_base +  9;
-		rti->cursor.rail_ew   = cursors_base + 10;
-		rti->cursor.rail_nwse = cursors_base + 11;
-		rti->cursor.autorail  = cursors_base + 12;
-		rti->cursor.depot     = cursors_base + 13;
-		rti->cursor.tunnel    = cursors_base + 14;
-		rti->cursor.convert   = cursors_base + 15;
-	}
-
-	/* Array of default GUI signal sprite numbers. */
-	const SpriteID _signal_lookup[2][SIGTYPE_END] = {
-		{SPR_IMG_SIGNAL_ELECTRIC_NORM,  SPR_IMG_SIGNAL_ELECTRIC_ENTRY, SPR_IMG_SIGNAL_ELECTRIC_EXIT,
-		 SPR_IMG_SIGNAL_ELECTRIC_COMBO, SPR_IMG_SIGNAL_ELECTRIC_PBS,   SPR_IMG_SIGNAL_ELECTRIC_PBS_OWAY},
-
-		{SPR_IMG_SIGNAL_SEMAPHORE_NORM,  SPR_IMG_SIGNAL_SEMAPHORE_ENTRY, SPR_IMG_SIGNAL_SEMAPHORE_EXIT,
-		 SPR_IMG_SIGNAL_SEMAPHORE_COMBO, SPR_IMG_SIGNAL_SEMAPHORE_PBS,   SPR_IMG_SIGNAL_SEMAPHORE_PBS_OWAY},
-	};
-
-	for (SignalType type = SIGTYPE_BLOCK; type < SIGTYPE_END; type = (SignalType)(type + 1)) {
-		for (SignalVariant var = SIG_ELECTRIC; var <= SIG_SEMAPHORE; var = (SignalVariant)(var + 1)) {
-			SpriteID red   = GetCustomSignalSprite(rti, INVALID_TILE, type, var, SIGNAL_STATE_RED, true);
-			SpriteID green = GetCustomSignalSprite(rti, INVALID_TILE, type, var, SIGNAL_STATE_GREEN, true);
-			rti->gui_sprites.signals[type][var][0] = (red != 0)   ? red + SIGNAL_TO_SOUTH   : _signal_lookup[var][type];
-			rti->gui_sprites.signals[type][var][1] = (green != 0) ? green + SIGNAL_TO_SOUTH : _signal_lookup[var][type] + 1;
-		}
-	}
-}
-
 static const uint8_t _track_sloped_sprites[14] = {
 	14, 15, 22, 13,
 	 0, 21, 17, 12,
@@ -1021,84 +980,6 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.train = &GetTrainServices(),
 	};
 	return services;
-}
-
-static const OpenTTDRailCommandServices *RailServices() noexcept { return &GetRustRailCommandServices(); }
-
-CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
-{
-	CommandCost cost, ret, other;
-	openttd_rust_rail_build_single(RailServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&other), flags.base(), tile.base(), railtype, track, auto_remove_signals);
-	return cost;
-}
-
-CommandCost CmdRemoveSingleRail(DoCommandFlags flags, TileIndex tile, Track track)
-{
-	CommandCost cost, ret;
-	openttd_rust_rail_remove_single(RailServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), track);
-	return cost;
-}
-
-static CommandCost RailTrackDrag(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, RailType railtype, Track track, bool remove, bool auto_remove_signals, bool fail_on_obstacle)
-{
-	CommandCost total, last_error, ret;
-	openttd_rust_rail_track_drag(RailServices(), RustCommandCost(&total), RustCommandCost(&last_error), RustCommandCost(&ret), flags.base(), tile.base(), end_tile.base(), railtype, track, remove, auto_remove_signals, fail_on_obstacle);
-	return total;
-}
-
-CommandCost CmdBuildRailroadTrack(DoCommandFlags flags, TileIndex end_tile, TileIndex start_tile, RailType railtype, Track track, bool auto_remove_signals, bool fail_on_obstacle)
-{
-	return RailTrackDrag(flags, start_tile, end_tile, railtype, track, false, auto_remove_signals, fail_on_obstacle);
-}
-
-CommandCost CmdRemoveRailroadTrack(DoCommandFlags flags, TileIndex end_tile, TileIndex start_tile, Track track)
-{
-	return RailTrackDrag(flags, start_tile, end_tile, INVALID_RAILTYPE, track, true, false, false);
-}
-
-CommandCost CmdBuildTrainDepot(DoCommandFlags flags, TileIndex tile, RailType railtype, DiagDirection dir)
-{
-	CommandCost cost, ret;
-	openttd_rust_rail_build_depot(RailServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), railtype, dir);
-	return cost;
-}
-
-CommandCost CmdBuildSingleSignal(DoCommandFlags flags, TileIndex tile, Track track, SignalType sigtype, SignalVariant sigvar, bool convert_signal, bool skip_existing_signals, bool ctrl_pressed, SignalType cycle_start, SignalType cycle_stop, uint8_t num_dir_cycle, uint8_t signals_copy)
-{
-	CommandCost cost, ret;
-	openttd_rust_rail_build_signal(RailServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), track, sigtype, sigvar, convert_signal, skip_existing_signals, ctrl_pressed, cycle_start, cycle_stop, num_dir_cycle, signals_copy);
-	return cost;
-}
-
-static CommandCost RailSignalDrag(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, Track track, SignalType sigtype, SignalVariant sigvar, bool mode, bool remove, bool autofill, bool minimise_gaps, uint8_t signal_density)
-{
-	CommandCost total, last_error, ret;
-	openttd_rust_rail_signal_drag(RailServices(), RustCommandCost(&total), RustCommandCost(&last_error), RustCommandCost(&ret), flags.base(), tile.base(), end_tile.base(), track, sigtype, sigvar, mode, remove, autofill, minimise_gaps, signal_density);
-	return total;
-}
-
-CommandCost CmdBuildSignalTrack(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, Track track, SignalType sigtype, SignalVariant sigvar, bool mode, bool autofill, bool minimise_gaps, uint8_t signal_density)
-{
-	return RailSignalDrag(flags, tile, end_tile, track, sigtype, sigvar, mode, false, autofill, minimise_gaps, signal_density);
-}
-
-CommandCost CmdRemoveSingleSignal(DoCommandFlags flags, TileIndex tile, Track track)
-{
-	CommandCost cost;
-	openttd_rust_rail_remove_signal(RailServices(), RustCommandCost(&cost), flags.base(), tile.base(), track);
-	return cost;
-}
-
-CommandCost CmdRemoveSignalTrack(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, Track track, bool autofill)
-{
-	return RailSignalDrag(flags, tile, end_tile, track, SIGTYPE_BLOCK, SIG_ELECTRIC, false, true, autofill, false, 1);
-}
-
-CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_start, RailType totype, bool diagonal)
-{
-	CommandCost cost, error, ret;
-	openttd_rust_rail_convert(RailServices(), RustCommandCost(&cost), RustCommandCost(&error), RustCommandCost(&ret), flags.base(), tile.base(), area_start.base(), totype, diagonal);
-	return cost;
 }
 
 extern const TileTypeProcs _tile_type_rail_procs = {

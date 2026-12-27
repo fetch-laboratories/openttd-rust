@@ -407,6 +407,13 @@ fn gradient_entry(colour: Colours, shade: ColourShade) -> *mut PixelColour {
     unsafe { &raw mut (*GRADIENT.get())[colour][shade] }
 }
 
+/// `GetColourGradient`: get colour gradient palette index of a colour at a shade level from 1 to 7.
+#[expect(unsafe_code, reason = "loads one entry of the static table")]
+pub(crate) fn get_colour_gradient(colour: Colours, shade: ColourShade) -> PixelColour {
+    // SAFETY: The module's contract.
+    unsafe { gradient_entry(colour, shade).read() }
+}
+
 /// `CopyPalette` for C++.
 ///
 /// # Safety
@@ -438,12 +445,11 @@ pub extern "C" fn openttd_rust_get_contrast_colour(background: u8, threshold: u8
     get_contrast_colour(PixelColour { p: background }, threshold).to_underlying()
 }
 
-/// `GetColourGradient`: get colour gradient palette index of a colour at a shade level from 1 to 7.
-#[expect(unsafe_code, reason = "a C ABI export that loads one entry")]
+/// `GetColourGradient`.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_colour_gradient(colour: Colours, shade: ColourShade) -> u8 {
-    // SAFETY: The module's contract.
-    unsafe { (*gradient_entry(colour, shade)).p }
+    get_colour_gradient(colour, shade).p
 }
 
 /// `SetColourGradient`: set colour gradient palette index of a colour at a shade level from 1 to 7.

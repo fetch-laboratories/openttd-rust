@@ -42,7 +42,6 @@ struct StationRect : public Rect {
 		ADD_FORCE
 	};
 
-	bool PtInExtendedRect(int x, int y, int distance = 0) const;
 	bool IsEmpty() const;
 	CommandCost BeforeAddTile(TileIndex tile, StationRectMode mode);
 	CommandCost BeforeAddRect(TileIndex tile, int w, int h, StationRectMode mode);
@@ -63,8 +62,6 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	/** The members of the station, waypoint, airport and goods entries, read and written in place. */
 	OpenTTDBaseStation &Record() { return *this->record; }
 	const OpenTTDBaseStation &Record() const { return *this->record; }
-
-	TrackedViewportSign sign{}; ///< NOSAVE: Dimensions of sign
 
 	/**
 	 * Initialize the base station.
@@ -93,7 +90,7 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	/**
 	 * Update the coordinated of the sign (as shown in the viewport).
 	 */
-	virtual void UpdateVirtCoord() = 0;
+	void UpdateVirtCoord() { openttd_rust_station_update_virt_coord(this->record); }
 
 	/** The name of the station: its custom name, or its resolved name, which is cached. The view lasts until either changes. */
 	inline std::string_view GetCachedName() const

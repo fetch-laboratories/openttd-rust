@@ -192,15 +192,55 @@ fn load_script_byte(services: &OpenTTDSaveLoadServices) -> Result<u8, OpenTTDRus
     Ok(script_sl_byte)
 }
 
-/// `ScriptInstance::SaveEmpty`: store a value as an empty savegame. Under `NL_CALCLENGTH` it
-/// counts the byte, as `SlObject` does.
-pub(crate) fn save_empty(services: &OpenTTDSaveLoadServices) -> Status {
-    let mut script_sl_byte = 0;
+/// `SlObject(nullptr, _script_byte)` when saving `script_sl_byte`. Under `NL_CALCLENGTH` it
+/// counts the byte.
+fn save_byte(services: &OpenTTDSaveLoadServices, mut script_sl_byte: u8) -> Status {
     sl_object(
         services,
         std::ptr::null_mut(),
         &script_byte(&raw mut script_sl_byte),
     )
+}
+
+/// `ScriptInstance::SaveEmpty`: store a value as an empty savegame.
+pub(crate) fn save_empty(services: &OpenTTDSaveLoadServices) -> Status {
+    save_byte(services, 0)
+}
+
+/// `SlCopy(&value, 1, SLE_INT64)` of `SQSL_INT`'s value when saving.
+#[expect(unsafe_code, reason = "the codec's copy of the local integer")]
+fn save_integer(services: &OpenTTDSaveLoadServices, mut value: i64) -> Status {
+    // SAFETY: `value` is one `SLE_VAR_I64` value, and no other reference reaches it.
+    unsafe {
+        crate::saveload::copy(
+            services,
+            (&raw mut value).cast(),
+            1,
+            crate::saveload::VarType::from(VarTypes::SLE_INT64),
+        )
+    }
+}
+
+/// `SQSL_STRING`'s value when saving: the length with the terminating zero, which the caller
+/// has checked to be below 255, then `SlCopy(view.data(), len, SLE_CHAR)`.
+#[expect(unsafe_code, reason = "the codec's copy of the borrowed text")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`(uint8_t)len` of `ScriptInstance::SaveObject`"
+)]
+fn save_string(services: &OpenTTDSaveLoadServices, view: &[u8]) -> Status {
+    save_byte(services, (view.len() + 1) as u8)?;
+    // SAFETY: `view` holds its length in values of `SLE_VAR_CHAR`'s one byte, which a save
+    // only reads.
+    unsafe {
+        crate::saveload::copy(
+            services,
+            view.as_ptr().cast_mut().cast(),
+            view.len(),
+            crate::saveload::VarType::from(VarTypes::SLE_CHAR),
+        )?;
+    }
+    save_byte(services, 0)
 }
 
 /// `SlCopy(&value, 1, ...)` of `SQSL_INT`'s value: a 32-bit integer widened before
@@ -353,13 +393,50 @@ pub(crate) fn load(
     }))
 }
 
+/// Why the byte calls below have no status: they write to the dumper's memory.
+const WRITING_CANNOT_FAIL: &str = "a script's data is written to memory";
+
+/// One byte of a script's data, for `ScriptInstance::SaveObject` and `Save`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_instance_save_byte(
+    services: &OpenTTDSaveLoadServices,
+    script_sl_byte: u8,
+) {
+    save_byte(services, script_sl_byte).expect(WRITING_CANNOT_FAIL);
+}
+
+/// An integer's value, for `ScriptInstance::SaveObject`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_instance_save_integer(
+    services: &OpenTTDSaveLoadServices,
+    value: i64,
+) {
+    save_integer(services, value).expect(WRITING_CANNOT_FAIL);
+}
+
+/// A string's length and text, for `ScriptInstance::SaveObject`.
+///
+/// # Safety
+/// `data` holds `length` live bytes; `length` is at most 253.
+#[expect(unsafe_code, reason = "the exported symbol and its borrowed text")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_instance_save_string(
+    services: &OpenTTDSaveLoadServices,
+    data: *const u8,
+    length: usize,
+) {
+    // SAFETY: The caller's contract; the borrow ends with the save.
+    let view = unsafe { crate::game_state::ffi_slice(data, length) };
+    save_string(services, view).expect(WRITING_CANNOT_FAIL);
+}
+
 /// `ScriptInstance::SaveEmpty` for its native caller, `ScriptInstance::Save`.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_instance_save_empty(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    crate::saveload::status(save_empty(services))
+pub extern "C" fn openttd_rust_script_instance_save_empty(services: &OpenTTDSaveLoadServices) {
+    save_empty(services).expect(WRITING_CANNOT_FAIL);
 }
 
 /// The bound table.
@@ -393,28 +470,9 @@ pub(crate) const fn slot() -> &'static ServiceSlot<Services> {
 }
 
 impl Services {
-    /// The command post, through the scanner table's shared table.
-    fn command_post(&self) -> &'static crate::command_post::Services {
-        ((self.scanner)().shared().command_post)()
-    }
-
-    /// The company table, through the command post's command table.
-    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-    pub(crate) fn companies(&self) -> &'static crate::company::Services {
-        // SAFETY: The command table's company table lives for the process.
-        unsafe { &*(((self.command_post().command)()).company)() }
-    }
-
     /// The script scanner table.
     pub(crate) fn scanner(&self) -> &'static crate::script_scanner::Services {
         (self.scanner)()
-    }
-
-    /// The world generation table, through the command post's session table.
-    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-    pub(crate) fn world(&self) -> &'static crate::genworld::WorldServices {
-        // SAFETY: The world generation table lives for the process.
-        unsafe { &*(((self.command_post().session)()).world)() }
     }
 }
 
@@ -570,18 +628,14 @@ pub(crate) mod tests {
         }
     }
     thread_local! {
-        /// The thread's scanner table, whose only route is the shared table's command post,
-        /// and the command and session tables that post leads to.
+        /// The thread's scanner table, and the command and session tables of the command post.
         static TABLES: (
             &'static crate::script_scanner::Services,
             &'static crate::services::CommandServices,
             &'static crate::session::Services,
         ) = {
             let scanner: &'static _ = Box::leak(Box::new(crate::script_scanner::Services {
-                shared: Box::leak(Box::new(crate::services::Services {
-                    command_post: post,
-                    ..crate::test_tables::SHARED
-                })),
+                shared: &crate::test_tables::SHARED,
                 ..crate::script_scanner::Services::TEST_TABLE
             }));
             let command: &'static _ = Box::leak(Box::new(crate::services::CommandServices {
@@ -595,18 +649,16 @@ pub(crate) mod tests {
             (scanner, command, session)
         };
     }
-    extern "C" fn post() -> &'static crate::command_post::Services {
-        static POST: crate::command_post::Services = crate::command_post::Services {
-            command,
-            session,
-            ..crate::test_tables::COMMAND_POST
-        };
-        &POST
-    }
+    static POST: crate::command_post::Services = crate::command_post::Services {
+        command,
+        session,
+        ..crate::test_tables::COMMAND_POST
+    };
     extern "C" fn scanner() -> &'static crate::script_scanner::Services {
         TABLES.with(|t| t.0)
     }
-    extern "C" fn command() -> &'static crate::services::CommandServices {
+    /// The command table, whose company table is the one a test sets.
+    pub(crate) extern "C" fn command() -> &'static crate::services::CommandServices {
         TABLES.with(|t| t.1)
     }
     extern "C" fn session() -> &'static crate::session::Services {
@@ -717,6 +769,7 @@ pub(crate) mod tests {
         static BIND: std::sync::Once = std::sync::Once::new();
         BIND.call_once(|| {
             slot().exchange(&raw const RECORDING);
+            crate::command_post::bind_if_unbound(&POST);
         });
     }
 

@@ -250,15 +250,11 @@ def pack(bundle: Path, count: int) -> None:
             str(migration.rust_archive(tools).relative_to(ROOT)),
         ),
     ]
-    for kind in ("strgen", "settingsgen"):
-        relative = f"src/{kind}/{kind}"
-        comparison += [
-            (tools / relative, f".local/build-tools-rust/{relative}"),
-            (
-                migration.REFERENCE_BUILD / relative,
-                f".local/build-reference/{relative}",
-            ),
-        ]
+    strgen = "src/strgen/strgen"
+    comparison += [
+        (tools / strgen, f".local/build-tools-rust/{strgen}"),
+        (migration.REFERENCE_BUILD / strgen, f".local/build-reference/{strgen}"),
+    ]
     command = subprocess.check_output(
         ["ninja", "-t", "commands", "openttd_test"], cwd=ROOT / "build-rust", text=True
     ).splitlines()[-1]
@@ -273,7 +269,7 @@ def pack(bundle: Path, count: int) -> None:
         bundle.parent / "native-comparison-support.tar", "w", dereference=True
     ) as archive:
         for name, path in dict((name, path) for path, name in comparison).items():
-            if path.suffix == ".o" or path.name in ("strgen", "settingsgen"):
+            if path.suffix == ".o" or path.name == "strgen":
                 with tempfile.TemporaryDirectory(dir=ROOT / ".local") as temporary:
                     exported = Path(temporary) / path.name
                     runtime.strip_debug(path, exported)

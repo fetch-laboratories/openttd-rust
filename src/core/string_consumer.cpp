@@ -15,11 +15,7 @@
 
 #include "../string_func.h"
 
-#if defined(SETTINGSGEN)
-#include "../error_func.h"
-#else
 #include "../debug.h"
-#endif
 
 #include "../safeguards.h"
 
@@ -28,11 +24,7 @@
 
 /* static */ void StringConsumer::LogError(std::string &&msg)
 {
-#if defined(SETTINGSGEN)
-	FatalErrorI(std::move(msg));
-#else
 	DebugPrint("misc", 0, std::move(msg));
-#endif
 }
 
 std::optional<uint8_t> StringConsumer::PeekUint8() const

@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `newgrf_engine.h` and `newgrf_engine.cpp`: `NewGRF` handling of engines, without the drawing
-//! functions (`GetCustomEngineSprite`, `GetRotorOverrideSprite` and their callers), which stay
-//! C++, the wagon override and sprite setters (`engine/bindings.rs`) and the list order
+//! `newgrf_engine.h` and `newgrf_engine.cpp`: `NewGRF` handling of engines, without the wagon
+//! override and sprite setters (`engine/bindings.rs`) and the list order
 //! functions (`engine_loading.rs`); with `vehicle_base.h`'s `NewGRFCache` and its two
 //! invalidations.
 //!
@@ -9,8 +8,8 @@
 //!
 //! [`VehicleScopeResolver`] is the original's scope as one record that both languages use in
 //! place: a Rust caller builds three of them inside its own [`VehicleResolverObject`], and the
-//! C++ `VehicleScopeResolver` embeds one for the drawing callers, the debug window and the
-//! fixtures that still build the C++ object. The scope's functions take the record on either
+//! C++ `VehicleScopeResolver` embeds one for the debug window and the fixtures that still
+//! build the C++ object. The scope's functions take the record on either
 //! path.
 //!
 //! # Contract
@@ -29,7 +28,7 @@ use crate::company_identity::get_engine_livery;
 use crate::debug::debug;
 use crate::direction_func::{change_dir_diff, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
-use crate::engine_type::EngineID;
+use crate::engine_type::{AircraftSubTypeBits, EngineID, EngineMiscFlag};
 use crate::livery::LIT_ALL;
 use crate::map_func::World;
 use crate::math::{clamp_to_i32, clamp_to_u8, clamp_to_u16};
@@ -40,6 +39,7 @@ use crate::newgrf_properties::PropertyID;
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+    get_register, result_num_sprites, result_sprite,
 };
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
 use crate::random_func;
@@ -48,8 +48,10 @@ use crate::services_assert::{native_assert, native_check};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehicleRecord;
-use crate::vehicle_base::{NewGRFCacheValidValues, VehState};
-use crate::vehicle_type::{VehicleID, VehicleRandomTrigger, VehicleRandomTriggers, VehicleType};
+use crate::vehicle_base::{NewGRFCacheValidValues, VehState, VehicleSpriteSeq};
+use crate::vehicle_type::{
+    EngineImageType, VehicleID, VehicleRandomTrigger, VehicleRandomTriggers, VehicleType,
+};
 use std::ffi::c_void;
 use std::ptr;
 
@@ -1848,9 +1850,7 @@ impl VehicleResolverObject {
     /// `engine_type` is the engine type, `v` the %Vehicle being resolved, `wagon_override` the
     /// application of wagon overrides, `callback` the callback ID, and `callback_param1` and
     /// `callback_param2` the first (var 10) and second (var 18) parameters of the callback.
-    /// The header's `rotor_in_gui` takes its default, `false`; its one other value is passed
-    /// by the C++ drawing caller, which builds the C++ object.
-    #[expect(unsafe_code, reason = "the object's own records")]
+    /// The header's `rotor_in_gui` takes its default, `false`; [`Self::for_rotor`] passes it.
     pub(crate) fn new(
         s: &Services,
         engine_type: EngineID,
@@ -1860,16 +1860,53 @@ impl VehicleResolverObject {
         callback_param1: u32,
         callback_param2: u32,
     ) -> Self {
-        let rotor_in_gui = false;
+        let base = ResolverObject::new(
+            get_engine_grf_file(s, engine_type),
+            callback,
+            callback_param1,
+            callback_param2,
+        );
+        Self::over(s, base, engine_type, v, wagon_override, false)
+    }
+
+    /// [`Self::new`] for a helicopter rotor: with `WO_SELF` and no callback. `rotor_in_gui` is
+    /// whether the rotor is drawn in GUI.
+    fn for_rotor(
+        s: &Services,
+        engine_type: EngineID,
+        v: Option<VehicleRef>,
+        rotor_in_gui: bool,
+    ) -> Self {
+        let base = ResolverObject::new(
+            get_engine_grf_file(s, engine_type),
+            CallbackID::CBID_NO_CALLBACK,
+            0,
+            0,
+        );
+        Self::over(
+            s,
+            base,
+            engine_type,
+            v,
+            WagonOverride::WO_SELF,
+            rotor_in_gui,
+        )
+    }
+
+    /// The constructor's scopes and body, over the base resolver `base`.
+    #[expect(unsafe_code, reason = "the object's own records")]
+    fn over(
+        s: &Services,
+        base: ResolverObject,
+        engine_type: EngineID,
+        v: Option<VehicleRef>,
+        wagon_override: WagonOverride,
+        rotor_in_gui: bool,
+    ) -> Self {
         let parent = record_of(v.map(VehicleRef::first));
         let v = record_of(v);
         let mut object = Self {
-            base: SpecializedResolverObject::new(ResolverObject::new(
-                get_engine_grf_file(s, engine_type),
-                callback,
-                callback_param1,
-                callback_param2,
-            )),
+            base: SpecializedResolverObject::new(base),
             self_scope: VehicleScopeResolver::new(engine_type, v, rotor_in_gui),
             parent_scope: VehicleScopeResolver::new(engine_type, parent, rotor_in_gui),
             relative_scope: VehicleScopeResolver::new(engine_type, v, rotor_in_gui),
@@ -1922,6 +1959,48 @@ impl VehicleResolverObject {
         // SAFETY: The object is this caller's, its engine's file and groups are live, and the
         // span is the caller's.
         unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    }
+
+    /// `ResolverObject::Resolve<ResultSpriteGroup>`: the result sprite group, or null.
+    #[expect(unsafe_code, reason = "the object's own record")]
+    fn resolve_result_sprite_group(&mut self, s: &Services) -> *const SpriteGroup {
+        let common = s.shared.sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its engine's file and groups are live.
+        unsafe { ResolverObject::resolve_result_sprite_group(common, ro) }
+    }
+
+    /// The layers of `GetCustomEngineSprite` and `GetRotorOverrideSprite`: resolve this one
+    /// object for each layer of the sprite stack, or once without `sprite_stack`, and add the
+    /// sprite `offset` of each layer's set to the cleared `result`. The object keeps its
+    /// relative scope from one layer to the next.
+    fn resolve_sprite_stack(
+        &mut self,
+        s: &Services,
+        sprite_stack: bool,
+        image_type: EngineImageType,
+        offset: u8,
+        result: &mut VehicleSpriteSeq,
+    ) {
+        let max_stack = if sprite_stack { result.seq.len() } else { 1 };
+        for stack in (0_u32..).take(max_stack) {
+            self.base.base.callback_param1 = u32::from(image_type.to_underlying()) | (stack << 8);
+            let group = self.resolve_result_sprite_group(s);
+            let reg100 = if sprite_stack {
+                get_register(0x100).cast_unsigned()
+            } else {
+                0
+            };
+            if !group.is_null() && result_num_sprites(group) != 0 {
+                result.push(
+                    result_sprite(group) + u32::from(offset % result_num_sprites(group)),
+                    gb(reg100, 0, 16), // zero means default recolouring
+                );
+            }
+            if !has_bit(reg100, 31) {
+                break;
+            }
+        }
     }
 
     /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
@@ -2242,6 +2321,149 @@ pub extern "C" fn openttd_rust_vehicle_wagon_override(
         CargoType::from_base(cargo),
         EngineID::from_base(overriding_engine),
     )
+}
+
+/// `GetCustomEngineSprite`: the sprites that the `NewGRF` of `engine` gives the vehicle `v`, or
+/// the engine itself in a purchase list, facing `direction`.
+fn get_custom_engine_sprite(
+    s: &Services,
+    engine: EngineID,
+    v: Option<VehicleRef>,
+    direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let mut object = VehicleResolverObject::new(
+        s,
+        engine,
+        v,
+        WagonOverride::WO_CACHED,
+        CallbackID::CBID_NO_CALLBACK,
+        0,
+        0,
+    );
+    result.clear();
+
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    let sprite_stack = e.info().misc_flags().test(EngineMiscFlag::SpriteStack);
+    object.resolve_sprite_stack(
+        s,
+        sprite_stack,
+        image_type,
+        direction.to_underlying(),
+        result,
+    );
+}
+
+/// `GetCustomVehicleSprite`.
+pub(crate) fn get_custom_vehicle_sprite(
+    s: &Services,
+    v: VehicleRef,
+    direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    get_custom_engine_sprite(s, v.engine_type(), Some(v), direction, image_type, result);
+}
+
+/// `GetCustomVehicleIcon`.
+pub(crate) fn get_custom_vehicle_icon(
+    s: &Services,
+    engine: EngineID,
+    direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    get_custom_engine_sprite(s, engine, None, direction, image_type, result);
+}
+
+/// `GetRotorOverrideSprite`: the sprites that the `NewGRF` of `engine` gives the rotor of the
+/// helicopter `v`, or of the engine itself in a purchase list.
+fn get_rotor_override_sprite(
+    s: &Services,
+    engine: EngineID,
+    v: Option<VehicleRef>,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+
+    /* Only valid for helicopters */
+    native_assert!(e.r#type() == VehicleType::VEH_AIRCRAFT);
+    native_assert!(
+        e.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.to_underlying() == 0
+    );
+
+    /* We differ from TTDPatch by resolving the sprite using the primary vehicle 'v', and not using the rotor vehicle 'v->Next()->Next()'.
+     * TTDPatch copies some variables between the vehicles each time, to somehow synchronize the rotor vehicle with the primary vehicle.
+     * We use 'rotor_in_gui' to replicate when the variables differ.
+     * But some other variables like 'rotor state' and 'rotor speed' are not available in OpenTTD, while they are in TTDPatch. */
+    let rotor_in_gui = image_type != EngineImageType::EIT_ON_MAP;
+    let mut object = VehicleResolverObject::for_rotor(s, engine, v, rotor_in_gui);
+    result.clear();
+    let rotor_pos = match v {
+        Some(v) if !rotor_in_gui => crate::aircraft::rotor_state(crate::aircraft::rotor(v)).0,
+        _ => 0,
+    };
+
+    let sprite_stack = e.info().misc_flags().test(EngineMiscFlag::SpriteStack);
+    object.resolve_sprite_stack(s, sprite_stack, image_type, rotor_pos, result);
+}
+
+/// `GetCustomRotorSprite`.
+pub(crate) fn get_custom_rotor_sprite(
+    s: &Services,
+    v: VehicleRef,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    get_rotor_override_sprite(s, v.engine_type(), Some(v), image_type, result);
+}
+
+/// `GetCustomRotorIcon`.
+pub(crate) fn get_custom_rotor_icon(
+    s: &Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    get_rotor_override_sprite(s, engine, None, image_type, result);
+}
+
+/// `GetCustomRotorSprite`, for the C++ windows.
+///
+/// # Safety
+/// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_custom_rotor_sprite(
+    s: &Services,
+    v: VehicleRef,
+    image_type: EngineImageType,
+    result: *mut VehicleSpriteSeq,
+) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_custom_rotor_sprite(s, v, image_type, &mut seq);
+    // SAFETY: The caller's contract.
+    unsafe { seq.store(result) };
+}
+
+/// `GetCustomRotorIcon`, for the C++ windows.
+///
+/// # Safety
+/// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_custom_rotor_icon(
+    s: &Services,
+    engine: EngineID,
+    image_type: EngineImageType,
+    result: *mut VehicleSpriteSeq,
+) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_custom_rotor_icon(s, engine, image_type, &mut seq);
+    // SAFETY: The caller's contract.
+    unsafe { seq.store(result) };
 }
 
 /// `GetVehicleCallback`: evaluate a newgrf callback for vehicles. `callback` is the callback

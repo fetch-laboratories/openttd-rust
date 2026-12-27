@@ -47,6 +47,7 @@ use crate::base_station_base::{self, BaseStation, Station, StationRectMode, Wayp
 use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
@@ -60,6 +61,7 @@ use crate::direction_type::{Axis, DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
 use crate::endian_buffer::command_args;
+use crate::landscape::remap_tile_coords;
 use crate::math::clamp_u;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_airport::AirportSpec;
@@ -79,7 +81,9 @@ use crate::station_type::AirportAnimationTrigger;
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationFacilities;
 use crate::station_type::{StationID, StationType};
+use crate::strings_func::get_string;
 use crate::strings_type::StringID;
+use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
     STR_ERROR_ADJOINS_MORE_THAN_ONE_EXISTING, STR_ERROR_AIRCRAFT_IN_THE_WAY,
     STR_ERROR_BRIDGE_TOO_LOW_FOR_BUOY, STR_ERROR_BRIDGE_TOO_LOW_FOR_DOCK,
@@ -103,6 +107,7 @@ use crate::table::strings::{
     STR_ERROR_TOO_MANY_STATION_SPECS, STR_ERROR_TOO_MANY_STATIONS_LOADING,
     STR_ERROR_TOO_MANY_TRUCK_STOPS, STR_INDUSTRY_NAME_OIL_RIG, STR_NULL,
 };
+use crate::table::strings::{STR_STATION_NAME, STR_VIEWPORT_STATION};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::town::TownCouncilAttitudes;
@@ -112,11 +117,15 @@ use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
 use crate::train::Handle;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::kdtree::{self, ItemID};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water_map::{LockPart, WaterClass};
-use crate::widgets::station_widget::StationViewWidgets;
+use crate::widgets::{WID_SV_CLOSE_AIRPORT, WID_SV_ROADVEHS, WID_SV_SHIPS, WID_SV_TRAINS};
+use crate::window_func::set_window_dirty;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
-use crate::window_type::{WindowClass, WindowNumber};
+use crate::window_type::{WidgetID, WindowClass, WindowNumber};
+use crate::zoom_type::ZOOM_BASE;
 pub(crate) mod waypoint;
 use crate::bridge_type::BridgeableTileInfo;
 use crate::map_func::Map;
@@ -269,7 +278,6 @@ crate::abi::service_table! {
     "OpenTTDStationCommandServices" ["station_command"] => pub struct CommandServicesTable {
         pub aircraft: *const crate::aircraft::Leaves,
         pub airport_runtime: *const crate::newgrf_airport::Services,
-        pub catchment_dirty: extern "C" fn(),
         pub close_station_inspect: extern "C" fn(u32),
         pub close_stop_inspect: extern "C" fn(u32),
         pub command: *const CommandServices,
@@ -291,9 +299,69 @@ crate::abi::service_table! {
         pub town_view_dirty: extern "C" fn(*const crate::town::Town),
         pub train: *const crate::train::Leaves,
         pub vehicle: *const crate::vehicle::VehicleServices,
-        pub virtual_coord: extern "C" fn(*mut BaseStation),
     }
 }
+/// `UpdateVirtCoord` of a station or a waypoint: update the virtual coords needed to draw its
+/// sign.
+pub(crate) fn update_virt_coord(s: &Services, st: *mut BaseStation) {
+    if Station::is_expected(st) {
+        station_update_virt_coord(s, st);
+    } else {
+        waypoint::waypoint_update_virt_coord(s, st);
+    }
+}
+
+/// `Station::UpdateVirtCoord`: update the virtual coords needed to draw the station sign.
+fn station_update_virt_coord(s: &Services, st: *mut BaseStation) {
+    let mut pt = remap_tile_coords(s, base_station_base::xy(st));
+
+    pt.y = pt.y.wrapping_sub(32 * ZOOM_BASE);
+    let facilities = base_station_base::facilities(st);
+    if facilities.test(StationFacility::Airport)
+        && Airport::r#type(st) == AirportTypes::AT_OILRIG.to_underlying()
+    {
+        pt.y = pt.y.wrapping_sub(16 * ZOOM_BASE);
+    }
+
+    let index = base_station_base::index(st);
+    let mut sign = base_station_base::sign(st);
+    kdtree::remove(ItemID::Station(index), &sign);
+
+    let params = [
+        Integer(index.base().into()),
+        Integer(facilities.base().into()),
+    ];
+    sign.update_position(
+        pt.x,
+        pt.y,
+        &get_string(STR_VIEWPORT_STATION, params),
+        &get_string(STR_STATION_NAME, params),
+    );
+    base_station_base::set_sign(st, sign);
+
+    kdtree::insert(ItemID::Station(index), &sign);
+
+    set_window_dirty(WindowClass::WC_STATION_VIEW, WindowNumber::from(index));
+}
+
+/// `UpdateAllStationVirtCoords`: update the virtual coords needed to draw the station sign for
+/// all stations.
+pub(crate) fn update_all_station_virt_coords(s: &Services) {
+    for st in BaseStation::iterate(s) {
+        update_virt_coord(s, st);
+    }
+}
+
+/// `UpdateVirtCoord` of the station or waypoint `st`, for the waypoint window.
+///
+/// # Safety
+/// `st` is a live record.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_station_update_virt_coord(st: *mut BaseStation) {
+    update_virt_coord(crate::services_assert::shared(), st);
+}
+
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
 // no world-state borrow is retained across a command or callback.
@@ -512,11 +580,11 @@ fn get_bridge_too_low_message_for_station_type(station_type: StationType) -> Str
 }
 
 /// `SetWindowWidgetDirty(WC_STATION_VIEW, st->index, widget)`.
-pub(crate) fn set_station_widget_dirty(st: *mut BaseStation, widget: StationViewWidgets) {
+pub(crate) fn set_station_widget_dirty(st: *mut BaseStation, widget: WidgetID) {
     set_window_widget_dirty(
         WindowClass::WC_STATION_VIEW,
         WindowNumber::from(base_station_base::index(st)),
-        widget.to_underlying(),
+        widget,
     );
 }
 /// `InvalidateWindowData(WC_STATION_LIST, st->owner, data)`.
@@ -557,6 +625,11 @@ impl<'a> Ctx<'a> {
             command: unsafe { &*s.command },
             map: std::cell::Cell::new(None),
         }
+    }
+    /// The context of a command's procedure, over the process's tables.
+    fn of_tables() -> Self {
+        // SAFETY: The tables live for the process.
+        unsafe { Self::new(crate::command_post::tile_owners().station) }
     }
     /// The catchment tables for this entry.
     fn catchment(&self) -> crate::station::Ctx<'a> {
@@ -910,20 +983,20 @@ impl Ctx<'_> {
         adding: bool,
         station_type: StationType,
     ) {
-        (self.s.virtual_coord)(st);
+        update_virt_coord(self.shared, st);
         (self.command.infrastructure_dirty)(base_station_base::owner(st).base());
         if adding {
             self.recompute_catchment(st, false);
-            (self.s.catchment_dirty)();
+            crate::viewport::highlight::mark_catchment_tiles_dirty();
             station_list_invalidation(st, 0);
         } else {
-            (self.s.catchment_dirty)();
+            crate::viewport::highlight::mark_catchment_tiles_dirty();
         }
         let widget = match station_type {
-            StationType::Rail => Some(StationViewWidgets::WID_SV_TRAINS),
+            StationType::Rail => Some(WID_SV_TRAINS),
             StationType::Airport => None,
-            StationType::Truck | StationType::Bus => Some(StationViewWidgets::WID_SV_ROADVEHS),
-            StationType::Dock => Some(StationViewWidgets::WID_SV_SHIPS),
+            StationType::Truck | StationType::Bus => Some(WID_SV_ROADVEHS),
+            StationType::Dock => Some(WID_SV_SHIPS),
             _ => crate::services_assert::not_reached(),
         };
         if let Some(widget) = widget {
@@ -1143,6 +1216,20 @@ pub(crate) struct CmdRenameStation<T = ByteSpan> {
 
 command_args!(CMD_RENAME_STATION: for<'a> CmdRenameStation<&'a [u8]> { station_id, text });
 
+impl PostedCommand for CmdRenameStation<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        c.cmd_rename_station(
+            out,
+            flags,
+            CmdRenameStation {
+                station_id: self.station_id,
+                text: ByteSpan::of(self.text),
+            },
+        );
+    }
+}
+
 /// `CmdMoveStationName`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdMoveStationName {
@@ -1153,6 +1240,14 @@ pub(crate) struct CmdMoveStationName {
 }
 
 command_args!(CMD_MOVE_STATION_NAME: CmdMoveStationName { station_id, tile } -> (StationID,));
+
+impl PostedCommand for CmdMoveStationName {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        (c.cmd_move_station_name(out, flags, *self),)
+    }
+}
+
 /// `CmdOpenCloseAirport`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdOpenCloseAirport {
@@ -1161,6 +1256,13 @@ pub(crate) struct CmdOpenCloseAirport {
 }
 
 command_args!(CMD_OPEN_CLOSE_AIRPORT: CmdOpenCloseAirport { station_id });
+
+impl PostedCommand for CmdOpenCloseAirport {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        c.cmd_open_close_airport(out, flags, *self);
+    }
+}
 
 impl Ctx<'_> {
     /// `CmdRenameStation`: rename a station.
@@ -1199,7 +1301,7 @@ impl Ctx<'_> {
             } else {
                 base_station_base::set_name(st, text);
             }
-            (self.s.virtual_coord)(st);
+            update_virt_coord(self.shared, st);
             station_list_invalidation(st, 1);
         }
         out.zero();
@@ -1247,7 +1349,7 @@ impl Ctx<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             crate::station::spatial::station_move_sign(self.shared, st, tile);
-            (self.s.virtual_coord)(st);
+            update_virt_coord(self.shared, st);
         }
         out.zero();
         args.station_id
@@ -1284,7 +1386,7 @@ impl Ctx<'_> {
             set_window_widget_dirty(
                 WindowClass::WC_STATION_VIEW,
                 WindowNumber::from(args.station_id),
-                StationViewWidgets::WID_SV_CLOSE_AIRPORT.to_underlying(),
+                WID_SV_CLOSE_AIRPORT,
             );
         }
         out.zero();
@@ -1383,69 +1485,6 @@ impl SignSearch {
         }
     }
 }
-/// # Safety
-/// Native result, serialized map/pool and borrowed UTF-8 bytes remain live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rename(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    text: *const u8,
-    length: usize,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_rename_station(
-        c.c(out),
-        DoCommandFlags::from_base(flags),
-        CmdRenameStation {
-            station_id: StationID::from_base(id),
-            text: ByteSpan {
-                data: text,
-                size: length,
-            },
-        },
-    );
-}
-/// # Safety
-/// Tables and native result are live for the synchronous serialized entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_move_name(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    tile: u32,
-) -> u16 {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_move_station_name(
-        c.c(out),
-        DoCommandFlags::from_base(flags),
-        CmdMoveStationName {
-            station_id: StationID::from_base(id),
-            tile: TileIndex::from_base(tile),
-        },
-    )
-    .base()
-}
-/// # Safety
-/// Tables and native result are live for the synchronous serialized entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_open_close_airport(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_open_close_airport(
-        c.c(out),
-        DoCommandFlags::from_base(flags),
-        CmdOpenCloseAirport {
-            station_id: StationID::from_base(id),
-        },
-    );
-}
 
 /// `CmdBuildRailStation`'s arguments.
 #[derive(Clone, Copy)]
@@ -1473,6 +1512,15 @@ pub(crate) struct CmdBuildRailStation {
 command_args!(CMD_BUILD_RAIL_STATION: CmdBuildRailStation {
     tile_org, rt, axis, numtracks, plat_len, spec_class, spec_index, station_to_join, adjacent,
 });
+
+impl PostedCommand for CmdBuildRailStation {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| {
+            c.cmd_build_rail_station(out, ret, flags, *self);
+        });
+    }
+}
 
 impl Ctx<'_> {
     /// `CheckIfAuthorityAllowsNewStation`.
@@ -2302,42 +2350,7 @@ impl Ctx<'_> {
         self.after_station_tile_set_change(st, true, StationType::Rail);
     }
 }
-/// # Safety
-/// Native tables, cost slots and serialized world remain live for this entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_rail(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    rt: u8,
-    axis: u8,
-    tracks: u8,
-    length: u8,
-    class: u16,
-    index: u16,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_rail_station(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildRailStation {
-            tile_org: TileIndex::from_base(tile),
-            rt: RailType::from_underlying(rt),
-            axis: Axis::from_underlying(axis),
-            numtracks: tracks,
-            plat_len: length,
-            spec_class: StationClassID::from_underlying(class),
-            spec_index: index,
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
-}
+
 /// `SetRailStationTileFlags(tile, statspec)`, whose `spec` is null or live, under the module's
 /// contract.
 #[expect(unsafe_code, reason = "builds the command context over the live table")]
@@ -2560,9 +2573,9 @@ impl Ctx<'_> {
                     StationFacilities::from_element(StationFacility::Train),
                 );
                 (self.s.orders_dirty)();
-                set_station_widget_dirty(st, StationViewWidgets::WID_SV_TRAINS);
-                (self.s.catchment_dirty)();
-                (self.s.virtual_coord)(st);
+                set_station_widget_dirty(st, WID_SV_TRAINS);
+                crate::viewport::highlight::mark_catchment_tiles_dirty();
+                update_virt_coord(self.shared, st);
                 self.delete_station_if_empty(st);
             }
         }
@@ -2609,10 +2622,10 @@ impl Ctx<'_> {
         /* Do all station specific functions here. */
         for st in affected_stations {
             if base_station_base::train_station(st).tile == TileIndex::INVALID_TILE {
-                set_station_widget_dirty(st, StationViewWidgets::WID_SV_TRAINS);
+                set_station_widget_dirty(st, WID_SV_TRAINS);
             }
             crate::station_base::mark_tiles_dirty(self.shared, st, false);
-            (self.s.catchment_dirty)();
+            crate::viewport::highlight::mark_catchment_tiles_dirty();
             self.recompute_catchment(st, false);
         }
         /* Now apply the rail cost to the number that we deleted */
@@ -2715,34 +2728,6 @@ impl Ctx<'_> {
         }
     }
 }
-/// # Safety
-/// The three distinct native cost slots and all native tables remain live for this entry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_rail_area(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
-    flags: u16,
-    start: u32,
-    end: u32,
-    keep: bool,
-    waypoint: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_remove_from_rail_base_station(
-        c.c(cost),
-        c.c(ret),
-        c.c(error),
-        DoCommandFlags::from_base(flags),
-        CmdRemoveFromRailBaseStation {
-            start: TileIndex::from_base(start),
-            end: TileIndex::from_base(end),
-            keep_rail: keep,
-            waypoint,
-        },
-    );
-}
 
 /// `CmdBuildRoadStop`'s arguments.
 #[derive(Clone, Copy)]
@@ -2775,6 +2760,13 @@ command_args!(CMD_BUILD_ROAD_STOP: CmdBuildRoadStop {
     tile, width, length, stop_type, is_drive_through, ddir, rt, spec_class, spec_index,
     station_to_join, adjacent,
 });
+
+impl PostedCommand for CmdBuildRoadStop {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| c.cmd_build_road_stop(out, ret, flags, *self));
+    }
+}
 
 impl Ctx<'_> {
     fn vehicle(&self) -> &crate::vehicle::VehicleServices {
@@ -3540,7 +3532,7 @@ impl Ctx<'_> {
                     crate::cargo_type::CargoType::INVALID_CARGO,
                 );
             }
-            (self.shared.mark_dirty)(cur_tile.base());
+            mark_tile_dirty_by_tile(self.shared, cur_tile);
         }
         if !st.is_null() {
             self.after_station_tile_set_change(st, true, station_type);
@@ -3793,8 +3785,8 @@ impl Ctx<'_> {
                         StationFacilities::from_element(StationFacility::BusStop)
                             | StationFacilities::from_element(StationFacility::TruckStop),
                     );
-                    set_station_widget_dirty(wp, StationViewWidgets::WID_SV_ROADVEHS);
-                    (self.s.virtual_coord)(wp);
+                    set_station_widget_dirty(wp, WID_SV_ROADVEHS);
+                    update_virt_coord(self.shared, wp);
                     self.delete_station_if_empty(wp);
                 }
             }
@@ -3996,6 +3988,16 @@ pub(crate) struct CmdRemoveRoadStop {
 command_args!(CMD_REMOVE_ROAD_STOP: CmdRemoveRoadStop {
     tile, width, height, stop_type, remove_road,
 });
+
+impl PostedCommand for CmdRemoveRoadStop {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_road_stop(out, ret, error, flags, *self);
+        });
+    }
+}
+
 /// `CmdRemoveFromRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveFromRoadWaypoint {
@@ -4007,103 +4009,13 @@ pub(crate) struct CmdRemoveFromRoadWaypoint {
 
 command_args!(CMD_REMOVE_FROM_ROAD_WAYPOINT: CmdRemoveFromRoadWaypoint { start, end });
 
-/// # Safety
-/// Tables, native cost slots and serialized map/pools remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_road(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    width: u8,
-    length: u8,
-    stop_type: u8,
-    drive: bool,
-    dir: u8,
-    rt: u8,
-    class: u16,
-    index: u16,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_road_stop(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildRoadStop {
-            tile: TileIndex::from_base(tile),
-            width,
-            length,
-            stop_type: RoadStopType::from_underlying(stop_type),
-            is_drive_through: drive,
-            ddir: DiagDirection::from_underlying(dir),
-            rt: RoadType::from_underlying(rt),
-            spec_class: RoadStopClassID::from_underlying(class),
-            spec_index: index,
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
-}
-
-/// `CmdRemoveRoadStop`, for the native facade.
-/// # Safety
-/// Tables and three native cost slots are live for the serialized synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_road_stop(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    width: u8,
-    height: u8,
-    stop_type: u8,
-    remove_road: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_remove_road_stop(
-        c.c(cost),
-        c.c(ret),
-        c.c(error),
-        DoCommandFlags::from_base(flags),
-        CmdRemoveRoadStop {
-            tile: TileIndex::from_base(tile),
-            width,
-            height,
-            stop_type: RoadStopType::from_underlying(stop_type),
-            remove_road,
-        },
-    );
-}
-
-/// `CmdRemoveFromRoadWaypoint`, for the native facade.
-/// # Safety
-/// Tables and three native cost slots are live for the serialized synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_from_road_waypoint(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
-    flags: u16,
-    start: u32,
-    end: u32,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_remove_from_road_waypoint(
-        c.c(cost),
-        c.c(ret),
-        c.c(error),
-        DoCommandFlags::from_base(flags),
-        CmdRemoveFromRoadWaypoint {
-            start: TileIndex::from_base(start),
-            end: TileIndex::from_base(end),
-        },
-    );
+impl PostedCommand for CmdRemoveFromRoadWaypoint {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_from_road_waypoint(out, ret, error, flags, *self);
+        });
+    }
 }
 
 /// `CmdBuildAirport`'s arguments.
@@ -4124,6 +4036,13 @@ pub(crate) struct CmdBuildAirport {
 command_args!(CMD_BUILD_AIRPORT: CmdBuildAirport {
     tile, airport_type, layout, station_to_join, allow_adjacent,
 });
+
+impl PostedCommand for CmdBuildAirport {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| c.cmd_build_airport(out, ret, flags, *self));
+    }
+}
 
 impl Ctx<'_> {
     /// `AirportTileTableIterator` over `spec->layouts[layout].tiles` from `tile`: each entry's
@@ -4608,11 +4527,7 @@ impl Ctx<'_> {
             let r#as = unsafe { &*spec };
             for i in 0..crate::station_base::AirportHangars::get_num_hangars(r#as) {
                 let tile_cur = airport.get_hangar_tile(i, r#as);
-                crate::orders::order_backup_reset(
-                    tile_cur,
-                    false,
-                    unsafe { &*self.s.vehicle }.orders(),
-                );
+                crate::orders::order_backup_reset(tile_cur, false);
                 close_window_by_id(
                     WindowClass::WC_VEHICLE_DEPOT,
                     WindowNumber::from(tile_cur),
@@ -4715,34 +4630,6 @@ pub(crate) unsafe fn update_airports_noise(s: *const CommandServicesTable) {
 pub unsafe extern "C" fn openttd_rust_station_update_airport_noise(s: *const CommandServicesTable) {
     unsafe { update_airports_noise(s) };
 }
-/// # Safety
-/// Native tables and distinct result slots remain live for the serialized command.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_airport(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    airport: u8,
-    layout: u8,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_airport(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildAirport {
-            tile: TileIndex::from_base(tile),
-            airport_type: airport,
-            layout,
-            station_to_join: StationID::from_base(target),
-            allow_adjacent: adjacent,
-        },
-    );
-}
 
 /// `_dock_tileoffs_chkaround`.
 const DOCK_TILEOFFS_CHKAROUND: [(i32, i32); 4] = [(-1, 0), (0, 0), (0, 0), (0, -1)];
@@ -4764,6 +4651,13 @@ pub(crate) struct CmdBuildDock {
 
 command_args!(CMD_BUILD_DOCK: CmdBuildDock { tile, station_to_join, adjacent });
 
+impl PostedCommand for CmdBuildDock {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret]| c.cmd_build_dock(out, ret, flags, *self));
+    }
+}
+
 /// `CmdRemoveFromRailWaypoint`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveFromRailWaypoint {
@@ -4777,6 +4671,21 @@ pub(crate) struct CmdRemoveFromRailWaypoint {
 
 command_args!(CMD_REMOVE_FROM_RAIL_WAYPOINT: CmdRemoveFromRailWaypoint { start, end, keep_rail });
 
+impl PostedCommand for CmdRemoveFromRailWaypoint {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdRemoveFromRailBaseStation {
+            start: self.start,
+            end: self.end,
+            keep_rail: self.keep_rail,
+            waypoint: true,
+        };
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
+        });
+    }
+}
+
 /// `CmdRemoveFromRailStation`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveFromRailStation {
@@ -4789,6 +4698,21 @@ pub(crate) struct CmdRemoveFromRailStation {
 }
 
 command_args!(CMD_REMOVE_FROM_RAIL_STATION: CmdRemoveFromRailStation { start, end, keep_rail });
+
+impl PostedCommand for CmdRemoveFromRailStation {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdRemoveFromRailBaseStation {
+            start: self.start,
+            end: self.end,
+            keep_rail: self.keep_rail,
+            waypoint: false,
+        };
+        let c = Ctx::of_tables();
+        with_costs(out.1, |[ret, error]| {
+            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
+        });
+    }
+}
 
 impl Ctx<'_> {
     /// `IsPossibleDockingTile`.
@@ -5211,7 +5135,7 @@ impl Ctx<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             crate::ground::do_clear_square(tile1, self.shared);
-            (self.shared.mark_dirty)(tile1.base());
+            mark_tile_dirty_by_tile(self.shared, tile1);
             // SAFETY: The water table lives for the process.
             unsafe {
                 crate::water::make_water_keeping_class(
@@ -5304,7 +5228,7 @@ impl Ctx<'_> {
         base_station_base::set_build_date(st, crate::timer_game_common::calendar_date());
         self.update_station_docking_tiles(st);
         self.before_add_tile(ret, st, tile, StationRectMode::ADD_FORCE);
-        (self.s.virtual_coord)(st);
+        update_virt_coord(self.shared, st);
         /* An industry tile has now been replaced with a station tile, this may change the overlap between station catchments and industry tiles.
          * Recalculate the station catchment for all stations currently in the industry's nearby list.
          * Clear the industry's station nearby list first because Station::RecomputeCatchment cannot remove nearby industries in this case. */
@@ -5393,30 +5317,6 @@ impl Ctx<'_> {
         }
         false
     }
-}
-/// # Safety
-/// Tables and distinct native result slots are live for this serialized command.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_dock(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    target: u16,
-    adjacent: bool,
-) {
-    let c = unsafe { Ctx::new(s) };
-    c.cmd_build_dock(
-        c.c(cost),
-        c.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildDock {
-            tile: TileIndex::from_base(tile),
-            station_to_join: StationID::from_base(target),
-            adjacent,
-        },
-    );
 }
 
 /// `UpdateStationDockingTiles`: `st` is a live station, under the module's contract.

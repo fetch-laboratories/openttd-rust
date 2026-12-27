@@ -89,8 +89,7 @@ extern "C" fn commands() -> &'static crate::services::CommandServices {
 extern "C" fn command_post() -> &'static crate::command_post::Services {
     const POST: crate::command_post::Services = crate::command_post::Services {
         command: commands,
-        network: tables::unreachable0,
-        session: tables::unreachable0,
+        ..tables::COMMAND_POST
     };
     &POST
 }
@@ -218,9 +217,7 @@ fn context(production: &'static Services) -> &'static TransactionContext {
             size_y: 64,
         },
         production,
-        tiles: ptr::null(),
         command_checks: ptr::null(),
-        costs: ptr::null(),
     })
 }
 /// The layout index, of which the location check reads the low 8 bits.
@@ -252,7 +249,7 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
     crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(0));
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.sprite_groups = sprite_groups;
-        s.command_post = command_post;
+        crate::command_post::bind(command_post());
         s.local_company = tables::const_default0;
     });
     let shared: &'static crate::services::Services = leak(*map.shared());

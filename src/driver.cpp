@@ -24,19 +24,39 @@
 
 #include "safeguards.h"
 
-std::string _ini_videodriver;        ///< The video driver a stored in the configuration file.
 std::vector<Dimension> _resolutions; ///< List of resolutions.
-Dimension _cur_resolution;           ///< The current resolution.
-bool _rightclick_emulate;            ///< Whether right clicking is emulated.
-
-std::string _ini_sounddriver;        ///< The sound driver a stored in the configuration file.
-
-std::string _ini_musicdriver;        ///< The music driver a stored in the configuration file.
-
-std::string _ini_blitter;            ///< The blitter as stored in the configuration file.
 bool _blitter_autodetected;          ///< Was the blitter autodetected or specified by the user?
 
 static const std::string HWACCELERATION_TEST_FILE = "hwaccel.dat"; ///< Filename to test if we crashed last time we tried to use hardware acceleration.
+
+/**
+ * Change the resolution of the screen, unless it is this one already.
+ * @param width The new width.
+ * @param height The new height.
+ * @return Whether the screen has the resolution.
+ */
+bool ChangeResInGame(int width, int height)
+{
+	return (_screen.width == width && _screen.height == height) || VideoDriver::GetInstance()->ChangeResolution(width, height);
+}
+
+bool ToggleFullScreen(bool fs)
+{
+	bool result = VideoDriver::GetInstance()->ToggleFullscreen(fs);
+	if (_fullscreen != fs && _resolutions.empty()) {
+		Debug(driver, 0, "Could not find a suitable fullscreen resolution");
+	}
+	return result;
+}
+
+void SortResolutions()
+{
+	std::sort(_resolutions.begin(), _resolutions.end());
+
+	/* Remove any duplicates from the list. */
+	auto last = std::unique(_resolutions.begin(), _resolutions.end());
+	_resolutions.erase(last, _resolutions.end());
+}
 
 /**
  * Get a string parameter the list of parameters.

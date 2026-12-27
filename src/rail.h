@@ -134,7 +134,6 @@ public:
 		return 82 * this->fallback_railtype;
 	}
 
-	RailType Index() const;
 };
 static_assert(sizeof(RailTypeInfo) == sizeof(OpenTTDRailTypeInfo) && alignof(RailTypeInfo) == alignof(OpenTTDRailTypeInfo));
 
@@ -228,7 +227,6 @@ inline Money SignalMaintenanceCost(uint32_t num)
 	return (_price[PR_INFRASTRUCTURE_RAIL] * 15 * num * (1 + IntSqrt(num))) >> 8; // 1 bit fraction for the multiplier and 7 bits scaling.
 }
 
-void ResolveRailTypeGUISprites(RailTypeInfo *rti);
 void DrawTrainDepotSprite(int x, int y, int image, RailType railtype);
 
 Foundation GetRailFoundation(Slope tileh, TrackBits bits);

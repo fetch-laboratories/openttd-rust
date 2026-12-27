@@ -11,6 +11,7 @@
 #define TIMER_GAME_REALTIME_H
 
 #include <chrono>
+#include "../rust/clock_timer.h"
 
 /**
  * Timer that represents real time for game-related purposes.
@@ -54,6 +55,19 @@ public:
 	struct TStorage {
 		std::chrono::milliseconds elapsed;
 	};
+
+	static void Register(const void *timer, const TPeriod &period, TStorage &storage, const RustTimerBinding &binding) noexcept;
+	static void Unregister(const void *timer, const TPeriod &period) noexcept;
 };
+
+/* A duration of milliseconds crosses to Rust as its int64_t count. */
+static_assert(std::is_same_v<std::chrono::milliseconds::rep, int64_t> && sizeof(std::chrono::milliseconds) == sizeof(int64_t) && alignof(std::chrono::milliseconds) == alignof(int64_t));
+using OpenTTDRealtimePeriod = TimerGameRealtime::TPeriod;
+extern "C" {
+void openttd_rust_realtime_register(const void *timer, const OpenTTDRealtimePeriod *period, std::chrono::milliseconds *elapsed, const RustTimerBinding *binding) noexcept;
+void openttd_rust_realtime_unregister(const void *timer, const OpenTTDRealtimePeriod *period) noexcept;
+}
+inline void TimerGameRealtime::Register(const void *timer, const TPeriod &period, TStorage &storage, const RustTimerBinding &binding) noexcept { openttd_rust_realtime_register(timer, &period, &storage.elapsed, &binding); }
+inline void TimerGameRealtime::Unregister(const void *timer, const TPeriod &period) noexcept { openttd_rust_realtime_unregister(timer, &period); }
 
 #endif /* TIMER_GAME_REALTIME_H */

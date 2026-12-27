@@ -25,11 +25,6 @@ uint32_t TownScopeResolver::GetVariable(uint8_t variable, uint32_t parameter, bo
 	return openttd_rust_town_variable(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), variable, parameter, &available);
 }
 
-/* virtual */ void TownScopeResolver::StorePSA(uint pos, int32_t value)
-{
-	openttd_rust_town_scope_store(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), pos, value);
-}
-
 /**
  * Resolver for a town.
  * @param grffile NewGRF file associated with the town.

@@ -38,6 +38,7 @@ use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::train::Handle;
 use crate::transport_type::TransportType;
 use crate::vehicle_base::VehState;
+use crate::viewport::mark_tile_dirty_by_tile;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -165,7 +166,7 @@ impl<'a> Pbs<'a> {
 
         loop {
             w.set_rail_station_reservation(tile, b);
-            (s.mark_dirty)(tile.base());
+            mark_tile_dirty_by_tile(s, tile);
             tile = self.map().tile_add(tile, diff);
             if !w.is_compatible_train_station_tile(tile, start) {
                 break;
@@ -195,7 +196,7 @@ impl<'a> Pbs<'a> {
             if World::new(self.shared()).is_bridge_tile(tile) {
                 crate::tunnelbridge::mark_bridge_dirty(self.shared(), tile);
             } else {
-                (self.shared().mark_dirty)(tile.base());
+                mark_tile_dirty_by_tile(self.shared(), tile);
             }
         }
     }
@@ -223,7 +224,7 @@ impl<'a> Pbs<'a> {
                 }
                 if w.is_rail_depot(tile) && !w.has_depot_reservation(tile) {
                     w.set_depot_reservation(tile, true);
-                    (s.mark_dirty)(tile.base()); // some GRFs change their appearance when tile is reserved
+                    mark_tile_dirty_by_tile(s, tile); // some GRFs change their appearance when tile is reserved
                     return true;
                 }
             }
@@ -252,7 +253,7 @@ impl<'a> Pbs<'a> {
                             CargoType::INVALID_CARGO,
                         );
                     }
-                    (s.mark_dirty)(tile.base()); // some GRFs need redraw after reserving track
+                    mark_tile_dirty_by_tile(s, tile); // some GRFs need redraw after reserving track
                     return true;
                 }
             }
@@ -280,7 +281,7 @@ impl<'a> Pbs<'a> {
             TileType::MP_RAILWAY => {
                 if w.is_rail_depot(tile) {
                     w.set_depot_reservation(tile, false);
-                    (s.mark_dirty)(tile.base());
+                    mark_tile_dirty_by_tile(s, tile);
                 } else if w.is_plain_rail(tile) {
                     w.unreserve_track(tile, t);
                 }
@@ -294,7 +295,7 @@ impl<'a> Pbs<'a> {
             TileType::MP_STATION => {
                 if w.has_station_rail(tile) {
                     w.set_rail_station_reservation(tile, false);
-                    (s.mark_dirty)(tile.base());
+                    mark_tile_dirty_by_tile(s, tile);
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
@@ -819,7 +820,6 @@ mod tests {
                 s.station_pool = stations.slot();
                 s.movement = leak(crate::test_tables::MOVEMENT);
                 s.pbs_services = pbs_services;
-                s.mark_dirty = crate::test_tables::noop1;
                 settings_game().pf.forbid_90_deg.set(FORBID_90_DEG);
             });
             let pbs: &'static PbsServices = leak(PbsServices {
@@ -1260,23 +1260,9 @@ mod tests {
     /// each tile marked after its write; the next station's tiles are not touched.
     #[test]
     fn a_platform_is_reserved_from_either_end() {
-        thread_local! {
-            static MARKED: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
-        }
-        extern "C" fn mark(tile: u32) {
-            let [_, a, b] = MARKED.get();
-            MARKED.set([a, b, tile]);
-        }
-        let mut rails = Rails::new();
+        let rails = Rails::new();
         rails.platform(1, 20, 22, &[]);
         rails.platform(2, 23, 24, &[]);
-        rails.pbs = leak(PbsServices {
-            shared: leak(crate::services::Services {
-                mark_dirty: mark,
-                ..*rails.map.shared()
-            }),
-            ..*rails.pbs
-        });
         let reserved = |rails: &Rails| {
             rails.world(|w| [20, 21, 22, 23, 24].map(|x| w.has_station_reservation(line(x))))
         };
@@ -1287,7 +1273,10 @@ mod tests {
                 rails
                     .pbs()
                     .set_rail_station_platform_reservation(line(start), dir, reserve);
-                assert_eq!(MARKED.get(), marked.map(|x| line(x).base()));
+                assert_eq!(
+                    crate::viewport::testing::take_marked_tiles(),
+                    marked.map(line)
+                );
                 assert_eq!(reserved(&rails), [reserve, reserve, reserve, false, false]);
             }
         }

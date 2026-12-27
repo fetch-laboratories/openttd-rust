@@ -1,0 +1,47 @@
+"""Libraries that a scenario preloads into both games."""
+
+import subprocess
+import threading
+from pathlib import Path
+
+from .core import ROOT
+
+_BUILDING = threading.Lock()
+
+
+def library(source: Path, crate: str, folder: Path, env: dict[str, str]) -> Path:
+    """Compile a library once in a run. Not with Cargo, which would resolve the whole
+    workspace's crates, from the network on a machine that has none of them."""
+    finished = folder / f"lib{crate}.so"
+    with _BUILDING:
+        if finished.is_file():
+            return finished
+        finished.parent.mkdir(parents=True, exist_ok=True)
+        partial = finished.with_suffix(".partial")
+        command = [
+            *("rustc", "--edition", "2024", "--crate-name", crate),
+            *("--crate-type", "cdylib", "-O", "-C", "panic=abort"),
+            *(str(source), "-o", str(partial)),
+        ]
+        built = subprocess.run(
+            command, cwd=ROOT, env=env, capture_output=True, text=True
+        )
+        if built.returncode:
+            raise RuntimeError(f"the library {crate} does not build:\n{built.stderr}")
+        partial.rename(finished)
+    return finished
+
+
+def address_sanitizer(env: dict[str, str]) -> str:
+    """The full path of ASan's library, which must load before any other; the dynamic
+    linker does not find it by its bare name."""
+    found = subprocess.run(
+        ["gcc", "-print-file-name=libasan.so"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    if not Path(found).is_absolute():
+        raise RuntimeError("gcc has no libasan.so")
+    return found

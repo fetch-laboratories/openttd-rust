@@ -9,8 +9,8 @@
 
 #include "../stdafx.h"
 #include "../viewport_func.h"
-#include "../viewport_kdtree.h"
 #include "../gamelog.h"
+#include "../linkgraph/linkgraphschedule.h"
 #include "../news_func.h"
 #include "../newgrf.h"
 #include "../newgrf_config.h"
@@ -25,40 +25,34 @@
 #include "../vehicle_func.h"
 #include "../error_func.h"
 
-#include "saveload_internal.h"
-
-#include <signal.h>
+#include "saveload.h"
 
 #include "table/strings.h"
 
 #include "../rust/afterload_ffi.h"
 #include "../rust/afterload_table.h"
+#include "../rust/clock_ffi.h"
+#include "../rust/engine_ffi.h"
 #include "../rust/industry_ffi.h"
-#include "../rust/misc_sl_table.h"
 #include "../rust/owned_bytes.h"
 #include "../rust/road_command_services.h"
 #include "../rust/script_core_ffi.h"
 #include "../rust/service_table_check.hpp"
+#include "../rust/saveload_ffi.h"
 #include "../rust/session_ffi.h"
+#include "../rust/signs_ffi.h"
+#include "../rust/town_command_ffi.h"
+#include "../rust/string_sink_ffi.h"
 #include "../rust/tile_owner_services.h"
 #include "../rust/vehicle_services.h"
+#include "abi-table-oldloader.h"
+#include "abi-table-saveload.h"
 #include "abi-visit-OpenTTDAfterLoadServices.hpp"
+#include "abi-visit-OpenTTDOldLoaderServices.hpp"
+#include "abi-visit-OpenTTDSaveLoadServices.hpp"
 
 #include "../safeguards.h"
 
-extern const OpenTTDDateAddresses _sl_date_addresses;
-
-/**
- * Update the viewport coordinates of all signs.
- */
-void UpdateAllVirtCoords()
-{
-	UpdateAllStationVirtCoords();
-	UpdateAllSignVirtCoords();
-	UpdateAllTownVirtCoords();
-	UpdateAllTextEffectVirtCoords();
-	RebuildViewportKdtree();
-}
 
 void ClearAllCachedNames()
 {
@@ -67,153 +61,110 @@ void ClearAllCachedNames()
 	openttd_rust_industry_clear_cached_names();
 }
 
-typedef void (CDECL *SignalHandlerPointer)(int);
-static SignalHandlerPointer _prev_segfault = nullptr;
-static SignalHandlerPointer _prev_abort    = nullptr;
-static SignalHandlerPointer _prev_fpe      = nullptr;
-
-static void CDECL HandleSavegameLoadCrash(int signum);
-
-/**
- * Replaces signal handlers of SIGSEGV and SIGABRT
- * and stores pointers to original handlers in memory.
- */
-static void SetSignalHandlers()
-{
-	_prev_segfault = signal(SIGSEGV, HandleSavegameLoadCrash);
-	_prev_abort    = signal(SIGABRT, HandleSavegameLoadCrash);
-	_prev_fpe      = signal(SIGFPE,  HandleSavegameLoadCrash);
-}
-
-/**
- * Resets signal handlers back to original handlers.
- */
-static void ResetSignalHandlers()
-{
-	signal(SIGSEGV, _prev_segfault);
-	signal(SIGABRT, _prev_abort);
-	signal(SIGFPE,  _prev_fpe);
-}
-
-/** Was the saveload crash because of missing NewGRFs? */
-static bool _saveload_crash_with_missing_newgrfs = false;
-
-/**
- * Did loading the savegame cause a crash? If so,
- * were NewGRFs missing?
- * @return when the saveload crashed due to missing NewGRFs.
- */
-bool SaveloadCrashWithMissingNewGRFs()
-{
-	return _saveload_crash_with_missing_newgrfs;
-}
-
-/**
- * Signal handler used to give a user a more useful report for crashes during
- * the savegame loading process; especially when there's problems with the
- * NewGRFs that are required by the savegame.
- * @param signum received signal
- */
-static void CDECL HandleSavegameLoadCrash(int signum)
-{
-	ResetSignalHandlers();
-
-	std::string message;
-	message.reserve(1024);
-	message += "Loading your savegame caused OpenTTD to crash.\n";
-
-	_saveload_crash_with_missing_newgrfs = std::ranges::any_of(_grfconfig, [](const auto &c) { return c->flags.Test(GRFConfigFlag::Compatible) || c->status == GCS_NOT_FOUND; });
-
-	if (_saveload_crash_with_missing_newgrfs) {
-		message +=
-			"This is most likely caused by a missing NewGRF or a NewGRF that\n"
-			"has been loaded as replacement for a missing NewGRF. OpenTTD\n"
-			"cannot easily determine whether a replacement NewGRF is of a newer\n"
-			"or older version.\n"
-			"It will load a NewGRF with the same GRF ID as the missing NewGRF.\n"
-			"This means that if the author makes incompatible NewGRFs with the\n"
-			"same GRF ID, OpenTTD cannot magically do the right thing. In most\n"
-			"cases, OpenTTD will load the savegame and not crash, but this is an\n"
-			"exception.\n"
-			"Please load the savegame with the appropriate NewGRFs installed.\n"
-			"The missing/compatible NewGRFs are:\n";
-
-		for (const auto &c : _grfconfig) {
-			if (c->flags.Test(GRFConfigFlag::Compatible)) {
-				const GRFIdentifier &replaced = _gamelog.GetOverriddenIdentifier(*c);
-				format_append(message, "NewGRF {:08X} (checksum {}) not found.\n  Loaded NewGRF \"{}\" (checksum {}) with same GRF ID instead.\n",
-						std::byteswap(c->ident.grfid), FormatArrayAsHex(c->original_md5sum), RustBytesView(c->filename), FormatArrayAsHex(replaced.md5sum));
-			}
-			if (c->status == GCS_NOT_FOUND) {
-				format_append(message, "NewGRF {:08X} ({}) not found; checksum {}.\n",
-						std::byteswap(c->ident.grfid), RustBytesView(c->filename), FormatArrayAsHex(c->ident.md5sum));
-			}
-		}
-	} else {
-		message +=
-			"This is probably caused by a corruption in the savegame.\n"
-			"Please file a bug report and attach this savegame.\n";
-	}
-
-	ShowInfoI(message);
-
-	SignalHandlerPointer call = nullptr;
-	switch (signum) {
-		case SIGSEGV: call = _prev_segfault; break;
-		case SIGABRT: call = _prev_abort; break;
-		case SIGFPE:  call = _prev_fpe; break;
-		default: NOT_REACHED();
-	}
-	if (call != nullptr) call(signum);
-}
-
 const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 {
 	static const OpenTTDAfterLoadServices services{
-		.date_addresses = &_sl_date_addresses,
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
-		.rebuild_viewport_kdtree = []() noexcept { RebuildViewportKdtree(); },
-		.reset_signal_handlers = []() noexcept { ResetSignalHandlers(); },
 		.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
-		.reset_viewport = []() noexcept { ResetViewportAfterLoadGame(); },
 		.road = &GetRustRoadCommandServices(),
-		.savegame_type = &_savegame_type,
 		.session = &GetRustSessionServices(),
 		.show_script_debug_window_if_script_error = []() noexcept { ShowScriptDebugWindowIfScriptError(); },
-		.update_all_virt_coords = []() noexcept { UpdateAllVirtCoords(); },
 		.vehicles = &GetRustVehicleServices(),
 	};
 	return services;
 }
-bool CheckAbi_afterload() { return AbiServicesComplete(GetRustAfterLoadServices()); }
+
+static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
+{
+	static const OpenTTDOldLoaderServices services{
+		.clock = &GetRustClockServices(),
+		.engines = &EngineServices(),
+		.shared = &GetRustSharedServices(),
+		.signs = &GetRustSignServices(),
+		.town_commands = &GetRustTownCommandServices(),
+	};
+	return services;
+}
+
+/** Exception of a script's Save under the Rust codec, which drops it. */
+static std::exception_ptr _sl_native_exception;
+
+static const OpenTTDSaveLoadServices &GetRustSaveLoadServices() noexcept
+{
+	static const OpenTTDSaveLoadServices services{
+		.after_load = &GetRustAfterLoadServices(),
+		.clear_exception = [](ScriptUnwind *slot) noexcept { *reinterpret_cast<std::exception_ptr *>(slot) = nullptr; },
+		.native_exception = reinterpret_cast<ScriptUnwind *>(&_sl_native_exception),
+		.old_loader = &GetRustOldLoaderServices(),
+		.orders = &GetRustOrdersLeaves(),
+		.schedule = &LinkGraphSchedule::services,
+		.shared = &GetRustSharedServices(),
+	};
+	return services;
+}
+/* Bound before main, because -q previews a savegame while the options are read. */
+[[maybe_unused]] static const bool _rust_saveload_bound = (openttd_rust_saveload_bind(&GetRustSaveLoadServices()), true);
+
+bool CheckAbi_afterload()
+{
+	return AbiServicesComplete(GetRustAfterLoadServices()) && AbiServicesComplete(GetRustOldLoaderServices()) && AbiServicesComplete(GetRustSaveLoadServices());
+}
 
 /**
- * Perform a (large) amount of savegame conversion *magic* in order to
- * load older savegames and to fill the caches for various purposes.
- * @return True iff conversion went without a problem.
+ * Error handler for corrupt savegames. Sets everything up to show the
+ * error message and to clean up the mess of a partial savegame load.
+ * @param msg Location the corruption has been spotted.
+ * @note This function does never return as it throws an exception to
+ *       break out of all the saveload code.
  */
-bool AfterLoadGame()
+[[noreturn]] void SlErrorCorrupt(const std::string &msg)
 {
-	SetSignalHandlers();
+	openttd_rust_saveload_error_corrupt({reinterpret_cast<const uint8_t *>(msg.data()), msg.size()});
+	throw std::exception();
+}
 
-	RustTileOwnerContext ownership;
-	OpenTTDRoadCommandSlot road;
-	OpenTTDAfterLoadResult result;
-	RustScriptFrame([&](ScriptUnwind *unwind) { result = openttd_rust_after_load_game(&GetRustAfterLoadServices(), &ownership.view, &road, unwind); });
+/** ScriptInstance::SaveEmpty: store a value as an empty savegame. */
+void SlScriptSaveEmpty()
+{
+	openttd_rust_script_instance_save_empty(&GetRustSaveLoadServices());
+}
 
-	switch (result.status) {
-		case OPENTTD_RUST_AFTER_LOAD_DONE: return true;
-		case OPENTTD_RUST_AFTER_LOAD_RETURN_FALSE:
-			if (result.string != STR_NULL) SetSaveLoadError(result.string);
-			/* Restore the signals */
-			ResetSignalHandlers();
-			return false;
-		/* SlError enters Rust again, so it is raised here; it leaves the signal handlers installed. */
-		case OPENTTD_RUST_AFTER_LOAD_CORRUPT: SlErrorCorrupt(result.message);
-		case OPENTTD_RUST_AFTER_LOAD_ERROR: SlError(result.string);
-		default: NOT_REACHED(); // RustScriptFrame rethrew what a script raised.
-	}
+/**
+ * Save one byte of a script's data.
+ * @param script_sl_byte The byte.
+ */
+void SlScriptByte(uint8_t script_sl_byte)
+{
+	openttd_rust_script_instance_save_byte(&GetRustSaveLoadServices(), script_sl_byte);
+}
+
+/**
+ * Save the value of an integer in a script's data.
+ * @param value The integer.
+ */
+void SlScriptInteger(int64_t value)
+{
+	openttd_rust_script_instance_save_integer(&GetRustSaveLoadServices(), value);
+}
+
+/**
+ * Save the length and the text of a string in a script's data, with its terminating zero.
+ * @param view The string, of at most 253 bytes.
+ */
+void SlScriptString(std::string_view view)
+{
+	openttd_rust_script_instance_save_string(&GetRustSaveLoadServices(), reinterpret_cast<const uint8_t *>(view.data()), view.size());
+}
+
+/**
+ * Get the default name for a savegame *or* screenshot.
+ */
+std::string GenerateDefaultSaveName()
+{
+	std::string name;
+	openttd_rust_generate_default_save_name(RustStringAppend, &name);
+	return name;
 }
 
 /**

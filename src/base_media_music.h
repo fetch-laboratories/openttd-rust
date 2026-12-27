@@ -27,6 +27,7 @@ enum MusicTrackType : uint8_t {
 	MTT_MPSMIDI,      ///< MPS GM driver MIDI format (contained in a CAT file)
 };
 
+#include "rust/owned_bytes.h"
 #include "abi-record-base_media_music.h"
 
 /**
@@ -47,10 +48,9 @@ inline std::optional<std::vector<uint8_t>> GetMusicCatEntryData(std::string_view
 struct MusicSet : BaseSet<OpenTTDMusicSet> {};
 
 /** All data/functions related with replacing the base music */
-class BaseMusic : public BaseMedia<MusicSet, OpenTTDBaseSetKind::Music> {
-public:
-	/** The set as saved in the config file. */
-	static inline std::string ini_set;
-};
+class BaseMusic : public BaseMedia<MusicSet, OpenTTDBaseSetKind::Music> {};
+
+/** The set as saved in the config file: Rust's static (base_media_music.rs), read and written in place. */
+extern "C" RustVector<uint8_t> _base_music_ini_set;
 
 #endif /* BASE_MEDIA_MUSIC_H */

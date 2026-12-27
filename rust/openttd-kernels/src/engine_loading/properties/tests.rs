@@ -11,7 +11,6 @@ use crate::engine::records::{
 use crate::engine_loading::tests::{engine, file, fixture};
 use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
 use crate::newgrf::GRFFile;
-use std::sync::Mutex;
 
 /// An original engine of `type`, with the record of that variant, defined by the stand-in
 /// file, as the fixture's `train` builds one.
@@ -175,43 +174,14 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
     reset();
 }
 
-/// The `IsValidImageIndex<T>` slots' calls, by vehicle type and index, and their answer.
-static IMAGE_CALLS: Mutex<(Vec<(VehicleType, u8)>, bool)> = Mutex::new((Vec::new(), false));
-
-/// Records a call of `type`'s slot and returns the set answer.
-fn image_call(r#type: VehicleType, image_index: u8) -> bool {
-    let mut calls = IMAGE_CALLS.lock().unwrap();
-    calls.0.push((r#type, image_index));
-    calls.1
-}
-extern "C" fn train_image(image_index: u8) -> bool {
-    image_call(VehicleType::VEH_TRAIN, image_index)
-}
-extern "C" fn road_image(image_index: u8) -> bool {
-    image_call(VehicleType::VEH_ROAD, image_index)
-}
-extern "C" fn ship_image(image_index: u8) -> bool {
-    image_call(VehicleType::VEH_SHIP, image_index)
-}
-extern "C" fn aircraft_image(image_index: u8) -> bool {
-    image_call(VehicleType::VEH_AIRCRAFT, image_index)
-}
-
-/// Each handler's sprite ID case asks its own type's `IsValidImageIndex` and no other, with
-/// the halved index, and stores the index or 0 by its answer; the custom value, 0xFD for a
-/// train and 0xFF for the others, stores `CUSTOM_VEHICLE_SPRITENUM` without asking, while a
-/// train's 0xFF is asked as it is. This is `IsValidNewGRFImageIndex` with the handler's choice
-/// of slot; no fixture GRF sets a sprite ID.
+/// Each handler's sprite ID case asks its own type's `IsValidImageIndex`, with the halved
+/// index, and stores the index or 0 by its answer: the types have 74, 63, 4 and 26 sprites. The
+/// custom value, 0xFD for a train and 0xFF for the others, stores `CUSTOM_VEHICLE_SPRITENUM`,
+/// while a train's 0xFF is asked as it is. This is `IsValidNewGRFImageIndex` with the handler's
+/// choice of type; no fixture GRF sets a sprite ID.
 #[test]
 fn each_sprite_id_case_asks_its_own_types_image_index() {
     let (s, _) = pool();
-    let s: &'static Services = Box::leak(Box::new(Services {
-        is_valid_image_index_aircraft: aircraft_image,
-        is_valid_image_index_road: road_image,
-        is_valid_image_index_ship: ship_image,
-        is_valid_image_index_train: train_image,
-        ..*s
-    }));
     let image_index = |id: u16| -> u8 {
         let e = engine(id);
         match e.r#type() {
@@ -221,61 +191,25 @@ fn each_sprite_id_case_asks_its_own_types_image_index() {
             _ => e.aircraft_veh_info().image_index(),
         }
     };
-    let cases: [(u16, VehicleType, Handler, i32, u8); 4] = [
-        (
-            0,
-            VehicleType::VEH_TRAIN,
-            rail_vehicle_change_info,
-            0x12,
-            0xFD,
-        ),
-        (
-            1,
-            VehicleType::VEH_ROAD,
-            road_vehicle_change_info,
-            0x0E,
-            0xFF,
-        ),
-        (
-            2,
-            VehicleType::VEH_SHIP,
-            ship_vehicle_change_info,
-            0x08,
-            0xFF,
-        ),
-        (
-            3,
-            VehicleType::VEH_AIRCRAFT,
-            aircraft_vehicle_change_info,
-            0x08,
-            0xFF,
-        ),
+    let cases: [(u16, Handler, i32, u8, u8); 4] = [
+        (0, rail_vehicle_change_info, 0x12, 74, 0xFD),
+        (1, road_vehicle_change_info, 0x0E, 63, 0xFF),
+        (2, ship_vehicle_change_info, 0x08, 4, 0xFF),
+        (3, aircraft_vehicle_change_info, 0x08, 26, 0xFF),
     ];
-    for (id, r#type, handler, prop, custom) in cases {
-        for (spriteid, answer, asked, stored) in [
-            (0x10, true, Some(0x08), 0x08),
-            (0x11, false, Some(0x08), 0),
-            (custom, false, None, 0xFD),
+    for (id, handler, prop, sprites, custom) in cases {
+        for (spriteid, stored) in [
+            (2 * sprites - 2, sprites - 1),
+            (2 * sprites, 0),
+            (2 * sprites - 1, sprites - 1),
+            (custom, 0xFD),
         ] {
-            *IMAGE_CALLS.lock().unwrap() = (Vec::new(), answer);
             let (result, _) = run(s, handler, prop, &[spriteid]);
             assert_eq!(result.ok(), Some(ChangeInfoResult::CIR_SUCCESS));
-            assert_eq!(
-                IMAGE_CALLS.lock().unwrap().0,
-                asked
-                    .map(|index| (r#type, index))
-                    .into_iter()
-                    .collect::<Vec<_>>()
-            );
-            assert_eq!(image_index(id), stored);
+            assert_eq!(image_index(id), stored, "engine {id}, sprite {spriteid}");
         }
     }
-    *IMAGE_CALLS.lock().unwrap() = (Vec::new(), false);
     let (_, _) = run(s, rail_vehicle_change_info, 0x12, &[0xFF]);
-    assert_eq!(
-        IMAGE_CALLS.lock().unwrap().0,
-        vec![(VehicleType::VEH_TRAIN, 0xFF)]
-    );
     assert_eq!(image_index(0), 0);
     reset();
 }

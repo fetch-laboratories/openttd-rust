@@ -8,7 +8,6 @@
 //! Types related to news (`news_type.h`).
 
 use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter};
-#[cfg(test)]
 use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::engine_type::EngineID;
 use crate::industry_type::IndustryID;
@@ -19,7 +18,7 @@ use crate::vehicle_type::VehicleID;
 
 /// Type of news (`NewsType`).
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NewsType(u8);
 crate::enum_type::impl_underlying!(NewsType, u8; to_underlying, from_underlying);
 impl NewsType {
@@ -55,6 +54,8 @@ impl NewsType {
     pub const Subsidies: Self = Self(14);
     /// General news (from towns)
     pub const General: Self = Self(15);
+    /// end-of-array marker
+    pub const End: Self = Self(16);
 }
 
 /// Sub type of the `NewsType::Advice` to be able to remove specific news items (`AdviceType`).
@@ -216,7 +217,6 @@ impl CommandArg for NewsReference {
     }
 }
 /// An index that names no alternative leaves the first and reads nothing more.
-#[cfg(test)]
 impl ReadArg<'_> for NewsReference {
     const TYPE: &'static str = "NewsReference";
     fn read(r: &mut EndianBufferReader<'_>) -> Self {

@@ -17,6 +17,13 @@ use std::cell::{Cell, RefCell};
 
 /// The fixture vehicle's `index`.
 const INDEX: u32 = 17;
+/// A loading indicator, the one text effect.
+fn show_loading() -> crate::texteff::TextEffectID {
+    crate::viewport::testing::bind();
+    crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+    crate::texteff::show_filling_percent(1, 2, 3, 40, crate::table::strings::STR_PERCENT_UP)
+}
+
 /// `_local_company`.
 const LOCAL: u8 = 3;
 
@@ -28,13 +35,8 @@ enum Call {
     /// `Engine::DetermineCapacity` reading the vehicle's cargo type, with the cargo type and
     /// subtype stored when it reads it.
     Capacity(u8, u8),
-    /// `RemoveTextEffect` of `HideFillingPercent`, after the payment's deletion, with the
-    /// effect and the trip occupancy stored when it runs.
-    RemoveTextEffect(TextEffectID, i8),
     /// `Vehicle::MarkDirty`, with the trip occupancy stored when it runs.
     MarkDirty(i8),
-    /// `ShowCostOrIncomeAnimation`, with the vehicle's profit this year when it runs.
-    CostAnimation(i32, i32, i32, i64, i64),
 }
 
 #[cfg(test)]
@@ -119,20 +121,9 @@ extern "C" fn best_fitting_sub_type(v: VehicleRef, _: VehicleRef, cargo: CargoTy
     9
 }
 
-// The visit table's slot.
-extern "C" fn remove_text_effect(effect_id: TextEffectID) {
-    let v = VehicleRef::of(VEHICLE.get());
-    assert!(v.cargo_payment().is_null(), "the payment is deleted first");
-    record(Call::RemoveTextEffect(effect_id, trip_occupancy(v)));
-}
-
 // The shared table.
 extern "C" fn local_company() -> u8 {
     LOCAL
-}
-extern "C" fn cost_animation(x: i32, y: i32, z: i32, cost: i64) {
-    let profit = VehicleRef::of(VEHICLE.get()).profit_this_year();
-    record(Call::CostAnimation(x, y, z, cost, profit));
 }
 
 // The command result.
@@ -153,7 +144,6 @@ fn visits(
     ),
 ) -> &'static Services {
     let mut shared = crate::services::Services {
-        cost_animation,
         local_company,
         map: crate::map_func::fixture::statics(),
         ..crate::test_tables::SHARED
@@ -226,7 +216,6 @@ fn visits(
         }),
         loading: leak(loading),
         refit,
-        remove_text_effect,
         shared,
         station: leak(station),
         ..crate::test_tables::VISITS
@@ -441,7 +430,7 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     assert!(CARGO_PAYMENT_POOL.can_allocate(1));
     v.set_cargo_payment(CargoPayment::create(&crate::test_tables::SHARED, v));
     // SAFETY: The test's live record.
-    unsafe { v.fill_percent_te_id_address().write(77) };
+    unsafe { v.fill_percent_te_id_address().write(show_loading()) };
     calls();
 
     leave_station(v, s);
@@ -449,10 +438,8 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     let te_id = unsafe { v.fill_percent_te_id_address().read() };
     assert_eq!(te_id, crate::texteff::INVALID_TE_ID);
     assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
-    assert_eq!(
-        calls(),
-        [Call::RemoveTextEffect(77, 0), Call::MarkDirty(-56),]
-    );
+    assert_eq!(crate::texteff::testing::take(), []);
+    assert_eq!(calls(), [Call::MarkDirty(-56)]);
     assert!(v.current_order().is_type(OrderType::OT_LEAVESTATION));
 }
 
@@ -553,13 +540,25 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
 
         SUCCEEDED.set(true);
         MONEY.set(5);
+        crate::viewport::testing::bind();
+        crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
         depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
+        assert_eq!(calls(), []);
+        let shown: Vec<_> = crate::texteff::testing::take()
+            .into_iter()
+            .map(|te| (te.position, te.msg))
+            .collect();
         let mut expected = vec![];
         if owner == LOCAL {
-            // The profit is stored before the animation.
-            expected.push(Call::CostAnimation(21, 22, 23, 5, 1000 - (5 << 8)));
+            let pt = crate::landscape::remap_coords(21, 22, 23);
+            let cost = crate::strings_type::StringParameterData::Integer(5);
+            let msg = crate::strings_func::get_encoded_string(
+                crate::table::strings::STR_INCOME_FLOAT_COST,
+                &[cost],
+            );
+            expected.push(((pt.x, pt.y), msg));
         }
-        assert_eq!(calls(), expected, "owner {owner}");
+        assert_eq!(shown, expected, "owner {owner}");
         assert_eq!(v.profit_this_year(), 1000 - (5 << 8));
 
         MONEY.set(0);

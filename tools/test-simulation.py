@@ -23,6 +23,8 @@ import unittest.mock
 import zlib
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -41,6 +43,7 @@ from simulation import (
     engines,
     gui,
     legacy_saves,
+    memcheck,
     newgrf_loading,
     newgrf_sets,
     old_saves,
@@ -264,6 +267,18 @@ class SimulationDeterminismTests(unittest.TestCase):
                 simulate.main()
         self.assertEqual(error.exception.code, 2)
         self.assertIn("misspelled", stderr.getvalue())
+
+    def test_the_memory_check_names_default_scenarios_once(self) -> None:
+        """A renamed scenario would stop the whole run at its selection (#1533)."""
+        default = {scenario["name"] for scenario in simulate.scenario_list(False)}
+        for file, least in (("memory-check.txt", 100), ("memcheck.txt", 10)):
+            with self.subTest(file):
+                path = simulate.ROOT / "tools/simulation" / file
+                lines = path.read_text().splitlines()
+                names = [line for line in lines if not line.startswith("#")]
+                self.assertGreaterEqual(len(names), least)
+                self.assertEqual(len(names), len(set(names)))
+                self.assertEqual(set(names) - default, set())
 
     def test_exact_and_substring_selectors_preserve_selection(self) -> None:
         output = io.StringIO()
@@ -947,6 +962,66 @@ class ContinuedRunTests(unittest.TestCase):
             results,
         )
 
+    def test_candidate_alone_runs_reports_and_continues_as_its_own_mode(self) -> None:
+        """#1533: such a scenario was not compared, so no line calls it equal."""
+        pairs: list[object] = []
+
+        def alone(
+            pair: object, scenario: simulate.Scenario, *args: object
+        ) -> dict[str, Any]:
+            result = self.scenario(scenario, *args)
+            pairs.append(pair)
+            failures = [] if result["passed"] else ["plain: candidate exited with 1"]
+            record = {"failures": failures, "unprepared": [], "reports": []}
+            return result | {"candidate_alone": record}
+
+        with (
+            patch.object(self.driver, "SANITIZE", True),
+            patch.object(simulation_cli.candidate_alone, "run", alone),
+        ):
+            self.cut_at = 3
+            with self.assertRaises(Cut):
+                self.main("--candidate-alone")
+            self.cut_at, self.dead = None, False
+            code, output = self.main()
+            self.assertEqual((code, len(pairs)), (2, 2))
+            self.assertIn("Continue refused: options", output)
+            code, output = self.main("--candidate-alone")
+        self.assertEqual((code, len(pairs)), (1, 5))
+        self.assertIs(cast(partial[object], pairs[0]).func, reference_stops.run)
+        self.assertIn("0/5 scenarios equal, 4 clean with the candidate alone", output)
+        self.assertEqual(output.count("not compared with the original"), 2)
+        report = json.loads((self.run_dir / "report.json").read_text())
+        self.assertEqual(report["mode"], "candidate-alone")
+
+    def test_memcheck_runs_reports_and_continues_as_its_own_mode(self) -> None:
+        """#1533: the ordinary candidate alone, each game under Valgrind."""
+        calls: list[tuple[object, bool]] = []
+
+        def alone(
+            pair: object, scenario: simulate.Scenario, *args: object
+        ) -> dict[str, Any]:
+            result = self.scenario(scenario, *args)
+            calls.append((pair, configuration.configuration().memcheck))
+            record = {"failures": [], "unprepared": [], "reports": []}
+            return result | {"candidate_alone": record}
+
+        with (
+            patch.object(simulation_cli.memcheck, "installed", return_value=True),
+            patch.object(simulation_cli.candidate_alone, "run", alone),
+        ):
+            self.cut_at = 3
+            with self.assertRaises(Cut):
+                self.main("--memcheck")
+            self.cut_at, self.dead = None, False
+            code, output = self.main()
+            self.assertEqual((code, len(calls)), (2, 2))
+            self.assertIn("Continue refused: options", output)
+            self.main("--memcheck")
+        self.assertEqual(calls, [(None, True)] * 5)
+        report = json.loads((self.run_dir / "report.json").read_text())
+        self.assertEqual(report["mode"], "memcheck")
+
     def link_refusal(self, during: Callable[[], None]) -> list[str]:
         from simulation import continuation
 
@@ -1574,7 +1649,7 @@ class SimulationSpeedTests(unittest.TestCase):
     def test_candidate_profile_entries_name_rust_functions(self) -> None:
         # A renamed export toggles no collection, so every profile reports zero loop Ir.
         source = simulate.ROOT / "rust/openttd-kernels/src"
-        for entry in ir.CANDIDATE_ENTRIES:
+        for entry in (*ir.CANDIDATE_ENTRIES, ir.CANDIDATE_DRAW_ENTRY):
             *module, name = entry.split("::")
             module = module[1:] if module[:1] == ["openttd_kernels"] else module
             files = (
@@ -2320,8 +2395,9 @@ class InstructionSpeedTests(unittest.TestCase):
     def test_effective_compiled_debug_rejects_overrides_and_stripping(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # The empty table stops Cargo from looking for a workspace above it (#1528).
             (root / "Cargo.toml").write_text(
-                '[package]\nname="openttd-kernels"\nversion="0.0.0"\nedition="2024"\n'
+                '[workspace]\n[package]\nname="openttd-kernels"\nversion="0.0.0"\nedition="2024"\n'
                 '[lib]\npath="lib.rs"\ncrate-type=["staticlib"]\n'
             )
             (root / "lib.rs").write_text(
@@ -3369,11 +3445,18 @@ class DrawingWorkloadTests(unittest.TestCase):
             s for s in simulate.scenario_list(False) if s["name"] == drawing.NAME
         )
         self.assertIn(scenario["name"], ir.PROFILED)
-        for reference in (True, False):
+        for reference, entry in (
+            (True, ir.DRAW_ENTRY),
+            (False, ir.CANDIDATE_DRAW_ENTRY),
+        ):
             self.assertEqual(
-                ir.flags(scenario, reference)[-1], f"--toggle-collect={ir.DRAW_ENTRY}"
+                ir.flags(scenario, reference)[-1], f"--toggle-collect={entry}"
             )
         with tempfile.TemporaryDirectory() as directory:
+            # A candidate built before the port draws in C++.
+            binary = Path(directory) / "openttd"
+            binary.write_bytes(b"_Z14ViewportDoDrawRK8Viewportiiii")
+            self.assertEqual(ir.candidate_draw_entry(binary), ir.DRAW_ENTRY)
             plan = simulate.prepare_game(
                 scenario, Path("openttd"), Path(directory), Path(directory) / "run", 1
             )
@@ -4155,6 +4238,33 @@ class InputViewportTests(unittest.TestCase):
                             savegame.viewport_input(source, target, screen), source
                         )
                         self.assertFalse(target.exists())
+
+    def test_prepare_game_launches_under_memcheck_only_when_asked(self) -> None:
+        save = str(self.SAVES / "padhattan-ridge-2006.sav")
+        scenario = cast(
+            simulate.Scenario,
+            {"name": "small", "kind": "save", "save": save, "ticks": 1},
+        )
+        for asked in (False, True):
+            with (
+                self.subTest(memcheck=asked),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    configuration,
+                    "_current",
+                    replace(configuration.configuration(), memcheck=asked),
+                ),
+            ):
+                root = Path(directory)
+                run_dir = root / "small/candidate"
+                plan = game_module.prepare_game(
+                    scenario, root / "openttd-rust", root, run_dir, 10, {}, False
+                )
+                start = memcheck.command(run_dir) if asked else []
+                self.assertEqual(
+                    plan["command"][: len(start) + 1],
+                    [*start, str(root / "openttd-rust")],
+                )
 
     def test_prepare_game_launches_the_copy_and_identity_sees_it(self) -> None:
         def prepared(root: Path, name: str) -> tuple[simulate.Scenario, Any]:
@@ -5070,7 +5180,7 @@ class SanitizedLaunchTests(unittest.TestCase):
                 environments: list[dict[str, str]] = []
                 with (
                     self.subTest(sanitize=sanitize),
-                    patch.object(network_protocol, "sanitized", return_value=sanitize),
+                    patch.object(game_module, "sanitized", return_value=sanitize),
                     patch.object(subprocess, "Popen", self.popen(environments)),
                     patch.object(
                         network_protocol.core,
@@ -5081,7 +5191,7 @@ class SanitizedLaunchTests(unittest.TestCase):
                     folder = out / f"admin-{sanitize}"
                     folder.mkdir()
                     admin_protocol.launch(out / "openttd", folder, [], 10, {})
-                    network_protocol.start(
+                    peer = network_protocol.start(
                         out / "openttd",
                         out / f"client-{sanitize}",
                         out / "source.sav",
@@ -5091,6 +5201,8 @@ class SanitizedLaunchTests(unittest.TestCase):
                         10,
                         {},
                     )
+                    # It writes its log to the folder, which goes at the end.
+                    peer.reader.join()
                     self.assertEqual(len(environments), 2)
                     for env in environments:
                         if sanitize:

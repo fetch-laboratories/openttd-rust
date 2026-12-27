@@ -21,6 +21,7 @@
 //! `on_tick_companies` returns to a caller-owned C++ frame before it.
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
@@ -39,8 +40,10 @@ use crate::economy_type::{
     MIN_PRICE_MODIFIER, Price, PriceCategory, SCORE_MAX, ScoreID, ScoreInfo,
 };
 use crate::endian_buffer::command_args;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
+use crate::network_command::CommandCallback;
 use crate::network_type::{self, ClientID, DestType, NetworkAction, NetworkAuthorizedKeys};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};
@@ -68,15 +71,16 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_calendar::CalendarTime;
-use crate::timer_game_tick::{DAY_TICKS, TICKS_PER_SECOND};
+use crate::timer_game_tick::{DAY_TICKS, Priority, TICKS_PER_SECOND, TPeriod, TimeoutTimer};
 use crate::town_type::RATING_INITIAL;
 use crate::track_type::TrackBits;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_func::{VEHICLE_PROFIT_MIN_AGE, is_company_buildable_vehicle_type};
 use crate::vehicle_type::VehicleType;
+use crate::window::opening::close_construction_windows;
 use crate::window_func::{
-    close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
-    set_window_classes_dirty, set_window_dirty,
+    change_window_owner, close_company_windows, close_window_by_id, invalidate_window_classes_data,
+    invalidate_window_data, set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 
@@ -230,68 +234,44 @@ crate::abi::service_table! {
         /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
         pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
     }
-}
 
-/// The tables and the native callees the company bodies use. A slot that takes a company
-/// takes the live `Company` its caller resolved.
-#[repr(C)]
-pub struct Services {
-    /// The command result table.
-    pub cost: &'static CommandCostServices,
-    /// The finance table.
-    pub finance: &'static FinanceServices,
-    /// The company identity table: the company pool and `Company` members.
-    pub identity: &'static crate::company_identity::Services,
-    /// The shared table.
-    pub shared: &'static crate::services::Services,
-    /// The engine table, resolved at the call.
-    pub engines: extern "C" fn() -> *const crate::engine::Services,
-    /// The objectives table, resolved at the call.
-    pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
-    /// The settings table, resolved at the call.
-    pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
-    /// The station lifecycle table, resolved at the call.
-    pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
-    /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
-    /// `company`: the new company's bound record.
-    pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
-    /// `ChangeWindowOwner(old_owner, new_owner)`.
-    pub change_window_owner: extern "C" fn(Owner, Owner),
-    /// `CloseCompanyWindows(company)`.
-    pub close_company_windows: extern "C" fn(CompanyID),
-    /// `CloseConstructionWindows()`.
-    pub close_construction_windows: extern "C" fn(),
-    /// `CompanyAdminRemove(company_id, reason)`.
-    pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
-    /// `_company_manager_face`: the setting's bytes, borrowed until it changes.
-    pub company_manager_face: extern "C" fn() -> ByteSpan,
-    /// `delete c`.
-    pub delete_company: extern "C" fn(*mut OpenTTDCompany),
-    /// `GetDrawStringCompanyColour(company)`.
-    pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
-    /// `NetworkAdminCompanyNew(c)`.
-    pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
-    /// `NetworkClientsToSpectators(company)`.
-    pub network_clients_to_spectators: extern "C" fn(CompanyID),
-    /// `_network_server`.
-    pub network_server: extern "C" fn() -> bool,
-    /// `_new_competitor_timeout.HasFired()`.
-    pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
-    /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
-    pub new_competitor_timeout_reset: extern "C" fn(u32),
-    /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
-    /// company's record's settings Rust resolved.
-    pub set_default_company_settings:
-        extern "C" fn(CompanyID, *mut crate::settings_type::CompanySettings),
-    /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
-    pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
-    /// `ShowCompanyFinances(company)`.
-    pub show_company_finances: extern "C" fn(CompanyID),
-    /// `SndPlayFx(sound)`.
-    pub snd_play_fx: extern "C" fn(SoundFx),
-    /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
-    /// Rust resolved, with the client's.
-    pub sync_company_settings: extern "C" fn(*const crate::settings_type::CompanySettings),
+    /// The tables and the native callees the company bodies use. A slot that takes a company
+    /// takes the live `Company` its caller resolved.
+    "OpenTTDCompanyServices" ["company_services"] => pub struct Services {
+        /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
+        /// `company`: the new company's bound record.
+        pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
+        /// `CompanyAdminRemove(company_id, reason)`.
+        pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
+        /// The command result table.
+        pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
+        /// `delete c`.
+        pub delete_company: extern "C" fn(*mut OpenTTDCompany),
+        /// `GetDrawStringCompanyColour(company)`.
+        pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
+        /// The engine table, resolved at the call.
+        pub engines: extern "C" fn() -> *const crate::engine::Services,
+        /// The finance table.
+        pub finance: &'static FinanceServices = &crate::test_tables::FINANCE,
+        /// The company identity table: the company pool and `Company` members.
+        pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
+        /// `NetworkAdminCompanyNew(c)`.
+        pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
+        /// `NetworkClientsToSpectators(company)`.
+        pub network_clients_to_spectators: extern "C" fn(CompanyID),
+        /// `_network_server`.
+        pub network_server: extern "C" fn() -> bool,
+        /// The objectives table, resolved at the call.
+        pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
+        /// The shared table.
+        pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
+        /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
+        pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
+        /// `ShowCompanyFinances(company)`.
+        pub show_company_finances: extern "C" fn(CompanyID),
+        /// The station lifecycle table, resolved at the call.
+        pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
+    }
 }
 
 /// A live company as the original's `Company *`: its record, resolved once where the original
@@ -830,11 +810,11 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     if switching_company {
         invalidate_window_classes_data(WindowClass::WC_COMPANY, 0, false);
         // Delete any construction windows...
-        (s.close_construction_windows)();
+        close_construction_windows();
     }
 
     // ... and redraw the whole screen.
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
     invalidate_window_classes_data(WindowClass::WC_SIGN_LIST, -1, false);
     invalidate_window_classes_data(WindowClass::WC_GOALS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_COMPANY_COLOUR, -1, false);
@@ -1182,10 +1162,8 @@ pub extern "C" fn openttd_rust_company_check_ownership(
 
 /// `ParseCompanyManagerFaceCode(_company_manager_face)`: the favourite company manager face,
 /// when one is set and its code is valid.
-#[expect(unsafe_code, reason = "reads the setting's native bytes")]
-fn favourite_face(s: &Services) -> Option<CompanyManagerFace> {
-    // SAFETY: The setting's live bytes; nothing changes it before the parse returns.
-    parse_company_manager_face_code(unsafe { (s.company_manager_face)().bytes() })
+fn favourite_face() -> Option<CompanyManagerFace> {
+    parse_company_manager_face_code(&crate::company_func::company_manager_face())
 }
 
 /// `DoStartupNewCompany`: create a new company and sets all company variables default values.
@@ -1253,7 +1231,7 @@ pub(crate) fn do_startup_new_company(
     let mut randomise_face = true;
     if !is_ai
         && !(s.finance.networking)()
-        && let Some(cmf) = favourite_face(s)
+        && let Some(cmf) = favourite_face()
     {
         randomise_face = false;
         c.edit_face(|face| *face = cmf);
@@ -1267,7 +1245,7 @@ pub(crate) fn do_startup_new_company(
         });
     }
 
-    (s.set_default_company_settings)(c.index(), c.settings());
+    crate::settings::set_default_company_settings(c.index(), c.settings());
     // SAFETY: The process-lifetime engine table.
     crate::engine::clear_engines_hidden_flag_of_company(unsafe { &*(s.engines)() }, c.index());
 
@@ -1358,14 +1336,19 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     true
 }
 
-/// `_new_competitor_timeout`'s callback; `true` asks the caller to `Post` `CCA_NEW_AI`.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_competitor_timeout_abi(s: &Services) -> u8 {
-    u8::from(new_competitor_timeout(s))
+/// `_new_competitor_timeout`: start a new competitor company if possible.
+pub(crate) static NEW_COMPETITOR_TIMEOUT: TimeoutTimer =
+    TimeoutTimer::new(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 0), |session| {
+        if new_competitor_timeout(session.services().company()) {
+            session.post_ai()?;
+        }
+        Ok(())
+    });
+
+/// `StartupCompanies`: start of a new game.
+pub(crate) fn startup_companies() {
+    // Ensure the timeout is aborted, so it doesn't fire based on information of the last game.
+    NEW_COMPETITOR_TIMEOUT.abort();
 }
 
 /// `c->group_all[type].num_vehicle`.
@@ -1502,7 +1485,7 @@ const TICK_RESET: u8 = 2;
 /// `OnTick_Companies`' stage: the tick index advances.
 const TICK_END: u8 = 3;
 
-/// The locals of `OnTick_Companies` that live across the native `CCA_NEW_AI` `Post`. The
+/// The locals of `OnTick_Companies` that live across the `CCA_NEW_AI` `Post`. The
 /// settings are read on each pass of the loop, as the original reads them.
 #[derive(Default)]
 pub(crate) struct Tick {
@@ -1547,7 +1530,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         }
 
         t.stage = TICK_END;
-        if (s.new_competitor_timeout_has_fired)()
+        if NEW_COMPETITOR_TIMEOUT.has_fired()
             && crate::session::game_mode() != GameMode::GM_MENU
             && crate::ai::can_start_new(s)
         {
@@ -1611,7 +1594,10 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             )
             .wrapping_sub(timeout / 8);
 
-        (s.new_competitor_timeout_reset)(t.timeout.max(1).cast_unsigned());
+        NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(
+            Priority::COMPETITOR_TIMEOUT,
+            t.timeout.max(1).cast_unsigned(),
+        ));
     }
 
     t.stage = TICK_END;
@@ -1658,36 +1644,58 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
                 < read_field!(c, old_economy[4].performance_history)
         {
             if settings.sound.new_year.get() {
-                (s.snd_play_fx)(SoundFx::SND_01_BAD_YEAR);
+                crate::sound::snd_play_fx(SoundFx::SND_01_BAD_YEAR.into());
             }
         } else if settings.sound.new_year.get() {
-            (s.snd_play_fx)(SoundFx::SND_00_GOOD_YEAR);
+            crate::sound::snd_play_fx(SoundFx::SND_00_GOOD_YEAR.into());
         }
     }
 }
 
 /// The network frame table, through the command post table.
-fn network_frame(s: &Services) -> &'static crate::network_frame::Services {
-    (((s.shared.command_post)().network)().network)()
+fn network_frame() -> &'static crate::network_frame::Services {
+    ((crate::command_post::services().network)().network)()
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// Arguments of `CmdCompanyCtrl`, in command order.
-    #[derive(Clone, Copy)]
-    "OpenTTDCmdCompanyCtrl" ["company"] => pub struct CmdCompanyCtrl {
-        /// Action to perform.
-        pub cca: CompanyCtrlAction,
-        /// Company to perform the action on.
-        pub company_id: CompanyID,
-        /// The reason a company is removed.
-        pub reason: CompanyRemoveReason,
-        /// `ClientID`.
-        pub client_id: ClientID,
-    }
+/// Arguments of `CmdCompanyCtrl`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdCompanyCtrl {
+    /// Action to perform.
+    pub(crate) cca: CompanyCtrlAction,
+    /// Company to perform the action on.
+    pub(crate) company_id: CompanyID,
+    /// The reason a company is removed.
+    pub(crate) reason: CompanyRemoveReason,
+    /// `ClientID`.
+    pub(crate) client_id: ClientID,
 }
 
 command_args!(CMD_COMPANY_CTRL: CmdCompanyCtrl { cca, company_id, reason, client_id });
+
+impl PostedCommand for CmdCompanyCtrl {
+    /// The caller starts no AI, so nothing raises.
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let _ = self.proc_unwinding(out, flags, std::ptr::null_mut());
+    }
+
+    fn proc_unwinding(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        unwind: *mut ScriptUnwind,
+    ) -> Unwound {
+        crate::tile_owner::with_context(out.1, |ownership| {
+            cmd_company_ctrl(
+                crate::command_post::company(),
+                ownership,
+                out,
+                unwind,
+                flags,
+                *self,
+            )
+        })
+    }
+}
 
 /// `CmdCompanyCtrl`: control the companies: add, delete, etc. The command's result is in
 /// `out`; `Err` when `CCA_NEW_AI`'s `AI::StartNew` raised into `unwind`.
@@ -1754,7 +1762,7 @@ pub(crate) fn cmd_company_ctrl(
                     // We check for "ci != nullptr" as a client could have left by the time we
                     // execute this command.
                     if (s.network_server)() && !ci.is_null() {
-                        let f = network_frame(s);
+                        let f = network_frame();
                         let lifecycle = f.lifecycle;
                         (lifecycle.set_info_company)(
                             ci.as_ptr(),
@@ -1768,7 +1776,7 @@ pub(crate) fn cmd_company_ctrl(
                     let c = CompanyRef(c);
                     let index = c.index();
                     (s.network_admin_company_new)(c.company());
-                    let f = network_frame(s);
+                    let f = network_frame();
                     // SAFETY: `ci` is null or the pool's record of the client, which the call
                     // keeps.
                     unsafe { crate::network_server::new_company(f.lifecycle, f, c, ci) };
@@ -1786,15 +1794,21 @@ pub(crate) fn cmd_company_ctrl(
                         // over the network, only the client knows its configuration and we are
                         // currently in the execution of a command, we have to circumvent the
                         // normal ::Post logic for commands and just send the command.
-                        if let Some(cmf) = favourite_face(s) {
-                            crate::command_post::send_company_manager_face(s.shared, index, &cmf);
+                        if let Some(cmf) = favourite_face() {
+                            crate::company_identity::CmdSetCompanyManagerFace {
+                                style: cmf.style,
+                                bits: cmf.bits,
+                            }
+                            .send_net(crate::table::strings::STR_NULL, index);
                         }
 
                         // Now that we have a new company, broadcast our company settings to
                         // all clients so everything is in sync
-                        (s.sync_company_settings)(CompanyRef::get(s, current_company()).settings());
+                        crate::settings::sync_company_settings(
+                            CompanyRef::get(s, current_company()).settings(),
+                        );
 
-                        (s.shared.screen_dirty)();
+                        mark_whole_screen_dirty();
                     }
                 }
             }
@@ -1830,7 +1844,7 @@ pub(crate) fn cmd_company_ctrl(
                 if !c.is_null() {
                     let c = CompanyRef(c);
                     (s.network_admin_company_new)(c.company());
-                    let f = network_frame(s);
+                    let f = network_frame();
                     // SAFETY: No client: `nullptr`.
                     unsafe {
                         crate::network_server::new_company(
@@ -1922,24 +1936,6 @@ pub(crate) fn cmd_company_ctrl(
     Ok(())
 }
 
-/// `CmdCompanyCtrl`, for the native facade, which rethrows what `AI::StartNew` raised into
-/// `unwind`.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_control(
-    s: &Services,
-    ownership: &crate::tile_owner::Context,
-    out: *mut CommandCost,
-    unwind: *mut ScriptUnwind,
-    flags: DoCommandFlags,
-    args: &CmdCompanyCtrl,
-) {
-    let _ = cmd_company_ctrl(s, ownership, Cost(out, s.cost), unwind, flags, *args);
-}
-
 /// `ExecuteAllowListCtrlAction`.
 fn execute_allow_list_ctrl_action(
     action: CompanyAllowListCtrlAction,
@@ -1965,6 +1961,20 @@ pub(crate) struct CmdCompanyAllowListCtrl<T = ByteSpan> {
 command_args!(CMD_COMPANY_ALLOW_LIST_CTRL: for<'a> CmdCompanyAllowListCtrl<&'a [u8]> {
     action, public_key,
 });
+
+impl PostedCommand for CmdCompanyAllowListCtrl<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_company_allow_list_ctrl(
+            crate::command_post::company(),
+            out,
+            flags,
+            CmdCompanyAllowListCtrl {
+                action: self.action,
+                public_key: ByteSpan::of(self.public_key),
+            },
+        );
+    }
+}
 
 /// `CmdCompanyAllowListCtrl`: add or remove the given public key to the allow list of this
 /// company.
@@ -2012,30 +2022,6 @@ pub(crate) fn cmd_company_allow_list_ctrl(
     out.zero();
 }
 
-/// `CmdCompanyAllowListCtrl`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_allow_list(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    action: u8,
-    public_key: ByteSpan,
-) {
-    cmd_company_allow_list_ctrl(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdCompanyAllowListCtrl {
-            action: CompanyAllowListCtrlAction::from_underlying(action),
-            public_key,
-        },
-    );
-}
-
 /// `CompanyServiceInterval`: get the service interval for the given company and vehicle type;
 /// `None` for the client-default settings.
 #[expect(
@@ -2066,6 +2052,12 @@ pub(crate) struct CmdGiveMoney {
 }
 
 command_args!(CMD_GIVE_MONEY: CmdGiveMoney { money, dest_company });
+
+impl PostedCommand for CmdGiveMoney {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_give_money(crate::command_post::company(), out, flags, *self);
+    }
+}
 
 /// `CmdGiveMoney`: transfer funds (money) from one company to another. To prevent abuse in
 /// multiplayer games you can only send money to other companies if you have paid off your
@@ -2128,30 +2120,6 @@ pub(crate) fn cmd_give_money(
 
     // Subtract money from local-company
     (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), amount);
-}
-
-/// `CmdGiveMoney`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_give_money(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    money: i64,
-    dest_company: u8,
-) {
-    cmd_give_money(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdGiveMoney {
-            money,
-            dest_company: CompanyID::from_base(dest_company),
-        },
-    );
 }
 
 /// `GetFirstPlayableCompanyID`: get the index of the first available company. It attempts,
@@ -2655,8 +2623,6 @@ pub(crate) fn change_ownership_of_company_items(
     {
         let new_company =
             (new_owner != Owner::INVALID_OWNER).then(|| CompanyRef::get(s, new_owner));
-        let settings = (s.settings)();
-
         // Override company settings to new company defaults in case we need to convert them.
         // This is required as the CmdChangeServiceInt doesn't copy the supplied value when it
         // is non-custom
@@ -2706,7 +2672,7 @@ pub(crate) fn change_ownership_of_company_items(
                     // query the default value itself. However, do not rely on that behaviour.
                     let interval = company_service_interval(Some(new_company), v.r#type());
                     let is_percent = read_field!(new_company.vehicle_defaults(), servint_ispercent);
-                    let transactions = settings.transactions;
+                    let transactions = crate::settings_table::services().transactions;
                     // SAFETY: The nested result lives on this stack for the synchronous
                     // command; its result is dropped as the original drops it.
                     unsafe {
@@ -2876,12 +2842,12 @@ pub(crate) fn change_ownership_of_company_items(
 
     // Change colour of existing windows
     if new_owner != Owner::INVALID_OWNER {
-        (s.change_window_owner)(old_owner, new_owner);
+        change_window_owner(old_owner, new_owner);
     }
 
     set_current_company(cur_company);
 
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
 }
 
 /// `ChangeOwnershipOfCompanyItems`, for the native function.
@@ -2985,7 +2951,13 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
                 // time that changing the current company is okay. In case of single player we
                 // are sure (the above check) that we are not the local company and thus we
                 // won't be moved.
-                crate::command_post::delete_company(s.shared, c.index());
+                CmdCompanyCtrl {
+                    cca: CompanyCtrlAction::CCA_DELETE,
+                    company_id: c.index(),
+                    reason: CompanyRemoveReason::CRR_BANKRUPT,
+                    client_id: ClientID::INVALID_CLIENT_ID,
+                }
+                .post(StringID::from_base(0), CommandCallback::NONE);
                 return;
             }
         }
@@ -3574,7 +3546,7 @@ fn do_acquire_company(
         crate::ai::stop(c.index());
     }
 
-    (s.close_company_windows)(ci);
+    close_company_windows(ci);
     invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_SHIPS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_ROADVEH_LIST, 0, false);
@@ -3599,6 +3571,14 @@ pub(crate) struct CmdBuyCompany {
 }
 
 command_args!(CMD_BUY_COMPANY: CmdBuyCompany { target_company, hostile_takeover });
+
+impl PostedCommand for CmdBuyCompany {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        crate::tile_owner::with_context(out.1, |ownership| {
+            cmd_buy_company(crate::command_post::company(), ownership, out, flags, *self);
+        });
+    }
+}
 
 /// `CmdBuyCompany`: buy up another company. When a competing company is gone bankrupt you get
 /// the chance to purchase that company.
@@ -3681,32 +3661,6 @@ pub(crate) fn cmd_buy_company(
     }
 }
 
-/// `CmdBuyCompany`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_buy(
-    s: &Services,
-    ownership: &crate::tile_owner::Context,
-    out: *mut CommandCost,
-    flags: u16,
-    target_company: CompanyID,
-    hostile_takeover: bool,
-) {
-    cmd_buy_company(
-        s,
-        ownership,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdBuyCompany {
-            target_company,
-            hostile_takeover,
-        },
-    );
-}
-
 /// Arguments of `CmdIncreaseLoan`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIncreaseLoan {
@@ -3720,6 +3674,12 @@ pub(crate) struct CmdIncreaseLoan {
 
 command_args!(CMD_INCREASE_LOAN: CmdIncreaseLoan { cmd, amount });
 
+impl PostedCommand for CmdIncreaseLoan {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_increase_loan(crate::command_post::company(), out, flags, *self);
+    }
+}
+
 /// Arguments of `CmdDecreaseLoan`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDecreaseLoan {
@@ -3732,6 +3692,12 @@ pub(crate) struct CmdDecreaseLoan {
 }
 
 command_args!(CMD_DECREASE_LOAN: CmdDecreaseLoan { cmd, amount });
+
+impl PostedCommand for CmdDecreaseLoan {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_decrease_loan(crate::command_post::company(), out, flags, *self);
+    }
+}
 
 /// `CmdIncreaseLoan`: increase the loan of your company.
 #[expect(
@@ -3872,54 +3838,6 @@ pub(crate) fn cmd_decrease_loan(
     out.zero();
 }
 
-/// `CmdIncreaseLoan`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_increase_loan(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    cmd: u8,
-    amount: i64,
-) {
-    cmd_increase_loan(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdIncreaseLoan {
-            cmd: LoanCommand::from_underlying(cmd),
-            amount,
-        },
-    );
-}
-
-/// `CmdDecreaseLoan`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_decrease_loan(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    cmd: u8,
-    amount: i64,
-) {
-    cmd_decrease_loan(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdDecreaseLoan {
-            cmd: LoanCommand::from_underlying(cmd),
-            amount,
-        },
-    );
-}
-
 /// Arguments of `CmdSetCompanyMaxLoan`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdSetCompanyMaxLoan {
@@ -3931,6 +3849,12 @@ pub(crate) struct CmdSetCompanyMaxLoan {
 }
 
 command_args!(CMD_SET_COMPANY_MAX_LOAN: CmdSetCompanyMaxLoan { company, amount });
+
+impl PostedCommand for CmdSetCompanyMaxLoan {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_max_loan(crate::command_post::company(), out, flags, *self);
+    }
+}
 
 /// `CmdSetCompanyMaxLoan`: sets the max loan amount of your company. Does not respect the
 /// global loan setting.
@@ -3975,30 +3899,6 @@ pub(crate) fn cmd_set_company_max_loan(
     out.zero();
 }
 
-/// `CmdSetCompanyMaxLoan`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_set_max_loan(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    company: u8,
-    amount: i64,
-) {
-    cmd_set_company_max_loan(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetCompanyMaxLoan {
-            company: CompanyID::from_base(company),
-            amount,
-        },
-    );
-}
-
 /// Arguments of `CmdChangeBankBalance`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdChangeBankBalance {
@@ -4015,6 +3915,12 @@ pub(crate) struct CmdChangeBankBalance {
 command_args!(CMD_CHANGE_BANK_BALANCE: CmdChangeBankBalance {
     tile, delta, company, expenses_type,
 });
+
+impl PostedCommand for CmdChangeBankBalance {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_bank_balance(crate::command_post::company(), out, flags, *self);
+    }
+}
 
 /// `CmdChangeBankBalance`: change the bank bank balance of a company by inserting or removing
 /// money without affecting the loan.
@@ -4054,7 +3960,7 @@ pub(crate) fn cmd_change_bank_balance(
             let world = crate::map_func::World::new(s.shared);
             let map = world.dimensions;
             // `GetTilePixelZ(tile)` is `GetTileZ(tile) * TILE_HEIGHT`.
-            (s.shared.cost_animation)(
+            crate::texteff::show_cost_or_income_animation(
                 (map.tile_x(tile) * TILE_SIZE).cast_signed(),
                 (map.tile_y(tile) * TILE_SIZE).cast_signed(),
                 world.tile_z(tile) * TILE_HEIGHT.cast_signed(),
@@ -4065,34 +3971,6 @@ pub(crate) fn cmd_change_bank_balance(
 
     // This command doesn't cost anything for deity.
     (s.cost.expense_money)(out.0, expenses_type.to_underlying(), 0);
-}
-
-/// `CmdChangeBankBalance`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_change_bank_balance(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    delta: i64,
-    company: u8,
-    expenses_type: u8,
-) {
-    cmd_change_bank_balance(
-        s,
-        Cost(out, s.cost),
-        DoCommandFlags::from_base(flags),
-        CmdChangeBankBalance {
-            tile: TileIndex::from_base(tile),
-            delta,
-            company: CompanyID::from_base(company),
-            expenses_type: ExpensesType::from_underlying(expenses_type),
-        },
-    );
 }
 
 crate::abi::layouts! {
@@ -4134,34 +4012,6 @@ crate::abi::layouts! {
         inflation_payment,
         old_max_loan_unround,
         old_max_loan_unround_fract,
-    };
-    "OpenTTDCompanyServices" ["company_economy"] => Services {
-        cost,
-        finance,
-        identity,
-        shared,
-        engines,
-        objectives,
-        settings,
-        station_lifecycle,
-        allocate_company,
-        change_window_owner,
-        close_company_windows,
-        close_construction_windows,
-        company_admin_remove,
-        company_manager_face,
-        delete_company,
-        draw_string_company_colour,
-        network_admin_company_new,
-        network_clients_to_spectators,
-        network_server,
-        new_competitor_timeout_has_fired,
-        new_competitor_timeout_reset,
-        set_default_company_settings,
-        show_buy_company_dialog,
-        show_company_finances,
-        snd_play_fx,
-        sync_company_settings,
     };
 }
 

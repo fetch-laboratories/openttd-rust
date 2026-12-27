@@ -54,8 +54,20 @@ def candidate_entries(binary: Path | None) -> tuple[str, ...]:
     return state_loop, generate
 
 
-# Drawing workloads count C++ drawing, which both builds still share (#566).
+# Drawing workloads count what drawing a view costs (#566).
 DRAW_ENTRY = "ViewportDoDraw(Viewport const&, int, int, int, int)"
+CANDIDATE_DRAW_ENTRY = "openttd_kernels::viewport::viewport_do_draw"
+DRAW_SYMBOL = b"8viewport16viewport_do_draw"
+
+
+def candidate_draw_entry(binary: Path | None) -> str:
+    """The candidate's entry of drawing: the C++ one where `binary` was built before
+    #1404 ported it."""
+    data = binary.read_bytes() if binary is not None and binary.is_file() else b""
+    if DRAW_SYMBOL not in data and b"_Z14ViewportDoDraw" in data:
+        return DRAW_ENTRY
+    return CANDIDATE_DRAW_ENTRY
+
 
 # Quiet speed pass at 674fbd1dbc (merge 235's game code, #1266), the fourth
 # since the host's hardware change of 2026-11-23 (docs/rust-migration.md#hardware);
@@ -291,7 +303,8 @@ def flags(
 ) -> list[str]:
     entries = ENTRIES if reference else candidate_entries(binary)
     entries = entries if scenario["kind"] == "generate" else entries[:1]
-    entries = (DRAW_ENTRY,) if scenario.get("draw") else entries
+    if scenario.get("draw"):
+        entries = (DRAW_ENTRY if reference else candidate_draw_entry(binary),)
     return [
         "--command-line-only=yes",
         "--tool=callgrind",

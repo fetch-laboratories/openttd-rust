@@ -2,22 +2,26 @@
 //! The sign commands of `signs_cmd.cpp` and `CompanyCanEditSign` of `signs.cpp`.
 //!
 //! Contract: a command runs with the game-state mutex held. The signs are the pool's records
-//! (`signs_base.rs`), each member loaded or stored in place at the original's point; the
-//! viewport and window operations over a sign stay native leaves.
+//! (`signs_base.rs`), each member loaded or stored in place at the original's point.
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
 use crate::industrytype::NativeVec;
+use crate::landscape::remap_coords;
 use crate::openttd::GameMode;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services as Shared};
-use crate::signs_base::{SIGN_POOL, Sign, SignRef};
+use crate::services::{ByteSpan, CommandCostServices, Cost, Services as Shared};
+use crate::signs_base::{SIGN_POOL, Sign, SignRef, iterate_signs};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
-use crate::table::strings::STR_ERROR_TOO_MANY_SIGNS;
+use crate::strings_func::get_string;
+use crate::strings_type::StringParameterData::Integer;
+use crate::table::strings::{STR_ERROR_TOO_MANY_SIGNS, STR_WHITE_SIGN};
 use crate::tile_type::{TILE_SIZE, TileIndex};
+use crate::viewport::kdtree::{self, ItemID};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -27,14 +31,8 @@ crate::abi::service_table! {
         pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         /// `DeleteRenameSignWindow(sign)`.
         pub delete_rename_sign_window: extern "C" fn(SignID),
-        /// `_viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(index))`.
-        pub kdtree_remove: extern "C" fn(SignID),
-        /// `si->sign.MarkDirty()`.
-        pub mark_dirty: extern "C" fn(*mut Sign),
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `Sign::UpdateVirtCoord()`.
-        pub update_virt_coord: extern "C" fn(*mut Sign),
     }
 }
 
@@ -70,6 +68,27 @@ pub(crate) fn company_can_edit_sign(si: SignRef) -> bool {
     true
 }
 
+/// `UpdateSignVirtCoord` (`signs.cpp`): update the coordinate of one sign
+fn update_sign_virt_coord(si: SignRef) {
+    let pt = remap_coords(si.x(), si.y(), si.z());
+    let (index, mut sign) = (si.index(), si.sign());
+
+    kdtree::remove(ItemID::Sign(index), &sign);
+
+    let name = get_string(STR_WHITE_SIGN, [Integer(index.base().into())]);
+    sign.update_position(pt.x, pt.y.wrapping_sub(6 * ZOOM_BASE), &name, &[]);
+    si.set_sign(sign);
+
+    kdtree::insert(ItemID::Sign(index), &sign);
+}
+
+/// `UpdateAllSignVirtCoords` (`signs.cpp`): update the coordinates of all signs
+pub(crate) fn update_all_sign_virt_coords() {
+    for si in iterate_signs() {
+        update_sign_virt_coord(si);
+    }
+}
+
 /// Arguments of `CmdPlaceSign`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdPlaceSign<T = ByteSpan> {
@@ -81,12 +100,17 @@ pub(crate) struct CmdPlaceSign<T = ByteSpan> {
 
 command_args!(CMD_PLACE_SIGN: for<'a> CmdPlaceSign<&'a [u8]> { tile, text } -> (SignID,));
 
-/// `Command<CMD_PLACE_SIGN>::Post`.
 impl PostedCommand for CmdPlaceSign<&[u8]> {
-    type Context = Services;
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        let (tile, text) = (self.tile, ByteSpan::of(self.text));
-        cmd_place_sign(context, out, flags, CmdPlaceSign { tile, text });
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        (cmd_place_sign(
+            (crate::command_post::services().signs)(),
+            out,
+            flags,
+            CmdPlaceSign {
+                tile: self.tile,
+                text: ByteSpan::of(self.text),
+            },
+        ),)
     }
 }
 
@@ -135,7 +159,7 @@ pub(crate) fn cmd_place_sign(
             }
         }));
 
-        (s.update_virt_coord)(si.0);
+        update_sign_virt_coord(si);
         invalidate_window_data(
             WindowClass::WC_SIGN_LIST,
             WindowNumber::from_base(0),
@@ -158,6 +182,20 @@ pub(crate) struct CmdRenameSign<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_SIGN: for<'a> CmdRenameSign<&'a [u8]> { sign_id, text });
+
+impl PostedCommand for CmdRenameSign<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_sign(
+            (crate::command_post::services().signs)(),
+            out,
+            flags,
+            CmdRenameSign {
+                sign_id: self.sign_id,
+                text: ByteSpan::of(self.text),
+            },
+        );
+    }
+}
 
 /// `CmdRenameSign`: rename a sign. If the new name of the sign is empty, we assume the user
 /// wanted to delete it. So delete it. Ownership of signs has no meaning/effect whatsoever
@@ -189,7 +227,7 @@ pub(crate) fn cmd_rename_sign(
                 si.set_owner(current_company());
             }
 
-            (s.update_virt_coord)(si.0);
+            update_sign_virt_coord(si);
             invalidate_window_data(
                 WindowClass::WC_SIGN_LIST,
                 WindowNumber::from_base(0),
@@ -200,10 +238,8 @@ pub(crate) fn cmd_rename_sign(
     } else {
         // Delete sign
         if flags.test(DoCommandFlag::Execute) {
-            (s.mark_dirty)(si.0);
-            if si.kdtree_valid() {
-                (s.kdtree_remove)(sign_id);
-            }
+            si.sign().base.mark_dirty(ZoomLevel::Max);
+            kdtree::remove(ItemID::Sign(sign_id), &si.sign());
             si.delete(s);
 
             invalidate_window_data(
@@ -226,6 +262,12 @@ pub(crate) struct CmdMoveSign {
 }
 
 command_args!(CMD_MOVE_SIGN: CmdMoveSign { sign_id, tile });
+
+impl PostedCommand for CmdMoveSign {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_move_sign((crate::command_post::services().signs)(), out, flags, *self);
+    }
+}
 
 /// `CmdMoveSign`: move a sign to the given coordinates. Ownership of signs has no
 /// meaning/effect whatsoever except for eyecandy. `out` starts as `CommandCost()`; only errors
@@ -251,50 +293,8 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
             si.set_owner(current_company());
         }
 
-        (s.update_virt_coord)(si.0);
+        update_sign_virt_coord(si);
     }
-}
-
-/// `CmdPlaceSign`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_sign_place(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    tile: TileIndex,
-    text: ByteSpan,
-) -> SignID {
-    let cmd = CmdPlaceSign { tile, text };
-    cmd_place_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd)
-}
-
-/// `CmdRenameSign`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_sign_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    sign_id: SignID,
-    text: ByteSpan,
-) {
-    let cmd = CmdRenameSign { sign_id, text };
-    cmd_rename_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd);
-}
-
-/// `CmdMoveSign`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_sign_move(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    sign_id: SignID,
-    tile: TileIndex,
-) {
-    let cmd = CmdMoveSign { sign_id, tile };
-    cmd_move_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd);
 }
 
 /// `CompanyCanEditSign(si)`, for the native callers.

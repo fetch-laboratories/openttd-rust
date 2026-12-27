@@ -194,6 +194,16 @@ pub(crate) fn read_line(file: *mut c_void, buffer: &mut [u8]) -> Option<&[u8]> {
     (!line.is_null()).then(|| until_nul(buffer))
 }
 
+/// `ferror(file) != 0`: whether a read or a write of the file has failed.
+#[expect(unsafe_code, reason = "a C runtime call on an open file")]
+pub(crate) fn file_error(file: *mut c_void) -> bool {
+    unsafe extern "C" {
+        fn ferror(file: *mut c_void) -> c_int;
+    }
+    // SAFETY: The module's contract: `file` is open.
+    unsafe { ferror(file) != 0 }
+}
+
 /// `ftell(file)`.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
 pub(crate) fn tell_file(file: *mut c_void) -> c_long {
@@ -276,10 +286,8 @@ impl FileHandle {
         #[cfg(windows)]
         let file = {
             // Windows also requires mode to be wchar_t.
-            let mut filename = ottd2fs_wide(filename);
-            filename.push(0);
-            let mut mode = ottd2fs_wide(mode);
-            mode.push(0);
+            let filename = ottd2fs_terminated(filename);
+            let mode = ottd2fs_terminated(mode);
             // SAFETY: Both strings are terminated and live for the call.
             unsafe { _wfopen(filename.as_ptr(), mode.as_ptr()) }
         };
@@ -345,6 +353,16 @@ impl FileHandle {
         write_file(self.as_ptr(), buffer)
     }
 
+    /// `clearerr(file)`: forget that a read met the end of the file or failed.
+    #[expect(unsafe_code, reason = "a C runtime call on the open file")]
+    pub(crate) fn clear_error(&mut self) {
+        unsafe extern "C" {
+            fn clearerr(file: *mut c_void);
+        }
+        // SAFETY: The handle owns its open file.
+        unsafe { clearerr(self.as_ptr()) };
+    }
+
     /// `ftell(file)`.
     pub(crate) fn tell(&self) -> c_long {
         tell_file(self.as_ptr())
@@ -371,8 +389,7 @@ pub(crate) fn until_nul(name: &[u8]) -> &[u8] {
 }
 
 /// `name` as a C string, which ends at the first NUL.
-#[cfg(not(windows))]
-fn c_string(name: &[u8]) -> std::ffi::CString {
+pub(crate) fn c_string(name: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(until_nul(name)).unwrap_or_default()
 }
 
@@ -422,6 +439,14 @@ fn ottd2fs_wide(name: &[u8]) -> Vec<u16> {
         // SAFETY: As above, and `wide` is writable for `len` units.
         unsafe { MultiByteToWideChar(CP_UTF8, 0, name.as_ptr(), name_len, wide.as_mut_ptr(), len) };
     }
+    wide
+}
+
+/// `OTTD2FS(name).c_str()`.
+#[cfg(windows)]
+pub(crate) fn ottd2fs_terminated(name: &[u8]) -> Vec<u16> {
+    let mut wide = ottd2fs_wide(name);
+    wide.push(0);
     wide
 }
 

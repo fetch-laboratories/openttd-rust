@@ -3,11 +3,10 @@
 //! place on the server-side game socket shell, `ServerNetworkGameSocketHandler::GetName` and
 //! `GetClientName`, `NetworkServerSendChat` and `NetworkServerNewCompany`.
 
-use crate::command_type::Commands;
+use crate::command::PostedCommand;
 use crate::company::CmdCompanyAllowListCtrl;
 use crate::company_identity::CmdRenamePresident;
 use crate::company_type::CompanyAllowListCtrlAction;
-use crate::endian_buffer::packed;
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;
 use crate::network_lifecycle::Services as LifecycleServices;
@@ -147,37 +146,14 @@ pub(crate) unsafe fn new_company(
         // SAFETY: `ci` is not null here, and live by this function's contract; the key is
         // borrowed only until its bytes are packed, before the send.
         let public_key = unsafe { ci.public_key(f.connection) };
-        let allow = packed(&CmdCompanyAllowListCtrl {
+        CmdCompanyAllowListCtrl {
             action: CompanyAllowListCtrlAction::CALCA_ADD,
             public_key,
-        });
-        crate::network_command::send_command(
-            f.command,
-            Commands::CMD_COMPANY_ALLOW_LIST_CTRL,
-            STR_NULL,
-            std::ptr::null(),
-            index,
-            ByteSpan {
-                data: allow.as_ptr(),
-                size: allow.len(),
-            },
-        );
-        drop(allow);
+        }
+        .send_net(STR_NULL, index);
         // SAFETY: As for the key: the name is borrowed only until its bytes are packed.
         let client_name = unsafe { ci.client_name(f.connection) };
-        let president = packed(&CmdRenamePresident { text: client_name });
-        crate::network_command::send_command(
-            f.command,
-            Commands::CMD_RENAME_PRESIDENT,
-            STR_NULL,
-            std::ptr::null(),
-            index,
-            ByteSpan {
-                data: president.as_ptr(),
-                size: president.len(),
-            },
-        );
-        drop(president);
+        CmdRenamePresident { text: client_name }.send_net(STR_NULL, index);
 
         network_server_send_chat(
             NetworkAction::NETWORK_ACTION_COMPANY_NEW,

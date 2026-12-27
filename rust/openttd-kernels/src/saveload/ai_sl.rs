@@ -25,7 +25,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::openttd::GameMode;
-use crate::script_config::{ScriptConfig, ScriptSettingSource};
+use crate::script_config::{ScriptConfig, ScriptSettingSource, with_record};
 use std::mem::offset_of;
 
 /// The original's `_ai_saveload_*` globals, which the tables address in place.
@@ -173,15 +173,6 @@ fn set_is_random(is_random: bool) {
     with_globals(|g| g.is_random = is_random);
 }
 
-/// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
-/// returns; `f` reaches the record's scanner and nothing that reaches the record.
-#[expect(unsafe_code, reason = "the slots' live records")]
-fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -> R) -> R {
-    // SAFETY: The module's contract: a live record its slot holds, which no other borrow
-    // reaches during `f`.
-    f(unsafe { &mut *config })
-}
-
 /// `_ai_saveload_settings = config->SettingsToString()`.
 fn set_settings_from(config: *mut ScriptConfig) {
     with_globals(|g| {
@@ -223,12 +214,12 @@ fn debug_no_longer_available() {
 
 /// `_networking && !_network_server`.
 fn is_client() -> bool {
-    crate::ai::is_client(crate::script_instance::services().companies())
+    crate::ai::is_client(crate::command_post::company())
 }
 
 /// `Company::IsValidAiID(index)`.
 fn is_valid_ai_id(index: CompanyID) -> bool {
-    crate::company_base::is_valid_ai_id(crate::script_instance::services().companies(), index)
+    crate::company_base::is_valid_ai_id(crate::command_post::company(), index)
 }
 
 /// `SaveReal_AIPL`: the row of company `index`.
@@ -360,7 +351,7 @@ impl RustChunkHandler for AiplChunkHandler {
         loop {
             // `(CompanyID)SlIterateArray() != (CompanyID)-1`: both sides are truncated to
             // the company's `uint8_t`.
-            let index = CompanyID::from_base(iterate_array(services)? as u8);
+            let index = CompanyID::from_base(iterate_array()? as u8);
             if index == CompanyID::from_base(u8::MAX) {
                 break;
             }

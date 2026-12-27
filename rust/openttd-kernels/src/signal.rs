@@ -44,6 +44,7 @@ use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::mark_tile_dirty_by_tile;
 use std::cell::OnceCell;
 
 /* These are the maximums used for updating signal blocks. */
@@ -350,11 +351,6 @@ pub(crate) struct Signals<'a> {
     shared: &'a Services,
     /// The entry's map view, created at its first map read.
     map: OnceCell<crate::map_func::World<'a>>,
-}
-macro_rules! read {
-    ($w:expr, $group:ident, $field:ident $(, $arg:expr)*) => {
-        crate::witness::counted!(before SIGNAL_SERVICES, SIGNAL_BYTES, ($w.$group.$field)($($arg),*))
-    };
 }
 impl<'a> Signals<'a> {
     /// The entries over `shared`.
@@ -693,7 +689,7 @@ impl<'a> Signals<'a> {
                     crate::witness::hit(crate::witness::SIGNAL_PROPAGATE);
                 }
                 map.set_signal_state_by_trackdir(tile, trackdir, newstate);
-                read!(self, shared, mark_dirty, tile.base());
+                mark_tile_dirty_by_tile(self.shared, tile);
                 crate::witness::hit(crate::witness::SIGNAL_CHANGED);
             }
         }
@@ -1173,7 +1169,6 @@ mod tests {
             let movement = crate::test_kit::leak(crate::test_tables::MOVEMENT);
             let map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
                 s.movement = movement;
-                s.mark_dirty = crate::test_tables::noop1;
                 s.company_identity = crate::test_kit::company_identity;
             });
             let trains = crate::vehicle::occupancy::fixture::TestTrains::new(map.shared().map());

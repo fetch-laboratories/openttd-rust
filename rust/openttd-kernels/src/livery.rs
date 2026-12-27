@@ -3,6 +3,8 @@
 //! `Company` and `Group` hold.
 use crate::gfx_type::Colours;
 
+/// `LIT_NONE`: don't show the liveries at all.
+pub(crate) const LIT_NONE: u8 = 0;
 /// `LIT_COMPANY`: show the liveries of your own company.
 pub(crate) const LIT_COMPANY: u8 = 1;
 /// `LIT_ALL`: show the liveries of all companies.

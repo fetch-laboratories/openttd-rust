@@ -26,7 +26,7 @@
 #include "timer_game_calendar.h"
 #include "../vehicle_base.h"
 
-#include "../rust/clock_native.hpp"
+#include "../rust/clock_ffi.h"
 
 #include "../safeguards.h"
 
@@ -43,14 +43,4 @@ TimerGameCalendar::Date TimerGameCalendar::ConvertYMDToDate(Year year, Month mon
 void TimerGameCalendar::SetDate(Date date, DateFract fract)
 {
 	openttd_rust_calendar_set_date(date.base(), fract);
-}
-template <>
-void IntervalTimer<TimerGameCalendar>::Elapsed([[maybe_unused]] TimerGameCalendar::TElapsed trigger)
-{
-	this->callback(1);
-}
-template <>
-void TimeoutTimer<TimerGameCalendar>::Elapsed([[maybe_unused]] TimerGameCalendar::TElapsed trigger)
-{
-	this->callback();
 }

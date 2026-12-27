@@ -53,6 +53,7 @@
 #include "../script/script_cmd.h"
 #include "../rust/company_adapter.h"
 #include "../rust/command_services.h"
+#include "../rust/network_command_table.h"
 #include "../console_func.h"
 
 #include "../safeguards.h"
@@ -117,13 +118,15 @@ inline auto MakeCallbackTable(std::index_sequence<i...>) noexcept
 static const auto _callback_table = MakeCallbackTable(std::make_index_sequence<_callback_tuple_size>{});
 
 /**
- * Helper function to ensure that callbacks used when Posting commands are actually registered for the network calls.
- * @param callback The callback to check.
- * @return \c true when the callback is in the callback table, otherwise \c false.
+ * The index of a callback in the callback table, which goes over the network.
+ * @param callback The callback, which must be registered here to be used when Posting commands.
+ * @return The index.
  */
-bool IsNetworkRegisteredCallback(CommandCallback *callback)
+uint8_t GetNetworkCallbackIndex(CommandCallback *callback)
 {
-	return openttd_rust_network_registered_callback(&GetRustNetworkCommandServices(), reinterpret_cast<const void *>(callback)) != 0;
+	auto it = std::ranges::find(_callback_table, callback);
+	assert(it != _callback_table.end());
+	return it == _callback_table.end() ? 0 : static_cast<uint8_t>(it - _callback_table.begin());
 }
 
 template <typename T> struct CallbackArgsHelper;
@@ -132,47 +135,43 @@ struct CallbackArgsHelper<void(*const)(Commands, const CommandCost &, Targs...)>
 	using Args = std::tuple<std::decay_t<Targs>...>;
 };
 
-/* Helpers to generate the command dispatch table from the command traits. */
-
-template <Commands Tcmd> static CommandData SanitizeCmdStrings(std::span<const uint8_t> data);
-template <Commands Tcmd, size_t cb> static void UnpackNetworkCommand(const OpenTTDCommandPacket &cp);
-template <Commands Tcmd> static CommandData NetworkReplaceCommandClientId(std::span<const uint8_t> data, ClientID client_id);
-using UnpackNetworkCommandProc = void (*)(const OpenTTDCommandPacket &);
-using UnpackDispatchT = std::array<UnpackNetworkCommandProc, _callback_tuple_size>;
-struct CommandDispatch {
-	CommandData(*Sanitize)(std::span<const uint8_t>);
-	CommandData (*ReplaceClientId)(std::span<const uint8_t>, ClientID);
-	UnpackDispatchT Unpack;
-};
-
-template <Commands Tcmd, size_t Tcb>
-constexpr UnpackNetworkCommandProc MakeUnpackNetworkCommandCallback() noexcept
+/**
+ * Call a callback with what Rust hands it.
+ * @tparam Tcb Index into the callback list.
+ * @param cmd The command that was executed.
+ * @param result The result of the executed command.
+ * @param tile The tile of the command action.
+ * @param args The packed arguments of the command, or the packed values of the callback's own parameters.
+ * @param results The packed results of the command.
+ */
+template <size_t Tcb>
+static void CallNetworkCallback(Commands cmd, const CommandCost &result, [[maybe_unused]] TileIndex tile, [[maybe_unused]] std::span<const uint8_t> args, [[maybe_unused]] std::span<const uint8_t> results)
 {
-	/* Check if the callback matches with the command arguments. If not, don't generate an Unpack proc. */
 	using Tcallback = std::tuple_element_t<Tcb, decltype(_callback_tuple)>;
-	if constexpr (std::is_same_v<Tcallback, CommandCallback * const> || // Callback type is CommandCallback.
-			std::is_same_v<Tcallback, CommandCallbackData * const> || // Callback type is CommandCallbackData.
-			std::is_same_v<typename CommandTraits<Tcmd>::CbArgs, typename CallbackArgsHelper<Tcallback>::Args> || // Callback proc takes all command return values and parameters.
-			(!std::is_void_v<typename CommandTraits<Tcmd>::RetTypes> && std::is_same_v<typename CallbackArgsHelper<typename CommandTraits<Tcmd>::RetCallbackProc const>::Args, typename CallbackArgsHelper<Tcallback>::Args>)) { // Callback return is more than CommandCost and the proc takes all return values.
-		return &UnpackNetworkCommand<Tcmd, Tcb>;
+	constexpr auto callback = std::get<Tcb>(_callback_tuple);
+	if constexpr (Tcb == 0) {
+		NOT_REACHED();
+	} else if constexpr (std::is_same_v<Tcallback, CommandCallback * const>) {
+		/* Callback that doesn't need any command arguments. */
+		callback(cmd, result, tile);
+	} else if constexpr (std::is_same_v<Tcallback, CommandCallbackData * const>) {
+		/* Generic callback that takes packed arguments as a buffer. */
+		callback(cmd, result, CommandDataBuffer(args.begin(), args.end()), CommandDataBuffer(results.begin(), results.end()));
 	} else {
-		return nullptr;
+		/* Callback with arguments. */
+		std::apply(callback, std::tuple_cat(std::tie(cmd, result), EndianBufferReader::ToValue<typename CallbackArgsHelper<Tcallback>::Args>(args)));
 	}
 }
 
-template <Commands Tcmd, size_t... i>
-constexpr UnpackDispatchT MakeUnpackNetworkCommand(std::index_sequence<i...>) noexcept
+using NetworkCallbackProc = void(Commands, const CommandCost &, TileIndex, std::span<const uint8_t>, std::span<const uint8_t>);
+template <size_t... i>
+static constexpr auto MakeCallbackCalls(std::index_sequence<i...>) noexcept
 {
-	return UnpackDispatchT{{ MakeUnpackNetworkCommandCallback<Tcmd, i>()...}};
+	return std::array<NetworkCallbackProc *, sizeof...(i)>{{ &CallNetworkCallback<i>... }};
 }
-
-template <typename T, T... i, size_t... j>
-inline constexpr auto MakeDispatchTable(std::integer_sequence<T, i...>, std::index_sequence<j...>) noexcept
-{
-	return std::array<CommandDispatch, sizeof...(i)>{{ { &SanitizeCmdStrings<static_cast<Commands>(i)>, &NetworkReplaceCommandClientId<static_cast<Commands>(i)>, MakeUnpackNetworkCommand<static_cast<Commands>(i)>(std::make_index_sequence<_callback_tuple_size>{}) }... }};
-}
-/** Command dispatch table. */
-static constexpr auto _cmd_dispatch = MakeDispatchTable(std::make_integer_sequence<std::underlying_type_t<Commands>, CMD_END>{}, std::make_index_sequence<_callback_tuple_size>{});
+/** The call of each callback. */
+static constexpr auto _callback_calls = MakeCallbackCalls(std::make_index_sequence<_callback_tuple_size>{});
+static_assert(_callback_tuple_size == 28); // network_command.rs CALLBACKS
 
 #ifdef SILENCE_GCC_FUNCTION_POINTER_CAST
 #	pragma GCC diagnostic pop
@@ -180,26 +179,17 @@ static constexpr auto _cmd_dispatch = MakeDispatchTable(std::make_integer_sequen
 
 static_assert(NetworkClientSocket::STATUS_MAP == 6); // network_server.rs ClientStatus::STATUS_MAP
 
-static OpenTTDCommandData TakeNetworkCommandData(CommandData &&data) noexcept
-{
-	return std::exchange(static_cast<OpenTTDCommandData &>(data), {});
-}
 static_assert(CMD_COMPANY_ALLOW_LIST_CTRL == 91);
 static_assert(to_underlying(CommandFlag::Offline) == 2);
 const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 {
 	static const OpenTTDNetworkCommandServices services{
 		.admin_log = [](const void *owner, const OpenTTDCommandPacket *cp) noexcept { NetworkAdminCmdLogging(static_cast<const NetworkClientSocket *>(owner), *cp); },
-		.callback = [](size_t index) noexcept { return reinterpret_cast<const void *>(_callback_table[index]); },
-		.callback_count = _callback_table.size(),
 		.company = &GetRustCompanyServices(),
-		.execute = [](const OpenTTDCommandPacket *cp, size_t cb_index) noexcept {
-			assert(cb_index < _callback_tuple_size);
-			assert(_cmd_dispatch[cp->cmd].Unpack[cb_index] != nullptr);
-			_cmd_dispatch[cp->cmd].Unpack[cb_index](*cp);
+		.native_callback = [](uint8_t index, uint8_t cmd, const CommandCost *result, uint32_t tile, OpenTTDByteSpan args, OpenTTDByteSpan results) noexcept {
+			_callback_calls[index](static_cast<Commands>(cmd), *result, TileIndex(tile), {args.data, args.size}, {results.data, results.size});
 		},
-		.has_unpack = [](uint8_t cmd, size_t callback) noexcept { return _cmd_dispatch[cmd].Unpack[callback] != nullptr; },
-		.network = GetRustNetworkFrameServices,
+		.network = []() noexcept { return &GetRustNetworkFrameServices(); },
 		.next_client = [](size_t from, OpenTTDNetworkCommandClient *client) noexcept {
 			for (NetworkClientSocket *cs : NetworkClientSocket::Iterate(from)) {
 				*client = {static_cast<OpenTTDNetworkGameSocket *>(cs), cs->index.base()};
@@ -211,8 +201,6 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 			for (NetworkClientInfo *info : NetworkClientInfo::Iterate(*from)) { *from = info->index.base() + 1; return info; }
 			return nullptr;
 		},
-		.replace_client_id = [](uint8_t cmd, OpenTTDByteSpan data, uint32_t client) noexcept { return TakeNetworkCommandData(_cmd_dispatch[cmd].ReplaceClientId(std::span(data.data, data.size), static_cast<ClientID>(client))); },
-		.sanitize_strings = [](uint8_t cmd, OpenTTDByteSpan data) noexcept { return TakeNetworkCommandData(_cmd_dispatch[cmd].Sanitize(std::span(data.data, data.size))); },
 	};
 	return services;
 }
@@ -227,83 +215,7 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
  */
 void NetworkSendCommand(Commands cmd, StringID err_message, CommandCallback *callback, CompanyID company, const CommandDataBuffer &cmd_data)
 {
-	openttd_rust_network_send_command(&GetRustNetworkCommandServices(), cmd, err_message, reinterpret_cast<const void *>(callback), company.base(), {cmd_data.data(), cmd_data.size()});
-}
-
-/** Helper to process a single ClientID argument. */
-template <class T>
-static inline void SetClientIdHelper(T &data, [[maybe_unused]] ClientID client_id)
-{
-	if constexpr (std::is_same_v<ClientID, T>) {
-		data = client_id;
-	}
-}
-
-/** Set all invalid ClientID's to the proper value. */
-template <class Ttuple, size_t... Tindices>
-static inline void SetClientIds(Ttuple &values, ClientID client_id, std::index_sequence<Tindices...>)
-{
-	((SetClientIdHelper(std::get<Tindices>(values), client_id)), ...);
-}
-
-template <Commands Tcmd>
-static CommandData NetworkReplaceCommandClientId(std::span<const uint8_t> data, ClientID client_id)
-{
-	/* Unpack command parameters. */
-	auto params = EndianBufferReader::ToValue<typename CommandTraits<Tcmd>::Args>(data);
-
-	/* Insert client id. */
-	SetClientIds(params, client_id, std::make_index_sequence<std::tuple_size_v<decltype(params)>>{});
-
-	/* Repack command parameters. */
-	return EndianBufferWriter<CommandData>::FromValue<decltype(params), CommandData>(params);
-}
-
-/** Validate a single string argument coming from network. */
-template <class T>
-static inline void SanitizeSingleStringHelper([[maybe_unused]] CommandFlags cmd_flags, T &data)
-{
-	if constexpr (std::is_same_v<std::string, T>) {
-		if (!_network_server && cmd_flags.Test(CommandFlag::StrCtrl)) {
-			StrMakeValidInPlace(data, {StringValidationSetting::AllowControlCode, StringValidationSetting::ReplaceWithQuestionMark});
-		} else {
-			StrMakeValidInPlace(data, {StringValidationSetting::ReplaceWithQuestionMark});
-		}
-	}
-}
-
-/** Helper function to perform validation on command data strings. */
-template <class Ttuple, size_t... Tindices>
-static inline void SanitizeStringsHelper(CommandFlags cmd_flags, Ttuple &values, std::index_sequence<Tindices...>)
-{
-	((SanitizeSingleStringHelper(cmd_flags, std::get<Tindices>(values))), ...);
-}
-
-/**
- * Validate and sanitize strings in command data.
- * @tparam Tcmd Command this data belongs to.
- * @param data Command data.
- * @return Sanitized command data.
- */
-template <Commands Tcmd>
-CommandData SanitizeCmdStrings(std::span<const uint8_t> data)
-{
-	auto args = EndianBufferReader::ToValue<typename CommandTraits<Tcmd>::Args>(data);
-	SanitizeStringsHelper(CommandTraits<Tcmd>::flags, args, std::make_index_sequence<std::tuple_size_v<typename CommandTraits<Tcmd>::Args>>{});
-	return EndianBufferWriter<CommandData>::FromValue<decltype(args), CommandData>(args);
-}
-
-/**
- * Unpack a generic command packet into its actual typed components.
- * @tparam Tcmd Command type to be unpacked.
- * @tparam Tcb Index into the callback list.
- * @param cp Command packet to unpack.
- */
-template <Commands Tcmd, size_t Tcb>
-void UnpackNetworkCommand(const OpenTTDCommandPacket &cp)
-{
-	auto args = EndianBufferReader::ToValue<typename CommandTraits<Tcmd>::Args>(CommandPacketData(cp));
-	Command<Tcmd>::PostFromNet(cp.err_msg, std::get<Tcb>(_callback_tuple), cp.my_cmd, args);
+	openttd_rust_network_send_command(&GetRustNetworkCommandServices(), cmd, err_message, GetNetworkCallbackIndex(callback), company.base(), {cmd_data.data(), cmd_data.size()});
 }
 
 #include "../rust/service_table_check.hpp"

@@ -534,7 +534,7 @@ impl<T: Set> BaseMedia<T> {
 
     /// `SetSet`: set the set to be used, null for the best one. Returns true if it could be
     /// loaded.
-    fn set_set(&self, set: *const T) -> bool {
+    pub(crate) fn set_set(&self, set: *const T) -> bool {
         if set.is_null() {
             if !self.determine_best_set() {
                 return false;
@@ -630,7 +630,7 @@ impl<T: Set> BaseMedia<T> {
     }
 
     /// `GetIndexOfUsedSet`: get the index of the currently active graphics set, -1 for none.
-    fn get_index_of_used_set(&self) -> i32 {
+    pub(crate) fn get_index_of_used_set(&self) -> i32 {
         let mut n = 0;
         for s in self.get_available_sets() {
             if std::ptr::eq(s.as_ptr(), self.get_used_set()) {
@@ -645,7 +645,7 @@ impl<T: Set> BaseMedia<T> {
     }
 
     /// `GetSet`: get the graphics set at the specified index.
-    fn get_set(&self, mut index: i32) -> *const T {
+    pub(crate) fn get_set(&self, mut index: i32) -> *const T {
         for s in self.get_available_sets() {
             if !self.is_listed(s) {
                 continue;

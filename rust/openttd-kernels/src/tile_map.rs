@@ -496,6 +496,32 @@ impl crate::map_func::World<'_> {
             None => self.asserted_sized_retry(t, get_tile_pixel_slope),
         }
     }
+    /// `TileHeight`.
+    #[inline]
+    pub(crate) fn tile_height(&self, t: TileIndex) -> i32 {
+        self.asserted(move |m| tile_height(m, t))
+    }
+    /// `TilePixelHeight`.
+    #[inline]
+    pub(crate) fn tile_pixel_height(&self, t: TileIndex) -> i32 {
+        self.tile_height(t) * crate::tile_type::TILE_HEIGHT.cast_signed()
+    }
+    /// `TileHeightOutsideMap`.
+    #[inline]
+    pub(crate) fn tile_height_outside_map(&self, x: i32, y: i32) -> i32 {
+        let (width, height) = self.size();
+        match tile_height_outside_map(&self.types, x, y, width, height) {
+            Some(value) => value,
+            None => self.asserted_sized_retry((x, y), |m, (x, y), width, height| {
+                tile_height_outside_map(m, x, y, width, height)
+            }),
+        }
+    }
+    /// `TilePixelHeightOutsideMap`.
+    #[inline]
+    pub(crate) fn tile_pixel_height_outside_map(&self, x: i32, y: i32) -> i32 {
+        self.tile_height_outside_map(x, y) * crate::tile_type::TILE_HEIGHT.cast_signed()
+    }
     /// `GetTilePixelSlopeOutsideMap`.
     #[expect(
         clippy::inline_always,
@@ -557,6 +583,21 @@ impl crate::map_func::World<'_> {
             Some(value) => value,
             None => self.asserted_sized_retry(t, get_tile_z),
         }
+    }
+    /// The heights of a tile's corners, for a caller that needs both `GetTileZ` and
+    /// `GetTileMaxZ`.
+    #[inline]
+    pub(crate) fn tile_corners(&self, t: TileIndex) -> [i32; 4] {
+        let (x, y) = self.size();
+        match corners(&self.types, t, x, y) {
+            Some(corners) => corners,
+            None => self.asserted_sized_retry(t, corners),
+        }
+    }
+    /// `GetTilePixelZ`.
+    #[inline]
+    pub(crate) fn tile_pixel_z(&self, t: TileIndex) -> i32 {
+        self.tile_z(t) * crate::tile_type::TILE_HEIGHT.cast_signed()
     }
     /// `GetTileMaxZ`.
     #[inline]

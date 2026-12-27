@@ -5,11 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `core/kdtree.hpp`: two-dimensional uint16 coordinates and signed int distances.
-//! Coordinates resolve canonical records; queries allocate nothing. Coordinate readers
-//! must not mutate the tree or its records. Rectangle visitors follow node/left/right order.
+//! `core/kdtree.hpp`: a tree over two-dimensional coordinates of one type. Queries allocate
+//! nothing. Coordinate readers must not mutate the tree or the records they read. Rectangle
+//! visitors follow node/left/right order, which depends on how [`std_sort`] leaves elements with
+//! equal coordinates.
 
 use crate::services_assert::{native_assert, not_reached};
+use crate::std_sort;
 
 /// Index value indicating no-such-node
 const INVALID_NODE: usize = usize::MAX;
@@ -31,11 +33,18 @@ impl<T> Node<T> {
     }
 }
 /// One element and its coordinate on the dimension being split.
-#[repr(C)]
 #[derive(Clone, Copy)]
-pub struct SplitKey<T> {
-    pub coordinate: u16,
-    pub element: T,
+struct SplitKey<T, C> {
+    coordinate: C,
+    element: T,
+}
+/// `SelectSplitCoord` and the `std::partition` that follows it: orders the keys so that those
+/// below the median coordinate come first, and returns where the others begin.
+fn split<T: Copy, C: Copy + Ord>(keys: &mut [SplitKey<T, C>]) -> usize {
+    let mid = keys.len() / 2;
+    std_sort::nth_element(keys, mid, |a, b| a.coordinate < b.coordinate);
+    let split_coord = keys[mid].coordinate;
+    std_sort::partition(keys, |key| key.coordinate < split_coord)
 }
 /// `Kdtree`: K-dimensional tree, specialised for 2-dimensional space. This is not intended
 /// as a primary storage of data, but as an index into existing data. Usually the type
@@ -48,19 +57,13 @@ pub struct SplitKey<T> {
 /// designed to produce the same result regardless of iteration order.
 ///
 /// The element type T must be less-than comparable for `FindNearest` to work.
-pub(crate) struct Kdtree<T> {
+pub(crate) struct Kdtree<T, C = u16> {
     nodes: Vec<Node<T>>,
     free: Vec<usize>,
     /// Split buffer, reused by every build so rebuilds allocate nothing once grown.
-    keys: Vec<SplitKey<T>>,
+    keys: Vec<SplitKey<T, C>>,
     root: usize,
     unbalanced: usize,
-}
-fn key<T>(element: T) -> SplitKey<T> {
-    SplitKey {
-        coordinate: 0,
-        element,
-    }
 }
 /// `SelectNearestNodeDistance`: ordering function for a distance and its element; elements
 /// with equal distance are ordered by less-than comparison.
@@ -80,7 +83,7 @@ fn select_nearest_node_distance<T: Ord>(a: (i32, T), b: (i32, T)) -> (i32, T) {
     // a.first == b.first: same element must not be inserted twice
     not_reached()
 }
-impl<T: Copy + Ord> Kdtree<T> {
+impl<T: Copy + PartialEq, C: Copy + Default + Ord> Kdtree<T, C> {
     /// Construct a new Kdtree.
     pub(crate) const fn new() -> Self {
         Self {
@@ -89,6 +92,13 @@ impl<T: Copy + Ord> Kdtree<T> {
             keys: Vec::new(),
             root: INVALID_NODE,
             unbalanced: 0,
+        }
+    }
+    /// A key whose coordinate the next split reads.
+    fn key(element: T) -> SplitKey<T, C> {
+        SplitKey {
+            coordinate: C::default(),
+            element,
         }
     }
     /// Get number of elements stored in tree
@@ -111,10 +121,9 @@ impl<T: Copy + Ord> Kdtree<T> {
     /// return index of root
     fn subtree(
         &mut self,
-        keys: &mut [SplitKey<T>],
+        keys: &mut [SplitKey<T, C>],
         level: usize,
-        xy: &impl Fn(T, usize) -> u16,
-        split: &impl Fn(&mut [SplitKey<T>]) -> usize,
+        xy: &impl Fn(T, usize) -> C,
     ) -> usize {
         if keys.is_empty() {
             return INVALID_NODE;
@@ -128,8 +137,8 @@ impl<T: Copy + Ord> Kdtree<T> {
         }
         let first = split(keys);
         let index = self.add(keys[first].element);
-        self.nodes[index].children[0] = self.subtree(&mut keys[..first], level + 1, xy, split);
-        self.nodes[index].children[1] = self.subtree(&mut keys[first + 1..], level + 1, xy, split);
+        self.nodes[index].children[0] = self.subtree(&mut keys[..first], level + 1, xy);
+        self.nodes[index].children[1] = self.subtree(&mut keys[first + 1..], level + 1, xy);
         index
     }
     /// Clear the tree.
@@ -143,30 +152,24 @@ impl<T: Copy + Ord> Kdtree<T> {
     pub(crate) fn build(
         &mut self,
         elements: impl IntoIterator<Item = T>,
-        xy: &impl Fn(T, usize) -> u16,
-        split: &impl Fn(&mut [SplitKey<T>]) -> usize,
+        xy: &impl Fn(T, usize) -> C,
     ) {
         let mut keys = std::mem::take(&mut self.keys);
         keys.clear();
-        keys.extend(elements.into_iter().map(key));
-        self.build_keys(&mut keys, xy, split);
+        keys.extend(elements.into_iter().map(Self::key));
+        self.build_keys(&mut keys, xy);
         self.keys = keys;
     }
-    fn build_keys(
-        &mut self,
-        keys: &mut [SplitKey<T>],
-        xy: &impl Fn(T, usize) -> u16,
-        split: &impl Fn(&mut [SplitKey<T>]) -> usize,
-    ) {
+    fn build_keys(&mut self, keys: &mut [SplitKey<T, C>], xy: &impl Fn(T, usize) -> C) {
         self.clear();
         if keys.is_empty() {
             return;
         }
         self.nodes.reserve(keys.len());
-        self.root = self.subtree(keys, 0, xy, split);
+        self.root = self.subtree(keys, 0, xy);
     }
     /// `FreeSubtree`: free all children of the given node
-    fn free_subtree(&mut self, node: usize, keys: &mut Vec<SplitKey<T>>) {
+    fn free_subtree(&mut self, node: usize, keys: &mut Vec<SplitKey<T, C>>) {
         // We'll be appending items to the free_list, get index of our first item
         let mut cursor = self.free.len();
         // Prepare the descent with our children
@@ -180,7 +183,7 @@ impl<T: Copy + Ord> Kdtree<T> {
         while cursor < self.free.len() {
             let index = self.free[cursor];
             let node = self.nodes[index];
-            keys.push(key(node.element));
+            keys.push(Self::key(node.element));
             for child in node.children {
                 if child != INVALID_NODE {
                     self.free.push(child);
@@ -199,8 +202,7 @@ impl<T: Copy + Ord> Kdtree<T> {
         &mut self,
         include: Option<T>,
         exclude: Option<T>,
-        xy: &impl Fn(T, usize) -> u16,
-        split: &impl Fn(&mut [SplitKey<T>]) -> usize,
+        xy: &impl Fn(T, usize) -> C,
     ) -> bool {
         let mut initial_count = self.count();
         if initial_count < MIN_REBALANCE_THRESHOLD {
@@ -210,16 +212,16 @@ impl<T: Copy + Ord> Kdtree<T> {
         let mut keys = std::mem::take(&mut self.keys);
         keys.clear();
         self.free_subtree(self.root, &mut keys);
-        keys.push(key(root));
+        keys.push(Self::key(root));
         if let Some(element) = include {
-            keys.push(key(element));
+            keys.push(Self::key(element));
             initial_count += 1;
         }
         if let Some(element) = exclude {
             keys.retain(|k| k.element != element);
             initial_count -= 1;
         }
-        self.build_keys(&mut keys, xy, split);
+        self.build_keys(&mut keys, xy);
         self.keys = keys;
         native_assert!(initial_count == self.count());
         true
@@ -230,7 +232,7 @@ impl<T: Copy + Ord> Kdtree<T> {
         element: T,
         node: usize,
         level: usize,
-        xy: &impl Fn(T, usize) -> u16,
+        xy: &impl Fn(T, usize) -> C,
     ) {
         // Dimension index of current level
         let dim = level % 2;
@@ -250,15 +252,10 @@ impl<T: Copy + Ord> Kdtree<T> {
     /// Insert a single element in the tree. Repeatedly inserting single elements may cause
     /// the tree to become unbalanced. Undefined behaviour if the element already exists in
     /// the tree.
-    pub(crate) fn insert(
-        &mut self,
-        element: T,
-        xy: &impl Fn(T, usize) -> u16,
-        split: &impl Fn(&mut [SplitKey<T>]) -> usize,
-    ) {
+    pub(crate) fn insert(&mut self, element: T, xy: &impl Fn(T, usize) -> C) {
         if self.count() == 0 {
             self.root = self.add(element);
-        } else if !self.is_unbalanced() || !self.rebuild(Some(element), None, xy, split) {
+        } else if !self.is_unbalanced() || !self.rebuild(Some(element), None, xy) {
             self.insert_recursive(element, self.root, 0, xy);
             self.unbalanced = self.unbalanced.wrapping_add(1);
         }
@@ -269,8 +266,7 @@ impl<T: Copy + Ord> Kdtree<T> {
         element: T,
         node: usize,
         level: usize,
-        xy: &impl Fn(T, usize) -> u16,
-        split: &impl Fn(&mut [SplitKey<T>]) -> usize,
+        xy: &impl Fn(T, usize) -> C,
     ) -> usize {
         if self.nodes[node].element == element {
             // Remove this one
@@ -283,7 +279,7 @@ impl<T: Copy + Ord> Kdtree<T> {
             let mut keys = std::mem::take(&mut self.keys);
             keys.clear();
             self.free_subtree(node, &mut keys);
-            let branch = self.subtree(&mut keys, level, xy, split);
+            let branch = self.subtree(&mut keys, level, xy);
             self.keys = keys;
             branch
         } else {
@@ -297,7 +293,7 @@ impl<T: Copy + Ord> Kdtree<T> {
             // Node must exist somewhere and must be found before a leaf is reached.
             native_assert!(next != INVALID_NODE);
             // Descend
-            let branch = self.remove_recursive(element, next, level + 1, xy, split);
+            let branch = self.remove_recursive(element, next, level + 1, xy);
             if branch != next {
                 // The node vector may have been reallocated at this point, so the parent is
                 // addressed again by index.
@@ -309,21 +305,66 @@ impl<T: Copy + Ord> Kdtree<T> {
     /// Remove a single element from the tree, if it exists. Since elements are stored in
     /// interior nodes as well as leaf nodes, removing one may require a larger subtree to be
     /// re-built. Because of this, worst case run time is as bad as a full tree rebuild.
-    pub(crate) fn remove(
-        &mut self,
-        element: T,
-        xy: &impl Fn(T, usize) -> u16,
-        split: &impl Fn(&mut [SplitKey<T>]) -> usize,
-    ) {
+    pub(crate) fn remove(&mut self, element: T, xy: &impl Fn(T, usize) -> C) {
         if self.count() == 0 {
             return;
         }
-        if !self.is_unbalanced() || !self.rebuild(None, Some(element), xy, split) {
+        if !self.is_unbalanced() || !self.rebuild(None, Some(element), xy) {
             // If the removed element is the root node, this modifies the root
-            self.root = self.remove_recursive(element, self.root, 0, xy, split);
+            self.root = self.remove_recursive(element, self.root, 0, xy);
             self.unbalanced = self.unbalanced.wrapping_add(1);
         }
     }
+    /// `FindContainedRecursive`: visit the elements of a sub-tree inside the rectangle
+    fn contained_recursive(
+        &self,
+        p1: [C; 2],
+        p2: [C; 2],
+        node: usize,
+        level: usize,
+        xy: &impl Fn(T, usize) -> C,
+        visit: &mut impl FnMut(T),
+    ) {
+        // Node reference
+        let n = self.nodes[node];
+        // Dimension index of current level
+        let dim = level % 2;
+        // Coordinate of element splitting at this node
+        let ec = xy(n.element, dim);
+        // Opposite coordinate of element
+        let oc = xy(n.element, 1 - dim);
+        // Test if this element is within rectangle
+        if ec >= p1[dim] && ec < p2[dim] && oc >= p1[1 - dim] && oc < p2[1 - dim] {
+            visit(n.element);
+        }
+        // Recurse left if part of rectangle is left of split
+        if p1[dim] < ec && n.children[0] != INVALID_NODE {
+            self.contained_recursive(p1, p2, n.children[0], level + 1, xy, visit);
+        }
+        // Recurse right if part of rectangle is right of split
+        if p2[dim] > ec && n.children[1] != INVALID_NODE {
+            self.contained_recursive(p1, p2, n.children[1], level + 1, xy, visit);
+        }
+    }
+    /// `FindContained`: find all items contained within the given rectangle. Start
+    /// coordinates are inclusive, end coordinates are exclusive; x1<x2 && y1<y2 is a
+    /// precondition.
+    pub(crate) fn contained(
+        &self,
+        p1: [C; 2],
+        p2: [C; 2],
+        xy: &impl Fn(T, usize) -> C,
+        mut visit: impl FnMut(T),
+    ) {
+        native_assert!(p1[0] < p2[0]);
+        native_assert!(p1[1] < p2[1]);
+        if self.count() != 0 {
+            self.contained_recursive(p1, p2, self.root, 0, xy, &mut visit);
+        }
+    }
+}
+/// Searches by distance, which the original's trees over `uint16_t` take as `int`.
+impl<T: Copy + Ord> Kdtree<T> {
     /// Search a sub-tree for the element nearest to a given point
     fn nearest_recursive(
         &self,
@@ -376,79 +417,12 @@ impl<T: Copy + Ord> Kdtree<T> {
         native_assert!(self.count() > 0);
         self.nearest_recursive(target, self.root, 0, i32::MAX, xy).1
     }
-    /// `FindContainedRecursive`: visit the elements of a sub-tree inside the rectangle
-    fn contained_recursive(
-        &self,
-        p1: [u16; 2],
-        p2: [u16; 2],
-        node: usize,
-        level: usize,
-        xy: &impl Fn(T, usize) -> u16,
-        visit: &mut impl FnMut(T),
-    ) {
-        // Node reference
-        let n = self.nodes[node];
-        // Dimension index of current level
-        let dim = level % 2;
-        // Coordinate of element splitting at this node
-        let ec = xy(n.element, dim);
-        // Opposite coordinate of element
-        let oc = xy(n.element, 1 - dim);
-        // Test if this element is within rectangle
-        if ec >= p1[dim] && ec < p2[dim] && oc >= p1[1 - dim] && oc < p2[1 - dim] {
-            visit(n.element);
-        }
-        // Recurse left if part of rectangle is left of split
-        if p1[dim] < ec && n.children[0] != INVALID_NODE {
-            self.contained_recursive(p1, p2, n.children[0], level + 1, xy, visit);
-        }
-        // Recurse right if part of rectangle is right of split
-        if p2[dim] > ec && n.children[1] != INVALID_NODE {
-            self.contained_recursive(p1, p2, n.children[1], level + 1, xy, visit);
-        }
-    }
-    /// `FindContained`: find all items contained within the given rectangle. Start
-    /// coordinates are inclusive, end coordinates are exclusive; x1<x2 && y1<y2 is a
-    /// precondition.
-    pub(crate) fn contained(
-        &self,
-        p1: [u16; 2],
-        p2: [u16; 2],
-        xy: &impl Fn(T, usize) -> u16,
-        mut visit: impl FnMut(T),
-    ) {
-        native_assert!(p1[0] < p2[0]);
-        native_assert!(p1[1] < p2[1]);
-        if self.count() != 0 {
-            self.contained_recursive(p1, p2, self.root, 0, xy, &mut visit);
-        }
-    }
-}
-
-/// Partition split keys by coordinate using the configured native STL. Every
-/// subtree with at least two elements makes one call, which moves whole keys.
-pub(crate) fn native_split<T: Copy>(
-    services: &crate::services::Services,
-    keys: &mut [SplitKey<T>],
-) -> usize {
-    // The native key is two u16 fields; pool IDs are transparent u16.
-    const { assert!(size_of::<T>() == 2 && size_of::<SplitKey<T>>() == 4) };
-    (services.kdtree_partition)(keys.as_mut_ptr().cast(), keys.len())
-}
-
-/// `kdtree_partition` for tests whose keys have distinct coordinates: the keys in order, split
-/// at their median.
-#[cfg(test)]
-#[expect(unsafe_code, reason = "sorts the caller's keys in place")]
-pub(crate) extern "C" fn test_partition(keys: *mut SplitKey<u16>, count: usize) -> usize {
-    // SAFETY: `native_split` passes its own live keys.
-    unsafe { std::slice::from_raw_parts_mut(keys, count) }.sort_by_key(|key| key.coordinate);
-    count / 2
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Kdtree, SplitKey};
+    use super::Kdtree;
+    use crate::oracle;
     #[test]
     fn nearest_after_mutations_and_rebuild() {
         let points: [(u16, u16); 12] = [
@@ -469,34 +443,6 @@ mod tests {
             let p = points[usize::from(id)];
             if dim == 0 { p.0 } else { p.1 }
         };
-        let split = |elements: &mut [SplitKey<u16>]| {
-            let mid = elements.len() / 2;
-            elements.select_nth_unstable_by_key(mid, |k| k.coordinate);
-            let coordinate = elements[mid].coordinate;
-            let (mut first, mut last) = (0, elements.len());
-            loop {
-                while first < last && elements[first].coordinate < coordinate {
-                    first += 1;
-                }
-                if first == last {
-                    break;
-                }
-                loop {
-                    last -= 1;
-                    if first == last || elements[last].coordinate < coordinate {
-                        break;
-                    }
-                }
-                if first == last {
-                    break;
-                }
-                elements.swap(first, last);
-                first += 1;
-            }
-            // The boundary element supplies the node's split coordinate.
-            assert_eq!(elements[first].coordinate, coordinate);
-            first
-        };
         let mut tree = Kdtree::new();
         let mut active = Vec::new();
         let verify = |tree: &Kdtree<u16>, active: &[u16]| {
@@ -514,26 +460,135 @@ mod tests {
             }
         };
         for id in 0..12 {
-            tree.insert(id, &xy, &split);
+            tree.insert(id, &xy);
             active.push(id);
             verify(&tree, &active);
         }
         for id in [4, 0, 10, 8, 3, 6, 9, 1, 11, 2, 7, 5] {
-            tree.remove(id, &xy, &split);
+            tree.remove(id, &xy);
             active.retain(|v| *v != id);
             verify(&tree, &active);
         }
         active = (0..12).collect();
-        tree.build(active.iter().copied(), &xy, &split);
+        tree.build(active.iter().copied(), &xy);
         verify(&tree, &active);
         let mut contained = Vec::new();
         tree.contained([0, 0], [10, 10], &xy, |id| contained.push(id));
         contained.sort_unstable();
         assert_eq!(contained, [0, 4, 5, 7, 9]);
-        tree.build([], &xy, &split);
+        tree.build([], &xy);
         assert_eq!(tree.count(), 0);
-        tree.insert(9, &xy, &split);
+        tree.insert(9, &xy);
         assert_eq!(tree.nearest([0, 0], &xy), 9);
+    }
+
+    /// The oracle's rows of a search's result: its count, then 16 IDs in each.
+    fn found_rows(step: &str, ids: &[u32]) -> Vec<(String, String)> {
+        let rows = ids.chunks(16).enumerate().map(|(row, ids)| {
+            let ids: Vec<String> = ids.iter().map(u32::to_string).collect();
+            (format!("{step}, row {row}"), ids.join(" "))
+        });
+        std::iter::once((step.to_owned(), ids.len().to_string()))
+            .chain(rows)
+            .collect()
+    }
+
+    /// The order in which the tree returns stations, whose coordinates come from their ID and
+    /// are shared by many, is the original's.
+    #[test]
+    fn order_after_each_change_matches_original() {
+        let xy = |id: u16, dim: usize| if dim == 0 { id % 3 } else { id % 5 };
+        let mut rows = Vec::new();
+        let mut observe = |tree: &Kdtree<u16>, step: &str| {
+            let mut all = Vec::new();
+            tree.contained([0, 0], [10, 10], &xy, |id| all.push(u32::from(id)));
+            rows.extend(found_rows(step, &all));
+            let mut inner = Vec::new();
+            tree.contained([1, 1], [2, 4], &xy, |id| inner.push(u32::from(id)));
+            if tree.count() != 0 {
+                inner.push(u32::from(tree.nearest([1, 2], &xy)));
+            }
+            rows.extend(found_rows(&format!("{step}, inner"), &inner));
+            all
+        };
+        let mut tree = Kdtree::new();
+        tree.build(0..20, &xy);
+        let found = observe(&tree, "build");
+        for id in &found[..2] {
+            tree.remove(u16::try_from(*id).expect("a station's ID"), &xy);
+            observe(&tree, &format!("remove {id}"));
+        }
+        for id in 20..40 {
+            tree.insert(id, &xy);
+            observe(&tree, &format!("insert {id}"));
+        }
+        for id in [20, 30, 39] {
+            tree.remove(id, &xy);
+            observe(&tree, &format!("remove {id}"));
+        }
+        tree.build([], &xy);
+        observe(&tree, "empty build");
+        tree.insert(12, &xy);
+        observe(&tree, "insert 12");
+        let oracle = oracle::parse(include_str!("kdtree/order-oracle.txt"));
+        oracle::check(&oracle, "station", rows);
+    }
+
+    /// An element with coordinates of its own, as a viewport sign has, equal by its ID.
+    #[derive(Clone, Copy)]
+    struct Item(u32, [i32; 2]);
+    impl PartialEq for Item {
+        fn eq(&self, other: &Self) -> bool {
+            self.0 == other.0
+        }
+    }
+    /// The elements of `tools/oracle-recipes/kdtree.patch`.
+    fn item(id: u32) -> Item {
+        let of = |value: u32, step: i32| i32::try_from(value).expect("a small value") * step;
+        Item(
+            id,
+            [
+                of(id * id * 31 % 23, 256) - 2944,
+                of(id * 17 % 29, 128) - 512,
+            ],
+        )
+    }
+
+    /// The order over signed coordinates, for trees of hundreds of elements that rebuild
+    /// themselves between removals and insertions, is the original's.
+    #[test]
+    fn order_of_signed_coordinates_matches_original() {
+        let xy = |item: Item, dim: usize| item.1[dim];
+        let mut rows = Vec::new();
+        let mut observe = |tree: &Kdtree<Item, i32>, step: &str| {
+            for (p1, p2) in [([-1_000_000; 2], [1_000_000; 2]), ([-1024, 0], [1024; 2])] {
+                let mut found = Vec::new();
+                tree.contained(p1, p2, &xy, |item| found.push(item.0));
+                rows.extend(found_rows(step, &found));
+            }
+        };
+        let mut tree = Kdtree::new();
+        tree.build((0..300).map(item), &xy);
+        observe(&tree, "build");
+        for id in 0..100 {
+            tree.remove(item(id * 3), &xy);
+        }
+        observe(&tree, "removals");
+        for id in 300..400 {
+            tree.insert(item(id), &xy);
+        }
+        observe(&tree, "insertions");
+        tree.clear();
+        for id in 0..60 {
+            tree.insert(item(id), &xy);
+        }
+        observe(&tree, "insertions into an empty tree");
+        for id in (0..60).step_by(2) {
+            tree.remove(item(id), &xy);
+        }
+        observe(&tree, "removals of what was inserted");
+        let oracle = oracle::parse(include_str!("kdtree/order-oracle.txt"));
+        oracle::check(&oracle, "sign", rows);
     }
 
     /// Corners of a 10 by 10 square, by element.
@@ -541,16 +596,10 @@ mod tests {
     fn corner(id: u16, dim: usize) -> u16 {
         CORNERS[usize::from(id)][dim]
     }
-    /// A split that sorts the keys and takes the middle one; enough for trees under the
-    /// rebalance threshold.
-    fn middle(keys: &mut [SplitKey<u16>]) -> usize {
-        keys.sort_by_key(|k| k.coordinate);
-        keys.len() / 2
-    }
     fn tree(elements: &[u16]) -> Kdtree<u16> {
         let mut tree = Kdtree::new();
         for &element in elements {
-            tree.insert(element, &corner, &middle);
+            tree.insert(element, &corner);
         }
         tree
     }
@@ -597,7 +646,7 @@ mod tests {
     #[test]
     fn removing_an_absent_element_asserts() {
         crate::services_assert::isolate_test!(isolate_test_exit);
-        tree(&[0]).remove(3, &corner, &middle);
+        tree(&[0]).remove(3, &corner);
         unreachable!("the root has no child on the absent element's side");
     }
 

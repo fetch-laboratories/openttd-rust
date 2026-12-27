@@ -1,7 +1,7 @@
 add_files(
     native_fontcache.cpp
     truetypefontcache.h
-    CONDITION WIN32 OR APPLE
+    CONDITION WIN32
 )
 
 add_files(

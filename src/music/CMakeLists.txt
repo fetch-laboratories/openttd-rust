@@ -12,12 +12,6 @@ if(NOT OPTION_DEDICATED)
     )
 
     add_files(
-        cocoa_m.cpp
-        cocoa_m.h
-        CONDITION APPLE
-    )
-
-    add_files(
         dmusic.cpp
         dmusic.h
         win32_m.cpp
@@ -29,12 +23,6 @@ if(NOT OPTION_DEDICATED)
         extmidi.cpp
         extmidi.h
         CONDITION UNIX
-    )
-
-    add_files(
-        bemidi.cpp
-        bemidi.h
-        CONDITION HAIKU
     )
 
     add_files(

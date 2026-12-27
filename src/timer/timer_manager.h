@@ -20,13 +20,12 @@ class BaseTimer;
  *
  * It allows for automatic registration and unregistration of timers like Interval and OneShot.
  *
- * Each Timer-type needs to implement the Elapsed() method, and distribute that to the timers if needed.
+ * Rust holds the timers of each Timer-type and calls them (timer_manager.rs and each Timer-type's module).
  */
 template <typename TTimerType>
 class TimerManager {
 public:
 	using TPeriod = typename TTimerType::TPeriod;
-	using TElapsed = typename TTimerType::TElapsed;
 
 	/* Avoid copying this object; it is a singleton object. */
 	TimerManager(TimerManager const &) = delete;
@@ -41,12 +40,8 @@ public:
 	{
 		if constexpr (IsRustGameClock<TTimerType>) {
 			RustClockRegister(timer);
-		} else
-		{
-#ifdef WITH_ASSERT
-			Validate(timer.period);
-#endif /* WITH_ASSERT */
-			GetTimers().insert(&timer);
+		} else {
+			TTimerType::Register(&timer, timer.period, timer.storage, timer.clock_binding);
 		}
 	}
 
@@ -59,9 +54,8 @@ public:
 	{
 		if constexpr (IsRustGameClock<TTimerType>) {
 			RustClockUnregister(timer);
-		} else
-		{
-			GetTimers().erase(&timer);
+		} else {
+			TTimerType::Unregister(&timer, timer.period);
 		}
 	}
 
@@ -73,63 +67,10 @@ public:
 	 */
 	static void ChangeRegisteredTimerPeriod(BaseTimer<TTimerType> &timer, TPeriod new_period)
 	{
-		if constexpr (IsRustGameClock<TTimerType>) {
-			RustClockChangePeriod(timer, new_period.trigger, new_period.priority);
-		} else
-		{
-			/* Unregistration and re-registration is necessary because the period is used as the sort key in base_timer_sorter */
-			UnregisterTimer(timer);
-			timer.period = new_period;
-			RegisterTimer(timer);
-		}
-	}
-
-#ifdef WITH_ASSERT
-	/**
-	 * Validate that a new period is actually valid.
-	 *
-	 * For most timers this is not an issue, but some want to make sure their
-	 * period is unique, to ensure deterministic game-play.
-	 *
-	 * This is meant purely to protect a developer from making a mistake.
-	 * As such, assert() when validation fails.
-	 *
-	 * @param period The period to validate.
-	 */
-	static void Validate(TPeriod period);
-#endif /* WITH_ASSERT */
-
-	/**
-	 * Called when time for this timer elapsed.
-	 *
-	 * The implementation per type is different, but they all share a similar goal:
-	 *   Call the Elapsed() method of all active timers.
-	 *
-	 * @param value The amount of time that has elapsed.
-	 * @return True iff time has progressed.
-	 */
-	static bool Elapsed(TElapsed value);
-
-private:
-	/**
-	 * Sorter for timers.
-	 *
-	 * It will sort based on the period, smaller first. If the period is the
-	 * same, it will sort based on the pointer value.
-	 */
-	struct base_timer_sorter {
-		bool operator() (BaseTimer<TTimerType> *a, BaseTimer<TTimerType> *b) const
-		{
-			if (a->period == b->period) return a < b;
-			return a->period < b->period;
-		}
-	};
-
-	/** Singleton list, to store all the active timers. */
-	static std::set<BaseTimer<TTimerType> *, base_timer_sorter> &GetTimers()
-	{
-		static std::set<BaseTimer<TTimerType> *, base_timer_sorter> timers;
-		return timers;
+		/* Unregistration and re-registration is necessary because the period is used as the sort key of Rust's timer set. */
+		UnregisterTimer(timer);
+		timer.period = new_period;
+		RegisterTimer(timer);
 	}
 };
 

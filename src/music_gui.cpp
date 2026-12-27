@@ -170,7 +170,7 @@ void MusicSystem::ChangePlaylist(PlaylistChoices pl)
 void MusicSystem::ChangeMusicSet(const std::string &set_name)
 {
 	BaseMusic::SetSetByName(set_name);
-	BaseMusic::ini_set = set_name;
+	RustBytesAssign(_base_music_ini_set, set_name);
 
 	this->BuildPlaylists();
 	this->ChangePlaylist(this->selected_playlist);

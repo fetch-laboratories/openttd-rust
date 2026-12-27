@@ -25,6 +25,7 @@ inline const OpenTTDObjectivesServices &GetRustObjectivesServices() noexcept
 	};
 	return services;
 }
+inline const OpenTTDObjectivesServices *RustObjectivesServices() noexcept { return &GetRustObjectivesServices(); }
 static_assert(COLOUR_END == 16 && SPBC_END == 55);
 static_assert(VEH_INVALID == 255 && VEH_COMPANY_END == 4);
 static_assert(GT_NONE == 0 && GT_TILE == 1 && GT_INDUSTRY == 2 && GT_TOWN == 3 && GT_COMPANY == 4 && GT_STORY_PAGE == 5);

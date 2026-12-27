@@ -9,39 +9,24 @@
 
 #include "../../stdafx.h"
 #include "script_gamesettings.hpp"
-#include "../../settings_internal.h"
-#include "../../settings_type.h"
 #include "../../command_type.h"
 #include "../../settings_cmd.h"
+#include "../../rust/script_host_ffi.h"
+#include "../../rust/string_services.h"
 
 #include "../../safeguards.h"
 
 /* static */ bool ScriptGameSettings::IsValid(const std::string &setting)
 {
-	const SettingDesc *sd = GetSettingFromName(setting);
-	return sd != nullptr && sd->IsIntSetting();
+	return openttd_rust_script_game_settings_is_valid(RustByteSpan(setting)) != 0;
 }
 
 /* static */ SQInteger ScriptGameSettings::GetValue(const std::string &setting)
 {
-	if (!IsValid(setting)) return -1;
-
-	const SettingDesc *sd = GetSettingFromName(setting);
-	assert(sd != nullptr);
-	return sd->AsIntSetting()->Read(&_settings_game);
+	return openttd_rust_script_game_settings_get_value(RustByteSpan(setting));
 }
 
 /* static */ bool ScriptGameSettings::SetValue(const std::string &setting, SQInteger value)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	if (!IsValid(setting)) return false;
-
-	const SettingDesc *sd = GetSettingFromName(setting);
-	assert(sd != nullptr);
-
-	if ((sd->flags.Test(SettingFlag::NoNetworkSync))) return false;
-
-	value = Clamp<SQInteger>(value, INT32_MIN, INT32_MAX);
-
-	return ScriptObject::Command<CMD_CHANGE_SETTING>::Do(sd->GetName(), value);
+	return ScriptObject::DoPlanned<CMD_CHANGE_SETTING>(nullptr, &openttd_rust_script_game_settings_set_value, RustByteSpan(setting), value);
 }

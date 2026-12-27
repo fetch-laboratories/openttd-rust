@@ -12,9 +12,7 @@
 #ifndef NETWORK_CORE_HTTP_H
 #define NETWORK_CORE_HTTP_H
 
-#include "tcp.h"
-
-constexpr int HTTP_429_TOO_MANY_REQUESTS = 429;
+#include "../../rust/http_ffi.h"
 
 /** Callback for when the HTTP handler has something to tell us. */
 struct HTTPCallback {
@@ -26,11 +24,11 @@ struct HTTPCallback {
 
 	/**
 	 * We're receiving data.
-	 * @param data   the received data, nullptr when all data has been received.
+	 * @param data   the received data, valid for the call; nullptr when all data has been received.
 	 * @param length the amount of received data, 0 when all data has been received.
 	 * @note When nullptr is sent the HTTP socket handler is closed/freed.
 	 */
-	virtual void OnReceiveData(std::unique_ptr<char[]> data, size_t length) = 0;
+	virtual void OnReceiveData(const char *data, size_t length) = 0;
 
 	/**
 	 * Check if there is a request to cancel the transfer.
@@ -45,32 +43,25 @@ struct HTTPCallback {
 	virtual ~HTTPCallback() = default;
 };
 
-/** Base socket handler for HTTP traffic. */
+/** Base socket handler for HTTP traffic; Rust (http.rs) has the clients. */
 class NetworkHTTPSocketHandler {
 public:
 	/**
 	 * Connect to the given URI.
 	 *
 	 * @param uri      the URI to connect to (https://.../..).
-	 * @param callback the callback to send data back on.
+	 * @param callback the callback to send data back on; it outlives the request.
 	 * @param data     the data we want to send. When non-empty, this will be a POST request, otherwise a GET request.
 	 */
-	static void Connect(std::string_view uri, HTTPCallback *callback, std::string &&data = "");
+	static void Connect(std::string_view uri, HTTPCallback *callback, std::string_view data)
+	{
+		openttd_rust_http_connect(&GetRustHttpCallbackServices(), {reinterpret_cast<const uint8_t *>(uri.data()), uri.size()}, callback, {reinterpret_cast<const uint8_t *>(data.data()), data.size()});
+	}
 
 	/**
 	 * Do the receiving for all HTTP connections.
 	 */
-	static void HTTPReceive();
+	static void HTTPReceive() { openttd_rust_http_receive(); }
 };
-
-/**
- * Initialize the HTTP socket handler.
- */
-void NetworkHTTPInitialize();
-
-/**
- * Uninitialize the HTTP socket handler.
- */
-void NetworkHTTPUninitialize();
 
 #endif /* NETWORK_CORE_HTTP_H */

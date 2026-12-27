@@ -30,13 +30,6 @@ pub(crate) fn settings_disable_elrail(s: &Services, new_value: i32) {
     update_disable_elrail_setting_state(s, scheduler, disable, true);
 }
 
-/// [`settings_disable_elrail`] for the setting's callback in `game_settings.ini`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_disable_elrail(s: &Services, new_value: i32) {
-    settings_disable_elrail(s, new_value);
-}
-
 /// `UpdateDisableElrailSettingState`.
 pub(crate) fn update_disable_elrail_setting_state(
     s: &Services,

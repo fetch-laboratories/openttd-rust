@@ -87,7 +87,7 @@ impl StationType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationFacility(u8);
-crate::enum_type::impl_underlying!(StationFacility, u8; #[cfg(test)] to_underlying);
+crate::enum_type::impl_underlying!(StationFacility, u8; to_underlying);
 
 impl StationFacility {
     /// Station with train station
@@ -103,6 +103,9 @@ impl StationFacility {
     /// Station is a waypoint
     pub const Waypoint: Self = Self(7);
 }
+
+/// Fake 'facility' to allow toggling display of recently-removed station signs.
+pub(crate) const STATION_FACILITY_GHOST: StationFacility = StationFacility(6);
 
 /// Native `StationHadVehicleOfType`, retaining every underlying `u8` value.
 #[repr(transparent)]

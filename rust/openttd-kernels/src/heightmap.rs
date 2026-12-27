@@ -1,24 +1,30 @@
-/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
 //! Reading heightmap images (`heightmap.cpp` and `heightmap.h`): the format dispatch, the
 //! dimension limits and the conversion of each image to greyscale.
-//!
-//! libpng (with its `setjmp` frame), the BMP codec of `bmp.cpp` and the file objects stay
-//! C++: each decoder step is one call of the native `Input`, and what it decodes (libpng's
-//! rows and palette, `BmpData`'s palette and bitmap) stays valid and unchanged until the
-//! read calls `finish`. The image-data bodies read that memory through the raw pointers
-//! the decoder returned, for the dimensions, channels and depth it reported.
+use crate::bmp::{BmpInfo, bmp_read_bitmap, bmp_read_header};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
-use crate::fileio_type::DetailedFileType;
-use crate::gfx_type::Colour;
+use crate::fileio_func::fio_fopen_file;
+use crate::fileio_type::{DetailedFileType, Subdirectory};
 use crate::map_type::MAX_MAP_SIZE;
+#[cfg(feature = "zlib")]
+use crate::png::read as png;
+use crate::random_access_file_type::RandomAccessFile;
+use crate::services::ByteSpan;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::{
-    STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE, STR_ERROR_HEIGHTMAP_TOO_LARGE, STR_ERROR_PNGMAP,
-    STR_ERROR_PNGMAP_FILE_NOT_FOUND, STR_ERROR_PNGMAP_IMAGE_TYPE, STR_ERROR_PNGMAP_MISC,
+    STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE, STR_ERROR_HEIGHTMAP_TOO_LARGE,
+    STR_ERROR_PNGMAP_FILE_NOT_FOUND,
 };
-use std::ffi::c_void;
+#[cfg(feature = "zlib")]
+use crate::table::strings::{STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_MISC};
 
 /// Order of these enums has to be the same as in `lang/english.txt`.
 /// Otherwise you will get inconsistent behaviour. Retains every underlying byte.
@@ -45,66 +51,6 @@ const MAX_HEIGHTMAP_SIZE_PIXELS: u32 = 256 << 20; // ~256 million
 // maximum amount of memory allocatable on 32 bit platforms.
 const _: () = assert!(MAX_HEIGHTMAP_SIZE_PIXELS < u32::MAX / 8);
 
-/// The decoder step succeeded.
-pub const DECODE_OK: u8 = 0;
-/// `FioFOpenFile` found no file; any other status is a libpng or `BmpReadHeader` failure.
-pub const DECODE_NOT_FOUND: u8 = 1;
-
-/// libpng results after `png_read_png`; rows and RGB palette triples live until `finish`.
-#[repr(C)]
-pub struct Png {
-    /// `png_get_image_width`.
-    pub width: u32,
-    /// `png_get_image_height`.
-    pub height: u32,
-    /// `png_get_rows`: one row pointer per image line.
-    pub rows: *const *const u8,
-    /// `png_get_PLTE`'s palette, as RGB byte triples; null without a palette.
-    pub palette: *const u8,
-    /// `png_get_PLTE`'s palette size.
-    pub palette_size: i32,
-    /// `png_get_channels`.
-    pub channels: u8,
-    /// `png_get_bit_depth`.
-    pub bit_depth: u8,
-    /// `png_get_color_type(...) == PNG_COLOR_TYPE_PALETTE`.
-    pub has_palette: bool,
-}
-
-/// `BmpInfo` and `BmpData` fields; palette and bitmap live until `finish`.
-#[repr(C)]
-pub struct Bmp {
-    /// `BmpInfo::width`.
-    pub width: u32,
-    /// `BmpInfo::height`.
-    pub height: u32,
-    /// `BmpInfo::palette_size`.
-    pub palette_size: u32,
-    /// `BmpData::palette`'s elements.
-    pub palette: *const Colour,
-    /// `BmpData::palette`'s size.
-    pub palette_len: usize,
-    /// `BmpData::bitmap`'s elements.
-    pub bitmap: *const u8,
-    /// `BmpInfo::bpp`.
-    pub bpp: u16,
-}
-
-/// The native decoder of one synchronous read.
-#[repr(C)]
-pub struct Input {
-    /// The C++ input the steps take.
-    pub context: *mut c_void,
-    /// Open the file and `png_read_png` it.
-    pub png: extern "C" fn(*mut c_void, *mut Png) -> u8,
-    /// Open the file and `BmpReadHeader` it.
-    pub bmp_header: extern "C" fn(*mut c_void, *mut Bmp) -> u8,
-    /// `BmpReadBitmap` of the file `bmp_header` read.
-    pub bmp_bitmap: extern "C" fn(*mut c_void, *mut Bmp) -> bool,
-    /// Release every codec resource; it may run when none was acquired.
-    pub finish: extern "C" fn(*mut c_void),
-}
-
 /// A read image: its dimensions and, when requested, one greyscale byte per pixel.
 pub(crate) struct Image {
     pub width: u32,
@@ -117,12 +63,12 @@ pub(crate) struct Image {
 /// height are not beyond the `MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS` limit and the total
 /// number of pixels does not exceed `MAX_HEIGHTMAP_SIZE_PIXELS`. A width or height less
 /// than 1 are disallowed too. True iff the dimensions are within the limits.
-fn is_valid_heightmap_dimension(width: usize, height: usize) -> bool {
-    (width as u64).wrapping_mul(height as u64) <= u64::from(MAX_HEIGHTMAP_SIZE_PIXELS)
+fn is_valid_heightmap_dimension(width: u32, height: u32) -> bool {
+    u64::from(width) * u64::from(height) <= u64::from(MAX_HEIGHTMAP_SIZE_PIXELS)
         && width > 0
-        && width <= MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS as usize
+        && width <= MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS
         && height > 0
-        && height <= MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS as usize
+        && height <= MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS
 }
 
 /// `RGBToGreyscale`: convert RGB colours to Greyscale using 29.9% Red, 58.7% Green,
@@ -150,259 +96,152 @@ fn show_error(summary: StringID, detail: StringID) {
     );
 }
 
+/// The greyscale of a palette's colours. `None` where the palette is one of 16 colours that are
+/// not all grey, which has [`heights_of_16`].
+fn grey_of(palette: &[[u8; 3]]) -> Option<[u8; 256]> {
+    let mut gray_palette = [0; 256];
+    let mut all_gray = true;
+    for (gray, &[red, green, blue]) in gray_palette.iter_mut().zip(palette) {
+        all_gray &= red == green && red == blue;
+        *gray = rgb_to_greyscale(red, green, blue);
+    }
+    (palette.len() != 16 || all_gray).then_some(gray_palette)
+}
+
+/// For a non-gray palette of size 16 we assume that the order of the palette determines the
+/// height; the first entry is the sea (level 0), the second one level 1, etc.
+fn heights_of_16() -> [u8; 256] {
+    let mut heights = [0; 256];
+    for (level, height) in (0..16).zip(&mut heights) {
+        *height = 16 * level;
+    }
+    heights
+}
+
 /// `ReadHeightmapPNGImageData`: the PNG Heightmap loader.
-///
-/// # Safety
-/// `png` holds libpng's live rows and palette for its dimensions and channels.
-#[allow(unsafe_code)]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "ReadHeightmapPNGImageData's int palette index and 256 * i / palette_size stored as uint8_t"
-)]
-unsafe fn read_heightmap_png_image_data(map: &mut [u8], png: &Png) {
-    let mut gray_palette = [0_u8; 256];
-    let has_palette = png.has_palette;
-    let channels = u32::from(png.channels);
-
-    /* Get palette and convert it to greyscale */
-    if has_palette {
-        let palette_size = png.palette_size;
-        let mut all_gray = true;
-
-        let mut i = 0;
-        while i < palette_size && (palette_size != 16 || all_gray) {
-            // SAFETY: libpng's palette holds `palette_size` `png_color`s of three bytes:
-            // `red`, `green` and `blue`.
-            let channel =
-                |offset: usize| unsafe { png.palette.add(3 * i as usize + offset).read() };
-            let (red, green, blue) = (channel(0), channel(1), channel(2));
-            all_gray &= red == green && red == blue;
-            gray_palette[i as usize] = rgb_to_greyscale(red, green, blue);
-            i += 1;
-        }
-
-        // For a non-gray palette of size 16 we assume that
-        // the order of the palette determines the height;
-        // the first entry is the sea (level 0), the second one
-        // level 1, etc.
-        if palette_size == 16 && !all_gray {
-            for i in 0..palette_size {
-                gray_palette[i as usize] = (256 * i / palette_size) as u8;
-            }
-        }
+#[cfg(feature = "zlib")]
+fn read_heightmap_png_image_data(image: png::Image) -> Vec<u8> {
+    // Get palette and convert it to greyscale
+    if let Some(palette) = &image.palette {
+        let gray_palette = grey_of(palette).unwrap_or_else(heights_of_16);
+        return convert_indices(&image.samples, &gray_palette);
     }
 
-    let row_pointers = png.rows;
-
-    /* Read the raw image data and convert in 8-bit greyscale */
-    for x in 0..png.width {
-        for y in 0..png.height {
-            let pixel = &mut map[(y * png.width + x) as usize];
-            let x_offset = (x * channels) as usize;
-            // SAFETY: One row pointer per image line, each `width * channels` bytes.
-            let row = unsafe { row_pointers.add(y as usize).read() };
-            // SAFETY: As `row`.
-            let at = |i: usize| unsafe { row.add(x_offset + i).read() };
-
-            if has_palette {
-                *pixel = gray_palette[usize::from(at(0))];
-            } else if channels == 3 {
-                *pixel = rgb_to_greyscale(at(0), at(1), at(2));
-            } else {
-                *pixel = at(0);
-            }
-        }
+    // Read the raw image data and convert in 8-bit greyscale
+    if image.channels == 3 {
+        convert_colours(&image.samples)
+    } else {
+        image.samples
     }
+}
+
+/// The greyscale of pixels that index a palette.
+fn convert_indices(indices: &[u8], gray_palette: &[u8; 256]) -> Vec<u8> {
+    indices
+        .iter()
+        .map(|&index| gray_palette[usize::from(index)])
+        .collect()
+}
+
+/// The greyscale of pixels of red, green and blue.
+fn convert_colours(pixels: &[u8]) -> Vec<u8> {
+    let (pixels, _) = pixels.as_chunks::<3>();
+    pixels
+        .iter()
+        .map(|&[red, green, blue]| rgb_to_greyscale(red, green, blue))
+        .collect()
 }
 
 /// `ReadHeightmapPNG`: reads the heightmap and/or size of the heightmap from a PNG file.
 /// Without `want_map` only the size of the PNG is read, otherwise a map with greyscale
 /// pixels is allocated and returned with it.
-#[allow(unsafe_code)]
-fn read_heightmap_png(input: &Input, want_map: bool) -> Option<Image> {
-    let mut png = Png {
-        width: 0,
-        height: 0,
-        rows: std::ptr::null(),
-        palette: std::ptr::null(),
-        palette_size: 0,
-        channels: 0,
-        bit_depth: 0,
-        has_palette: false,
+#[cfg(feature = "zlib")]
+fn read_heightmap_png(filename: &[u8], want_map: bool) -> Option<Image> {
+    let Some(mut file) = fio_fopen_file(filename, b"rb", Subdirectory::HEIGHTMAP_DIR, None) else {
+        show_error(STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
+        return None;
     };
-    // Allocate memory and read image, without alpha or 16-bit samples
-    // (result is either 8-bit indexed/greyscale or 24-bit RGB): the decoder's `png` step.
-    match (input.png)(input.context, &raw mut png) {
-        DECODE_OK => {}
-        DECODE_NOT_FOUND => {
-            show_error(STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
-            (input.finish)(input.context);
-            return None;
-        }
-        _ => {
-            show_error(STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_MISC);
-            (input.finish)(input.context);
-            return None;
-        }
-    }
 
-    /* Maps of wrong colour-depth are not used.
-     * (this should have been taken care of by stripping alpha and 16-bit samples on load) */
-    if (png.channels != 1) && (png.channels != 3) && (png.bit_depth != 8) {
-        show_error(STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_IMAGE_TYPE);
-        (input.finish)(input.context);
+    // Read image, without alpha or 16-bit samples
+    // (result is either 8-bit indexed/greyscale or 24-bit RGB). Those of an image that is refused
+    // below are not kept.
+    let wanted = |width, height| want_map && is_valid_heightmap_dimension(width, height);
+    let Ok(image) = png::read(&mut file, wanted) else {
+        show_error(STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_MISC);
         return None;
-    }
+    };
 
-    let width = png.width;
-    let height = png.height;
+    // The original's error about a wrong colour-depth, STR_ERROR_PNGMAP_IMAGE_TYPE, needs samples
+    // that do not have 8 bits, of which the reader leaves none.
 
-    if !is_valid_heightmap_dimension(width as usize, height as usize) {
+    if !is_valid_heightmap_dimension(image.width, image.height) {
         show_error(STR_ERROR_PNGMAP, STR_ERROR_HEIGHTMAP_TOO_LARGE);
-        (input.finish)(input.context);
         return None;
     }
 
-    let mut map = Vec::new();
-    if want_map {
-        map.resize(width as usize * height as usize, 0);
-        // SAFETY: The decoder's rows and palette stay live until `finish` below.
-        unsafe { read_heightmap_png_image_data(&mut map, &png) };
-    }
-
-    (input.finish)(input.context);
-    Some(Image { width, height, map })
+    Some(Image {
+        width: image.width,
+        height: image.height,
+        map: if want_map {
+            read_heightmap_png_image_data(image)
+        } else {
+            Vec::new()
+        },
+    })
 }
 
 /// `ReadHeightmapBMPImageData`: the BMP Heightmap loader.
-///
-/// # Safety
-/// `bmp` holds `BmpData`'s live palette and bitmap for its dimensions and depth.
-#[allow(unsafe_code)]
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "ReadHeightmapBMPImageData's 256 * i / info.palette_size stored as uint8_t"
-)]
-unsafe fn read_heightmap_bmp_image_data(map: &mut [u8], bmp: &Bmp) {
-    let mut gray_palette = [0_u8; 256];
-
-    if bmp.palette_len != 0 {
-        let mut all_gray = true;
-
-        if bmp.palette_size == 2 {
-            // For a palette of size 2 we assume that the order of the palette determines the height;
-            // the first entry is the sea (level 0), the second one is the land (level 1)
-            gray_palette[0] = 0;
-            gray_palette[1] = 16;
-        } else {
-            let mut i = 0;
-            while i < bmp.palette_size && (bmp.palette_size != 16 || all_gray) {
-                let c = bmp.palette.wrapping_add(i as usize);
-                // SAFETY: `BmpReadHeader` sized the palette to `palette_size` `Colour`s, read
-                // here one channel at a time.
-                let (red, green, blue) = unsafe {
-                    (
-                        std::ptr::addr_of!((*c).r).read(),
-                        std::ptr::addr_of!((*c).g).read(),
-                        std::ptr::addr_of!((*c).b).read(),
-                    )
-                };
-                all_gray &= red == green && red == blue;
-                gray_palette[i as usize] = rgb_to_greyscale(red, green, blue);
-                i += 1;
-            }
-
-            // For a non-gray palette of size 16 we assume that
-            // the order of the palette determines the height;
-            // the first entry is the sea (level 0), the second one
-            // level 1, etc.
-            if bmp.palette_size == 16 && !all_gray {
-                for i in 0..bmp.palette_size {
-                    gray_palette[i as usize] = (256 * i / bmp.palette_size) as u8;
-                }
-            }
-        }
+fn read_heightmap_bmp_image_data(info: &BmpInfo, palette: &[[u8; 3]], bitmap: &[u8]) -> Vec<u8> {
+    // Read the raw image data and convert in 8-bit greyscale
+    if info.bpp == 24 {
+        return convert_colours(bitmap);
     }
 
-    /* Read the raw image data and convert in 8-bit greyscale */
-    let width = bmp.width as usize;
-    for y in 0..bmp.height as usize {
-        // SAFETY: `BmpReadBitmap` stores three bytes per pixel at 24 bpp and one byte per
-        // pixel at 1, 4 and 8 bpp, `width` pixels per line.
-        let mut bitmap = unsafe {
-            bmp.bitmap
-                .add(y * width * if bmp.bpp == 24 { 3 } else { 1 })
-        };
-
-        for pixel in &mut map[y * width..(y + 1) * width] {
-            if bmp.bpp == 24 {
-                // SAFETY: As `bitmap`.
-                *pixel = unsafe {
-                    rgb_to_greyscale(bitmap.read(), bitmap.add(1).read(), bitmap.add(2).read())
-                };
-                // SAFETY: As `bitmap`; one past the line's end at most.
-                bitmap = unsafe { bitmap.add(3) };
-            } else {
-                // SAFETY: As `bitmap`.
-                *pixel = gray_palette[usize::from(unsafe { bitmap.read() })];
-                // SAFETY: As `bitmap`; one past the line's end at most.
-                bitmap = unsafe { bitmap.add(1) };
-            }
-        }
-    }
+    let gray_palette = if palette.len() == 2 {
+        // For a palette of size 2 we assume that the order of the palette determines the height;
+        // the first entry is the sea (level 0), the second one is the land (level 1)
+        let mut gray_palette = [0; 256];
+        gray_palette[1] = 16;
+        gray_palette
+    } else {
+        grey_of(palette).unwrap_or_else(heights_of_16)
+    };
+    convert_indices(bitmap, &gray_palette)
 }
 
 /// `ReadHeightmapBMP`: reads the heightmap and/or size of the heightmap from a BMP file.
 /// Without `want_map` only the size of the BMP is read, otherwise a map with greyscale
 /// pixels is allocated and returned with it.
-#[allow(unsafe_code)]
-fn read_heightmap_bmp(input: &Input, want_map: bool) -> Option<Image> {
-    let mut bmp = Bmp {
-        width: 0,
-        height: 0,
-        palette_size: 0,
-        palette: std::ptr::null(),
-        palette_len: 0,
-        bitmap: std::ptr::null(),
-        bpp: 0,
+fn read_heightmap_bmp(filename: &[u8], want_map: bool) -> Option<Image> {
+    // The original opens the file here to see whether it is there, and reads it through another.
+    let Some(_f) = fio_fopen_file(filename, b"rb", Subdirectory::HEIGHTMAP_DIR, None) else {
+        show_error(STR_ERROR_BMPMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
+        return None;
     };
-    match (input.bmp_header)(input.context, &raw mut bmp) {
-        DECODE_OK => {}
-        DECODE_NOT_FOUND => {
-            show_error(STR_ERROR_BMPMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
-            return None;
-        }
-        _ => {
-            show_error(STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE);
-            (input.finish)(input.context);
-            return None;
-        }
-    }
+    let mut file = RandomAccessFile::open(filename, Subdirectory::HEIGHTMAP_DIR);
 
-    if !is_valid_heightmap_dimension(bmp.width as usize, bmp.height as usize) {
+    let Some((info, palette)) = bmp_read_header(&mut file) else {
+        show_error(STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE);
+        return None;
+    };
+
+    if !is_valid_heightmap_dimension(info.width, info.height) {
         show_error(STR_ERROR_BMPMAP, STR_ERROR_HEIGHTMAP_TOO_LARGE);
-        (input.finish)(input.context);
         return None;
     }
 
     let mut map = Vec::new();
     if want_map {
-        if !(input.bmp_bitmap)(input.context, &raw mut bmp) {
+        let Some(bitmap) = bmp_read_bitmap(&mut file, &info) else {
             show_error(STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE);
-            (input.finish)(input.context);
             return None;
-        }
-
-        map.resize(bmp.width as usize * bmp.height as usize, 0);
-        // SAFETY: `BmpData` stays live until `finish` below.
-        unsafe { read_heightmap_bmp_image_data(&mut map, &bmp) };
+        };
+        map = read_heightmap_bmp_image_data(&info, &palette, &bitmap);
     }
 
-    (input.finish)(input.context);
     Some(Image {
-        width: bmp.width,
-        height: bmp.height,
+        width: info.width,
+        height: info.height,
         map,
     })
 }
@@ -411,57 +250,50 @@ fn read_heightmap_bmp(input: &Input, want_map: bool) -> Option<Image> {
 /// image file; `want_map` asks for the loaded block of image data beside the length and
 /// height of the image. `None` where loading was not successful.
 pub(crate) fn read_height_map(
-    input: &Input,
     dft: DetailedFileType,
+    filename: &[u8],
     want_map: bool,
 ) -> Option<Image> {
     match dft {
-        // WITH_PNG: without libpng the decoder's `png` step is the original's `NOT_REACHED()`.
-        DetailedFileType::DFT_HEIGHTMAP_PNG => read_heightmap_png(input, want_map),
-        DetailedFileType::DFT_HEIGHTMAP_BMP => read_heightmap_bmp(input, want_map),
+        #[cfg(feature = "zlib")]
+        DetailedFileType::DFT_HEIGHTMAP_PNG => read_heightmap_png(filename, want_map),
+        DetailedFileType::DFT_HEIGHTMAP_BMP => read_heightmap_bmp(filename, want_map),
         _ => crate::services_assert::not_reached(),
     }
 }
 
 /// `GetHeightmapDimensions`: get the dimensions of a heightmap of type `dft`. `None` if
 /// loading of the image failed.
-pub(crate) fn get_heightmap_dimensions(input: &Input, dft: DetailedFileType) -> Option<(u32, u32)> {
-    read_height_map(input, dft, false).map(|image| (image.width, image.height))
+fn get_heightmap_dimensions(dft: DetailedFileType, filename: &[u8]) -> Option<(u32, u32)> {
+    read_height_map(dft, filename, false).map(|image| (image.width, image.height))
 }
 
 /// Export of `GetHeightmapDimensions` for its C++ facade, which writes the dimensions only
 /// on success.
 ///
 /// # Safety
-/// A live native input for one synchronous read and writable outputs.
-#[allow(unsafe_code)]
+/// `filename` views live bytes, and the outputs are writable.
+#[expect(unsafe_code, reason = "a C ABI export with two outputs")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_heightmap_dimensions_abi(
-    input: *const Input,
+pub unsafe extern "C" fn openttd_rust_heightmap_dimensions(
     dft: u8,
+    filename: ByteSpan,
     x: *mut u32,
     y: *mut u32,
 ) -> u8 {
-    // SAFETY: The caller's contract.
+    // SAFETY: This function's contract.
+    let filename = unsafe { filename.bytes() };
     let Some((width, height)) =
-        get_heightmap_dimensions(unsafe { &*input }, DetailedFileType::from_underlying(dft))
+        get_heightmap_dimensions(DetailedFileType::from_underlying(dft), filename)
     else {
         return u8::from(false);
     };
-    // SAFETY: The caller's contract.
+    // SAFETY: This function's contract.
     unsafe {
-        *x = width;
-        *y = height;
+        x.write(width);
+        y.write(height);
     }
     u8::from(true)
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "Colour" ["landscape"] => crate::gfx_type::Colour { r, g, b, a, };
-    "OpenTTDHeightmapPng" ["landscape"] => Png { width, height, rows, palette, palette_size, channels, bit_depth, has_palette, };
-    "OpenTTDHeightmapBmp" ["landscape"] => Bmp { width, height, palette_size, palette, palette_len, bitmap, bpp, };
-    "OpenTTDHeightmapInput" ["landscape"] => Input { context, png, bmp_header, bmp_bitmap, finish, };
 }
 
 #[cfg(test)]

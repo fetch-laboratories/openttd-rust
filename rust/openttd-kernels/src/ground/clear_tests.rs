@@ -103,7 +103,7 @@ fn clearing_each_ground_costs_its_price_and_leaves_grass() {
                         let result = FakeCost::new();
                         crate::genworld::set_generating(generating);
                         // Nested in another command, which neither checks nor takes money.
-                        crate::command::openttd_rust_command_enter();
+                        let nested = crate::command::RecursiveCommandCounter::new();
                         if command {
                             crate::landscape_cmd::clear_command(
                                 c.command,
@@ -114,7 +114,7 @@ fn clearing_each_ground_costs_its_price_and_leaves_grass() {
                         } else {
                             super::clear_tile_clear(result.cost(), TILE, flags, c.shared);
                         }
-                        crate::command::openttd_rust_command_leave();
+                        drop(nested);
                         crate::genworld::set_generating(false);
                         let state = result.state();
                         let case = format!("{prices:?} {ground:?} {case} {flags:?} {command}");

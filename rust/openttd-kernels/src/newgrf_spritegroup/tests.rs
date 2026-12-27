@@ -219,13 +219,14 @@ fn int32_min_by_minus_one_divides_natively() {
 #[expect(unsafe_code, reason = "resolves a live stack record")]
 fn a_random_bit_past_the_operand_wraps() {
     use super::test_groups::{callback, randomized};
-    extern "C" fn random_bits(_: *const super::NativeScopeResolver) -> u32 {
-        0b0110
-    }
-    let table = Services {
-        random_bits,
-        ..TABLE
+    // A canal's random bits are those of its water tile.
+    let canal = crate::newgrf_canal::CanalScopeResolver {
+        tile: crate::tile_type::TileIndex::from_base(9),
     };
+    let mut map = crate::map_func::fixture::TestMap::new(3, 3);
+    map.set_tile_type(canal.tile, crate::tile_type::TileType::MP_WATER);
+    map.set_m4(canal.tile, 0b0110);
+    crate::services_assert::bind_test_services(map.shared(), true);
     let outcomes = [10, 11, 12, 13].map(callback);
     for (lowest_randbit, outcome, reseed) in [
         (0, 12, 0b0011),
@@ -236,9 +237,10 @@ fn a_random_bit_past_the_operand_wraps() {
         let mut ro = ResolverObject::new(ptr::null(), CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
         ro.root_spritegroup = randomized(1, lowest_randbit, &outcomes);
         ro.waiting_random_triggers = 1;
-        ro.scopes.default_scope.scope_class = super::ScopeClass::UNPORTED;
+        ro.scopes.default_scope.scope_class = super::ScopeClass::CANAL;
+        ro.scopes.default_scope.data.canal = &raw const canal;
         // SAFETY: The record, its scopes and its leaked groups are live for the call.
-        let result = unsafe { ResolverObject::do_resolve(&table, &raw mut ro) };
+        let result = unsafe { ResolverObject::do_resolve(&TABLE, &raw mut ro) };
         assert_eq!(
             (result, ro.reseed),
             (ResolverResult::CallbackResult(outcome), [reseed, 0, 0]),
@@ -247,23 +249,12 @@ fn a_random_bit_past_the_operand_wraps() {
     }
 }
 
-/// The profiler's feature and item come from the C++ object of an unported class alone: every
-/// converted class answers in Rust, and the base class has neither.
+/// The profiler gets no feature and no item from the base class and from a road stop's.
 #[test]
 #[expect(unsafe_code, reason = "asks a live stack record")]
-fn only_an_unported_class_asks_its_cpp_object_for_the_profiler() {
-    extern "C" fn feature(_: *const super::NativeResolverObject) -> u8 {
-        5
-    }
-    extern "C" fn debug_id(_: *const super::NativeResolverObject) -> u32 {
-        0x1399
-    }
-    let asking = Services {
-        debug_id,
-        feature,
-        ..super::TEST_TABLE
-    };
-    let ask = |s: &Services, class| {
+fn a_class_without_a_debug_id_answers_the_base_class_values() {
+    let s = &super::TEST_TABLE;
+    for class in [super::ResolverClass::BASE, super::ResolverClass::ROAD_STOP] {
         let mut ro = ResolverObject::new(ptr::null(), CallbackID::from_underlying(0), 0, 0);
         ro.scopes.resolver_class = class;
         // SAFETY: The record is live, and neither class asked here reaches a scope's state.
@@ -273,11 +264,6 @@ fn only_an_unported_class_asks_its_cpp_object_for_the_profiler() {
                 ResolverObject::get_debug_id(s, &raw const ro),
             )
         };
-        (answers.0.to_underlying(), answers.1)
-    };
-    assert_eq!(ask(&asking, super::ResolverClass::UNPORTED), (5, 0x1399));
-    // These slots of the test table are unreachable.
-    for class in [super::ResolverClass::BASE, super::ResolverClass::ROAD_STOP] {
-        assert_eq!(ask(&super::TEST_TABLE, class), (0xFF, 0));
+        assert_eq!((answers.0.to_underlying(), answers.1), (0xFF, 0));
     }
 }

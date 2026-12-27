@@ -24,6 +24,7 @@ use crate::math::clamp;
 use crate::random_func::random_stream;
 use crate::raw_field::{read_field, write_field};
 use crate::saveload::SavegameType;
+use crate::saveload::control::savegame_type;
 use crate::saveload::misc_sl::{age_cargo_skip_counter_storage, saved_scrollpos};
 use crate::saveload::oldloader::{
     OldChunkType, State, Threw, load_chunk, ocl_assert, ocl_cchunk, ocl_chunk, ocl_cnull, ocl_null,
@@ -83,7 +84,7 @@ fn load_old_sign(ls: State, num: i32) -> Result<bool, Threw> {
     skip(ls, 6)?; // Width of sign, no longer in use
 
     if old_string_id != 0 {
-        if ls.savegame_type() == SavegameType::SGT_TTO {
+        if savegame_type() == SavegameType::SGT_TTO {
             if old_string_id != 0x140A {
                 si.take_name(copy_from_old_name(StringID::from_base(
                     old_string_id + 0x2A00,
@@ -156,10 +157,9 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
     let clock = clock_storage();
     let economy = economy();
     let scrollpos = saved_scrollpos();
-    // SAFETY: The address record and every global live for the process. The places are only
-    // addressed: no reference is formed and nothing is read but the record.
+    // SAFETY: Every global lives for the process. The places are only addressed: no reference is
+    // formed and nothing is read.
     let main_chunk = unsafe {
-        let date = &*ls.services().date_addresses;
         [
             ocl_assert(OldChunkType::OC_TTD, 0),
             ocl_assert(OldChunkType::OC_TTO, 0),
@@ -249,7 +249,7 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
             ocl_var(
                 OldChunkType::OC_FILE_U16.or(OldChunkType::OC_VAR_U32),
                 1,
-                date.competitor_period,
+                crate::company::NEW_COMPETITOR_TIMEOUT.period_value(),
             ),
             ocl_cnull(OldChunkType::OC_TTO, 2), // available monorail bitmask
             ocl_var(

@@ -1,0 +1,82 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,79 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp The order both sprite sorters give generated boxes. */
++#include "stdafx.h"
++#include "smmintrin.h"
++#include <forward_list>
++#include <stack>
++using SpriteID = uint32_t;
++using PaletteID = uint32_t;
++struct SubSprite;
++#include "record.inc"
++#include "plain.inc"
++#include "sse41.inc"
++
++/** Steps of a 32-bit linear congruential generator, which the test repeats. */
++static uint32_t _state;
++static int32_t Draw(uint32_t range)
++{
++	_state = _state * 1664525 + 1013904223;
++	return static_cast<int32_t>((_state >> 16) % range);
++}
++
++struct Kind {
++	const char *name;
++	uint32_t spread; ///< Of the minimal X and Y.
++	uint32_t height; ///< Of the minimal Z.
++	uint32_t extent; ///< Of the sizes.
++	int32_t least;   ///< The least size less one, negative for boxes with min > max.
++};
++
++using Sorter = void (*)(ParentSpriteToSortVector *);
++
++static std::vector<size_t> Sorted(std::vector<ParentSpriteToDraw> sprites, Sorter sorter)
++{
++	ParentSpriteToSortVector pointers;
++	for (ParentSpriteToDraw &sprite : sprites) pointers.push_back(&sprite);
++	sorter(&pointers);
++	std::vector<size_t> order;
++	for (const ParentSpriteToDraw *sprite : pointers) order.push_back(sprite - sprites.data());
++	return order;
++}
++
++int main()
++{
++	const Kind kinds[] = {
++		{"touching", 3, 2, 2, 0},
++		{"overlapping", 6, 4, 8, 0},
++		{"flat", 4, 3, 3, -1},
++		{"spread", 64, 8, 16, -1},
++	};
++	for (const Kind &kind : kinds) {
++		_state = 1;
++		for (size_t n : {0, 1, 2, 2, 2, 2, 3, 3, 3, 3, 20, 20, 20, 300}) {
++			std::vector<ParentSpriteToDraw> sprites(n);
++			for (ParentSpriteToDraw &sprite : sprites) {
++				sprite.xmin = Draw(kind.spread);
++				sprite.ymin = Draw(kind.spread);
++				sprite.zmin = Draw(kind.height);
++				/* The screen coordinates share a register with the box and must not matter. */
++				sprite.x = Draw(1000) - 500;
++				sprite.xmax = sprite.xmin + Draw(kind.extent) + kind.least;
++				sprite.ymax = sprite.ymin + Draw(kind.extent) + kind.least;
++				sprite.zmax = sprite.zmin + Draw(kind.extent) + kind.least;
++				sprite.y = Draw(1000) - 500;
++			}
++			std::vector<size_t> order = Sorted(sprites, ViewportSortParentSprites);
++			if (order != Sorted(sprites, ViewportSortParentSpritesSSE41)) {
++				fprintf(stderr, "%s %zu: the two sorters differ\n", kind.name, n);
++				return 1;
++			}
++			printf("%s %zu", kind.name, n);
++			for (size_t i = 0; i < n; i++) {
++				if (i % 20 == 0) printf("\n%s", kind.name);
++				printf(" %zu", order[i]);
++			}
++			printf("\n");
++		}
++	}
++	return 0;
++}

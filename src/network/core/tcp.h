@@ -15,6 +15,8 @@
 #include "address.h"
 #include "packet.h"
 #include "../../rust/network_tcp_ffi.h"
+#include "../../rust/string_services.h"
+#include "../../rust/tcp_connect_ffi.h"
 
 #include <atomic>
 #include <chrono>
@@ -74,59 +76,56 @@ public:
 };
 
 /**
- * "Helper" class for creating TCP connections in a non-blocking manner
+ * Handle of a connection attempt, which Rust (tcp_connect.rs) makes and owns together with its handles.
+ * It holds no attempt when it equals \c nullptr.
+ */
+class TCPConnecterHandle {
+private:
+	const OpenTTDTcpConnecter *connecter = nullptr; ///< The attempt, or \c nullptr.
+
+public:
+	TCPConnecterHandle(std::nullptr_t = nullptr) {}
+	explicit TCPConnecterHandle(const OpenTTDTcpConnecter *connecter) : connecter(connecter) {}
+	TCPConnecterHandle(TCPConnecterHandle &&other) noexcept : connecter(std::exchange(other.connecter, nullptr)) {}
+	~TCPConnecterHandle() { if (this->connecter != nullptr) openttd_rust_tcp_connecter_release(this->connecter); }
+
+	TCPConnecterHandle &operator=(TCPConnecterHandle other) noexcept
+	{
+		std::swap(this->connecter, other.connecter);
+		return *this;
+	}
+
+	bool operator==(std::nullptr_t) const { return this->connecter == nullptr; }
+
+	/**
+	 * Kill this connecter.
+	 * It will abort as soon as it can and not call any of the callbacks.
+	 */
+	void Kill() { openttd_rust_tcp_connecter_kill(this->connecter); }
+};
+
+/**
+ * "Helper" class for creating TCP connections in a non-blocking manner: where to connect to, and the callbacks.
+ * Rust (tcp_connect.rs) connects, and deletes this object once the attempt has ended.
  */
 class TCPConnecter {
 private:
-	/**
-	 * The current status of the connecter.
-	 *
-	 * We track the status like this to ensure everything is executed from the
-	 * game-thread, and not at another random time where we might not have the
-	 * lock on the game-state.
-	 */
-	enum class Status : uint8_t {
-		Init,       ///< TCPConnecter is created but resolving hasn't started.
-		Resolving,  ///< The hostname is being resolved (threaded).
-		Failure,    ///< Resolving failed.
-		Connecting, ///< We are currently connecting.
-		Connected,  ///< The connection is established.
-	};
-
-	std::thread resolve_thread;                         ///< Thread used during resolving.
-	std::atomic<Status> status = Status::Init;          ///< The current status of the connecter.
-	std::atomic<bool> killed = false;                   ///< Whether this connecter is marked as killed.
-
-	addrinfo *ai = nullptr;                             ///< getaddrinfo() allocated linked-list of resolved addresses.
-	std::vector<addrinfo *> addresses;                  ///< Addresses we can connect to.
-	std::map<SOCKET, NetworkAddress> sock_to_address;   ///< Mapping of a socket to the real address it is connecting to. USed for DEBUG statements.
-	size_t current_address = 0;                         ///< Current index in addresses we are trying.
-
-	std::vector<SOCKET> sockets;                        ///< Pending connect() attempts.
-	std::chrono::steady_clock::time_point last_attempt; ///< Time we last tried to connect.
-
-	std::string connection_string;                      ///< Current address we are connecting to (before resolving).
-	NetworkAddress bind_address;                        ///< Address we're binding to, if any.
-	int family = AF_UNSPEC;                             ///< Family we are using to connect with.
-
-	static std::vector<std::shared_ptr<TCPConnecter>> connecters; ///< List of connections that are currently being created.
-
-	void Resolve();
-	void OnResolved(addrinfo *ai);
-	bool TryNextAddress();
-	void Connect(addrinfo *address);
-	virtual bool CheckActivity();
-
-	/* We do not want any other derived classes from this class being able to
-	 * access these private members, but it is okay for TCPServerConnecter. */
-	friend class TCPServerConnecter;
-
-	static void ResolveThunk(TCPConnecter *connecter);
+	std::string connection_string; ///< Address we are connecting to.
+	uint16_t default_port;         ///< The port to use when connection_string names none.
+	NetworkAddress bind_address;   ///< Address we're binding to, if any.
+	int family;                    ///< Family we are using to connect with.
 
 public:
-	TCPConnecter() {};
-	TCPConnecter(std::string_view connection_string, uint16_t default_port, const NetworkAddress &bind_address = {}, int family = AF_UNSPEC);
-	virtual ~TCPConnecter();
+	/**
+	 * Create a new connecter for the given address.
+	 * @param connection_string The address to connect to.
+	 * @param default_port If not indicated in connection_string, what port to use.
+	 * @param bind_address The local bind address to use. Defaults to letting the OS find one.
+	 * @param family The only family to connect with. Defaults to any.
+	 */
+	TCPConnecter(std::string_view connection_string, uint16_t default_port, const NetworkAddress &bind_address = {}, int family = AF_UNSPEC) :
+		connection_string(connection_string), default_port(default_port), bind_address(bind_address), family(family) {}
+	virtual ~TCPConnecter() = default;
 
 	/**
 	 * Callback when the connection succeeded.
@@ -139,37 +138,34 @@ public:
 	 */
 	virtual void OnFailure() {}
 
-	void Kill();
-
-	static void CheckCallbacks();
-	static void KillAll();
-
 	/**
 	 * Create the connecter, and initiate connecting by putting it in the collection of TCP connections to make.
 	 * @tparam T The type of connecter to create.
 	 * @param args The arguments to the constructor of T.
-	 * @return Shared pointer to the connecter.
+	 * @return Handle of the connecter.
 	 */
 	template <class T, typename... Args>
-	static std::shared_ptr<TCPConnecter> Create(Args&& ... args)
+	static TCPConnecterHandle Create(Args &&... args)
 	{
-		return TCPConnecter::connecters.emplace_back(std::make_shared<T>(std::forward<Args>(args)...));
+		TCPConnecter *connecter = new T(std::forward<Args>(args)...);
+		return TCPConnecterHandle(openttd_rust_tcp_connecter_create(connecter, RustByteSpan(connecter->connection_string), connecter->default_port, &connecter->bind_address, connecter->family));
 	}
 };
 
-class TCPServerConnecter : public TCPConnecter {
-private:
-	SOCKET socket = INVALID_SOCKET; ///< The socket when a connection is established.
-
-	bool CheckActivity() override;
-
+/** A connecter to a game server, which Rust (tcp_connect.rs) makes; the Game Coordinator tells it the result for an invite code. */
+class TCPServerConnecter {
 public:
-	ServerAddress server_address; ///< Address we are connecting to.
+	TCPServerConnecter() = delete;
 
-	TCPServerConnecter(std::string_view connection_string, uint16_t default_port);
+	/**
+	 * The connection was successfully established.
+	 * This socket is fully setup and ready to send/recv game protocol packets.
+	 * @param sock The socket of the established connection.
+	 */
+	void SetConnected(SOCKET sock) { openttd_rust_server_connecter_set_connected(this, sock); }
 
-	void SetConnected(SOCKET sock);
-	void SetFailure();
+	/** The connection couldn't be established. */
+	void SetFailure() { openttd_rust_server_connecter_set_failure(this); }
 };
 
 #endif /* NETWORK_CORE_TCP_H */

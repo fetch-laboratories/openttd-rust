@@ -15,12 +15,10 @@
 #include "train.h"
 #include "news_func.h"
 #include "company_func.h"
-#include "newgrf_sound.h"
 #include "newgrf_text.h"
 #include "strings_func.h"
 #include "viewport_func.h"
 #include "vehicle_func.h"
-#include "sound_func.h"
 #include "ai/ai.hpp"
 #include "game/game.hpp"
 #include "newgrf_station.h"
@@ -37,7 +35,6 @@
 #include "timer/timer_game_economy.h"
 
 #include "table/strings.h"
-#include "table/train_sprites.h"
 
 #include "rust/train_ffi.h"
 #include "rust/train_reservation_ffi.h"
@@ -56,13 +53,6 @@ static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructi
 #include "safeguards.h"
 
 
-template <>
-bool IsValidImageIndex<VEH_TRAIN>(uint8_t image_index)
-{
-	return image_index < lengthof(_engine_sprite_base);
-}
-
-
 /**
  * Return the cargo weight multiplier to use for a rail vehicle
  * @param cargo Cargo type to get multiplier for
@@ -72,17 +62,6 @@ uint8_t FreightWagonMult(CargoType cargo)
 {
 	if (!CargoSpec::Get(cargo)->is_freight) return 1;
 	return _settings_game.vehicle.freight_trains;
-}
-
-/**
- * Recalculates the cached stuff of a train. Should be called each time a vehicle is added
- * to/removed from the chain, and when the game is loaded.
- * Note: this needs to be called too for 'wagon chains' (in the depot, without an engine)
- * @param allowed_changes Stuff that is allowed to change.
- */
-void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
-{
-	openttd_rust_train_consist_changed(TrainHandle(this), static_cast<uint8_t>(allowed_changes.base()), &GetTrainServices(), &GetRustSharedServices());
 }
 
 /**
@@ -140,61 +119,9 @@ int Train::GetDisplayImageWidth(Point *offset) const
 	return ScaleSpriteTrad(this->Record().ground->cache.cached_veh_length * reference_width / VEHICLE_LENGTH);
 }
 
-static SpriteID GetDefaultTrainSprite(uint8_t spritenum, Direction direction)
-{
-	assert(IsValidImageIndex<VEH_TRAIN>(spritenum));
-	return ((direction + _engine_sprite_add[spritenum]) & _engine_sprite_and[spritenum]) + _engine_sprite_base[spritenum];
-}
-
-/**
- * Get the sprite to display the train.
- * @param direction Direction of view/travel.
- * @param image_type Visualisation context.
- * @return Sprite to display.
- */
-void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
-{
-	uint8_t spritenum = this->Record().spritenum;
-
-	if (this->GetTrainFlags().Test(VehicleRailFlag::Flipped)) direction = ReverseDir(direction);
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		if (spritenum == CUSTOM_VEHICLE_SPRITENUM_REVERSED) direction = ReverseDir(direction);
-		GetCustomVehicleSprite(this, direction, image_type, result);
-		if (result->IsValid()) return;
-
-		spritenum = this->GetEngine()->Record().original_image_index;
-	}
-
-	assert(IsValidImageIndex<VEH_TRAIN>(spritenum));
-	SpriteID sprite = GetDefaultTrainSprite(spritenum, direction);
-
-	if (this->GetCargo().StoredCount() >= this->Record().cargo_cap / 2U) sprite += _wagon_full_adder[spritenum];
-
-	result->Set(sprite);
-}
-
 static void GetRailIcon(EngineID engine, bool rear_head, int &y, EngineImageType image_type, VehicleSpriteSeq *result)
 {
-	const Engine *e = Engine::Get(engine);
-	Direction dir = rear_head ? DIR_E : DIR_W;
-	uint8_t spritenum = e->VehInfo<RailVehicleInfo>().image_index;
-
-	if (IsCustomVehicleSpriteNum(spritenum)) {
-		GetCustomVehicleIcon(engine, dir, image_type, result);
-		if (result->IsValid()) {
-			if (e->GetGRF() != nullptr) {
-				y += ScaleSpriteTrad(e->GetGRF()->traininfo_vehicle_pitch);
-			}
-			return;
-		}
-
-		spritenum = Engine::Get(engine)->Record().original_image_index;
-	}
-
-	if (rear_head) spritenum++;
-
-	result->Set(GetDefaultTrainSprite(spritenum, DIR_W));
+	openttd_rust_rail_icon(&GetRustVehicleResolverServices(), engine.base(), rear_head, &y, image_type, result);
 }
 
 void DrawTrainEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type)
@@ -265,23 +192,6 @@ void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, 
 		xoffs  = xoffs - ScaleSpriteTrad(TRAININFO_DEFAULT_VEHICLE_WIDTH) / 2;
 		yoffs  = std::min(yoffs, UnScaleGUI(rect.top));
 	}
-}
-
-
-/**
- * Move a rail vehicle around inside the depot.
- * @param flags type of operation
- *              Note: DoCommandFlag::AutoReplace is set when autoreplace tries to undo its modifications or moves vehicles to temporary locations inside the depot.
- * @param src_veh source vehicle index
- * @param dest_veh what wagon to put the source wagon AFTER, XXX - VehicleID::Invalid() to make a new line
- * @param move_chain move all vehicles following the source vehicle
- * @return the cost of this operation or an error
- */
-CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleID dest_veh, bool move_chain)
-{
-	CommandCost cost;
-	openttd_rust_train_move(&GetRustVehicleBuildServices(), RustCommandCost(&cost), flags.base(), src_veh.base(), dest_veh.base(), move_chain);
-	return cost;
 }
 
 
@@ -425,20 +335,6 @@ void Train::UpdateDeltaXY()
 
 
 /**
- * Reverse train.
- * @param flags type of operation
- * @param veh_id train to reverse
- * @param reverse_single_veh if true, reverse a unit in a train (needs to be in a depot)
- * @return the cost of this operation or an error
- */
-CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, bool reverse_single_veh)
-{
-	CommandCost cost;
-	openttd_rust_train_reverse_direction(&GetRustVehicleBuildServices(), RustCommandCost(&cost), flags.base(), veh_id.base(), reverse_single_veh, &GetTrainServices(), &GetRustSharedServices());
-	return cost;
-}
-
-/**
  * Determine to what force_proceed should be changed.
  * If we are forced to proceed, cancel that order.
  * If we are marked stuck we would want to force the train to
@@ -448,35 +344,6 @@ CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, boo
  * @param t The train to determine the new value of force_proceed for.
  * @return The next state of force_proceed.
  */
-
-/**
- * Force a train through a red signal
- * @param flags type of operation
- * @param veh_id train to ignore the red signal
- * @return the cost of this operation or an error
- */
-CommandCost CmdForceTrainProceed(DoCommandFlags flags, VehicleID veh_id)
-{
-	CommandCost cost;
-	openttd_rust_train_force_proceed(&GetRustVehicleBuildServices(), RustCommandCost(&cost), flags.base(), veh_id.base(), &GetTrainServices(), &GetRustSharedServices());
-	return cost;
-}
-
-/** Play a sound for a train leaving the station. */
-void Train::PlayLeaveStationSound(bool force) const
-{
-	static const SoundFx sfx[] = {
-		SND_04_DEPARTURE_STEAM,
-		SND_0A_DEPARTURE_TRAIN,
-		SND_0A_DEPARTURE_TRAIN,
-		SND_47_DEPARTURE_MONORAIL,
-		SND_41_DEPARTURE_MAGLEV
-	};
-
-	if (PlayVehicleSound(this, VSE_START, force)) return;
-
-	SndPlayVehicleFx(sfx[RailVehInfo(this->GetEngineType())->engclass], this);
-}
 
 /**
  * Will the train stay in the depot the next tick?

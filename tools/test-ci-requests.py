@@ -1355,6 +1355,9 @@ class RunWaitTests(unittest.TestCase):
         self.assertEqual(found.call_args.args[1:], (123, None))
         self.assertEqual(waited.call_args.args[0], Path("r.json"))
 
+    # What `ready` finds among the open PRs.
+    clashes: Sequence[ci.Clash] = ()
+
     def quick(
         self,
         argv: list[str],
@@ -1392,6 +1395,7 @@ class RunWaitTests(unittest.TestCase):
                 side_effect=lambda *a: statuses_answer(*a) or calls.append(a) or "",
             ),
             patch.object(ci, "require_stamp"),
+            patch.object(ci, "finished_clashes", return_value=self.clashes),
             patch.object(ci, "failure_logs"),
             patch.object(ci.time, "monotonic", side_effect=lambda: next(clock)),
             patch.object(ci.time, "sleep"),
@@ -1485,6 +1489,18 @@ class RunWaitTests(unittest.TestCase):
         )
         self.assertEqual(status, 1)
         self.assertIn("ready 170 --wait", output)
+
+    def test_ready_names_the_finished_prs_it_conflicts_with(self) -> None:
+        self.clashes = [ci.Clash(171, ["tools/a.py", "tools/b.py"])]
+        done = self.check("completed", "success")
+        status, output, calls = self.quick(["ready", "170", "--wait"], [done])
+        self.assertEqual(status, 0)
+        self.assertEqual(calls, [("pr", "ready", "170", "--repo", "example/fork")])
+        self.assertIn("Conflicts with #171, which is finished too, in", output)
+        self.assertIn("tools/a.py, tools/b.py", output)
+        self.assertIn(
+            "The PR further along lands first unless root orders otherwise", output
+        )
 
     def test_ready_wait_follows_the_head_it_marked(self) -> None:
         # A push lands between the ready mark and the wait: the wait stops.
@@ -2570,6 +2586,41 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             ):
                 self.enqueue()
         self.assertEqual(self.calls, [])
+
+    def test_enqueue_refuses_residue_no_open_issue_holds(self) -> None:
+        # #1441: a line in the PR's own body holds nothing; a body edit passes.
+        body = f"{PULL['body']}\n\n## Residue\n\n- The private cursors stay.\n"
+        with (
+            patch.dict(PULL, body=body),
+            patch.object(ci, "closing_issues", return_value=set()),
+            self.assertRaisesRegex(ValueError, "no open issue holds"),
+        ):
+            self.enqueue()
+        self.assertEqual(self.merges(), [])
+
+    def test_a_closing_colon_or_a_linked_issue_closes_the_holder(self) -> None:
+        linked = json.dumps({"closingIssuesReferences": [{"number": 9}]})
+        with patch.object(ci, "gh", return_value=linked):
+            self.assertEqual(
+                ci.closing_issues("example/fork", 170, "Closes: #1401"), {1401, 9}
+            )
+
+    def test_a_failed_read_refuses_rather_than_passes_residue(self) -> None:
+        # A 503 past the retries must not let a handoff to #1041 through.
+        body = "## Known limits\n\nFor #1041: broadcast addresses.\n"
+        failure = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")
+        missing = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404")
+        with (
+            patch.object(ci, "closing_issues", return_value=set()),
+            patch.object(ci, "api", side_effect=failure),
+            self.assertRaisesRegex(ValueError, "cannot verify"),
+        ):
+            ci.unheld_residue("example/fork", 170, body)
+        with (
+            patch.object(ci, "closing_issues", return_value=set()),
+            patch.object(ci, "api", side_effect=missing),
+        ):
+            self.assertEqual(ci.unheld_residue("example/fork", 170, body), [])
 
     def output(self) -> str:
         return "\n".join(str(c.args[0]) for c in self.printed.call_args_list)

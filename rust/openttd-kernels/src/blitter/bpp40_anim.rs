@@ -20,8 +20,9 @@ use super::bpp32_optimized::{self, BLITTER as PARENT, Target, for_each_run, rema
 use super::common::{copy_rows, count, draw_line_generic, for_each_pixel, pixel, scroll_buffer};
 use super::{
     Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, is_on_screen,
-    screen_disable_anim, screen_dst_ptr, screen_pitch, services,
+    screen_dst_ptr, screen_pitch, services,
 };
+use crate::gfx_func::screen::screen_disable_anim;
 use crate::gfx_type::{Colour, Palette, PaletteID, PixelColour, SpriteType};
 use crate::palette::get_nearest_colour_index;
 use crate::palette_func::{adjust_brightness, get_colour_brightness};

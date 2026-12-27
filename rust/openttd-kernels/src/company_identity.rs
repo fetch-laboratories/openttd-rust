@@ -6,6 +6,7 @@
 //! the synchronous call; each field access is one field-sized load or store at its
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -16,6 +17,7 @@ use crate::company_type::{
 };
 use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::group::GroupRef;
 use crate::group_type::GroupID;
@@ -25,7 +27,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
-use crate::services::{ByteSpan, CommandCost, CommandServices, Cost, Services as Shared};
+use crate::services::{ByteSpan, CommandServices, Cost, Services as Shared};
 use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
@@ -108,6 +110,22 @@ static mut COMPANY_COLOURS: [Colours; MAX_COMPANIES as usize] =
 #[allow(unsafe_code)] // Export attribute only.
 pub extern "C" fn openttd_rust_company_colours() -> *mut u8 {
     (&raw mut COMPANY_COLOURS).cast()
+}
+
+/// `_company_colours[company]`, of a company below `MAX_COMPANIES`.
+#[expect(
+    unsafe_code,
+    reason = "loads one element of the process-lifetime array"
+)]
+pub(crate) fn company_colour(company: CompanyID) -> Colours {
+    native_assert!(company.base() < MAX_COMPANIES);
+    // SAFETY: The game-state mutex serializes the array; one element-sized load.
+    unsafe {
+        (&raw const COMPANY_COLOURS)
+            .cast::<Colours>()
+            .add(usize::from(company.base()))
+            .read()
+    }
 }
 
 /// `_company_colours[company] = colour`.
@@ -268,7 +286,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
     c.set_name_1(str);
     c.set_name_2(strp);
 
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
     crate::ai::broadcast_new_text_event(
         &ScriptTextEvent::company_renamed(c.index(), &name),
         CompanyID::Invalid,
@@ -385,6 +403,12 @@ pub(crate) struct CmdSetCompanyManagerFace {
 
 command_args!(CMD_SET_COMPANY_MANAGER_FACE: CmdSetCompanyManagerFace { style, bits });
 
+impl PostedCommand for CmdSetCompanyManagerFace {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_manager_face(crate::command_post::identity(), out, flags, *self);
+    }
+}
+
 /// Change the company manager's face.
 pub(crate) fn cmd_set_company_manager_face(
     s: &Services,
@@ -409,7 +433,7 @@ pub(crate) fn cmd_set_company_manager_face(
             cmf.bits = tmp_face.bits;
         });
 
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
     }
     out.zero();
 }
@@ -426,6 +450,12 @@ pub(crate) struct CmdSetCompanyColour {
 }
 
 command_args!(CMD_SET_COMPANY_COLOUR: CmdSetCompanyColour { scheme, primary, colour });
+
+impl PostedCommand for CmdSetCompanyColour {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_company_colour(crate::command_post::identity(), out, flags, *self);
+    }
+}
 
 /// Change the company's company-colour.
 #[allow(unsafe_code)] // The field-sized livery accesses and the vehicle cache stores.
@@ -534,7 +564,7 @@ pub(crate) fn cmd_set_company_colour(
         crate::vehicle_base::reset_vehicle_colour_map(
             &s.groups.vehicles.orders().scheduler().pool(),
         );
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
 
         // All graph related to companies use the company colour.
         for cls in [
@@ -587,6 +617,12 @@ pub(crate) struct CmdRenameCompany<'a> {
 
 command_args!(CMD_RENAME_COMPANY: for<'a> CmdRenameCompany<'a> { text });
 
+impl PostedCommand for CmdRenameCompany<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_company(crate::command_post::identity(), out, flags, *self);
+    }
+}
+
 /// Change the name of the company.
 pub(crate) fn cmd_rename_company(
     s: &Services,
@@ -612,7 +648,7 @@ pub(crate) fn cmd_rename_company(
         let c = CompanyRef::get(s, current_company());
         // An empty text clears the name (`c->name.clear()`), resetting it to the default.
         c.set_name(span(text));
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
         (s.admin_update)(c.company());
 
         let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(c.index().base()))]);
@@ -643,6 +679,12 @@ pub(crate) struct CmdRenamePresident<'a> {
 }
 
 command_args!(CMD_RENAME_PRESIDENT: for<'a> CmdRenamePresident<'a> { text });
+
+impl PostedCommand for CmdRenamePresident<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_president(crate::command_post::identity(), out, flags, *self);
+    }
+}
 
 /// Change the name of the president.
 #[allow(unsafe_code)] // The nested command's result storage.
@@ -698,7 +740,7 @@ pub(crate) fn cmd_rename_president(
         }
 
         crate::window_func::invalidate_window_classes_data(WindowClass::WC_COMPANY, 1, false);
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
         (s.admin_update)(c.company());
 
         let new_name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);
@@ -892,95 +934,6 @@ pub(crate) fn get_engine_livery_scheme(
 #[allow(unsafe_code)] // Export attribute only.
 pub extern "C" fn openttd_rust_company_reset_livery(c: CompanyRef) {
     reset_company_livery(c);
-}
-
-/// `CmdSetCompanyManagerFace`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_manager_face(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    style: u32,
-    bits: u32,
-) {
-    cmd_set_company_manager_face(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetCompanyManagerFace { style, bits },
-    );
-}
-
-/// `CmdSetCompanyColour`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_colour(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    scheme: u8,
-    primary: bool,
-    colour: u8,
-) {
-    cmd_set_company_colour(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdSetCompanyColour {
-            scheme: LiveryScheme::from_underlying(scheme),
-            primary,
-            colour: Colours::from_underlying(colour),
-        },
-    );
-}
-
-/// `CmdRenameCompany`, for the command table's native facade.
-///
-/// # Safety
-/// `text` denotes the command's live `std::string` bytes and `out` its live `CommandCost`,
-/// both for the synchronous call, as the facade in `company_cmd.cpp` passes them.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute and the command's text bytes.
-pub unsafe extern "C" fn openttd_rust_company_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    text: ByteSpan,
-) {
-    cmd_rename_company(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdRenameCompany {
-            // SAFETY: The function's contract: the facade's text is live for the call.
-            text: unsafe { text.bytes() },
-        },
-    );
-}
-
-/// `CmdRenamePresident`, for the command table's native facade.
-///
-/// # Safety
-/// `text` denotes the command's live `std::string` bytes and `out` its live `CommandCost`,
-/// both for the synchronous call, as the facade in `company_cmd.cpp` passes them.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute and the command's text bytes.
-pub unsafe extern "C" fn openttd_rust_president_rename(
-    s: &Services,
-    out: *mut CommandCost,
-    flags: u16,
-    text: ByteSpan,
-) {
-    cmd_rename_president(
-        s,
-        Cost(out, s.commands.cost),
-        DoCommandFlags::from_base(flags),
-        CmdRenamePresident {
-            // SAFETY: The function's contract: the facade's text is live for the call.
-            text: unsafe { text.bytes() },
-        },
-    );
 }
 
 /// Determines the livery for a vehicle. `engine_type` is the engine of the vehicle, `company`

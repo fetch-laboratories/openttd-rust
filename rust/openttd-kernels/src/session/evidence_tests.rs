@@ -66,7 +66,14 @@ fn observe(services: &Services, mode: PauseMode, paused: bool, execute: bool) ->
     } else {
         crate::command_type::DoCommandFlags::EMPTY
     };
-    let success = super::openttd_rust_session_pause_abi(services, flags.base(), mode, paused);
+    let success = u8::from(super::cmd_pause(
+        services,
+        flags,
+        super::CmdPause {
+            mode,
+            pause: paused,
+        },
+    ));
     let observations = OBSERVATIONS.lock().unwrap();
     let events = if observations.events.is_empty() {
         "-"
@@ -164,16 +171,13 @@ fn unsafe_unpause_query_passes_the_two_warning_strings() {
     );
 }
 
-/// The failed save or load the error leaves report: `_codec.action` chooses the title, as
-/// `GetSaveLoadErrorType` does, and the detail carries `_sl.extra_msg` as its parameter.
-static SAVING: Mutex<bool> = Mutex::new(false);
-/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of the failed operation.
+/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of a save to a folder that does not exist.
 fn error_detail() -> Vec<u8> {
     use crate::news_func::testing::{Param, encoded};
-    use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE;
+    use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE;
     encoded(
-        STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE.base(),
-        &[Param::S(b"opntitle.dat")],
+        STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE.base(),
+        &[Param::S(b"")],
     )
 }
 /// `GetEncodedString(_codec.action == SLA_SAVE ? STR_ERROR_GAME_SAVE_FAILED :
@@ -189,42 +193,12 @@ fn error_title(saving: bool) -> Vec<u8> {
         &[],
     )
 }
-extern "C" fn error_type(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
-    let bytes = error_title(*SAVING.lock().unwrap());
-    sink(target, bytes.as_ptr(), bytes.len());
-}
-extern "C" fn error_message(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
-    let bytes = error_detail();
-    sink(target, bytes.as_ptr(), bytes.len());
-}
 extern "C" fn nothing() {}
 extern "C" fn nothing_bool(_: bool) {}
 extern "C" fn not_dedicated() -> bool {
     false
 }
-extern "C" fn no_exception(_: *mut super::Frame) -> bool {
-    false
-}
-extern "C" fn savegame(_: *mut super::Load) -> super::LoadArguments {
-    super::LoadArguments {
-        fop: crate::fileio_type::SaveLoadOperation::SLO_LOAD,
-        dft: crate::fileio_type::DetailedFileType::DFT_GAME_FILE,
-        filter: false,
-    }
-}
-extern "C" fn load_failed(
-    _: *mut super::Frame,
-    _: *mut super::Load,
-) -> crate::saveload::SaveOrLoadResult {
-    *SAVING.lock().unwrap() = false;
-    crate::saveload::SaveOrLoadResult::SL_ERROR
-}
-extern "C" fn save_failed(_: *mut super::Frame) -> crate::saveload::SaveOrLoadResult {
-    *SAVING.lock().unwrap() = true;
-    crate::saveload::SaveOrLoadResult::SL_ERROR
-}
 const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
-    reset_windows: nothing,
     dedicated: not_dedicated,
     ..crate::test_tables::WORLD
 };
@@ -243,6 +217,8 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     // The social plugins are told the size of the map after each switch.
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let shared = crate::test_kit::leak(*map.shared());
+    crate::services_assert::bind_test_services(shared, false);
+    crate::language::testing::install_empty_strings();
     let company = crate::test_kit::leak(crate::company::Services {
         finance: crate::test_kit::leak(crate::company::FinanceServices {
             networking: not_dedicated,
@@ -256,25 +232,23 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         world,
         autosave_frequency: nothing_bool,
         reset_session_stats: nothing,
-        load_arguments: savegame,
-        load: load_failed,
-        save: save_failed,
-        failed: no_exception,
-        get_save_load_error_type: error_type,
-        get_save_load_error_message: error_message,
         ..crate::test_tables::SESSION
     };
+    // A failed load resets the window system.
+    crate::window_func::testing::bind();
     let saved_mode = super::game_mode();
     super::set_game_mode(GameMode::GM_MENU);
     take();
     let session = super::Session::new(&services, std::ptr::null_mut());
-    for mode in [
-        SwitchMode::SM_LOAD_GAME,
-        SwitchMode::SM_LOAD_SCENARIO,
-        SwitchMode::SM_SAVE_GAME,
-    ] {
-        assert_eq!(session.switch_to_mode_game(mode), Ok(()));
-    }
+    crate::saveload::control::file_to_saveload(|file| {
+        let name = b"missing-folder/game.sav".to_vec();
+        file.name = crate::industrytype::NativeVec::from_vec(name);
+    });
+    assert_eq!(
+        session.switch_to_mode_game(SwitchMode::SM_SAVE_GAME),
+        Ok(())
+    );
+    session.switch_to_mode_load_failed(GameMode::GM_NORMAL);
     let shown = take();
     super::set_game_mode(saved_mode);
     let error = |saving: bool, wl: crate::error::WarningLevel| {
@@ -290,29 +264,17 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     );
     assert_eq!(
         shown,
-        [
-            error(false, critical),
-            error(false, critical),
-            error(true, error_level)
-        ]
+        // The codec's action still says that the game was saved.
+        [error(true, error_level), error(true, critical)]
     );
 }
 
-/// Whether no sound set is configured, whether the driver has output, and the calls so far.
-static SOUND: Mutex<(bool, bool, Vec<String>)> = Mutex::new((false, false, Vec::new()));
-extern "C" fn sound_ini_set_empty() -> bool {
-    let mut sound = SOUND.lock().unwrap();
-    sound.2.push("ini_set".to_owned());
-    sound.0
-}
+/// Whether the driver has output, and how often it was asked.
+static SOUND: Mutex<(bool, u32)> = Mutex::new((false, 0));
 extern "C" fn sound_has_output() -> bool {
     let mut sound = SOUND.lock().unwrap();
-    sound.2.push("output".to_owned());
-    sound.1
-}
-extern "C" fn set_sound_ini_set(name: ByteSpan) {
-    let name = String::from_utf8(bytes(name)).unwrap();
-    SOUND.lock().unwrap().2.push(name);
+    sound.1 += 1;
+    sound.0
 }
 
 /// The warning about a fallback sound set needs all three conditions, asks the driver last, and
@@ -323,9 +285,7 @@ fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
     use crate::base_media_sounds::SoundsSet;
     use crate::news_func::testing::{encoded, error_message, take};
     let services = Services {
-        set_sound_ini_set,
         sound_has_output,
-        sound_ini_set_empty,
         ..crate::test_tables::SESSION
     };
     let session = super::Session::new(&services, std::ptr::null_mut());
@@ -341,15 +301,61 @@ fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
         set.base.name = crate::industrytype::NativeVec::from_vec(b"NoSound".to_vec());
         SoundsSet::media().use_new_set(set);
         for (empty, output) in [(false, true), (true, false), (true, true)] {
-            *SOUND.lock().unwrap() = (empty, output, Vec::new());
+            crate::base_media_sounds::set_ini_set(if empty { b"" } else { b"Chosen" });
+            *SOUND.lock().unwrap() = (output, 0);
             session.warn_about_fallback_sound_set();
-            let (calls, shown): (&[&str], _) = match (empty, fallback, output) {
-                (true, true, true) => (&["ini_set", "output", "NoSound"], vec![warning.clone()]),
-                (true, true, false) => (&["ini_set", "output"], vec![]),
-                _ => (&["ini_set"], vec![]),
+            let (asked, name, shown): (u32, &[u8], _) = match (empty, fallback, output) {
+                (true, true, true) => (1, b"NoSound", vec![warning.clone()]),
+                (true, true, false) => (1, b"", vec![]),
+                (true, false, _) => (0, b"", vec![]),
+                (false, ..) => (0, b"Chosen", vec![]),
             };
-            assert_eq!(SOUND.lock().unwrap().2, calls);
+            assert_eq!(SOUND.lock().unwrap().1, asked);
+            assert_eq!(crate::base_media_sounds::ini_set(), name);
             assert_eq!(take(), shown);
         }
     }
+}
+
+/// Whether `_exit_game = true` ran.
+static EXITED: Mutex<bool> = Mutex::new(false);
+extern "C" fn set_exit() {
+    *EXITED.lock().unwrap() = true;
+}
+extern "C" fn dedicated() -> bool {
+    true
+}
+extern "C" fn dedicated_world() -> *const crate::genworld::WorldServices {
+    const DEDICATED: crate::genworld::WorldServices = crate::genworld::WorldServices {
+        dedicated,
+        set_exit,
+        ..crate::test_tables::WORLD
+    };
+    &DEDICATED
+}
+
+/// A dedicated server whose first load, from the menu, fails closes instead of generating a
+/// world. The load is of a file that does not exist.
+#[test]
+fn a_dedicated_server_exits_when_its_first_load_fails() {
+    use crate::fileio_type::{DetailedFileType, SaveLoadOperation, Subdirectory};
+    use crate::openttd::GameMode;
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    crate::services_assert::bind_test_services(map.shared(), false);
+    crate::language::testing::install_empty_strings();
+    crate::saveload::test_codec::bind_control(map.shared());
+    let services = Services {
+        world: dedicated_world,
+        ..crate::test_tables::SESSION
+    };
+    super::set_game_mode(GameMode::GM_MENU);
+    let session = super::Session::new(&services, std::ptr::null_mut());
+    let input = super::LoadInput::File {
+        filename: b"missing-folder/game.sav".to_vec(),
+        fop: SaveLoadOperation::SLO_LOAD,
+        dft: DetailedFileType::DFT_GAME_FILE,
+        subdir: Subdirectory::NO_DIRECTORY,
+    };
+    assert_eq!(session.safe_load(input, GameMode::GM_NORMAL), Ok(false));
+    assert!(*EXITED.lock().unwrap());
 }

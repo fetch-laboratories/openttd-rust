@@ -37,7 +37,6 @@ struct OpenTTDFleetTransactionServices {
 	/* Unported native bodies. */
 	void (*change_vehicle_news)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_news);
 	void (*change_vehicle_view_window)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_view_window);
-	void (*change_vehicle_viewports)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_viewports);
 	uint8_t (*get_best_fitting_sub_type)(OpenTTDVehicle *v_from, OpenTTDVehicle *v_for, uint8_t dest_cargo_type) noexcept OPENTTD_SERVICE_DEFAULT(get_best_fitting_sub_type);
 	void (*invalidate_autoreplace_window)(uint16_t e, uint16_t id_g) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_autoreplace_window);
 };
@@ -48,14 +47,6 @@ FleetRenewFields *openttd_rust_fleet_renew_create();
 void openttd_rust_fleet_renew_destroy(FleetRenewFields *);
 RustPoolCore *openttd_rust_group_pool();
 const GroupStatistics *openttd_rust_fleet_statistics_get(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
-uint16_t openttd_rust_fleet_create_group(const OpenTTDFleetGroupServices *, uint16_t, uint8_t, uint16_t, void *);
-void openttd_rust_fleet_delete_group(const OpenTTDFleetGroupServices *, uint16_t, uint16_t, void *);
-void openttd_rust_fleet_alter_group(const OpenTTDFleetGroupServices *, uint16_t, uint8_t, uint16_t, uint16_t, OpenTTDByteSpan, void *);
-uint16_t openttd_rust_fleet_add_vehicle_group(const OpenTTDFleetGroupServices *, uint16_t, uint16_t, uint32_t, bool, uint8_t, uint8_t, uint8_t, uint32_t, void *);
-void openttd_rust_fleet_add_shared_group(const OpenTTDFleetGroupServices *, uint16_t, uint16_t, uint8_t, void *);
-void openttd_rust_fleet_remove_vehicles_group(const OpenTTDFleetGroupServices *, uint16_t, uint16_t, void *);
-void openttd_rust_fleet_set_livery(const OpenTTDFleetGroupServices *, uint16_t, uint16_t, bool, uint8_t, void *);
-void openttd_rust_fleet_flag_command(const OpenTTDFleetGroupServices *, uint16_t, uint16_t, uint8_t, bool, bool, void *);
 uint32_t openttd_rust_fleet_sum_engines(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint16_t);
 uint32_t openttd_rust_fleet_sum_vehicles(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 uint32_t openttd_rust_fleet_sum_min_age(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
@@ -63,8 +54,6 @@ int64_t openttd_rust_fleet_sum_profit(const OpenTTDFleetGroupServices *, uint8_t
 uint16_t openttd_rust_fleet_replacement(FleetRenewFields *, uint16_t, uint16_t, bool *);
 uint8_t openttd_rust_fleet_valid_abi(const OpenTTDFleetTransactionServices *, uint16_t, uint16_t, uint8_t);
 extern "C++" inline bool openttd_rust_fleet_valid(const OpenTTDFleetTransactionServices *a0, uint16_t a1, uint16_t a2, uint8_t a3) { return openttd_rust_fleet_valid_abi(a0, a1, a2, a3) != 0; }
-void openttd_rust_fleet_autoreplace(const OpenTTDFleetTransactionServices *, OpenTTDCommandCost *, uint16_t, uint32_t);
-void openttd_rust_fleet_set_rule(const OpenTTDFleetTransactionServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint16_t, uint16_t, uint8_t);
 void openttd_rust_fleet_pending_clear();
 }
 #endif /* RUST_FLEET_FFI_H */

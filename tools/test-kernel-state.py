@@ -5,6 +5,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Statics that are thread-local in the original too, by file.
+ORIGINAL_THREAD_LOCALS = {
+    # `thread_local void *_safe_esp` of src/os/windows/crashlog_win.cpp.
+    "rust/openttd-kernels/src/crashlog/windows.rs: SAFE_ESP",
+}
 
 
 def production_thread_locals(source: str) -> list[str]:
@@ -54,7 +59,9 @@ class KernelStateTests(unittest.TestCase):
                 for name in production_thread_locals(path.read_text()):
                     violations.append(f"{path.relative_to(ROOT)}: {name}")
         self.assertEqual(
-            violations, [], "Production thread-local state: " + str(violations)
+            set(violations),
+            ORIGINAL_THREAD_LOCALS,
+            "Production thread-local state: " + str(violations),
         )
 
     def test_test_items_and_comments_are_excluded(self) -> None:

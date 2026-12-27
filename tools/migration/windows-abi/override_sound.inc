@@ -1,10 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 #pragma once
-#include "newgrf_sound.h"
+#include "../../simulation/sound-pool-fixture.hpp"
 #include "spriteloader/sprite_file_type.hpp"
-/* The managers' std::spans are checked word by word in sprite.inc. A std::shared_ptr is two
- * pointers, and Action 11 stores a SpriteFile's address as its RandomAccessFile's. */
-static_assert(sizeof(std::shared_ptr<std::vector<std::byte>>) == 2 * sizeof(void *));
+/* The managers' std::spans are checked word by word in sprite.inc. Action 11 stores a
+ * SpriteFile's address as its RandomAccessFile's. */
 static void OverrideSoundLayouts()
 {
 #include "abi-layout-override_manager.inc"

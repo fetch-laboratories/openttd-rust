@@ -135,7 +135,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ADAPTER,
         "engines",
         native_test_support=True,
-        replace_objects=("saveload.cpp.o", "/newgrf.cpp.o", "/newgrf_act0_cargo.cpp.o"),
+        replace_objects=("/newgrf.cpp.o", "/newgrf_act0_cargo.cpp.o"),
     )
 
 

@@ -24,10 +24,13 @@ use crate::fileio_type::{
 };
 use crate::game_state::{GameState, ServiceSlot, ffi_slice_mut};
 use crate::industrytype::NativeVec;
+use crate::landscape_type::LandscapeType;
 use crate::md5::{MD5Hash, md5_of_file};
+use crate::newgrf_config::{GRFConfigList, GRFListCompatibility, clear_grf_config_list};
 use crate::news_func::Sink;
 use crate::openttd::GameMode;
 use crate::saveload::oldloader::get_old_save_game_name;
+use crate::screenshot::get_current_screenshot_extension;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::game_mode;
@@ -41,6 +44,7 @@ use crate::table::strings::{
 };
 use crate::tar_type::with_tar_filelist;
 use crate::tcp_content_type::ContentInfo;
+use crate::timer_game_calendar::{CalendarDate, CalendarTime, CalendarYear};
 use openttd_core::string_consumer::StringConsumer;
 use std::cell::OnceCell;
 use std::ffi::c_void;
@@ -48,22 +52,16 @@ use std::fs::Metadata;
 use std::ops::ControlFlow;
 use std::sync::OnceLock;
 
+mod system;
+
+use system::{fios_get_drives, fios_is_hidden_file, fios_is_root};
+
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The bodies of the operating system's files (`win32.cpp`, `unix.cpp`), and what the build
-    /// chose.
+    /// What the build chose.
     "OpenTTDFiosServices" ["fios"] => pub struct Services {
-        /// `FiosGetDrives` of a `FileList`, which adds each drive by
-        /// [`openttd_rust_file_list_add_drive`].
-        pub fios_get_drives: extern "C" fn(*mut c_void),
-        /// `FiosIsHiddenFile` of a full path.
-        pub fios_is_hidden_file: extern "C" fn(ByteSpan) -> u8,
-        /// `FiosIsRoot`.
-        pub fios_is_root: extern "C" fn(ByteSpan) -> u8,
         /// `PERSONAL_DIR`: the name of the personal directory.
         pub personal_dir: ByteSpan = ByteSpan::EMPTY,
-        /// One when the build defines `WITH_PNG`.
-        pub with_png: u8,
     }
 }
 
@@ -89,6 +87,88 @@ crate::abi::shared_records! {
         /// The number of the last name, or -1.
         pub number: i32,
     }
+    /// `LoadCheckData`: container for loading in mode `SL_LOAD_CHECK`.
+    #[derive(Debug)]
+    "OpenTTDLoadCheckData" ["load_check_data"] => pub struct LoadCheckData {
+        /// True if the savegame could be checked by `SL_LOAD_CHECK`. (Old savegames are not
+        /// checkable.)
+        pub checkable: bool,
+        /// Error message from loading. `INVALID_STRING_ID` if no error.
+        pub error: StringID => "StringID",
+        /// Data to pass to string parameters when displaying `error`.
+        pub error_msg: NativeVec<u8> => "RustText",
+        /// The width of the map.
+        pub map_size_x: u32,
+        /// The height of the map.
+        pub map_size_y: u32,
+        /// The calendar date.
+        pub current_date: CalendarDate => "TimerGameCalendar::Date",
+        /// Landscape type.
+        pub landscape: LandscapeType => "LandscapeType",
+        /// Starting date.
+        pub starting_year: CalendarYear => "TimerGameCalendar::Year",
+        /// `NewGrf` configuration from save.
+        pub grfconfig: GRFConfigList => "GRFConfigList",
+        /// Summary state of `NewGrfs`, whether missing files or only compatible found.
+        pub grf_compatibility: GRFListCompatibility => "GRFListCompatibility",
+    }
+}
+
+/// `_load_check_data`: data loaded from save during `SL_LOAD_CHECK`.
+#[unsafe(export_name = "_load_check_data")]
+#[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
+static LOAD_CHECK_DATA: GameState<LoadCheckData> = GameState::new(LoadCheckData {
+    checkable: false,
+    error: StringID::from_base(0),
+    error_msg: NativeVec::new(),
+    map_size_x: 0,
+    map_size_y: 0,
+    current_date: CalendarDate::from_base(0),
+    landscape: LandscapeType::Temperate,
+    starting_year: CalendarYear::from_base(0),
+    grfconfig: NativeVec::new(),
+    grf_compatibility: GRFListCompatibility::GLC_NOT_FOUND,
+});
+
+/// `_load_check_data`, for one access.
+#[expect(unsafe_code, reason = "a borrow of the serialized global")]
+pub(crate) fn load_check_data<R>(f: impl FnOnce(&mut LoadCheckData) -> R) -> R {
+    // SAFETY: The module's contract; the borrow is local to `f`, which calls nothing that
+    // reaches the global.
+    f(unsafe { &mut *LOAD_CHECK_DATA.get() })
+}
+
+/// `&_load_check_data.grfconfig`, for the functions of `NewGRF` lists.
+#[expect(unsafe_code, reason = "the address of the serialized global's member")]
+pub(crate) fn load_check_grfconfig() -> *mut GRFConfigList {
+    // SAFETY: The static is live; this takes a member's address only.
+    unsafe { &raw mut (*LOAD_CHECK_DATA.get()).grfconfig }
+}
+
+/// `LoadCheckData::Clear`: reset read data.
+pub(crate) fn clear_load_check_data() {
+    load_check_data(|data| {
+        data.checkable = false;
+        data.error = StringID::INVALID_STRING_ID;
+        data.error_msg = NativeVec::new();
+
+        data.map_size_x = 256; // Default for old savegames which do not store mapsize.
+        data.map_size_y = 256;
+        data.current_date = CalendarTime::MIN_DATE;
+        data.landscape = LandscapeType::Temperate;
+        data.starting_year = CalendarYear::from_base(0);
+    });
+
+    crate::saveload::company_sl::load_check_companies_clear();
+
+    clear_grf_config_list(load_check_grfconfig());
+}
+
+/// [`clear_load_check_data`] for its C++ callers.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_load_check_data_clear() {
+    clear_load_check_data();
 }
 
 /// The items of a `FileList`: list of file information.
@@ -195,7 +275,7 @@ fn select_fios_path(browser: Browser, subdir: Subdirectory) {
 }
 
 /// `GetDecodedString` of an item's title.
-fn decoded(title: &NativeVec<u8>) -> Vec<u8> {
+pub(crate) fn decoded(title: &NativeVec<u8>) -> Vec<u8> {
     EncodedString::from_encoded(title.as_slice().to_vec()).get_decoded_string()
 }
 
@@ -237,7 +317,7 @@ fn sort_items(items: &mut [FiosItem], order: SortingBits) {
 /// `FileList::BuildFileList`: construct a file list with the given kind of files, for the stated
 /// purpose. `abstract_filetype` is the kind of files to collect, `fop` the purpose of the
 /// collection, either `SLO_LOAD` or `SLO_SAVE`, and `show_dirs` whether to show directories.
-fn build_file_list(
+pub(crate) fn build_file_list(
     file_list: &mut FiosItems,
     abstract_filetype: AbstractFileType,
     fop: SaveLoadOperation,
@@ -259,7 +339,7 @@ fn build_file_list(
 /// `FileList::FindItem`: find file information of a file by its name from the file list. `file`
 /// can be the actual name or a numbered entry into the filename list. Returns the information on
 /// the file, or `None` if the file is not available.
-fn find_item<'a>(file_list: &'a [FiosItem], file: &[u8]) -> Option<&'a FiosItem> {
+pub(crate) fn find_item<'a>(file_list: &'a [FiosItem], file: &[u8]) -> Option<&'a FiosItem> {
     let named = |file: &[u8]| {
         file_list
             .iter()
@@ -288,7 +368,7 @@ fn find_item<'a>(file_list: &'a [FiosItem], file: &[u8]) -> Option<&'a FiosItem>
 
 /// `FiosBrowseTo`: browse to a new path based on the type and the name of an item, starting at
 /// `_fios_path`. Returns `true` when the path got changed.
-fn fios_browse_to(detailed: DetailedFileType, name: &[u8]) -> bool {
+pub(crate) fn fios_browse_to(detailed: DetailedFileType, name: &[u8]) -> bool {
     let is_separator = |&c: &u8| c == PATHSEPCHAR;
     match detailed {
         DetailedFileType::DFT_FIOS_DRIVE => {
@@ -323,6 +403,11 @@ fn fios_browse_to(detailed: DetailedFileType, name: &[u8]) -> bool {
     true
 }
 
+/// `FiosGetCurrentPath`: get the current path/working directory.
+pub(crate) fn fios_get_current_path() -> Vec<u8> {
+    edit_fios_path(|path| path.clone())
+}
+
 /// `FiosMakeFilename`: construct a filename from its components: the directory `path`, may be
 /// `None`, the filename `name` and the filename extension `ext` (use `""` for no extension).
 /// Returns the completed filename.
@@ -351,10 +436,9 @@ fn fios_make_savegame_name(name: &[u8]) -> Vec<u8> {
     with_fios_path(|path| fios_make_filename(path.map(|path| &**path), name, extension))
 }
 
-/// `FiosMakeHeightmapName`: construct a filename for a height map. `extension` is
-/// `GetCurrentScreenshotExtension()`.
-fn fios_make_heightmap_name(name: &[u8], extension: &[u8]) -> Vec<u8> {
-    let extension = [b".", extension].concat();
+/// `FiosMakeHeightmapName`: construct a filename for a height map.
+fn fios_make_heightmap_name(name: &[u8]) -> Vec<u8> {
+    let extension = [b".", get_current_screenshot_extension()].concat();
     with_fios_path(|path| fios_make_filename(path.map(|path| &**path), name, &extension))
 }
 
@@ -480,7 +564,7 @@ fn fios_get_file_list(
 
     if show_dirs {
         // A parent directory link exists if we are not in the root directory
-        if (services().fios_is_root)(ByteSpan::of(&fios_path)) == 0 {
+        if !fios_is_root(&fios_path) {
             file_list.push(FiosItem {
                 r#type: FiosType::FIOS_TYPE_PARENT,
                 mtime: 0,
@@ -499,7 +583,7 @@ fn fios_get_file_list(
                     return Ok(());
                 }
                 let name = fs2ottd(path.file_name().unwrap_or_default());
-                if (services().fios_is_hidden_file)(ByteSpan::of(&fs2ottd(path.as_os_str()))) != 0
+                if fios_is_hidden_file(path)
                     && !ByteSpan::of(&name).same_bytes(services().personal_dir)
                 {
                     return Ok(());
@@ -546,7 +630,7 @@ fn fios_get_file_list(
     sort_items(&mut file_list[sort_start..], savegame_sort_order());
 
     // Show drives
-    (services().fios_get_drives)((&raw mut *file_list).cast());
+    fios_get_drives(file_list);
 }
 
 /// `GetFileTitle`: get the title of a file, which (if exists) is stored in a file named the same as
@@ -658,10 +742,10 @@ fn fios_get_heightmap_list_callback(
     ext: &[u8],
 ) -> TypeAndName {
     // Show heightmap files
-    // .PNG PNG Based heightmap files
+    // .PNG PNG Based heightmap files, in a game that has zlib to read them
     // .BMP BMP Based heightmap files
 
-    let r#type = if services().with_png != 0 && native_str_equals_ignore_case(ext, b".png") {
+    let r#type = if cfg!(feature = "zlib") && native_str_equals_ignore_case(ext, b".png") {
         FiosType::FIOS_TYPE_PNG
     } else if native_str_equals_ignore_case(ext, b".bmp") {
         FiosType::FIOS_TYPE_BMP
@@ -945,7 +1029,7 @@ impl FiosNumberedSaveName {
     /// `Filename`: generate a savegame name and number according to
     /// `_settings_client.gui.max_num_autosaves`. Returns a filename in format
     /// `"<prefix><number>.sav"`.
-    fn filename(&mut self, max_num_autosaves: u8) -> Vec<u8> {
+    pub(crate) fn filename(&mut self, max_num_autosaves: u8) -> Vec<u8> {
         self.number = self.number.wrapping_add(1);
         if self.number >= i32::from(max_num_autosaves) {
             self.number = 0;
@@ -955,7 +1039,7 @@ impl FiosNumberedSaveName {
 
     /// `Extension`: generate an extension for a savegame name. Returns an extension in format
     /// `"-<prefix>.sav"`.
-    fn extension(&self) -> Vec<u8> {
+    pub(crate) fn extension(&self) -> Vec<u8> {
         [b"-", &*self.prefix, b".sav"].concat()
     }
 }
@@ -995,38 +1079,21 @@ pub extern "C" fn openttd_rust_file_list_clear(file_list: &mut FiosItems) {
     *file_list = FiosItems::new();
 }
 
-/// `FileList::FindItem`: null for none.
+/// `FiosGetDiskFreeSpace`: whether the system says how many bytes are free, which then are in
+/// `free_space`.
 ///
 /// # Safety
-/// `file` views live bytes.
+/// `path` views live bytes.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_file_list_find_item(
-    file_list: &FiosItems,
-    file: ByteSpan,
-) -> *const FiosItem {
+pub unsafe extern "C" fn openttd_rust_fios_get_disk_free_space(
+    path: ByteSpan,
+    free_space: &mut u64,
+) -> u8 {
     // SAFETY: This function's contract.
-    find_item(file_list, unsafe { file.bytes() }).map_or(std::ptr::null(), std::ptr::from_ref)
-}
-
-/// Add the drive `name` to a list, for the `FiosGetDrives` of Windows.
-///
-/// # Safety
-/// `name` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_file_list_add_drive(
-    file_list: &mut FiosItems,
-    name: ByteSpan,
-) {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    file_list.push(FiosItem {
-        r#type: FiosType::FIOS_TYPE_DRIVE,
-        mtime: 0,
-        title: encoded(STR_JUST_RAW_STRING, name),
-        name: NativeVec::from_vec(name.to_vec()),
-    });
+    let found = system::fios_get_disk_free_space(unsafe { path.bytes() });
+    *free_space = found.unwrap_or_default();
+    found.is_some().into()
 }
 
 /// `std::sort` of `count` items of a list, in the order of `_savegame_sort_order`.
@@ -1081,20 +1148,19 @@ pub unsafe extern "C" fn openttd_rust_fios_make_savegame_name(
     sink(target, filename.as_ptr(), filename.len());
 }
 
-/// `FiosMakeHeightmapName` with `GetCurrentScreenshotExtension()`.
+/// `FiosMakeHeightmapName`.
 ///
 /// # Safety
-/// `name` and `extension` view live bytes.
+/// `name` views live bytes.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's live bytes")]
 pub unsafe extern "C" fn openttd_rust_fios_make_heightmap_name(
     name: ByteSpan,
-    extension: ByteSpan,
     sink: Sink,
     target: *mut c_void,
 ) {
     // SAFETY: This function's contract.
-    let filename = unsafe { fios_make_heightmap_name(name.bytes(), extension.bytes()) };
+    let filename = fios_make_heightmap_name(unsafe { name.bytes() });
     sink(target, filename.as_ptr(), filename.len());
 }
 
@@ -1168,31 +1234,6 @@ pub unsafe extern "C" fn openttd_rust_fios_numbered_save_name_init(
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_fios_numbered_save_name_free(save_name: &mut FiosNumberedSaveName) {
     save_name.prefix = NativeVec::new();
-}
-
-/// [`FiosNumberedSaveName::filename`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_filename(
-    save_name: &mut FiosNumberedSaveName,
-    max_num_autosaves: u8,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let filename = save_name.filename(max_num_autosaves);
-    sink(target, filename.as_ptr(), filename.len());
-}
-
-/// [`FiosNumberedSaveName::extension`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_extension(
-    save_name: &FiosNumberedSaveName,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let extension = save_name.extension();
-    sink(target, extension.as_ptr(), extension.len());
 }
 
 #[cfg(test)]

@@ -46,6 +46,18 @@ pub(crate) fn is_valid_colours(colours: Colours) -> bool {
 pub struct ColourShade(u8);
 crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying);
 impl ColourShade {
+    /// `SHADE_DARKER`.
+    pub const SHADE_DARKER: Self = Self(1);
+    /// `SHADE_DARK`.
+    pub const SHADE_DARK: Self = Self(2);
+    /// `SHADE_NORMAL`.
+    pub const SHADE_NORMAL: Self = Self(3);
+    /// `SHADE_LIGHT`.
+    pub const SHADE_LIGHT: Self = Self(4);
+    /// `SHADE_LIGHTER`.
+    pub const SHADE_LIGHTER: Self = Self(5);
+    /// `SHADE_LIGHTEST`.
+    pub const SHADE_LIGHTEST: Self = Self(6);
     /// One past `SHADE_LIGHTEREST`.
     pub const SHADE_END: Self = Self(8);
 }
@@ -59,3 +71,5 @@ const fn grey_scale(level: u8) -> PixelColour {
 pub const PC_BLACK: PixelColour = grey_scale(1);
 /// Grey palette colour.
 pub const PC_GREY: PixelColour = grey_scale(10);
+/// White palette colour.
+pub const PC_WHITE: PixelColour = grey_scale(15);

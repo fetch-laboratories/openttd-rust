@@ -10,6 +10,7 @@
 #ifdef WITH_RUST
 #include "rust/industry_definition_ffi.h"
 #endif
+#include "command-fixture.hpp"
 #include "grf-file-fixture.hpp"
 #include "override-manager-fixture.hpp"
 #include "grf-config-fixture.hpp"
@@ -123,7 +124,7 @@ static bool IndustryDefinitionsScenario(std::span<std::string_view> args)
 		for (const Station *station : FixtureStationsNear(source)) {
 			AutoRestoreBackup company(_current_company, FIXTURE_FIELD(station, owner));
 			for (TileIndex at{0}; at < Map::Size(); ++at) {
-				if (!station->TileIsInCatchment(at) || !IsTileType(at, MP_CLEAR) || CmdBuildIndustry({}, at, 0, 0, true, 0x475).Failed()) continue;
+				if (!station->TileIsInCatchment(at) || !IsTileType(at, MP_CLEAR) || CommandProc<CMD_BUILD_INDUSTRY>::Run({}, at, 0, 0, true, 0x475).Failed()) continue;
 				CommandCost result = Command<CMD_BUILD_INDUSTRY>::Do(DoCommandFlag::Execute, at, IndustryType{0}, 0, true, 0x475);
 				if (result.Failed()) continue;
 				const Industry *built = GetIndustryByTile(at);

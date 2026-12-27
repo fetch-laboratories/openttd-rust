@@ -141,7 +141,6 @@ void openttd_rust_grf_config_list_copy(GRFConfigList *dst, const GRFConfigList *
 void openttd_rust_grf_config_list_append_static(GRFConfigList *dst);
 void openttd_rust_reset_grf_config(bool defaults);
 void openttd_rust_grf_build_param_list(const GRFConfig &c, OpenTTDRustStringSink sink, void *target);
-GRFListCompatibility openttd_rust_is_good_grf_config_list(GRFConfigList *grfconfig);
 const GRFConfig *openttd_rust_find_grf_config(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum, uint32_t desired_version);
 GRFConfig *openttd_rust_get_grf_config(uint32_t grfid, uint32_t mask);
 }
@@ -245,16 +244,12 @@ inline void ReplaceGRFConfig(GRFConfigList &list, size_t position, GRFConfigPtr 
 inline void EraseGRFConfigs(GRFConfigList &list, size_t first, size_t last) { openttd_rust_grf_config_list_erase(&list, first, last); }
 /** Clear a GRF Config list, freeing all nodes. */
 inline void ClearGRFConfigList(GRFConfigList &config) { openttd_rust_grf_config_list_clear(&config); }
-/** dst = std::move(src). */
-inline void MoveGRFConfigList(GRFConfigList &dst, GRFConfigList &src) { openttd_rust_grf_config_list_move(&dst, &src); }
 /** Copy a GRF Config list. */
 inline void CopyGRFConfigList(GRFConfigList &dst, const GRFConfigList &src, bool init_only) { openttd_rust_grf_config_list_copy(&dst, &src, init_only); }
 /** Appends the static GRFs to a list of GRFs. */
 inline void AppendStaticGRFConfigs(GRFConfigList &dst) { openttd_rust_grf_config_list_append_static(&dst); }
 /** Reset the current GRF Config to either blank or newgame settings. */
 inline void ResetGRFConfig(bool defaults) { openttd_rust_reset_grf_config(defaults); }
-/** Check if all GRFs in the GRF config from a savegame can be loaded. */
-inline GRFListCompatibility IsGoodGRFConfigList(GRFConfigList &grfconfig) { return openttd_rust_is_good_grf_config_list(&grfconfig); }
 /** Find a NewGRF in the scanned list. */
 inline const GRFConfig *FindGRFConfig(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum = nullptr, uint32_t desired_version = 0) { return openttd_rust_find_grf_config(grfid, mode, md5sum, desired_version); }
 /** Retrieve a NewGRF from the current config by its grfid. */

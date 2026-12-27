@@ -47,8 +47,9 @@ class PolicyTests(unittest.TestCase):
         all_linux, x64 = ["clang", "sdl2", "dedicated"], ["x64"]
         for profile, checkout, event, heavy, covered, linux, windows, rust32 in (
             ("full", "merge", dispatch, "", "", all_linux, x64, True),
-            # Native adds Clang and the 32-bit Rust job before the queue (#904).
-            ("native", "merge", dispatch, "", "", ["clang", "sdl2"], [], True),
+            # Native adds Clang and the 32-bit Rust job (#904), and Dedicated and Windows on
+            # free runners (#1573), before the queue.
+            ("native", "merge", dispatch, "", "", all_linux, x64, True),
             ("platform", "merge", dispatch, "", "", all_linux, x64, True),
             ("", "", dispatch, "", "", [], x64, False),
             # A covered push refreshes every cached flavour Full restores and tests nothing.
@@ -81,6 +82,31 @@ class PolicyTests(unittest.TestCase):
                     )
                     self.assertEqual(selected, expected)
                 self.assertEqual(evaluate(jobs["rust-32bit"]["if"], **contexts), rust32)
+
+    def test_only_native_runs_windows_on_the_free_runner(self) -> None:
+        """Native builds Windows on GitHub's free runner; every other caller keeps
+        CI_WINDOWS_HEAVY, the paid runner the user chose (#1573, ADR 0008)."""
+        free = workflow("ci-build.yml")["jobs"]["windows"]["with"]["free-runner"]
+        runner = workflow("ci-windows.yml")["jobs"]["windows"]["runs-on"]
+        paid = "blacksmith-4vcpu-windows-2025"
+        for profile, checkout, expected in (
+            ("native", "merge", "windows-2022"),
+            ("platform", "merge", paid),
+            ("full", "merge", paid),
+            ("", "", paid),
+        ):
+            with self.subTest(profile=profile):
+                chosen = evaluate(
+                    free, inputs={"profile": profile, "checkout-ref": checkout}
+                )
+                self.assertEqual(
+                    evaluate(
+                        runner,
+                        inputs={"free-runner": chosen},
+                        vars={"CI_WINDOWS_HEAVY": paid},
+                    ),
+                    expected,
+                )
 
     def test_quick_names_the_tests_a_passing_file_skipped(self) -> None:
         """A test file that skips for want of a tool passes, so its line says how
@@ -542,20 +568,26 @@ unittest.main()
             )
             self.assertEqual(looks, expected, (event, variable))
         for name in ("Save compiler cache", "Trim compiler cache"):
-            for event, ref, variable, expected in (
-                ("push", protected, "", True),
-                ("merge_group", queued, "true", True),
-                ("merge_group", queued, "", False),
-                ("workflow_dispatch", protected, "true", False),
-                ("pull_request", "refs/pull/1/merge", "true", False),
+            # A native run on the free runner saves to GitHub's cache, which no paid
+            # run reads (#1573).
+            for event, ref, variable, free, expected in (
+                ("push", protected, "", False, True),
+                ("merge_group", queued, "true", False, True),
+                ("merge_group", queued, "", False, False),
+                ("workflow_dispatch", protected, "true", False, False),
+                ("pull_request", "refs/pull/1/merge", "true", False, False),
+                ("workflow_dispatch", protected, "", True, True),
             ):
                 saves_cache = evaluate(
                     windows[name]["if"],
                     github={"event_name": event, "ref": ref},
                     vars={"CI_QUEUE_SAVES_CACHES": variable},
+                    inputs={"free-runner": free},
                     steps={"compiler-cache": {"outputs": {"cache-hit": ""}}},
                 )
-                self.assertEqual(bool(saves_cache), expected, (name, event, variable))
+                self.assertEqual(
+                    bool(saves_cache), expected, (name, event, variable, free)
+                )
 
     def test_a_push_the_queue_confirmed_saved_starts_no_paid_runner(self) -> None:
         """The queue's run confirms each save it finds again with a named step, and the
@@ -793,7 +825,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 (["src/CMakeLists.txt"], "true"),
                 (["src/script/CMakeLists.txt"], "true"),
                 (["src/script/api/CMakeLists.txt"], "true"),
-                (["src/table/settings/CMakeLists.txt"], "true"),
                 (["rust/openttd-kernels/Cargo.toml"], "true"),
                 (["rust/openttd-kernels/build.rs"], "true"),
                 (["rust/openttd-strgen/src/lib.rs"], "true"),
@@ -956,7 +987,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         for profile, platforms in (
             ("full", ["linux", "windows"]),
             ("platform", ["linux", "windows"]),
-            ("native", ["linux"]),
+            ("native", ["linux", "windows"]),
         ):
             required = ["check_annotations", *platforms, "rust-32bit"]
             cases = [

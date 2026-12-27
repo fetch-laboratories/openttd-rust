@@ -8,6 +8,7 @@
 //! Shared `sound_type.h` values.
 
 use crate::random_access_file_type::RandomAccessFile;
+use std::sync::Arc;
 
 /// `SoundSource`: where a sound's data comes from.
 #[repr(transparent)]
@@ -22,23 +23,17 @@ impl SoundSource {
     pub const NewGRF: Self = Self(2);
 }
 
-/// `std::shared_ptr<std::vector<std::byte>>`, viewed in place as its two pointers.
-///
-/// Rust never reads, copies, constructs or drops one: the library counts its owners, so the
-/// C++ leaves of `newgrf_sound.rs` begin, move, copy and end every live one.
-#[repr(C)]
-#[derive(Debug)]
-pub struct SoundData {
-    words: [*mut std::ffi::c_void; 2],
-}
+/// `std::shared_ptr<std::vector<std::byte>>`: a sound's loaded samples, or `None` before its first
+/// load. C++ sees one opaque pointer.
+pub type SoundData = Option<Arc<Vec<u8>>>;
 
 crate::abi::shared_records! {
     fn abi_record;
     /// `SoundEntry`: a sound's data and source.
-    #[derive(Debug)]
+    #[derive(Clone, Debug)]
     "SoundEntry" ["sound_entry"] => pub struct SoundEntry {
         /// The loaded samples, shared with the entries and mixer channels that copied them.
-        pub data: SoundData => "std::shared_ptr<std::vector<std::byte>>",
+        pub data: SoundData => "const void *",
         /// The file the sound is loaded from.
         pub file: *mut RandomAccessFile => "RandomAccessFile *",
         /// The sound's position in `file`.
@@ -59,6 +54,25 @@ crate::abi::shared_records! {
         pub source: SoundSource => "SoundSource",
         /// `NewGRF` container version if the sound is from a `NewGRF`.
         pub grf_container_ver: u8,
+    }
+}
+
+impl SoundEntry {
+    /// `SoundEntry{}`: no sound.
+    pub(crate) const fn new() -> Self {
+        Self {
+            data: None,
+            file: std::ptr::null_mut(),
+            file_offset: 0,
+            file_size: 0,
+            rate: 0,
+            bits_per_sample: 0,
+            channels: 0,
+            volume: 0,
+            priority: 0,
+            source: SoundSource::BasesetOldFormat,
+            grf_container_ver: 0,
+        }
     }
 }
 

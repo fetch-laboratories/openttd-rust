@@ -1263,7 +1263,7 @@ static const CursorID SPR_CURSOR_CLONE_ROADVEH  = SPR_OPENTTD_BASE + 111;
 static const CursorID SPR_CURSOR_CLONE_SHIP     = SPR_OPENTTD_BASE + 112;
 static const CursorID SPR_CURSOR_CLONE_AIRPLANE = SPR_OPENTTD_BASE + 113;
 
-/** Animation macro in table/animcursors.h (_animcursors[]) */
+/** Animation macro in rust/openttd-kernels/src/table/animcursors.rs (ANIMCURSORS) */
 
 static const CursorID SPR_CURSOR_DEMOLISH_FIRST = 704;
 static const CursorID SPR_CURSOR_DEMOLISH_1     = 705;

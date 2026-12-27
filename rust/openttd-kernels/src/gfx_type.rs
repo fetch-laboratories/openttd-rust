@@ -1,7 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared graphics types and constants from `gfx_type.h`.
+use crate::geometry_type::Point;
+use crate::industrytype::NativeVec;
 use crate::services_assert::native_assert;
 use crate::zoom_type::ZoomLevel;
+use std::cell::{Cell, UnsafeCell};
 
 /// The number of a sprite, without mapping bits and colourtables.
 pub type SpriteID = u32;
@@ -29,15 +32,18 @@ pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
 /// `Support8bpp`: modes for 8bpp support.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Support8bpp(u8);
+pub struct Support8bpp(pub(crate) u8);
 impl Support8bpp {
     /// No support for 8bpp by OS or hardware, force 32bpp blitters.
     pub const S8BPP_NONE: Self = Self(0);
+    /// Full 8bpp support by OS and hardware.
+    #[cfg(test)]
+    pub const S8BPP_HARDWARE: Self = Self(2);
 }
 
 /// `FontSize`: available font sizes.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FontSize(u8);
 crate::enum_type::impl_underlying!(FontSize, u8);
 impl FontSize {
@@ -134,14 +140,20 @@ impl Colours {
     pub const INVALID_COLOUR: Self = Self(0xFF);
 }
 
-/// Colour of the strings, see `_string_colourmap` in `table/string_colours.h` or
+/// Colour of the strings, see `_string_colourmap` in `table/string_colours.rs` or
 /// `docs/ottd-colourtext-palette.png`.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextColour(u16);
-crate::enum_type::impl_underlying!(TextColour, u16; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(TextColour, u16);
 
 impl TextColour {
+    /// `TC_BEGIN`: used for iterations.
+    pub const TC_BEGIN: Self = Self(0x00);
+    /// `TC_FROMSTRING`: the colour that the string itself begins with.
+    pub const TC_FROMSTRING: Self = Self(0x00);
+    /// `TC_BLUE`.
+    pub const TC_BLUE: Self = Self(0x00);
     /// `TC_SILVER`.
     pub const TC_SILVER: Self = Self(0x01);
     /// `TC_RED`.
@@ -158,6 +170,32 @@ impl TextColour {
     pub const TC_LIGHT_BLUE: Self = Self(0x0D);
     /// `TC_BLACK`.
     pub const TC_BLACK: Self = Self(0x10);
+    /// `TC_END`: used for iterations.
+    pub const TC_END: Self = Self(0x11);
+    /// `TC_INVALID`.
+    pub const TC_INVALID: Self = Self(0xFF);
+
+    /// Colour value is already a real palette colour index, not an index of a `StringColour`.
+    pub const TC_IS_PALETTE_COLOUR: Self = Self(0x100);
+    /// Do not add shading to this text colour.
+    pub const TC_NO_SHADE: Self = Self(0x200);
+    /// Ignore colour changes from strings.
+    pub const TC_FORCED: Self = Self(0x400);
+
+    /// Mask to test if `TextColour` (without flags) is within limits.
+    pub const TC_COLOUR_MASK: Self = Self(0xFF);
+    /// Mask to test if `TextColour` (with flags) is within limits.
+    pub const TC_FLAGS_MASK: Self = Self(0x700);
+
+    /// `HasFlag(self, flag)`: whether a flag is set.
+    pub(crate) const fn has_flag(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+
+    /// The colour without its three flags.
+    pub(crate) const fn without_flags(self) -> Self {
+        Self(self.0 & !(Self::TC_NO_SHADE.0 | Self::TC_IS_PALETTE_COLOUR.0 | Self::TC_FORCED.0))
+    }
 }
 
 /// Declare `Colour` with its channels in the order they have in memory.
@@ -213,6 +251,13 @@ pub struct PixelColour {
     pub p: u8,
 }
 
+impl PixelColour {
+    /// `ToTextColour`.
+    pub(crate) const fn to_text_colour(self) -> TextColour {
+        TextColour(self.p as u16 | TextColour::TC_IS_PALETTE_COLOUR.0)
+    }
+}
+
 /// `PALETTE_ANIM_SIZE`: number of animated colours.
 pub const PALETTE_ANIM_SIZE: u8 = 28;
 /// `PALETTE_ANIM_START`: index in the `_palettes` array from which all animations are taking
@@ -229,26 +274,6 @@ pub struct Palette {
     pub first_dirty: i32,
     /// The number of dirty elements.
     pub count_dirty: i32,
-}
-
-/// `DrawPixelInfo`: data about how and where to blit pixels.
-#[repr(C)]
-#[derive(Clone, Debug)]
-pub struct DrawPixelInfo {
-    /// The buffer's first pixel.
-    pub dst_ptr: *mut std::ffi::c_void,
-    /// The left of the area.
-    pub left: i32,
-    /// The top of the area.
-    pub top: i32,
-    /// The width of the area.
-    pub width: i32,
-    /// The height of the area.
-    pub height: i32,
-    /// Pixels from row to row.
-    pub pitch: i32,
-    /// The zoom level.
-    pub zoom: ZoomLevel,
 }
 
 /// `SpriteType`: types of sprites that might be loaded.
@@ -279,9 +304,299 @@ pub struct PalSpriteID {
     pub pal: PaletteID,
 }
 
+/// `CursorSprite`: a sprite of the cursor.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorSprite {
+    /// Image.
+    pub image: PalSpriteID,
+    /// Relative position.
+    pub pos: Point,
+}
+
+/// `WindowKeyCodes`: the keys, with the state of the modifier keys.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowKeyCodes(u16);
+crate::enum_type::impl_underlying!(WindowKeyCodes, u16; to_underlying);
+impl WindowKeyCodes {
+    /// Shift is held.
+    pub const WKC_SHIFT: Self = Self(0x8000);
+    /// Ctrl is held.
+    pub const WKC_CTRL: Self = Self(0x4000);
+    /// Alt is held.
+    pub const WKC_ALT: Self = Self(0x2000);
+    /// The meta key is held.
+    pub const WKC_META: Self = Self(0x1000);
+    /// Fake keycode bit to indicate global hotkeys
+    pub const WKC_GLOBAL_HOTKEY: Self = Self(0x0800);
+    /// All modifiers.
+    pub const WKC_SPECIAL_KEYS: Self = Self(
+        Self::WKC_SHIFT.0
+            | Self::WKC_CTRL.0
+            | Self::WKC_ALT.0
+            | Self::WKC_META.0
+            | Self::WKC_GLOBAL_HOTKEY.0,
+    );
+    /// Escape.
+    pub const WKC_ESC: Self = Self(1);
+    /// Backspace.
+    pub const WKC_BACKSPACE: Self = Self(2);
+    /// Insert.
+    pub const WKC_INSERT: Self = Self(3);
+    /// Delete.
+    pub const WKC_DELETE: Self = Self(4);
+    /// Page up.
+    pub const WKC_PAGEUP: Self = Self(5);
+    /// Page down.
+    pub const WKC_PAGEDOWN: Self = Self(6);
+    /// End.
+    pub const WKC_END: Self = Self(7);
+    /// Home.
+    pub const WKC_HOME: Self = Self(8);
+    /// Arrow to the left.
+    #[cfg(test)]
+    pub const WKC_LEFT: Self = Self(9);
+    /// Arrow up.
+    pub const WKC_UP: Self = Self(10);
+    /// Arrow down.
+    pub const WKC_DOWN: Self = Self(12);
+    /// Return.
+    pub const WKC_RETURN: Self = Self(13);
+    /// Space.
+    pub const WKC_SPACE: Self = Self(32);
+    /// Function key 1.
+    pub const WKC_F1: Self = Self(33);
+    /// Function key 2.
+    pub const WKC_F2: Self = Self(34);
+    /// Function key 3.
+    pub const WKC_F3: Self = Self(35);
+    /// Function key 4.
+    pub const WKC_F4: Self = Self(36);
+    /// Function key 5.
+    pub const WKC_F5: Self = Self(37);
+    /// Function key 6.
+    pub const WKC_F6: Self = Self(38);
+    /// Function key 7.
+    pub const WKC_F7: Self = Self(39);
+    /// Function key 8.
+    pub const WKC_F8: Self = Self(40);
+    /// Function key 9.
+    pub const WKC_F9: Self = Self(41);
+    /// Function key 10.
+    pub const WKC_F10: Self = Self(42);
+    /// Function key 11.
+    pub const WKC_F11: Self = Self(43);
+    /// Function key 12.
+    pub const WKC_F12: Self = Self(44);
+    /// Backquote is the key left of "1": we only store this key here, no matter what character is
+    /// really mapped to it on a particular keyboard.
+    pub const WKC_BACKQUOTE: Self = Self(45);
+    /// Pause.
+    pub const WKC_PAUSE: Self = Self(46);
+    /// Divide, of the numerical keyboard, as those that follow.
+    pub const WKC_NUM_DIV: Self = Self(138);
+    /// Multiply.
+    pub const WKC_NUM_MUL: Self = Self(139);
+    /// Minus.
+    pub const WKC_NUM_MINUS: Self = Self(140);
+    /// Plus.
+    pub const WKC_NUM_PLUS: Self = Self(141);
+    /// Enter.
+    pub const WKC_NUM_ENTER: Self = Self(142);
+    /// The decimal point.
+    pub const WKC_NUM_DECIMAL: Self = Self(143);
+    /// / Forward slash
+    pub const WKC_SLASH: Self = Self(144);
+    /// ; Semicolon
+    pub const WKC_SEMICOLON: Self = Self(145);
+    /// = Equals
+    pub const WKC_EQUALS: Self = Self(146);
+    /// [ Left square bracket
+    pub const WKC_L_BRACKET: Self = Self(147);
+    /// \ Backslash
+    pub const WKC_BACKSLASH: Self = Self(148);
+    /// ] Right square bracket
+    pub const WKC_R_BRACKET: Self = Self(149);
+    /// ' Single quote
+    pub const WKC_SINGLEQUOTE: Self = Self(150);
+    /// , Comma
+    pub const WKC_COMMA: Self = Self(151);
+    /// . Period
+    pub const WKC_PERIOD: Self = Self(152);
+    /// - Minus
+    pub const WKC_MINUS: Self = Self(153);
+}
+
+/// `StringAlignment`: how to align the to-be drawn text.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StringAlignment(u8);
+#[cfg(test)]
+crate::enum_type::impl_underlying!(StringAlignment, u8; to_underlying);
+impl StringAlignment {
+    /// Left align the text.
+    pub const SA_LEFT: Self = Self(0);
+    /// Horizontally center the text.
+    pub const SA_HOR_CENTER: Self = Self(1 << 0);
+    /// Right align the text (must be a single bit).
+    pub const SA_RIGHT: Self = Self(2);
+    /// Mask for horizontal alignment.
+    pub const SA_HOR_MASK: Self = Self(3);
+
+    /// Top align the text.
+    pub const SA_TOP: Self = Self(0);
+    /// Vertically center the text.
+    pub const SA_VERT_CENTER: Self = Self(1 << 2);
+    /// Bottom align the text.
+    pub const SA_BOTTOM: Self = Self(2 << 2);
+    /// Mask for vertical alignment.
+    pub const SA_VERT_MASK: Self = Self(3 << 2);
+
+    /// Force the alignment, i.e. don't swap for RTL languages.
+    pub const SA_FORCE: Self = Self(1 << 4);
+
+    /// Center both horizontally and vertically.
+    pub const SA_CENTER: Self = Self(Self::SA_HOR_CENTER.0 | Self::SA_VERT_CENTER.0);
+
+    /// `self & flag`: whether a flag is set.
+    pub(crate) const fn has_flag(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+
+    /// `self & SA_HOR_MASK`.
+    pub(crate) const fn horizontal(self) -> Self {
+        Self(self.0 & Self::SA_HOR_MASK.0)
+    }
+
+    /// `self & SA_VERT_MASK`.
+    pub(crate) const fn vertical(self) -> Self {
+        Self(self.0 & Self::SA_VERT_MASK.0)
+    }
+
+    /// `self ^ flag`.
+    pub(crate) const fn toggled(self, flag: Self) -> Self {
+        Self(self.0 ^ flag.0)
+    }
+
+    /// `self | flag`.
+    pub(crate) const fn with(self, flag: Self) -> Self {
+        Self(self.0 | flag.0)
+    }
+}
+
+/// `FillRectMode`: define the operation `GfxFillRect` performs.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FillRectMode(u8);
+impl FillRectMode {
+    /// Draw only every second pixel, used for greying-out
+    pub const FILLRECT_CHECKER: Self = Self(1);
+    /// Apply a recolour sprite to the screen content
+    pub const FILLRECT_RECOLOUR: Self = Self(2);
+}
+
+/// What fills an area: a [`FillRectMode`] and the member of
+/// `std::variant<PixelColour, PaletteID>` that goes with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fill {
+    /// `FILLRECT_OPAQUE`: fill the area with a single colour.
+    Opaque(PixelColour),
+    /// `FILLRECT_CHECKER`: draw only every second pixel, used for greying-out.
+    Checker(PixelColour),
+    /// `FILLRECT_RECOLOUR`: apply a recolour sprite to the screen content.
+    Recolour(PaletteID),
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `DrawPixelInfo`: data about how and where to blit pixels.
+    #[derive(Clone, Copy, Debug)]
+    "DrawPixelInfo" ["gfx"] => pub struct DrawPixelInfo {
+        /// The buffer's first pixel.
+        pub dst_ptr: *mut std::ffi::c_void,
+        /// The left of the area.
+        pub left: i32,
+        /// The top of the area.
+        pub top: i32,
+        /// The width of the area.
+        pub width: i32,
+        /// The height of the area.
+        pub height: i32,
+        /// Pixels from row to row.
+        pub pitch: i32,
+        /// The zoom level.
+        pub zoom: ZoomLevel => "ZoomLevel",
+    }
+    /// `SubSprite`: used to only draw a part of the sprite.
+    ///
+    /// Draw the subsprite in the rect (`sprite_x_offset + left`, `sprite_y_offset + top`) to
+    /// (`sprite_x_offset + right`, `sprite_y_offset + bottom`).
+    /// Both corners are included in the drawing area.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "SubSprite" ["gfx"] => pub struct SubSprite {
+        /// The left edge.
+        pub left: i32,
+        /// The top edge.
+        pub top: i32,
+        /// The right edge.
+        pub right: i32,
+        /// The bottom edge.
+        pub bottom: i32,
+    }
+    /// `AnimCursor`: a single sprite of a list of animated cursors.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "AnimCursor" ["gfx"] => pub struct AnimCursor {
+        /// The sprite.
+        pub sprite: CursorID,
+        /// Amount of ticks this sprite will be shown
+        pub display_time: u8,
+    }
+    /// `CursorVars`: collection of variables for cursor-display.
+    ///
+    /// C++ writes the members of the
+    /// mouse's position, wheel and mode in place and reads the others.
+    #[derive(Debug)]
+    "CursorVarsRecord" ["gfx"] => pub struct CursorVarsRecord {
+        /// Logical mouse position
+        pub pos: Cell<Point> => "Point",
+        /// Relative mouse movement in this tick
+        pub delta: Cell<Point> => "Point",
+        /// Mouse wheel movement
+        pub wheel: Cell<i32>,
+        /// Mouse is moving, but cursor is not (used for scrolling)
+        pub fix_at: Cell<bool>,
+        /// 2D wheel scrolling for moving around the map
+        pub wheel_moved: Cell<bool>,
+        /// The vertical scrolling.
+        pub v_wheel: Cell<f32> => "float",
+        /// The horizontal scrolling.
+        pub h_wheel: Cell<f32> => "float",
+        /// Sprites comprising cursor. Only `gfx_func::cursor` changes them.
+        pub sprites: UnsafeCell<NativeVec<CursorSprite>> => "RustVector<CursorSprite>",
+        /// Union of sprite properties: the offset.
+        pub total_offs: Cell<Point> => "Point",
+        /// Union of sprite properties: the size.
+        pub total_size: Cell<Point> => "Point",
+        /// Position of the bounding-box for drawing
+        pub draw_pos: Cell<Point> => "Point",
+        /// Size of the bounding-box for drawing
+        pub draw_size: Cell<Point> => "Point",
+        /// Cursor is visible
+        pub visible: Cell<bool>,
+        /// The rect occupied by the mouse is dirty (redraw)
+        pub dirty: Cell<bool>,
+        /// Mouse inside this window, determines drawing logic
+        pub in_window: Cell<bool>,
+        /// Vehicle chain is dragged
+        pub vehchain: Cell<bool>,
+    }
+}
+
 crate::abi::layouts! {
     fn abi_layout;
-    "DrawPixelInfo" ["blitter"] => DrawPixelInfo { dst_ptr, left, top, width, height, pitch, zoom, };
+    "Colour" ["gfx"] => Colour { r, g, b, a, };
+    "CursorSprite" ["gfx"] => CursorSprite { image, pos };
     "PalSpriteID" ["sprite"] => PalSpriteID { sprite, pal };
     "Palette" ["blitter"] => Palette { palette, first_dirty, count_dirty, };
 }

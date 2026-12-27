@@ -56,8 +56,11 @@ fn goal_question_matrix_matches_original_without_side_effects() {
                 r#type: GoalQuestionType::from_underlying(kind),
                 text: crate::services::ByteSpan::of(b"question"),
             };
-            // The facade's route: the record by address through the export shim.
-            let result = super::openttd_rust_goal_question_abi(&services, 0, &raw const cmd);
+            let result = u8::from(super::cmd_goal_question(
+                &services,
+                crate::command_type::DoCommandFlags::EMPTY,
+                cmd,
+            ));
             actual.push((format!("kind={kind},buttons={buttons}"), result.to_string()));
         }
     }

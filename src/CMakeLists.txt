@@ -1,5 +1,4 @@
 add_subdirectory(script)
-add_subdirectory(settingsgen)
 add_subdirectory(strgen)
 
 if(OPTION_TOOLS_ONLY)
@@ -30,24 +29,8 @@ add_subdirectory(video)
 add_subdirectory(widgets)
 
 add_files(
-    viewport_sprite_sorter_sse4.cpp
-    CONDITION SSE_FOUND
-)
-
-add_files(
-    gfx_layout_icu.cpp
-    gfx_layout_icu.h
-    CONDITION ICU_i18n_FOUND AND HARFBUZZ_FOUND
-)
-
-add_files(
-    screenshot_png.cpp
-    CONDITION PNG_FOUND
-)
-
-add_files(
-    soundloader_opus.cpp
-    CONDITION OpusFile_FOUND
+    gfx_layout_native.cpp
+    CONDITION WIN32
 )
 
 add_files(
@@ -79,8 +62,6 @@ add_files(
     base_media_sounds.h
     base_station_base.h
     bitmap_type.h
-    bmp.cpp
-    bmp.h
     bootstrap_gui.cpp
     bridge.h
     bridge_gui.cpp
@@ -88,7 +69,6 @@ add_files(
     bridge_map.h
     bridge_type.h
     build_vehicle_gui.cpp
-    cachecheck.cpp
     cargo_type.h
     cargopacket.cpp
     cargopacket.h
@@ -118,8 +98,6 @@ add_files(
     console_gui.h
     console_internal.h
     console_type.h
-    cpu.cpp
-    cpu.h
     crashlog.cpp
     crashlog.h
     currency.cpp
@@ -185,12 +163,8 @@ add_files(
     genworld.cpp
     genworld.h
     genworld_gui.cpp
-    gfx.cpp
     gfx_func.h
-    gfx_layout.cpp
     gfx_layout.h
-    gfx_layout_fallback.cpp
-    gfx_layout_fallback.h
     gfx_type.h
     gfxinit.cpp
     goal.cpp
@@ -211,14 +185,11 @@ add_files(
     group_gui.h
     group_type.h
     gui.h
-    heightmap.cpp
     heightmap.h
     help_gui.cpp
     help_gui.h
-    highscore.cpp
     highscore.h
     highscore_gui.cpp
-    hotkeys.cpp
     hotkeys.h
     house.h
     house_type.h
@@ -237,18 +208,29 @@ add_files(
     rust/console_ffi.h
     rust/console_services.cpp
     rust/console_table.h
+    rust/highscore_ffi.h
     rust/news_table.h
     rust/string_sink_ffi.h
+    rust/texteff_ffi.h
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp
+    rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
+    rust/screenshot_ffi.h
+    rust/screenshot_services.cpp
+    rust/screenshot_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
+    rust/viewport_ffi.h
+    rust/rust_window.cpp
+    rust/viewport_services.cpp
+    rust/viewport_table.h
+    rust/window_openers.cpp
+    rust/window_openers_table.h
     rust/clock_ffi.h
-    rust/clock_native.hpp
     rust/clock_registration.hpp
     rust/clock_state.h
     rust/clock_table.h
@@ -285,7 +267,6 @@ add_files(
     misc_cmd.cpp
     misc_cmd.h
     misc_gui.cpp
-    mixer.cpp
     mixer.h
     music_gui.cpp
     newgrf.cpp
@@ -304,7 +285,6 @@ add_files(
     newgrf_badge_gui.h
     newgrf_badge_type.h
     newgrf_callbacks.h
-    newgrf_canal.cpp
     newgrf_canal.h
     newgrf_cargo.cpp
     newgrf_cargo.h
@@ -336,7 +316,6 @@ add_files(
     newgrf_roadstop.h
     newgrf_roadtype.cpp
     newgrf_roadtype.h
-    newgrf_sound.cpp
     newgrf_sound.h
     newgrf_spritegroup.cpp
     newgrf_spritegroup.h
@@ -418,23 +397,16 @@ add_files(
     roadveh_cmd.h
     roadveh_gui.cpp
     safeguards.h
-    screenshot_bmp.cpp
     screenshot_gui.cpp
     screenshot_gui.h
-    screenshot.cpp
     screenshot.h
-    screenshot_type.h
-    screenshot_pcx.cpp
     settingentry_gui.cpp
     settingentry_gui.h
-    settings.cpp
     settings_cmd.h
     settings_func.h
     settings_gui.cpp
     settings_gui.h
     settings_internal.h
-    settings_table.h
-    settings_table.cpp
     settings_type.h
     ship.h
     ship_cmd.cpp
@@ -450,7 +422,6 @@ add_files(
     signs_func.h
     signs_gui.cpp
     signs_type.h
-    slider.cpp
     slider_func.h
     slope_func.h
     slope_type.h
@@ -462,11 +433,6 @@ add_files(
     sound.cpp
     sound_func.h
     sound_type.h
-    soundloader.cpp
-    soundloader_func.h
-    soundloader_type.h
-    soundloader_raw.cpp
-    soundloader_wav.cpp
     source_type.h
     sprite.cpp
     sprite.h
@@ -506,14 +472,12 @@ add_files(
     subsidy_type.h
     survey.cpp
     survey.h
-    terraform_cmd.cpp
     terraform_cmd.h
     terraform_gui.cpp
     terraform_gui.h
     textbuf.cpp
     textbuf_gui.h
     textbuf_type.h
-    texteff.cpp
     texteff.hpp
     textfile_gui.cpp
     textfile_gui.h
@@ -534,11 +498,9 @@ add_files(
     toolbar_gui.cpp
     toolbar_gui.h
     town.h
-    town_cache_snapshot.h
     town_cmd.cpp
     town_cmd.h
     town_gui.cpp
-    town_kdtree.h
     town_map.h
     town_type.h
     townname.cpp
@@ -576,12 +538,8 @@ add_files(
     vehiclelist.cpp
     vehiclelist.h
     vehiclelist_cmd.h
-    viewport.cpp
     viewport_cmd.h
     viewport_func.h
-    viewport_gui.cpp
-    viewport_kdtree.h
-    viewport_sprite_sorter.h
     viewport_type.h
     void_cmd.cpp
     void_map.h

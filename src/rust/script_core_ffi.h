@@ -13,7 +13,6 @@ struct ScriptUnwind;
 
 extern "C" {
 OpenTTDAICore *OPENTTD_RUST_CALL openttd_rust_ai_core();
-uint8_t OPENTTD_RUST_CALL openttd_rust_ai_can_start_new();
 void OPENTTD_RUST_CALL openttd_rust_ai_start_new(ScriptUnwind *unwind, uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_pause(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_unpause(uint8_t company);

@@ -31,6 +31,7 @@ use crate::map_func::World;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_config::GRFBug;
 use crate::newgrf_sound::VehicleSoundEvent;
+use crate::newgrf_sound::play_vehicle_sound;
 use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_vehicle::get_vehicle_callback;
 use crate::random_func;
@@ -558,7 +559,7 @@ pub(crate) fn show_visual_effect(
     }
 
     if sound {
-        (vs.play_vehicle_sound)(this, VehicleSoundEvent::VSE_VISUAL_EFFECT);
+        play_vehicle_sound(vs, this, VehicleSoundEvent::VSE_VISUAL_EFFECT, false);
     }
 }
 

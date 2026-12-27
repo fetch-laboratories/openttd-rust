@@ -5,7 +5,7 @@ add_library(media
 )
 add_library(openttd::media ALIAS media)
 
-if(NOT UNIX OR APPLE)
+if(NOT UNIX)
     return()
 endif()
 

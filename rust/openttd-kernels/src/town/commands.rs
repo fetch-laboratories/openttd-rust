@@ -10,6 +10,7 @@ use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::map_func::Map;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
@@ -38,6 +39,8 @@ use crate::town_type::{
     RATING_BRIBE_DOWN_TO, RATING_BRIBE_MAXIMUM, RATING_BRIBE_UP_STEP, RATING_MAXIMUM,
     RATING_MINIMUM,
 };
+use crate::viewport::kdtree::{self, ItemID};
+use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_classes_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
@@ -54,8 +57,6 @@ crate::abi::service_table! {
         pub invalidate_view: extern "C" fn(u16),
         /// The object table.
         pub objects: *const ObjectServices,
-        /// `_viewport_sign_kdtree.Remove` of the town's sign, where the tree holds it.
-        pub remove_town_sign: extern "C" fn(*mut Town),
         /// The subsidy table.
         pub subsidies: *const crate::subsidy::Services,
     }
@@ -396,7 +397,7 @@ impl<'a> Commands<'a> {
                 statues.set(company);
                 (*t).statues = statues;
             }
-            (self.shared.mark_dirty)(best_position.base());
+            mark_tile_dirty_by_tile(self.shared, best_position);
             w::hit(w::TOWN_COMMAND_STATUE);
         }
         true
@@ -616,7 +617,7 @@ impl<'a> Commands<'a> {
         // The town destructor will delete the other things related to the town.
         if flags.test(DoCommandFlag::Execute) {
             super::spatial::remove(self.shared, super::index(t));
-            (self.s.remove_town_sign)(t);
+            kdtree::remove(ItemID::Town(super::index(t)), &super::sign(t));
             // SAFETY: The live town, which nothing reads after.
             unsafe { super::record::delete_town(t, self.s) };
             w::hit(w::TOWN_COMMAND_DELETE);
@@ -656,22 +657,7 @@ pub(crate) unsafe fn get_mask_of_town_actions(
     // SAFETY: The caller's contract.
     unsafe { Commands::new(s) }.get_mask_of_town_actions(cid, t)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_cargo_goal(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    effect: u8,
-    goal: u32,
-) {
-    let cmd = CmdTownCargoGoal {
-        town_id: TownID::from_base(id),
-        tae: crate::cargotype::TownAcceptanceEffect::from_underlying(effect),
-        goal,
-    };
-    unsafe { cmd_town_cargo_goal(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownCargoGoal`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownCargoGoal {
@@ -680,6 +666,18 @@ pub(crate) struct CmdTownCargoGoal {
     pub goal: u32,
 }
 command_args!(CMD_TOWN_CARGO_GOAL: CmdTownCargoGoal { town_id, tae, goal });
+
+impl PostedCommand for CmdTownCargoGoal {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_cargo_goal(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdTownCargoGoal`: change the cargo goal of a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -731,20 +729,7 @@ pub(crate) unsafe fn set_town_text(t: *mut Town, text: ByteSpan) {
     // SAFETY: The caller's contract.
     unsafe { crate::industrytype::NativeVec::assign(&raw mut (*t).text, text.data, text.size) };
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_text_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    text: ByteSpan,
-) {
-    let cmd = CmdTownSetText {
-        town_id: TownID::from_base(id),
-        text,
-    };
-    unsafe { cmd_town_set_text(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownSetText`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownSetText<T = ByteSpan> {
@@ -752,6 +737,22 @@ pub(crate) struct CmdTownSetText<T = ByteSpan> {
     pub text: T,
 }
 command_args!(CMD_TOWN_SET_TEXT: for<'a> CmdTownSetText<EncodedStr<'a>> { town_id, text });
+
+impl PostedCommand for CmdTownSetText<EncodedStr<'_>> {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let cmd = CmdTownSetText {
+            town_id: self.town_id,
+            text: ByteSpan::of(self.text.0),
+        };
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_set_text(crate::command_post::town_commands(), out.0, flags, cmd) };
+    }
+}
+
 /// `CmdTownSetText`: set a custom text in the town window.
 /// # Safety
 /// Live command tables, native result storage and text bytes for the call.
@@ -776,20 +777,7 @@ pub(crate) unsafe fn cmd_town_set_text(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_growth_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    rate: u16,
-) {
-    let cmd = CmdTownGrowthRate {
-        town_id: TownID::from_base(id),
-        growth_rate: rate,
-    };
-    unsafe { cmd_town_growth_rate(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownGrowthRate`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownGrowthRate {
@@ -797,6 +785,18 @@ pub(crate) struct CmdTownGrowthRate {
     pub growth_rate: u16,
 }
 command_args!(CMD_TOWN_GROWTH_RATE: CmdTownGrowthRate { town_id, growth_rate });
+
+impl PostedCommand for CmdTownGrowthRate {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_growth_rate(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdTownGrowthRate`: change the growth rate of the town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -821,22 +821,7 @@ pub(crate) unsafe fn cmd_town_growth_rate(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_rating_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    company: u8,
-    rating: i16,
-) {
-    let cmd = CmdTownRating {
-        town_id: TownID::from_base(id),
-        company_id: CompanyID::from_base(company),
-        rating,
-    };
-    unsafe { cmd_town_rating(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdTownRating`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownRating {
@@ -845,6 +830,18 @@ pub(crate) struct CmdTownRating {
     pub rating: i16,
 }
 command_args!(CMD_TOWN_RATING: CmdTownRating { town_id, company_id, rating });
+
+impl PostedCommand for CmdTownRating {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_town_rating(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdTownRating`: change the rating of a company in a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -885,23 +882,7 @@ pub(crate) unsafe fn cmd_town_rating(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_expand_command(
-    s: &CommandServices,
-    road: *const crate::road_cmd::CommandContext,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    amount: u32,
-    modes: u8,
-) {
-    let cmd = CmdExpandTown {
-        town_id: TownID::from_base(id),
-        grow_amount: amount,
-        modes: crate::town_type::TownExpandModes::from_base(modes),
-    };
-    unsafe { cmd_expand_town(s, road, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdExpandTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdExpandTown {
@@ -910,23 +891,28 @@ pub(crate) struct CmdExpandTown {
     pub modes: crate::town_type::TownExpandModes,
 }
 command_args!(CMD_EXPAND_TOWN: CmdExpandTown { town_id, grow_amount, modes });
-/// The tables of one posted `CmdExpandTown`, live for the call.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ExpandTownContext {
-    /// The town command table.
-    pub(crate) s: *const CommandServices,
-    /// The road context the town's roads are built with.
-    pub(crate) road: *const crate::road_cmd::CommandContext,
-}
-/// `Command<CMD_EXPAND_TOWN>::Post`.
+
 impl PostedCommand for CmdExpandTown {
-    type Context = ExpandTownContext;
-    #[expect(unsafe_code, reason = "runs the command over its live tables")]
-    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
-        // SAFETY: The context's contract, and `out` is the post's live result.
-        unsafe { cmd_expand_town(&*context.s, context.road, out.0, flags, *self) };
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        crate::road_cmd::with_context(out.1, |road| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_expand_town(
+                    crate::command_post::town_commands(),
+                    road,
+                    out.0,
+                    flags,
+                    *self,
+                );
+            };
+        });
     }
 }
+
 /// `CmdExpandTown`: expand a town (scenario editor only).
 /// # Safety
 /// Live command tables, road context and native result storage for the call.
@@ -963,18 +949,7 @@ pub(crate) unsafe fn cmd_expand_town(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_delete_command(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-) {
-    let cmd = CmdDeleteTown {
-        town_id: TownID::from_base(id),
-    };
-    unsafe { cmd_delete_town(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdDeleteTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDeleteTown {
@@ -982,6 +957,18 @@ pub(crate) struct CmdDeleteTown {
 }
 
 command_args!(CMD_DELETE_TOWN: CmdDeleteTown { town_id });
+
+impl PostedCommand for CmdDeleteTown {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_delete_town(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// `CmdDeleteTown`: delete a town (scenario editor or worldgen only).
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -1003,20 +990,7 @@ pub(crate) unsafe fn cmd_delete_town(
     }
     c.delete_town(out, flags, t);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_action(
-    s: &CommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    id: u16,
-    action: u8,
-) {
-    let cmd = CmdDoTownAction {
-        town_id: TownID::from_base(id),
-        action: TownAction::from_underlying(action),
-    };
-    unsafe { cmd_do_town_action(s, out, DoCommandFlags::from_base(flags), cmd) };
-}
+
 /// Gameplay arguments of `town_cmd.cpp::CmdDoTownAction`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDoTownAction {
@@ -1024,6 +998,18 @@ pub(crate) struct CmdDoTownAction {
     pub action: TownAction,
 }
 command_args!(CMD_DO_TOWN_ACTION: CmdDoTownAction { town_id, action }, location);
+
+impl PostedCommand for CmdDoTownAction {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_do_town_action(crate::command_post::town_commands(), out.0, flags, *self) };
+    }
+}
+
 /// Do a town action (`CmdDoTownAction`). This performs an action such as advertising,
 /// building a statue, funding buildings, but also bribing the town-council.
 /// # Safety
@@ -1247,7 +1233,7 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
     crate::cargo_storage::CargoPacket::invalidate_all_from_source(
         crate::source_type::Source::town(super::index(t)),
     );
-    (unsafe { &*(*s.founding).shared }.screen_dirty)();
+    mark_whole_screen_dirty();
     w::hit(w::TOWN_COMMAND_DESTRUCT);
 }
 /// `Town::PostDestructor`: invalidate the caches that refer to the removed town.
@@ -1302,7 +1288,6 @@ pub(super) mod fixture {
     ) -> &'static CommandServices {
         let shared = leak(Services {
             road_commands,
-            screen_dirty: tables::noop0,
             ..*shared
         });
         let growth = leak(tables::TOWN_LEAVES);

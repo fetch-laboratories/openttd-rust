@@ -13,22 +13,15 @@
 #include "strings_type.h"
 #include "company_type.h"
 #include "settings_type.h"
+#include "rust/highscore_ffi.h"
 
-struct HighScore {
-	std::string name; ///< The name of the company and president.
-	StringID title = INVALID_STRING_ID; ///< NOSAVE, has troubles with changing string-numbers.
-	uint16_t score = 0; ///< The score for this high score. Do NOT change type, will break hs.dat
-};
+/* The table, its file and what fills them are Rust's (highscore.rs). */
 
-using HighScores = std::array<HighScore, 5>; ///< Record 5 high scores
-using HighScoresTable = std::array<HighScores, SP_HIGHSCORE_END>; ///< Record high score for each of the difficulty levels
-extern HighScoresTable _highscore_table;
-
-void SaveToHighScore();
-void LoadFromHighScore();
-int8_t SaveHighScoreValue(const Company *c);
-int8_t SaveHighScoreValueNetwork();
-StringID EndGameGetPerformanceTitleFromValue(uint value);
+/** Save HighScore table to file */
+inline void SaveToHighScore() { openttd_rust_highscore_save(); }
+/** Initialize the highscore table to 0 and if any file exists, load in values */
+inline void LoadFromHighScore() { openttd_rust_highscore_load(); }
+inline StringID EndGameGetPerformanceTitleFromValue(uint value) { return StringID{openttd_rust_highscore_performance_title(value)}; }
 void ShowHighscoreTable(int difficulty = SP_CUSTOM, int8_t rank = -1);
 
 #endif /* HIGHSCORE_H */

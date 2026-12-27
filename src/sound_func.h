@@ -11,15 +11,12 @@
 #define SOUND_FUNC_H
 
 #include "sound_type.h"
-#include "vehicle_type.h"
 #include "tile_type.h"
 
 void ChangeSoundSet(int index);
 
 void SndPlayTileFx(SoundID sound, TileIndex tile);
-void SndPlayVehicleFx(SoundID sound, const Vehicle *v);
 void SndPlayFx(SoundID sound);
-void SndCopyToPool();
 
 void SndClickBeep();
 void SndConfirmBeep();

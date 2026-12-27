@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
 use super::{CommonServices, vehicle_set};
 use crate::cargo_type::CargoType;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
 use crate::economy_type::{ExpensesType, Price};
@@ -11,6 +12,7 @@ use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::services::CommandCost;
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::table::strings::{
@@ -25,7 +27,6 @@ use crate::vehicle_type::VehicleType;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
 
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Capacity {
     pub total: u32,
@@ -424,6 +425,28 @@ command_args!(CMD_REFIT_VEHICLE: CmdRefitVehicle {
     veh_id, new_cargo_type, new_subtype, auto_refit, only_this, num_vehicles,
 }, location -> (u32, u16, crate::cargo_type::CargoArray));
 
+impl PostedCommand for CmdRefitVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let refit = with_costs(out.1, |[temporary]| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_refit_vehicle(
+                    crate::command_post::vehicle_build().refit,
+                    out.0,
+                    temporary.0,
+                    flags,
+                    *self,
+                )
+            }
+        });
+        (refit.total, refit.mail, refit.cargo)
+    }
+}
+
 /// `CmdRefitVehicle`: refits a vehicle to the specified cargo type.
 ///
 /// # Safety
@@ -598,45 +621,6 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
     }
     result
-}
-/// # Safety
-/// As `cmd_refit_vehicle`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_refit(
-    s: &Services,
-    cost: *mut CommandCost,
-    temp: *mut CommandCost,
-    flags: u16,
-    id: u32,
-    cargo: u8,
-    subtype: u8,
-    automatic: bool,
-    only: bool,
-    count: u8,
-) -> Capacity {
-    unsafe {
-        cmd_refit_vehicle(
-            s,
-            cost,
-            temp,
-            DoCommandFlags::from_base(flags),
-            CmdRefitVehicle {
-                veh_id: VehicleID::from_base(id),
-                new_cargo_type: CargoType::from_base(cargo),
-                new_subtype: subtype,
-                auto_refit: automatic,
-                only_this: only,
-                num_vehicles: count,
-            },
-        )
-    }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleRefitCapacity" ["probe"] => Capacity {
-        total, mail, cargo,
-    };
 }
 
 #[cfg(test)]

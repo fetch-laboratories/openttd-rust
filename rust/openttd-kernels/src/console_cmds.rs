@@ -5,26 +5,109 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Implementation of the console hooks (`console_cmds.cpp`): the commands that work on the
-//! console, debug output and the `NewGRF` profiler. The others are C++'s, which
+//! Implementation of the console hooks (`console_cmds.cpp`): all commands and aliases but the
+//! 19 commands of the network game and the content service, which stay C++ until #730 and which
 //! `IConsoleStdLibRegister` registers.
 //!
 //! A command gets no arguments when it is asked for its help, else its own name and what follows
-//! it. It returns whether it understood them.
+//! it. It returns whether it understood them. It runs under the game-state mutex, also while a map
+//! is generated, and holds no borrow of game state over a print, which can reach the network.
 
 use crate::byte_strings::{native_str_equals_ignore_case, native_str_starts_with_ignore_case};
+use crate::command_post::{network_server, networking};
+use crate::console::IConsoleCmdProc::{Rust, RustCaller};
 use crate::console::{
-    self, ConsoleHookResult, IConsoleCmdProc, Services, Threw, alias_get, cmd_get,
+    self, ConsoleHookResult, IConsoleCmdProc, IConsoleHook, Threw, alias_get, cmd_get, services,
 };
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEBUG, CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO, CC_WARNING};
 use crate::debug::{Bytes, format};
-use crate::gfx_type::TextColour;
+use crate::fontcache;
+use crate::gfx_type::{FontSize, FontSizes, TextColour, font_size_to_name};
 use crate::newgrf::{GRFFile, grf_file_at, grf_files_size};
 use crate::newgrf_profiling::{self as profiling, Selection, grf_file, printed_grfid};
+use crate::openttd::GameMode;
+use crate::script_instance::{Raised, ScriptUnwind};
+use crate::session::game_mode;
+use crate::settings_type::settings_client;
 use crate::stdio::FileHandle;
 use crate::timer_game_common::ConsoleException;
+use crate::window_type::{WindowClass, WindowNumber};
 use openttd_core::string_consumer::StringConsumer;
+
+mod ai;
+mod dump_info;
+mod files;
+mod game;
+mod scripts;
+#[cfg(test)]
+mod tests;
+
+/// Print the help of a command, whose lines are texts of their own. Returns true, as the command
+/// then does.
+fn help(lines: &[&str]) -> bool {
+    for line in lines {
+        iconsole_print(CC_HELP, line.as_bytes());
+    }
+    true
+}
+
+/// Run `body`, which can raise a script's exception, with the slot of the command: both are the
+/// `std::exception_ptr` of the C++ frame that rethrows.
+fn unwinding<T>(
+    exception: *mut ConsoleException,
+    body: impl FnOnce(*mut ScriptUnwind) -> Result<T, Raised>,
+) -> Result<T, Threw> {
+    body(exception.cast()).map_err(|Raised| Threw)
+}
+
+/****************
+ * command hooks
+ ****************/
+
+/// `ConHookNoNetwork`: check whether we are in singleplayer mode. Allows when no network is
+/// active.
+extern "C" fn con_hook_no_network(echo: bool) -> ConsoleHookResult {
+    if networking() {
+        if echo {
+            iconsole_print(CC_ERROR, b"This command is forbidden in multiplayer.");
+        }
+        return ConsoleHookResult::CHR_DISALLOW;
+    }
+    ConsoleHookResult::CHR_ALLOW
+}
+
+/// `ConHookServerOrNoNetwork`: check if are either in singleplayer or a server. Allows iff we are
+/// either in singleplayer or a server.
+extern "C" fn con_hook_server_or_no_network(echo: bool) -> ConsoleHookResult {
+    if networking() && !network_server() {
+        if echo {
+            iconsole_print(
+                CC_ERROR,
+                b"This command is only available to a network server.",
+            );
+        }
+        return ConsoleHookResult::CHR_DISALLOW;
+    }
+    ConsoleHookResult::CHR_ALLOW
+}
+
+/// `ConHookNewGRFDeveloperTool`.
+extern "C" fn con_hook_newgrf_developer_tool(echo: bool) -> ConsoleHookResult {
+    if settings_client().gui.newgrf_developer_tools.get() {
+        if game_mode() == GameMode::GM_MENU {
+            if echo {
+                iconsole_print(
+                    CC_ERROR,
+                    b"This command is only available in-game and in the editor.",
+                );
+            }
+            return ConsoleHookResult::CHR_DISALLOW;
+        }
+        return con_hook_no_network(echo);
+    }
+    ConsoleHookResult::CHR_HIDE
+}
 
 /// `std::string::find(needle) != npos`.
 fn contains(name: &[u8], needle: &[u8]) -> bool {
@@ -429,23 +512,402 @@ fn start_profilers(ticks: Option<&[u8]>) {
     }
 }
 
-/// The part of `IConsoleStdLibRegister` that registers this module's commands.
-pub(crate) fn iconsole_std_lib_register(services: &Services) {
-    let register = |name: &[u8], proc, hook| {
-        console::cmd_register(name, IConsoleCmdProc::Rust(proc), hook);
-    };
-    console::cmd_register(b"help", IConsoleCmdProc::RustCaller(con_help), None);
-    register(b"debug_level", con_debug_level, None);
-    register(b"info_cmd", con_info_cmd, None);
-    register(b"list_cmds", con_list_commands, None);
-    register(b"list_aliases", con_list_aliases, None);
-    register(b"script", con_script, None);
-    register(b"alias", con_alias, None);
+/// `ConClearBuffer`.
+fn con_clear_buffer(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&["Clear the console buffer. Usage: 'clear'."]);
+    }
 
-    /* NewGRF development stuff */
-    register(
+    (services().clear_buffer)();
+    crate::window_func::set_window_dirty(WindowClass::WC_CONSOLE, WindowNumber::from_base(0));
+    true
+}
+
+/// `ConEcho`.
+fn con_echo(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&["Print back the first argument to the console. Usage: 'echo <arg>'."]);
+    }
+
+    let &[_, text, ..] = argv else {
+        return false;
+    };
+    iconsole_print(CC_DEFAULT, text);
+    true
+}
+
+/// `ConEchoC`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a colour below `TC_END` fits the uint16_t of a TextColour"
+)]
+fn con_echo_c(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&[
+            "Print back the first argument to the console in a given colour. Usage: 'echoc <colour> <arg2>'.",
+        ]);
+    }
+
+    let &[_, colour, text, ..] = argv else {
+        return false;
+    };
+
+    let begin = u32::from(TextColour::TC_BEGIN.to_underlying());
+    let end = u32::from(TextColour::TC_END.to_underlying());
+    let colour = game::parse_uint(colour, 10).filter(|colour| (begin..end).contains(colour));
+    let Some(colour) = colour else {
+        iconsole_print!(
+            CC_ERROR,
+            "The colour must be a number between {} and {}.",
+            begin,
+            end - 1
+        );
+        return true;
+    };
+
+    iconsole_print(TextColour::from_underlying(colour as u16), text);
+    true
+}
+
+/// `SetFont`: change the font of a size: `font` is the name of the font, or path to the font, and
+/// `size` the (requested) size of the font.
+fn set_font(fontsize: FontSize, font: &[u8], size: u32) {
+    if !fontcache::set_font(fontsize, font, size) {
+        return;
+    }
+
+    crate::afterload::sequence::update_all_virt_coords(crate::services_assert::shared());
+    crate::settings_table::reinit_all_windows(true);
+
+    if crate::openttd::save_config() {
+        crate::settings::config::save_to_config();
+    }
+}
+
+/// The name and the size that `GetFontCacheSubSetting(fs)` requests.
+#[expect(unsafe_code, reason = "a copy of the serialized settings")]
+fn font_setting(fs: FontSize) -> (Vec<u8>, u32) {
+    let setting = fontcache::get_font_cache_sub_setting(fs);
+    // SAFETY: The settings are a static under the game-state mutex; the borrow ends with the copy.
+    unsafe { ((*setting).font.to_vec(), (*setting).size) }
+}
+
+/// `ConFont`.
+fn con_font(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&[
+            "Manage the fonts configuration.",
+            "Usage 'font'.",
+            "  Print out the fonts configuration.",
+            "  The \"Currently active\" configuration is the one actually in effect (after interface scaling and replacing unavailable fonts).",
+            "  The \"Requested\" configuration is the one requested via console command or config file.",
+            "Usage 'font [medium|small|large|mono] [<font name>] [<size>]'.",
+            "  Change the configuration for a font.",
+            "  Omitting an argument will keep the current value.",
+            "  Set <font name> to \"\" for the default font. Note that <size> has no effect if the default font is in use, and fixed defaults are used instead.",
+            "  If the sprite font is enabled in Game Options, it is used instead of the default font.",
+            "  The <size> is automatically multiplied by the current interface scaling.",
+        ]);
+    }
+
+    /* First argument must be a FontSize. */
+    let argfs = match argv.get(1) {
+        Some(name) => {
+            let named = |fs: &FontSize| {
+                native_str_equals_ignore_case(name, font_size_to_name(*fs).as_bytes())
+            };
+            let Some(argfs) = FontSizes::ALL.iter().find(named) else {
+                return false;
+            };
+            Some(argfs)
+        }
+        None => None,
+    };
+
+    if let (Some(argfs), Some(mut arguments @ [first, ..])) = (argfs, argv.get(2..)) {
+        let (setting_font, mut size) = font_setting(argfs);
+        let mut font = setting_font.as_slice();
+        /* For <name> we want a string. */
+
+        if game::parse_uint(first, 10).is_none() {
+            font = first;
+            arguments = &arguments[1..];
+        }
+
+        /* For <size> we want a number. */
+        if let Some(v) = arguments.first().and_then(|arg| game::parse_uint(arg, 10)) {
+            size = v;
+        }
+
+        set_font(argfs, font, size);
+    }
+
+    for fs in FontSizes::ALL.iter() {
+        /* Make sure all non sprite fonts are loaded. */
+        if !font_setting(fs).0.is_empty() && fontcache::is_built_in_font(fs) {
+            fontcache::load_font_caches(FontSizes::from_element(fs));
+        }
+        iconsole_print!(CC_DEFAULT, "{} font:", font_size_to_name(fs));
+        iconsole_print!(
+            CC_DEFAULT,
+            "Currently active: \"{}\", size {}",
+            Bytes(&fontcache::get_font_name(fs)),
+            fontcache::get_font_size(fs)
+        );
+        let (font, size) = font_setting(fs);
+        iconsole_print!(CC_DEFAULT, "Requested: \"{}\", size {}", Bytes(&font), size);
+    }
+
+    true
+}
+
+/// `ConSetting`.
+fn con_setting(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&[
+            "Change setting for all clients. Usage: 'setting <name> [<value>]'.",
+            "Omitting <value> will print out the current value of the setting.",
+        ]);
+    }
+
+    get_or_set_setting(argv, false)
+}
+
+/// `ConSettingNewgame`.
+fn con_setting_newgame(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&[
+            "Change setting for the next game. Usage: 'setting_newgame <name> [<value>]'.",
+            "Omitting <value> will print out the current value of the setting.",
+        ]);
+    }
+
+    get_or_set_setting(argv, true)
+}
+
+/// Print the setting that `argv` names, or give it the value that follows the name.
+/// `force_newgame` forces the newgame settings.
+fn get_or_set_setting(argv: &[&[u8]], force_newgame: bool) -> bool {
+    match argv {
+        [_, name] => crate::settings::iconsole_get_setting(name, force_newgame),
+        [_, name, value] => crate::settings::iconsole_set_setting(name, value, force_newgame),
+        _ => return false,
+    }
+
+    true
+}
+
+/// `ConListSettings`.
+fn con_list_settings(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&["List settings. Usage: 'list_settings [<pre-filter>]'."]);
+    }
+
+    if argv.len() > 2 {
+        return false;
+    }
+
+    crate::settings::iconsole_list_settings(argv.get(1).copied().unwrap_or_default());
+    true
+}
+
+/// `ConGamelogPrint`.
+fn con_gamelog_print(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&[
+            "Print logged fundamental changes to the game since the start. Usage: 'gamelog'.",
+        ]);
+    }
+
+    crate::gamelog::print_console();
+    true
+}
+
+/// `ConFramerate`.
+fn con_framerate(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&["Show frame rate and game speed information."]);
+    }
+
+    crate::framerate_type::con_print_framerate();
+    true
+}
+
+/// `ConFramerateWindow`.
+fn con_framerate_window(argv: &[&[u8]]) -> bool {
+    if argv.is_empty() {
+        return help(&["Open the frame rate window."]);
+    }
+
+    if services().network_dedicated() {
+        iconsole_print(
+            CC_ERROR,
+            b"Can not open frame rate window on a dedicated server.",
+        );
+        return false;
+    }
+
+    crate::framerate_type::show_framerate_window();
+    true
+}
+
+/*******************************
+ * console command registration
+ *******************************/
+
+/// A command: its name, its process and its hook.
+type CommandRow = (&'static [u8], IConsoleCmdProc, Option<IConsoleHook>);
+
+/// The commands of `IConsoleStdLibRegister` that are Rust's.
+const COMMANDS: [CommandRow; 64] = [
+    (b"help", RustCaller(con_help), None),
+    (b"debug_level", Rust(con_debug_level), None),
+    (b"info_cmd", Rust(con_info_cmd), None),
+    (b"list_cmds", Rust(con_list_commands), None),
+    (b"list_aliases", Rust(con_list_aliases), None),
+    (b"script", Rust(con_script), None),
+    (b"alias", Rust(con_alias), None),
+    (
         b"newgrf_profile",
-        con_newgrf_profile,
-        Some(services.newgrf_developer_tool_hook),
-    );
+        Rust(con_newgrf_profile),
+        Some(con_hook_newgrf_developer_tool),
+    ),
+    (b"echo", Rust(con_echo), None),
+    (b"echoc", Rust(con_echo_c), None),
+    (b"exec", RustCaller(scripts::con_exec), None),
+    (b"schedule", Rust(scripts::con_schedule), None),
+    (b"exit", Rust(game::con_exit), None),
+    (b"part", Rust(game::con_part), None),
+    (b"newgame", Rust(game::con_new_game), None),
+    (b"restart", Rust(game::con_restart), None),
+    (b"reload", Rust(game::con_reload), None),
+    (b"getseed", Rust(game::con_get_seed), None),
+    (b"getdate", Rust(game::con_get_date), None),
+    (b"getsysdate", Rust(game::con_get_sys_date), None),
+    (b"quit", Rust(game::con_exit), None),
+    (
+        b"resetengines",
+        Rust(game::con_reset_engines),
+        Some(con_hook_no_network),
+    ),
+    (
+        b"reset_enginepool",
+        Rust(game::con_reset_engine_pool),
+        Some(con_hook_no_network),
+    ),
+    (b"return", Rust(scripts::con_return), None),
+    (b"screenshot", Rust(game::con_screen_shot), None),
+    (b"zoomto", Rust(game::con_zoom_to_level), None),
+    (b"scrollto", Rust(game::con_scroll_to_tile), None),
+    (b"load", Rust(files::con_load), None),
+    (b"load_save", Rust(files::con_load), None),
+    (b"load_scenario", Rust(files::con_load_scenario), None),
+    (b"load_heightmap", Rust(files::con_load_heightmap), None),
+    (b"rm", Rust(files::con_remove), None),
+    (b"save", Rust(files::con_save), None),
+    (b"saveconfig", Rust(files::con_save_config), None),
+    (b"ls", Rust(files::con_list_files), None),
+    (b"list_saves", Rust(files::con_list_files), None),
+    (b"list_scenarios", Rust(files::con_list_scenarios), None),
+    (b"list_heightmaps", Rust(files::con_list_heightmaps), None),
+    (b"cd", Rust(files::con_change_directory), None),
+    (b"pwd", Rust(files::con_print_working_directory), None),
+    (b"clear", Rust(con_clear_buffer), None),
+    (b"font", Rust(con_font), None),
+    (b"setting", Rust(con_setting), None),
+    (b"setting_newgame", Rust(con_setting_newgame), None),
+    (b"list_settings", Rust(con_list_settings), None),
+    (b"gamelog", Rust(con_gamelog_print), None),
+    (b"rescan_newgrf", Rust(game::con_rescan_newgrf), None),
+    (b"list_dirs", Rust(files::con_list_dirs), None),
+    (b"list_ai_libs", Rust(ai::con_list_ai_libs), None),
+    (b"list_ai", Rust(ai::con_list_ai), None),
+    (b"reload_ai", RustCaller(ai::con_reload_ai), None),
+    (b"rescan_ai", RustCaller(ai::con_rescan_ai), None),
+    (b"start_ai", RustCaller(ai::con_start_ai), None),
+    (b"stop_ai", Rust(ai::con_stop_ai), None),
+    (b"list_game", Rust(ai::con_list_game), None),
+    (b"list_game_libs", Rust(ai::con_list_game_libs), None),
+    (b"rescan_game", RustCaller(ai::con_rescan_game), None),
+    (b"companies", Rust(game::con_companies), None),
+    /* networking functions */
+    (
+        b"pause",
+        Rust(game::con_pause_game),
+        Some(con_hook_server_or_no_network),
+    ),
+    (
+        b"unpause",
+        Rust(game::con_unpause_game),
+        Some(con_hook_server_or_no_network),
+    ),
+    /* debugging stuff */
+    (b"fps", Rust(con_framerate), None),
+    (b"fps_wnd", Rust(con_framerate_window), None),
+    /* NewGRF development stuff */
+    (
+        b"reload_newgrfs",
+        RustCaller(game::con_newgrf_reload),
+        Some(con_hook_newgrf_developer_tool),
+    ),
+    (b"dump_info", Rust(dump_info::con_dump_info), None),
+];
+
+/// The aliases of `IConsoleStdLibRegister`, and the command lines they stand for. Some are of
+/// commands that are C++'s.
+const ALIASES: [(&[u8], &[u8]); 32] = [
+    (b"dir", b"ls"),
+    (b"del", b"rm %+"),
+    (b"newmap", b"newgame"),
+    (b"patch", b"setting %+"),
+    (b"set", b"setting %+"),
+    (b"set_newgame", b"setting_newgame %+"),
+    (b"list_patches", b"list_settings %+"),
+    (b"developer", b"setting developer %+"),
+    (b"players", b"companies"),
+    /*** Networking commands ***/
+    (b"say_player", b"say_company %+"),
+    (b"info", b"server_info"),
+    (b"spectate", b"join 255"),
+    (b"clean_company", b"reset_company %A"),
+    (b"ak", b"authorized_key %+"),
+    (b"net_frame_freq", b"setting frame_freq %+"),
+    (b"net_sync_freq", b"setting sync_freq %+"),
+    (b"server_pw", b"setting server_password %+"),
+    (b"server_password", b"setting server_password %+"),
+    (b"rcon_pw", b"setting rcon_password %+"),
+    (b"rcon_password", b"setting rcon_password %+"),
+    (b"name", b"setting client_name %+"),
+    (b"server_name", b"setting server_name %+"),
+    (b"server_port", b"setting server_port %+"),
+    (b"max_clients", b"setting max_clients %+"),
+    (b"max_companies", b"setting max_companies %+"),
+    (b"max_join_time", b"setting max_join_time %+"),
+    (b"pause_on_join", b"setting pause_on_join %+"),
+    (b"autoclean_companies", b"setting autoclean_companies %+"),
+    (b"autoclean_protected", b"setting autoclean_protected %+"),
+    (b"restart_game_year", b"setting restart_game_year %+"),
+    (b"min_players", b"setting min_active_clients %+"),
+    (b"reload_cfg", b"setting reload_cfg %+"),
+];
+
+/// `IConsoleStdLibRegister`: register the commands and aliases, but for the commands that C++ keeps
+/// (`std_lib_register`), and the timer of `schedule`.
+pub(crate) fn iconsole_std_lib_register() {
+    for (name, proc, hook) in COMMANDS {
+        console::cmd_register(name, proc, hook);
+    }
+    for (name, cmd) in ALIASES {
+        console::alias_register(name, cmd);
+    }
+
+    /* debugging stuff */
+    #[cfg(feature = "native-debug")]
+    {
+        console::cmd_register(b"resettile", Rust(game::con_reset_tile), None);
+        console::alias_register(b"dbg_echo", b"echo %A; echo %B");
+        console::alias_register(b"dbg_echo2", b"echo %!");
+    }
+
+    scripts::SCHEDULED_MONTHLY_TIMER.register_calendar();
 }

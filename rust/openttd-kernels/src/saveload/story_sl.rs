@@ -111,7 +111,7 @@ impl RustChunkHandler for StpeChunkHandler {
         let slt = sl_compat_table_header(services, &description, &STORY_PAGE_ELEMENTS_SL_COMPAT)?;
 
         let mut max_sort_value = 0;
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let s = STORY_PAGE_ELEMENT_POOL
                 .allocate_at(
                     StoryPageElementID::from_base(index as u16),
@@ -211,7 +211,7 @@ impl RustChunkHandler for StpaChunkHandler {
         let slt = sl_compat_table_header(services, &description, &STORY_PAGES_SL_COMPAT)?;
 
         let mut max_sort_value = 0;
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let s = STORY_PAGE_POOL
                 .allocate_at(StoryPageID::from_base(index as u16), StoryPage::new)
                 .map_err(corrupt)?;

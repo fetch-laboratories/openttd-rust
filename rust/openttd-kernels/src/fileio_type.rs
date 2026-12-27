@@ -53,13 +53,17 @@ impl DetailedFileType {
 /// Native `SaveLoadOperation : uint8_t`: operation performed on the file. Every underlying
 /// byte remains valid.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SaveLoadOperation(u8);
 impl SaveLoadOperation {
+    /// Load file for checking and/or preview.
+    pub(crate) const SLO_CHECK: Self = Self(0);
     /// File is being loaded.
     pub(crate) const SLO_LOAD: Self = Self(1);
     /// File is being saved.
     pub(crate) const SLO_SAVE: Self = Self(2);
+    /// Unknown file operation.
+    pub(crate) const SLO_INVALID: Self = Self(3);
 }
 
 /// `FiosType`: elements of a file system that are recognized.
@@ -85,6 +89,7 @@ impl FiosType {
     }
 
     /// `FIOS_TYPE_DRIVE`.
+    #[cfg(any(windows, test))]
     pub(crate) const FIOS_TYPE_DRIVE: Self =
         Self::new(AbstractFileType::FT_NONE, DetailedFileType::DFT_FIOS_DRIVE);
     /// `FIOS_TYPE_PARENT`.
@@ -137,6 +142,7 @@ impl FiosType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Subdirectory(u8);
+crate::enum_type::impl_underlying!(Subdirectory, u8; to_underlying);
 impl Subdirectory {
     /// Base directory for all subdirectories
     pub const BASE_DIR: Self = Self(0);

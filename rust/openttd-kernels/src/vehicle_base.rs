@@ -29,7 +29,8 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::Direction;
 use crate::economy_type::ExpensesType;
 use crate::engine_type::EngineID;
-use crate::gfx_type::{PalSpriteID, SpriteID};
+use crate::geometry_type::Rect;
+use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
 use crate::raw_field::{read_field, record_accessors, write_field};
@@ -40,7 +41,7 @@ use crate::texteff::TextEffectID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
-use crate::vehicle_type::{VehicleID, VehicleRandomTriggers, VehicleType};
+use crate::vehicle_type::{EngineImageType, VehicleID, VehicleRandomTriggers, VehicleType};
 
 /// Logical length of the tile in any `DiagDirection` used in vehicle movement.
 pub const TILE_AXIAL_DISTANCE: u32 = 192;
@@ -394,16 +395,57 @@ pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
     kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD
 }
 
-/// `VehicleSpriteSeq`: sprite sequence for a vehicle part.
+/// `VehicleSpriteSeq`: sprite sequence for a vehicle part. Only the first `count` entries are in
+/// use; the others keep what they last held.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct VehicleSpriteSeq {
     pub seq: [PalSpriteID; 8],
     pub count: u32,
 }
+impl PartialEq for VehicleSpriteSeq {
+    /// `VehicleSpriteSeq::operator==`, which compares the entries in use.
+    fn eq(&self, other: &Self) -> bool {
+        self.seq[..self.count as usize] == other.seq[..other.count as usize]
+    }
+}
+impl Eq for VehicleSpriteSeq {}
 impl VehicleSpriteSeq {
+    /// `VehicleSpriteSeq{}`.
+    pub(crate) const EMPTY: Self = Self {
+        seq: [PalSpriteID { sprite: 0, pal: 0 }; 8],
+        count: 0,
+    };
+    /// `VehicleSpriteSeq::IsValid`: check whether the sequence contains any sprites.
+    pub(crate) const fn is_valid(&self) -> bool {
+        self.count != 0
+    }
+    /// `VehicleSpriteSeq::Clear`: clear all information.
+    pub(crate) const fn clear(&mut self) {
+        self.count = 0;
+    }
+    /// Store the count and the entries in use to a C++ caller's sequence, which may be
+    /// uninitialised, as the original's lookups leave the other entries.
+    ///
+    /// # Safety
+    /// `result` is writable.
+    #[expect(unsafe_code, reason = "stores to the caller's sequence")]
+    pub(crate) unsafe fn store(&self, result: *mut Self) {
+        // SAFETY: The caller's contract; the stores form no reference.
+        unsafe {
+            for (i, entry) in self.seq[..self.count as usize].iter().enumerate() {
+                (&raw mut (*result).seq[i]).write(*entry);
+            }
+            (&raw mut (*result).count).write(self.count);
+        }
+    }
+    /// `seq[count] = {sprite, pal}; count++`, of a sequence with a free entry.
+    pub(crate) fn push(&mut self, sprite: SpriteID, pal: PaletteID) {
+        self.seq[self.count as usize] = PalSpriteID { sprite, pal };
+        self.count += 1;
+    }
     /// `VehicleSpriteSeq::Set`: assign a single sprite to the sequence.
-    fn set(&mut self, sprite: SpriteID) {
+    pub(crate) fn set(&mut self, sprite: SpriteID) {
         self.count = 1;
         self.seq[0].sprite = sprite;
         self.seq[0].pal = 0;
@@ -418,6 +460,58 @@ impl VehicleSpriteSeq {
         }
     }
 }
+/// `Vehicle::GetImage`: gets the sprite to show for the given direction. `direction` is the
+/// direction the vehicle is facing, `image_type` the visualisation context and `result` the
+/// vehicle sprite sequence. The virtual of each vehicle type; that of the others clears the
+/// sequence.
+pub(crate) fn get_image(
+    s: &crate::newgrf_vehicle::Services,
+    v: crate::vehicle::VehicleRef,
+    direction: Direction,
+    image_type: EngineImageType,
+    result: &mut VehicleSpriteSeq,
+) {
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => crate::train::get_image(s, v, direction, image_type, result),
+        VehicleType::VEH_ROAD => crate::road::get_image(s, v, direction, image_type, result),
+        VehicleType::VEH_SHIP => {
+            crate::ship_control::get_image(s, v, direction, image_type, result);
+        }
+        VehicleType::VEH_AIRCRAFT => {
+            crate::aircraft::get_image(s, v, direction, image_type, result);
+        }
+        _ => result.clear(),
+    }
+}
+
+/// `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
+#[expect(unsafe_code, reason = "borrows the live record's sequence")]
+pub(crate) fn update_image(s: &crate::newgrf_vehicle::Services, v: crate::vehicle::VehicleRef) {
+    // SAFETY: The live record's sequence, which no lookup reads: a resolver reaches the record
+    // by field-sized loads and stores of its other fields.
+    let result = unsafe { &mut (*v.0.as_ptr()).sprite_seq };
+    get_image(s, v, v.direction(), EngineImageType::EIT_ON_MAP, result);
+}
+
+/// `Vehicle::GetImage`, for the C++ drawing.
+///
+/// # Safety
+/// `result` is writable, and may be uninitialised.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_get_image(
+    s: &crate::newgrf_vehicle::Services,
+    v: crate::vehicle::VehicleRef,
+    direction: Direction,
+    image_type: EngineImageType,
+    result: *mut VehicleSpriteSeq,
+) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_image(s, v, direction, image_type, &mut seq);
+    // SAFETY: The caller's contract.
+    unsafe { seq.store(result) };
+}
+
 /// Opaque native `Vehicle` shell: pool identity, virtual operations and unmoved fields.
 #[repr(C)]
 pub struct OpenTTDVehicleShell {
@@ -493,7 +587,7 @@ pub(crate) unsafe fn next_vehicle(
 
 /// The vehicle pool of the shared table, read in place.
 #[expect(unsafe_code, reason = "the shared table's process-lifetime descriptor")]
-fn pool(shared: &crate::services::Services) -> Pool {
+pub(crate) fn pool(shared: &crate::services::Services) -> Pool {
     // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
     unsafe { Pool::from_descriptor(*shared.vehicle_pool) }
 }
@@ -540,19 +634,10 @@ pub(crate) fn reset_vehicle_colour_map(pool: &Pool) {
     }
 }
 
-/// [`reset_vehicle_colour_map`] for the native `ResetVehicleColourMap`.
-#[expect(unsafe_code, reason = "the native export of the pool walk")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_reset_colour_map(
-    s: &crate::vehicle::scheduler::SchedulerServices,
-) {
-    reset_vehicle_colour_map(&s.pool());
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// Cached often queried (`NewGRF`) values.
-    #[derive(Default)]
+    #[derive(Clone, Copy, Default, PartialEq, Eq)]
     "NewGRFCache" ["vehicle"] => pub struct NewGRFCache {
         /* Values calculated when they are requested for the first time after invalidating the NewGRF cache. */
         /// Cache for `NewGRF` var 40.
@@ -729,12 +814,18 @@ crate::abi::shared_records! {
         pub trip_occupancy: i8,
         /// `VehicleCache::cached_vis_effect`: visual effect to show (see `VisualEffect`).
         pub cached_vis_effect: u8,
+        /// NOSAVE `Vehicle::coord`: graphical bounding box of the vehicle, i.e. what to redraw on
+        /// moves. The shell's constructor stores `INVALID_COORD` to `left`.
+        pub coord: Rect => "Rect",
         /// `Vehicle::name`: name of vehicle.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
         /// NOSAVE `Vehicle::sprite_cache.sprite_seq`: vehicle appearance.
         pub sprite_seq: VehicleSpriteSeq => "VehicleSpriteSeq",
     }
 }
+
+/// `INVALID_COORD`: sentinel for an invalid coordinate.
+pub(crate) const INVALID_COORD: i32 = 0x7fff_ffff;
 
 /// A new state for a record to own, or null when its vehicle type has none.
 fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
@@ -855,6 +946,7 @@ impl VehicleRecord {
             cargo_subtype: 0,
             trip_occupancy: 0,
             cached_vis_effect: 0,
+            coord: Rect::default(),
             name: NativeVec::from_vec(Vec::new()),
             sprite_seq: new_sprite_seq(kind),
         }));
@@ -1510,6 +1602,8 @@ impl crate::vehicle::VehicleRef {
         both dest_tile, set_dest_tile: TileIndex;
         /// `Vehicle::motion_counter`: counter to occasionally play a vehicle sound.
         both motion_counter, set_motion_counter: u32;
+        /// `Vehicle::coord`: graphical bounding box of the vehicle.
+        both coord, set_coord: Rect;
         both x_pos, set_x_pos: i32;
         both y_pos, set_y_pos: i32;
         both z_pos, set_z_pos: i32;
@@ -1599,6 +1693,8 @@ impl crate::vehicle::VehicleRef {
         both trip_occupancy, set_trip_occupancy: i8;
         /// `Vehicle::vcache.cached_vis_effect`: the visual effect to show.
         both cached_vis_effect, set_cached_vis_effect: u8;
+        /// `v->sprite_cache.sprite_seq`.
+        both sprite_seq, store_sprite_seq: VehicleSpriteSeq;
     }
 }
 
@@ -1660,6 +1756,12 @@ impl crate::vehicle::VehicleRef {
         // SAFETY: The live record's field, stored in place.
         unsafe { (*self.0.as_ptr()).sprite_seq.seq[0].sprite = sprite };
     }
+    /// `v->cargo.StoredCount()`.
+    #[expect(unsafe_code, reason = "reads the live record's cargo list")]
+    pub(crate) fn cargo_stored_count(self) -> u32 {
+        // SAFETY: The live record's list; the borrow ends with the count.
+        unsafe { (*self.cargo()).stored_count() }
+    }
     /// `v->sprite_cache.sprite_seq.Set(sprite)`.
     #[expect(unsafe_code, reason = "stores the live record's sequence")]
     pub(crate) fn set_sprite_seq(self, sprite: SpriteID) {
@@ -1709,6 +1811,24 @@ mod record_tests {
 
     extern "C" fn exit_on_any_call(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::exit(87);
+    }
+
+    /// `VehicleSpriteSeq::operator==` compares the count and the entries in use, not what an
+    /// earlier, longer sequence left behind them.
+    #[test]
+    fn sprite_sequences_compare_only_the_entries_in_use() {
+        let mut fresh = VehicleSpriteSeq::EMPTY;
+        fresh.push(700, 0);
+        let mut reused = VehicleSpriteSeq::EMPTY;
+        reused.push(1, 2);
+        reused.push(3, 4);
+        reused.set(700);
+        assert_eq!(reused.seq[1], PalSpriteID { sprite: 3, pal: 4 });
+        assert_eq!(fresh, reused);
+        reused.push(701, 0);
+        assert_ne!(fresh, reused);
+        fresh.push(701, 1);
+        assert_ne!(fresh, reused);
     }
 
     /// A private train chain of `subtypes`, linked in order.

@@ -92,9 +92,6 @@ uint NetworkCalculateLag(const NetworkClientSocket *cs);
 StringID GetNetworkErrorMsg(NetworkErrorCode err);
 bool NetworkMakeClientNameUnique(std::string &new_name);
 
-NetworkAddress ParseConnectionString(std::string_view connection_string, uint16_t default_port);
-std::string NormalizeConnectionString(std::string_view connection_string, uint16_t default_port);
-
 void ClientNetworkEmergencySave();
 
 #endif /* NETWORK_INTERNAL_H */

@@ -24,15 +24,15 @@ bool FioRemove(const std::string &filename);
 
 std::string_view FiosGetScreenshotDir();
 
-void SanitizeFilename(std::string &filename);
 void AppendPathSeparator(std::string &buf);
 void DeterminePaths(std::string_view exe, bool only_local_path);
 std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp, size_t maxsize);
 bool FileExists(std::string_view filename);
 bool ExtractTar(const std::string &tar_filename, Subdirectory subdir);
 
-/* Rust owns both; they are read in place. */
+/* Rust owns these; they are read in place. */
 extern "C" {
+extern RustVector<uint8_t> _config_file; ///< Configuration file of OpenTTD.
 extern const RustVector<uint8_t> _personal_dir; ///< custom directory for personal settings, saves, newgrf, etc.
 extern const RustVector<Searchpath> _valid_searchpaths;
 }

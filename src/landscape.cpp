@@ -19,7 +19,6 @@
 #include "landscape.h"
 #include "void_map.h"
 #include "genworld.h"
-#include "fios.h"
 #include "error_func.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_tick.h"
@@ -53,6 +52,7 @@
 #include "rust/tile_owner_services.h"
 #include "rust/road_command_services.h"
 #include "rust/ground_ffi.h"
+#include "abi-table-water_ground.h"
 #include "rust/environment_services.h"
 #include "rust/services_landscape.h"
 #include "rust/town_ffi.h"
@@ -105,12 +105,6 @@ const TileTypeProcs * const _tile_type_procs[16] = {
 	&_tile_type_object_procs,       ///< Callback functions for MP_OBJECT tiles
 };
 
-/** landscape slope => sprite */
-extern const uint8_t _slope_to_sprite_offset[32] = {
-	0, 1, 2, 3, 4, 5, 6,  7, 8, 9, 10, 11, 12, 13, 14, 0,
-	0, 0, 0, 0, 0, 0, 0, 16, 0, 0,  0, 17,  0, 15, 18, 0,
-};
-
 /**
  * Description of the snow line throughout the year.
  *
@@ -125,70 +119,6 @@ static struct SnowLineCleanup {
 } _snow_line_cleanup;
 
 /**
- * Map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
- * Function takes into account height of tiles and foundations.
- *
- * @param x X viewport 2D coordinate.
- * @param y Y viewport 2D coordinate.
- * @param clamp_to_map Clamp the coordinate outside of the map to the closest, non-void tile within the map.
- * @param[out] clamped Whether coordinates were clamped.
- * @return 3D world coordinate of point visible at the given screen coordinate (3D perspective).
- *
- * @note Inverse of #RemapCoords2 function. Smaller values may get rounded.
- * @see InverseRemapCoords
- */
-Point InverseRemapCoords2(int x, int y, bool clamp_to_map, bool *clamped)
-{
-	if (clamped != nullptr) *clamped = false; // Not clamping yet.
-
-	/* Initial x/y world coordinate is like if the landscape
-	 * was completely flat on height 0. */
-	Point pt = InverseRemapCoords(x, y);
-
-	const uint min_coord = _settings_game.construction.freeform_edges ? TILE_SIZE : 0;
-	const uint max_x = Map::MaxX() * TILE_SIZE - 1;
-	const uint max_y = Map::MaxY() * TILE_SIZE - 1;
-
-	if (clamp_to_map) {
-		/* Bring the coordinates near to a valid range. At the top we allow a number
-		 * of extra tiles. This is mostly due to the tiles on the north side of
-		 * the map possibly being drawn higher due to the extra height levels. */
-		int extra_tiles = CeilDiv(_settings_game.construction.map_height_limit * TILE_HEIGHT, TILE_PIXELS);
-		Point old_pt = pt;
-		pt.x = Clamp(pt.x, -extra_tiles * TILE_SIZE, max_x);
-		pt.y = Clamp(pt.y, -extra_tiles * TILE_SIZE, max_y);
-		if (clamped != nullptr) *clamped = (pt.x != old_pt.x) || (pt.y != old_pt.y);
-	}
-
-	/* Now find the Z-world coordinate by fix point iteration.
-	 * This is a bit tricky because the tile height is non-continuous at foundations.
-	 * The clicked point should be approached from the back, otherwise there are regions that are not clickable.
-	 * (FOUNDATION_HALFTILE_LOWER on SLOPE_STEEP_S hides north halftile completely)
-	 * So give it a z-malus of 4 in the first iterations. */
-	int z = 0;
-	if (clamp_to_map) {
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZ(Clamp(pt.x + std::max(z, 4) - 4, min_coord, max_x), Clamp(pt.y + std::max(z, 4) - 4, min_coord, max_y)) / 2;
-		for (int m = 3; m > 0; m--) z = GetSlopePixelZ(Clamp(pt.x + std::max(z, m) - m, min_coord, max_x), Clamp(pt.y + std::max(z, m) - m, min_coord, max_y)) / 2;
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZ(Clamp(pt.x + z,             min_coord, max_x), Clamp(pt.y + z,             min_coord, max_y)) / 2;
-	} else {
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZOutsideMap(pt.x + std::max(z, 4) - 4, pt.y + std::max(z, 4) - 4) / 2;
-		for (int m = 3; m > 0; m--) z = GetSlopePixelZOutsideMap(pt.x + std::max(z, m) - m, pt.y + std::max(z, m) - m) / 2;
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZOutsideMap(pt.x + z,             pt.y + z            ) / 2;
-	}
-
-	pt.x += z;
-	pt.y += z;
-	if (clamp_to_map) {
-		Point old_pt = pt;
-		pt.x = Clamp(pt.x, min_coord, max_x);
-		pt.y = Clamp(pt.y, min_coord, max_y);
-		if (clamped != nullptr) *clamped = *clamped || (pt.x != old_pt.x) || (pt.y != old_pt.y);
-	}
-
-	return pt;
-}
-
-/**
  * Applies a foundation to a slope.
  *
  * @pre      Foundation and slope must be valid combined.
@@ -198,49 +128,8 @@ Point InverseRemapCoords2(int x, int y, bool clamp_to_map, bool *clamped)
  */
 uint ApplyFoundationToSlope(Foundation f, Slope &s)
 {
-	if (!IsFoundation(f)) return 0;
-
-	if (IsLeveledFoundation(f)) {
-		uint dz = 1 + (IsSteepSlope(s) ? 1 : 0);
-		s = SLOPE_FLAT;
-		return dz;
-	}
-
-	if (f != FOUNDATION_STEEP_BOTH && IsNonContinuousFoundation(f)) {
-		s = HalftileSlope(s, GetHalftileFoundationCorner(f));
-		return 0;
-	}
-
-	if (IsSpecialRailFoundation(f)) {
-		s = SlopeWithThreeCornersRaised(OppositeCorner(GetRailFoundationCorner(f)));
-		return 0;
-	}
-
-	uint dz = IsSteepSlope(s) ? 1 : 0;
-	Corner highest_corner = GetHighestSlopeCorner(s);
-
-	switch (f) {
-		case FOUNDATION_INCLINED_X:
-			s = (((highest_corner == CORNER_W) || (highest_corner == CORNER_S)) ? SLOPE_SW : SLOPE_NE);
-			break;
-
-		case FOUNDATION_INCLINED_Y:
-			s = (((highest_corner == CORNER_S) || (highest_corner == CORNER_E)) ? SLOPE_SE : SLOPE_NW);
-			break;
-
-		case FOUNDATION_STEEP_LOWER:
-			s = SlopeWithOneCornerRaised(highest_corner);
-			break;
-
-		case FOUNDATION_STEEP_BOTH:
-			s = HalftileSlope(SlopeWithOneCornerRaised(highest_corner), highest_corner);
-			break;
-
-		default: NOT_REACHED();
-	}
-	return dz;
+	return openttd_rust_apply_foundation_to_slope(f, &s);
 }
-
 
 /**
  * Determines height at given coordinate of a slope.
@@ -286,19 +175,6 @@ int GetSlopePixelZ(int x, int y, bool ground_vehicle)
 {
 	static const OpenTTDMovementServices * const movement = &GetRustMovementServices();
 	return openttd_rust_movement_pixel_z(movement, x, y, ground_vehicle);
-}
-
-/**
- * Return world \c z coordinate of a given point of a tile,
- * also for tiles outside the map (virtual "black" tiles).
- *
- * @param x World X coordinate in tile "units", may be outside the map.
- * @param y World Y coordinate in tile "units", may be outside the map.
- * @return World Z coordinate at tile ground level, including slopes and foundations.
- */
-int GetSlopePixelZOutsideMap(int x, int y)
-{
-	return openttd_rust_movement_outside_z(&GetRustMovementServices(), x, y);
 }
 
 /**
@@ -504,11 +380,6 @@ void DrawFoundation(TileInfo *ti, Foundation f)
 	}
 }
 
-void DoClearSquare(TileIndex tile)
-{
-	openttd_rust_clear_square(tile.base(), &GetRustSharedServices());
-}
-
 /**
  * Returns information about trackdirs and signal states.
  * If there is any trackbit at 'side', return all trackdirbits.
@@ -596,36 +467,7 @@ void ClearSnowLine()
 	openttd_rust_snow_line_clear(&GetRustSharedServices());
 }
 
-
-/**
- * Clear a piece of landscape
- * @param flags of operation to conduct
- * @param tile tile to clear
- * @return the cost of this operation or an error
- */
-CommandCost CmdLandscapeClear(DoCommandFlags flags, TileIndex tile)
-{
-	CommandCost result;
-	openttd_rust_landscape_clear(&GetRustLandscapeCommandServices(), RustCommandCost(&result), tile.base(), flags.base());
-	return result;
-}
-
-/**
- * Clear a big piece of landscape
- * @param flags of operation to conduct
- * @param tile end tile of area dragging
- * @param start_tile start tile of area dragging
- * @param diagonal Whether to use the Orthogonal (false) or Diagonal (true) iterator.
- * @return the cost of this operation or an error
- */
-std::tuple<CommandCost, Money> CmdClearArea(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, bool diagonal)
-{
-	CommandCost result, last, ret;
-	Money extra(openttd_rust_landscape_clear_area(&GetRustLandscapeCommandServices(), RustCommandCost(&result), RustCommandCost(&last), RustCommandCost(&ret), tile.base(), start_tile.base(), diagonal, flags.base()));
-	return {std::move(result), extra};
-}
-
-
+static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
 	static const OpenTTDLandscapeTileServices tiles{
@@ -637,7 +479,6 @@ const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcep
 	static const OpenTTDLandscapeCommandServices services{
 		.commands = &GetRustCommandServices(),
 		.costs = &GetRustCommandCostServices(),
-		.mark_dirty_height = RustMarkTileDirtyAtHeight,
 		.shared = &GetRustSharedServices(),
 		.tile_procs = &tiles,
 	};
@@ -665,7 +506,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 #include "rust/presentation_services.h"
 
 #include "rust/generation_services.hpp"
-#include "rust/heightmap_services.hpp"
 
 #include "rust/landscape_generation_frame.hpp"
 
@@ -674,7 +514,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 	static const OpenTTDLandscapeGenerationServices services{
 		.begin_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept -> const OpenTTDGenerationLoop * { return &(new (storage) RustGenerationLoop)->view; },
 		.end_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept { reinterpret_cast<RustGenerationLoop *>(storage)->~RustGenerationLoop(); },
-		.file_to_saveload_detailed = reinterpret_cast<const uint8_t *>(&_file_to_saveload.ftype.detailed),
 		.increase_progress = [](OpenTTDGenerationFrame *f, uint8_t stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(static_cast<GenWorldProgress>(stage)); }); },
 		.landscape_commands = &GetRustLandscapeCommandServices(),
 		.set_progress = [](OpenTTDGenerationFrame *f, uint8_t stage, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(static_cast<GenWorldProgress>(stage), total); }); },
@@ -696,13 +535,11 @@ static_assert(SPR_MAPGEN_BEGIN == 4845);
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDLandscapeGenerationServices.hpp"
-#include "abi-visit-OpenTTDHeightmapInput.hpp"
 #include "abi-visit-OpenTTDMovementServices.hpp"
 #include "abi-visit-OpenTTDWaterGroundServices.hpp"
 bool CheckAbi_landscape()
 {
-	RustHeightmapInput heightmap;
-	return AbiServicesComplete(GetRustLandscapeGenerationServices()) && AbiServicesComplete(heightmap.view) &&
+	return AbiServicesComplete(GetRustLandscapeGenerationServices()) &&
 		AbiServicesComplete(GetRustWaterGroundServices()) &&
 		AbiServicesComplete(GetRustMovementServices());
 }

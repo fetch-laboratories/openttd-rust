@@ -6,11 +6,47 @@ pub const SPR_MAPGEN_BEGIN: SpriteID = 4845;
 /// `SPR_MAPGEN_END`.
 pub const SPR_MAPGEN_END: SpriteID = 4882;
 
+/// `SPR_IMG_ZOOMIN`.
+pub const SPR_IMG_ZOOMIN: SpriteID = 735;
+/// `SPR_IMG_ZOOMOUT`.
+pub const SPR_IMG_ZOOMOUT: SpriteID = 736;
 /// `SPR_IMG_QUERY`.
 pub const SPR_IMG_QUERY: SpriteID = 723;
 
 /// Extra graphic spritenumbers (`SPR_OPENTTD_BASE`).
 pub const SPR_OPENTTD_BASE: SpriteID = 4896;
+/// Resize icon to the right (`SPR_WINDOW_RESIZE_RIGHT`).
+pub const SPR_WINDOW_RESIZE_RIGHT: SpriteID = SPR_OPENTTD_BASE + 44;
+/// `SPR_ARROW_DOWN`.
+pub const SPR_ARROW_DOWN: SpriteID = SPR_OPENTTD_BASE + 45;
+/// `SPR_ARROW_UP`.
+pub const SPR_ARROW_UP: SpriteID = SPR_OPENTTD_BASE + 46;
+/// `SPR_ARROW_LEFT`.
+pub const SPR_ARROW_LEFT: SpriteID = SPR_OPENTTD_BASE + 47;
+/// `SPR_ARROW_RIGHT`.
+pub const SPR_ARROW_RIGHT: SpriteID = SPR_OPENTTD_BASE + 48;
+/// Pin icon (`SPR_PIN_UP`).
+pub const SPR_PIN_UP: SpriteID = SPR_OPENTTD_BASE + 51;
+/// `SPR_PIN_DOWN`.
+pub const SPR_PIN_DOWN: SpriteID = SPR_OPENTTD_BASE + 52;
+/// Resize icon to the left (`SPR_WINDOW_RESIZE_LEFT`).
+pub const SPR_WINDOW_RESIZE_LEFT: SpriteID = SPR_OPENTTD_BASE + 149;
+/// Shade the window icon (`SPR_WINDOW_SHADE`).
+pub const SPR_WINDOW_SHADE: SpriteID = SPR_OPENTTD_BASE + 151;
+/// Unshade the window icon (`SPR_WINDOW_UNSHADE`).
+pub const SPR_WINDOW_UNSHADE: SpriteID = SPR_OPENTTD_BASE + 152;
+/// `NewGRF` debug window icon (`SPR_WINDOW_DEBUG`).
+pub const SPR_WINDOW_DEBUG: SpriteID = SPR_OPENTTD_BASE + 153;
+/// `SPR_IMG_DELETE_LEFT`.
+pub const SPR_IMG_DELETE_LEFT: SpriteID = SPR_OPENTTD_BASE + 166;
+/// `SPR_IMG_DELETE_RIGHT`.
+pub const SPR_IMG_DELETE_RIGHT: SpriteID = SPR_OPENTTD_BASE + 167;
+/// `SPR_WINDOW_DEFSIZE`.
+pub const SPR_WINDOW_DEFSIZE: SpriteID = SPR_OPENTTD_BASE + 168;
+/// `SPR_CLOSEBOX`.
+pub const SPR_CLOSEBOX: SpriteID = 143;
+/// `SPR_COMPANY_ICON`.
+pub const SPR_COMPANY_ICON: SpriteID = 747;
 /// `OPENTTD_SPRITE_COUNT`.
 pub const OPENTTD_SPRITE_COUNT: u16 = 192;
 
@@ -389,6 +425,42 @@ pub const SPR_CURSOR_TRAMWAY_NESW: CursorID = SPR_TRAMWAY_BASE + 2;
 pub const SPR_CURSOR_TRAMWAY_NWSE: CursorID = SPR_TRAMWAY_BASE + 3;
 /// `SPR_CURSOR_AUTOTRAM`.
 pub const SPR_CURSOR_AUTOTRAM: CursorID = SPR_OPENTTD_BASE + 85;
+/// `SPR_CURSOR_MOUSE`.
+pub const SPR_CURSOR_MOUSE: CursorID = 0;
+/// `SPR_CURSOR_ZZZ`.
+pub const SPR_CURSOR_ZZZ: CursorID = 1;
+/// `SPR_CURSOR_DEMOLISH_FIRST`.
+pub const SPR_CURSOR_DEMOLISH_FIRST: CursorID = 704;
+/// `SPR_CURSOR_DEMOLISH_1`.
+pub const SPR_CURSOR_DEMOLISH_1: CursorID = 705;
+/// `SPR_CURSOR_DEMOLISH_2`.
+pub const SPR_CURSOR_DEMOLISH_2: CursorID = 706;
+/// `SPR_CURSOR_DEMOLISH_LAST`.
+pub const SPR_CURSOR_DEMOLISH_LAST: CursorID = 707;
+/// `SPR_CURSOR_LOWERLAND_FIRST`.
+pub const SPR_CURSOR_LOWERLAND_FIRST: CursorID = 699;
+/// `SPR_CURSOR_LOWERLAND_1`.
+pub const SPR_CURSOR_LOWERLAND_1: CursorID = 700;
+/// `SPR_CURSOR_LOWERLAND_LAST`.
+pub const SPR_CURSOR_LOWERLAND_LAST: CursorID = 701;
+/// `SPR_CURSOR_RAISELAND_FIRST`.
+pub const SPR_CURSOR_RAISELAND_FIRST: CursorID = 696;
+/// `SPR_CURSOR_RAISELAND_1`.
+pub const SPR_CURSOR_RAISELAND_1: CursorID = 697;
+/// `SPR_CURSOR_RAISELAND_LAST`.
+pub const SPR_CURSOR_RAISELAND_LAST: CursorID = 698;
+/// `SPR_CURSOR_PICKSTATION_FIRST`.
+pub const SPR_CURSOR_PICKSTATION_FIRST: CursorID = 716;
+/// `SPR_CURSOR_PICKSTATION_1`.
+pub const SPR_CURSOR_PICKSTATION_1: CursorID = 717;
+/// `SPR_CURSOR_PICKSTATION_LAST`.
+pub const SPR_CURSOR_PICKSTATION_LAST: CursorID = 718;
+/// `SPR_CURSOR_BUILDSIGNALS_FIRST`.
+pub const SPR_CURSOR_BUILDSIGNALS_FIRST: CursorID = 1292;
+/// `SPR_CURSOR_BUILDSIGNALS_LAST`.
+pub const SPR_CURSOR_BUILDSIGNALS_LAST: CursorID = 1293;
+/// `ANIMCURSOR_FLAG`: flag for saying a cursor sprite is an animated cursor.
+pub const ANIMCURSOR_FLAG: CursorID = 1 << 31;
 /// `SPR_CURSOR_ROAD_DEPOT`.
 pub const SPR_CURSOR_ROAD_DEPOT: CursorID = 1297;
 /// `SPR_CURSOR_ROAD_TUNNEL`.
@@ -398,8 +470,25 @@ pub const SPR_CURSOR_ROAD_TUNNEL: CursorID = 2433;
 pub const SPR_ROAD_DEPOT: SpriteID = 1408;
 /// `SPR_FLAT_GRASS_TILE`.
 pub const SPR_FLAT_GRASS_TILE: SpriteID = 3981;
+/// `SPR_SELECT_TILE`.
+pub const SPR_SELECT_TILE: SpriteID = 752;
+/// corner marker for lower/raise land (`SPR_DOT`).
+pub const SPR_DOT: SpriteID = 774;
+/// `SPR_HALFTILE_SELECTION_FLAT`.
+pub const SPR_HALFTILE_SELECTION_FLAT: SpriteID = SPR_OPENTTD_BASE;
+/// `SPR_HALFTILE_SELECTION_DOWN`.
+pub const SPR_HALFTILE_SELECTION_DOWN: SpriteID = SPR_OPENTTD_BASE + 4;
+/// `SPR_HALFTILE_SELECTION_UP`.
+pub const SPR_HALFTILE_SELECTION_UP: SpriteID = SPR_OPENTTD_BASE + 8;
 /// `PAL_NONE`.
 pub const PAL_NONE: PaletteID = 0;
+/// pulsating red tile drawn if you try to build a wrong tunnel or raise/lower land where it is not
+/// possible (`PALETTE_TILE_RED_PULSATING`).
+pub const PALETTE_TILE_RED_PULSATING: PaletteID = 771;
+/// makes a square red. is used when removing rails or other stuff (`PALETTE_SEL_TILE_RED`).
+pub const PALETTE_SEL_TILE_RED: PaletteID = 772;
+/// This draws a blueish square (catchment areas for example) (`PALETTE_SEL_TILE_BLUE`).
+pub const PALETTE_SEL_TILE_BLUE: PaletteID = 773;
 /// Sets bridge or structure to brown (e.g. cantilever bridge) (`PALETTE_TO_STRUCT_BROWN`).
 pub const PALETTE_TO_STRUCT_BROWN: PaletteID = 796;
 /// Sets bridge or structure to red (e.g. concrete and cantilever bridge) (`PALETTE_TO_STRUCT_RED`).
@@ -412,10 +501,21 @@ pub const PALETTE_TO_STRUCT_YELLOW: PaletteID = 801;
 pub const PALETTE_TO_TRANSPARENT: PaletteID = 802;
 /// Recolour sprite for newspaper-greying (`PALETTE_NEWSPAPER`).
 pub const PALETTE_NEWSPAPER: PaletteID = 803;
+/// Recolour sprite greying of crashed vehicles (`PALETTE_CRASH`).
+pub const PALETTE_CRASH: PaletteID = 804;
+/// Exchange any colour by black, needed for painting fictive tiles outside map
+/// (`PALETTE_ALL_BLACK`).
+pub const PALETTE_ALL_BLACK: PaletteID = SPR_PALETTE_BASE;
+/// Set if palette is actually a magic text recolour (`PALETTE_TEXT_RECOLOUR`).
+pub const PALETTE_TEXT_RECOLOUR: u8 = 31;
+/// Number of bits of the sprite containing the recolour palette (`PALETTE_WIDTH`).
+pub const PALETTE_WIDTH: u8 = 24;
 /// Number of bits for the sprite number (`SPRITE_WIDTH`).
 pub const SPRITE_WIDTH: u8 = 24;
 /// Maximum number of sprites that can be loaded at a given time (`MAX_SPRITES`).
 pub const MAX_SPRITES: SpriteID = 1 << SPRITE_WIDTH;
+/// The mask to for the main sprite (`SPRITE_MASK`).
+pub const SPRITE_MASK: SpriteID = MAX_SPRITES - 1;
 
 /* These bits are applied to sprite ID */
 /// Toggles transparency in the sprite.
@@ -479,6 +579,34 @@ pub const SPR_XCOM_SKYRANGER: SpriteID = 3921;
 pub const SPR_AH_64A: SpriteID = 3922; // Gunship
 /// `SPR_AH_64A_FIRING`.
 pub const SPR_AH_64A_FIRING: SpriteID = 3923;
+/// `SPR_RAIL_PLATFORM_Y_FRONT`.
+pub const SPR_RAIL_PLATFORM_Y_FRONT: SpriteID = 1069;
+
+/// `SPR_IMG_SIGNAL_ELECTRIC_NORM`.
+pub const SPR_IMG_SIGNAL_ELECTRIC_NORM: SpriteID = 1287;
+/// `SPR_IMG_SIGNAL_ELECTRIC_ENTRY`.
+pub const SPR_IMG_SIGNAL_ELECTRIC_ENTRY: SpriteID = SPR_SIGNALS_BASE + 12;
+/// `SPR_IMG_SIGNAL_ELECTRIC_EXIT`.
+pub const SPR_IMG_SIGNAL_ELECTRIC_EXIT: SpriteID = SPR_SIGNALS_BASE + 28;
+/// `SPR_IMG_SIGNAL_ELECTRIC_COMBO`.
+pub const SPR_IMG_SIGNAL_ELECTRIC_COMBO: SpriteID = SPR_SIGNALS_BASE + 44;
+/// `SPR_IMG_SIGNAL_ELECTRIC_PBS`.
+pub const SPR_IMG_SIGNAL_ELECTRIC_PBS: SpriteID = SPR_SIGNALS_BASE + 124;
+/// `SPR_IMG_SIGNAL_ELECTRIC_PBS_OWAY`.
+pub const SPR_IMG_SIGNAL_ELECTRIC_PBS_OWAY: SpriteID = SPR_SIGNALS_BASE + 140;
+/// `SPR_IMG_SIGNAL_SEMAPHORE_NORM`.
+pub const SPR_IMG_SIGNAL_SEMAPHORE_NORM: SpriteID = SPR_SIGNALS_BASE + 60;
+/// `SPR_IMG_SIGNAL_SEMAPHORE_ENTRY`.
+pub const SPR_IMG_SIGNAL_SEMAPHORE_ENTRY: SpriteID = SPR_SIGNALS_BASE + 76;
+/// `SPR_IMG_SIGNAL_SEMAPHORE_EXIT`.
+pub const SPR_IMG_SIGNAL_SEMAPHORE_EXIT: SpriteID = SPR_SIGNALS_BASE + 92;
+/// `SPR_IMG_SIGNAL_SEMAPHORE_COMBO`.
+pub const SPR_IMG_SIGNAL_SEMAPHORE_COMBO: SpriteID = SPR_SIGNALS_BASE + 108;
+/// `SPR_IMG_SIGNAL_SEMAPHORE_PBS`.
+pub const SPR_IMG_SIGNAL_SEMAPHORE_PBS: SpriteID = SPR_SIGNALS_BASE + 188;
+/// `SPR_IMG_SIGNAL_SEMAPHORE_PBS_OWAY`.
+pub const SPR_IMG_SIGNAL_SEMAPHORE_PBS_OWAY: SpriteID = SPR_SIGNALS_BASE + 204;
+
 /// `SPR_ROTOR_STOPPED`.
 pub const SPR_ROTOR_STOPPED: SpriteID = 3901;
 /// `SPR_ROTOR_MOVING_1`.

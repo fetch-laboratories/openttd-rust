@@ -45,7 +45,6 @@ uint8_t openttd_rust_can_build_vehicle_infrastructure(VehicleType, uint8_t, cons
 int32_t openttd_rust_vehicle_display_speed(OpenTTDVehicle *);
 int64_t openttd_rust_vehicle_running_cost(const OpenTTDVehicleSchedulerServices *, OpenTTDVehicle *);
 void openttd_rust_vehicle_delete(OpenTTDVehicle *, const OpenTTDVehicleServices *);
-void openttd_rust_vehicle_reset_colour_map(const OpenTTDVehicleSchedulerServices *);
 OpenTTDVehicleOnTile openttd_rust_occupancy_on_tile(const OpenTTDSharedServices *, uint32_t);
 void openttd_rust_occupancy_on_advance(OpenTTDVehicleOnTile *);
 }

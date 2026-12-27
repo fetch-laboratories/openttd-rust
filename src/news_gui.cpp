@@ -721,6 +721,17 @@ void InitNewsItemStructs()
 }
 
 /**
+ * Delete all messages and close their corresponding window (if any).
+ */
+void DeleteAllMessages()
+{
+	InitNewsItemStructs();
+	InvalidateWindowData(WC_STATUS_BAR, 0, SBI_NEWS_DELETED); // invalidate the statusbar
+	InvalidateWindowData(WC_MESSAGE_HISTORY, 0); // invalidate the message history
+	CloseWindowById(WC_NEWS_WINDOW, 0); // close newspaper or general message window if shown
+}
+
+/**
  * Are we ready to show another ticker item?
  * Only if nothing is in the newsticker is displayed
  */
@@ -930,45 +941,6 @@ uint32_t SerialiseNewsReference(const NewsReference &reference)
 	};
 
 	return std::visit(visitor{}, reference);
-}
-
-/**
- * Create a new custom news item.
- * @param flags type of operation
- * @aram type NewsType of the message.
- * @param reftype1 NewsReferenceType of first reference.
- * @param company Company this news message is for.
- * @param reference_id First reference of the news message.
- * @param text The text of the news message.
- * @return the cost of this operation or an error
- */
-CommandCost CmdCustomNewsItem(DoCommandFlags flags, NewsType type, CompanyID company, NewsReference reference, const EncodedString &text)
-{
-	if (_current_company != OWNER_DEITY) return CMD_ERROR;
-
-	if (company != INVALID_OWNER && !Company::IsValidID(company)) return CMD_ERROR;
-	if (type >= NewsType::End) return CMD_ERROR;
-	if (text.empty()) return CMD_ERROR;
-
-	struct visitor {
-		bool operator()(const std::monostate &) { return true; }
-		bool operator()(const TileIndex t) { return IsValidTile(t); }
-		bool operator()(const VehicleID v) { return Vehicle::IsValidID(v); }
-		bool operator()(const StationID s) { return Station::IsValidID(s); }
-		bool operator()(const IndustryID i) { return _industry_pool.IsValidID(i.base()); }
-		bool operator()(const TownID t) { return _town_pool.IsValidID(t.base()); }
-		bool operator()(const EngineID e) { return Engine::IsValidID(e); }
-	};
-
-	if (!std::visit(visitor{}, reference)) return CMD_ERROR;
-
-	if (company != INVALID_OWNER && company != _local_company) return CommandCost();
-
-	if (flags.Test(DoCommandFlag::Execute)) {
-		AddNewsItem(EncodedString{text}, type, NewsStyle::Normal, {}, reference, {});
-	}
-
-	return CommandCost();
 }
 
 /**

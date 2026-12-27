@@ -28,17 +28,6 @@
 #include "safeguards.h"
 
 /**
- * Get the RoadType for this RoadTypeInfo.
- * @return RoadType in static RoadTypeInfo definitions.
- */
-RoadType RoadTypeInfo::Index() const
-{
-	size_t index = this - _roadtypes;
-	assert(index < ROADTYPE_END);
-	return static_cast<RoadType>(index);
-}
-
-/**
  * Validate functions for rail building.
  * @param roadtype road type to check.
  * @return true if the current company may build the road.

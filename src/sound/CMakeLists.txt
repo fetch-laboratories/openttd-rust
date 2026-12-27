@@ -12,12 +12,6 @@ if(NOT OPTION_DEDICATED)
     )
 
     add_files(
-        cocoa_s.cpp
-        cocoa_s.h
-        CONDITION APPLE
-    )
-
-    add_files(
         win32_s.cpp
         win32_s.h
         CONDITION WIN32

@@ -14,10 +14,11 @@ use super::staged_texts::StagedTexts;
 use super::strings_sl::copy_from_old_name;
 use super::{
     OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
-    shared_services, version_before, version_before_minor,
+    version_before, version_before_minor,
 };
 use crate::company_type::Owner;
 use crate::fileio_type::AbstractFileType;
+use crate::saveload::control::file_to_saveload;
 use crate::signs_base::{SIGN_POOL, Sign, SignRef, iterate_signs};
 use crate::signs_type::SignID;
 use crate::strings_type::StringID;
@@ -136,7 +137,7 @@ impl RustChunkHandler for SignChunkHandler {
         let description = sign_desc(name.addresses(), name_id.as_ptr());
         let slt = sl_compat_table_header(services, &description, &SIGN_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let si = SignRef(
                 SIGN_POOL
                     .allocate_at(SignID::from_base(index as u16), Sign::new)
@@ -163,7 +164,7 @@ impl RustChunkHandler for SignChunkHandler {
             /* Signs placed in scenario editor shall now be OWNER_DEITY */
             if version_before(SaveLoadVersion::SLV_171)
                 && si.owner() == Owner::OWNER_NONE
-                && file_type(services) == AbstractFileType::FT_SCENARIO
+                && file_type() == AbstractFileType::FT_SCENARIO
             {
                 si.set_owner(Owner::OWNER_DEITY);
             }
@@ -173,8 +174,8 @@ impl RustChunkHandler for SignChunkHandler {
 }
 
 /// `_file_to_saveload.ftype.abstract`.
-fn file_type(services: &OpenTTDSaveLoadServices) -> AbstractFileType {
-    ((shared_services(services).command_post)().session)().file_to_saveload_abstract()
+fn file_type() -> AbstractFileType {
+    file_to_saveload(|file| file.ftype.r#abstract)
 }
 
 #[cfg(test)]

@@ -136,6 +136,13 @@ macro_rules! impl_integer {
     };
 }
 impl_integer!(i32, u8, u16, u32, usize);
+impl Integer for i64 {
+    const WIDTH: u8 = 64;
+    const SIGNED: bool = true;
+    fn from_bits(bits: u64) -> Self {
+        bits.cast_signed()
+    }
+}
 impl Integer for u64 {
     const WIDTH: u8 = 64;
     const SIGNED: bool = false;

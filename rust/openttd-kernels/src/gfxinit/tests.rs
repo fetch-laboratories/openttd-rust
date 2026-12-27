@@ -2,21 +2,18 @@
 //! The choice and the change of the blitter, which needs a video driver no scenario has. The
 //! expected blitters are those of the original's table in `SwitchNewGRFBlitter`.
 
-use super::testing::{bind_blitters, install, record, select, table, take, text};
+use super::testing::{
+    bind_blitters, install, record, record_layout_resets, select, table, take, text,
+};
 use super::*;
 use crate::gfx_type::SpriteType;
 use crate::spritecache::testing::{is_loaded, set_sprite};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static AUTODETECTED: AtomicBool = AtomicBool::new(true);
-static SUPPORT8BPP: AtomicU8 = AtomicU8::new(0);
-static DISPLAY_OPT: AtomicU8 = AtomicU8::new(0);
 /// How many of the next calls of `AfterBlitterChange` fail.
 static REFUSALS: AtomicU32 = AtomicU32::new(0);
 
-extern "C" fn display_opt() -> u8 {
-    DISPLAY_OPT.load(Ordering::Relaxed)
-}
 /// `BlitterFactory::SelectBlitter`, whose choice the registry keeps.
 extern "C" fn select_blitter(name: ByteSpan) -> u8 {
     record(format!("select {}", text(name)));
@@ -41,17 +38,16 @@ extern "C" fn user_error(message: *const u8, size: usize) {
 }
 
 fn install_tables() {
+    record_layout_resets();
     install(
         &Services {
             after_blitter_change,
             blitter_autodetected: AUTODETECTED.as_ptr(),
             select_blitter,
-            support8bpp: SUPPORT8BPP.as_ptr().cast(),
             ..table()
         },
         &crate::test_tables::SHARED,
         |grf| {
-            grf.display_opt = display_opt;
             grf.user_error = user_error;
         },
     );
@@ -62,7 +58,7 @@ fn install_tables() {
 #[derive(Clone, Copy)]
 struct Case {
     base: BlitterType,
-    support8bpp: u8,
+    support8bpp: Support8bpp,
     animation: bool,
     opengl: bool,
     sse: bool,
@@ -72,10 +68,9 @@ struct Case {
 fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
     bind_blitters(case.opengl, case.sse);
     select(current);
-    SUPPORT8BPP.store(case.support8bpp, Ordering::Relaxed);
-    DISPLAY_OPT.store(
+    crate::gfx_func::screen::set_support8bpp(case.support8bpp);
+    crate::transparency::set_display_opt(
         u8::from(case.animation) << DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
-        Ordering::Relaxed,
     );
     let mut set = GraphicsSet::new();
     set.blitter = case.base;
@@ -86,7 +81,7 @@ fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
 
 const BASE8: Case = Case {
     base: BlitterType::BLT_8BPP,
-    support8bpp: 2,
+    support8bpp: Support8bpp::S8BPP_HARDWARE,
     animation: false,
     opengl: false,
     sse: false,
@@ -114,7 +109,7 @@ fn the_blitter_follows_the_depth_the_animation_and_the_build() {
         ..case
     };
     let no8bpp = |case| Case {
-        support8bpp: 0,
+        support8bpp: Support8bpp::S8BPP_NONE,
         ..case
     };
     let opengl = |case| Case {
@@ -204,7 +199,7 @@ const CLEARED: [&str; 7] = [
     "reset layout large",
     "reset layout mono",
     "clear_system_sprites",
-    "reinit_all_windows",
+    "reinit_all_windows 0",
 ];
 
 #[test]

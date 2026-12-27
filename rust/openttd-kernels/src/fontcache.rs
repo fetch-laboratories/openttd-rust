@@ -28,8 +28,8 @@ use crate::blitter::{blitter_of, get_current_blitter};
 use crate::fileio_func::fio_find_full_path;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
+use crate::gfx_layout::reset_font_cache;
 use crate::gfx_type::{FontSize, FontSizes};
-use crate::gfxinit;
 use crate::industrytype::NativeVec;
 use crate::news_func::Sink;
 use crate::owned_bytes;
@@ -113,7 +113,7 @@ impl FontCacheSubSetting {
 /// `_fcsettings`.
 #[unsafe(export_name = "_fcsettings")]
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-static FCSETTINGS: GameState<FontCacheSettings> = GameState::new(FontCacheSettings {
+pub(crate) static FCSETTINGS: GameState<FontCacheSettings> = GameState::new(FontCacheSettings {
     small: FontCacheSubSetting::NONE,
     medium: FontCacheSubSetting::NONE,
     large: FontCacheSubSetting::NONE,
@@ -187,9 +187,31 @@ fn publish(fs: FontSize) {
     unsafe { (*CURRENT_FONTS.get())[fs.index()] = font };
 }
 
-/// `Layouter::ResetFontCache`.
-fn reset_layout_cache(fs: FontSize) {
-    (gfxinit::services().reset_layout_cache)(fs);
+/// `FontCache::Get(fs)`: the measures of the current font of a size and which font it is.
+#[expect(unsafe_code, reason = "a load of the module's static")]
+fn current_font(fs: FontSize) -> CurrentFont {
+    // SAFETY: The module's contract.
+    unsafe { (*CURRENT_FONTS.get())[fs.index()] }
+}
+
+/// `FontCache::Get(fs)->GetHeight()`: get the height of the font.
+pub(crate) fn get_height(fs: FontSize) -> i32 {
+    current_font(fs).metrics.height
+}
+
+/// `FontCache::Get(fs)->GetAscender()`: get the ascender value of the font.
+pub(crate) fn get_ascender(fs: FontSize) -> i32 {
+    current_font(fs).metrics.ascender
+}
+
+/// `FontCache::Get(fs)->GetFontSize()`: get the nominal font size of the font.
+pub(crate) fn get_font_size(fs: FontSize) -> i32 {
+    current_font(fs).metrics.font_size
+}
+
+/// `FontCache::Get(fs)->IsBuiltInFont()`: is this a built-in sprite font?
+pub(crate) fn is_built_in_font(fs: FontSize) -> bool {
+    !current_font(fs).has_parent
 }
 
 /// `FontCache::GetDefaultFontHeight`: default unscaled heights for the different sizes of fonts.
@@ -315,7 +337,7 @@ pub(crate) fn load_font_caches(fontsizes: FontSizes) {
     initialize_font_caches();
 
     for fs in fontsizes.iter() {
-        reset_layout_cache(fs);
+        reset_font_cache(fs);
 
         // Unload everything except the sprite font cache.
         unload_upper(fs);
@@ -331,7 +353,7 @@ pub(crate) fn load_font_caches(fontsizes: FontSizes) {
 pub(crate) fn clear_font_caches(fontsizes: FontSizes) {
     for fs in fontsizes.iter() {
         if !truetypefontcache::clear_font_cache(fs) {
-            reset_layout_cache(fs);
+            reset_font_cache(fs);
             let font = SpriteFontCache::new(fs);
             with_caches(fs, |caches| caches.sprite = Some(font));
             publish(fs);
@@ -356,10 +378,10 @@ pub(crate) fn get_font_name(fs: FontSize) -> Vec<u8> {
     }
 }
 
-/// `SetFont` up to what the C++ facade does with the windows: change the font of a size, and
+/// `SetFont` up to what the console's `font` then does with the windows: change the font of a size, and
 /// return whether that changed anything.
 #[expect(unsafe_code, reason = "reads and stores the settings")]
-fn set_font(fontsize: FontSize, font: &[u8], size: u32) -> bool {
+pub(crate) fn set_font(fontsize: FontSize, font: &[u8], size: u32) -> bool {
     let setting = get_font_cache_sub_setting(fontsize);
     // SAFETY: The module's contract; `font` is not the setting's own text, and the borrows make no
     // call.
@@ -426,13 +448,6 @@ pub extern "C" fn openttd_rust_uninitialize_font_caches() {
     uninitialize_font_caches();
 }
 
-/// `GetFontAAState`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_font_aa_state() -> u8 {
-    get_font_aa_state().into()
-}
-
 /// `GetFontCacheFontSize`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -458,19 +473,4 @@ pub extern "C" fn openttd_rust_get_font_cache_font_name(
 pub extern "C" fn openttd_rust_get_font_name(fs: FontSize, sink: Sink, target: *mut c_void) {
     let name = get_font_name(fs);
     sink(target, name.as_ptr(), name.len());
-}
-
-/// [`set_font`].
-///
-/// # Safety
-/// `font` views live bytes outside the font settings.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_font(
-    fontsize: FontSize,
-    font: ByteSpan,
-    size: u32,
-) -> u8 {
-    // SAFETY: This function's contract.
-    set_font(fontsize, unsafe { font.bytes() }, size).into()
 }

@@ -19,6 +19,7 @@ use crate::bridge_type::BridgeType;
 use crate::company_type::Owner;
 use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
+use crate::landscape::apply_foundation_to_slope;
 use crate::map_func::{TileTypeAccess, World};
 use crate::rail_type::RailType;
 use crate::road_type::{RoadTramType, RoadType};
@@ -148,12 +149,12 @@ impl World<'_> {
 
     /// `GetBridgeHeight`: get the height ('z') of a bridge.
     pub(crate) fn get_bridge_height(&self, t: TileIndex) -> i32 {
-        let (tileh, h) = self.tile_slope_z(t);
+        let (mut tileh, h) = self.tile_slope_z(t);
         let f = get_bridge_foundation(tileh, diag_dir_to_axis(self.get_tunnel_bridge_direction(t)));
 
         /* one height level extra for the ramp */
         h.wrapping_add(1)
-            .wrapping_add((self.shared.apply_foundation)(f, tileh).z)
+            .wrapping_add(apply_foundation_to_slope(f, &mut tileh))
     }
 
     /// `ClearSingleBridgeMiddle`: remove the bridge over the given axis.

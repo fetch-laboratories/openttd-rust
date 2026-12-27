@@ -78,7 +78,7 @@ impl RustChunkHandler for RailChunkHandler {
             subtype: 0,
         };
 
-        while iterate_array(services)? != -1 {
+        while iterate_array()? != -1 {
             sl_object(services, (&raw mut lo).cast(), &slt)?;
             push_rail_type_label(lo);
         }
@@ -122,7 +122,7 @@ impl RustChunkHandler for RottChunkHandler {
             subtype: 0,
         };
 
-        while iterate_array(services)? != -1 {
+        while iterate_array()? != -1 {
             sl_object(services, (&raw mut lo).cast(), &slt)?;
             push_road_type_label(lo);
         }

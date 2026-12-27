@@ -1,0 +1,121 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,118 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp What the original's k-d tree returns, in its order, after builds, insertions and removals. */
++#include <algorithm>
++#include <cassert>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <limits>
++#include <utility>
++#include <vector>
++#define NOT_REACHED() abort()
++#include "core/kdtree.hpp"
++
++static void Print(const char *name, const std::vector<uint32_t> &ids)
++{
++	printf("%s %zu", name, ids.size());
++	for (size_t i = 0; i < ids.size(); i++) {
++		if (i % 16 == 0) printf("\n%s", name);
++		printf(" %u", ids[i]);
++	}
++	printf("\n");
++}
++
++/* The tree of stations: IDs, whose few coordinates come from the ID. */
++struct StationXY {
++	uint16_t operator()(uint16_t id, int dim) const { return dim == 0 ? id % 3 : id % 5; }
++};
++
++static void Stations()
++{
++	Kdtree<uint16_t, StationXY, uint16_t, int> tree;
++	std::vector<uint32_t> found;
++	auto observe = [&]() {
++		found.clear();
++		tree.FindContained(0, 0, 10, 10, [&](uint16_t id) { found.push_back(id); });
++		Print("station", found);
++		std::vector<uint32_t> inner;
++		tree.FindContained(1, 1, 2, 4, [&](uint16_t id) { inner.push_back(id); });
++		if (tree.Count() != 0) inner.push_back(tree.FindNearest(1, 2));
++		Print("station", inner);
++	};
++	std::vector<uint16_t> ids;
++	for (uint16_t i = 0; i < 20; i++) ids.push_back(i);
++	tree.Build(ids.begin(), ids.end());
++	observe();
++	const uint32_t root = found[0];
++	const uint32_t interior = found[1];
++	tree.Remove(root);
++	observe();
++	tree.Remove(interior);
++	observe();
++	for (uint16_t i = 20; i < 40; i++) {
++		tree.Insert(i);
++		observe();
++	}
++	for (uint16_t i : {20, 30, 39}) {
++		tree.Remove(i);
++		observe();
++	}
++	ids.clear();
++	tree.Build(ids.begin(), ids.end());
++	observe();
++	tree.Insert(12);
++	observe();
++}
++
++/* The tree of viewport signs: items with their own coordinates, which many share. */
++struct Item {
++	uint32_t id;
++	int32_t center;
++	int32_t top;
++	bool operator==(const Item &other) const { return this->id == other.id; }
++	bool operator<(const Item &other) const { return this->id < other.id; }
++};
++
++struct ItemXY {
++	int32_t operator()(const Item &item, int dim) const { return dim == 0 ? item.center : item.top; }
++};
++
++static Item MakeItem(uint32_t id)
++{
++	return {id, static_cast<int32_t>(id * id * 31 % 23) * 256 - 2944, static_cast<int32_t>(id * 17 % 29) * 128 - 512};
++}
++
++static void Signs()
++{
++	Kdtree<Item, ItemXY, int32_t, int32_t> tree;
++	auto observe = [&]() {
++		std::vector<uint32_t> found;
++		tree.FindContained(-1000000, -1000000, 1000000, 1000000, [&](const Item &item) { found.push_back(item.id); });
++		Print("sign", found);
++		found.clear();
++		tree.FindContained(-1024, 0, 1024, 1024, [&](const Item &item) { found.push_back(item.id); });
++		Print("sign", found);
++	};
++	std::vector<Item> items;
++	for (uint32_t i = 0; i < 300; i++) items.push_back(MakeItem(i));
++	tree.Build(items.begin(), items.end());
++	observe();
++	/* Enough of them for the tree to rebuild itself between two of them. */
++	for (uint32_t i = 0; i < 100; i++) tree.Remove(MakeItem(i * 3));
++	observe();
++	for (uint32_t i = 300; i < 400; i++) tree.Insert(MakeItem(i));
++	observe();
++	/* A tree that grew by insertions alone. */
++	tree.Clear();
++	for (uint32_t i = 0; i < 60; i++) tree.Insert(MakeItem(i));
++	observe();
++	for (uint32_t i = 0; i < 60; i += 2) tree.Remove(MakeItem(i));
++	observe();
++}
++
++int main()
++{
++	Stations();
++	Signs();
++	return 0;
++}

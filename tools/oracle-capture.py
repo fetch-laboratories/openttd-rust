@@ -5,7 +5,8 @@ tools/oracle-recipes/ that turns it into an original-only capture program, the
 pinned bodies it includes, and the conversion of its printed stream into the
 committed oracle. The program is built at -O0 and at -O2 -DNDEBUG against the
 pinned sources only; both streams must match before conversion. No candidate
-header, archive or library is compiled or linked.
+header, archive or library is compiled or linked. The recipe `window_descs` builds nothing:
+gdb reads the descriptions of windows from the reference build.
 
     python3 tools/oracle-capture.py [name ...]
 
@@ -16,6 +17,7 @@ that changes an oracle, a recipe or the pin reruns it for the oracles it touches
 import argparse
 import importlib.util
 import itertools
+import os
 import re
 import subprocess
 import sys
@@ -259,12 +261,16 @@ def type_tables(lines: Sequence[str]) -> list[str]:
     return [row for name in ("rail", "road") for row in section(name, s[name])]
 
 
+def setting_tables(lines: Sequence[str]) -> list[str]:
+    return [row for name, rows in streams(lines).items() for row in section(name, rows)]
+
+
 def manager_faces(lines: Sequence[str]) -> list[str]:
     return list(lines)
 
 
-def std_sort(lines: Sequence[str]) -> list[str]:
-    """Each kind of keys' cases: a case's length, then its sorted IDs in rows of 16."""
+def orders(lines: Sequence[str]) -> list[str]:
+    """Each kind's cases: a case's length, then its elements' sorted IDs in rows."""
     return [row for name, rows in streams(lines).items() for row in section(name, rows)]
 
 
@@ -367,6 +373,9 @@ class Recipe:
     # The retired Python driver as `commit:path`: its CASES and scenario() drive the
     # program as two endpoint processes and print `<case> <result>` for each call.
     driver: str | None = None
+    # A script of tools/oracle-recipes/ that gdb runs on the reference build, in place of a
+    # program: it reads what the original holds when `main` begins.
+    debugger: str | None = None
 
 
 RECIPE: dict[str, Recipe] = {
@@ -571,7 +580,83 @@ RECIPE: dict[str, Recipe] = {
     "std_sort": Recipe(
         oracle="std_sort/order-oracle.txt",
         fixture=None,
-        convert=std_sort,
+        convert=orders,
+    ),
+    "viewport_drag": Recipe(
+        oracle="viewport/drag-oracle.txt",
+        fixture=None,
+        convert=orders,
+        extract=(
+            (
+                "map.inc",
+                "src/map.cpp",
+                "extern const TileIndexDiffC _tileoffs_by_dir[] = {",
+                "\n\n/**",
+            ),
+            ("map.inc", "src/map.cpp", "uint DistanceManhattan(", ""),
+            (
+                "autorail.inc",
+                "src/table/autorail.h",
+                "static const HighLightStyle _autorail_piece",
+                "",
+            ),
+            (
+                "drag.inc",
+                "src/viewport.cpp",
+                "static HighLightStyle GetAutorailHT(",
+                "",
+            ),
+            (
+                "drag.inc",
+                "src/viewport.cpp",
+                "bool TileHighlightData::IsDraggingDiagonal(",
+                "",
+            ),
+            (
+                "drag.inc",
+                "src/viewport.cpp",
+                "/**\n * returns information about the 2x1 piece",
+                "/**\n * Handle the mouse while dragging",
+            ),
+            ("drag.inc", "src/viewport.cpp", "static void ClampSmoothScroll(", ""),
+        ),
+        flags=("-DUNIX", "-DFMT_HEADER_ONLY"),
+    ),
+    "kdtree": Recipe(
+        oracle="kdtree/order-oracle.txt",
+        fixture=None,
+        convert=orders,
+    ),
+    "viewport_sorter": Recipe(
+        oracle="viewport/sorter-oracle.txt",
+        fixture=None,
+        convert=orders,
+        extract=(
+            (
+                "record.inc",
+                "src/viewport_sprite_sorter.h",
+                "/** Parent sprite that should be drawn */",
+                "/** Type for method for checking",
+            ),
+            (
+                "plain.inc",
+                "src/viewport.cpp",
+                "static void ViewportSortParentSprites(",
+                "",
+            ),
+            (
+                "sse41.inc",
+                "src/viewport_sprite_sorter_sse4.cpp",
+                "#ifdef POINTER_IS_64BIT",
+                "/**\n * Check whether the current CPU",
+            ),
+        ),
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
     ),
     "sea_set": Recipe(
         oracle="landscape_generation/sea-set-oracle.txt",
@@ -806,6 +891,30 @@ RECIPE: dict[str, Recipe] = {
             str(probe.migration.REFERENCE_BUILD / "generated"),
         ),
     ),
+    "setting_tables": Recipe(
+        oracle="table/settings-oracle.txt",
+        fixture=None,
+        convert=setting_tables,
+        # The original's own build wrote table/settings.h. The bodies of the callbacks never run,
+        # so what they name elsewhere stays unresolved; what a table's row names, the program
+        # defines.
+        flags=(
+            "-DUNIX",
+            "-DWITH_FREETYPE",
+            "-DFMT_HEADER_ONLY",
+            "-Wno-multichar",
+            "-no-pie",
+            "-Wl,--unresolved-symbols=ignore-all",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated/script/api"),
+            "-I",
+            str(probe.REFERENCE / "src/script/api"),
+            "-I",
+            str(probe.REFERENCE / "src/3rdparty/squirrel/include"),
+        ),
+    ),
     "yapf_base": Recipe(
         oracle="yapf_base/oracle.txt",
         fixture=None,
@@ -891,6 +1000,12 @@ RECIPE: dict[str, Recipe] = {
             ),
         ),
     ),
+    "window_descs": Recipe(
+        oracle="window/desc-oracle.txt",
+        fixture=None,
+        convert=list,
+        debugger="window_descs.py",
+    ),
 }
 
 
@@ -957,9 +1072,25 @@ def driven(recipe: Recipe, binary: Path, out: Path) -> str:
     )
 
 
-def capture(name: str) -> bool:
-    recipe = RECIPE[name]
-    out = probe.output(f"oracle-capture/{name}")
+def debugged(script: str, out: Path) -> str:
+    """What a gdb script prints of the reference build."""
+    captured = out / "printed.txt"
+    captured.unlink(missing_ok=True)
+    with migration.reference_lock(shared=True):
+        subprocess.run(
+            [
+                *("gdb", "-batch", "-nx", "-x", str(RECIPES / script)),
+                str(migration.REFERENCE_BUILD / "openttd"),
+            ],
+            env={**os.environ, "OPENTTD_CAPTURED": str(captured)},
+            stdout=subprocess.DEVNULL,
+            check=True,
+        )
+    return captured.read_text()
+
+
+def compiled(name: str, recipe: Recipe, out: Path) -> list[str]:
+    """What the recipe's program prints at each level of optimization."""
     source = program(name, recipe, out)
     printed = []
     for level in (["-O0"], ["-O2", "-DNDEBUG"]):
@@ -981,7 +1112,17 @@ def capture(name: str) -> bool:
             printed.append(subprocess.check_output([str(binary)], text=True))
         else:
             printed.append(driven(recipe, binary, out))
-    if printed[0] != printed[1]:
+    return printed
+
+
+def capture(name: str) -> bool:
+    recipe = RECIPE[name]
+    out = probe.output(f"oracle-capture/{name}")
+    if recipe.debugger is not None:
+        printed = [debugged(recipe.debugger, out)]
+    else:
+        printed = compiled(name, recipe, out)
+    if printed[0] != printed[-1]:
         print(f"{name}: -O0 and -O2 streams differ", file=sys.stderr)
         return False
     oracle = KERNELS / recipe.oracle

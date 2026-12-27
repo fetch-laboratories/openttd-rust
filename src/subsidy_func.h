@@ -15,6 +15,5 @@
 #include "company_type.h"
 #include "cargo_type.h"
 
-void RebuildSubsidisedSourceAndDestinationCache();
 
 #endif /* SUBSIDY_FUNC_H */

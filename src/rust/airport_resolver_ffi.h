@@ -49,5 +49,7 @@ ScopeResolver *openttd_rust_airport_tile_scope(ScopeResolver *, ScopeResolver *,
 uint32_t openttd_rust_airport_tile_variable(const OpenTTDAirportTileScopeResolver *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
 uint32_t openttd_rust_airport_tile_random_bits(const OpenTTDAirportTileScopeResolver *);
 uint8_t openttd_rust_airport_translate_tile(uint8_t);
+uint32_t openttd_rust_custom_airport_sprite(const AirportSpec *, uint8_t);
+uint32_t openttd_rust_airport_text_callback(const AirportSpec *, uint8_t, uint16_t);
 }
 #endif

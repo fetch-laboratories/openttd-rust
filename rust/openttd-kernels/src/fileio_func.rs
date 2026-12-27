@@ -98,6 +98,13 @@ static VALID_SEARCHPATHS: GameState<NativeVec<Searchpath>> = GameState::new(Nati
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static PERSONAL_DIR: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
+/// `_personal_dir`.
+#[expect(unsafe_code, reason = "borrows a static that only the startup changes")]
+pub(crate) fn personal_dir() -> &'static [u8] {
+    // SAFETY: The module's contract.
+    unsafe { &*PERSONAL_DIR.get() }
+}
+
 /// `_do_scan_working_directory`: whether the working directory should be scanned.
 static DO_SCAN_WORKING_DIRECTORY: GameState<bool> = GameState::new(true);
 
@@ -166,7 +173,7 @@ pub(crate) fn fio_check_file_exists(filename: &[u8], subdir: Subdirectory) -> bo
 }
 
 /// `FileExists`: whether the file exists.
-fn file_exists(filename: &[u8]) -> bool {
+pub(crate) fn file_exists(filename: &[u8]) -> bool {
     std::fs::metadata(ottd2fs(filename)).is_ok()
 }
 
@@ -205,7 +212,6 @@ pub(crate) fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8>
 }
 
 /// `FioFindDirectory`: the first valid directory of `subdir`.
-#[expect(unsafe_code, reason = "a copy of the static's path")]
 pub(crate) fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     // Find and return the first valid directory
     for sp in valid_searchpaths() {
@@ -216,8 +222,7 @@ pub(crate) fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     }
 
     // Could not find the directory, fall back to a base path
-    // SAFETY: The module's contract: only startup writes it; the borrow ends with the copy.
-    unsafe { (*PERSONAL_DIR.get()).as_slice().to_vec() }
+    personal_dir().to_vec()
 }
 
 /// `FiosGetScreenshotDir`: the directory for screenshots, found once.
@@ -368,7 +373,7 @@ fn fio_create_directory(name: &[u8]) {
 
 /// `FioRemove`: remove a file, or as `std::filesystem::remove` an empty directory. Returns
 /// whether the file was removed.
-fn fio_remove(filename: &[u8]) -> bool {
+pub(crate) fn fio_remove(filename: &[u8]) -> bool {
     let path = ottd2fs(filename);
     let removed = std::fs::symlink_metadata(&path).and_then(|metadata| {
         if metadata.is_dir() {
@@ -407,7 +412,7 @@ fn fio_remove(filename: &[u8]) -> bool {
 }
 
 /// `SanitizeFilename`: sanitizes a filename, i.e. removes all illegal characters from it.
-fn sanitize_filename(filename: &mut [u8]) {
+pub(crate) fn sanitize_filename(filename: &mut [u8]) {
     for c in filename {
         // The following characters are not allowed in filenames on at least one of the
         // supported operating systems:
@@ -597,17 +602,6 @@ pub unsafe extern "C" fn openttd_rust_fio_create_directory(name: ByteSpan) {
 pub unsafe extern "C" fn openttd_rust_fio_remove(filename: ByteSpan) -> u8 {
     // SAFETY: This function's contract.
     u8::from(fio_remove(unsafe { filename.bytes() }))
-}
-
-/// `SanitizeFilename`, in place.
-///
-/// # Safety
-/// `filename` names `size` live bytes that nothing else uses during the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_sanitize_filename(filename: *mut u8, size: usize) {
-    // SAFETY: This function's contract.
-    sanitize_filename(unsafe { crate::game_state::ffi_slice_mut(filename, size) });
 }
 
 /// `ReadFileToMem`: whether the file is in the memory `allocate(target, length)` gave, and its

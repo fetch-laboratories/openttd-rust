@@ -53,27 +53,13 @@
 #include "rust/vehicle_services.h"
 #include "rail_cmd.h"
 #include "rust/water_command_ffi.h"
+#include "abi-table-water_ground.h"
 #include "rust/rail_command_ffi.h"
 #include "rust/command_services.h"
 #include "rust/company_services.h"
 #include "rust/services_rail.h"
 
 #include "safeguards.h"
-
-
-/**
- * Build a ship depot.
- * @param flags type of operation
- * @param tile tile where ship depot is built
- * @param axis depot orientation (Axis)
- * @return the cost of this operation or an error
- */
-CommandCost CmdBuildShipDepot(DoCommandFlags flags, TileIndex tile, Axis axis)
-{
-	CommandCost cost;
-	openttd_rust_water_build_depot(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), axis);
-	return cost;
-}
 
 
 bool IsPossibleDockingTile(Tile t)
@@ -91,12 +77,6 @@ void CheckForDockingTile(TileIndex t)
 	openttd_rust_station_check_docking(&GetRustStationCommandServices(), t.base());
 }
 
-CommandCost CmdBuildLock(DoCommandFlags flags, TileIndex tile)
-{
-	CommandCost cost;
-	openttd_rust_water_build_lock(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base());
-	return cost;
-}
 /* Rust water.rs and water_cmd.rs keep these water.h values and the three-part lock table. */
 static_assert(to_underlying(LockPart::End) == 3);
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
@@ -110,12 +90,7 @@ const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 	};
 	return services;
 }
-CommandCost CmdBuildCanal(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, WaterClass wc, bool diagonal)
-{
-	CommandCost cost;
-	openttd_rust_water_build_canal(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), start_tile.base(), wc, diagonal);
-	return cost;
-}
+
 
 /**
  * return true if a tile is a water tile wrt. a certain direction.
@@ -127,66 +102,7 @@ CommandCost CmdBuildCanal(DoCommandFlags flags, TileIndex tile, TileIndex start_
  */
 bool IsWateredTile(TileIndex tile, Direction from)
 {
-	switch (GetTileType(tile)) {
-		case MP_WATER:
-			switch (GetWaterTileType(tile)) {
-				default: NOT_REACHED();
-				case WaterTileType::Depot: case WaterTileType::Clear: return true;
-				case WaterTileType::Lock: return DiagDirToAxis(GetLockDirection(tile)) == DiagDirToAxis(DirToDiagDir(from));
-
-				case WaterTileType::Coast:
-					switch (GetTileSlope(tile)) {
-						case SLOPE_W: return (from == DIR_SE) || (from == DIR_E) || (from == DIR_NE);
-						case SLOPE_S: return (from == DIR_NE) || (from == DIR_N) || (from == DIR_NW);
-						case SLOPE_E: return (from == DIR_NW) || (from == DIR_W) || (from == DIR_SW);
-						case SLOPE_N: return (from == DIR_SW) || (from == DIR_S) || (from == DIR_SE);
-						default: return false;
-					}
-			}
-
-		case MP_RAILWAY:
-			if (GetRailGroundType(tile) == RailGroundType::HalfTileWater) {
-				assert(IsPlainRail(tile));
-				switch (GetTileSlope(tile)) {
-					case SLOPE_W: return (from == DIR_SE) || (from == DIR_E) || (from == DIR_NE);
-					case SLOPE_S: return (from == DIR_NE) || (from == DIR_N) || (from == DIR_NW);
-					case SLOPE_E: return (from == DIR_NW) || (from == DIR_W) || (from == DIR_SW);
-					case SLOPE_N: return (from == DIR_SW) || (from == DIR_S) || (from == DIR_SE);
-					default: return false;
-				}
-			}
-			return false;
-
-		case MP_STATION:
-			if (IsOilRig(tile)) {
-				/* Do not draw waterborders inside of industries.
-				 * Note: There is no easy way to detect the industry of an oilrig tile. */
-				TileIndex src_tile = tile + TileOffsByDir(from);
-				if ((IsTileType(src_tile, MP_STATION) && IsOilRig(src_tile)) ||
-				    (IsTileType(src_tile, MP_INDUSTRY))) return true;
-
-				return IsTileOnWater(tile);
-			}
-			return (IsDock(tile) && IsTileFlat(tile)) || IsBuoy(tile);
-
-		case MP_INDUSTRY: {
-			/* Do not draw waterborders inside of industries.
-			 * Note: There is no easy way to detect the industry of an oilrig tile. */
-			TileIndex src_tile = tile + TileOffsByDir(from);
-			if ((IsTileType(src_tile, MP_STATION) && IsOilRig(src_tile)) ||
-			    (IsTileType(src_tile, MP_INDUSTRY) && GetIndustryIndex(src_tile) == GetIndustryIndex(tile))) return true;
-
-			return IsTileOnWater(tile);
-		}
-
-		case MP_OBJECT: return IsTileOnWater(tile);
-
-		case MP_TUNNELBRIDGE: return GetTunnelBridgeTransportType(tile) == TRANSPORT_WATER && ReverseDiagDir(GetTunnelBridgeDirection(tile)) == DirToDiagDir(from);
-
-		case MP_VOID: return true; // consider map border as water, esp. for rivers
-
-		default:          return false;
-	}
+	return openttd_rust_is_watered_tile(tile.base(), from) != 0;
 }
 
 /**
@@ -490,7 +406,6 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
 		.train = &GetTrainServices(),
-		.vehicles = &GetRustVehicleServices(),
 		.water_regions = openttd_rust_water_regions,
 	};
 	return services;

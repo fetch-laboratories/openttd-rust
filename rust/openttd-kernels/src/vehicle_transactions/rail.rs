@@ -6,6 +6,7 @@
 #![allow(clippy::many_single_char_names, clippy::too_many_lines)]
 use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::cargo_type::is_valid_cargo_type;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -36,7 +37,7 @@ use crate::vehicle_func::get_free_unit_number;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_REFIT;
 use crate::window_func::{
     close_window_by_id, invalidate_window_data, set_window_dirty, set_window_widget_dirty,
 };
@@ -944,11 +945,7 @@ fn normalise_train_head(x: Ctx, head: R) {
         VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.to_underlying(),
         false,
     );
-    set_window_widget_dirty(
-        WindowClass::WC_VEHICLE_VIEW,
-        id,
-        VehicleViewWidgets::WID_VV_REFIT.to_underlying(),
-    );
+    set_window_widget_dirty(WindowClass::WC_VEHICLE_VIEW, id, WID_VV_REFIT);
     /* If we don't have a unit number yet, set one. */
     let head = Ctx::vref(head);
     if head.unitnumber() != 0 {
@@ -1004,6 +1001,17 @@ pub(crate) struct CmdMoveRailVehicle {
 command_args!(CMD_MOVE_RAIL_VEHICLE: CmdMoveRailVehicle {
     src_veh, dest_veh, move_chain,
 }, location);
+
+impl PostedCommand for CmdMoveRailVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_move_rail_vehicle(crate::command_post::vehicle_build(), out.0, flags, *self) };
+    }
+}
 
 /// `CmdMoveRailVehicle`: move a rail vehicle around inside the depot.
 /// `DoCommandFlag::AutoReplace` is set when autoreplace tries to undo its
@@ -1387,32 +1395,6 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
     (s.depot_changed)(x.tile(v).base());
     /* Actually delete the sold 'goods' */
     crate::vehicle::lifecycle::delete_vehicle(Ctx::vref(sell_head), x.c.vehicles);
-}
-
-/// Command entry for `CmdMoveRailVehicle`.
-/// # Safety
-/// As `cmd_move_rail_vehicle`; the static table outlives the call. Panics abort.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_move(
-    b: &'static build::Services,
-    out: *mut CommandCost,
-    flags: u16,
-    src_veh: u32,
-    dest_veh: u32,
-    move_chain: bool,
-) {
-    unsafe {
-        cmd_move_rail_vehicle(
-            b,
-            out,
-            DoCommandFlags::from_base(flags),
-            CmdMoveRailVehicle {
-                src_veh: VehicleID::from_base(src_veh),
-                dest_veh: VehicleID::from_base(dest_veh),
-                move_chain,
-            },
-        );
-    }
 }
 
 #[cfg(test)]

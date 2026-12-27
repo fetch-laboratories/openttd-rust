@@ -148,7 +148,7 @@ impl DepotRef {
         }
 
         /* Clear the order backup. */
-        crate::orders::order_backup_reset(xy, false, orders);
+        crate::orders::order_backup_reset(xy, false);
 
         /* Clear the depot from all order-lists */
         crate::orders::remove_order_from_all_vehicles(
@@ -190,7 +190,7 @@ impl DepotRef {
         both town_cn, set_town_cn: u16;
         get xy: TileIndex;
         both town, set_town: *mut Town;
-        set build_date, set_build_date: CalendarDate;
+        both build_date, set_build_date: CalendarDate;
     }
 }
 

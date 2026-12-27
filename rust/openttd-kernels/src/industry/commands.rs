@@ -9,13 +9,15 @@
 //! and writes follow the native source order.
 use super::{INDUSTRY_POOL, Industry, IndustryControlFlag, IndustryControlFlags};
 use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;
 use crate::services::ByteSpan;
+use crate::services::Cost;
 use crate::services::Services as Shared;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedStr, EncodedString, StringID, StringParameterData::Integer};
@@ -36,6 +38,13 @@ pub(crate) struct CmdIndustrySetFlags {
     pub(crate) ctlflags: IndustryControlFlags,
 }
 command_args!(CMD_INDUSTRY_SET_FLAGS: CmdIndustrySetFlags { ind_id, ctlflags });
+
+impl PostedCommand for CmdIndustrySetFlags {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        out.succeed_if(cmd_industry_set_flags(flags, *self));
+    }
+}
+
 /// Original `CmdIndustrySetFlags`: set industry control flags. Returns false for
 /// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_flags(flags: DoCommandFlags, args: CmdIndustrySetFlags) -> bool {
@@ -56,23 +65,7 @@ pub(crate) fn cmd_industry_set_flags(flags: DoCommandFlags, args: CmdIndustrySet
     }
     true
 }
-/// # Safety
-/// Live shared table; the industry is resolved once per
-/// command and no reference to its fields survives a callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
-    id: u16,
-    flags: u16,
-    value: u8,
-) -> u8 {
-    u8::from(cmd_industry_set_flags(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetFlags {
-            ind_id: IndustryID::from_base(id),
-            ctlflags: IndustryControlFlags::from_base(value),
-        },
-    ))
-}
+
 /// `CmdIndustrySetProduction`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIndustrySetProduction<T = ByteSpan> {
@@ -88,6 +81,23 @@ pub(crate) struct CmdIndustrySetProduction<T = ByteSpan> {
 command_args!(CMD_INDUSTRY_SET_PRODUCTION: for<'a> CmdIndustrySetProduction<EncodedStr<'a>> {
     ind_id, prod_level, show_news, custom_news,
 });
+
+impl PostedCommand for CmdIndustrySetProduction<EncodedStr<'_>> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdIndustrySetProduction {
+            ind_id: self.ind_id,
+            prod_level: self.prod_level,
+            show_news: self.show_news,
+            custom_news: ByteSpan::of(self.custom_news.0),
+        };
+        out.succeed_if(cmd_industry_set_production(
+            flags,
+            args,
+            super::production(),
+        ));
+    }
+}
+
 /// Original `CmdIndustrySetProduction`: set industry production. Returns false for
 /// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_production(
@@ -153,29 +163,7 @@ pub(crate) fn cmd_industry_set_production(
     }
     true
 }
-/// # Safety
-/// Live synchronous services and production tables. Production multiplier leaves
-/// cannot mutate the requested level.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_production_command_abi(
-    id: u16,
-    flags: u16,
-    level: u8,
-    show_news: bool,
-    custom_news: ByteSpan,
-    production: *const super::Services,
-) -> u8 {
-    u8::from(cmd_industry_set_production(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetProduction {
-            ind_id: IndustryID::from_base(id),
-            prod_level: level,
-            show_news,
-            custom_news,
-        },
-        unsafe { &*production },
-    ))
-}
+
 /// `CmdIndustrySetExclusivity`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIndustrySetExclusivity {
@@ -190,6 +178,17 @@ pub(crate) struct CmdIndustrySetExclusivity {
 command_args!(CMD_INDUSTRY_SET_EXCLUSIVITY: CmdIndustrySetExclusivity {
     ind_id, company_id, consumer,
 });
+
+impl PostedCommand for CmdIndustrySetExclusivity {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        out.succeed_if(cmd_industry_set_exclusivity(
+            flags,
+            *self,
+            crate::command_post::shared(),
+        ));
+    }
+}
+
 /// Original `CmdIndustrySetExclusivity`: change exclusive consumer or supplier for the
 /// industry. Returns false for `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_exclusivity(
@@ -223,26 +222,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     }
     true
 }
-/// # Safety
-/// Synchronous native company lookup; the mutation has no reentry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_exclusivity_command_abi(
-    id: u16,
-    flags: u16,
-    company: u8,
-    consumer: bool,
-    services: *const Shared,
-) -> u8 {
-    u8::from(cmd_industry_set_exclusivity(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetExclusivity {
-            ind_id: IndustryID::from_base(id),
-            company_id: CompanyID::from_base(company),
-            consumer,
-        },
-        unsafe { &*services },
-    ))
-}
+
 /// `CmdIndustrySetText`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIndustrySetText<T = ByteSpan> {
@@ -252,6 +232,17 @@ pub(crate) struct CmdIndustrySetText<T = ByteSpan> {
     pub(crate) text: T,
 }
 command_args!(CMD_INDUSTRY_SET_TEXT: for<'a> CmdIndustrySetText<EncodedStr<'a>> { ind_id, text });
+
+impl PostedCommand for CmdIndustrySetText<EncodedStr<'_>> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let args = CmdIndustrySetText {
+            ind_id: self.ind_id,
+            text: ByteSpan::of(self.text.0),
+        };
+        out.succeed_if(cmd_industry_set_text(flags, args));
+    }
+}
+
 /// Original `CmdIndustrySetText`: change additional industry text. Returns false for
 /// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_text(flags: DoCommandFlags, args: CmdIndustrySetText) -> bool {
@@ -275,23 +266,7 @@ pub(crate) fn cmd_industry_set_text(flags: DoCommandFlags, args: CmdIndustrySetT
     }
     true
 }
-/// # Safety
-/// Borrowed full encoded byte span remains live through this synchronous call.
-/// Native UI invalidation runs only after the text mutation ends.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
-    id: u16,
-    flags: u16,
-    text: ByteSpan,
-) -> u8 {
-    u8::from(cmd_industry_set_text(
-        DoCommandFlags::from_base(flags),
-        CmdIndustrySetText {
-            ind_id: IndustryID::from_base(id),
-            text,
-        },
-    ))
-}
+
 /// Original `ChangeTileOwner_Industry`, after its `Industry::GetByTile` lookup.
 ///
 /// # Safety

@@ -13,6 +13,7 @@
 #include "company_type.h"
 #include "group.h"
 #include "gfx_type.h"
+#include "rust/window_func_ffi.h"
 
 TextColour GetDrawStringCompanyColour(CompanyID company);
 void DrawCompanyIcon(CompanyID c, int x, int y);
@@ -23,7 +24,7 @@ void ShowCompanyFinances(CompanyID company);
 void ShowCompany(CompanyID company);
 
 void InvalidateCompanyWindows(CompanyID cid);
-void CloseCompanyWindows(CompanyID company);
+inline void CloseCompanyWindows(CompanyID company) { openttd_rust_close_company_windows(company.base()); }
 void DirtyCompanyInfrastructureWindows(CompanyID company);
 
 #endif /* COMPANY_GUI_H */

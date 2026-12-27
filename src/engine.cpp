@@ -264,50 +264,6 @@ void ClearEnginesHiddenFlagOfCompany(CompanyID cid)
 	openttd_rust_engine_clear_hidden(&EngineServices(), cid.base());
 }
 
-/**
- * Set the visibility of an engine.
- * @param flags Operation to perform.
- * @param engine_id Engine id..
- * @param hide Set for hidden, unset for visible.
- * @return The cost of this operation or an error.
- */
-CommandCost CmdSetVehicleVisibility(DoCommandFlags flags, EngineID engine_id, bool hide)
-{
-	CommandCost cost;
-	openttd_rust_engine_visibility(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base(), hide);
-	return cost;
-}
-
-/**
- * Accept an engine prototype. XXX - it is possible that the top-company
- * changes while you are waiting to accept the offer? Then it becomes invalid
- * @param flags operation to perform
- * @param engine_id engine-prototype offered
- * @return the cost of this operation or an error
- */
-CommandCost CmdWantEnginePreview(DoCommandFlags flags, EngineID engine_id)
-{
-	CommandCost cost;
-	openttd_rust_engine_want_preview(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base());
-	return cost;
-}
-
-/**
- * Allow or forbid a specific company to use an engine
- * @param flags operation to perform
- * @param engine_id engine id
- * @param company_id Company to allow/forbid the use of an engine.
- * @param allow false to forbid, true to allow.
- * @return the cost of this operation or an error
- */
-CommandCost CmdEngineCtrl(DoCommandFlags flags, EngineID engine_id, CompanyID company_id, bool allow)
-{
-	CommandCost cost;
-	openttd_rust_engine_control(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base(), company_id.base(), allow);
-	return cost;
-}
-
-
 /** Monthly update of the availability, reliability, and preview offers of the engines. */
 void CalendarEnginesMonthlyLoop()
 {
@@ -315,21 +271,6 @@ void CalendarEnginesMonthlyLoop()
 }
 
 static const IntervalTimer<TimerGameCalendar> _calendar_engines_monthly({TimerGameCalendar::MONTH, TimerGameCalendar::Priority::ENGINE}, RustClockCallback{openttd_rust_clock_engine_monthly, &EngineServices()});
-
-
-/**
- * Rename an engine.
- * @param flags operation to perform
- * @param engine_id engine ID to rename
- * @param text the new name or an empty string when resetting to the default
- * @return the cost of this operation or an error
- */
-CommandCost CmdRenameEngine(DoCommandFlags flags, EngineID engine_id, const std::string &text)
-{
-	CommandCost cost;
-	openttd_rust_engine_rename(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()});
-	return cost;
-}
 
 
 /**

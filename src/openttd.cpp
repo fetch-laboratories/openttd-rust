@@ -66,7 +66,6 @@
 #include "subsidy_func.h"
 #include "gfx_layout.h"
 #include "viewport_func.h"
-#include "viewport_sprite_sorter.h"
 #include "framerate_type.h"
 #include "industry.h"
 #include "network/network_gui.h"
@@ -90,16 +89,14 @@
 #include "safeguards.h"
 
 void MusicLoop();
-void CallWindowGameTickEvent();
 bool HandleBootstrap();
 
-extern void CheckCaches();
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
 extern void OSOpenBrowser(const std::string &url);
 extern void ShowOSErrorBox(std::string_view buf, bool system);
-extern std::string _config_file;
 
-bool _save_config = false;
+std::atomic<bool> _exit_game;
+GameSessionStats _game_session_stats; ///< Statistics about the current session.
 #include "rust/session_native.hpp"
 
 /**
@@ -210,9 +207,10 @@ static void ShowHelp()
 #endif
 }
 
+extern "C" const uint16_t _sl_version; ///< The major savegame version identifier: Rust's static (saveload.rs).
+
 static void WriteSavegameInfo(const std::string &name)
 {
-	extern SaveLoadVersion _sl_version;
 	uint32_t last_ottd_rev = 0;
 	uint8_t ever_modified = 0;
 	bool removed_newgrfs = false;
@@ -379,8 +377,8 @@ struct AfterNewGRFScan : NewGRFScanCallback {
 		_settings_newgame.game_creation.generation_seed = generation_seed;
 
 		if (!dedicated_host.empty()) {
-			_network_bind_list.clear();
-			_network_bind_list.emplace_back(dedicated_host);
+			const OpenTTDByteSpan host = RustByteSpan(dedicated_host);
+			openttd_rust_string_list_assign(&_network_bind_list, &host, 1);
 		}
 		if (dedicated_port != 0) _settings_client.network.server_port = dedicated_port;
 
@@ -455,7 +453,6 @@ static std::vector<OptionData> CreateOptions()
 int openttd_main(std::span<std::string_view> arguments)
 {
 	_game_session_stats.start_time = std::chrono::steady_clock::now();
-	_game_session_stats.savegame_size = std::nullopt;
 
 	std::string musicdriver;
 	std::string sounddriver;
@@ -576,7 +573,7 @@ int openttd_main(std::span<std::string_view> arguments)
 				fmt::print(stderr, "Failed to open savegame\n");
 				if (_load_check_data.HasErrors()) {
 					InitializeLanguagePacks(); // A language pack is needed for GetString()
-					fmt::print(stderr, "{}\n", GetString(_load_check_data.error, _load_check_data.error_msg));
+					fmt::print(stderr, "{}\n", GetString(_load_check_data.error, RustBytesView(_load_check_data.error_msg)));
 				}
 				return 1;
 			}
@@ -592,7 +589,7 @@ int openttd_main(std::span<std::string_view> arguments)
 				fmt::print(stderr, "Invalid generation seed: {}\n", mgo.opt);
 			}
 			break;
-		case 'c': _config_file = mgo.opt; break;
+		case 'c': RustBytesAssign(_config_file, mgo.opt); break;
 		case 'x': scanner->save_config = false; break;
 		case 'X': only_local_path = true; break;
 		case 'h': break; // handled below
@@ -659,18 +656,18 @@ int openttd_main(std::span<std::string_view> arguments)
 	bool valid_graphics_set;
 	if (!graphics_set.empty()) {
 		valid_graphics_set = BaseGraphics::SetSetByName(graphics_set);
-	} else if (BaseGraphics::ini_data.shortname != 0) {
-		graphics_set = BaseGraphics::ini_data.name;
-		valid_graphics_set = BaseGraphics::SetSetByShortname(BaseGraphics::ini_data.shortname);
-		if (valid_graphics_set && !BaseGraphics::ini_data.extra_params.empty()) {
+	} else if (_base_graphics_ini_data.shortname != 0) {
+		graphics_set = RustBytesView(_base_graphics_ini_data.name);
+		valid_graphics_set = BaseGraphics::SetSetByShortname(_base_graphics_ini_data.shortname);
+		if (valid_graphics_set && !_base_graphics_ini_data.extra_params.empty()) {
 			GRFConfig &extra_cfg = BaseGraphics::GetUsedSet()->GetOrCreateExtraConfig();
-			if (IsCompatible(extra_cfg, BaseGraphics::ini_data.extra_version)) {
-				SetParams(extra_cfg, BaseGraphics::ini_data.extra_params);
+			if (IsCompatible(extra_cfg, _base_graphics_ini_data.extra_version)) {
+				SetParams(extra_cfg, _base_graphics_ini_data.extra_params);
 			}
 		}
-	} else if (!BaseGraphics::ini_data.name.empty()) {
-		graphics_set = BaseGraphics::ini_data.name;
-		valid_graphics_set = BaseGraphics::SetSetByName(BaseGraphics::ini_data.name);
+	} else if (!_base_graphics_ini_data.name.empty()) {
+		graphics_set = RustBytesView(_base_graphics_ini_data.name);
+		valid_graphics_set = BaseGraphics::SetSetByName(RustBytesView(_base_graphics_ini_data.name));
 	} else {
 		valid_graphics_set = true;
 		BaseGraphics::SetSet(nullptr); // ignore error, continue to bootstrap GUI
@@ -686,7 +683,7 @@ int openttd_main(std::span<std::string_view> arguments)
 	GfxInitPalettes();
 
 	Debug(misc, 1, "Loading blitter...");
-	if (blitter.empty() && !_ini_blitter.empty()) blitter = _ini_blitter;
+	if (blitter.empty() && !_ini_blitter.empty()) blitter = RustBytesView(_ini_blitter);
 	_blitter_autodetected = blitter.empty();
 	/* Activate the initial blitter.
 	 * This is only some initial guess, after NewGRFs have been loaded SwitchNewGRFBlitter may switch to a different one.
@@ -704,10 +701,8 @@ int openttd_main(std::span<std::string_view> arguments)
 		}
 	}
 
-	if (videodriver.empty() && !_ini_videodriver.empty()) videodriver = _ini_videodriver;
+	if (videodriver.empty() && !_ini_videodriver.empty()) videodriver = RustBytesView(_ini_videodriver);
 	DriverFactoryBase::SelectDriver(videodriver, Driver::DT_VIDEO);
-
-	InitializeSpriteSorter();
 
 	/* Initialize the zoom level of the screen to normal */
 	_screen.zoom = ZoomLevel::Min;
@@ -726,7 +721,7 @@ int openttd_main(std::span<std::string_view> arguments)
 	VideoDriver::GetInstance()->ClaimMousePointer();
 
 	BaseSounds::FindSets();
-	if (sounds_set.empty() && !BaseSounds::ini_set.empty()) sounds_set = BaseSounds::ini_set;
+	if (sounds_set.empty() && !_base_sounds_ini_set.empty()) sounds_set = RustBytesView(_base_sounds_ini_set);
 	if (!BaseSounds::SetSetByName(sounds_set)) {
 		if (sounds_set.empty() || !BaseSounds::SetSet({})) {
 			UserError("Failed to find a sounds set. Please acquire a sounds set for OpenTTD. See section 1.4 of README.md.");
@@ -737,7 +732,7 @@ int openttd_main(std::span<std::string_view> arguments)
 	}
 
 	BaseMusic::FindSets();
-	if (music_set.empty() && !BaseMusic::ini_set.empty()) music_set = BaseMusic::ini_set;
+	if (music_set.empty() && !_base_music_ini_set.empty()) music_set = RustBytesView(_base_music_ini_set);
 	if (!BaseMusic::SetSetByName(music_set)) {
 		if (music_set.empty() || !BaseMusic::SetSet({})) {
 			UserError("Failed to find a music set. Please acquire a music set for OpenTTD. See section 1.4 of README.md.");
@@ -747,10 +742,10 @@ int openttd_main(std::span<std::string_view> arguments)
 		}
 	}
 
-	if (sounddriver.empty() && !_ini_sounddriver.empty()) sounddriver = _ini_sounddriver;
+	if (sounddriver.empty() && !_ini_sounddriver.empty()) sounddriver = RustBytesView(_ini_sounddriver);
 	DriverFactoryBase::SelectDriver(sounddriver, Driver::DT_SOUND);
 
-	if (musicdriver.empty() && !_ini_musicdriver.empty()) musicdriver = _ini_musicdriver;
+	if (musicdriver.empty() && !_ini_musicdriver.empty()) musicdriver = RustBytesView(_ini_musicdriver);
 	DriverFactoryBase::SelectDriver(musicdriver, Driver::DT_MUSIC);
 
 	GenerateWorld(GWM_EMPTY, 64, 64); // Make the viewport initialization happy
@@ -778,25 +773,6 @@ void HandleExitGameRequest()
 	}
 }
 
-
-/**
- * Load the specified savegame but on error do different things.
- * If loading fails due to corrupt savegame, bad version, etc. go back to
- * a previous correct state. In the menu for example load the intro game again.
- * @param filename file to be loaded
- * @param fop mode of loading, always SLO_LOAD
- * @param newgm switch to this mode of loading fails due to some unknown error
- * @param subdir default directory to look for filename, set to 0 if not needed
- * @param lf Load filter to use, if nullptr: use filename + subdir.
- */
-bool SafeLoad(const std::string &filename, SaveLoadOperation fop, DetailedFileType dft, GameMode newgm, Subdirectory subdir, std::shared_ptr<LoadFilter> lf = nullptr)
-{
-	OpenTTDSessionLoad input{filename, fop, dft, subdir, std::move(lf)};
-	OpenTTDSessionFrame frame;
-	bool result = openttd_rust_session_safe_load(&GetRustSessionServices(), &frame, &input, newgm);
-	frame.Rethrow();
-	return result;
-}
 
 void SwitchToMode(SwitchMode new_mode)
 {

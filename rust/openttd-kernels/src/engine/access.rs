@@ -44,6 +44,9 @@ impl EngineRef {
         /// `Engine::company_avail`: bit for each company whether the engine is available for that
         /// company.
         get company_avail: CompanyMask as base;
+        /// `Engine::original_image_index`: original vehicle image index, thus the image index of
+        /// the overridden vehicle.
+        get original_image_index: u8;
         /// `Engine::reliability`: current reliability of the engine.
         get reliability: u16;
         /// `Engine::reliability_spd_dec`: speed of reliability decay between services (per day).
@@ -443,7 +446,7 @@ impl ShipVehicleInfoRef {
         /// `ShipVehicleInfo::old_refittable`: is ship refittable; only used during initialisation.
         /// Later use `EngineInfo::refit_mask`.
         both old_refittable, set_old_refittable: bool;
-        set sfx, set_sfx: SoundID as base;
+        both sfx, set_sfx: SoundID as base;
     }
 }
 

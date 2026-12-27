@@ -10,8 +10,10 @@
 #ifndef NEWGRF_DEBUG_H
 #define NEWGRF_DEBUG_H
 
-#include "core/flatset_type.hpp"
+#include "gfx_type.h"
 #include "newgrf.h"
+#include "rust/call_ffi.h"
+#include "rust/rust_vector.h"
 #include "tile_type.h"
 #include "vehicle_type.h"
 
@@ -22,14 +24,13 @@ enum NewGrfDebugSpritePickerMode : uint8_t {
 	SPM_REDRAW,
 };
 
-/** Spritepicker of SpriteAligner */
-struct NewGrfDebugSpritePicker {
-	NewGrfDebugSpritePickerMode mode;   ///< Current state
-	void *clicked_pixel;                ///< Clicked pixel (pointer to blitter buffer)
-	FlatSet<SpriteID> sprites; ///< Sprites found
-};
+/* NewGrfDebugSpritePicker, the spritepicker of SpriteAligner. */
+#include "abi-record-newgrf_debug.h"
 
-extern NewGrfDebugSpritePicker _newgrf_debug_sprite_picker;
+extern "C" {
+extern NewGrfDebugSpritePicker _newgrf_debug_sprite_picker; ///< Rust defines it (`newgrf_debug.rs`).
+void OPENTTD_RUST_CALL openttd_rust_sprite_picker_clear();
+}
 
 bool IsNewGRFInspectable(GrfSpecFeature feature, uint index);
 void ShowNewGRFInspectWindow(GrfSpecFeature feature, uint index, const uint32_t grfid = 0);

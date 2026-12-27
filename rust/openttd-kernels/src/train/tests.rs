@@ -502,8 +502,8 @@ mod bodies {
     extern "C" fn pbs_services(_: *const Services) -> *const crate::pbs::PbsServices {
         PBS.with(Cell::get)
     }
-    extern "C" fn mark_dirty(tile: u32) {
-        MARKED.with(|m| m.borrow_mut().push((TileIndex::from_base(tile), take())));
+    fn mark_dirty(tile: TileIndex) {
+        MARKED.with(|m| m.borrow_mut().push((tile, take())));
     }
 
     /// `TrainCrashed`: a train that is not crashed yet is crashed, then the owner's AI event
@@ -519,6 +519,7 @@ mod bodies {
             .show_track_reservation
             .set(true);
         let _cargo = tables::passengers_and_mail();
+        crate::viewport::testing::observe_marks(mark_dirty);
         crate::window_func::testing::take();
         for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
             let mut f = Fixture::new(
@@ -526,7 +527,6 @@ mod bodies {
                 0,
                 &Services {
                     pbs_services,
-                    mark_dirty,
                     ..SHARED
                 },
                 &VEHICLE,
@@ -633,8 +633,8 @@ mod bodies {
             /// `ModifyStationRatingAround`'s lower rating, seen at the next call, with the
             /// reservations then.
             Rating(Reserved),
-            /// `SndPlayVehicleFx(SND_13_TRAIN_COLLISION, v)`.
-            Sound(*mut crate::vehicle_base::VehicleRecord, SoundID),
+            /// `SndPlayVehicleFx` begins, for the train at [`PLACE`].
+            Sound,
         }
         thread_local! {
             static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
@@ -672,8 +672,16 @@ mod bodies {
             call(Call::Crash(v.0.as_ptr().cast(), reserved()));
             tables::draw_max(); // For the victims, which `Crash` draws next.
         }
-        extern "C" fn play_sound(v: VehicleRef, sound: u16) {
-            call(Call::Sound(v.0.as_ptr().cast(), SoundID::from_base(sound)));
+        /// The box of the train that `CheckTrainCollision` is called for; the others have none.
+        const PLACE: crate::geometry_type::Rect = crate::geometry_type::Rect {
+            left: 100,
+            top: 200,
+            right: 140,
+            bottom: 220,
+        };
+        fn listen(v: Handle) {
+            v.vehicle().set_coord(PLACE);
+            crate::sound::testing::listen_at(PLACE, Some(|| call(Call::Sound)));
         }
 
         /// Tile (5, 5): plain rail with `TRACK_BIT_X`.
@@ -702,10 +710,7 @@ mod bodies {
                     station_pool,
                     ..SHARED
                 },
-                &crate::vehicle::VehicleServices {
-                    play_sound,
-                    ..VEHICLE
-                },
+                &VEHICLE,
             );
             f.leaves = Box::leak(Box::new(Leaves {
                 physics: crash_physics(crashed),
@@ -815,6 +820,7 @@ mod bodies {
                 200,
                 TrackBits::TRACK_BIT_X,
             );
+            listen(v);
             take();
             CALLS.with(|c| c.borrow_mut().clear());
             assert!(f.game().check_train_collision(v));
@@ -833,17 +839,9 @@ mod bodies {
             let mut expected = vec![first.record.cast(), second.record.cast()];
             expected.sort();
             assert_eq!(victims_hit, expected);
-            assert_eq!(
-                &calls[3..],
-                [
-                    Call::Rating((false, false)),
-                    Call::Sound(
-                        v.record.cast(),
-                        // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
-                        SoundID::from_base(17)
-                    )
-                ]
-            );
+            assert_eq!(&calls[3..], [Call::Rating((false, false)), Call::Sound]);
+            // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
+            assert_eq!(crate::sound::testing::heard(), [17]);
             let news: Vec<_> = take()
                 .into_iter()
                 .filter(|e| matches!(e, Effect::News { .. }))
@@ -866,6 +864,7 @@ mod bodies {
             let v = part(&f, f.record, TUNNEL, 136, 40, TrackBits::TRACK_BIT_WORMHOLE);
             let entrance = new_part(&f, TUNNEL, 138, 40, TrackBits::TRACK_BIT_WORMHOLE);
             let other = new_part(&f, OTHER_END, 136, 42, TrackBits::TRACK_BIT_WORMHOLE);
+            listen(v);
             take();
             CALLS.with(|c| c.borrow_mut().clear());
             assert!(f.game().check_train_collision(v));
@@ -879,13 +878,11 @@ mod bodies {
                     // re-reserves `v`'s wormhole.
                     Call::Crash(other.record.cast(), (true, false)),
                     Call::Rating((true, true)),
-                    Call::Sound(
-                        v.record.cast(),
-                        // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
-                        SoundID::from_base(17)
-                    ),
+                    Call::Sound,
                 ]
             );
+            // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
+            assert_eq!(crate::sound::testing::heard(), [17]);
             let news: Vec<_> = take()
                 .into_iter()
                 .filter(|e| matches!(e, Effect::News { .. }))
@@ -1440,15 +1437,11 @@ mod lengths {
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             finance: finance(),
             shared: shared(),
-            shift_pressed: tt::const_false0,
             ..tt::COMMANDS
         })
     }
     extern "C" fn world() -> *const crate::genworld::WorldServices {
-        leak(crate::genworld::WorldServices {
-            modal: tt::const_true0,
-            ..tt::WORLD
-        })
+        &tt::WORLD
     }
     extern "C" fn frame_begin(
         storage: *mut crate::session::FrameStorage,
@@ -1517,6 +1510,7 @@ mod lengths {
     /// parts in the depot are not checked.
     #[test]
     fn each_broken_train_is_reported_once_and_the_game_pauses_once() {
+        crate::progress::set_modal_progress(true);
         crate::services_assert::isolate_test!(isolate_test_check, record_failure);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(DEPOT, TileType::MP_RAILWAY);
@@ -1530,7 +1524,6 @@ mod lengths {
             .set(CommandPauseLevel::NoActions);
         crate::company_func::set_current_company(OWNER);
         SHARED.set(leak(Services {
-            command_post,
             map: crate::map_func::fixture::statics(),
             movement: &raw const *movement,
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
@@ -1538,6 +1531,8 @@ mod lengths {
         }));
         movement.shared = shared();
         let vs = tables::vehicles(&tables::Parts::new(shared(), |_, _| {}));
+        // The orders fixture has bound its own table.
+        crate::command_post::bind(command_post());
 
         train(0, &[(300, TRACK), (292, TRACK), (284, TRACK)]);
         train(10, &[(300, TRACK), (293, TRACK), (284, TRACK)]); // Two broken pairs.

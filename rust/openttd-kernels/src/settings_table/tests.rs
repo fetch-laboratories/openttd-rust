@@ -28,14 +28,14 @@ fn check_max_height_level_refuses_below_the_highest_tile() {
     install_map();
     let mut shared = crate::services::fixture();
     shared.map = crate::map_func::fixture::statics();
-    let s = super::Services {
+    super::SERVICES.exchange(Box::leak(Box::new(super::Services {
         shared: Box::leak(Box::new(shared)),
         ..crate::test_tables::SETTINGS
-    };
+    })));
     take();
 
     crate::session::set_game_mode(GameMode::GM_EDITOR);
-    assert!(!super::check_max_height_level(&s, 4));
+    assert!(!super::check_max_height_level(&mut 4));
     assert_eq!(
         take(),
         [Effect::ShowErrorMessage {
@@ -48,11 +48,11 @@ fn check_max_height_level_refuses_below_the_highest_tile() {
             company: crate::company_type::CompanyID::Invalid.base(),
         }]
     );
-    assert!(super::check_max_height_level(&s, 5));
+    assert!(super::check_max_height_level(&mut 5));
     assert_eq!(take(), []);
 
     crate::session::set_game_mode(GameMode::GM_NORMAL);
-    assert!(!super::check_max_height_level(&s, 30));
+    assert!(!super::check_max_height_level(&mut 30));
     assert_eq!(take(), []);
 
     crate::session::set_game_mode(saved_mode);

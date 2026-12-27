@@ -1,0 +1,1317 @@
+"""Scenes that show how each type of tile is drawn: land, water, rail and catenary (#1447).
+
+A scene is a save whose map arrays this module writes. It takes a played map, fills the
+largest part of it that has no building, and leaves the rest and nearly every pool alone. The
+save stays paused, so no tile loop changes it, and the exit save shows that the game kept
+every byte of it. Only tiles that the game can reach go in: `Scene.fill` and the fixtures take
+the original's own rules for tracks on slopes, floods, fences, bridges and the like.
+
+Heights are pseudo-random, so every slope occurs beside every other. `Scene.fill` gives each
+tile the choice that shows most of what the scene has not shown yet. `cases` then reads the
+finished arrays and names what each tile shows, and a scene stops if one of the cases that it
+claims (`CASES`, `SCENES`) is missing: an equal image of an empty field proves nothing.
+
+`draw-tiles-*` draw the scenes, with transparent and with invisible objects and with a NewGRF
+too. `draw-generated-*` draw a map of each other climate as the original generates it.
+"""
+
+import itertools
+import random
+import struct
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from . import core, drawing, newgrf_drawing, savegame
+from .core import ROOT
+from .newgrf_loading import grf, grf_property, info, param
+from .tile_rules import (
+    AXIS_X,
+    BRIDGE,
+    BY_FOUNDATION,
+    CANAL,
+    CLEAR,
+    COAST,
+    CROSSING_SLOPES,
+    EDGE_TRACKS,
+    ELECTRIC,
+    FENCES,
+    FLAT,
+    GRASS_LAND,
+    HALF_WATER,
+    INCLINED,
+    LOCK,
+    LOWER,
+    MAGLEV,
+    MONORAIL,
+    NEIGHBOURS,
+    NONE,
+    ONE_CORNER,
+    OPEN,
+    PARALLEL,
+    RAIL,
+    RAILWAY,
+    RIGHT,
+    RIVER,
+    ROAD,
+    SEA,
+    SHIP_DEPOT,
+    SHORES,
+    SIGNAL_BITS,
+    SLOPES,
+    SNOW,
+    STATION,
+    STEEP,
+    STEPS,
+    TRACKS,
+    TREES,
+    VALID_TRACKS,
+    WALLS,
+    WATER,
+    WOODED_SHORES,
+    Foundation,
+    Tile,
+    X,
+    Y,
+    clear,
+    crossing,
+    depot_slope,
+    edge,
+    field,
+    founded,
+    possible_blocks,
+    rail,
+    rail_depot,
+    rail_foundation,
+    rail_grounds,
+    slope_of,
+    station,
+    trees,
+    tunnel_or_bridge,
+    water,
+    with_signals,
+)
+
+Scenario = dict[str, Any]
+Case = tuple[Any, ...]
+
+SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
+BLITTER = "8bpp-optimized"
+WIDTH = 128
+# Clear land, trees and water only: 34 by 109 tiles.
+COLUMNS, ROWS = range(93, 127), range(18, 127)
+# The heights of these corners belong to tiles outside the area too.
+EDGE_X, EDGE_Y = (93, 127), (18, 127)
+
+# Map chunks by the member of the tile that they hold, and its bytes.
+ARRAYS = {
+    "type": ("MAPT", 1),
+    "height": ("MAPH", 1),
+    "m1": ("MAPO", 1),
+    "m2": ("MAP2", 2),
+    "m3": ("M3LO", 1),
+    "m4": ("M3HI", 1),
+    "m5": ("MAP5", 1),
+    "m6": ("MAPE", 1),
+    "m7": ("MAP7", 1),
+    "m8": ("MAP8", 2),
+}
+# A rail station of the save and its tiles, west of the area. The scenes with stations add
+# tiles to it within the original's largest spread, 12 tiles.
+STATION_ID, STATION_TILE = 7, 8663
+STATION_COLUMNS, STATION_ROWS = range(94, 99), range(62, 74)
+
+RIDGES = 0.15  # How often `Scene.hills` makes a slope with opposite corners raised.
+
+
+class Spot(NamedTuple):
+    """A tile to fill."""
+
+    tile: int
+    slope: int
+    low: bool  # At sea level.
+    bridged: bool
+
+
+class Heads(NamedTuple):
+    """The heads of a bridge: flat and raised by some levels, or slopes that rise to it."""
+
+    kind: int = RAIL
+    rise: int = 0
+    inclined: bool = False
+
+
+class Scene:
+    """The map arrays of a save, with an area to fill."""
+
+    def __init__(self, chunks: core.Chunks, seed: int = 0) -> None:
+        self.members = {
+            member: [
+                int.from_bytes(raw[i : i + size], "big")
+                for i in range(0, len(raw), size)
+            ]
+            for member, (cid, size) in ARRAYS.items()
+            for raw in (chunks[cid]["raw"],)
+        }
+        self.height = self.members["height"]
+        self.rng = random.Random(seed)
+        self.fixed: set[int] = set()
+        self.shown: Counter[Case] = Counter()
+
+    def arrays(self) -> dict[str, bytes]:
+        return {
+            cid: b"".join(v.to_bytes(size, "big") for v in self.members[member])
+            for member, (cid, size) in ARRAYS.items()
+        }
+
+    def member(self, name: str, tile: int) -> int:
+        return self.members[name][tile]
+
+    def put(self, tile: int, values: Mapping[str, int], fixed: bool = False) -> None:
+        """Every member of a tile but its height and the bridge above it."""
+        kind = self.members["type"]
+        kind[tile] = values["type"] << 4 | kind[tile] & 0x0F
+        for member in ("m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"):
+            self.members[member][tile] = values.get(member, 0)
+        if fixed:
+            if tile in self.fixed:
+                raise RuntimeError(f"two fixtures at {divmod(tile, WIDTH)}")
+            self.fixed.add(tile)
+
+    def slope(self, tile: int) -> tuple[int, int]:
+        """`GetTileSlopeZ`."""
+        height, south = self.height, tile + WIDTH
+        return slope_of(
+            height[tile + 1], height[south + 1], height[south], height[tile]
+        )
+
+    # Heights.
+
+    def hills(self, rows: range, still: float, highest: int = 3) -> None:
+        """Random corners, no two neighbours further apart than one level. A corner keeps the
+        height of a neighbour with a chance of `still`."""
+        for y, x in itertools.product(rows, COLUMNS):
+            at = y * WIDTH + x
+            near = [self.height[at - 1]] if x > COLUMNS[0] else []
+            near += [self.height[at - WIDTH]] if y > rows[0] else []
+            low = max([0, *(h - 1 for h in near)])
+            high = min([highest, *(h + 1 for h in near)])
+            same = [h for h in near if low <= h <= high]
+            if len(near) == 2 and near[0] == near[1] and self.rng.random() < RIDGES:
+                # Two opposite corners at a height make the rarest slopes, 5 and 10.
+                same, low = [], (high := self.height[at - WIDTH - 1])
+            self.height[at] = (
+                self.rng.choice(same)
+                if same and self.rng.random() < still
+                else self.rng.randint(low, high)
+            )
+
+    def plain(self, rows: range, level: int) -> None:
+        for y, x in itertools.product(rows, COLUMNS):
+            self.height[y * WIDTH + x] = level
+
+    def settle(self, outside: Sequence[int]) -> None:
+        """Join the area to the land around it, which keeps its heights, and its parts to each
+        other, with slopes of one level for each tile."""
+        columns, rows = range(EDGE_X[0], EDGE_X[1] + 1), range(EDGE_Y[0], EDGE_Y[1] + 1)
+        # The least that each corner needs so that the outside can come down to it.
+        least = [-WIDTH] * len(outside)
+        for y, x in itertools.product(rows, columns):
+            if x in EDGE_X or y in EDGE_Y:
+                at = y * WIDTH + x
+                least[at] = self.height[at] = outside[at]
+        for sign, reach in ((-1, least), (1, self.height)):
+            for step, ys, xs in ((-1, rows, columns), (1, rows[::-1], columns[::-1])):
+                for y, x in itertools.product(ys, xs):
+                    at = y * WIDTH + x
+                    near = [reach[at + step]] if x + step in columns else []
+                    near += [reach[at + step * WIDTH]] if y + step in rows else []
+                    limits = [sign * reach[at], *(sign * h + 1 for h in near)]
+                    reach[at] = sign * min(limits)
+            if reach is least:
+                self.height[:] = map(max, self.height, least)
+
+    def lift(self, tile: int, height: int) -> None:
+        """Raise the corners of a tile to a height, and the land around with them."""
+        for corner in (tile, tile + 1, tile + WIDTH, tile + WIDTH + 1):
+            self.lift_corner(corner, height)
+
+    def lift_corner(self, corner: int, height: int) -> None:
+        for dy, dx in itertools.product(range(-height, height + 1), repeat=2):
+            at = corner + dy * WIDTH + dx
+            self.height[at] = max(self.height[at], height - abs(dx) - abs(dy))
+
+    # Fixtures: tiles that belong together.
+
+    def shelve(
+        self, top: int, items: Iterable[tuple[int, int, Callable[[int], None]]]
+    ) -> int:
+        """Place items of a width and a height in rows from `top` on; returns the row behind
+        them. An item gets its northern tile."""
+        first, last = COLUMNS[0] + 6, COLUMNS[-1] - 1
+        x, y, deepest = first, top, 0
+        for width, depth, place in sorted(items, key=lambda item: -item[1]):
+            if x + width > last:
+                x, y, deepest = first, y + deepest, 0
+            place(y * WIDTH + x)
+            x, deepest = x + width, max(deepest, depth)
+        return y + deepest
+
+    def lock(self, middle: int, direction: int) -> None:
+        dx, dy = STEPS[direction]
+        rise = dy * WIDTH + dx
+        self.lift(middle + rise, self.slope(middle)[1] + 1)
+        for part, tile in enumerate((middle, middle - rise, middle + rise)):
+            self.put(tile, water(LOCK, CANAL, part << 2 | direction), fixed=True)
+
+    def ship_depot(self, north: int, axis: int, water_class: int) -> None:
+        for part in range(2):
+            tile = north + part * (WIDTH if axis else 1)
+            self.put(tile, water(SHIP_DEPOT, water_class, axis << 1 | part), fixed=True)
+
+    def bridge(
+        self,
+        north: int,
+        axis: int,
+        under: Sequence[Tile | None],
+        heads: "Heads",
+    ) -> None:
+        """A wooden rail bridge. None under it is a tile that something else puts there."""
+        step = WIDTH if axis else 1
+        south = north + step * (len(under) + 1)
+        z = self.slope(north)[1]
+        if heads.inclined:
+            across = 1 if axis else WIDTH
+            for corner in (north, south + step):
+                self.lift_corner(corner, z + 1)
+                self.lift_corner(corner + across, z + 1)
+        else:
+            for head in (north, south):
+                self.lift(head, z + heads.rise)
+        reserved = self.rng.random() < 0.5
+        for head, direction in ((north, 2 - axis), (south, 3 * axis)):
+            self.put(
+                head,
+                tunnel_or_bridge(direction, heads.kind, True, reserved),
+                fixed=True,
+            )
+        for i, values in enumerate(under, 1):
+            tile = north + step * i
+            self.members["type"][tile] |= axis + 1 << 2
+            if values is not None:
+                self.put(tile, values, fixed=True)
+
+    def tunnel(self, north: int, axis: int, kind: int) -> None:
+        """Through a hill two tiles wide."""
+        step, across = (WIDTH, 1) if axis else (1, WIDTH)
+        z = self.slope(north)[1]
+        for i in range(1, 4):
+            self.lift_corner(north + step * i, z + 1)
+            self.lift_corner(north + step * i + across, z + 1)
+        for tile, direction in ((north, 2 - axis), (north + 3 * step, 3 * axis)):
+            reserved = self.rng.random() < 0.5
+            self.put(
+                tile, tunnel_or_bridge(direction, kind, False, reserved), fixed=True
+            )
+
+    def canals(self, top: int, rows: int, families: Sequence[str]) -> int:
+        """A field of canals, rivers and land with every case of the families: each pattern
+        of neighbours of a canal, or each that looks different, of a river too. A random
+        field misses many, so change single tiles while no change loses more cases than it
+        brings. Returns the row behind the field."""
+        kinds = (GRASS_LAND, water(OPEN, CANAL), water(OPEN, RIVER))
+        columns = range(COLUMNS[0] + 5, COLUMNS[-1] - 1)
+        for y, x in itertools.product(range(top, top + rows), columns):
+            self.put(y * WIDTH + x, self.rng.choice(kinds), fixed=True)
+        missing = set().union(*(CASES[family] for family in families))
+        found: Counter[Case] = Counter()
+
+        def count(tiles: Iterable[int], sign: int) -> None:
+            for tile in tiles:
+                for case in cases(self, tile):
+                    found[case] += sign
+                    if found[case] == (sign > 0) and case in wanted:
+                        (missing.discard if sign > 0 else missing.add)(case)
+
+        wanted = frozenset(missing)
+        inside = [
+            y * WIDTH + x for y in range(top + 1, top + rows - 1) for x in columns[1:-1]
+        ]
+        count(inside, 1)
+        judges = frozenset(inside)
+        for _ in range(100_000):
+            if not missing:
+                return top + rows
+            tile, before = self.rng.choice(inside), len(missing)
+            old = next(k for k in kinds if k["m1"] == self.member("m1", tile))
+            near = [tile, *(tile + dy * WIDTH + dx for dx, dy in NEIGHBOURS)]
+            near = [at for at in near if at in judges]
+            count(near, -1)
+            self.put(tile, self.rng.choice(kinds))
+            count(near, 1)
+            if len(missing) > before:
+                count(near, -1)
+                self.put(tile, old)
+                count(near, 1)
+        raise RuntimeError(f"a field of {rows} rows lacks {len(missing)} patterns")
+
+    # Single tiles.
+
+    def fill(
+        self,
+        rows: range,
+        propose: Callable[["Scene", "Spot"], Tile],
+        tries: int = 12,
+    ) -> None:
+        """Each tile without a fixture gets the proposal of whose cases most are new, or else
+        the one with the rarest. By share, for a crossing shows fewer cases than track."""
+        for y, x in itertools.product(rows, COLUMNS):
+            tile = y * WIDTH + x
+            if tile in self.fixed:
+                continue
+            slope, z = self.slope(tile)
+            spot = Spot(tile, slope, z == 0, bool(self.member("type", tile) & 0x0C))
+            best, score = GRASS_LAND, (-1.0, 0.0)
+            # The slopes with two opposite corners raised are rare and take most tracks.
+            for _ in range(tries * 4 if slope in (5, 10) else tries):
+                proposal = propose(self, spot)
+                self.put(tile, proposal)
+                found = [self.shown[case] for case in cases(self, tile)] or [WIDTH]
+                now = (found.count(0) / len(found), -sum(found) / len(found))
+                if now > score:
+                    best, score = proposal, now
+            self.put(tile, best)
+            self.shown.update(cases(self, tile))
+
+    def foundation(self, tile: int) -> Foundation:
+        """`GetFoundation_*` of the tiles that a scene has."""
+        slope, _ = self.slope(tile)
+        kind, m5 = self.member("type", tile) >> 4, self.member("m5", tile)
+        if kind == RAILWAY and m5 >> 6 != 3:
+            found = rail_foundation(slope, m5 & 63)
+            assert found is not None
+            return found
+        if kind == BRIDGE and m5 & 0x80:
+            axis = m5 & 1
+            if slope in (0, INCLINED[axis], INCLINED[axis + 2]):
+                return NONE
+            single = slope in ONE_CORNER or slope & STEEP
+            return ("inclined", axis) if single else FLAT
+        built = kind in (RAILWAY, ROAD, STATION)
+        return FLAT if built and slope else NONE
+
+    def top(self, tile: int) -> tuple[int, int]:
+        """`GetFoundationSlope`."""
+        slope, z = self.slope(tile)
+        slope, lift = founded(slope, self.foundation(tile))
+        return slope, z + lift
+
+    def block(self, tile: int) -> int:
+        """The block of foundation sprites that `DrawFoundation` takes."""
+        block = 0
+        for bit, ((dx, dy), own, other) in enumerate(WALLS):
+            here = edge(*self.top(tile), *own)
+            there = edge(*self.top(tile + dy * WIDTH + dx), *other)
+            wall = any(a > b for a, b in zip(here, there, strict=True))
+            block |= (not wall) << bit
+        return block
+
+
+# What a tile shows.
+
+
+def cases(scene: Scene, tile: int) -> Iterator[Case]:
+    """The cases of `CASES` that a tile shows, and others that the scenes do not claim."""
+    kind = scene.member("type", tile) >> 4
+    slope, z = scene.slope(tile)
+    if scene.member("type", tile) & 0x0C:
+        yield from bridge_cases(scene, tile, kind, z)
+    if kind == CLEAR:
+        yield from clear_cases(scene, tile, slope)
+    elif kind == TREES:
+        m2, m5 = scene.member("m2", tile), scene.member("m5", tile)
+        yield ("tree ground", m2 >> 6, m2 >> 4 & 3, slope)
+        yield ("trees", scene.member("m3", tile), m5 >> 6, m5 & 7)
+    elif kind == WATER:
+        yield from water_cases(scene, tile, slope, z)
+    elif kind == RAILWAY:
+        yield from rail_cases(scene, tile, slope)
+    electric = scene.member("m8", tile) & 63 == ELECTRIC
+    if electric and kind in (RAILWAY, ROAD, STATION, BRIDGE):
+        yield from catenary_cases(scene, tile, kind, slope)
+
+
+def clear_cases(scene: Scene, tile: int, slope: int) -> Iterator[Case]:
+    m3, m4, m5 = (scene.member(m, tile) for m in ("m3", "m4", "m5"))
+    if m5 >> 2 & 7 != 3:
+        yield ("clear", m5 >> 2 & 7, m5 & 3, m3 >> 4 & 1, slope)
+        if m5 >> 2 & 7 == 2 and not m3 >> 4 & 1:
+            # The lowest bit of `TileHash`, which chooses one of two sets of rocks.
+            x, y = tile % WIDTH, tile // WIDTH
+            yield ("rocks", (x ^ x >> 2 ^ y) - (y >> 2) & 1)
+        return
+    yield ("field", m3 & 15, slope)
+    fences = (m3 >> 5, m4 >> 2 & 7, m4 >> 5, scene.member("m6", tile) >> 2 & 7)
+    for side, fence in enumerate(fences):
+        if fence:
+            yield ("fence", side, fence, slope)
+
+
+def water_cases(scene: Scene, tile: int, slope: int, z: int) -> Iterator[Case]:
+    m5, water_class = scene.member("m5", tile), scene.member("m1", tile) >> 5 & 3
+    if m5 >> 4 in (LOCK, SHIP_DEPOT):
+        yield ("water building", m5)
+    if m5 >> 4 == COAST:
+        yield ("coast", slope)
+    elif m5 >> 4 == LOCK:
+        # The upper part's own ground is one level higher (`DrawWaterLock`).
+        part = m5 >> 2 & 3
+        yield ("lock", part, m5 & 3, z > (part == 2))
+    elif m5 >> 4 == SHIP_DEPOT:
+        yield ("ship depot", water_class, m5 & 3)
+    elif water_class == RIVER and slope:
+        yield ("river slope", slope)
+    if m5 >> 4 != OPEN or water_class == SEA:
+        return
+    pattern = 0
+    for bit, (dx, dy) in enumerate(NEIGHBOURS):
+        near = tile + dy * WIDTH + dx
+        kind = scene.member("type", near) >> 4
+        if kind not in (CLEAR, WATER) or scene.member("m5", near) >> 4 and kind:
+            return  # Not a neighbour of `Scene.canals`.
+        pattern |= (kind == WATER) << bit
+    if water_class == CANAL:
+        yield ("canal", pattern)
+    yield ("edges", water_class, visible_edges(pattern))
+
+
+def visible_edges(pattern: int) -> int:
+    """A corner shows only between two sides with water."""
+    wet = {step for bit, step in enumerate(NEIGHBOURS) if pattern >> bit & 1}
+    return sum(
+        1 << bit
+        for bit, (dx, dy) in enumerate(NEIGHBOURS)
+        if (dx, dy) in wet and (not dx or not dy or {(dx, 0), (0, dy)} <= wet)
+    )
+
+
+def rail_cases(scene: Scene, tile: int, slope: int) -> Iterator[Case]:
+    m2, m3, m4, m5 = (scene.member(m, tile) for m in ("m2", "m3", "m4", "m5"))
+    kind, ground, tracks = scene.member("m8", tile) & 63, m4 & 15, m5 & 63
+    if m5 >> 6 == 3:
+        yield ("rail depot", kind, m5 & 3, ground == SNOW)
+        yield ("depot slope", m5 & 3, slope)
+        yield ("reserved depot", m5 & 3, m5 >> 4 & 1)
+        return
+    foundation = scene.foundation(tile)
+    yield ("tracks", slope, tracks)
+    if slope == 0:
+        yield ("rail type", kind, tracks)
+    if foundation != NONE:
+        # The sprite is that of the slope and the foundation in the block of the walls.
+        yield ("foundation", slope, foundation)
+        yield ("walls", foundation, scene.block(tile))
+    yield ground_case(slope, foundation, ground)
+    held = 0
+    if reserved := m2 >> 8 & 7:
+        held = tracks if m2 >> 11 & 1 else 1 << reserved - 1
+    whole = kind == MAGLEV and founded(slope, foundation)[0] == 0
+    if whole:
+        yield ("whole track", tracks)
+    for track in TRACKS:
+        if held & track:
+            yield ("reserved", track, slope)
+            if whole:
+                yield ("reserved whole track", track)
+    if m5 >> 6 & 1:
+        yield from signal_cases(tracks, m2, m3, m4)
+
+
+def signal_cases(tracks: int, m2: int, m3: int, m4: int) -> Iterator[Case]:
+    for track in TRACKS:
+        shift = 4 if track in (LOWER, RIGHT) else 0
+        for bit in SIGNAL_BITS[track] if tracks & track else ():
+            if m3 >> 4 + bit & 1:
+                yield (
+                    *("signal", track, bit, m2 >> shift & 7),
+                    *(m2 >> shift + 3 & 1, m4 >> 4 + bit & 1),
+                )
+
+
+def ground_case(slope: int, foundation: Foundation, ground: int) -> Case:
+    if ground in FENCES.values():
+        return ("rail fence", ground, founded(slope, foundation)[0])
+    if ground == HALF_WATER:
+        return ("half water", slope)
+    return ("rail ground", ground, slope, foundation)
+
+
+def bridge_cases(scene: Scene, tile: int, kind: int, z: int) -> Iterator[Case]:
+    axis = scene.member("type", tile) >> 2 & 3
+    step = WIDTH if axis == 2 else 1
+    slope, _ = scene.slope(tile)
+    head = tile
+    while scene.member("type", head) >> 4 != BRIDGE:
+        head -= step
+    height = scene.top(head)[1] + 1
+    clearance = height - z - (2 if slope & STEEP else 1 if slope else 0)
+    m5 = scene.member("m5", tile)
+    electric = scene.member("m8", head) == ELECTRIC
+    if kind == WATER:
+        under = ("open water", "coast", "lock")[m5 >> 4]
+        yield ("bridge over water", axis - 1, under, min(clearance, 2))
+        if m5 >> 4 == LOCK:
+            yield ("bridge over lock", axis - 1, m5 & 1)
+    elif kind == RAILWAY:
+        yield ("bridge over rail", axis - 1, m5 & 63, min(clearance, 2))
+        if electric and scene.member("m8", tile) == ELECTRIC:
+            yield ("wires at bridge", axis - 1, m5 & 63, min(clearance, 2))
+    if electric:
+        yield ("wires on bridge", axis - 1, tile % WIDTH & 1, tile // WIDTH & 1)
+        if scene.member("type", tile + step) >> 4 == BRIDGE:
+            # The last wire is a short one if the length is odd.
+            length = (tile - head) // step
+            yield ("last wire", axis - 1, length % 2)
+
+
+NEAR_WIRES = ("track", "plain rail", "station", "crossing", "tunnel", "bridge", "depot")
+
+
+def catenary_cases(scene: Scene, tile: int, kind: int, slope: int) -> Iterator[Case]:
+    m5 = scene.member("m5", tile)
+    if kind == STATION:
+        yield ("wires at station", m5)
+    elif kind == ROAD:
+        yield ("wires at crossing", m5 & 1, slope)
+    elif kind == BRIDGE:
+        yield ("wires at head", m5 >> 7, m5 & 3, slope)
+        dx, dy = STEPS[m5 & 3]
+        if m5 & 0x80 and scene.member("type", tile + dy * WIDTH + dx) >> 4 == BRIDGE:
+            yield ("wires at joined heads", m5 & 3)
+    elif m5 >> 6 == 3:
+        yield ("wires at depot", m5 & 3)
+    else:
+        tracks = m5 & 63
+        yield ("wires", slope, tracks)
+        if tracks in TRACKS:
+            yield ("wire place", tracks, tile % WIDTH & 1, tile // WIDTH & 1)
+        for direction, (dx, dy) in enumerate(STEPS):
+            if tracks & EDGE_TRACKS[direction]:
+                near = neighbour(scene, tile + dy * WIDTH + dx)
+                if near:
+                    yield ("wires beside", direction, near)
+
+
+def neighbour(scene: Scene, tile: int) -> str | None:
+    kind, m5 = scene.member("type", tile) >> 4, scene.member("m5", tile)
+    if kind not in (RAILWAY, ROAD, STATION, BRIDGE):
+        return None
+    if scene.member("m8", tile) & 63 != ELECTRIC:
+        return "plain rail"
+    if kind == RAILWAY:
+        return "depot" if m5 >> 6 == 3 else "track"
+    if kind == BRIDGE:
+        return "bridge" if m5 & 0x80 else "tunnel"
+    return "station" if kind == STATION else "crossing"
+
+
+def product(name: str, *values: Iterable[Any]) -> set[Case]:
+    return {(name, *case) for case in itertools.product(*values)}
+
+
+# Clear ground: grass at four densities, rough and rocks; bare or with snow.
+GROUNDS = {(0, d, 0) for d in range(4)} | {(1, 3, 0), (2, 3, 0)}
+GROUNDS |= {(ground, d, 1) for ground in range(3) for d in range(4)}
+# Trees on grass, rough land, snow, shore and rough snow.
+TREE_GROUNDS = {(0, d) for d in range(4)} | {(1, 3)}
+TREE_GROUNDS |= {(ground, d) for ground in (2, 4) for d in range(4)}
+RAIL_CASES = [
+    (slope, tracks, foundation, ground)
+    for slope, valid in VALID_TRACKS.items()
+    for tracks in valid
+    for foundation in (rail_foundation(slope, tracks),)
+    if foundation is not None
+    for ground in rail_grounds(slope, tracks, True)
+]
+NOT_OVERLAPPING = (*TRACKS, *PARALLEL)
+
+# Every case of each family, from the original's rules and not from what a scene shows.
+CASES: dict[str, set[Case]] = {
+    "clear": {("clear", *g, slope) for g in GROUNDS for slope in SLOPES},
+    "field": product("field", range(10), SLOPES),
+    "fence": product("fence", range(4), range(1, 7), SLOPES),
+    # The types of the arctic climate.
+    "trees": product("trees", range(12, 20), range(4), range(7)),
+    "tree ground": {("tree ground", *g, s) for g in TREE_GROUNDS for s in SLOPES}
+    | product("tree ground", (3,), (3,), WOODED_SHORES),
+    "canal": product("canal", range(256)),
+    "edges": {
+        ("edges", water_class, visible_edges(pattern))
+        for water_class in (CANAL, RIVER)
+        for pattern in range(256)
+    },
+    "river slope": product("river slope", INCLINED),
+    "coast": product("coast", SHORES),
+    "lock": product("lock", range(3), range(4), (False, True)),
+    "ship depot": product("ship depot", (SEA, CANAL, RIVER), range(4)),
+    "water building": product(
+        "water building", [*range(LOCK << 4, (LOCK << 4) + 12), *range(0x30, 0x34)]
+    ),
+    "bridge over water": product("bridge over water", range(2), ("open water",), (1, 2))
+    | product("bridge over water", range(2), ("coast",), (1,))
+    | product("bridge over water", range(2), ("lock",), (2,)),
+    "bridge over lock": product("bridge over lock", range(2), range(2)),
+    "tracks": {("tracks", s, t) for s, valid in VALID_TRACKS.items() for t in valid},
+    "rail type": product("rail type", range(4), range(1, 64)),
+    "foundation": {
+        ("foundation", slope, foundation)
+        for slope, _, foundation, _ in RAIL_CASES
+        if foundation != NONE
+    },
+    "walls": {
+        ("walls", foundation, block)
+        for slope, _, foundation, _ in RAIL_CASES
+        if foundation != NONE
+        for block in possible_blocks(slope, foundation)
+    },
+    **{
+        family: {
+            case
+            for slope, _, foundation, ground in RAIL_CASES
+            for case in (ground_case(slope, foundation, ground),)
+            if case[0] == family
+        }
+        for family in ("rail ground", "rail fence", "half water")
+    },
+    "signal": {
+        ("signal", track, bit, *kind)
+        for track, bits in SIGNAL_BITS.items()
+        for bit in bits
+        for kind in itertools.product(range(6), range(2), range(2))
+    },
+    "reserved": {
+        ("reserved", track, slope)
+        for slope, valid in VALID_TRACKS.items()
+        for tracks in valid
+        for track in TRACKS
+        if tracks & track
+    },
+    "reserved depot": product("reserved depot", range(4), range(2)),
+    "rail depot": product("rail depot", range(4), range(4), (False, True)),
+    "depot slope": {
+        ("depot slope", d, slope)
+        for d in range(4)
+        for slope in SLOPES
+        if depot_slope(d, slope)
+    },
+    "bridge over rail": product("bridge over rail", range(2), TRACKS, (1, 2)),
+    "wires": {("wires", s, t) for s, valid in VALID_TRACKS.items() for t in valid},
+    "wire place": product("wire place", TRACKS, range(2), range(2)),
+    "wires beside": product("wires beside", range(4), NEAR_WIRES),
+    "wires at station": product("wires at station", range(8)),
+    "wires at crossing": product("wires at crossing", range(2), CROSSING_SLOPES),
+    "wires at head": {("wires at head", 1, d, 0) for d in range(4)}
+    | {
+        ("wires at head", bridge, d, INCLINED[d ^ 2 * bridge])
+        for bridge in range(2)
+        for d in range(4)
+    },
+    "wires at depot": product("wires at depot", range(4)),
+    "wires at bridge": product("wires at bridge", range(2), TRACKS, (1, 2)),
+    "wires on bridge": product("wires on bridge", range(2), range(2), range(2)),
+    "last wire": product("last wire", range(2), range(2)),
+    "wires at joined heads": product("wires at joined heads", range(4)),
+    # What `newgrf` changes: maglev track and rocks.
+    "whole track": product("whole track", range(1, 64)),
+    "reserved whole track": product("reserved whole track", TRACKS),
+    "rocks": product("rocks", range(2)),
+}
+
+
+# What each kind of scene proposes for a tile.
+
+
+def propose_land(scene: Scene, spot: Spot) -> Tile:
+    rng = scene.rng
+    share = rng.random()
+    if share < 0.4 or spot.bridged:
+        return clear(*rng.choice(LAND_GROUNDS))
+    if share < 0.6:
+        return field(rng.randrange(10), [rng.randrange(7) for _ in range(4)])
+    ground = rng.choice(LAND_TREE_GROUNDS)
+    if spot.low and spot.slope in WOODED_SHORES and rng.random() < 0.3:
+        ground = (3, 3)
+    return trees(rng.randrange(12, 20), rng.randrange(4), rng.randrange(7), *ground)
+
+
+LAND_GROUNDS = [(g, d, bool(snow)) for g, d, snow in sorted(GROUNDS)]
+LAND_TREE_GROUNDS = sorted(TREE_GROUNDS)
+
+
+def propose_water(scene: Scene, spot: Spot) -> Tile:
+    """Water on the level, rivers down a slope and the coast at sea level."""
+    if spot.low and spot.slope in SHORES:
+        return water(COAST, SEA)
+    if spot.slope in (0, *INCLINED):
+        return water(OPEN, SEA if spot.low else RIVER)
+    return GRASS_LAND
+
+
+def propose_rail(
+    scene: Scene,
+    spot: Spot,
+    kinds: Sequence[int] = (RAIL, ELECTRIC, MONORAIL, MAGLEV),
+) -> Tile:
+    rng, kind, slope = scene.rng, scene.rng.choice(kinds), spot.slope
+    if rng.random() < 0.06 and not spot.bridged:
+        turned = rng.sample(range(4), 4)
+        direction = min(turned, key=lambda d: scene.shown["depot slope", d, slope])
+        if depot_slope(direction, slope):
+            snow, reserved = rng.random() < 0.5, rng.random() < 0.5
+            return rail_depot(direction, kind, snow, reserved)
+    valid: Sequence[int] = VALID_TRACKS[slope]
+    if rng.random() < 0.5:
+        valid = rng.choice(BY_FOUNDATION[slope])
+    elif rng.random() < 0.3:
+        valid = tuple(tracks for tracks in valid if tracks in NOT_OVERLAPPING)
+    # The rarest of a few, since some slopes have as many valid combinations as tiles.
+    sample = [rng.choice(valid) for _ in range(6)]
+    family = "wires" if kind == ELECTRIC else "tracks"
+    tracks = min(sample, key=lambda t: scene.shown[family, slope, t])
+    reserved = rng.choice([t for t in TRACKS if t & tracks])
+    if tracks in PARALLEL and rng.random() < 0.5:
+        reserved = tracks
+    foundation = rail_foundation(slope, tracks) or NONE
+    grounds = rail_grounds(slope, tracks, spot.low)
+    ground = min(
+        rng.sample(grounds, min(len(grounds), 6)),
+        key=lambda g: scene.shown[ground_case(slope, foundation, g)],
+    )
+    made = rail(tracks, kind, ground, reserved if rng.random() < 0.5 else 0)
+    if tracks in NOT_OVERLAPPING and rng.random() < 0.5:
+        made = with_signals(made, rng)
+    return made
+
+
+def propose_wires(scene: Scene, spot: Spot) -> Tile:
+    """Mostly electric track, with stations where the save's station can reach."""
+    rng = scene.rng
+    reserved, kind = rng.random() < 0.5, ELECTRIC if rng.random() < 0.85 else RAIL
+    if not spot.bridged:
+        x, y = spot.tile % WIDTH, spot.tile // WIDTH
+        near_station = x in STATION_COLUMNS and y in STATION_ROWS
+        if near_station and spot.slope == 0 and rng.random() < 0.5:
+            return station(STATION_ID, rng.randrange(8), kind, reserved)
+        if spot.slope in CROSSING_SLOPES and rng.random() < 0.1:
+            return crossing(rng.randrange(2), kind, reserved)
+        if rng.random() < 0.05:
+            return GRASS_LAND
+    return propose_rail(scene, spot, (kind,))
+
+
+# The fixtures of each kind of scene, on a plain.
+
+
+def locks(scene: Scene) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    for direction in range(4):
+        yield 5, 5, lambda at, d=direction: scene.lock(at + 2 * WIDTH + 2, d)
+
+
+def ship_depots(
+    scene: Scene, classes: Sequence[int]
+) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    for axis, water_class in itertools.product(range(2), classes):
+        yield 3, 3, lambda at, a=axis, c=water_class: scene.ship_depot(at, a, c)
+
+
+def water_bridges(
+    scene: Scene, level: int
+) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    """Over locks along and across; over a canal at both critical heights; over coasts."""
+
+    def over_lock(at: int, lock_axis: int, bridge_axis: int) -> None:
+        along, across = (WIDTH, 1) if bridge_axis else (1, WIDTH)
+        middle = at + 2 * along + across * 2
+        middle += along * (3 if lock_axis == bridge_axis else 2)
+        direction = 3 if lock_axis else 0
+        length = 6 if lock_axis == bridge_axis else 5
+        north = middle - along * 3
+        under: list[Tile | None] = [GRASS_LAND] * length
+        for i in range(1, 4) if lock_axis == bridge_axis else (2,):
+            under[i] = None
+        scene.lock(middle, direction)
+        scene.bridge(north, bridge_axis, under, Heads(rise=2))
+
+    for lock_axis, bridge_axis in itertools.product(range(2 * level), range(2)):
+        size = (13, 6) if bridge_axis == AXIS_X else (6, 13)
+        yield *size, lambda at, a=lock_axis, b=bridge_axis: over_lock(at, a, b)
+    canal = water(OPEN, CANAL)
+    for axis, inclined in itertools.product(range(2 * level), (False, True)):
+        size = (8, 4) if axis == AXIS_X else (4, 8)
+        yield (
+            *size,
+            lambda at, a=axis, i=inclined: scene.bridge(
+                at + WIDTH + 1, a, [canal] * 3, Heads(inclined=i)
+            ),
+        )
+    for axis in range(2) if level else ():
+        size = (9, 4) if axis == AXIS_X else (4, 9)
+        under = [GRASS_LAND, canal, canal, GRASS_LAND]
+        yield (
+            *size,
+            lambda at, a=axis, u=under: scene.bridge(
+                at + WIDTH + 1, a, u, Heads(rise=1)
+            ),
+        )
+    for axis in range(2) if not level else ():
+        size = (9, 4) if axis == AXIS_X else (4, 9)
+        shore, sea = water(COAST, SEA), water(OPEN, SEA)
+        under = [shore, sea, sea, shore]
+        yield (
+            *size,
+            lambda at, a=axis, u=under: scene.bridge(
+                at + WIDTH + 1, a, u, Heads(rise=1)
+            ),
+        )
+
+
+def rail_bridges(
+    scene: Scene, kind: int
+) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    """Over each single track at both critical heights."""
+    for axis, rise in itertools.product(range(2), range(2)):
+        slope = (rail(X, kind), rail(Y, kind))[axis]
+        under = [rail(tracks, kind) for tracks in TRACKS]
+        if rise:
+            under = [slope, *under, slope]
+        length = len(under) + 4
+        size = (length, 5) if axis == AXIS_X else (5, length)
+        # Along each axis one on an even row or column and one on an odd: wires differ.
+        start = 1 + WIDTH + (0 if axis else rise * WIDTH)
+        yield (
+            *size,
+            lambda at, a=axis, r=rise, u=under, i=start: scene.bridge(
+                at + i, a, u, Heads(kind, r)
+            ),
+        )
+
+
+def wire_fixtures(scene: Scene) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    """Tunnels, and bridges of an odd length and of none, from inclined heads."""
+    for axis in range(2):
+        size = (6, 3) if axis == AXIS_X else (3, 6)
+        yield *size, lambda at, a=axis: scene.tunnel(at + WIDTH + 1, a, ELECTRIC)
+        for length in (0, 3):
+            size = (length + 4, 3) if axis == AXIS_X else (3, length + 4)
+            under = [rail((Y, X)[axis], ELECTRIC)] * length
+            yield (
+                *size,
+                lambda at, a=axis, u=under: scene.bridge(
+                    at + WIDTH + 1, a, u, Heads(ELECTRIC, inclined=True)
+                ),
+            )
+    yield from rail_bridges(scene, ELECTRIC)
+
+
+class Part(NamedTuple):
+    """Rows of the area with one kind of tiles."""
+
+    rows: range
+    kind: str
+    level: int | None = None  # Of a plain, for fixtures.
+    still: float = 0.0
+
+
+PROPOSALS: dict[str, Callable[..., Tile]] = {
+    "land": propose_land,
+    "water": propose_water,
+    "canals": propose_water,
+    "edges": propose_water,
+    "rail": propose_rail,
+    "catenary": propose_wires,
+}
+
+
+def build(chunks: core.Chunks, parts: Sequence[Part], seed: int) -> Scene:
+    scene = Scene(chunks, seed)
+    outside = tuple(scene.height)
+    types = {scene.member("type", y * WIDTH + x) for y in ROWS for x in COLUMNS}
+    if {kind >> 4 for kind in types} - {CLEAR, TREES, WATER} or any(
+        kind & 0x0C for kind in types
+    ):
+        raise RuntimeError("the area of the save has more than land, trees and water")
+    for part in parts:
+        if part.level is None:
+            scene.hills(part.rows, part.still)
+        else:
+            scene.plain(part.rows, part.level)
+    scene.settle(outside)
+    if any(part.kind == "catenary" for part in parts):
+        for y, x in itertools.product(STATION_ROWS, STATION_COLUMNS):
+            scene.lift(y * WIDTH + x, 6)
+    for part in parts:
+        if part.level is not None:
+            place_fixtures(scene, part)
+    for part in parts:
+        scene.fill(part.rows, PROPOSALS[part.kind])
+    check_heights(scene)
+    return scene
+
+
+def place_fixtures(scene: Scene, part: Part) -> None:
+    top = part.rows[0] + 2
+    if part.kind == "canals":
+        end = scene.canals(top, 46, ("canal", "edges"))
+    elif part.kind == "edges":
+        items = (*locks(scene), *ship_depots(scene, (CANAL, RIVER)))
+        end = scene.canals(scene.shelve(top, items), 16, ("edges",))
+    elif part.kind == "water":
+        depots = ship_depots(scene, (CANAL, RIVER) if part.level else (SEA,))
+        bridges = water_bridges(scene, part.level or 0)
+        end = scene.shelve(top, (*locks(scene), *depots, *bridges))
+    else:
+        electric = part.kind == "catenary"
+        fixtures = wire_fixtures(scene) if electric else rail_bridges(scene, RAIL)
+        end = scene.shelve(top, fixtures)
+    if end > part.rows.stop:
+        raise RuntimeError(f"{part}: its fixtures end at row {end}")
+
+
+def check_heights(scene: Scene) -> None:
+    for y, x in itertools.product(ROWS, COLUMNS):
+        at = y * WIDTH + x
+        for near in (at + 1, at + WIDTH):
+            if abs(scene.height[at] - scene.height[near]) > 1:
+                raise RuntimeError(f"a cliff at {(x, y)}")
+        if scene.member("type", at) >> 4 == BRIDGE:
+            direction = scene.member("m5", at) & 3
+            dx, dy = STEPS[direction]
+            other = at + dy * WIDTH + dx
+            while scene.member("type", other) >> 4 != BRIDGE:
+                other += dy * WIDTH + dx
+            if scene.top(at)[1] != scene.top(other)[1]:
+                raise RuntimeError(f"a bridge or tunnel with uneven ends at {(x, y)}")
+            if scene.foundation(at) != NONE:
+                raise RuntimeError(f"a bridge on a foundation at {(x, y)}")
+
+
+class Sight(NamedTuple):
+    """A scenario with a scene: its parts, the families of cases that it claims whole, and
+    how the game draws it."""
+
+    parts: tuple[Part, ...]
+    claims: tuple[str, ...]
+    settings: Mapping[str, Mapping[str, Any]] = {}
+    # One for which every case that the scene claims occurs.
+    seed: int = 1
+    signals_left: bool = False
+    newgrf: bool = False
+
+
+# Land, track of every type, catenary and water, in one scene.
+MIXED = (
+    Part(range(18, 33), "land"),
+    Part(range(33, 56), "catenary", level=1),
+    Part(range(56, 74), "catenary"),
+    Part(range(74, 92), "rail", still=0.4),
+    Part(range(92, 127), "water", level=1),
+)
+MIXED_CLAIMS = (
+    *("river slope", "water building", "foundation", "signal", "reserved"),
+    *("reserved depot", "rail depot", "bridge over rail", "wire place"),
+    *("wires beside", "wires at station", "wires at crossing", "wires at head"),
+    *("wires at depot", "wires at bridge", "wires on bridge", "last wire"),
+    "wires at joined heads",
+)
+
+
+def debug_view(invisible: bool) -> dict[str, dict[str, Any]]:
+    """Every kind of object transparent or invisible, reserved track shown, and no details."""
+    shown = "SHOW_TOWN_NAMES|SHOW_STATION_NAMES|SHOW_SIGNS|WAYPOINTS"
+    misc = {"transparency_options": 0x1FF, "display_opt": shown}
+    misc["invisibility_options"] = 0xFF if invisible else 0  # The setting's maximum.
+    return {"misc": misc, "gui": {"show_track_reservation": "true"}}
+
+
+SCENES: dict[str, Sight] = {
+    "draw-tiles-land": Sight(
+        (Part(range(18, 127), "land"),),
+        ("clear", "field", "fence", "trees", "tree ground"),
+    ),
+    "draw-tiles-water": Sight(
+        (
+            Part(range(18, 26), "water"),
+            Part(range(26, 59), "water", level=1),
+            Part(range(59, 74), "water", level=0),
+            Part(range(74, 127), "canals", level=1),
+        ),
+        (
+            *("canal", "edges", "river slope", "coast", "lock", "ship depot"),
+            *("bridge over water", "bridge over lock"),
+        ),
+    ),
+    "draw-tiles-rail": Sight(
+        (
+            Part(range(18, 50), "rail", still=0.7),
+            Part(range(50, 70), "rail", level=1),
+            Part(range(70, 127), "rail"),
+        ),
+        (
+            *(
+                "tracks",
+                "rail type",
+                "foundation",
+                "walls",
+                "rail ground",
+                "rail fence",
+            ),
+            *("half water", "signal", "rail depot", "depot slope", "bridge over rail"),
+        ),
+        seed=4,
+    ),
+    "draw-tiles-catenary": Sight(
+        (
+            Part(range(18, 80), "catenary"),
+            Part(range(80, 103), "catenary", level=1),
+            Part(range(103, 127), "catenary", still=0.7),
+        ),
+        (
+            *("wires", "wire place", "wires beside", "wires at station"),
+            *("wires at crossing", "wires at head", "wires at depot"),
+            *("wires at bridge", "wires on bridge", "last wire"),
+            "wires at joined heads",
+        ),
+    ),
+    "draw-tiles-transparent": Sight(
+        MIXED,
+        (*MIXED_CLAIMS, "bridge over lock"),
+        debug_view(invisible=False),
+        signals_left=True,
+    ),
+    "draw-tiles-invisible": Sight(
+        MIXED,
+        (*MIXED_CLAIMS, "bridge over lock"),
+        debug_view(invisible=True),
+        signals_left=True,
+    ),
+    "draw-tiles-newgrf": Sight(
+        (*MIXED[:-1], Part(MIXED[-1].rows, "edges", level=1)),
+        (*MIXED_CLAIMS, "edges", "whole track", "reserved whole track", "rocks"),
+        {"gui": {"show_track_reservation": "true"}},
+        newgrf=True,
+    ),
+}
+
+
+def census(scene: Scene, claims: Iterable[str]) -> dict[str, tuple[int, int]]:
+    """How many tiles show the claimed cases, by family, and how many cases it has."""
+    shown = Counter(
+        case for y in ROWS for x in COLUMNS for case in cases(scene, y * WIDTH + x)
+    )
+    counts = {}
+    for family in claims:
+        missing = CASES[family] - shown.keys()
+        if missing:
+            raise RuntimeError(
+                f"{len(missing)} of {len(CASES[family])} cases of {family!r} are"
+                f" missing: {sorted(missing)[:5]}"
+            )
+        counts[family] = (sum(shown[c] for c in CASES[family]), len(CASES[family]))
+    return counts
+
+
+GRFID, FILENAME = b"DT47", "drawn-tiles.grf"
+ARCTIC, TROPIC, TOYLAND = 1, 2, 3
+
+
+def newgrf() -> bytes:
+    """The track types and canal features of `newgrf_drawing`, whose sprites tell each lookup
+    apart. Rocks take the second set of the original's, and maglev is a type whose flat track
+    is one sprite for each combination (`NoSpriteCombine`)."""
+    file = newgrf_drawing.File([info(GRFID), param(0x9E, 1 << 6)])
+    newgrf_drawing.track_types(file)
+    newgrf_drawing.canals(file)
+    groups = {1: 16, 2: 16, 8: 8, 12: 63}
+    newgrf_drawing.track_type(file, newgrf_drawing.RAILTYPES, 3, b"MGLV", groups)
+    file.add(grf_property(newgrf_drawing.RAILTYPES, 3, 0x10, bytes((1 << 3,))))
+    return grf(file.actions, 2)
+
+
+def depot_elements(scene: Scene, first: int) -> dict[int, bytes]:
+    """Give each depot of the area an ID from the first free one on, and return the rows of
+    the depot pool: the tile, the town and its count, no name and a build date."""
+    added: dict[int, bytes] = {}
+    for y, x in itertools.product(ROWS, COLUMNS):
+        tile = y * WIDTH + x
+        kind, m5 = scene.member("type", tile) >> 4, scene.member("m5", tile)
+        if (kind, m5 >> 4) == (WATER, SHIP_DEPOT):
+            if m5 & 1:  # The southern part has the northern one's depot.
+                north = tile - (WIDTH if m5 & 2 else 1)
+                scene.members["m2"][tile] = scene.member("m2", north)
+                continue
+        elif (kind, m5 >> 6) != (RAILWAY, 3):
+            continue
+        index = first + len(added)
+        scene.members["m2"][tile] = index
+        added[index] = struct.pack(">IIHBi", tile, 0, 100 + len(added), 0, 0)
+    return added
+
+
+def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
+    """The arctic climate, which has snow, and a station that reaches the area."""
+    x, y = STATION_TILE % WIDTH, STATION_TILE // WIDTH
+    area = "normal[0]/train_station."
+    settings = {"game_creation.landscape": ARCTIC}
+    if sight.signals_left:
+        settings["construction.train_signal_side"] = 0
+    patched = folder / "patched.sav"
+    core.patch(
+        source,
+        patched,
+        {
+            "PATS": {0: settings},
+            "STNN": {
+                STATION_ID: {
+                    area + "tile": STATION_ROWS[0] * WIDTH + x,
+                    area + "w": STATION_COLUMNS[-1] + 1 - x,
+                    area + "h": len(STATION_ROWS),
+                }
+            },
+        },
+    )
+    if y not in STATION_ROWS:
+        raise RuntimeError("the save's station lies outside its new area")
+    data = patched.read_bytes()
+    chunks = savegame.parse_save(data)
+    scene = build(chunks, sight.parts, sight.seed)
+    census(scene, sight.claims)
+    depots = depot_elements(scene, 1 + max(i for i, _ in chunks["DEPT"]["elements"]))
+    header = chunks["DEPT"]["header"]
+    assert header is not None
+    data = savegame.set_elements(data, "DEPT", header, depots)
+    data = savegame.set_map_arrays(data, scene.arrays())
+    if sight.newgrf:
+        md5sum = newgrf_drawing.md5sum(newgrf())
+        row = savegame.NewGRFRow(FILENAME, GRFID, md5sum)
+        data = savegame.set_newgrfs(data, [row])
+    target = folder / "scene.sav"
+    target.write_bytes(data)
+    return target
+
+
+class Climate(NamedTuple):
+    """A generated map: its climate, whether its edges are free, and what it has to show: clear
+    grounds with their density and snow, and types of trees."""
+
+    landscape: str
+    free_edges: bool
+    grounds: set[tuple[int, int, int]]
+    trees: range
+
+
+CLIMATES = {
+    "draw-generated-arctic": Climate(
+        "arctic", True, {(0, d, 1) for d in range(4)}, range(12, 20)
+    ),
+    # Desert at its two densities; the trees of rainforest, desert and the rest.
+    "draw-generated-tropic": Climate(
+        "tropic", False, {(5, 1, 0), (5, 3, 0)}, range(20, 32)
+    ),
+    "draw-generated-toyland": Climate("toyland", True, set(), range(32, 41)),
+}
+
+
+def check_climate(name: str, save: Path) -> None:
+    climate, scene = CLIMATES[name], Scene(core.read_save(save))
+    inside = range(1, WIDTH - 1)
+    shown = {
+        case[:4] if case[0] == "clear" else case[:2]
+        for y, x in itertools.product(inside, inside)
+        for case in cases(scene, y * WIDTH + x)
+        if case[0] in ("clear", "trees")
+    }
+    wanted: set[Case] = {("clear", *ground) for ground in climate.grounds}
+    wanted |= {("trees", kind) for kind in climate.trees}
+    if missing := wanted - shown:
+        raise RuntimeError(f"{name}: the map lacks {sorted(missing)}")
+
+
+def scenarios(soak: bool) -> list[Scenario]:
+    drawn = drawing.scenarios(soak)[0]
+    drawn.pop("save")
+    made: list[Scenario] = []
+    for name, sight in SCENES.items():
+        settings = {section: dict(s) for section, s in sight.settings.items()}
+        settings.setdefault("misc", {}).update(drawn["settings"]["misc"])
+        made.append({**drawn, "name": name, "save": str(SAVE), "settings": settings})
+    made += [{**drawn, "name": name, "save": ""} for name in CLIMATES]
+    return made
+
+
+def generated_save(name: str, job: core.Job) -> Path:
+    """A map that the original generates, paused. A new game cannot draw it: the picture is
+    taken before the title screen gives way to it."""
+    climate = CLIMATES[name]
+    folder = job.out / name / "source"
+    settings = {
+        "game_creation": {"landscape": climate.landscape},
+        "construction": {"freeform_edges": str(climate.free_edges).lower()},
+    }
+    generation = dict(kind="generate", seed=1, map_log2=7, land_generator=1, ticks=1)
+    run = job.reference(
+        {**generation, "settings": settings}, folder / "generation", desync=False
+    )
+    if run["exit"] != 0:
+        raise RuntimeError(
+            f"{name}: the original's generation ended with {run['exit']}"
+        )
+    target = folder / "paused.sav"
+    core.patch(run["snapshots"][-1], target, {"DATE": {0: {"pause_mode": 1}}})
+    check_climate(name, target)
+    return target
+
+
+def install(scenario: Scenario, run_dir: Path) -> None:
+    if scenario["name"] in SCENES and SCENES[scenario["name"]].newgrf:
+        newgrf_drawing.install_file(run_dir, FILENAME, newgrf())
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    return [*drawing.arguments(BLITTER), "-d", "grf=1"]
+
+
+def game_environment(scenario: Scenario) -> dict[str, str]:
+    return drawing.game_environment(scenario)
+
+
+def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
+    if scenario["name"] in CLIMATES:
+        drawing.check_base_graphics(job)
+        return dict(scenario, save=str(generated_save(scenario["name"], job)))
+    source = drawing.comparable_save(scenario, job)
+    scene = scene_save(source, source.parent, SCENES[scenario["name"]])
+    return dict(scenario, save=str(scene))
+
+
+def check(
+    scenario: Scenario,
+    run: dict[str, Any],
+    mode: str,
+    role: str,
+    result: dict[str, Any],
+) -> None:
+    newgrf_drawing.check_loaded(run)
+    # A game that repaired or advanced the map draws something else.
+    before = core.read_save(Path(scenario["save"]))
+    after = core.read_save(run["snapshots"][-1])
+    for cid, _ in ARRAYS.values():
+        if before[cid]["raw"] != after[cid]["raw"]:
+            raise RuntimeError(f"{run['dir']}: the game changed {cid}")
+    drawing.check_images(run, mode, role, result, BLITTER)
+    if role == "candidate":
+        # Two tiles of a map with free edges are not drawn, and one of any other.
+        climate = CLIMATES.get(scenario["name"])
+        tiles = WIDTH - (1 if climate and not climate.free_edges else 2)
+        if result[f"{mode}_image"]["width"] != tiles * 64 + 1:
+            raise RuntimeError(f"{run['dir']}: the image is not of the whole map")

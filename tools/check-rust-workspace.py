@@ -218,6 +218,8 @@ def check_unused_dependencies(root: Path, crate: CrateInfo) -> list[str]:
     )
     build_rs = crate_dir / "build.rs"
     build_files = [build_rs] if build_rs.is_file() else []
+    # The modules of the build script.
+    build_files += sorted((crate_dir / "build").rglob("*.rs"))
     errors.extend(find_unused_in_files(crate.rel_dir, build_files, build_deps))
     return errors
 

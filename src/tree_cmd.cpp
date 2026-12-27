@@ -97,14 +97,6 @@ std::exception_ptr TakeTreeGenerationException() noexcept
 	return std::exchange(_tree_generation_abort, nullptr);
 }
 
-CommandCost CmdPlantTree(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, uint8_t tree_to_plant, bool diagonal)
-{
-	const OpenTTDPlantTreeArgs args{.tile = tile.base(), .start_tile = start_tile.base(), .tree_to_plant = tree_to_plant, .diagonal = diagonal};
-	CommandCost result;
-	openttd_rust_trees_cmd_plant(flags.base(), &args, RustCommandCost(&result), &TreeServices(), &GetRustSharedServices(), &GetRustCommandServices());
-	return result;
-}
-
 const OpenTTDTreeServices &GetRustTreeServices() noexcept { return TreeServices(); }
 
 OpenTTDTreeLoopSettings GetRustTreeLoopSettings() noexcept
