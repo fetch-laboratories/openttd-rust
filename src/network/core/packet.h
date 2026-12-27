@@ -109,11 +109,9 @@ public:
 	PacketType GetPacketType() const;
 
 	bool   CanReadFromPacket(size_t bytes_to_read, bool close_connection = false);
-	bool   Recv_bool  ();
 	uint8_t  Recv_uint8 ();
 	uint16_t Recv_uint16();
 	uint32_t Recv_uint32();
-	uint64_t Recv_uint64();
 	std::string Recv_string(size_t length, StringValidationSettings settings = StringValidationSetting::ReplaceWithQuestionMark);
 
 	size_t RemainingBytesToTransfer() const;

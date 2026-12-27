@@ -639,12 +639,17 @@ def check_discovery(server: Peer, found: list[str]) -> list[str]:
     return found
 
 
+def enter(server: Peer, command: str) -> None:
+    """Type a command at the console of the dedicated server."""
+    assert server.process.stdin is not None
+    server.process.stdin.write(command + "\n")
+    server.process.stdin.flush()
+
+
 def finish_server(server: Peer) -> None:
     """Let the server see every client quit, and then exit."""
     server.wait("Receive_CLIENT_QUIT()", 3)
-    assert server.process.stdin is not None
-    server.process.stdin.write("exit\n")
-    server.process.stdin.flush()
+    enter(server, "exit")
     if server.exited("its exit command") != 0:
         raise RuntimeError("server exit failed")
     if not server.joined():
@@ -723,9 +728,7 @@ def session(
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
             talk = network_talk.Talk(server, issuer, joiner)
             talk.before()
-            assert server.process.stdin is not None
-            server.process.stdin.write("unpause\n")
-            server.process.stdin.flush()
+            enter(server, "unpause")
             for peer in peers:
                 peer.wait("NET574 saved ")
             talk.after()
