@@ -27,19 +27,7 @@ struct FleetRenewFields;
 struct GroupStatistics;
 struct RustPoolCore;
 struct OpenTTDFleetGroupServices; // In fleet_table.h.
-struct OpenTTDVehicleBuildServices;
-struct OpenTTDFleetTransactionServices {
-	/* Tables. */
-	const OpenTTDVehicleBuildServices &(*build)() noexcept OPENTTD_SERVICE_DEFAULT(build);
-	const OpenTTDEngineCapabilitiesServices *capabilities;
-	const OpenTTDCommandServices *commands;
-	const OpenTTDVehicleServices *vehicles;
-	/* Unported native bodies. */
-	void (*change_vehicle_news)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_news);
-	void (*change_vehicle_view_window)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_view_window);
-	uint8_t (*get_best_fitting_sub_type)(OpenTTDVehicle *v_from, OpenTTDVehicle *v_for, uint8_t dest_cargo_type) noexcept OPENTTD_SERVICE_DEFAULT(get_best_fitting_sub_type);
-	void (*invalidate_autoreplace_window)(uint16_t e, uint16_t id_g) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_autoreplace_window);
-};
+struct OpenTTDFleetTransactionServices; // In fleet_table.h.
 const OpenTTDFleetGroupServices &FleetGroupServices();
 const OpenTTDFleetTransactionServices &FleetTransactionServices();
 extern "C" {

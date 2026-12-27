@@ -52,6 +52,7 @@ common::timer_game!(
 );
 
 /// `TimerGame<T>::DateToYear`: calculate the year of a given date.
+#[must_use]
 pub const fn date_to_year(date: CalendarDate) -> CalendarYear {
     // Hardcode the number of days in a year because we can't access CalendarTime from here.
     CalendarYear(date.base() / 366)

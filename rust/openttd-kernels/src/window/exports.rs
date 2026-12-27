@@ -10,7 +10,9 @@
 //!
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
-use super::input::{focused_window_is_console, handle_ctrl_changed, handle_keypress};
+use super::input::{
+    focused_window_is_console, handle_ctrl_changed, handle_keypress, handle_text_input,
+};
 use super::list::delete_closed_windows;
 use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
@@ -27,6 +29,7 @@ use super::{edit_box_in_global_focus, find_window_from_pt, set_focused_window};
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
+use crate::services::ByteSpan;
 use crate::window_func::{
     close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
     find_window_by_id, get_main_window, hide_vital_windows, invalidate_window_classes_data,
@@ -103,6 +106,22 @@ pub extern "C" fn openttd_rust_get_main_window() -> NativeWindow {
     NativeWindow::from_window(Some(get_main_window()))
 }
 
+/// `HandleTextInput`, with null for no `caret`.
+///
+/// # Safety
+/// `str` views live bytes, and `caret` is null or live.
+#[expect(unsafe_code, reason = "a C ABI export over the caller's live text")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_handle_text_input(
+    str: ByteSpan,
+    marked: bool,
+    caret: *const usize,
+) {
+    // SAFETY: This function's contract.
+    let (str, caret) = unsafe { (str.bytes(), caret.as_ref().copied()) };
+    handle_text_input(str, marked, caret);
+}
+
 /// `HideVitalWindows`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -177,6 +196,59 @@ pub extern "C" fn openttd_rust_window_close_child_windows(w: *const WindowRecord
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_window_base_close(w: *mut WindowRecord) {
     WindowRef::new(w).base_close();
+}
+
+/// `Window::GetCaretPosition` of any window, whose result goes to `pt`.
+///
+/// # Safety
+/// `pt` is writable.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's point")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_window_get_caret_position(
+    w: *const WindowRecord,
+    pt: *mut Point,
+) {
+    let position = WindowRef::new(w.cast_mut()).get_caret_position();
+    // SAFETY: This function's contract.
+    unsafe { pt.write(position) };
+}
+
+/// `Window::GetCaretPosition`, whose result goes to `x` and `y`: an entry of the table of C++
+/// windows.
+///
+/// # Safety
+/// `x` and `y` are writable.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's point")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_window_base_get_caret_position(
+    w: *const WindowRecord,
+    x: *mut i32,
+    y: *mut i32,
+) {
+    let position = WindowRef::new(w.cast_mut()).base_get_caret_position();
+    // SAFETY: This function's contract.
+    unsafe {
+        x.write(position.x);
+        y.write(position.y);
+    }
+}
+
+/// `Window::InsertTextString`, with null for no `caret`: an entry of the table of C++ windows.
+///
+/// # Safety
+/// `str` views live bytes, and `caret` is null or live.
+#[expect(unsafe_code, reason = "a C ABI export over the caller's live text")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_window_base_insert_text_string(
+    w: *mut WindowRecord,
+    wid: WidgetID,
+    str: ByteSpan,
+    marked: u8,
+    caret: *const usize,
+) {
+    // SAFETY: This function's contract.
+    let (str, caret) = unsafe { (str.bytes(), caret.as_ref().copied()) };
+    WindowRef::new(w).base_insert_text_string(wid, str, marked != 0, caret);
 }
 
 /// `Window::OnFocus`, as above.
@@ -285,13 +357,6 @@ pub extern "C" fn openttd_rust_window_set_widget_highlight(
     highlighted_colour: TextColour,
 ) {
     WindowRef::new(w).set_widget_highlight(widget_index, highlighted_colour);
-}
-
-/// `Window::UnfocusFocusedWidget`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_window_unfocus_focused_widget(w: *mut WindowRecord) {
-    WindowRef::new(w).unfocus_focused_widget();
 }
 
 /// `AlignInitialConstructionToolbar`.

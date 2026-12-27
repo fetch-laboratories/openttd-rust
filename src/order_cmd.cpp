@@ -230,19 +230,6 @@ void RemoveOrderFromAllVehicles(OrderType type, DestinationID destination, bool 
 
 
 /**
- * Clamp the service interval to the correct min/max. The actual min/max values
- * depend on whether it's in days, minutes, or percent.
- * @param interval The proposed service interval.
- * @param ispercent Whether the interval is a percent.
- * @return The service interval clamped to use the chosen units.
- */
-uint16_t GetServiceIntervalClamped(int interval, bool ispercent)
-{
-	return openttd_rust_service_interval_clamped(interval, ispercent);
-}
-
-
-/**
  * Handle the orders of a vehicle and determine the next place
  * to go to if needed.
  * @param v the vehicle to do this for.

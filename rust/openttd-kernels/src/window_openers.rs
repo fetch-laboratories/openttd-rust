@@ -26,7 +26,8 @@ use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_gui::WindowRecord;
+use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window_type::WidgetID;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -36,10 +37,6 @@ crate::abi::service_table! {
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
         /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
         pub gui_show_tooltips: extern "C" fn(*mut WindowRecord, ByteSpan, u8),
-        /// `IConsoleClose()`.
-        pub iconsole_close: extern "C" fn(),
-        /// `IConsoleResize(w)`.
-        pub iconsole_resize: extern "C" fn(*mut WindowRecord),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -60,6 +57,8 @@ crate::abi::service_table! {
         pub initialize_road_gui: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
+        /// `IsOSKOpenedFor(w, button)`.
+        pub is_osk_opened_for: extern "C" fn(*const WindowRecord, WidgetID) -> u8,
         /// `NetworkInitChatMessage()`.
         pub network_init_chat_message: extern "C" fn(),
         /// `NetworkReInitChatBoxSize()`.
@@ -72,6 +71,8 @@ crate::abi::service_table! {
         pub show_first_error: extern "C" fn(),
         /// `ShowIndustryViewWindow(industry)`.
         pub show_industry_view_window: extern "C" fn(IndustryID),
+        /// `ShowOnScreenKeyboard(parent, button)`.
+        pub show_on_screen_keyboard: extern "C" fn(*mut WindowRecord, WidgetID),
         /// `ShowQueryString(str, caption, maxsize, parent, afilter, flags)`.
         pub show_query_string: extern "C" fn(ByteSpan, StringID, u32, *mut WindowRecord, CharSetFilter, QueryStringFlags),
         /// `ShowStationViewWindow(station)`.
@@ -117,6 +118,19 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
 /// current center of the viewport, if it is open.
 pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
+}
+
+/// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
+/// the editbox `button` of the window `w`.
+pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
+    (openers().is_osk_opened_for)(w.as_ptr(), button) != 0
+}
+
+/// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
+/// given textbox. `parent` is the window where this keyboard originated from, and `button` the
+/// widget number of parent's textbox.
+pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
+    (openers().show_on_screen_keyboard)(parent.as_ptr(), button);
 }
 
 /// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.

@@ -2526,16 +2526,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_periods(l: *const CargoList) ->
     // SAFETY: The caller's live list.
     unsafe { (*l).periods_in_transit() }
 }
-/// `VehicleCargoList::GetFeederShare`.
-///
-/// # Safety
-/// `l` is a live vehicle list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_feeder(l: *const CargoList) -> i64 {
-    // SAFETY: The caller's live vehicle list.
-    unsafe { (*VehicleCargoList::of(l.cast_mut())).get_feeder_share() }
-}
 /// `VehicleCargoList::ActionCount`.
 ///
 /// # Safety
@@ -2599,19 +2589,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_rebuild(l: *mut CargoList) {
     match unsafe { CargoList::typed(l) } {
         Typed::Vehicle(l) => unsafe { VehicleCargoList::invalidate_cache(l) },
         Typed::Station(l) => unsafe { StationCargoList::invalidate_cache(l) },
-    }
-}
-/// `VehicleCargoList::GetFirstStation` and `StationCargoList::GetFirstStation`.
-///
-/// # Safety
-/// `l` is a live list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_first(l: *const CargoList) -> u16 {
-    // SAFETY: The caller's live list.
-    match unsafe { CargoList::typed(l.cast_mut()) } {
-        Typed::Vehicle(l) => unsafe { (*l).get_first_station() }.base(),
-        Typed::Station(l) => unsafe { (*l).get_first_station() }.base(),
     }
 }
 /// `VehicleCargoList::Append`.

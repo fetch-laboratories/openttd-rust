@@ -18,6 +18,7 @@
 #include "vehiclelist.h"
 #include "window_gui.h"
 #include "dropdown_type.h"
+#include "rust/vehicle_gui_ffi.h"
 
 typedef GUIList<const Vehicle*, std::nullptr_t, CargoType> GUIVehicleList;
 
@@ -139,21 +140,11 @@ struct BaseVehicleListWindow : public Window {
 	}
 };
 
-struct CargoIconOverlay {
-	int left;
-	int right;
-	CargoType cargo_type;
-	uint cargo_cap;
-
-	constexpr CargoIconOverlay(int left, int right, CargoType cargo_type, uint cargo_cap)
-		: left(left), right(right), cargo_type(cargo_type), cargo_cap(cargo_cap)
-	{ }
-};
-
-bool ShowCargoIconOverlay();
-void AddCargoIconOverlay(std::vector<CargoIconOverlay> &overlays, int x, int width, const Vehicle *v);
-void DrawCargoIconOverlay(int x, int y, CargoType cargo_type);
-void DrawCargoIconOverlays(std::span<const CargoIconOverlay> overlays, int y);
+/**
+ * Test if cargo icon overlays should be drawn.
+ * @returns true iff cargo icon overlays should be drawn.
+ */
+inline bool ShowCargoIconOverlay() { return openttd_rust_show_cargo_icon_overlay() != 0; }
 
 uint GetVehicleListHeight(VehicleType type, uint divisor = 1);
 

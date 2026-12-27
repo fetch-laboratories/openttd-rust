@@ -89,6 +89,9 @@ impl Session {
             self.write(&step_start(self.player.round, step));
             openttd_gui_input_step(step);
         }
+        if let Some(text) = self.player.clipboard.take() {
+            set_clipboard(&text);
+        }
         if let Some(event) = &event {
             KEYBOARD.follow(event);
         }
@@ -154,6 +157,20 @@ fn next(name: &CStr) -> *mut c_void {
         stop(&format!("no function {name:?}"));
     }
     found
+}
+
+/// Put a text on SDL's own clipboard, which its dummy driver keeps to itself.
+#[expect(unsafe_code, reason = "calls SDL's function")]
+fn set_clipboard(text: &str) {
+    type SetClipboardText = extern "C" fn(*const c_char) -> c_int;
+    let text = CString::new(text).unwrap_or_else(|_| stop("a clipboard with a NUL"));
+    // SAFETY: SDL 2 declares the function with this type.
+    let set = unsafe {
+        std::mem::transmute::<*mut c_void, SetClipboardText>(next(c"SDL_SetClipboardText"))
+    };
+    if set(text.as_ptr()) != 0 {
+        stop("SDL takes no text for its clipboard");
+    }
 }
 
 fn now() -> i64 {

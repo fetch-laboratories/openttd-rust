@@ -176,25 +176,6 @@ uint16_t Engine::GetRange() const
 }
 
 /**
- * Get the name of the aircraft type for display purposes.
- * @return Aircraft type string.
- */
-StringID Engine::GetAircraftTypeText() const
-{
-	switch (this->Record().type) {
-		case VEH_AIRCRAFT:
-			switch (this->VehInfo<AircraftVehicleInfo>().subtype) {
-				case AIR_HELI: return STR_LIVERY_HELICOPTER;
-				case AIR_CTOL: return STR_LIVERY_SMALL_PLANE;
-				case AIR_CTOL | AIR_FAST: return STR_LIVERY_LARGE_PLANE;
-				default: NOT_REACHED();
-			}
-
-		default: NOT_REACHED();
-	}
-}
-
-/**
  * Check whether the engine variant chain is hidden in the GUI for the given company.
  * @param c Company to check.
  * @return \c true iff the engine variant chain is hidden in the GUI for the given company.

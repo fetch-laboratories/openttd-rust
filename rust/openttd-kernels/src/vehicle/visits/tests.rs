@@ -31,8 +31,9 @@ const LOCAL: u8 = 3;
 /// A call a leaf received, in the order the body made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    /// `GetBestFittingSubType(v, v, cargo)`, with the cargo type stored when it runs.
-    BestFittingSubType(u8, u8),
+    /// `GetBestFittingSubType(v, v, cargo)` asking for the first text, with the cargo type stored
+    /// when it runs.
+    BestFittingSubType(u8),
     /// `Engine::DetermineCapacity` reading the vehicle's cargo type, with the cargo type and
     /// subtype stored when it reads it.
     Capacity(u8, u8),
@@ -53,6 +54,11 @@ thread_local! {
         const { Cell::new(std::ptr::null()) };
     static SUCCEEDED: Cell<bool> = const { Cell::new(false) };
     static MONEY: Cell<i64> = const { Cell::new(0) };
+    static VEHICLES: Cell<*const crate::vehicle::VehicleServices> =
+        const { Cell::new(std::ptr::null()) };
+}
+extern "C" fn vehicles() -> *const crate::vehicle::VehicleServices {
+    VEHICLES.get()
 }
 
 fn record(call: Call) {
@@ -90,8 +96,13 @@ thread_local! {
 extern "C" fn vehicle_orders() -> *const crate::orders::Leaves {
     ORDERS.get()
 }
-/// The engine's sprite group, in which every callback fails. `DetermineCapacity`'s ship
-/// capacity property callback records the cargo type and subtype the vehicle has then.
+/// The file of the ship's engine, which has one text, for a cargo subtype.
+const FILE: u32 = 0x5649_5354;
+const TEXT: u16 = 0x20;
+/// The engine's sprite group, in which every callback fails but that for the text of a cargo
+/// subtype: the ship's own at first has the text of subtype 9, and no other one has it.
+/// `DetermineCapacity`'s ship capacity property callback records the cargo type and subtype the
+/// vehicle has then.
 #[allow(unsafe_code, reason = "the evaluating record")]
 extern "C" fn no_callback(
     _: *const crate::newgrf_spritegroup::SpriteGroup,
@@ -114,17 +125,23 @@ extern "C" fn no_callback(
         let v = VehicleRef::of(scope.v.cast_mut());
         record(Call::Capacity(v.cargo_type().base(), v.cargo_subtype()));
     }
+    if callback == crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_CARGO_SUFFIX {
+        let v = VehicleRef::of(scope.v.cast_mut());
+        let is_first = CALLS.with_borrow(Vec::is_empty);
+        if is_first {
+            record(Call::BestFittingSubType(v.cargo_type().base()));
+        }
+        let text = if is_first || v.cargo_subtype() == 9 {
+            TEXT
+        } else {
+            TEXT + 1
+        };
+        return crate::newgrf_spritegroup::ResolverResult::CallbackResult(text).into();
+    }
     crate::newgrf_spritegroup::ResolverResult::Monostate.into()
 }
 extern "C" fn no_callback_table() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(no_callback))
-}
-extern "C" fn best_fitting_sub_type(v: VehicleRef, _: VehicleRef, cargo: CargoType) -> u8 {
-    record(Call::BestFittingSubType(
-        cargo.base(),
-        v.cargo_type().base(),
-    ));
-    9
 }
 
 // The shared table.
@@ -175,6 +192,7 @@ fn visits(
         orders: vehicle_orders,
         ..crate::test_tables::VEHICLE
     });
+    VEHICLES.set(vehicles);
     let orders = leak(crate::orders::Leaves {
         base: vehicles,
         scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
@@ -189,6 +207,11 @@ fn visits(
     });
     ORDERS.set(orders);
     bind_dedicated();
+    let found = crate::services::Services {
+        vehicles: self::vehicles,
+        ..*shared
+    };
+    crate::services_assert::bind_test_services(&found, true);
     observe_updates(see_update);
     let base = leak(crate::vehicle_transactions::TransactionServices {
         shared,
@@ -200,7 +223,6 @@ fn visits(
         ..crate::test_tables::VEHICLE_TRANSACTION
     });
     let transactions = leak(crate::fleet::transactions::Services {
-        get_best_fitting_sub_type: best_fitting_sub_type,
         ..crate::test_tables::FLEET_TRANSACTIONS
     });
     let common = leak(crate::vehicle_transactions::CommonServices {
@@ -326,7 +348,25 @@ fn autorefit_restore_reuses_storage_and_restores_payload() {
 fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     let s = visits(|_, _, _| {});
     let engine = crate::engine::openttd_rust_engine_new();
-    // A ship engine carrying cargo 1, with capacity 40 and no callbacks.
+    let mut file = crate::newgrf::GRFFile::new();
+    file.grf_version = 8;
+    file.grfid = FILE;
+    crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
+        grfid: FILE,
+        stringid: crate::newgrf_text_type::GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(TEXT),
+        langid_to_add: 0x7F,
+        new_scheme: true,
+        allow_newlines: false,
+        text_to_add: b"subtype",
+        def_string: crate::table::strings::STR_UNDEFINED,
+    });
+    let e = crate::vehicle::EngineRef::of(engine);
+    e.grf_prop().set_grf_file(leak(file));
+    e.info()
+        .set_callback_mask(crate::newgrf_callbacks::VehicleCallbackMasks::from_element(
+            crate::newgrf_callbacks::VehicleCallbackMask::CargoSuffix,
+        ));
+    // A ship engine carrying cargo 1, with capacity 40 and the callback for its subtypes.
     // SAFETY: The fresh engine; the test owns it.
     unsafe {
         (*engine).index = crate::engine_type::EngineID::from_base(0);
@@ -363,10 +403,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     calls();
 
     assert!(refresher.handle_refit(CargoType::from_base(5), s));
-    assert_eq!(
-        calls(),
-        [Call::BestFittingSubType(5, 5), Call::Capacity(5, 9)]
-    );
+    assert_eq!(calls(), [Call::BestFittingSubType(5), Call::Capacity(5, 9)]);
     // Both are restored after the capacity is read.
     assert_eq!(
         (v.cargo_type(), v.cargo_subtype()),

@@ -3738,7 +3738,8 @@ pub(crate) fn get_road_veh_sprite_size(
 
 /// `RoadVehicle::GetDisplayImageWidth`: get the width of a road vehicle image in the GUI, in
 /// pixels, and store an additional offset for positioning the sprite, if it is needed.
-pub(crate) fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
+#[must_use]
+pub fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
     let reference_width = ROADVEHINFO_DEFAULT_VEHICLE_WIDTH;
 
     if let Some(offset) = offset {

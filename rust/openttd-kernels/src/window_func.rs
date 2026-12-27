@@ -17,7 +17,9 @@
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
+use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
+use crate::viewport::highlight::THD;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
@@ -68,7 +70,7 @@ fn windows_by_class(cls: WindowClass) -> impl Iterator<Item = WindowRef> {
 
 /// `SetWindowDirty`: mark window as dirty (in need of repainting), by its class and its number in
 /// that class.
-pub(crate) fn set_window_dirty(cls: WindowClass, number: WindowNumber) {
+pub fn set_window_dirty(cls: WindowClass, number: WindowNumber) {
     #[cfg(test)]
     note(Effect::SetWindowDirty(cls, number));
     for w in windows_by_id(cls, number) {
@@ -170,7 +172,7 @@ fn close_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
 
 /// `CloseWindowById`: close a window by its class and window number (if it is open). `force` forces
 /// closing; if false don't close when stickied.
-pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
+pub fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
     #[cfg(test)]
     note(Effect::CloseWindowById(cls, number, force, data));
     close_by_id(cls, number, force, data);
@@ -264,6 +266,44 @@ pub(crate) fn change_vehicle_viewports(from_index: VehicleID, to_index: VehicleI
     }
 }
 
+/// `ChangeVehicleWindow`: assign a vehicle window of the class `window_class` a new vehicle.
+fn change_vehicle_window(window_class: WindowClass, from_index: VehicleID, to_index: VehicleID) {
+    let from = WindowNumber::from(from_index);
+    if let Some(w) = find_window_by_id(window_class, from) {
+        // Update window_number
+        let to = WindowNumber::from(to_index);
+        w.set_window_number(to);
+        if let Some(vp) = w.viewport() {
+            vp.set_follow_vehicle(to_index);
+        }
+
+        // Update vehicle drag data
+        if THD.window_class() == window_class && THD.window_number() == from {
+            THD.set_window_number(to);
+        }
+
+        // Notify the window.
+        w.invalidate_data(
+            VehicleInvalidateWindowData::VIWD_AUTOREPLACE.to_underlying(),
+            false,
+        );
+    }
+}
+
+/// `ChangeVehicleViewWindow` (`vehicle_gui.cpp`): report a change in vehicle IDs (due to autoreplace)
+/// to affected vehicle windows.
+pub(crate) fn change_vehicle_view_window(from_index: VehicleID, to_index: VehicleID) {
+    for window_class in [
+        WindowClass::WC_VEHICLE_VIEW,
+        WindowClass::WC_VEHICLE_ORDERS,
+        WindowClass::WC_VEHICLE_REFIT,
+        WindowClass::WC_VEHICLE_DETAILS,
+        WindowClass::WC_VEHICLE_TIMETABLE,
+    ] {
+        change_vehicle_window(window_class, from_index, to_index);
+    }
+}
+
 /// `FindWindowById`: find a window by its class and window number.
 #[must_use]
 pub fn find_window_by_id(cls: WindowClass, number: WindowNumber) -> Option<WindowRef> {
@@ -306,10 +346,8 @@ pub(crate) mod testing {
     use crate::company_type::{CompanyID, Owner};
     use crate::geometry_type::{Dimension, Rect};
     use crate::newgrf::GrfSpecFeature;
-    use crate::querystring_gui::QueryStringRecord;
     use crate::services::ByteSpan;
     use crate::settings_internal::WindowPreferences;
-    use crate::strings_type::StringID;
     use crate::test_tables::noop0;
     use crate::vehicle_type::VehicleID;
     use crate::viewport_type::Viewport;
@@ -503,17 +541,8 @@ pub(crate) mod testing {
     };
 
     extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
-    /// An edit box, which is never freed.
-    extern "C" fn new_query_string(_size: u16, _chars: u16) -> *mut QueryStringRecord {
-        Box::into_raw(Box::new(QueryStringRecord {
-            caption: StringID::from_base(0),
-            ok_button: 0,
-            cancel_button: 0,
-        }))
-    }
     /// The window system's calls to C++ do nothing.
     static SYSTEM: SystemServices = SystemServices {
-        new_query_string,
         edit_box_gained_focus: noop0,
         edit_box_lost_focus: noop0,
         get_toolbar_maximal_image_size,
@@ -535,5 +564,94 @@ pub(crate) mod testing {
     pub(crate) fn take() -> Vec<Effect> {
         bind();
         EFFECTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{NO_HANDLER, open_window};
+    use super::{THD, change_vehicle_view_window};
+    use crate::geometry_type::Rect;
+    use crate::vehicle_gui::VehicleInvalidateWindowData;
+    use crate::vehicle_type::VehicleID;
+    use crate::viewport::testing::view;
+    use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef};
+    use crate::window_type::{WindowClass, WindowNumber};
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// The number and the notice of each window that is notified, without GUI scope or with it.
+        static NOTICES: RefCell<Vec<(WindowNumber, i32, bool)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    extern "C" fn on_invalidate_data(w: *mut WindowRecord, data: i32, gui_scope: u8) {
+        let number = WindowRef::new(w).window_number();
+        NOTICES.with_borrow_mut(|notices| notices.push((number, data, gui_scope != 0)));
+    }
+    static HANDLER: WindowHandlerTable = WindowHandlerTable {
+        on_invalidate_data,
+        ..WindowHandlerTable::TEST_TABLE
+    };
+
+    /// `ChangeVehicleViewWindow`: a window of each of the five classes takes the new vehicle, with
+    /// what its view follows, and hears of it. A drag moves on only if it began in such a window.
+    #[test]
+    fn the_windows_of_a_replaced_vehicle_take_the_new_one() {
+        const OLD: VehicleID = VehicleID::from_base(3);
+        const NEW: VehicleID = VehicleID::from_base(8);
+        let nowhere = Rect::default();
+        let classes = [
+            WindowClass::WC_VEHICLE_VIEW,
+            WindowClass::WC_VEHICLE_ORDERS,
+            WindowClass::WC_VEHICLE_REFIT,
+            WindowClass::WC_VEHICLE_DETAILS,
+            WindowClass::WC_VEHICLE_TIMETABLE,
+        ];
+        let open = |number| {
+            classes.map(|class| {
+                // Only the vehicle's view has a viewport in the game. Here each has one, since the
+                // original looks for it in each.
+                open_window(class, number, nowhere, Some(view(nowhere)), &HANDLER)
+            })
+        };
+        for (class, dragged, moved) in [
+            (WindowClass::WC_VEHICLE_ORDERS, OLD, NEW),
+            (
+                WindowClass::WC_VEHICLE_ORDERS,
+                VehicleID::from_base(4),
+                VehicleID::from_base(4),
+            ),
+            (WindowClass::WC_STATION_VIEW, OLD, OLD),
+        ] {
+            super::testing::set_open(None);
+            let windows = open(OLD.into());
+            let others = open(VehicleID::from_base(5).into());
+            let station = open_window(
+                WindowClass::WC_STATION_VIEW,
+                OLD.into(),
+                nowhere,
+                None,
+                &NO_HANDLER,
+            );
+            THD.set_window_class(class);
+            THD.set_window_number(dragged.into());
+
+            change_vehicle_view_window(OLD, NEW);
+
+            assert_eq!(windows.map(WindowRef::window_number), [NEW.into(); 5]);
+            assert_eq!(
+                windows.map(|w| w.viewport_data().follow_vehicle()),
+                [NEW; 5]
+            );
+            let notice = VehicleInvalidateWindowData::VIWD_AUTOREPLACE.to_underlying();
+            assert_eq!(NOTICES.take(), [(NEW.into(), notice, false); 5]);
+            assert!(
+                others
+                    .iter()
+                    .all(|w| w.window_number() == VehicleID::from_base(5).into())
+            );
+            assert_eq!(station.window_number(), OLD.into());
+            assert_eq!(THD.window_number(), moved.into());
+        }
     }
 }

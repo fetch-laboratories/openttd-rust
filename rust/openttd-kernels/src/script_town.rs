@@ -25,12 +25,11 @@ use crate::script_map::{distance_manhattan, distance_square};
 use crate::script_object::{self, CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
-use crate::services::ByteSpan;
 use crate::settings_type::settings_game;
-use crate::signs_cmd::utf8_string_length;
 use crate::snow_line::get_snow_line;
 use crate::station_base::Airport;
 use crate::station_type::StationFacility;
+use crate::string_func::utf8_string_length;
 use crate::tile_map::{get_tropic_zone, tile_height_in};
 use crate::tile_type::{TileIndex, TropicZone};
 use crate::timer_game_tick::{DAY_TICKS, TOWN_GROWTH_TICKS};
@@ -165,14 +164,13 @@ pub(crate) fn is_valid_town(town_id: TownID) -> bool {
 
 /// `name->GetDecodedText()` and its length check, shared by `SetName` and `FoundTown`: the
 /// decoded text, empty when no name is given, or `None` when the check refused it.
-fn decoded_name(s: &Services, name: &TextInput) -> Result<Option<Vec<u8>>, FatalError> {
+fn decoded_name(name: &TextInput) -> Result<Option<Vec<u8>>, FatalError> {
     if name.is_null() {
         return Ok(Some(Vec::new()));
     }
     let text = script_text::encode(name)?.get_decoded_string();
     if !enforce_precondition_custom_error(
-        utf8_string_length(s.command.shared, ByteSpan::of(&text))
-            < MAX_LENGTH_TOWN_NAME_CHARS as usize,
+        utf8_string_length(&text) < MAX_LENGTH_TOWN_NAME_CHARS as usize,
         ScriptErrorType::ERR_PRECONDITION_STRING_TOO_LONG,
     ) {
         return Ok(None);
@@ -182,7 +180,6 @@ fn decoded_name(s: &Services, name: &TextInput) -> Result<Option<Vec<u8>>, Fatal
 
 /// `ScriptTown::SetName`: rename a town.
 pub(crate) fn set_name(
-    s: &Services,
     town_id: TownID,
     name: &TextInput,
     plan: &mut CommandPlan,
@@ -193,7 +190,7 @@ pub(crate) fn set_name(
     if !enforce_precondition(is_valid_town(town_id)) {
         return Ok(false);
     }
-    let Some(text) = decoded_name(s, name)? else {
+    let Some(text) = decoded_name(name)? else {
         return Ok(false);
     };
 
@@ -606,8 +603,7 @@ pub(crate) struct FoundTown<'a> {
     unsafe_code,
     reason = "draws from the script's process-wide randomizer over the town pool"
 )]
-fn generate_name_parts(s: &Services) -> Option<u32> {
-    let shared = s.command.shared;
+fn generate_name_parts() -> Option<u32> {
     let mut townnameparts = 0;
     // SAFETY: The module's contract serializes the `NewGRF` town-name list, the town pool and
     // the script's randomizer, from which nothing else draws; the parameters and the result
@@ -615,7 +611,6 @@ fn generate_name_parts(s: &Services) -> Option<u32> {
     unsafe {
         let par = TownNameParams::new(settings_game().game_creation.town_name.get());
         generate_town_name(
-            shared,
             script_object::get_randomizer(script_host::get_root_company()),
             &raw mut townnameparts,
             &raw const par,
@@ -680,10 +675,10 @@ pub(crate) fn found_town(
         layout = RoadLayout::of(settings.economy.town_layout.get());
     }
 
-    let Some(text) = decoded_name(s, name)? else {
+    let Some(text) = decoded_name(name)? else {
         return Ok(false);
     };
-    let Some(townnameparts) = generate_name_parts(s) else {
+    let Some(townnameparts) = generate_name_parts() else {
         script_host::set_last_error(ScriptErrorType::ERR_NAME_IS_NOT_UNIQUE);
         return Ok(false);
     };
@@ -855,12 +850,12 @@ pub extern "C" fn openttd_rust_script_town_is_valid_town(town_id: TownID) -> u8 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_town_set_name(
     plan: &mut CommandPlan,
-    s: &Services,
+    _s: &Services,
     town_id: TownID,
     name: *const TextInput,
 ) -> u8 {
     // SAFETY: This function's contract.
-    let result = set_name(s, town_id, unsafe { &*name }, plan);
+    let result = set_name(town_id, unsafe { &*name }, plan);
     plan.status(result).base()
 }
 
