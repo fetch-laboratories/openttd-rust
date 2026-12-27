@@ -9,13 +9,13 @@ import struct
 import subprocess
 import threading
 import time
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer
 from .console_adapter import RESOLVER_ORDER, console_adapter
-from .registry import sanitized
 
 NAME = "network-protocol-loopback"
 # A rejected or dropped client leaves both processes running; without this the
@@ -262,17 +262,6 @@ class Peer:
             release.write("release\n")
 
 
-def sanitizer_environment(folder: Path) -> dict[str, str]:
-    """A sanitized run's options for a game the module starts itself, as
-    `prepare_game` gives every other game: leak detection off, reports in
-    the game's folder."""
-    if not sanitized():
-        return {}
-    from . import sanitizers
-
-    return sanitizers.environment(folder)
-
-
 def start(
     binary: Path,
     folder: Path,
@@ -297,6 +286,8 @@ def start(
                         if key.startswith("locale.")
                     },
                     "gui": {"threaded_saves": "false"},
+                    # The server compresses the map that it sends, on its save thread.
+                    "misc": {"savegame_format": "zlib" if mode == "server" else "none"},
                     "network": {
                         "server_game_type": "local",
                         "server_port": str(port),
@@ -339,13 +330,13 @@ def start(
         "-mnull",
         *arguments,
         "-d",
-        "net=9,desync=1",
+        "net=9,desync=1,sl=1",
     ]
     (folder / "command.json").write_text(json.dumps(command))
-    process = subprocess.Popen(
+    process = core.open_own_game(
         command,
-        cwd=folder,
-        env=env
+        folder,
+        env
         | {
             "HOME": str(folder),
             "XDG_DATA_HOME": str(folder / "data"),
@@ -356,13 +347,7 @@ def start(
             "OPENTTD_PROTOCOL_STOP": str(
                 core.rows(source, "DATE")[0]["tick_counter"] + 20
             ),
-        }
-        | sanitizer_environment(folder),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
+        },
     )
     return Peer(process, folder, timeout)
 
@@ -435,6 +420,22 @@ def refused_lines(issuer: Peer) -> list[str]:
     return refused
 
 
+def check_threaded_saves(peers: list[Peer]) -> None:
+    """The server's save thread wrote the maps that it sent."""
+    if any(
+        "Cannot create savegame thread" in line for peer in peers for line in peer.lines
+    ):
+        raise RuntimeError("the server saved a map without its thread")
+
+
+def unpack(save: Path) -> None:
+    """Rewrite the server's compressed save as the uncompressed one that is compared."""
+    packed = save.read_bytes()
+    if packed[:4] != b"OTTZ":
+        raise RuntimeError("the server's save is not compressed")
+    save.write_bytes(b"OTTN" + packed[4:8] + zlib.decompress(packed[8:]))
+
+
 def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     server, issuer, joiner = peers
     sent = [
@@ -485,6 +486,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         raise RuntimeError("quit or invalid-admission reason differs")
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
+    unpack(saves[0])
     stats: core.Stats = core.empty_stats()
     for save in saves[1:]:
         if core.compare_saves(saves[0], save, stats=stats):
@@ -500,6 +502,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         for line in peer.lines
     ):
         raise RuntimeError("network sync failure")
+    check_threaded_saves(peers)
     return {
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": len(callbacks),

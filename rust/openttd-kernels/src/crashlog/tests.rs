@@ -85,7 +85,6 @@ extern "C" fn company() -> u8 {
 
 const SERVICES: Services = Services {
     has_gui: crate::test_tables::const_default0,
-    save_game: crate::test_tables::const_default1,
     stop_drivers: crate::test_tables::noop0,
     survey_compiler: fill,
     survey_configuration: fill,

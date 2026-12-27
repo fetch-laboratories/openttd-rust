@@ -40,19 +40,22 @@ python3 tools/migration.py build --jobs 4   # the probes of some scenarios link 
 python3 tools/migration.py simulate --sanitize --candidate-alone --jobs 8 --timeout 7200 \
     --run-dir .local/simulation/memory-check \
     $(grep -v '^#' tools/simulation/memory-check.txt)
+python3 tools/migration.py simulate --memcheck --jobs 4 --timeout 7200 \
+    $(grep -v '^#' tools/simulation/memcheck.txt)
 python3 tools/migration.py simulate --threaded
 python3 tools/migration.py simulate --multiplayer
 ```
 
 - The games run at half of `--jobs`. A call that is cut off continues when it is repeated unchanged at the same commit: `--run-dir` keeps each scenario's result.
 - **Sanitized games** are the part that the rule keeps. They alone caught a vehicle read after its deletion and a read one past an order list.
-- **Sanitized Cargo tests** are an exception to the rule (root, 2026-12-26): the games catch what they catch, but they take about two minutes and need no game build, so they find it hours earlier.
-- **The set** (`tools/simulation/memory-check.txt`) is the cheapest found that runs the measured Rust lines changed since merge 210, with scenarios that delete records while something else acts on them: crashes, floods, bankruptcy, sales, expiring orders, closures. A line that runs is not enough: the freed vehicle's line runs in 258 scenarios, and the ten cheapest never delete one.
+- **Sanitized Cargo tests** run first: they catch memory faults in about two minutes with no game build.
+- **Memcheck games** (`simulate --memcheck`, `tools/simulation/memcheck.txt`) run the ordinary build under Valgrind, the candidate alone, in about half an hour. They alone see uninitialized reads and accesses inside libraries ASan does not instrument; every report fails its scenario, leaks aside. The ten games cover raw-storage and in-place record construction (`MaybeUninit`, `set_len`, pool/map storage, `from_raw_parts`, buffer copies). What they miss: games started by a scenario's own module (`run_own_game`/`open_own_game` in `tools/simulation/game.py`), network/encryption peers, and parts of the script API, airport/station NewGRF definitions and 32-bit blitter.
+- **The set** (`tools/simulation/memory-check.txt`) covers Rust lines changed since merge 210 together with scenarios that delete records while other code acts on them (crashes, floods, bankruptcy, sales, expiring orders, closures). Adding tile-drawing scenes once ported is tracked on [#1447](https://github.com/fetch-laboratories/openttd-rust/issues/1447).
 - The sanitized build's caching pool frees its records (`openttd_sanitized` in `pool.rs`): ASan cannot see a read of a record that the pool keeps for reuse.
 
 **It does not see:**
 
-- a read of memory never written. Valgrind's memcheck, installed on this host, does see it: one small game with the candidate alone took 90 seconds, named a planted read exactly and gave no false report of this kind, only the original's own reads of a freed ICU string. No command runs it yet;
+- a read of memory never written on a path that the ten memcheck games do not take;
 - a broken aliasing rule where each access is valid, such as a write through a shared reference: only review finds it ([Miri](https://github.com/fetch-laboratories/openttd-rust/issues/939#issuecomment-8084361161) might);
 - a write past a field but inside its object, unless the game's result changes;
 - a fault in the precompiled standard library's own accesses, or on a path that no scenario of the set takes.

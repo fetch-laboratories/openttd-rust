@@ -7,15 +7,17 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Literal, cast
+from typing import IO, Any, Literal, NotRequired, TypedDict, Unpack, cast
 
 from validation_execution import file_lock
 
+from . import memcheck
 from .configuration import configuration
 from .console_adapter import prepared_console
 from .console_settings import refuse_unsaved
@@ -41,6 +43,75 @@ from .savegame import viewport_input
 EXIT_STATUS = "exit-status.json"
 # The game's screen when neither its configuration nor `-r` sets one.
 DEFAULT_SCREEN = (640, 480)
+
+
+def sanitizer_environment(folder: Path) -> dict[str, str]:
+    """A sanitized game's options: leak detection off, reports in `folder`."""
+    if not sanitized():
+        return {}
+    from . import sanitizers
+
+    return sanitizers.environment(folder)
+
+
+class OwnGameOptions(TypedDict):
+    """What `run_own_game` passes on to `subprocess.run`."""
+
+    cwd: Path
+    timeout: float
+    input: NotRequired[bytes]
+
+
+def run_own_game(
+    command: list[str],
+    run: Path,
+    *,
+    env: Mapping[str, str],
+    **options: Unpack[OwnGameOptions],
+) -> subprocess.CompletedProcess[bytes]:
+    """Run a game that a module starts itself in its tree `run`, and capture its output.
+
+    A sanitized game's reports and stderr go to a new folder beside `run`, whose tree the
+    modules compare and lay out again; the stderr returned has no reports in it (#1533)."""
+    folder = run
+    if sanitized():
+        run.parent.mkdir(parents=True, exist_ok=True)
+        folder = Path(tempfile.mkdtemp(prefix=f"{run.name}-game-", dir=run.parent))
+    completed = subprocess.run(
+        command,
+        env={**env, **sanitizer_environment(folder)},
+        capture_output=True,
+        check=False,
+        **options,
+    )
+    if sanitized():
+        from . import sanitizers
+
+        (folder / "stderr.log").write_bytes(completed.stderr)
+        lines = completed.stderr.decode(errors="surrogateescape").split("\n")
+        kept = "\n".join(sanitizers.split_log(lines, ())[0])
+        completed.stderr = kept.encode(errors="surrogateescape")
+    return completed
+
+
+def open_own_game(
+    command: list[str],
+    folder: Path,
+    env: Mapping[str, str],
+    output: int = subprocess.PIPE,
+    cwd: Path | None = None,
+) -> subprocess.Popen[str]:
+    """Start a game that a module talks to, in its own `folder` or in `cwd`."""
+    return subprocess.Popen(
+        command,
+        cwd=cwd or folder,
+        env={**env, **sanitizer_environment(folder)},
+        stdin=subprocess.PIPE,
+        stdout=output,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
 
 
 def set_option(text: str, section: str, line: str) -> str:
@@ -371,10 +442,8 @@ def prepare_game(
         env.update(WITNESS_ENVIRONMENT)
     for module in hook_modules(scenario, "game_environment"):
         env.update(cast(GameEnvironment, module.game_environment)(scenario))
-    if sanitized():
-        from . import sanitizers
-
-        env.update(sanitizers.environment(run_dir))
+    if configuration().memcheck:
+        command = [*memcheck.command(run_dir), *command]
     plan = Plan(
         dir=run_dir,
         command=command,
@@ -391,7 +460,8 @@ def prepare_game(
 
 
 def execute_game(plan: Plan) -> Executed:
-    """Execute an already prepared game; leave output decoding to read_game."""
+    """Execute an already prepared game; leave output decoding to read_game.
+    A sanitized one gets its options here, since a module may build its own plan."""
     run_dir, command = plan["dir"], plan["command"]
     # How this folder's game ended, and for which role's build: a reference
     # stop is proven from the folders of every game a scenario ran (#1241).
@@ -416,7 +486,7 @@ def execute_game(plan: Plan) -> Executed:
                     *command,
                 ],
                 cwd=plan["build"],
-                env=plan["env"],
+                env={**plan["env"], **sanitizer_environment(run_dir)},
                 stdout=out,
                 stderr=err,
                 timeout=plan["timeout"],

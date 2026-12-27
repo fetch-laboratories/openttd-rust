@@ -351,7 +351,7 @@ impl RustChunkHandler for AiplChunkHandler {
         loop {
             // `(CompanyID)SlIterateArray() != (CompanyID)-1`: both sides are truncated to
             // the company's `uint8_t`.
-            let index = CompanyID::from_base(iterate_array(services)? as u8);
+            let index = CompanyID::from_base(iterate_array()? as u8);
             if index == CompanyID::from_base(u8::MAX) {
                 break;
             }

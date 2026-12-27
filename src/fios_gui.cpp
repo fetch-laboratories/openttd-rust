@@ -40,29 +40,9 @@
 #include "rust/owned_bytes.h"
 #include "safeguards.h"
 
-LoadCheckData _load_check_data;    ///< Data loaded from save during SL_LOAD_CHECK.
 
 static bool _fios_path_changed;
 static bool _savegame_sort_dirty;
-
-/**
- * Reset read data.
- */
-void LoadCheckData::Clear()
-{
-	this->checkable = false;
-	this->error = INVALID_STRING_ID;
-	this->error_msg.clear();
-
-	this->map_size_x = this->map_size_y = 256; // Default for old savegames which do not store mapsize.
-	this->current_date = CalendarTime::MIN_DATE;
-	this->landscape = {};
-	this->starting_year = {};
-
-	openttd_rust_load_check_companies_clear();
-
-	ClearGRFConfigList(this->grfconfig);
-}
 
 /** Load game/scenario with optional content download */
 static constexpr std::initializer_list<NWidgetPart> _nested_load_dialog_widgets = {
@@ -567,7 +547,7 @@ public:
 			tr.top += GetCharacterHeight(FS_NORMAL);
 		} else if (_load_check_data.error != INVALID_STRING_ID) {
 			/* Incompatible / broken savegame */
-			tr.top = DrawStringMultiLine(tr, GetString(_load_check_data.error, _load_check_data.error_msg), TC_RED);
+			tr.top = DrawStringMultiLine(tr, GetString(_load_check_data.error, RustBytesView(_load_check_data.error_msg)), TC_RED);
 		} else {
 			/* Mapsize */
 			DrawString(tr, GetString(STR_NETWORK_SERVER_LIST_MAP_SIZE, _load_check_data.map_size_x, _load_check_data.map_size_y));

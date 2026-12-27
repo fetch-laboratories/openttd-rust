@@ -259,11 +259,11 @@ fn old_rows_place_their_liveries_and_skip_the_old_ai() {
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
         check(company(0));
 
-        openttd_rust_load_check_companies_clear();
+        load_check_companies_clear();
         let loaded = TestCodec::load_check_with(&services, &PLYR, &bytes);
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
         check(&previewed()[0].company);
-        openttd_rust_load_check_companies_clear();
+        load_check_companies_clear();
     }
 }
 
@@ -324,7 +324,7 @@ fn strings_load_from_both_allow_lists_and_save() {
 /// first company of an index, lists the companies by index and forgets them when cleared.
 #[test]
 fn load_check_replaces_unavailable_names() {
-    openttd_rust_load_check_companies_clear();
+    load_check_companies_clear();
     let codec = TestCodec::new(SaveLoadVersion(83));
     let (services, _) = fixture(&codec);
     let bytes = array(
@@ -343,7 +343,7 @@ fn load_check_replaces_unavailable_names() {
         )
     );
     drop(codec);
-    openttd_rust_load_check_companies_clear();
+    load_check_companies_clear();
 
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let (services, _) = fixture(&codec);
@@ -384,7 +384,7 @@ fn load_check_replaces_unavailable_names() {
             (9, STR_GAME_SAVELOAD_NOT_AVAILABLE),
         ]
     );
-    openttd_rust_load_check_companies_clear();
+    load_check_companies_clear();
     assert!(previewed().is_empty());
 }
 
@@ -424,7 +424,7 @@ fn plyr_indices_narrow_then_meet_the_pools_checks() {
 /// `_random`, in company order.
 #[test]
 fn loaded_faces_get_their_styles() {
-    let mut codec = TestCodec::new(SaveLoadVersion(48));
+    let codec = TestCodec::new(SaveLoadVersion(48));
     let add = |id: u8, style: u32, bits: u32, label: &'static [u8]| {
         let c = CompanyRef(allocate_company(CompanyID::from_base(id), false));
         c.edit_face(|face| {
@@ -446,13 +446,13 @@ fn loaded_faces_get_their_styles() {
     let converted = convert_from_old_company_manager_face(0x8000_0000);
     assert_eq!(face(0), (1, converted.bits, &b"default/face2"[..]));
 
-    codec.set_version(SaveLoadVersion(354));
+    crate::saveload::set_version(SaveLoadVersion(354));
     let (_, shared) = fixture(&codec);
     add(0, 0, 0x8000_0002, b"");
     crate::afterload::company_faces(shared);
     assert_eq!(face(0), (2, 0x8000_0002, &b"default/face3"[..]));
 
-    codec.set_version(SaveLoadVersion::SLV_FACE_STYLES);
+    crate::saveload::set_version(SaveLoadVersion::SLV_FACE_STYLES);
     let (_, shared) = fixture(&codec);
     add(0, 0, 5, b"");
     add(1, 3, 0x10, get_company_manager_face_spec(1).unwrap().label);
