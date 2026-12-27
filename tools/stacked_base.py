@@ -303,15 +303,33 @@ def unmerged_pulls(api: Callable[[str], str], repository: str) -> list[Pull]:
     return [Pull(r["number"], r["head"]["sha"], r["head"]["ref"]) for r in rows]
 
 
+def branch_created(api: Callable[[str], str], repository: str, branch: str) -> str:
+    """When the branch was first pushed, or nothing where GitHub does not say."""
+    query = f"ref=refs/heads/{branch}&activity_type=branch_creation"
+    path = f"repos/{repository}/activity?{query}&direction=asc&per_page=1"
+    try:
+        found = json.loads(api(path))
+        return found[0]["timestamp"] if found else ""
+    except (subprocess.CalledProcessError, ValueError) as error:
+        print(f"first push of {branch} not read: {error}", file=sys.stderr)
+        return ""
+
+
 def foreign_commits(
-    run: Git, own: Pull, pulls: Iterable[Pull], tip: str
+    run: Git,
+    own: Pull,
+    pulls: Iterable[Pull],
+    tip: str,
+    created: Callable[[str], str] = lambda _branch: "",
 ) -> dict[int, set[str]]:
     """The commits of `own` not on `tip` that belong to another unmerged PR, by that
     PR's number.
 
     A PR's commits are those on its head's first-parent line. One on both PRs'
     lines, since one branch started from the other, belongs to the PR whose head
-    the other contains or, where both moved on, to the one with the lower number.
+    the other contains or, where both moved on, to the one whose branch was
+    `created` first (#1568: a lower PR may be opened after the PR above it), or
+    without both times to the one with the lower number.
     A PR of the same branch is this one under an earlier number.
     """
     others = [p for p in pulls if p.number != own.number and p.branch != own.branch]
@@ -323,20 +341,32 @@ def foreign_commits(
         theirs = commits(run, "--first-parent", pull.head, f"^{tip}") & mine
         below = pull.head in mine and pull.head != own.head
         above = pull.head != own.head and contains(run, pull.head, own.head)
-        if not below and (above or own.number < pull.number):
+        shared = theirs & line
+        if shared and not below and (above or is_older(own, pull, created)):
             theirs -= line
         if theirs:
             found[pull.number] = theirs
     return found
 
 
+def is_older(own: Pull, other: Pull, created: Callable[[str], str]) -> bool:
+    times = created(own.branch), created(other.branch)
+    if all(times) and times[0] != times[1]:
+        return times[0] < times[1]
+    return own.number < other.number
+
+
 def queued_below(
-    run: Git, own: Pull, pulls: list[Pull], remote: Remote
+    run: Git,
+    own: Pull,
+    pulls: list[Pull],
+    remote: Remote,
+    created: Callable[[str], str] = lambda _branch: "",
 ) -> tuple[list[int], set[str]]:
     """The queued PRs that `own` stacks on, and the commits those PRs bring. Raise
     ValueError where it holds another unmerged PR's commits that no queued one
     does: the queue would merge them without that PR."""
-    foreign = foreign_commits(run, own, pulls, remote.tip)
+    foreign = foreign_commits(run, own, pulls, remote.tip, created)
     if not foreign:
         return [], set()
     ahead = set(remote.groups.values()) - {own.number}
@@ -386,7 +416,8 @@ def held(run: Git, head: str) -> list[int]:
         own = next(p for p in pulls if p.number == number)
         if own.head != merged:
             raise SystemExit(f"PR #{own.number}'s head moved from {merged}")
-        return foreign_commits(run, own, pulls, read_remote(run).tip)
+        created = partial(branch_created, api, repository)
+        return foreign_commits(run, own, pulls, read_remote(run).tip, created)
 
     foreign = retried(read)
     ahead = commits(run, parent)

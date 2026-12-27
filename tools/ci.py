@@ -2457,9 +2457,12 @@ def stacked_on(repository: str, pr: int, pull: dict) -> tuple[list[int], set[str
     Raise ValueError where it contains commits of an unmerged PR not in the queue."""
     run = partial(vcs.git, cwd=CHECKOUT)
     # The tip after the PRs: one that merges between the two reads is on it.
-    pulls = stacked_base.unmerged_pulls(partial(gh, "api"), repository)
+    read = partial(gh, "api")
+    pulls = stacked_base.unmerged_pulls(read, repository)
     own = stacked_base.Pull(pr, pull["head"]["sha"], pull["head"]["ref"])
-    return stacked_base.queued_below(run, own, pulls, stacked_base.read_remote(run))
+    created = partial(stacked_base.branch_created, read, repository)
+    remote = stacked_base.read_remote(run)
+    return stacked_base.queued_below(run, own, pulls, remote, created)
 
 
 def without_lower(comparison: Comparison | None, lower: set[str]) -> Comparison | None:

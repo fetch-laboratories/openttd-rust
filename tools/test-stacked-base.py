@@ -268,6 +268,43 @@ class ForeignTests(Stack):
                 self.assertEqual(self.foreign(high, low), wanted)
                 self.assertEqual(self.foreign(low, high), {})
 
+    def test_a_lower_pr_opened_after_the_one_above_it_keeps_its_commits(self) -> None:
+        """#1565 was opened after #1562, which had started from its branch."""
+        shared = self.commit("two", self.commit("one", self.base))
+        lower = self.pull(2, self.commit("lower", shared))
+        upper = self.pull(1, self.commit("upper", shared))
+        both = {shared, self.git("rev-parse", f"{shared}^").strip()}
+        times = {
+            lower.branch: "2026-12-26T14:56:25Z",
+            upper.branch: "2026-12-26T15:18:38Z",
+        }
+
+        def api(path: str) -> str:
+            self.assertIn("repos/example/fork/activity?ref=refs/heads/t3/", path)
+            branch = path.split("refs/heads/")[1].split("&")[0]
+            return json.dumps([{"timestamp": times[branch]}] if times[branch] else [])
+
+        def foreign(own: Pull, other: Pull) -> dict[int, set[str]]:
+            created = partial(stacked_base.branch_created, api, "example/fork")
+            return stacked_base.foreign_commits(
+                self.git, own, [own, other], self.base, created
+            )
+
+        self.assertEqual(foreign(lower, upper), {})
+        self.assertEqual(foreign(upper, lower), {2: both})
+        # Without both times the lower number decides, as before.
+        times[lower.branch] = ""
+        self.assertEqual(foreign(upper, lower), {})
+        self.assertEqual(foreign(lower, upper), {1: both})
+
+    def test_an_unread_first_push_is_no_time(self) -> None:
+        def api(_path: str) -> str:
+            raise subprocess.CalledProcessError(1, "gh")
+
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            self.assertEqual(stacked_base.branch_created(api, "example/fork", "b"), "")
+        self.assertIn("first push of b not read", printed.getvalue())
+
     def test_a_pr_of_the_same_branch_is_the_same_change(self) -> None:
         head = self.commit("own", self.base)
         earlier = Pull(1, head, "t3/2")
