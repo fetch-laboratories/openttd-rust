@@ -42,7 +42,7 @@ impl WindowRef {
     /// Construct a nested widget tree in `nested_root`, and fill the `widget_lookup` to provide
     /// quick access to the uninitialized widgets. This is mainly useful for setting very basic
     /// properties.
-    pub(crate) fn create_nested_tree(self) {
+    pub fn create_nested_tree(self) {
         let (root, shade_select) = make_window_nwidget_tree(self.window_desc().parts());
         self.set_nested_root(root);
         self.set_shade_select(shade_select);
@@ -50,7 +50,7 @@ impl WindowRef {
     }
 
     /// `FinishInitNested`: perform the second part of the initialization of a nested widget tree.
-    pub(crate) fn finish_init_nested(self, window_number: WindowNumber) {
+    pub fn finish_init_nested(self, window_number: WindowNumber) {
         let Some(root) = self.root() else { return };
         root.adjust_padding_for_zoom();
         self.initialize_data(window_number);
@@ -60,7 +60,7 @@ impl WindowRef {
 
     /// `InitNested`: perform complete initialization of the window with nested widgets, to allow
     /// use.
-    pub(crate) fn init_nested(self, window_number: WindowNumber) {
+    pub fn init_nested(self, window_number: WindowNumber) {
         self.create_nested_tree();
         self.finish_init_nested(window_number);
     }

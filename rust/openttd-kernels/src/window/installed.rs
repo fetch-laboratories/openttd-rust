@@ -1,0 +1,53 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! What the core needs of the windows that are Rust. They stand in the crate above this one,
+//! `openttd-gui`, which installs a [`RustWindows`] before `main`. Nothing in the core names a
+//! window's type, description or module.
+//!
+//! A function of a window that the core calls is a field here, and a function with the original's
+//! name beside it, for the callers. One that is still C++ is a row of `window_openers.rs` instead.
+
+use super::desc::RustWindowDesc;
+use crate::signs_base::SignRef;
+use crate::signs_type::SignID;
+use std::sync::OnceLock;
+
+/// The windows that are Rust, as the core sees them.
+#[derive(Debug)]
+pub struct RustWindows {
+    /// The descriptions, sorted: the original's source file, the number of the description among
+    /// those of that file, from 0, and the description.
+    pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
+    /// `DeleteRenameSignWindow`.
+    pub delete_rename_sign_window: fn(SignID),
+    /// `HandleClickOnSign`.
+    pub handle_click_on_sign: fn(SignRef),
+}
+
+static WINDOWS: OnceLock<&'static RustWindows> = OnceLock::new();
+
+/// Give the core the windows, before anything reads them. The first call counts.
+pub fn install(windows: &'static RustWindows) {
+    WINDOWS.get_or_init(|| windows);
+}
+
+/// The installed windows.
+pub(crate) fn rust_windows() -> &'static RustWindows {
+    let windows = WINDOWS.get();
+    windows.expect("openttd_rust_gui_bind runs before main")
+}
+
+/// `DeleteRenameSignWindow` (`signs_func.h`): close the sign window associated with the given sign.
+pub(crate) fn delete_rename_sign_window(sign: SignID) {
+    (rust_windows().delete_rename_sign_window)(sign);
+}
+
+/// `HandleClickOnSign` (`signs_func.h`): handle clicking on a sign.
+pub(crate) fn handle_click_on_sign(si: SignRef) {
+    (rust_windows().handle_click_on_sign)(si);
+}

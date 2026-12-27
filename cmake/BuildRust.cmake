@@ -6,7 +6,7 @@ if(EXISTS "${PREVIOUS}")
 endif()
 if(NOT CONFIGURATION_HASH STREQUAL PREVIOUS_HASH)
     # Cargo can otherwise reuse an archive after an SDK/environment-only change.
-    execute_process(COMMAND "${CARGO}" clean --package openttd-kernels --release
+    execute_process(COMMAND "${CARGO}" clean --package openttd-gui --package openttd-kernels --release
         --target "${TARGET}" --manifest-path "${SOURCE}/Cargo.toml"
         WORKING_DIRECTORY "${SOURCE}" OUTPUT_VARIABLE CLEAN_OUTPUT
         ERROR_VARIABLE CLEAN_ERROR RESULT_VARIABLE CLEAN_RESULT)
@@ -18,7 +18,7 @@ set(FEATURE_ARGS "")
 if(FEATURES)
     list(APPEND FEATURE_ARGS --features "${FEATURES}")
 endif()
-execute_process(COMMAND "${CARGO}" rustc --package openttd-kernels --release --locked
+execute_process(COMMAND "${CARGO}" rustc --package openttd-gui --release --locked
     --target "${TARGET}" --manifest-path "${SOURCE}/Cargo.toml" ${FEATURE_ARGS} -- --print=native-static-libs
     WORKING_DIRECTORY "${SOURCE}" OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR RESULT_VARIABLE RESULT)
 file(WRITE "${LOG}" "${CLEAN_OUTPUT}${CLEAN_ERROR}${OUTPUT}${ERROR}")

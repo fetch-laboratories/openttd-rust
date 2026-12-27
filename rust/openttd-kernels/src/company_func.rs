@@ -41,7 +41,8 @@ pub(crate) fn set_current_company(company: CompanyID) {
 
 /// `_local_company`: company controlled by the human player at this client. Can also be
 /// `COMPANY_SPECTATOR`.
-pub(crate) fn local_company(s: &Services) -> CompanyID {
+#[must_use]
+pub fn local_company(s: &Services) -> CompanyID {
     CompanyID::from_base((s.local_company)())
 }
 

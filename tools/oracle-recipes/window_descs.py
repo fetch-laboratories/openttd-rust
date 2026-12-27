@@ -2,7 +2,7 @@
 
 gdb runs this file on the reference build, whose debug information is complete, and stops
 at `main`: the descriptions have entered themselves in `_window_descs` by then, and no
-game starts. `window/desc_text.rs` prints the Rust descriptions in the same form.
+game starts. `rust/openttd-gui/src/desc_text.rs` prints the Rust descriptions in the same form.
 """
 
 import importlib

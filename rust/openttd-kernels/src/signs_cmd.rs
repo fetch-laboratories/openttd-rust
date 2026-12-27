@@ -56,7 +56,8 @@ fn owned_name(name: ByteSpan) -> NativeVec<u8> {
 
 /// `CompanyCanEditSign` (`signs.cpp`): check if the current company can rename or move a given
 /// sign.
-pub(crate) fn company_can_edit_sign(si: SignRef) -> bool {
+#[must_use]
+pub fn company_can_edit_sign(si: SignRef) -> bool {
     if si.owner() == Owner::OWNER_DEITY
         && current_company() != Owner::OWNER_DEITY
         && crate::session::game_mode() != GameMode::GM_EDITOR
@@ -172,7 +173,7 @@ pub(crate) fn cmd_place_sign(
 
 /// Arguments of `CmdRenameSign`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdRenameSign<T = ByteSpan> {
+pub struct CmdRenameSign<T = ByteSpan> {
     /// index of the sign to be renamed/removed
     pub sign_id: SignID,
     /// the new name or an empty string when resetting to the default
@@ -252,7 +253,7 @@ pub(crate) fn cmd_rename_sign(
 
 /// Arguments of `CmdMoveSign`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdMoveSign {
+pub struct CmdMoveSign {
     /// index of the sign to be moved
     pub sign_id: SignID,
     /// tile to place the sign at

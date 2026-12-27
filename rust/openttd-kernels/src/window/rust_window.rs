@@ -10,6 +10,10 @@
 //! `viewport_gui.rs` for a simple window with a viewport, and `signs_gui.rs` for one with a list, a
 //! scrollbar, an edit box, a timer and a hotkey.
 //!
+//! The windows stand in the crate `openttd-gui`, above this one, the core. They import what they need
+//! from `gui_api.rs`. The core names no window: it has their descriptions, and the functions of
+//! theirs that it calls, from the [`RustWindows`](super::installed::RustWindows) that they install.
+//!
 //! # Declaring a window
 //!
 //! A window is a struct for its own data, [`WindowHandler`] for its callbacks, and a description:
@@ -21,7 +25,7 @@
 //!   it, pass it on, but do not store it. A callback that the original's class does not override is
 //!   left out, and the body of `Window` runs. To call that body from an override, use `w.base_..`.
 //! - The description is a [`RustWindowDesc`](super::desc::RustWindowDesc) in a `static`, with its
-//!   parts in a `const` slice, and has a row in `RUST_WINDOW_DESCS` (`window/desc.rs`).
+//!   parts in a `const` slice, and has a row in `RUST_WINDOW_DESCS` (`openttd-gui/src/lib.rs`).
 //!
 //! # Opening it
 //!
@@ -179,9 +183,12 @@
 //! in, and its methods call its callbacks. For the data of a window of a known type, where the
 //! original casts to its class, there is [`WindowRef::with_state`].
 //!
-//! A C++ window is opened by its function in `window_openers.rs`. C++ opens a Rust window by an
-//! export behind the inline function of the original's name, and reaches it as a `Window *`:
-//! `src/rust/rust_window.cpp` has the C++ object around each Rust window, whose virtual methods call
+//! Two windows of Rust call each other directly. A function of a window that the core calls goes
+//! through `RustWindows`, and a C++ window is opened by its function in `window_openers.rs`.
+//!
+//! C++ opens a Rust window by an export behind the inline function of the original's name, and
+//! reaches it as a `Window *`: `src/rust/rust_window.cpp` has the C++ object around each Rust
+//! window, whose virtual methods call
 //! the table of [`WindowHandler`].
 //!
 //! # What is refused
@@ -193,7 +200,7 @@
 //! | A callback of the original that nobody forwards | The compiler: the table names every row |
 //! | A call that enters a window from inside a closure | An assertion, at once and on every path |
 //! | A closure that borrows a cell which it already changes | The end of the game |
-//! | A description that differs from the original's | The test in `window/desc_text.rs` |
+//! | A description that differs from the original's | The test in `openttd-gui/src/desc_text.rs` |
 //! | A list of hotkeys under a name that the original has not | The compiler |
 //! | Sorting a list in another way than the original | The compiler: a list lends `&[T]` alone |
 //! | A list whose scrollbar has another length | An assertion, when it is drawn or clicked |
@@ -273,21 +280,21 @@ fn without_entering<R>(run: impl FnOnce() -> R) -> R {
 /// Data of a window that changes and is no plain value. See the [module](self) for what its
 /// closures may do.
 #[derive(Debug, Default)]
-pub(crate) struct WindowCell<T>(RefCell<T>);
+pub struct WindowCell<T>(RefCell<T>);
 
 impl<T> WindowCell<T> {
     /// A cell with its first content.
-    pub(crate) const fn new(value: T) -> Self {
+    pub const fn new(value: T) -> Self {
         Self(RefCell::new(value))
     }
 
     /// Lend the content to a closure.
-    pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+    pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         without_entering(|| read(&self.0.borrow()))
     }
 
     /// Lend the content to a closure that changes it.
-    pub(crate) fn with_mut<R>(&self, change: impl FnOnce(&mut T) -> R) -> R {
+    pub fn with_mut<R>(&self, change: impl FnOnce(&mut T) -> R) -> R {
         without_entering(|| change(&mut self.0.borrow_mut()))
     }
 }
@@ -306,7 +313,7 @@ impl WindowRef {
     /// window becomes this; another window, a C++ one too, gives none.
     ///
     /// The closure may enter windows: only what is in a cell can change meanwhile.
-    pub(crate) fn with_state<T: WindowHandler, R>(self, read: impl FnOnce(&T) -> R) -> Option<R> {
+    pub fn with_state<T: WindowHandler, R>(self, read: impl FnOnce(&T) -> R) -> Option<R> {
         self.state_of_type().map(read)
     }
 
@@ -357,7 +364,7 @@ pub(super) extern "C" fn destroy<T: WindowHandler>(w: *mut WindowRecord) {
 
 /// `new Twindow(desc, ..)`: open a window. `state` gives its own data, and `construct` does what is
 /// left of the original's constructor. See the [module](self).
-pub(crate) fn new_window<T: WindowHandler>(
+pub fn new_window<T: WindowHandler>(
     desc: &'static RustWindowDesc,
     state: impl FnOnce(WindowRef) -> T,
     construct: impl FnOnce(&T, WindowRef),
@@ -377,7 +384,7 @@ pub(crate) fn new_window<T: WindowHandler>(
 
 /// `AllocateWindowDescFront`: open a new window with a number, by `open`. If the window is open
 /// already, it is raised, and none is returned.
-pub(crate) fn allocate_window_desc_front(
+pub fn allocate_window_desc_front(
     desc: &'static RustWindowDesc,
     window_number: WindowNumber,
     open: impl FnOnce(WindowNumber) -> WindowRef,

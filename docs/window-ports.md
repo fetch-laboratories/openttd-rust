@@ -1,6 +1,14 @@
 # Porting a window
 
-For the owners of the windows that are still C++ (#1508 to #1519). How a Rust window works stands in the `//!` docs of [`window/rust_window.rs`](../rust/openttd-kernels/src/window/rust_window.rs); read them first. The examples are [`viewport_gui.rs`](../rust/openttd-kernels/src/viewport_gui.rs), a simple window, and [`signs_gui.rs`](../rust/openttd-kernels/src/signs_gui.rs), one with a list, a scrollbar, an edit box, a timer and a hotkey.
+For the owners of the windows that are still C++ (#1508 to #1519). How a Rust window works stands in the `//!` docs of [`window/rust_window.rs`](../rust/openttd-kernels/src/window/rust_window.rs); read them first. The examples are [`viewport_gui.rs`](../rust/openttd-gui/src/viewport_gui.rs), a simple window, and [`signs_gui.rs`](../rust/openttd-gui/src/signs_gui.rs), one with a list, a scrollbar, an edit box, a timer and a hotkey.
+
+## Two crates
+
+A window goes in `rust/openttd-gui/src/`, in a file named after the original's. That crate depends on `openttd-kernels`, the core, which holds the window system and all else. The core cannot import a window.
+
+- **What a window needs of the core** it imports from [`gui_api.rs`](../rust/openttd-kernels/src/gui_api.rs), or from the module itself where that is public. If it is missing there, make the item `pub` where it is defined and add its row. Mark a row of `record_accessors!` `@public`. Clippy then asks a public function for `#[must_use]`, `# Panics` or `# Errors`.
+- **What the core calls in a window** is a field of `RustWindows` ([`window/installed.rs`](../rust/openttd-kernels/src/window/installed.rs)), with a function of the original's name beside it for the callers.
+- **What several windows share** (a list, a timer, an edit box, a service table, a shared record) stays in the core.
 
 ## Steps
 
@@ -9,11 +17,11 @@ For the owners of the windows that are still C++ (#1508 to #1519). How a Rust wi
    - Keep it to about 40 steps, and name each command it must send.
    - Take positions from `python3 -m tools.simulation.gui NAME --where`, then look at every image.
    - A record ends the game at 512 MiB, about 400 whole screens. Leave the game paused where you can, above all while a view follows a vehicle.
-2. **Description.** Copy the parts in the original's order and indentation, under `#[rustfmt::skip]`, with the functions of `widget/part_functions.rs`. `NWidget` and `SetPadding` have a name there for each of their forms. Import the widget IDs from `widgets`; the build writes them from `src/widgets/*.h`. Add the row to `RUST_WINDOW_DESCS` (`window/desc.rs`): source file, place among the descriptions of that file, description. Then run `cargo test -p openttd-kernels --lib window::desc_text`, which names the first line that differs from the original's. A window with a `HotkeyList` gets it by `.with_hotkeys(..)`.
+2. **Description.** Copy the parts in the original's order and indentation, under `#[rustfmt::skip]`, with the functions of `widget/part_functions.rs`. `NWidget` and `SetPadding` have a name there for each of their forms. Import the widget IDs from `widgets`; the build writes them from `src/widgets/*.h`. Add the row to `RUST_WINDOW_DESCS` (`rust/openttd-gui/src/lib.rs`): source file, place among the descriptions of that file, description. Then run `cargo test -p openttd-gui`, which names the first line that differs from the original's. A window with a `HotkeyList` gets it by `.with_hotkeys(..)`.
 3. **State.** Plain values go in a `Cell`, everything else in a `WindowCell`. Use no `RefCell`, and store no widget, no scrollbar and no `WindowRef`. A `GUIList` holds IDs and not pointers. A `QueryString` needs no cell. A timer is an `IntervalTimer<Self>` or `TimeoutTimer<Self>` in the struct, made in the first closure of `new_window`.
 4. **Callbacks,** in the original's order. A call of the base class becomes `w.base_...`. A base class that several windows share, such as `PickerWindow`, becomes a struct that the window holds, with functions that take `w`.
 5. **Clicks.** Take a position or an ID out of the closure, then act on it.
-6. **Callers.** Delete the rows of `window_openers.rs` for the functions you port. Leave an inline function of the original's name for callers that are C++, over an export. Turn each cast to the window's class into `with_state`.
+6. **Callers.** For each function you port, move its row from `window_openers.rs` to `RustWindows` if the core calls it, and keep its wrapper; otherwise delete both. Windows of Rust call each other directly. Leave an inline function of the original's name for callers that are C++, over an export. Turn each cast to the window's class into `with_state`.
 7. **Fail first.** One wrong widget, one wrong sort order and one missing repaint must each fail the scenario. Do not push them.
 
 ## Easy to miss
@@ -24,4 +32,5 @@ For the owners of the windows that are still C++ (#1508 to #1519). How a Rust wi
 - **A file ported in parts** needs nothing special: the C++ descriptions left in it keep the original's numbers.
 - **A list can name what is deleted.** A command deletes at once, and the list is rebuilt at the next paint; a click or `OnInit` may come before. Look up with `get_if_valid` there.
 - **The first caller of an unused helper** makes its `expect(dead_code)` fail under Clippy. Delete the attribute and its cleanup record in the same commit.
+- **A unit test** of a window stands in its own file. The helpers of the core that it can use are the last rows of `gui_api.rs`, behind the feature `test-kit`; open another one there. A core test that needs a window installs a `RustWindows` of its own, as `signs_cmd/evidence_tests.rs` does.
 - **Preferences.** `windows.cfg` needs no code: it reads and writes the descriptions of both languages by their key.

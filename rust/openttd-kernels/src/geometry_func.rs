@@ -10,7 +10,8 @@
 use crate::geometry_type::Dimension;
 
 /// `maxdim`: compute bounding box of both dimensions.
-pub(crate) fn maxdim(d1: Dimension, d2: Dimension) -> Dimension {
+#[must_use]
+pub fn maxdim(d1: Dimension, d2: Dimension) -> Dimension {
     Dimension {
         width: d1.width.max(d2.width),
         height: d1.height.max(d2.height),

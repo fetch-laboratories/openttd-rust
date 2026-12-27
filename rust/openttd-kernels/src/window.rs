@@ -16,11 +16,10 @@
 //! The safety contract is that of `window_gui.rs`.
 
 pub(crate) mod desc;
-#[cfg(test)]
-mod desc_text;
 mod exports;
 pub(crate) mod handler;
 mod input;
+pub(crate) mod installed;
 pub(crate) mod list;
 mod mouse;
 pub(crate) mod opening;
@@ -141,7 +140,11 @@ impl WindowRef {
 
     /// `SetFocusedWidget`: set focus within this window to the given widget. The function however
     /// doesn't change which window has focus. Returns whether focus has changed.
-    pub(crate) fn set_focused_widget(self, widget_index: WidgetID) -> bool {
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "the original's callers ignore the result"
+    )]
+    pub fn set_focused_widget(self, widget_index: WidgetID) -> bool {
         let widget = self.widget(widget_index);
         // `GetWidget<NWidgetCore>` checks its cast.
         native_assert!(widget.is_none_or(|widget| widget.widget_class().is_core()));
@@ -293,7 +296,7 @@ impl WindowRef {
 
     /// `RaiseButtons`: raise the buttons of the window. With `autoraise`, raise only the push
     /// buttons of the window.
-    pub(crate) fn raise_buttons(self, autoraise: bool) {
+    pub fn raise_buttons(self, autoraise: bool) {
         for widget in self.widgets() {
             let tp = widget.r#type();
             if widget.widget_class().is_core()
@@ -397,7 +400,7 @@ impl WindowRef {
 
     /// `InvalidateData`: mark this window's data as invalid (in need of re-computing). `gui_scope`
     /// is whether the function is called from GUI scope.
-    pub(crate) fn invalidate_data(self, data: i32, gui_scope: bool) {
+    pub fn invalidate_data(self, data: i32, gui_scope: bool) {
         self.set_dirty();
         if !gui_scope {
             // Schedule GUI-scope invalidation for next redraw.

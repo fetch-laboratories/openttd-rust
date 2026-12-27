@@ -8,42 +8,33 @@
 //! Extra viewport window (`viewport_gui.cpp`), the first window of Rust and the example for the
 //! others. `window/rust_window.rs` explains what a window consists of.
 
-use crate::geometry_type::Point;
-use crate::gfx_type::Colours;
-use crate::settings_type::{ScrollWheelScrollingSetting, settings_client};
-use crate::sprites::{SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT};
-use crate::strings_func::get_string;
-use crate::strings_type::{StringID, StringParameterData};
-use crate::table::strings::{
+use openttd_kernels::gfx_type::Colours;
+use openttd_kernels::gui_api::{
+    NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point, RustWindowDesc, SPR_IMG_ZOOMIN,
+    SPR_IMG_ZOOMOUT, ScrollWheelScrollingSetting, VehicleID, ViewportFocus, WidgetID, WidgetType,
+    WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    ZoomStateChange, do_zoom_in_out_window, find_window_by_id, get_main_window, get_string,
+    get_tile_below_cursor, handle_zoom_message, new_window, settings_client, tile_virt_xy,
+    zoom_in_or_out_to_cursor_window,
+};
+use openttd_kernels::strings_type::{StringID, StringParameterData};
+use openttd_kernels::table::strings::{
     STR_EXTRA_VIEW_MOVE_MAIN_TO_VIEW, STR_EXTRA_VIEW_MOVE_MAIN_TO_VIEW_TOOLTIP,
     STR_EXTRA_VIEW_MOVE_VIEW_TO_MAIN, STR_EXTRA_VIEW_MOVE_VIEW_TO_MAIN_TOOLTIP,
     STR_EXTRA_VIEWPORT_TITLE, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_IN,
     STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_OUT,
 };
-use crate::tile_type::TileIndex;
-use crate::vehicle_type::VehicleID;
-use crate::viewport::ViewportFocus;
-use crate::viewport::movement::{get_tile_below_cursor, handle_zoom_message};
-use crate::viewport::placing::tile_virt_xy;
-use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
-use crate::viewport_type::ZoomStateChange;
-use crate::widget::part_functions::{
+use openttd_kernels::tile_type::TileIndex;
+use openttd_kernels::widget::part_functions::{
     end_container, ncontainer, ncontainer_flags, nwidget, nwidget_id, set_fill, set_padding,
     set_resize, set_sprite_tip, set_string_tip,
 };
-use crate::widget_type::{NWidContainerFlag, NWidContainerFlags, NWidgetPart, WidgetType};
-use crate::widgets::{
+use openttd_kernels::widgets::{
     WID_EV_CAPTION, WID_EV_MAIN_TO_VIEW, WID_EV_VIEW_TO_MAIN, WID_EV_VIEWPORT, WID_EV_ZOOM_IN,
     WID_EV_ZOOM_OUT,
 };
-use crate::window::desc::{RustWindowDesc, WindowDefaultFlags, WindowPosition};
-use crate::window::handler::WindowHandler;
-use crate::window::rust_window::new_window;
-use crate::window_func::{find_window_by_id, get_main_window};
-use crate::window_gui::WindowRef;
-use crate::window_type::{WidgetID, WindowClass, WindowNumber};
-use crate::zoom_func::{scale_by_zoom, scale_zoom_gui};
-use crate::zoom_type::ZoomLevel;
+use openttd_kernels::zoom_func::{scale_by_zoom, scale_zoom_gui};
+use openttd_kernels::zoom_type::ZoomLevel;
 
 // Extra Viewport Window Stuff
 #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.

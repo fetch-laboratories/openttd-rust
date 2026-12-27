@@ -181,7 +181,7 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 };
 
 /// `crate::services::Services` with every callback unreachable.
-pub(crate) const SHARED: crate::services::Services = crate::services::Services {
+pub const SHARED: crate::services::Services = crate::services::Services {
     station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
     ..crate::services::Services::TEST_TABLE
@@ -582,6 +582,7 @@ thread_local! {
     static ONE_VEHICLE_ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
         const { std::cell::Cell::new(ptr::null()) };
 }
+#[cfg(test)]
 extern "C" fn one_vehicle_orders() -> *const crate::orders::Leaves {
     ONE_VEHICLE_ORDERS.get()
 }
@@ -589,6 +590,7 @@ extern "C" fn one_vehicle_orders() -> *const crate::orders::Leaves {
 /// vehicle pool holding one road vehicle of colour map `colourmap`: the pool the company
 /// tables walk for `ResetVehicleColourMap`. Returns the tables and the vehicle, which live
 /// for the test process.
+#[cfg(test)]
 #[expect(unsafe_code, reason = "seeds the fresh record the fixture leaks")]
 pub(crate) fn groups_over_one_vehicle(
     colourmap: crate::gfx_type::PaletteID,

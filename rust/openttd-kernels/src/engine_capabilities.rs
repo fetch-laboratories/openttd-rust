@@ -1285,7 +1285,7 @@ crate::abi::layouts! {
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) const TEST_TABLE: crate::engine_capabilities::Services =
     crate::engine_capabilities::Services {
         vehicles: &crate::test_tables::VEHICLE,

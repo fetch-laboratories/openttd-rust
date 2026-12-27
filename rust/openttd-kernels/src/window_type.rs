@@ -304,7 +304,7 @@ impl From<VehicleType> for WindowNumber {
 pub type WidgetID = i32;
 
 /// `INVALID_WIDGET`: an invalid widget index.
-pub(crate) const INVALID_WIDGET: WidgetID = -1;
+pub const INVALID_WIDGET: WidgetID = -1;
 
 /// `EventState`: state of handling an event.
 #[repr(transparent)]

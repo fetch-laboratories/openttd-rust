@@ -1066,7 +1066,7 @@ ORIGINAL_STATICS = (
         "src/crashlog.h: message",
     ),
     OriginalStatic(
-        f"{RUST}/signs_gui.rs",
+        "rust/openttd-gui/src/signs_gui.rs",
         "DEFAULT_NAME",
         "src/signs_gui.cpp: default_name",
     ),
@@ -1842,11 +1842,11 @@ def tree_comments(revision: str, tests: set[str]) -> dict[str, Any]:
 
     @cache
     def crate_words() -> str:
-        """Every comment of the kernels crate outside test files, one a line."""
+        """Every comment of the game's crates outside test files, one a line."""
         return "\n".join(
             f" {remark.words} "
             for path in sorted(files)
-            if path.startswith(f"{RUST}/") and path.endswith(".rs")
+            if is_crate_source(path)
             if path not in tests
             for remark in held(path)
         )

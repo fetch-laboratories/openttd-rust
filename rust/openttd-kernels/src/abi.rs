@@ -88,99 +88,15 @@ macro_rules! declared_prefix {
 }
 pub(crate) use declared_prefix;
 
-/// Default test-table value for a `service_table!` field without an explicit `= expr`.
-///
-/// Using a trait rather than token-matching `$type` keeps `service_table!` at O(1) macro depth
-/// and handles type aliases, named callback parameters and trailing commas directly.
-#[cfg(test)]
-pub(crate) trait ServiceTableDefault {
-    const DEFAULT: Self;
-}
-
-#[cfg(test)]
-macro_rules! impl_fn_service_table_default {
-    ($stub:ident; $($arg:ident),*) => {
-        impl<$($arg,)* R> ServiceTableDefault for extern "C" fn($($arg),*) -> R {
-            const DEFAULT: Self = crate::test_tables::$stub;
-        }
-        impl<$($arg,)* R> ServiceTableDefault for unsafe extern "C" fn($($arg),*) -> R {
-            const DEFAULT: Self = crate::test_tables::$stub;
-        }
-    };
-}
-
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable0;);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable1; A);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable2; A, B);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable3; A, B, C);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable4; A, B, C, D);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable5; A, B, C, D, E);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable6; A, B, C, D, E, F);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable7; A, B, C, D, E, F, G);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable8; A, B, C, D, E, F, G, H);
-#[cfg(test)]
-impl_fn_service_table_default!(unreachable9; A, B, C, D, E, F, G, H, I);
-
-#[cfg(test)]
-impl<T> ServiceTableDefault for *const T {
-    const DEFAULT: Self = std::ptr::null();
-}
-
-#[cfg(test)]
-impl<T> ServiceTableDefault for *mut T {
-    const DEFAULT: Self = std::ptr::null_mut();
-}
-
-#[cfg(test)]
-impl<T> ServiceTableDefault for Option<T> {
-    const DEFAULT: Self = None;
-}
-
-#[cfg(test)]
-impl ServiceTableDefault for bool {
-    const DEFAULT: Self = false;
-}
-
-#[cfg(test)]
-macro_rules! impl_int_service_table_default {
-    ($($ty:ty),* $(,)?) => {
-        $(
-            impl ServiceTableDefault for $ty {
-                const DEFAULT: Self = 0;
-            }
-        )*
-    };
-}
-
-#[cfg(test)]
-impl_int_service_table_default!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
-
-/// Expand to a field's explicit `TEST_TABLE` default or `<$type as ServiceTableDefault>::DEFAULT`.
-#[cfg(test)]
-macro_rules! service_table_default {
-    ($type:ty, $default:expr) => {
-        $default
-    };
-    ($type:ty) => {
-        <$type as $crate::abi::ServiceTableDefault>::DEFAULT
-    };
-}
-#[cfg(test)]
-pub(crate) use service_table_default;
+#[cfg(any(test, feature = "test-kit"))]
+mod test_defaults;
+#[cfg(any(test, feature = "test-kit"))]
+pub(crate) use test_defaults::{ServiceTableDefault, service_table_default};
 
 /// Service tables filled by native C++ and read by Rust. `tools/generate-abi.py` emits each C++
 /// declaration and completeness probe from this field list; the layout lists size, alignment,
-/// then each field's offset and size. Under `#[cfg(test)]`, each table also defines `TEST_TABLE`,
-/// initializing each field from its explicit `= expr` default or `service_table_default!($type)`.
+/// then each field's offset and size. For tests each table also defines `TEST_TABLE`, initializing
+/// each field from its explicit `= expr` default or `service_table_default!($type)`.
 macro_rules! service_table {
     (fn $function:ident; $( $(#[$meta:meta])* $cpp:literal [$group:literal] => pub struct $name:ident {
         $($(#[$field_meta:meta])* $field_vis:vis $field:ident : $type:ty $(=> $pointee_tag:tt)? $(= $default:expr)?),* $(,)?
@@ -196,7 +112,7 @@ macro_rules! service_table {
                     f.debug_struct(stringify!($name)).finish_non_exhaustive()
                 }
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-kit"))]
             impl $name {
                 /// This table with every field at its explicit default or `service_table_default!`.
                 pub(crate) const TEST_TABLE: Self = Self {
@@ -204,7 +120,7 @@ macro_rules! service_table {
                 };
             }
             // The defaults build, also for a table whose tests set every field themselves.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-kit"))]
             const _: $name = $name::TEST_TABLE;
         )*
         pub(crate) fn $function(name: &str, item: usize) -> usize {
@@ -251,6 +167,7 @@ pub unsafe extern "C" fn openttd_rust_abi_layout_named(
 
 #[cfg(test)]
 mod tests {
+    use super::service_table_default;
     use std::hint::black_box;
 
     #[test]

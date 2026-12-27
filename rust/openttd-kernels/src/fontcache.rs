@@ -195,7 +195,8 @@ fn current_font(fs: FontSize) -> CurrentFont {
 }
 
 /// `FontCache::Get(fs)->GetHeight()`: get the height of the font.
-pub(crate) fn get_height(fs: FontSize) -> i32 {
+#[must_use]
+pub fn get_height(fs: FontSize) -> i32 {
     current_font(fs).metrics.height
 }
 

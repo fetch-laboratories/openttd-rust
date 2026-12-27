@@ -110,11 +110,13 @@ crate::abi::shared_records! {
     }
 }
 
-/// The viewport of a live window, whose members C++ changes in place too. It is a plain address,
+/// The viewport of a live window, whose members C++ changes in place too.
+///
+/// It is a plain address,
 /// used on the thread that holds the game-state mutex: each access is one field-sized load or
 /// store and forms no reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ViewportRef(NonNull<Viewport>);
+pub struct ViewportRef(NonNull<Viewport>);
 
 impl ViewportRef {
     /// The viewport at an address, or none for null.
@@ -152,25 +154,25 @@ impl ViewportRef {
         /// Virtual top coordinate
         both virtual_top, set_virtual_top: i32;
         /// width << zoom
-        both virtual_width, set_virtual_width: i32;
+        @public both virtual_width, set_virtual_width: i32;
         /// height << zoom
-        both virtual_height, set_virtual_height: i32;
+        @public both virtual_height, set_virtual_height: i32;
         /// The zoom level of the viewport.
-        both zoom, set_zoom: ZoomLevel;
+        @public both zoom, set_zoom: ZoomLevel;
         /// Vehicle to follow if following a vehicle, `VehicleID::Invalid` otherwise.
-        both follow_vehicle, set_follow_vehicle: VehicleID;
+        @public both follow_vehicle, set_follow_vehicle: VehicleID;
         /// Currently shown x coordinate (virtual screen coordinate of topleft corner of the
         /// viewport).
-        both scrollpos_x, set_scrollpos_x: i32;
+        @public both scrollpos_x, set_scrollpos_x: i32;
         /// Currently shown y coordinate (virtual screen coordinate of topleft corner of the
         /// viewport).
-        both scrollpos_y, set_scrollpos_y: i32;
+        @public both scrollpos_y, set_scrollpos_y: i32;
         /// Current destination x coordinate to display (virtual screen coordinate of topleft
         /// corner of the viewport).
-        both dest_scrollpos_x, set_dest_scrollpos_x: i32;
+        @public both dest_scrollpos_x, set_dest_scrollpos_x: i32;
         /// Current destination y coordinate to display (virtual screen coordinate of topleft
         /// corner of the viewport).
-        both dest_scrollpos_y, set_dest_scrollpos_y: i32;
+        @public both dest_scrollpos_y, set_dest_scrollpos_y: i32;
     }
 }
 

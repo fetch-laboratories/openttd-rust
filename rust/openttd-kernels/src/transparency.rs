@@ -107,12 +107,13 @@ pub(crate) fn display_opt() -> u8 {
 
 /// Store `_display_opt`.
 #[expect(unsafe_code, reason = "a store to the module's static")]
-pub(crate) fn set_display_opt(value: u8) {
+pub fn set_display_opt(value: u8) {
     // SAFETY: The module's contract; one store.
     unsafe { DISPLAY_OPT.get().write(value) };
 }
 
 /// `HasBit(_display_opt, option)`.
-pub(crate) fn is_displayed(option: DisplayOptions) -> bool {
+#[must_use]
+pub fn is_displayed(option: DisplayOptions) -> bool {
     has_bit(display_opt(), option.to_underlying())
 }

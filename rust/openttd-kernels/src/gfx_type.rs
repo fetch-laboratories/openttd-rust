@@ -432,7 +432,6 @@ impl WindowKeyCodes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StringAlignment(u8);
-#[cfg(test)]
 crate::enum_type::impl_underlying!(StringAlignment, u8; to_underlying);
 impl StringAlignment {
     /// Left align the text.

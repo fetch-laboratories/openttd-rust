@@ -21,9 +21,9 @@ use crate::owned_bytes;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
-use crate::signs_gui::delete_rename_sign_window;
 use crate::signs_type::SignID;
 use crate::viewport_type::TrackedViewportSign;
+use crate::window::installed::delete_rename_sign_window;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -65,7 +65,7 @@ impl Sign {
 pool_record!(Sign, SignID(u16), "Sign", 16);
 
 /// `_sign_pool`: the pool with all signs.
-pub(crate) static SIGN_POOL: RecordPool<Sign> = RecordPool::new();
+pub static SIGN_POOL: RecordPool<Sign> = RecordPool::new();
 
 /// `_sign_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
 #[expect(unsafe_code, reason = "the exported symbol")]
@@ -83,22 +83,22 @@ pub extern "C" fn openttd_rust_sign_delete(si: *mut Sign) {
 
 /// `Sign::Iterate()`: every sign in ascending index order. A body may delete the sign it
 /// visits.
-pub(crate) fn iterate_signs() -> impl Iterator<Item = SignRef> {
+pub fn iterate_signs() -> impl Iterator<Item = SignRef> {
     SIGN_POOL.iter().map(SignRef)
 }
 
 /// A live [`Sign`], read and written in place.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SignRef(pub(crate) *mut Sign);
+pub struct SignRef(pub(crate) *mut Sign);
 
 impl SignRef {
     /// `Sign::Get(index)`.
-    pub(crate) fn get(index: SignID) -> Self {
+    pub fn get(index: SignID) -> Self {
         Self(SIGN_POOL.get(index))
     }
 
     /// `Sign::GetIfValid(index)`.
-    pub(crate) fn get_if_valid(index: SignID) -> Option<Self> {
+    pub fn get_if_valid(index: SignID) -> Option<Self> {
         SIGN_POOL.get_if_valid(index).map(Self)
     }
 
@@ -113,11 +113,15 @@ impl SignRef {
 impl SignRef {
     record_accessors! {
         self => self.0;
-        get index: SignID;
-        both x, set_x: i32;
-        both y, set_y: i32;
+        /// The sign's slot.
+        @public get index: SignID;
+        /// Where the sign stands.
+        @public both x, set_x: i32;
+        /// Where the sign stands.
+        @public both y, set_y: i32;
         both z, set_z: i32;
-        both owner, set_owner: Owner;
+        /// The company that placed it, or another owner.
+        @public both owner, set_owner: Owner;
         both sign, set_sign: TrackedViewportSign;
     }
 }
@@ -125,7 +129,8 @@ impl SignRef {
 #[expect(unsafe_code, reason = "field-sized access to a live sign")]
 impl SignRef {
     /// `name`, until it is assigned or the sign deleted.
-    pub(crate) fn name(self) -> ByteSpan {
+    #[must_use]
+    pub fn name(self) -> ByteSpan {
         // SAFETY: The live record's name; the borrow ends with the call.
         ByteSpan::of(unsafe { (*self.0).name.as_slice() })
     }
@@ -147,24 +152,29 @@ impl SignRef {
 }
 
 /// The production pool in a test.
-#[cfg(test)]
-pub(crate) mod fixture {
+#[cfg(any(test, feature = "test-kit"))]
+#[expect(
+    clippy::missing_panics_doc,
+    clippy::new_without_default,
+    reason = "fixtures of tests"
+)]
+pub mod fixture {
     use super::{SIGN_POOL, Sign, SignRef};
     use crate::pool::RecordPool;
     use crate::signs_type::SignID;
 
     /// The tested pool's signs, which are deleted when this is dropped.
-    pub(crate) struct TestSigns(&'static RecordPool<Sign>);
+    pub struct TestSigns(&'static RecordPool<Sign>);
 
     impl TestSigns {
         /// The production pool, which holds no sign.
-        pub(crate) fn new() -> Self {
+        pub fn new() -> Self {
             assert_eq!(SIGN_POOL.num_items(), 0);
             Self(&SIGN_POOL)
         }
 
         /// A new sign in slot `index`, changed by `edit`.
-        pub(crate) fn add_at(&self, index: u16, edit: impl FnOnce(&mut Sign)) -> SignRef {
+        pub fn add_at(&self, index: u16, edit: impl FnOnce(&mut Sign)) -> SignRef {
             SignRef(
                 self.0
                     .allocate_at(SignID::from_base(index), |index| {

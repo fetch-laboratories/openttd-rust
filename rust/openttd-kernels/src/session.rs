@@ -391,13 +391,13 @@ pub(crate) fn set_savegame_id(id: &[u8]) {
 
 /// `_game_mode`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
-pub(crate) fn game_mode() -> GameMode {
+pub fn game_mode() -> GameMode {
     // SAFETY: The module's contract; the load takes no reference.
     unsafe { GAME_MODE.get().read() }
 }
 /// `_game_mode = value`; one field-sized store.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
-pub(crate) fn set_game_mode(value: GameMode) {
+pub fn set_game_mode(value: GameMode) {
     // SAFETY: As for the load.
     unsafe { GAME_MODE.get().write(value) }
 }

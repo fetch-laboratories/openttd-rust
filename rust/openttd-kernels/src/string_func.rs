@@ -179,13 +179,11 @@ fn skip_garbage(str: &[u8]) -> &[u8] {
 }
 
 /// `StrNaturalCompare`: compares two strings using case insensitive natural sort.
+///
 /// `ignore_garbage_at_front` skips punctuation characters in the front. Returns less than zero
 /// if `s1 < s2`, zero if `s1 == s2`, greater than zero if `s1 > s2`.
-pub(crate) fn str_natural_compare(
-    mut s1: &[u8],
-    mut s2: &[u8],
-    ignore_garbage_at_front: bool,
-) -> i32 {
+#[must_use]
+pub fn str_natural_compare(mut s1: &[u8], mut s2: &[u8], ignore_garbage_at_front: bool) -> i32 {
     if ignore_garbage_at_front {
         s1 = skip_garbage(s1);
         s2 = skip_garbage(s2);

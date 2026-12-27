@@ -9,16 +9,21 @@ use std::cell::UnsafeCell;
 
 /// Transparent, so that a state exported as data starts at its symbol's address.
 #[repr(transparent)]
-pub(crate) struct GameState<T>(UnsafeCell<T>);
+#[derive(Debug)]
+pub struct GameState<T>(UnsafeCell<T>);
 // SAFETY: Every access holds the native game-state mutex or runs at startup, so accesses
 // never overlap and the mutex orders them across threads; each borrow ends before a
 // callback that can reenter its owner.
 unsafe impl<T> Sync for GameState<T> {}
 impl<T> GameState<T> {
-    pub(crate) const fn new(value: T) -> Self {
+    /// A global with its first value.
+    #[must_use]
+    pub const fn new(value: T) -> Self {
         Self(UnsafeCell::new(value))
     }
-    pub(crate) const fn get(&self) -> *mut T {
+    /// The address of the value.
+    #[must_use]
+    pub const fn get(&self) -> *mut T {
         self.0.get()
     }
     pub(crate) const fn get_mut(&mut self) -> &mut T {

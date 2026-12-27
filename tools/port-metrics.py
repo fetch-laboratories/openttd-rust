@@ -581,25 +581,26 @@ def expanded_rust(revision: str) -> str:
         env = migration.environment()
         env["CARGO_TARGET_DIR"] = str(ROOT / "build-rust/cargo-growth")
         env["RUSTC_BOOTSTRAP"] = "1"
-        expanded = subprocess.check_output(
-            [
-                "cargo",
-                "rustc",
-                "-p",
-                "openttd-kernels",
-                "--lib",
-                # The test profile builds with cfg(test) and the dev-dependencies test
-                # modules import, such as openttd-strgen.
-                "--profile",
-                "test",
-                "--locked",
-                "--",
-                "-Zunpretty=expanded",
-            ],
-            cwd=source,
-            env=env,
-            text=True,
-        )
+
+        def expand(crate: str, profile: str) -> str:
+            return subprocess.check_output(
+                [
+                    *("cargo", "rustc", "-p", crate, "--lib", "--profile", profile),
+                    *("--locked", "--", "-Zunpretty=expanded"),
+                ],
+                cwd=source,
+                env=env,
+                text=True,
+            )
+
+        # The test profile builds with cfg(test) and the dev-dependencies test
+        # modules import, such as openttd-strgen.
+        expanded = expand("openttd-kernels", "test")
+        if (source / "rust/openttd-gui/Cargo.toml").is_file():
+            # Its test profile would compile the core as a library first; no
+            # export stands in its tests.
+            windows = expand("openttd-gui", "check")
+            expanded += f"\nmod openttd_gui {{\n{windows}\n}}\n"
 
     temporary = cache.with_name(f"{cache.name}.{os.getpid()}")
     temporary.write_text(expanded)
