@@ -2430,24 +2430,6 @@ pub(crate) fn get_custom_rotor_icon(
     get_rotor_override_sprite(s, engine, None, image_type, result);
 }
 
-/// `GetCustomRotorSprite`, for the C++ windows.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_rotor_sprite(
-    s: &Services,
-    v: VehicleRef,
-    image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
-    let mut seq = VehicleSpriteSeq::EMPTY;
-    get_custom_rotor_sprite(s, v, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
-}
-
 /// The table of the vehicles' resolvers, for a body that no table reaches as a parameter.
 #[must_use]
 pub fn vehicle_resolver() -> &'static Services {
@@ -2456,11 +2438,11 @@ pub fn vehicle_resolver() -> &'static Services {
 
 /// `GetVehicleCallback`: evaluate a newgrf callback for vehicles.
 ///
-/// `callback` is the callback to evaluate, `param1` and `param2` its first and second parameters,
-/// `engine` the engine type of the vehicle to evaluate the callback for, `v` the vehicle to
-/// evaluate the callback for, or `None` if it doesn't exist yet, and `regs100` receives additional
-/// result values from registers 100+. Returns the value the callback returned, or `CALLBACK_FAILED`
-/// if it failed.
+/// `callback` is the callback to evaluate, `param1` and `param2` its first and second parameters, `engine` the engine
+/// type of the vehicle to evaluate the callback for, `v` the vehicle to evaluate the callback
+/// for, or `None` if it doesn't exist yet, and `regs100` receives additional result values
+/// from registers 100+. Returns the value the callback returned, or `CALLBACK_FAILED` if it
+/// failed.
 #[must_use]
 pub fn get_vehicle_callback(
     s: &Services,

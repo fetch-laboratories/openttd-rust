@@ -31,7 +31,8 @@ pub const fn un_scale_by_zoom_lower(value: i32, zoom: ZoomLevel) -> i32 {
 
 /// `UnScaleGUI`: short-hand to apply GUI zoom level. `value` is the pixel amount at
 /// `ZoomLevel::Min` (full zoom in); returns the pixel amount at the current interface size.
-pub(crate) fn un_scale_gui(value: i32) -> i32 {
+#[must_use]
+pub fn un_scale_gui(value: i32) -> i32 {
     un_scale_by_zoom(value, gui_zoom())
 }
 

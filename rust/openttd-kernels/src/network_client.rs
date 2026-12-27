@@ -8,6 +8,7 @@ use crate::console_type::CC_DEFAULT;
 use crate::debug::{Bytes, debug};
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{FiosType, SaveLoadOperation};
+use crate::fios::FiosNumberedSaveName;
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
@@ -27,7 +28,7 @@ use crate::network_type::{ClientID, DestType, NetworkAction, NetworkErrorCode, N
 use crate::newgrf_config::{FindGRFConfigMode, GRFIdentifier, find_grf_config, format_md5sum};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
-use crate::saveload::control::file_to_saveload;
+use crate::saveload::control::{do_auto_or_netsave, file_to_saveload};
 use crate::saveload::saveload_filter::{LoadFilter, SaveLoadError};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
@@ -64,8 +65,6 @@ crate::abi::service_table! {
         pub auth_create: extern "C" fn(*mut c_void),
         /// `ClearErrorMessages()`.
         pub clear_error_messages: extern "C" fn(),
-        /// `ClientNetworkEmergencySave()`.
-        pub emergency_save: extern "C" fn(),
         /// Drop the `authentication_handler`, whose encryption the socket now has.
         pub enable_encryption: extern "C" fn(*mut c_void),
         /// `_network_join_bytes`.
@@ -94,6 +93,19 @@ crate::abi::service_table! {
         pub wait_for_quit_packets: extern "C" fn(),
     }
 }
+
+/// `ClientNetworkEmergencySave`: create an emergency savegame when the network connection is lost.
+#[expect(unsafe_code, reason = "the serialized counter")]
+pub(crate) fn client_network_emergency_save() {
+    /// `_netsave_ctr`.
+    static NETSAVE_CTR: GameState<Option<FiosNumberedSaveName>> = GameState::new(None);
+
+    // SAFETY: The game-state mutex serializes the network's calls, and no save reaches the
+    // counter by another way.
+    let counter = unsafe { &mut *NETSAVE_CTR.get() };
+    do_auto_or_netsave(counter.get_or_insert_with(|| FiosNumberedSaveName::new(b"netsave")));
+}
+
 /// `ClientNetworkGameSocketHandler::ServerStatus`: status of the connection with the server,
 /// retaining every underlying byte.
 #[repr(transparent)]
@@ -381,7 +393,6 @@ pub(crate) fn receive_server_banned() -> NetworkRecvStatus {
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_ERROR`.
 pub(crate) fn receive_server_error(
-    s: &Services,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
@@ -465,7 +476,7 @@ pub(crate) fn receive_server_error(
 
     /* Perform an emergency save if we had already entered the game */
     if status(game) == ServerStatus::STATUS_ACTIVE {
-        (s.emergency_save)();
+        client_network_emergency_save();
     }
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR
@@ -724,8 +735,7 @@ pub(crate) fn receive_server_map_data(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
-/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE` up to its `SafeLoad`; a native map
-/// save requested during the load resumes in `map_loaded`.
+/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE`.
 pub(crate) fn receive_server_map_done(
     s: &Services,
     f: &FrameServices,
@@ -765,26 +775,9 @@ pub(crate) fn receive_server_map_done(
         crate::session::LoadInput::Filter(MapReader::new(map)),
         crate::openttd::GameMode::GM_NORMAL,
     ) else {
-        let work = unsafe {
-            crate::network_action::Actions::from_storage((session.network_actions)(frame))
-        };
-        work.push(crate::network_action::Resume::MapLoaded(game));
-        return if work.pending() {
-            NetworkRecvStatus::NETWORK_RECV_STATUS_SAVEGAME
-        } else {
-            NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
-        };
+        // The frame holds what the load threw, which the caller's caller rethrows.
+        return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
     };
-    map_loaded(s, f, game, load_success)
-}
-
-/// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE` after its `SafeLoad`.
-pub(crate) fn map_loaded(
-    s: &Services,
-    f: &FrameServices,
-    game: *mut socket::GameSocket,
-    load_success: bool,
-) -> NetworkRecvStatus {
     (s.map_release)(socket::shell(game));
 
     /* Long savegame loads shouldn't affect the lag calculation! */
@@ -1555,10 +1548,7 @@ pub extern "C" fn openttd_rust_network_max_companies_allowed() -> u32 {
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_SHUTDOWN`.
-pub(crate) fn receive_server_shutdown(
-    s: &Services,
-    game: *mut socket::GameSocket,
-) -> NetworkRecvStatus {
+pub(crate) fn receive_server_shutdown(game: *mut socket::GameSocket) -> NetworkRecvStatus {
     debug!(net, 9, "Client::Receive_SERVER_SHUTDOWN()");
 
     /* Only when we're trying to join we really
@@ -1576,7 +1566,7 @@ pub(crate) fn receive_server_shutdown(
     }
 
     if status(game) == ServerStatus::STATUS_ACTIVE {
-        (s.emergency_save)();
+        client_network_emergency_save();
     }
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR
@@ -1612,7 +1602,7 @@ pub(crate) fn receive_server_newgame(
     }
 
     if status(game) == ServerStatus::STATUS_ACTIVE {
-        (s.emergency_save)();
+        client_network_emergency_save();
     }
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR
@@ -1722,7 +1712,7 @@ pub(crate) fn client_error(
          * take a bit of time; better that the server doesn't stall while we
          * are doing the save, and already disconnects us. */
         close_connection(s, f, game, res);
-        (s.emergency_save)();
+        client_network_emergency_save();
     }
 
     crate::window_func::close_window_by_id(
@@ -1742,11 +1732,7 @@ pub(crate) fn client_error(
 
 /// `ClientNetworkGameSocketHandler::CheckConnection`: check the connection's state, i.e. is
 /// the connection still up? Durations are `steady_clock` nanoseconds.
-pub(crate) fn check_connection(
-    f: &FrameServices,
-    game: *mut socket::GameSocket,
-    work: crate::network_action::Actions,
-) {
+pub(crate) fn check_connection(f: &FrameServices, game: *mut socket::GameSocket) {
     /// `std::chrono::seconds(1)` in `steady_clock` nanoseconds.
     const SECONDS: i64 = 1_000_000_000;
 
@@ -1764,7 +1750,7 @@ pub(crate) fn check_connection(
     /* 20 seconds are (way) more than 4 game days after which
      * the server will forcefully disconnect you. */
     if lag > 20 * SECONDS {
-        socket::close_connection(f, game, work);
+        socket::close_connection(f, game);
         return;
     }
 
@@ -2016,7 +2002,7 @@ mod tests {
         let receive = |bytes: &[u8]| {
             let mut p = PacketState::new(100, crate::network_core::test_socket());
             p.send_bytes(bytes);
-            let status = receive_server_error(&Services::TEST_TABLE, game, &raw mut p);
+            let status = receive_server_error(game, &raw mut p);
             assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR);
             p.position
         };

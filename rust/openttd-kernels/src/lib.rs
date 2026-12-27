@@ -220,7 +220,6 @@ mod movement;
 mod music;
 #[cfg(feature = "native-test-support")]
 mod native_test_support;
-mod network_action;
 mod network_auth;
 pub mod network_base;
 mod network_client;
@@ -536,6 +535,7 @@ mod townname_type;
 mod track_func;
 pub mod track_type;
 mod train;
+mod train_gui;
 mod train_reservation;
 mod train_state;
 mod transparency;

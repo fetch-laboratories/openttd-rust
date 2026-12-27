@@ -368,6 +368,8 @@ impl RailTypeInfoRef {
         get single_w: SpriteID;
         /// `RailTypeInfo::base_sprites.single_sloped`: single piece of rail for slopes.
         get single_sloped: SpriteID;
+        /// `RailTypeInfo::base_sprites.crossing`: level crossing, rail in X direction.
+        get crossing: SpriteID;
     }
 
     /// `RailTypeInfo::UsesOverlay`.

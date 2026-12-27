@@ -83,7 +83,8 @@ impl Rect {
     }
 
     /// `Shrink(h, v)`: copy and shrink `Rect` by `h` horizontal and `v` vertical pixels.
-    pub(crate) const fn shrink_by(self, h: i32, v: i32) -> Self {
+    #[must_use]
+    pub const fn shrink_by(self, h: i32, v: i32) -> Self {
         Self {
             left: self.left.wrapping_add(h),
             top: self.top.wrapping_add(v),
@@ -111,7 +112,8 @@ impl Rect {
     }
 
     /// `Expand(other)`: copy and expand `Rect` by a `RectPadding`.
-    pub(crate) fn expand(self, other: RectPadding) -> Self {
+    #[must_use]
+    pub fn expand(self, other: RectPadding) -> Self {
         Self {
             left: self.left.wrapping_sub(other.left.into()),
             top: self.top.wrapping_sub(other.top.into()),

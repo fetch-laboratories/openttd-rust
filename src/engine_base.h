@@ -58,6 +58,10 @@ public:
 	Money GetCost() const;
 	uint GetPower() const;
 	uint16_t GetRange() const;
+	/**
+	 * Get the name of the aircraft type for display purposes.
+	 * @return Aircraft type string.
+	 */
 	StringID GetAircraftTypeText() const { return StringID{openttd_rust_aircraft_type_text(this->record)}; }
 
 	/**
@@ -166,11 +170,6 @@ struct EngineOverrideManager {
 };
 
 extern EngineOverrideManager _engine_mngr;
-
-inline const EngineInfo *EngInfo(EngineID e)
-{
-	return &Engine::Get(e)->Record().info;
-}
 
 inline const RailVehicleInfo *RailVehInfo(EngineID e)
 {

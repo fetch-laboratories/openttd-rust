@@ -159,16 +159,16 @@ pub(crate) unsafe fn cmd_rename_vehicle(
 }
 
 /// `CmdChangeServiceInt`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdChangeServiceInt {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdChangeServiceInt {
     /// Vehicle ID that is being service-interval-changed.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// New service interval.
-    pub(crate) serv_int: u16,
+    pub serv_int: u16,
     /// Service interval is custom flag.
-    pub(crate) is_custom: bool,
+    pub is_custom: bool,
     /// Service interval is percentage flag.
-    pub(crate) is_percent: bool,
+    pub is_percent: bool,
 }
 
 command_args!(CMD_CHANGE_SERVICE_INT: CmdChangeServiceInt {

@@ -10,14 +10,19 @@
 //! A window that needs more adds a row here and makes the item `pub`; its module stays private.
 //! What stands in a public module is imported from there.
 
+pub use crate::aircraft::{AircraftSubType, get_range as aircraft_range, is_normal_aircraft};
 pub use crate::autocompletion::{AutoCompletion, Suggestions};
 pub use crate::autoreplace_func::engine_has_replacement_for_company;
 pub use crate::backup_type::with_cur_dpi;
 pub use crate::cargo_registry::{cargo_mask, get_cargo_type_by_label, iterate_sorted_cargo_specs};
+pub use crate::cargo_type::{EMPTY_CARGO_ARRAY, cargo_array_get_count, is_valid_cargo_type};
+pub use crate::cargotype::{CargoSpecRef, cargo_spec_get, get_largest_cargo_icon_size};
 pub use crate::command::PostedCommand;
 pub use crate::command_post::groups;
 pub use crate::company::CompanyRef;
-pub use crate::company_func::local_company;
+pub use crate::company_func::{
+    company_service_interval, company_service_interval_is_percent, local_company,
+};
 pub use crate::company_gui::draw_company_icon;
 pub use crate::console::{ICON_CMDLN_SIZE, names_that_start_with};
 pub use crate::console_func::{iconsole_exec_typed, iconsole_print};
@@ -40,9 +45,9 @@ pub use crate::dropdown_type::{
 };
 pub use crate::engine::{CmdWantEnginePreview, get_aircraft_type_text};
 pub use crate::engine_capabilities::{
-    engine_capabilities, get_capacity_of_articulated_parts, get_cost, get_display_default_capacity,
-    get_display_max_speed, get_display_max_tractive_effort, get_display_weight, get_grfid,
-    get_life_length_in_days, get_power, get_range, get_running_cost,
+    can_carry_cargo, engine_capabilities, get_capacity_of_articulated_parts, get_cost,
+    get_display_default_capacity, get_display_max_speed, get_display_max_tractive_effort,
+    get_display_weight, get_grfid, get_life_length_in_days, get_power, get_range, get_running_cost,
     get_union_of_articulated_refit_masks, is_articulated_vehicle_refittable,
 };
 pub use crate::engine_gui::{
@@ -58,25 +63,31 @@ pub use crate::fontcache::get_height;
 pub use crate::game_state::{GameState, ffi_slice, ffi_slice_mut};
 pub use crate::geometry_func::maxdim;
 pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding, centre_bounds};
-pub use crate::gfx_func::cursor::cursor;
+pub use crate::gfx_func::cursor::{
+    clear_cursor_sprites, cursor, move_cursor_sprites, push_cursor_sprite, update_cursor_size,
+};
 pub use crate::gfx_func::get_character_width;
 pub use crate::gfx_func::screen::{
-    ctrl_pressed, fill_draw_pixel_info, gui_zoom, left_button_clicked, mark_whole_screen_dirty,
-    screen_size, shift_pressed,
+    ctrl_pressed, draw_clipped_to, fill_draw_pixel_info, gui_zoom, left_button_clicked,
+    mark_whole_screen_dirty, screen_size, shift_pressed,
 };
 pub use crate::gfx_func::shapes::{gfx_draw_line, gfx_fill_rect};
-pub use crate::gfx_func::sprites::{draw_sprite_ignore_padding, get_sprite_size};
+pub use crate::gfx_func::sprites::{draw_sprite, draw_sprite_ignore_padding, get_sprite_size};
 pub use crate::gfx_func::text::{
     TextStyle, draw_string, draw_string_multi_line, get_string_bounding_box, get_string_height,
+    get_string_list_bounding_box,
 };
+pub use crate::gfx_type::{Fill, PalSpriteID};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::math::{clamp_to_i32, to_percent16};
 pub use crate::network_command::CommandCallback;
 pub use crate::newgrf_commons::error_unknown_callback_result;
 pub use crate::newgrf_config::get_grf_config_name;
+pub use crate::newgrf_engine::VEHICLEINFO_FULL_VEHICLE_WIDTH;
 pub use crate::newgrf_spritegroup::RegisterSpan;
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
+pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};
 pub use crate::palette::get_colour_gradient;
 pub use crate::palette_func::{ColourShade, PC_BLACK, PC_DARK_RED};
 pub use crate::querystring_gui::QueryString;
@@ -88,22 +99,27 @@ pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
 pub use crate::sortlist_type::GUIList;
 pub use crate::sound::snd_click_beep;
 pub use crate::sprites::{
-    PAL_NONE, PALETTE_CRASH, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON,
-    SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
+    PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
+    SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_ZOOMIN,
+    SPR_IMG_ZOOMOUT, SPR_ROTOR_STOPPED,
 };
 pub use crate::std_sort::sort as std_sort;
 pub use crate::string_func::{is_whitespace, str_natural_compare};
 pub use crate::stringfilter_type::StringFilter;
-pub use crate::strings::{append_list_separator, append_string_in_place, get_param_max_value};
-pub use crate::strings_func::{get_string, pack_velocity};
+pub use crate::strings::{append_get_string, append_list_separator, get_param_max_value};
+pub use crate::strings_func::{get_encoded_string, get_string, pack_velocity};
 pub use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
 pub use crate::tilehighlight_type::HighLightStyle;
-pub use crate::timer_game_calendar::{convert_date_to_ymd, date_to_year};
-pub use crate::timer_game_economy::using_wallclock_units;
+pub use crate::timer_game_calendar::{CalendarTime, convert_date_to_ymd, date_to_year};
+pub use crate::timer_game_common::economy_date;
+pub use crate::timer_game_economy::{EconomyTime, date_at_start_of_year, using_wallclock_units};
 pub use crate::timer_window::IntervalTimer;
 pub use crate::transparency::is_displayed;
-pub use crate::vehicle::EngineRef;
-pub use crate::vehicle::palette::get_engine_palette;
+pub use crate::vehicle::palette::{get_engine_palette, get_vehicle_palette};
+pub use crate::vehicle::{EngineRef, VehicleRef};
+pub use crate::vehicle_base::{GroundCacheRef, VehState, VehicleSpriteSeq};
+pub use crate::vehicle_gui::{VehicleInvalidateWindowData, get_cargo_subtype_text};
+pub use crate::vehicle_transactions::CmdChangeServiceInt;
 pub use crate::vehicle_type::{AccelerationModel, EngineImageType, VehicleID, VehicleType};
 pub use crate::viewport::ViewportFocus;
 pub use crate::viewport::movement::{
@@ -130,7 +146,8 @@ pub use crate::window_func::{
     close_window_by_class, close_window_by_id, find_window_by_id, get_main_window, set_window_dirty,
 };
 pub use crate::window_gui::{
-    WidgetDimensions, WidgetSize, WindowFlag, WindowRecord, WindowRef, widget_dimensions,
+    FrameFlag, FrameFlags, TooltipCloseCondition, WidgetDimensions, WidgetSize, WindowFlag,
+    WindowRecord, WindowRef, draw_frame_rect, gui_show_tooltips, widget_dimensions,
 };
 pub use crate::window_openers::{
     draw_badge_column, draw_badge_name_list, get_vehicle_image_cell_size,
@@ -139,6 +156,19 @@ pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
 };
 pub use crate::zoom_func::scale_gui_trad;
+
+/// The functions of `roadveh.h` for windows. `train` has the same names.
+pub mod road {
+    pub use crate::road::get_display_image_width;
+}
+
+/// The functions of `train.h` for windows.
+pub mod train {
+    pub use crate::train::{
+        get_acceleration_type, get_cursor_image_offset, get_display_image_width,
+    };
+}
+pub use crate::train::freight_wagon_mult;
 
 // For the tests of windows alone.
 #[cfg(feature = "test-kit")]

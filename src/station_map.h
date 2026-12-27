@@ -303,18 +303,6 @@ inline StationGfx GetAirportGfx(Tile t)
 }
 
 /**
- * Gets the direction the bay road stop entrance points towards.
- * @param t the tile of the road stop
- * @pre IsBayRoadStopTile(t)
- * @return the direction of the entrance
- */
-inline DiagDirection GetBayRoadStopDir(Tile t)
-{
-	assert(IsBayRoadStopTile(t));
-	return static_cast<DiagDirection>(GetStationGfx(t));
-}
-
-/**
  * Gets the axis of the drive through stop.
  * @param t the tile of the road stop
  * @pre IsDriveThroughStopTile(t)

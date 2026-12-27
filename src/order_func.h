@@ -35,6 +35,4 @@ static const uint DEF_SERVINT_PERCENT = 50;
 static const uint MIN_SERVINT_PERCENT = 5;
 static const uint MAX_SERVINT_PERCENT = 90;
 
-uint16_t GetServiceIntervalClamped(int interval, bool ispercent);
-
 #endif /* ORDER_FUNC_H */

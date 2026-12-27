@@ -462,7 +462,8 @@ pub(crate) fn get_string_list_width(list: &[StringID], fontsize: FontSize) -> u3
 
 /// `GetStringListBoundingBox`: get maximum dimension of a list of strings, that of the highest and
 /// longest string within the list.
-pub(crate) fn get_string_list_bounding_box(list: &[StringID], fontsize: FontSize) -> Dimension {
+#[must_use]
+pub fn get_string_list_bounding_box(list: &[StringID], fontsize: FontSize) -> Dimension {
     list.iter().fold(Dimension::default(), |d, &str| {
         maxdim(d, get_string_bounding_box(&get_string(str, []), fontsize))
     })

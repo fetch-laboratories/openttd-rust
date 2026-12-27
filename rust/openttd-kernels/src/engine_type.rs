@@ -258,6 +258,8 @@ crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 pub struct EngineNameContext(u8);
 
 impl EngineNameContext {
+    /// Name is shown in the vehicle details GUI.
+    pub const VehicleDetails: Self = Self(0x11);
     /// Name is shown in the purchase list (including autoreplace window 'Available vehicles' panel).
     pub const PurchaseList: Self = Self(0x20);
     /// Name is shown in exclusive preview or newspaper.

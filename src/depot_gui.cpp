@@ -13,6 +13,7 @@
 #include "ship.h"
 #include "aircraft.h"
 #include "gui.h"
+#include "vehicle_gui.h"
 #include "textbuf_gui.h"
 #include "viewport_func.h"
 #include "command_func.h"

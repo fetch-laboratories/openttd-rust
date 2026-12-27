@@ -17,8 +17,8 @@ use openttd_kernels::gui_api::{
     NWidContainerFlags, NWidgetPart, Point, PostedCommand, Rect, RustWindowDesc, TextStyle,
     VehicleAccelerationModel, VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, allocate_window_desc_front, append_list_separator,
-    append_string_in_place, draw_string, draw_string_multi_line, draw_vehicle_engine,
+    WindowPosition, WindowRef, allocate_window_desc_front, append_get_string,
+    append_list_separator, draw_string, draw_string_multi_line, draw_vehicle_engine,
     engine_capabilities, get_aircraft_type_text, get_capacity_of_articulated_parts,
     get_cargo_type_by_label, get_cost, get_display_default_capacity, get_display_max_speed,
     get_display_max_tractive_effort, get_display_weight, get_engine_category_name,
@@ -297,7 +297,7 @@ pub(crate) fn rail_type_names(railtypes: RailTypes) -> Vec<u8> {
         if !names.is_empty() {
             append_list_separator(&mut names);
         }
-        append_string_in_place(&mut names, get_rail_type_info(rt).name());
+        append_get_string(&mut names, get_rail_type_info(rt).name(), []);
     }
     names
 }

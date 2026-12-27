@@ -25,7 +25,7 @@ use crate::vehicle_gui::show_refit_options_list;
 use openttd_core::bitmath_func::{has_bit, sb_u16, set_bit};
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::{
-    CargoArray, CargoLabel, CargoType, get_count, is_valid_cargo_type,
+    CargoArray, CargoLabel, CargoType, cargo_array_get_count, is_valid_cargo_type,
 };
 use openttd_kernels::cargotype::cargo_spec_get;
 use openttd_kernels::economy_type::Price;
@@ -906,7 +906,7 @@ fn fill_default_capacities(this: &mut TestedEngineDetails, e: EngineRef) {
             this.mail_capacity = 0;
         }
     }
-    if get_count(this.all_capacities) == 0 {
+    if cargo_array_get_count(&this.all_capacities) == 0 {
         this.cargo = CargoType::INVALID_CARGO;
     }
 }

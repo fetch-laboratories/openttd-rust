@@ -23,8 +23,6 @@ uint8_t openttd_rust_fios_get_disk_free_space(OpenTTDByteSpan path, uint64_t *fr
 void openttd_rust_fios_get_savegame_list_callback(SaveLoadOperation fop, OpenTTDByteSpan file, OpenTTDByteSpan ext, FiosType *type, OpenTTDRustStringSink sink, void *title);
 void openttd_rust_fios_make_heightmap_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_fios_make_savegame_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
-void openttd_rust_fios_numbered_save_name_free(OpenTTDFiosNumberedSaveName *save_name);
-void openttd_rust_fios_numbered_save_name_init(OpenTTDFiosNumberedSaveName *save_name, OpenTTDByteSpan prefix);
 void openttd_rust_fios_sort(FiosItem *items, size_t count);
 void openttd_rust_scan_scenarios();
 }

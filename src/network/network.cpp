@@ -235,10 +235,7 @@ void GetBindAddresses(NetworkAddressList *addresses, uint16_t port)
 bool NetworkClientConnectGame(std::string_view connection_string, CompanyID default_company, const std::string &join_server_password)
 {
 	std::string resolved;
-	OpenTTDSessionFrame frame;
-	auto result = openttd_rust_network_connect_game(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), {reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_company.base(), &join_server_password, &resolved, &frame.network_actions);
-	frame.Rethrow();
-	return result != 0;
+	return openttd_rust_network_connect_game(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), {reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_company.base(), &join_server_password, &resolved) != 0;
 }
 
 /**
@@ -247,9 +244,7 @@ bool NetworkClientConnectGame(std::string_view connection_string, CompanyID defa
  */
 void NetworkDisconnect(bool close_admins)
 {
-	OpenTTDSessionFrame frame;
-	openttd_rust_network_disconnect(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), close_admins, &frame.network_actions);
-	frame.Rethrow();
+	openttd_rust_network_disconnect(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), close_admins);
 }
 
 /**

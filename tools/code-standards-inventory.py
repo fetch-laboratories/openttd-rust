@@ -1124,6 +1124,26 @@ ORIGINAL_STATICS = (
         "CLOSED_WINDOWS",
         "src/window_gui.h: closed_windows",
     ),
+    OriginalStatic(
+        f"{RUST}/vehicle_gui.rs",
+        "SUBTYPES",
+        "src/vehicle_gui.cpp: subtypes",
+    ),
+    OriginalStatic(
+        "rust/openttd-gui/src/train_gui.rs",
+        "OVERLAYS",
+        "src/train_gui.cpp: overlays",
+    ),
+    OriginalStatic(
+        "rust/openttd-gui/src/train_gui.rs",
+        "CARGO_SUMMARY",
+        "src/train_gui.cpp: _cargo_summary",
+    ),
+    OriginalStatic(
+        "rust/openttd-gui/src/roadveh_gui.rs",
+        "OVERLAYS",
+        "src/roadveh_gui.cpp: overlays",
+    ),
 )
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)

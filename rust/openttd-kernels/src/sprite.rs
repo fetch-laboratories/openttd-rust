@@ -124,6 +124,20 @@ pub(crate) struct DrawTileSprites {
     pub(crate) seq: &'static [DrawTileSeqStruct],
 }
 
+impl DrawTileSprites {
+    /// `{ {sprite, PAL_NONE}, seq }`: a ground sprite without palette, and the sequence of its child
+    /// sprites.
+    pub(crate) const fn new(sprite: SpriteID, seq: &'static [DrawTileSeqStruct]) -> Self {
+        Self {
+            ground: PalSpriteID {
+                sprite,
+                pal: PAL_NONE,
+            },
+            seq,
+        }
+    }
+}
+
 /// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`.
 pub type DrawTileSeqSpan = crate::industrytype::NativeSpan<DrawTileSeqStruct>;
 

@@ -573,6 +573,15 @@ pub(crate) fn add_dirty_block(mut left: i32, mut top: i32, mut right: i32, mut b
     });
 }
 
+/// `FillDrawPixelInfo`, and `AutoRestoreBackup` of `_cur_dpi` around `draw`, which draws relative to
+/// `area` and cannot draw outside of it. Without a call of `draw` if nothing of the area is visible.
+pub fn draw_clipped_to(area: Rect, draw: impl FnOnce()) {
+    if let Some(mut tmp_dpi) = fill_draw_pixel_info(area) {
+        let _dpi_backup = CurDpiBackup::with(&raw mut tmp_dpi);
+        draw();
+    }
+}
+
 /// `MarkWholeScreenDirty`: this function mark the whole screen as dirty.
 ///
 /// This results in repainting the whole screen. Use this with care as this function will break the idea about

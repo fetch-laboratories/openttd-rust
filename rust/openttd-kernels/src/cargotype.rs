@@ -473,7 +473,8 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::GetCargoIcon`: get sprite for showing cargo of this type.
-    pub(crate) fn get_cargo_icon(self) -> SpriteID {
+    #[must_use]
+    pub fn get_cargo_icon(self) -> SpriteID {
         let mut sprite = self.sprite();
         if sprite == 0xFFFF {
             /* A value of 0xFFFF indicates we should draw a custom icon */
@@ -489,7 +490,8 @@ impl CargoSpecRef {
 }
 
 /// `GetLargestCargoIconSize`: get dimensions of largest cargo icon.
-pub(crate) fn get_largest_cargo_icon_size() -> Dimension {
+#[must_use]
+pub fn get_largest_cargo_icon_size() -> Dimension {
     let mut size = Dimension {
         width: 0,
         height: 0,

@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file fleet_table.h The group service table C++ fills for Rust; only the C++ that fills or calls it includes this header. */
+/** @file fleet_table.h The group and autoreplace service tables C++ fills for Rust; only the C++ that fills or calls it includes this header. */
 #ifndef RUST_FLEET_TABLE_H
 #define RUST_FLEET_TABLE_H
 #include "fleet_ffi.h"
@@ -19,4 +19,6 @@ struct OpenTTDFleetGroupServices {
 	FleetRenewFields * (*renew_new_at)(uint16_t index) noexcept OPENTTD_SERVICE_DEFAULT(renew_new_at);
 	const RustPoolDescriptor *const *renew_pool; ///< `&_enginerenew_pool.descriptor`.
 };
+struct OpenTTDVehicleBuildServices;
+#include "abi-table-fleet_transaction.h"
 #endif /* RUST_FLEET_TABLE_H */

@@ -27,6 +27,8 @@ impl TransparencyOption {
     pub const TO_SIGNS: Self = Self(0);
     /// trees
     pub const TO_TREES: Self = Self(1);
+    /// town buildings
+    pub const TO_HOUSES: Self = Self(2);
     /// industries
     pub const TO_INDUSTRIES: Self = Self(3);
     /// company buildings - depots, stations, HQ, ...

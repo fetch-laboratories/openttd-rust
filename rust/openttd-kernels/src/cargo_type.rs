@@ -12,6 +12,9 @@
 /// Native `CargoArray`: one amount per cargo type.
 pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
 
+/// `CargoArray{}`.
+pub const EMPTY_CARGO_ARRAY: CargoArray = [0; CargoType::NUM_CARGO.0 as usize];
+
 /// `CargoArray::GetSum<uint>()`: the sum of all amounts.
 #[must_use]
 pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32 {
@@ -20,27 +23,32 @@ pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32
         .fold(0, |sum, amount| sum.wrapping_add(*amount))
 }
 
-/// `CargoArray::GetCount`: get the amount of cargos that have an amount.
-#[must_use]
-#[expect(
+/// The amounts that are not zero.
+#[allow(
     clippy::cast_possible_truncation,
     reason = "GetCount's conversion of a count of at most NUM_CARGO to uint"
 )]
-pub fn get_count(amounts: impl IntoIterator<Item = u32>) -> u32 {
-    amounts.into_iter().filter(|amount| *amount != 0).count() as u32
+fn count_non_zero(amounts: impl Iterator<Item = u32>) -> u32 {
+    amounts.filter(|&amount| amount != 0).count() as u32
 }
 
-/// [`get_count`] over the native stack array's actual `data()`.
+/// `CargoArray::GetCount`: get the amount of cargos that have an amount.
+#[must_use]
+pub fn cargo_array_get_count(amounts: &CargoArray) -> u32 {
+    count_non_zero(amounts.iter().copied())
+}
+
+/// [`cargo_array_get_count`] over the native stack array's actual `data()`.
 ///
 /// # Safety
 /// `data` is a live `CargoArray`'s `data()`, as the module states.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "reads the elements of a native CargoArray through its data() pointer"
 )]
 pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
     // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
-    get_count((0..usize::from(CargoType::NUM_CARGO.0)).map(|i| unsafe { data.add(i).read() }))
+    count_non_zero((0..EMPTY_CARGO_ARRAY.len()).map(|i| unsafe { data.add(i).read() }))
 }
 
 /// `MixedCargoType`: mixed cargo types for definitions with cargo that can vary depending on

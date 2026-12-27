@@ -29,6 +29,25 @@ impl<T> GameState<T> {
     pub(crate) const fn get_mut(&mut self) -> &mut T {
         self.0.get_mut()
     }
+    /// Store `value` and return the one before it.
+    #[expect(unsafe_code, reason = "the one access of the static")]
+    fn replace(&self, value: T) -> T {
+        // SAFETY: Serialized access, as for every value here; the exchange forms no reference and
+        // runs no code of `T`.
+        unsafe { std::ptr::replace(self.get(), value) }
+    }
+    /// Take the value out to use it without a borrow, and leave the empty one. The original
+    /// keeps the storage of some lists in a static; [`Self::put`] gives it back.
+    pub fn take(&self) -> T
+    where
+        T: Default,
+    {
+        self.replace(T::default())
+    }
+    /// Store what [`Self::take`] took.
+    pub fn put(&self, value: T) {
+        drop(self.replace(value));
+    }
 }
 
 /// Canonical global slot for an immutable native service table that outlives every call
