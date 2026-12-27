@@ -1046,23 +1046,8 @@ impl<'a> House<'a> {
          */
         if hid >= NEW_HOUSE_OFFSET {
             let hs = HouseSpec::get(hid);
-            // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-            if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations) {
-                let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
-                let town = get_by_tile(self.world(), tile);
-                // SAFETY: Live town; no owner borrow spans the callback.
-                let callback_res = unsafe {
-                    super::resolver::get_house_callback(callback, 0, 0, hid, town, tile, false)
-                };
-                if callback_res != CALLBACK_FAILED
-                    && !crate::newgrf_commons::convert_boolean_callback(
-                        self.spec_grffile(hs),
-                        callback,
-                        callback_res,
-                    )
-                {
-                    return Foundation::FOUNDATION_NONE;
-                }
+            if !draws_foundation(self.world(), hs, hid, tile) {
+                return Foundation::FOUNDATION_NONE;
             }
         }
         flattening_foundation(tileh)
@@ -1625,6 +1610,33 @@ pub(crate) unsafe fn clear_tile_town(
     flags: DoCommandFlags,
 ) {
     house(leaves, services).clear_tile_town(result, tile, flags);
+}
+/// Whether the leveled foundation is drawn below a `NewGRF` house on a slope: what its callback says,
+/// if it has the callback. `hs` is the spec of the house.
+#[expect(unsafe_code, reason = "field-sized loads of the house's spec")]
+pub(super) fn draws_foundation(
+    world: &World<'_>,
+    hs: *const HouseSpec,
+    house_id: HouseID,
+    tile: TileIndex,
+) -> bool {
+    // SAFETY: The spec storage's contract (`house.rs`).
+    if !unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations) {
+        return true;
+    }
+    // Called to determine the type (if any) of foundation to draw for the house tile
+    let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
+    let town = get_by_tile(world, tile);
+    let callback_res =
+        super::resolver::get_house_tile_callback(world, callback, house_id, town, tile);
+    if callback_res == CALLBACK_FAILED {
+        return true;
+    }
+    // SAFETY: The spec storage's contract (`house.rs`): a house whose callback answered has a file,
+    // which is live until the loader's next reset.
+    let grffile =
+        unsafe { crate::newgrf::GRFFileRef::of(world.shared, (*hs).grf_prop.props.grffile.cast()) };
+    crate::newgrf_commons::convert_boolean_callback(grffile, callback, callback_res)
 }
 /// `GetFoundation_Town`, for the movement foundation dispatch.
 pub(crate) fn get_foundation_town(

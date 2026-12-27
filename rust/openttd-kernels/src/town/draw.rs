@@ -15,10 +15,10 @@
 //! Drawing changes no tile and no random state: the variant of a house comes from the place of its
 //! tile, and its random bits, its lift and its animation frame from the map.
 
-use super::Town;
+use super::house::draws_foundation;
 use super::record::get_by_tile;
 use super::resolver::{
-    CallbackArgs, HouseResolverObject, get_house_callback, get_house_callback_args, services,
+    CallbackArgs, HouseResolverObject, get_house_callback_args, get_house_tile_callback,
 };
 use crate::bitmath_func::{gb, has_bit};
 use crate::gfx_func::screen::gui_zoom;
@@ -29,9 +29,7 @@ use crate::house_type::HouseID;
 use crate::landscape::foundation::draw_foundation;
 use crate::landscape::remap_coords;
 use crate::map_func::World;
-use crate::newgrf::GRFFileRef;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, HouseCallbackMask};
-use crate::newgrf_commons::convert_boolean_callback;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods, process_registers};
 use crate::slope_type::{Foundation, Slope};
 use crate::sprite::{
@@ -42,7 +40,7 @@ use crate::sprites::{PAL_NONE, SPR_2CCMAP_BASE, SPR_LIFT};
 use crate::table::town_land::TOWN_DRAW_TILE_DATA;
 use crate::tile_cmd::TileInfo;
 use crate::tile_map::tile_hash_2bit;
-use crate::tile_type::{TILE_PIXELS, TileIndex};
+use crate::tile_type::TILE_PIXELS;
 use crate::transparency::{TransparencyOption, is_invisibility_set, is_transparency_set};
 use crate::viewport::sprites::{
     add_child_sprite_screen, add_sortable_sprite_to_draw, draw_tile_ground,
@@ -59,29 +57,43 @@ fn town_draw_tile_data(
     &TOWN_DRAW_TILE_DATA[row as usize]
 }
 
-/// The original house whose sprites stand for a house, or `None` if the house has sprite groups.
+/// Where the sprites of a house come from.
+enum Graphics {
+    /// The rows of an original house.
+    Original(HouseID),
+    /// The sprite groups of the `NewGRF` house with this spec.
+    SpriteGroups(*const HouseSpec),
+}
+
+/// Where the sprites of a house come from.
 ///
 /// Houses don't necessarily need new graphics. If they don't have a spritegroup associated with
 /// them, then the sprite for the substitute house id is drawn instead.
 #[expect(unsafe_code, reason = "field-sized loads of the house's spec")]
-fn original_graphics(house_id: HouseID) -> Option<HouseID> {
+fn graphics(house_id: HouseID) -> Graphics {
     if house_id < NEW_HOUSE_OFFSET {
-        return Some(house_id);
+        return Graphics::Original(house_id);
     }
     let hs = HouseSpec::get(house_id);
     // SAFETY: The spec storage's contract (`house.rs`).
-    unsafe { (!(*hs).grf_prop.has_sprite_groups()).then(|| (*hs).grf_prop.subst_id) }
+    unsafe {
+        if (*hs).grf_prop.has_sprite_groups() {
+            Graphics::SpriteGroups(hs)
+        } else {
+            Graphics::Original((*hs).grf_prop.subst_id)
+        }
+    }
 }
 
 /// The palette of a `NewGRF` house: what its callback for the colour gives, or that of its random
-/// colour for a variant. `callback` asks the house, if the house has the callback.
+/// colour for a variant. `hs` is the spec of the house, and `callback` asks the house, if it has the
+/// callback.
 #[expect(unsafe_code, reason = "field-sized loads of the house's spec")]
 fn house_palette(
-    house_id: HouseID,
+    hs: *const HouseSpec,
     variant: u32,
     callback: impl FnOnce(CallbackID) -> u16,
 ) -> PaletteID {
-    let hs = HouseSpec::get(house_id);
     // SAFETY: The spec storage's contract (`house.rs`).
     let (random_colour, callback_mask): ([Colours; 4], _) =
         unsafe { ((*hs).random_colour, (*hs).callback_mask) };
@@ -105,9 +117,12 @@ fn house_palette(
 #[inline(never)] // Callgrind names it.
 pub(crate) fn draw_tile_town(world: &World<'_>, ti: &mut TileInfo) {
     let house_id = world.get_house_type(ti.tile);
-    let Some(original) = original_graphics(house_id) else {
-        draw_new_house_tile(world, ti, house_id);
-        return;
+    let original = match graphics(house_id) {
+        Graphics::Original(original) => original,
+        Graphics::SpriteGroups(hs) => {
+            draw_new_house_tile(world, ti, hs, house_id);
+            return;
+        }
     };
 
     // Retrieve pointer to the draw town tile struct
@@ -156,42 +171,20 @@ fn town_draw_house_lift(world: &World<'_>, ti: &TileInfo) {
     add_child_sprite_screen(SPR_LIFT, PAL_NONE, 14, 60 - position, false);
 }
 
-/// Ask a house on its tile, whose town `town` is, for a callback without parameters.
-#[expect(unsafe_code, reason = "passes the tile's live town")]
-fn ask_house(cbid: CallbackID, house_id: HouseID, town: *mut Town, tile: TileIndex) -> u16 {
-    // SAFETY: The town of a house tile is live.
-    unsafe { get_house_callback(cbid, 0, 0, house_id, town, tile, false) }
-}
-
-/// Whether the leveled foundation is drawn below a `NewGRF` house on a slope.
-#[expect(unsafe_code, reason = "field-sized loads of the house's spec")]
-fn draws_foundation(house_id: HouseID, town: *mut Town, tile: TileIndex) -> bool {
-    let hs = HouseSpec::get(house_id);
-    // SAFETY: The spec storage's contract (`house.rs`).
-    if !unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations) {
-        return true;
-    }
-    // Called to determine the type (if any) of foundation to draw for the house tile
-    let cbid = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
-    let callback_res = ask_house(cbid, house_id, town, tile);
-    if callback_res == CALLBACK_FAILED {
-        return true;
-    }
-    // SAFETY: The spec storage's contract (`house.rs`); a house whose callback answered has a live
-    // file.
-    let grffile =
-        unsafe { GRFFileRef::of(services().shared(), (*hs).grf_prop.props.grffile.cast()) };
-    convert_boolean_callback(grffile, cbid, callback_res)
-}
-
-/// `DrawNewHouseTile`.
-fn draw_new_house_tile(world: &World<'_>, ti: &mut TileInfo, house_id: HouseID) {
+/// `DrawNewHouseTile`. `hs` is the spec of the house.
+fn draw_new_house_tile(
+    world: &World<'_>,
+    ti: &mut TileInfo,
+    hs: *const HouseSpec,
+    house_id: HouseID,
+) {
     let town = get_by_tile(world, ti.tile);
-    if ti.tileh != Slope::SLOPE_FLAT && draws_foundation(house_id, town, ti.tile) {
+    if ti.tileh != Slope::SLOPE_FLAT && draws_foundation(world, hs, house_id, ti.tile) {
         draw_foundation(world, ti, Foundation::FOUNDATION_LEVELED);
     }
 
-    let mut object = HouseResolverObject::new(&CallbackArgs::new(house_id, ti.tile, town));
+    let mut object =
+        HouseResolverObject::in_world(world, &CallbackArgs::new(house_id, ti.tile, town));
 
     if let Some(group) = object.resolve_tile_layout_sprite_group() {
         // Limit the building stage to the number of stages supplied.
@@ -201,8 +194,8 @@ fn draw_new_house_tile(world: &World<'_>, ti: &mut TileInfo, house_id: HouseID) 
 
         // `DrawTileLayout`. The registers are applied, so a callback may clear them.
         let variant = tile_hash_2bit(ti.x.cast_unsigned(), ti.y.cast_unsigned());
-        let palette = house_palette(house_id, variant, |cbid| {
-            ask_house(cbid, house_id, town, ti.tile)
+        let palette = house_palette(hs, variant, |cbid| {
+            get_house_tile_callback(world, cbid, house_id, town, ti.tile)
         });
         if let Some(ground) = newgrf_ground_sprite(ground, stage, palette) {
             draw_tile_ground(ground.sprite, ground.pal);
@@ -213,8 +206,9 @@ fn draw_new_house_tile(world: &World<'_>, ti: &mut TileInfo, house_id: HouseID) 
 }
 
 /// `DrawNewHouseTileInGUI`: draw representation of a house tile for GUI purposes. `x` and `y` are
-/// the position of the image, `house_id` the house ID to draw and `view` the house's 'view'.
-fn draw_new_house_tile_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
+/// the position of the image, `hs` the house spec to draw, `house_id` the house ID to draw and `view`
+/// the house's 'view'.
+fn draw_new_house_tile_in_gui(x: i32, y: i32, hs: *const HouseSpec, house_id: HouseID, view: i32) {
     let no_callback = CallbackID::CBID_NO_CALLBACK;
     let mut object = HouseResolverObject::new(&CallbackArgs::in_gui(house_id, no_callback, view));
     let Some(group) = object.resolve_tile_layout_sprite_group() else {
@@ -225,7 +219,7 @@ fn draw_new_house_tile_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
     let processor = process_registers(group, Some(&mut stage));
     let (ground, seq) = processor.get_layout();
 
-    let palette = house_palette(house_id, 0, |cbid| {
+    let palette = house_palette(hs, 0, |cbid| {
         get_house_callback_args(
             &CallbackArgs::in_gui(house_id, cbid, view),
             RegisterSpan::EMPTY,
@@ -241,9 +235,12 @@ fn draw_new_house_tile_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
 
 /// Draw one tile of a house that does not exist.
 fn draw_house_tile_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
-    let Some(original) = original_graphics(house_id) else {
-        draw_new_house_tile_in_gui(x, y, house_id, view);
-        return;
+    let original = match graphics(house_id) {
+        Graphics::Original(original) => original,
+        Graphics::SpriteGroups(hs) => {
+            draw_new_house_tile_in_gui(x, y, hs, house_id, view);
+            return;
+        }
     };
 
     // Retrieve data from the draw town tile struct
