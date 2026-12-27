@@ -141,7 +141,7 @@ if(Allegro_FOUND)
     add_compile_definitions(OPENTTD_RUST_ALLEGRO)
     # Allegro compares the version of the header that a program is built with to its own.
     unset(RUST_ALLEGRO_VERSION_HEADER CACHE)
-    find_file(RUST_ALLEGRO_VERSION_HEADER allegro/base.h HINTS ${Allegro_INCLUDE_DIRS} REQUIRED)
+    find_file(RUST_ALLEGRO_VERSION_HEADER allegro/base.h PATHS ${Allegro_INCLUDE_DIRS} REQUIRED NO_DEFAULT_PATH)
     set(RUST_ALLEGRO_VERSION 0)
     foreach(RUST_ALLEGRO_PART VERSION SUB_VERSION WIP_VERSION)
         file(STRINGS "${RUST_ALLEGRO_VERSION_HEADER}" RUST_ALLEGRO_LINE REGEX "^#define ALLEGRO_${RUST_ALLEGRO_PART} ")
