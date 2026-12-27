@@ -38,7 +38,7 @@ if __name__ == "__main__":
 
 from . import core, files, newgrf_drawing, preload, savegame
 from .core import ROOT
-from .drawing import check_blitter, comparable_save
+from .drawing import check_base_graphics, check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
 from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
@@ -3142,6 +3142,8 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         if script.change:
             save = script.change(save)
         prepared["save"] = str(save)
+    elif scenario["kind"] == "generate":
+        check_base_graphics(job)
     return prepared
 
 
