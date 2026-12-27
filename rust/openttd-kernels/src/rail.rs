@@ -305,6 +305,8 @@ impl RailTypeInfoRef {
         /// `RailTypeInfo::fallback_railtype`: original railtype number to use when drawing
         /// non-newgrf railtypes, or when drawing stations.
         both fallback_railtype, set_fallback_railtype: u8;
+        /// `RailTypeInfo::bridge_offset`: bridge offset.
+        get bridge_offset: u8;
         /// `RailTypeInfo::curve_speed`: multiplier for curve maximum speed advantage.
         both curve_speed, set_curve_speed: u8;
         /// `RailTypeInfo::flags`: bit mask of rail type flags.
@@ -366,6 +368,10 @@ impl RailTypeInfoRef {
         get single_sloped: SpriteID;
         /// `RailTypeInfo::base_sprites.crossing`: level crossing, rail in X direction.
         get crossing: SpriteID;
+        /// `RailTypeInfo::base_sprites.tunnel`: tunnel sprites base.
+        get tunnel: SpriteID;
+        /// `RailTypeInfo::base_sprites.bridge_deck`: bridge deck sprites base.
+        get bridge_deck: SpriteID;
     }
 
     /// `RailTypeInfo::UsesOverlay`.
@@ -616,6 +622,21 @@ impl RailTrackOffset {
     pub(crate) const RTO_JUNCTION_NW: Self = Self(14);
     /// Ballast for full junction
     pub(crate) const RTO_JUNCTION_NSEW: Self = Self(15);
+}
+
+/// `RailTrackBridgeOffset`: offsets for sprites within a bridge surface overlay set.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RailTrackBridgeOffset(u8);
+crate::enum_type::impl_underlying!(RailTrackBridgeOffset, u8; to_underlying);
+
+impl RailTrackBridgeOffset {
+    /// Piece of rail in X direction
+    pub(crate) const RTBO_X: Self = Self(0);
+    /// Piece of rail in Y direction
+    pub(crate) const RTBO_Y: Self = Self(1);
+    /// Sloped rail pieces, in order NE, SE, SW, NW
+    pub(crate) const RTBO_SLOPE: Self = Self(2);
 }
 
 /// `RailFenceOffset`: offsets from base sprite for fence sprites. These are in the order of the sprites

@@ -128,18 +128,4 @@ inline DiagDirection GetInclinedSlopeDirection(Slope s)
 	}
 }
 
-
-extern "C" const uint8_t _slope_to_sprite_offset[32]; ///< landscape slope => sprite
-
-/**
- * Returns the #Sprite offset for a given #Slope.
- *
- * @param s The #Slope to get the offset for.
- * @return The sprite offset for this #Slope.
- */
-inline uint SlopeToSpriteOffset(Slope s)
-{
-	return _slope_to_sprite_offset[s];
-}
-
 #endif /* SLOPE_FUNC_H */

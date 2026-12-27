@@ -76,6 +76,18 @@ impl SpriteBounds {
             offset: Coord3D { x: 0, y: 0, z: 0 },
         }
     }
+
+    /// The box with its sprite at `{offset}` from its northern corner.
+    pub(crate) const fn with_offset(self, offset: [i8; 3]) -> Self {
+        Self {
+            offset: Coord3D {
+                x: offset[0],
+                y: offset[1],
+                z: offset[2],
+            },
+            ..self
+        }
+    }
 }
 
 /// `DrawTileSeqStruct`: a tile child sprite and palette to draw for stations etc, with 3D

@@ -41,7 +41,7 @@ impl BridgePillarFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BridgePillarFlags(u8);
 crate::strong_typedef_type::impl_base!(BridgePillarFlags, u8);
-crate::base_bitset_type::impl_enum_bitset!(BridgePillarFlags, BridgePillarFlag, u8; EMPTY, set; bitset_ops);
+crate::base_bitset_type::impl_enum_bitset!(BridgePillarFlags, BridgePillarFlag, u8; EMPTY, set, any; bitset_ops);
 
 /// This enum is related to the definition of bridge pieces, which is used to determine the
 /// proper sprite table to use while drawing a given bridge part.

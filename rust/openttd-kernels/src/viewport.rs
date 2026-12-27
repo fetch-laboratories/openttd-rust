@@ -101,6 +101,7 @@ use crate::tile_type::{
     MAX_BUILDING_PIXELS, TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex, TileType,
 };
 use crate::tree_cmd::draw_tile_trees;
+use crate::tunnelbridge_cmd::draw::draw_tile_tunnel_bridge;
 use crate::vehicle_base;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
@@ -118,8 +119,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that a viewport calls and that are still C++.
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
-        /// `DrawBridgeMiddle(ti, blocked_pillars)`, of a tile below a bridge.
-        pub draw_bridge_middle: extern "C" fn(*const TileInfo, u8),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
@@ -339,6 +338,7 @@ fn draw_tile(world: &World<'_>, tile_type: TileType) {
         TileType::MP_TREES => draw_tile_trees(world, &cur_ti()),
         TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
         TileType::MP_VOID => draw_tile_void(&cur_ti()),
+        TileType::MP_TUNNELBRIDGE => draw_tile_tunnel_bridge(world, &mut cur_ti()),
         // Each other type gets an arm when its procedure is Rust.
         _ => (services().draw_tile)(tile_type, CUR_TI.get()),
     }

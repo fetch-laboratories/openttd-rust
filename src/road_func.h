@@ -60,25 +60,6 @@ inline Money RoadMaintenanceCost(RoadType roadtype, uint32_t num, uint32_t total
 	return (_price[PR_INFRASTRUCTURE_ROAD] * GetRoadTypeInfo(roadtype)->maintenance_multiplier * num * (1 + IntSqrt(total_num))) >> 12;
 }
 
-/**
- * Test if a road type has catenary
- * @param roadtype Road type to test
- */
-inline bool HasRoadCatenary(RoadType roadtype)
-{
-	assert(roadtype < ROADTYPE_END);
-	return GetRoadTypeInfo(roadtype)->flags.Test(RoadTypeFlag::Catenary);
-}
-
-/**
- * Test if we should draw road catenary
- * @param roadtype Road type to test
- */
-inline bool HasRoadCatenaryDrawn(RoadType roadtype)
-{
-	return HasRoadCatenary(roadtype) && !IsInvisibilitySet(TO_CATENARY);
-}
-
 bool ValParamRoadType(RoadType roadtype);
 RoadTypes GetCompanyRoadTypes(CompanyID company, bool introduces = true);
 RoadTypes GetRoadTypes(bool introduces);

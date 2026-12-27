@@ -8,21 +8,18 @@
 //! Header file for bridges (`bridge.h`): the bridge helpers it declares, whose bodies are in
 //! `tunnelbridge_cmd.cpp`.
 //!
-//! The exports at the end are the shims `tunnelbridge_cmd.cpp` calls. The shared service table
-//! one of them takes is the immutable process-lifetime table the native facade supplies.
-//!
 //! `_bridge` is a process-wide static, which C++ reads in place through a reference bound at
 //! startup. `NewGRF` loading alone changes it, outside the game loop and command execution. An
 //! element never moves: the string mappings of Action 0 hold the addresses of its names until
 //! `FinaliseStringMapping`. [`BridgeSpecRef`] reaches each member by one field-sized raw load or
 //! store, and a reference to `sprite_table` lives only inside one accessor call.
-use crate::bridge_type::{BridgePillarFlags, BridgeType, NUM_BRIDGE_MIDDLE_PIECES};
+use crate::bridge_type::{BridgePieces, BridgePillarFlags, BridgeType, NUM_BRIDGE_MIDDLE_PIECES};
 use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::industrytype::NativeVec;
 use crate::landscape::apply_foundation_to_slope;
-use crate::raw_field::{record_accessors, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services_assert::native_assert;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
 use crate::slope_type::{Foundation, Slope};
@@ -167,8 +164,8 @@ impl BridgeSpecRef {
         both price, set_price: u16;
         /// `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
         both speed, set_speed: u16;
-        /// Store `BridgeSpec::flags`: bit 0 set: disable drawing of far pillars.
-        set flags, set_flags: u8;
+        /// `BridgeSpec::flags`: bit 0 set: disable drawing of far pillars.
+        both flags, set_flags: u8;
         /// `BridgeSpec::ctrl_flags`: control flags.
         both ctrl_flags, set_ctrl_flags: ControlFlags;
     }
@@ -199,6 +196,13 @@ impl BridgeSpecRef {
         unsafe { self.transport_name(usize::from(tt.to_underlying())).read() }
     }
 
+    /// `BridgeSpec::pillar_flags[piece][axis]`: bridge pillar flags.
+    pub(crate) fn pillar_flags(self, piece: BridgePieces, axis: Axis) -> BridgePillarFlags {
+        let piece = usize::from(piece.to_underlying());
+        let axis = usize::from(axis.to_underlying());
+        read_field!(self.0, pillar_flags[piece][axis])
+    }
+
     /// Store `BridgeSpec::pillar_flags[piece][axis]`: bridge pillar flags.
     pub(crate) fn set_pillar_flags(self, piece: usize, axis: Axis, flags: BridgePillarFlags) {
         let axis = usize::from(axis.to_underlying());
@@ -217,6 +221,19 @@ impl BridgeSpecRef {
 }
 
 impl BridgeSpecRef {
+    /// `N` sprites from `offset` on in the custom sprite table for a bridge piece, or `None` if the
+    /// piece has none.
+    pub(crate) fn custom_sprites<const N: usize>(
+        self,
+        piece: BridgePieces,
+        offset: usize,
+    ) -> Option<[PalSpriteID; N]> {
+        self.with_sprite_table(|table| {
+            let sprites = table.get(usize::from(piece.to_underlying()))?;
+            (!sprites.is_empty()).then(|| std::array::from_fn(|i| sprites[offset + i]))
+        })
+    }
+
     /// `sprite_table.size()`.
     pub(crate) fn sprite_table_size(self) -> usize {
         self.with_sprite_table(|table| table.len())
@@ -294,18 +311,4 @@ pub(crate) fn has_bridge_flat_ramp(mut tileh: Slope, axis: Axis) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_bridge_length_cost(length: i32) -> i32 {
     calc_bridge_len_cost_factor(length)
-}
-
-/// `GetBridgeFoundation` for `tunnelbridge_cmd.cpp`.
-#[allow(unsafe_code, reason = "the export's #[unsafe(no_mangle)]")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_bridge_foundation(tileh: Slope, axis: Axis) -> Foundation {
-    get_bridge_foundation(tileh, axis)
-}
-
-/// `HasBridgeFlatRamp` for `tunnelbridge_cmd.cpp`, as 0 or 1.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_bridge_flat_ramp(tileh: Slope, axis: Axis) -> u8 {
-    u8::from(has_bridge_flat_ramp(tileh, axis))
 }

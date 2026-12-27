@@ -365,7 +365,7 @@ fn add_pylon(pylon_base: SpriteID, ti: &TileInfo, edge: DiagDirection, place: Di
 /// `DrawTile_TunnelBridge` calls this function to draw the wires as `SpriteCombine` with the
 /// tunnel roof.
 #[inline(never)] // Callgrind names it.
-fn draw_rail_catenary_on_tunnel(world: &World<'_>, ti: &TileInfo) {
+pub(crate) fn draw_rail_catenary_on_tunnel(world: &World<'_>, ti: &TileInfo) {
     let dir = world.get_tunnel_bridge_direction(ti.tile);
 
     let wire_base = get_wire_base(world, ti.tile, TileContext::TCX_NORMAL);
@@ -780,7 +780,7 @@ fn draw_wires(
 ///
 /// `DrawTile_TunnelBridge` calls this function to draw the wires on the bridge.
 #[inline(never)] // Callgrind names it.
-fn draw_rail_catenary_on_bridge(world: &World<'_>, ti: &TileInfo) {
+pub(crate) fn draw_rail_catenary_on_bridge(world: &World<'_>, ti: &TileInfo) {
     let end = world.get_southern_bridge_end(ti.tile);
     let start = world.get_other_bridge_end(end);
 
@@ -880,30 +880,6 @@ pub unsafe extern "C" fn openttd_rust_draw_rail_catenary(ti: *const TileInfo) {
     // SAFETY: This function's contract.
     let ti = unsafe { ti.read() };
     draw_rail_catenary(&World::new(shared()), &ti);
-}
-
-/// `DrawRailCatenaryOnTunnel`, for the C++ drawing.
-///
-/// # Safety
-/// As [`openttd_rust_draw_rail_catenary`].
-#[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_rail_catenary_on_tunnel(ti: *const TileInfo) {
-    // SAFETY: This function's contract.
-    let ti = unsafe { ti.read() };
-    draw_rail_catenary_on_tunnel(&World::new(shared()), &ti);
-}
-
-/// `DrawRailCatenaryOnBridge`, for the C++ drawing.
-///
-/// # Safety
-/// As [`openttd_rust_draw_rail_catenary`].
-#[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_rail_catenary_on_bridge(ti: *const TileInfo) {
-    // SAFETY: This function's contract.
-    let ti = unsafe { ti.read() };
-    draw_rail_catenary_on_bridge(&World::new(shared()), &ti);
 }
 
 #[cfg(test)]

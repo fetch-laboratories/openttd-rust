@@ -14,11 +14,13 @@
 //! game-state mutex; Rust holds no reference to native state across a call, and every
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
+pub(crate) mod draw;
+
 use crate::bridge::{
     MAX_BRIDGES, calc_bridge_len_cost_factor, get_bridge_foundation, get_bridge_spec,
 };
 use crate::bridge_map::MakeRoadBridgeRamp;
-use crate::bridge_type::{BridgePieces, BridgePillarFlags, BridgeType};
+use crate::bridge_type::{BridgePieces, BridgeType};
 use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -62,7 +64,7 @@ use crate::table::strings::{
     STR_LAI_BRIDGE_DESCRIPTION_AQUEDUCT, STR_LAI_TUNNEL_DESCRIPTION_RAILROAD,
     STR_LAI_TUNNEL_DESCRIPTION_ROAD,
 };
-use crate::tile_cmd::{TileDesc, TileInfo};
+use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::Town;
 use crate::town::{RatingChange, TownRatingCheckType};
@@ -95,20 +97,6 @@ pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8; crate::direction_type::DiagDirect
 /// command for GUI purposes. The GUI thread reads it under the game-state mutex, so it is a
 /// process-wide atomic.
 static BUILD_TUNNEL_ENDTILE: AtomicU32 = AtomicU32::new(0);
-
-/// `DrawBridgeMiddle`: draw the middle bits of a bridge. `ti` is the tile to draw it on, and
-/// `blocked_pillars` the pillar corners and edges blocked by the tile below the bridge.
-pub(crate) fn draw_bridge_middle(
-    world: &World<'_>,
-    ti: &TileInfo,
-    blocked_pillars: BridgePillarFlags,
-) {
-    if !world.is_bridge_above(ti.tile) {
-        return;
-    }
-
-    (crate::viewport::services().draw_bridge_middle)(ti, blocked_pillars.base());
-}
 
 /// The native tables and leaves of the tunnel and bridge commands.
 #[repr(C)]
@@ -2120,44 +2108,6 @@ mod price_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this without its module.
-    thread_local! {
-        /// The tile and the blocked pillars of each bridge that C++ was asked to draw.
-        static BRIDGES: RefCell<Vec<(TileInfo, u8)>> = const { RefCell::new(Vec::new()) };
-    }
-    #[expect(
-        unsafe_code,
-        reason = "copies the tile that the code under test passes"
-    )]
-    extern "C" fn record_bridge(ti: *const TileInfo, blocked_pillars: u8) {
-        // SAFETY: The tile lives for the call.
-        let ti = unsafe { ti.read() };
-        BRIDGES.with_borrow_mut(|bridges| bridges.push((ti, blocked_pillars)));
-    }
-
-    /// `DrawBridgeMiddle` leaves for C++ only where a bridge is above the tile, once.
-    #[test]
-    fn only_a_tile_below_a_bridge_asks_for_its_middle() {
-        crate::viewport::testing::bind_slots(crate::viewport::Services {
-            draw_bridge_middle: record_bridge,
-            ..crate::viewport::Services::TEST_TABLE
-        });
-        let map = crate::map_func::fixture::TestMap::new(6, 6);
-        let ti = TileInfo {
-            tile: TileIndex::from_base(5 * 64 + 5),
-            ..TileInfo::new()
-        };
-        let blocked = BridgePillarFlags::from_base(0x50);
-        let drawn = || {
-            map.with_world(|w| draw_bridge_middle(w, &ti, blocked));
-            BRIDGES.take()
-        };
-        assert_eq!(drawn(), []);
-        map.with_world(|w| w.set_bridge_middle(ti.tile, Axis::AXIS_Y));
-        assert_eq!(drawn(), [(ti, 0x50)]);
-    }
 
     #[test]
     fn tunnel_output_is_shared_with_the_gui_thread() {
