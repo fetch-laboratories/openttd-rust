@@ -38,7 +38,7 @@ use crate::session::{Outcome, Session, set_switch_mode, switch_mode};
 use crate::settings::config::CONFIG_FILE;
 use crate::stdio::{self, fs2ottd, ottd2fs};
 use crate::strings_func::get_string;
-use crate::strings_type::{StringID, StringParameterData};
+use crate::strings_type::StringParameterData;
 use crate::timer_game_calendar::CalendarYear;
 use openttd_core::getoptdata::{GetOpt, GetOptData, OptionData, OptionDataType};
 use openttd_core::string_consumer::StringConsumer;

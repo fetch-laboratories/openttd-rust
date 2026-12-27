@@ -43,9 +43,8 @@ use windows_sys::Win32::System::Threading::ExitProcess;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, ReleaseCapture};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DialogBoxParamW, MB_ICONINFORMATION, MB_ICONSTOP, MB_OK, MB_TASKMODAL, MessageBoxW,
-    SW_SHOWNORMAL, SendDlgItemMessageW, SetDlgItemTextW, ShowCursor, WM_CLOSE, WM_COMMAND,
-    WM_INITDIALOG, WM_SETFONT,
+    DialogBoxParamW, MB_ICONINFORMATION, MB_OK, MessageBoxW, SW_SHOWNORMAL, SendDlgItemMessageW,
+    SetDlgItemTextW, ShowCursor, WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_SETFONT,
 };
 use windows_sys::w;
 
@@ -83,7 +82,6 @@ pub(crate) fn show_os_error_box(buf: &[u8]) {
     {
         use std::io::Write;
         let _ = std::io::stderr().write_all(&[b"Error: ", buf, b"\n"].concat());
-        return;
     }
     #[cfg(not(test))]
     message_box(buf);
@@ -93,6 +91,7 @@ pub(crate) fn show_os_error_box(buf: &[u8]) {
 #[cfg(not(test))]
 #[expect(unsafe_code, reason = "a system call over local strings")]
 fn message_box(buf: &[u8]) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONSTOP, MB_TASKMODAL};
     my_show_cursor(true, false);
     let text = ottd2fs_terminated(buf);
     // SAFETY: Both strings are terminated and live for the call.
