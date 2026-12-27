@@ -61,8 +61,9 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::pool::PoolTypes;
 use crate::session::Services;
 use crate::timer_game_common::{
-    Priority, TPeriod, TimerBody, Trigger, economy_month, register_calendar, register_economy,
+    ConsoleException, IntervalTimer, Priority, TPeriod, Trigger, economy_month,
 };
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `_save_config`: whether a change of a setting is saved to the configuration file. C++ reads and
@@ -127,88 +128,134 @@ pub(crate) fn clean_pools(pt: PoolTypes) {
     (startup_services().clean_pools)(pt);
 }
 
-/// Register the timers of the simulation, each on the tables that `s` names. Every one but the
-/// euro's has a priority of its own, so the order here does not show.
-#[expect(
-    unsafe_code,
-    reason = "the owners' entries, on the session's process-lifetime tables"
-)]
+/// The session's table for the callbacks of the simulation's timers, which
+/// [`register_simulation_timers`] binds before it registers the first of them.
+static TIMER_TABLE: ServiceSlot<Services> = ServiceSlot::null();
+
+/// The timers of one clock, each with the statements of its callback on [`TIMER_TABLE`].
+macro_rules! simulation_timers {
+    ($(#[$meta:meta])* static $timers:ident: [IntervalTimer; $count:literal] = [
+        $(($trigger:ident, $priority:ident) => $body:expr,)*
+    ];) => {
+        $(#[$meta])*
+        static $timers: [IntervalTimer; $count] = [$({
+            #[expect(unsafe_code, reason = "reads the bound table")]
+            extern "C" fn callback(_: *const c_void, _: *mut ConsoleException) -> u8 {
+                const BODY: fn(&'static Services) = $body;
+                // SAFETY: The timer is registered, so its table is bound, for the process. A
+                // clock's `Elapsed` calls this under the game-state mutex.
+                BODY(unsafe { TIMER_TABLE.table() });
+                1
+            }
+            let period = TPeriod {
+                trigger: Trigger::$trigger,
+                priority: Priority::$priority,
+            };
+            IntervalTimer::new(period, callback)
+        }),*];
+    };
+}
+
+simulation_timers! {
+    /// The timers of the calendar: static objects of their files in the original.
+    static CALENDAR_TIMERS: [IntervalTimer; 4] = [
+        // `_calendar_inflation_monthly` (`economy.cpp`).
+        (MONTH, COMPANY) => |_| {
+            crate::company::calendar_inflation_monthly();
+        },
+        // `_calendar_engines_daily` (`engine.cpp`).
+        (DAY, ENGINE) => |s| {
+            crate::engine::calendar_engines_daily(s.engine());
+        },
+        // `_calendar_engines_monthly` (`engine.cpp`).
+        (MONTH, ENGINE) => |s| {
+            crate::engine::calendar_engines_monthly_loop(s.engine());
+        },
+        // `_check_switch_to_euro` (`currency.cpp`).
+        (YEAR, NONE) => |_| {
+            crate::currency::check_switch_to_euro();
+        },
+    ];
+}
+simulation_timers! {
+    /// The timers of the economy: static objects of their files in the original.
+    static ECONOMY_TIMERS: [IntervalTimer; 10] = [
+        // `_economy_companies_yearly` (`company_cmd.cpp`).
+        (YEAR, COMPANY) => |s| {
+            crate::company::economy_companies_yearly(s.company());
+        },
+        // `_economy_companies_monthly` (`economy.cpp`).
+        (MONTH, COMPANY) => |s| {
+            crate::company::economy_companies_monthly(s.company());
+        },
+        // `_economy_disaster_daily` (`disaster_vehicle.cpp`).
+        (DAY, DISASTER) => |s| {
+            // SAFETY: Serialized by the clock; the tables live for the process.
+            unsafe {
+                crate::disaster::economy_disaster_daily(s.disaster);
+            }
+        },
+        // `_economy_industries_daily` (`industry_cmd.cpp`).
+        (DAY, INDUSTRY) => |s| {
+            // SAFETY: Serialized by the clock; the tables live for the process.
+            unsafe {
+                crate::industry::economy_industries_daily(s.industry());
+            }
+        },
+        // `_economy_industries_monthly` (`industry_cmd.cpp`).
+        (MONTH, INDUSTRY) => |s| {
+            // SAFETY: Serialized by the clock; the tables live for the process.
+            unsafe {
+                crate::industry::economy_industries_monthly(s.industry());
+            }
+        },
+        // `_economy_stations_monthly` (`station_cmd.cpp`).
+        (MONTH, STATION) => |s| {
+            // SAFETY: Serialized by the clock; the tables live for the process.
+            unsafe {
+                crate::station_service::station_monthly_loop(&*s.station);
+            }
+        },
+        // `_economy_subsidies_monthly` (`subsidy.cpp`).
+        (MONTH, SUBSIDY) => |s| {
+            let mut cargo = [0; CargoType::NUM_CARGO.base() as usize];
+            // SAFETY: Serialized by the clock; the tables live for the process.
+            let subsidy = unsafe { &*s.subsidy };
+            subsidy.monthly(crate::subsidy::Cargo {
+                data: cargo.as_mut_ptr(),
+            });
+        },
+        // `_economy_towns_monthly` (`town_cmd.cpp`).
+        (MONTH, TOWN) => |s| {
+            // SAFETY: Serialized by the clock; the tables live for the process.
+            unsafe {
+                crate::town::economy_towns_monthly(s.town, s.shared, economy_month());
+            }
+        },
+        // `_economy_towns_yearly` (`town_cmd.cpp`).
+        (YEAR, TOWN) => |s| {
+            // SAFETY: Serialized by the clock; the tables live for the process.
+            unsafe {
+                crate::town::house::economy_towns_yearly(s.town, s.shared);
+            }
+        },
+        // `_economy_vehicles_yearly` (`vehicle.cpp`).
+        (YEAR, VEHICLE) => |s| {
+            crate::vehicle::lifecycle::economy_vehicles_yearly(s.shared().vehicles());
+        },
+    ];
+}
+
+/// Register the timers of the simulation, on the tables that `s` names. Every one but the euro's
+/// has a priority of its own, so the order here does not show.
 fn register_simulation_timers(s: &'static Services) {
-    let calendar = |trigger, priority, body: TimerBody| {
-        register_calendar(TPeriod { trigger, priority }, body, s);
-    };
-    let economy = |trigger, priority, body: TimerBody| {
-        register_economy(TPeriod { trigger, priority }, body, s);
-    };
-
-    calendar(Trigger::MONTH, Priority::COMPANY, |_| {
-        crate::company::calendar_inflation_monthly();
-    });
-    calendar(Trigger::DAY, Priority::ENGINE, |s| {
-        crate::engine::calendar_engines_daily(s.engine());
-    });
-    calendar(Trigger::MONTH, Priority::ENGINE, |s| {
-        crate::engine::calendar_engines_monthly_loop(s.engine());
-    });
-    calendar(Trigger::YEAR, Priority::NONE, |_| {
-        crate::currency::check_switch_to_euro();
-    });
-
-    economy(Trigger::YEAR, Priority::COMPANY, |s| {
-        crate::company::economy_companies_yearly(s.company());
-    });
-    economy(Trigger::MONTH, Priority::COMPANY, |s| {
-        crate::company::economy_companies_monthly(s.company());
-    });
-    // A clock's `Elapsed` calls each body under the game-state mutex, and the tables live for the
-    // process: the contract of `session.rs`.
-    economy(Trigger::DAY, Priority::DISASTER, |s| {
-        // SAFETY: The contract above.
-        unsafe {
-            crate::disaster::economy_disaster_daily(s.disaster);
-        }
-    });
-    economy(Trigger::DAY, Priority::INDUSTRY, |s| {
-        // SAFETY: The contract above.
-        unsafe {
-            crate::industry::economy_industries_daily(s.industry());
-        }
-    });
-    economy(Trigger::MONTH, Priority::INDUSTRY, |s| {
-        // SAFETY: The contract above.
-        unsafe {
-            crate::industry::economy_industries_monthly(s.industry());
-        }
-    });
-    economy(Trigger::MONTH, Priority::STATION, |s| {
-        // SAFETY: The contract above.
-        unsafe {
-            crate::station_service::station_monthly_loop(&*s.station);
-        }
-    });
-    economy(Trigger::MONTH, Priority::SUBSIDY, |s| {
-        let mut cargo = [0; CargoType::NUM_CARGO.base() as usize];
-        // SAFETY: The contract above.
-        let subsidy = unsafe { &*s.subsidy };
-        subsidy.monthly(crate::subsidy::Cargo {
-            data: cargo.as_mut_ptr(),
-        });
-    });
-    economy(Trigger::MONTH, Priority::TOWN, |s| {
-        // SAFETY: The contract above.
-        unsafe {
-            crate::town::economy_towns_monthly(s.town, s.shared, economy_month());
-        }
-    });
-    economy(Trigger::YEAR, Priority::TOWN, |s| {
-        // SAFETY: The contract above.
-        unsafe {
-            crate::town::house::economy_towns_yearly(s.town, s.shared);
-        }
-    });
-    economy(Trigger::YEAR, Priority::VEHICLE, |s| {
-        crate::vehicle::lifecycle::economy_vehicles_yearly(s.shared().vehicles());
-    });
+    TIMER_TABLE.exchange(s);
+    for timer in &CALENDAR_TIMERS {
+        timer.register_calendar();
+    }
+    for timer in &ECONOMY_TIMERS {
+        timer.register_economy();
+    }
 }
 /// [`register_simulation_timers`] for `openttd_main`, which calls it once, first of all.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]

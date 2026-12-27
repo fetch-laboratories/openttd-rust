@@ -20,12 +20,11 @@
 //! `binding` live at the addresses it registered until it unregisters. The copy of a timer set
 //! that an `Elapsed` dispatches names timers whose objects live through that dispatch, as the
 //! original's copy of its `std::set` does: a callback may unregister a copied timer, which is
-//! still called, as the original calls it, while its object lives. Each timer callback's context
-//! is the process-lifetime table its registration names.
+//! still called, as the original calls it, while its object lives. The context of a C++ timer's
+//! callback is what its registration names; that of a Rust [`IntervalTimer`] is null.
 
 use crate::game_state::GameState;
 use crate::services_assert::native_assert;
-use crate::session::Services as SessionServices;
 use crate::timer_manager::{Period, Timers};
 use std::ffi::c_void;
 
@@ -666,19 +665,6 @@ impl IntervalTimer {
         }
     }
 
-    /// A timer that lives for the process and calls `body` on `services` when `interval` has
-    /// passed.
-    fn leaked(
-        interval: TPeriod,
-        body: TimerBody,
-        services: &'static SessionServices,
-    ) -> &'static Self {
-        let context = Box::leak(Box::new(BoundBody { body, services }));
-        let mut timer = Self::new(interval, call_bound);
-        timer.binding.callback.context = std::ptr::from_ref(context).cast();
-        Box::leak(Box::new(timer))
-    }
-
     /// `TimerManager<TimerGameCalendar>::RegisterTimer(*this)`.
     #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
     pub(crate) fn register_calendar(&'static self) {
@@ -693,7 +679,7 @@ impl IntervalTimer {
 
     /// `TimerManager<TimerGameEconomy>::RegisterTimer(*this)`.
     #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
-    fn register_economy(&'static self) {
+    pub(crate) fn register_economy(&'static self) {
         register_timer(
             // SAFETY: As `register_calendar`.
             unsafe { &mut *ECONOMY.get() },
@@ -702,41 +688,6 @@ impl IntervalTimer {
             &raw const self.binding,
         );
     }
-}
-
-/// The body of a simulation timer, on the tables it was registered with.
-pub(crate) type TimerBody = fn(&'static SessionServices);
-/// The context of a timer whose body runs on the session's tables.
-struct BoundBody {
-    /// The callback's statements.
-    body: TimerBody,
-    /// The tables.
-    services: &'static SessionServices,
-}
-/// The callback of [`IntervalTimer::leaked`]'s timers.
-#[expect(unsafe_code, reason = "the registered context")]
-unsafe extern "C" fn call_bound(context: *const c_void, _: *mut ConsoleException) -> u8 {
-    // SAFETY: `leaked` registers its leaked context with this callback alone.
-    let bound = unsafe { &*context.cast::<BoundBody>() };
-    (bound.body)(bound.services);
-    1
-}
-
-/// Register an `IntervalTimer` of the calendar that lives for the process.
-pub(crate) fn register_calendar(
-    interval: TPeriod,
-    body: TimerBody,
-    services: &'static SessionServices,
-) {
-    IntervalTimer::leaked(interval, body, services).register_calendar();
-}
-/// Register an `IntervalTimer` of the economy that lives for the process.
-pub(crate) fn register_economy(
-    interval: TPeriod,
-    body: TimerBody,
-    services: &'static SessionServices,
-) {
-    IntervalTimer::leaked(interval, body, services).register_economy();
 }
 
 /// `TimerManager<T>::Validate`: whether `period` may register. [`register_timer`] asserts the
