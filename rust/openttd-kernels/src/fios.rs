@@ -114,6 +114,13 @@ crate::abi::shared_records! {
     }
 }
 
+impl LoadCheckData {
+    /// `HasErrors`: whether loading the game resulted in errors.
+    pub(crate) fn has_errors(&self) -> bool {
+        self.checkable && self.error != StringID::INVALID_STRING_ID
+    }
+}
+
 /// `_load_check_data`: data loaded from save during `SL_LOAD_CHECK`.
 #[unsafe(export_name = "_load_check_data")]
 #[expect(unsafe_code, reason = "a static C++ uses by its symbol")]

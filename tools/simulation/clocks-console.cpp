@@ -6,13 +6,21 @@
 #include "timer/timer.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
+#include "timer/timer_game_realtime.h"
 #include "settings_type.h"
 #include "openttd.h"
 #include "vehicle_base.h"
 #include "linkgraph/linkgraph.h"
 #include "saveload/saveload.h"
+#include "fileio_func.h"
+#include "string_func.h"
+#include <filesystem>
 #include "clock-fixture.hpp"
 #include "vehicle-record-fixture.hpp"
+
+#ifdef WITH_RUST
+extern "C" void openttd_test_realtime_elapsed(int64_t milliseconds);
+#endif
 
 static void Check(const char *label, bool value)
 {
@@ -33,6 +41,28 @@ static void MaxEconomy(bool wallclock)
 	for (auto [vehicle, date] : vehicles) shifted &= FIXTURE_GET(vehicle, DateOfLastService, date_of_last_service) == std::max(date - 366, E::Date{0});
 	for (auto [graph, date] : graphs) shifted &= graph->LastCompression() == date - 366;
 	Check(wallclock ? "wallclock-max-shifts" : "calendar-max-shifts", shifted && E::year == EconomyTime::MAX_YEAR && E::date == E::ConvertYMDToDate(EconomyTime::MAX_YEAR + 1, 0, 1) - 366);
+}
+/* The timer of the autosave saves the game after its minute, and this is a copy of what it wrote. */
+static void Autosave(const std::string &copy)
+{
+	_settings_client.gui.autosave_interval = 1;
+	_settings_client.gui.max_num_autosaves = 16;
+	_settings_client.gui.keep_all_autosave = false;
+	const auto saved_pause = _pause_mode;
+	_pause_mode = {};
+	ChangeAutosaveFrequency(true);
+#ifdef WITH_RUST
+	openttd_test_realtime_elapsed(60000);
+#else
+	TimerManager<TimerGameRealtime>::Elapsed(std::chrono::milliseconds(60000));
+#endif
+	WaitTillSaved();
+	_pause_mode = saved_pause;
+	_settings_client.gui.autosave_interval = 0;
+	ChangeAutosaveFrequency(true);
+	const std::string path = FioFindFullPath(AUTOSAVE_DIR, "autosave0.sav");
+	Check("autosaved", !path.empty());
+	std::filesystem::copy_file(OTTD2FS(path), OTTD2FS(copy));
 }
 static bool ClocksScenario(std::span<std::string_view> args)
 {
@@ -88,6 +118,7 @@ static bool ClocksScenario(std::span<std::string_view> args)
 	E::SetDate(economy_date, 37); E::days_since_last_month = 23;
 	if (args.size() != 3 || SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) std::abort();
 	Check("saved-fractions", C::sub_date_fract == 113 && E::days_since_last_month == 23);
+	Autosave(fmt::format("{}.autosave", args[2]));
 	return true;
 }
 extern "C" void __real__Z22IConsoleStdLibRegisterv();

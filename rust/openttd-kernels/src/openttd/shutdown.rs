@@ -20,7 +20,7 @@ use crate::settings_type::settings_client;
 ///
 /// `Err` where a map save interrupts the disconnect, behind which the frame's owner goes on with
 /// [`shutdown_game_offline`].
-pub(super) fn shutdown_game(session: &Session<'_>) -> Outcome {
+pub(crate) fn shutdown_game(session: &Session<'_>) -> Outcome {
     crate::console_func::iconsole_free();
 
     if crate::network_lifecycle::network_available() {

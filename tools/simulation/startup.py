@@ -254,6 +254,15 @@ CASES = (
     replace(titled("keeps-configuration", "-x"), writes=False),
     # A later option wins over what `-D` sets.
     Case("server-without-its-driver", ("-D", "127.0.0.1", VIDEO), at_title=True),
+    *(
+        # The original looks for no language pack before it could read the save.
+        fails(name, "-q", save, prints="Failed to open savegame", without=without)
+        for name, save, without in (
+            ("asks-missing-save", "nosuch.sav", ()),
+            ("asks-missing-save-without-languages", "nosuch.sav", ("lang/*",)),
+            ("asks-broken-save", BROKEN, ()),
+        )
+    ),
     fails("unknown-blitter", "-b", "nosuch", prints="requested blitter 'nosuch'"),
     fails("unknown-video-driver", "-v", "nosuch", prints="No such video driver"),
     fails("unknown-sound-driver", VIDEO, "-s", "nosuch", prints="No such sound driver"),

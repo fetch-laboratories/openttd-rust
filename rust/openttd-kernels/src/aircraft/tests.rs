@@ -206,33 +206,20 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
 /// message on its standard error.
 #[test]
 fn aircraft_event_handler_general_is_a_fatal_error() {
-    const CHILD: &str = "OPENTTD_AIRCRAFT_SCHEME_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        let mut leaves = leaves(crate::test_tables::VEHICLE);
-        let shared = *shared();
-        leaves.shared = Box::leak(Box::new(shared));
-        let v = aircraft();
-        // SAFETY: The test owns the live state allocation; state 0 is TO_ALL.
-        unsafe { (*v.state).state = 0 };
-        // SAFETY: The leaked tables outlive the test.
-        let w = unsafe { World::<false>::new(&raw const leaves) };
-        w.aircraft_state_handler(v, &crate::airport::AIRPORTFTA_DUMMY);
-        std::process::exit(0);
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "aircraft::tests::aircraft_event_handler_general_is_a_fatal_error",
-            "--nocapture",
-        ])
-        .env(CHILD, "1")
-        .output()
-        .unwrap();
-    assert!(!output.status.success(), "FatalError does not return");
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("Error: OK, you shouldn't be here, check your Airport Scheme!\n")
+    crate::services_assert::isolate_test!(
+        isolate_test_aborts,
+        "Error: OK, you shouldn't be here, check your Airport Scheme!\n",
     );
+    let mut leaves = leaves(crate::test_tables::VEHICLE);
+    let shared = *shared();
+    leaves.shared = Box::leak(Box::new(shared));
+    let v = aircraft();
+    // SAFETY: The test owns the live state allocation; state 0 is TO_ALL.
+    unsafe { (*v.state).state = 0 };
+    // SAFETY: The leaked tables outlive the test.
+    let w = unsafe { World::<false>::new(&raw const leaves) };
+    w.aircraft_state_handler(v, &crate::airport::AIRPORTFTA_DUMMY);
+    unreachable!("the error ends the process");
 }
 
 /// `AircraftHandleDestTooFar`: on the first report the AI event, and for the local company

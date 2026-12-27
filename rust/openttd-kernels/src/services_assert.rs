@@ -651,8 +651,12 @@ pub(crate) fn isolate_test_aborts(name: &str, message: &str) -> bool {
         return false;
     }
     let (status, stdout, stderr) = run_isolated_child(CHILD, name);
+    #[cfg(unix)]
+    let aborted = std::os::unix::process::ExitStatusExt::signal(&status) == Some(6); // SIGABRT
+    #[cfg(not(unix))]
+    let aborted = !status.success();
     assert!(
-        !status.success() && stdout.contains("running 1 test") && stderr.contains(message),
+        aborted && stdout.contains("running 1 test") && stderr.contains(message),
         "isolated test {name} did not run and terminate with {message:?}: \
          {status:?}\n{stdout}{stderr}",
     );

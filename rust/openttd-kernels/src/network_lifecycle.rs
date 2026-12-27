@@ -915,25 +915,50 @@ mod tests {
         crate::window_func::testing::take();
     }
 
-    /// `NetworkShutDown` whose disconnect stops for a save, as a server's does when a client
-    /// that waits for the map gets it from the one that leaves: the network stays available and
-    /// its UDP sockets open until the disconnect has ended.
+    /// `ShutdownGame` whose disconnect stops for a save, as a server's does when a client that
+    /// waits for the map gets it from the one that leaves: the network stays available and its
+    /// UDP sockets open until the disconnect has ended, and what follows the network's shutdown
+    /// runs once after it.
     #[test]
     #[expect(unsafe_code, reason = "drives a test-local network action owner")]
-    fn shut_down_waits_for_the_end_of_its_disconnect() {
+    fn a_shutdown_goes_on_at_the_end_of_its_disconnect() {
+        crate::services_assert::isolate_test!(isolate_test_record);
         thread_local! {
             static WORK: Cell<Option<(Actions, *mut crate::network_socket::GameSocket)>> =
                 const { Cell::new(None) };
+            static STORAGE: Cell<*mut crate::network_action::Storage> =
+                const { Cell::new(std::ptr::null_mut()) };
+        }
+        extern "C" fn network_actions(_: *mut Frame) -> *mut crate::network_action::Storage {
+            STORAGE.get()
+        }
+        extern "C" fn unwind(_: *mut Frame) -> *mut crate::script_instance::ScriptUnwind {
+            std::ptr::null_mut()
+        }
+        extern "C" fn no_exception(_: *mut Frame) -> bool {
+            false
+        }
+        extern "C" fn clean_pools(pt: crate::pool::PoolTypes) {
+            assert_eq!(pt, crate::pool::PoolTypes::ALL);
+            event(String::from("clean_pools"));
         }
         /// The disconnect's save, once.
         extern "C" fn stop_for_save() {
             let (work, socket) = WORK.take().expect("one close");
             work.save(socket);
         }
-        let (s, f, _) = fixture();
-        let s = Services {
+        let (s, f, session) = fixture();
+        let s = crate::test_kit::leak(Services {
             coordinator_close_client: stop_for_save,
             ..s
+        });
+        let f = crate::test_kit::leak(crate::network_frame::Services { lifecycle: s, ..f });
+        let session = crate::session::Services {
+            failed: no_exception,
+            network: f,
+            network_actions,
+            script_unwind: unwind,
+            ..session
         };
         let mut socket = crate::network_socket::GameSocket {
             base: crate::network_core::test_socket(),
@@ -954,14 +979,33 @@ mod tests {
             crate::network_action::openttd_rust_network_actions_init(&raw mut storage);
             Actions::from_storage(&raw mut storage)
         };
+        STORAGE.set(&raw mut storage);
         WORK.set(Some((work, &raw mut socket)));
+        crate::script_instance::tests::bind();
+        // SAFETY: Both tables are leaked.
+        unsafe {
+            crate::openttd::openttd_rust_startup_bind(crate::test_kit::leak(
+                crate::openttd::StartupServices {
+                    clean_pools,
+                    ..crate::openttd::StartupServices::TEST_TABLE
+                },
+            ));
+            crate::console::openttd_rust_console_bind(crate::test_kit::leak(
+                crate::console::Services {
+                    gui_free: nothing,
+                    ..crate::console::Services::TEST_TABLE
+                },
+            ));
+        }
         crate::window_func::testing::bind();
+        // No NewGRF was loaded.
+        crate::session::set_game_mode(crate::openttd::GameMode::GM_BOOTSTRAP);
         super::network_udp_initialize();
         crate::debug::tests::take();
         crate::debug::tests::observe(Some(debug_line));
 
-        work.network(&f);
-        super::shut_down(&s, &f, work);
+        let session = crate::session::Session::new(&session, std::ptr::null_mut());
+        assert_eq!(crate::openttd::shutdown::shutdown_game(&session), Err(()));
         assert!(work.pending());
         assert!(super::network_available());
         assert_eq!(EVENTS.with(RefCell::take), [""; 0]);
@@ -972,7 +1016,13 @@ mod tests {
         assert!(!super::network_available());
         assert_eq!(
             EVENTS.with(RefCell::take),
-            ["udp_close", "udp_initialize", "udp_close", "shutting down"]
+            [
+                "udp_close",
+                "udp_initialize",
+                "udp_close",
+                "shutting down",
+                "clean_pools"
+            ]
         );
         crate::debug::tests::observe(None);
     }
