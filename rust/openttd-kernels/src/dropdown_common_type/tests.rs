@@ -7,6 +7,7 @@ use crate::dropdown_func::{
     make_drop_down_list_checked_item, make_drop_down_list_divider_item,
     make_drop_down_list_icon_item, make_drop_down_list_string_item,
 };
+use crate::dropdown_type::DropDownList;
 use crate::fontcache::spritefontcache::set_unicode_glyph;
 use crate::gfx_func::load_string_width_table;
 use crate::gfx_func::screen::{replace_cur_dpi, screen_address};
@@ -98,10 +99,19 @@ fn text(value: i32) -> DropDownListStringItem {
 }
 
 /// A base whose click result says where its rectangle begins.
-struct Probe(DropDownListItemRecord);
+struct Probe(DropDownListItemBase);
 impl DropDownListItem for Probe {
-    fn record(&self) -> &DropDownListItemRecord {
-        &self.0
+    fn result(&self) -> i32 {
+        self.0.result()
+    }
+    fn masked(&self) -> bool {
+        self.0.masked()
+    }
+    fn shaded(&self) -> bool {
+        self.0.shaded()
+    }
+    fn sort_string(&self) -> Option<&[u8]> {
+        None
     }
     fn selectable(&self) -> bool {
         true
@@ -117,7 +127,7 @@ impl DropDownListItem for Probe {
     }
     fn draw(&self, _full: Rect, _r: Rect, _sel: bool, _click_result: i32, _bg_colour: Colours) {}
 }
-const PROBE: Probe = Probe(DropDownListItemRecord::new(0, false, false));
+const PROBE: Probe = Probe(DropDownListItemBase::new(0, false, false));
 
 const TOGGLE: (i32, Colours, Colours) = (7, Colours::COLOUR_YELLOW, Colours::COLOUR_GREY);
 
@@ -175,14 +185,15 @@ fn at_the_start() -> Vec<Case> {
 /// The components at the end of the row, and those that take no place in it. The small font leaves a
 /// pixel behind a letter.
 fn at_the_end_or_without_a_place() -> Vec<Case> {
-    let string = DropDownString::<_, FS_SMALL, true>::new(b"A".to_vec(), PROBE);
+    let string =
+        DropDownString::<_, true>::with_font_size(FontSize::FS_SMALL, b"A".to_vec(), PROBE);
     let icon = DropDownIcon::<_, true>::new(ICON, PAL_NONE, PROBE);
     let check = DropDownCheck::<_, true>::new(true, PROBE);
     let indent = DropDownIndent::<_, true>::new(3, PROBE);
     let spacer = DropDownSpacer::<_, true>::new(PROBE);
     let divider = DropDownDivider::<_>::new(PROBE);
     let unselectable = DropDownUnselectable::new(PROBE);
-    let item = DropDownListItemRecord::new(5, true, false);
+    let item = DropDownListItemBase::new(5, true, false);
     vec![
         case("small string", (1006, 6, true), [2091, 8097], string),
         case("icon", (1005, 2, true), [2092, 7097], icon),
@@ -219,7 +230,7 @@ fn each_component_adds_its_size_and_leaves_the_rest_to_its_base() {
 #[test]
 fn a_click_on_a_toggle_gives_its_click_result() {
     install();
-    let toggle = toggle(false, DropDownListItemRecord::new(5, false, false));
+    let toggle = toggle(false, DropDownListItemBase::new(5, false, false));
     let clicks =
         |points: [(i32, i32); 5]| points.map(|(x, y)| toggle.on_click(CONTENT, Point { x, y }));
     let points = [(2, 1), (21, 9), (22, 5), (5, 0), (5, 10)];
@@ -262,24 +273,60 @@ fn the_common_items_have_the_size_of_their_parts() {
         ),
     ];
     for (item, expected) in &items {
-        let result = item.record().result;
+        let result = item.result();
         assert_eq!((result, item.width(), item.height()), *expected);
     }
 }
 
-/// `std::sort` by `NatSortFunc`: without a collator, which no test has, case does not count. Items with
-/// equal names have the order of `std::sort`, which for up to 16 elements is their own.
+/// Which items of a list stand where, by their results.
+fn results(list: &DropDownList) -> Vec<i32> {
+    list.iter().map(DropDownListItem::result).collect()
+}
+
+/// `std::sort` by `NatSortFunc`. Without a collator, which no test has, case does not count. Plain
+/// texts and those behind an icon sort together, by the text next to the item itself, and what
+/// stands before the start stays there.
 #[test]
-fn strings_sort_by_their_names() {
+fn a_list_sorts_by_the_texts_of_its_items() {
     install();
-    let item = |str: &str, value| {
+    let string = |str: &str, value| {
         make_drop_down_list_string_item(str.as_bytes().to_vec(), value, false, false)
     };
-    let names = ["c", "a", "b", "a", "B", "a"];
-    let items = (0..).zip(names).map(|(value, str)| item(str, value));
-    let sorted = DropDownListStringItem::sort_naturally(items.collect());
-    let order: Vec<_> = sorted.iter().map(|item| item.record().result).collect();
-    assert_eq!(order, [1, 3, 5, 2, 4, 0]);
+    let icon = |str: &str, value| {
+        let icon = (ICON, PAL_NONE);
+        make_drop_down_list_icon_item(None, icon, str.as_bytes().to_vec(), value, false, false)
+    };
+    let mut list = DropDownList::new();
+    list.push(make_drop_down_list_divider_item());
+    list.push(string("c", 0));
+    list.push(icon("a", 1));
+    list.push(DropDownString::<_, true>::new(
+        b"0".to_vec(),
+        string("d", 2),
+    ));
+    list.push(string("B", 3));
+    list.push(icon("b", 4));
+    list.sort_naturally(1);
+    assert_eq!(results(&list), [-1, 1, 3, 4, 0, 2]);
+}
+
+/// Equal texts end where libstdc++ puts them, which for more than 16 items is not where they were.
+/// The expected order is that of a C++ program that sorts these names with `std::sort` and
+/// `strcasecmp`.
+#[test]
+fn equal_texts_have_the_order_of_std_sort() {
+    install();
+    let mut list = DropDownList::new();
+    for value in 0..20 {
+        let name = if value % 5 == 0 { "b" } else { "a" };
+        let name = name.as_bytes().to_vec();
+        list.push(make_drop_down_list_string_item(name, value, false, false));
+    }
+    list.sort_naturally(0);
+    let sorted = [
+        1, 19, 18, 17, 16, 14, 13, 12, 11, 9, 8, 7, 6, 4, 3, 2, 10, 5, 15, 0,
+    ];
+    assert_eq!(results(&list), sorted);
 }
 
 /// The left, top, right and bottom pixel of each colour on the screen, by its palette index.
@@ -317,7 +364,17 @@ const GREY: u8 = 6;
 const SILVER: u8 = 12;
 const WHITE: u8 = 15;
 
-/// What each component draws, plain in both directions. The letters begin in row 1, as a line of 10
+/// Check what an item draws, by its palette index. Selected, it draws the same in the same places,
+/// but its text is white.
+fn assert_drawn(name: &str, item: &dyn DropDownListItem, expected: &[(u8, (i32, i32, i32, i32))]) {
+    let plain = expected.iter().copied().collect();
+    assert_eq!(drawn(item, false), plain, "{name}");
+    let white = |index| if index == BLACK { WHITE } else { index };
+    let selected = expected.iter().map(|&(index, area)| (white(index), area));
+    assert_eq!(drawn(item, true), selected.collect(), "{name}, selected");
+}
+
+/// What each component draws, plain and selected, in both directions. The letters begin in row 1, as a line of 10
 /// pixels is centred in 12, and take 4 rows.
 #[test]
 fn each_component_draws_in_its_place() {
@@ -346,9 +403,10 @@ fn each_component_draws_in_its_place() {
         ),
         (
             "small string at the end",
-            Box::new(DropDownString::<_, FS_SMALL, true>::new(
+            Box::new(DropDownString::<_, true>::with_font_size(
+                FontSize::FS_SMALL,
                 b"A".to_vec(),
-                DropDownListItemRecord::new(0, false, false),
+                DropDownListItemBase::new(0, false, false),
             )),
             vec![(BLACK, (92, 3, 96, 6))],
             vec![(BLACK, (2, 3, 6, 6))],
@@ -404,13 +462,11 @@ fn each_component_draws_in_its_place() {
         ),
     ];
     for (name, item, left_to_right, _) in &items {
-        let expected = left_to_right.iter().copied().collect();
-        assert_eq!(drawn(item.as_ref(), false), expected, "{name}");
+        assert_drawn(name, item.as_ref(), left_to_right);
     }
     set_right_to_left();
     for (name, item, _, right_to_left) in &items {
-        let expected = right_to_left.iter().copied().collect();
-        assert_eq!(drawn(item.as_ref(), false), expected, "{name}");
+        assert_drawn(name, item.as_ref(), right_to_left);
     }
 }
 
@@ -442,7 +498,12 @@ fn a_toggle_shows_its_state() {
     install();
     let (_, button, background) = TOGGLE;
     let seen = |on: bool, frame: Colours| {
+        // The text of a selected item is white, and the toggle stays as it is.
+        let mut selected = drawn(&toggle(on, text(0)), true);
+        let line = selected.remove(&WHITE).expect("a text");
+        selected.insert(BLACK, line);
         let drawn = drawn(&toggle(on, text(0)), false);
+        assert_eq!(selected, drawn);
         let edge = shade(frame, ColourShade::SHADE_DARK);
         let interior = shade(button, ColourShade::SHADE_LIGHT);
         [BLACK, edge, interior].map(|index| drawn[&index])

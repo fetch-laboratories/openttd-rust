@@ -138,7 +138,7 @@ loads! {
 
 /// `_left_button_clicked = clicked`.
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
-pub(crate) fn set_left_button_clicked(clicked: bool) {
+pub fn set_left_button_clicked(clicked: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
     unsafe { LEFT_BUTTON_CLICKED.get().write(clicked) };
 }
@@ -461,7 +461,7 @@ pub(crate) fn gfx_scroll(left: i32, top: i32, width: i32, height: i32, xo: i32, 
 }
 
 /// Give the dirty blocks the size of the screen.
-pub(super) fn resize_dirty_blocks() {
+pub(crate) fn resize_dirty_blocks() {
     let (width, height) = screen_size();
     with_dirty_blocks(|dirty| {
         dirty.per_row = blocks_in(width, DIRTY_BLOCK_WIDTH);

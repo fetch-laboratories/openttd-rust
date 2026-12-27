@@ -32,7 +32,7 @@ void OPENTTD_RUST_CALL openttd_rust_show_drop_down_menu(OpenTTDWindow *w, const 
  */
 class DropDownListItem : public OpenTTDDropDownListItem {
 public:
-	explicit DropDownListItem(int result, bool masked = false, bool shaded = false) : OpenTTDDropDownListItem{result, masked, shaded} {}
+	explicit DropDownListItem(int result, bool masked = false, bool shaded = false) : OpenTTDDropDownListItem{nullptr, result, masked, shaded} {}
 	virtual ~DropDownListItem() = default;
 
 	virtual bool Selectable() const { return true; }

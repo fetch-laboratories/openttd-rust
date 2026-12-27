@@ -25,9 +25,9 @@
       "rust/expanded.rs | openttd_rust_show_drop_down_list_at": 1,
       "rust/expanded.rs | openttd_rust_show_drop_down_menu": 1
     },
-    "reason": "The faces `ReplaceDropDownList`, `ShowDropDownList`, `ShowDropDownListAt` and `ShowDropDownMenu` of the windows that are C++, and the binding of the table of their items. Four exports go.",
+    "reason": "The faces `ReplaceDropDownList`, `ShowDropDownList`, `ShowDropDownListAt` and `ShowDropDownMenu` of the windows that are C++, and the binding of the table of their items. Four other exports go.",
     "existing_alternatives": "None: C++ windows open the lists.",
-    "retirement_condition": "With the last C++ window that opens a list.",
+    "retirement_condition": "With the last C++ window that opens a list; the binding with its last list of C++ items.",
     "retiring_owner": "#1448 (the last shared headers)"
   },
   {

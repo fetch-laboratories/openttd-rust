@@ -37,28 +37,34 @@ static TABLE: Services = Services {
     ..Services::TEST_TABLE
 };
 
-/// A list gets the answers of its C++ items through the table, beside those of an item of Rust, and
-/// frees each of them once when it ends.
+/// A list has the items of C++ in the order of their links, gets their answers through the table,
+/// beside those of an item of Rust, and frees each of them once when it ends.
 #[test]
 #[expect(unsafe_code, reason = "hands over leaked items")]
 fn a_list_asks_its_native_items_and_frees_each_once() {
     SERVICES.exchange(&raw const TABLE);
-    let item = |result| crate::test_kit::leak(DropDownListItemRecord::new(result, false, false));
-    let items = [item(1), item(2)].map(std::ptr::from_ref::<DropDownListItemRecord>);
-    let items = items.map(<*const DropDownListItemRecord>::cast_mut);
+    let item = |next: *mut DropDownListItemRecord, result| {
+        std::ptr::from_mut(Box::leak(Box::new(DropDownListItemRecord {
+            next,
+            result,
+            masked: result == 1,
+            shaded: false,
+        })))
+    };
     let native = NativeItems {
-        items: items.as_ptr(),
-        count: items.len(),
+        first: item(item(std::ptr::null_mut(), 2), 1),
+        count: 2,
     };
     // SAFETY: The items are leaked, and the table frees none.
     let mut list = unsafe { DropDownList::from_native(&native) };
-    list.push(DropDownListItemRecord::new(3, false, false));
+    list.push(DropDownListItemBase::new(3, false, false));
 
     let answers: Vec<_> = list
         .iter()
-        .map(|item| (item.record().result, item.selectable()))
+        .map(|item| (item.result(), item.masked(), item.selectable()))
         .collect();
-    assert_eq!(answers, [(1, false), (2, true), (3, true)]);
+    let expected = [(1, true, false), (2, false, true), (3, false, true)];
+    assert_eq!(answers, expected);
     // The padding of the text is not set up, so it is 0.
     let dimension = Dimension {
         width: 99,

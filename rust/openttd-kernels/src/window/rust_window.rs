@@ -145,7 +145,7 @@
 //! `dropdown_func.rs` makes the common items, and `dropdown_common_type.rs` has the components for
 //! others. An item of one window's own implements
 //! [`DropDownListItem`](crate::dropdown_type::DropDownListItem), over a component that it holds as its
-//! base; its methods may not enter a window. `sort_naturally` sorts items before they go into the list.
+//! base; its methods may not enter a window. `list.sort_naturally(start)` sorts by the texts.
 //! With `DropDownOption::Persist` the list stays open, and `replace_drop_down_list` changes it.
 //!
 //! [`show_query_string`](crate::textbuf_gui::show_query_string) asks for a text, and
@@ -409,5 +409,7 @@ pub fn allocate_window_desc_front(
     (!is_open).then(|| open(window_number))
 }
 
+#[cfg(feature = "test-kit")]
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;

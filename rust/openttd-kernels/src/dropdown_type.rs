@@ -25,6 +25,9 @@ use crate::gfx_func::shapes::gfx_fill_rect;
 use crate::gfx_type::{Colours, Fill, TextColour};
 use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
+use crate::raw_field::record_accessors;
+use crate::std_sort;
+use crate::string_func::str_natural_compare;
 use crate::strings_type::StringID;
 use crate::window_gui::widget_dimensions;
 use crate::window_type::WidgetID;
@@ -32,10 +35,11 @@ use std::ptr::NonNull;
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// `DropDownListItem`: the members of the base class of every item. As a component it is the
-    /// innermost one, an item without anything on it.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    /// The members of an item of C++.
+    #[derive(Debug)]
     "OpenTTDDropDownListItem" ["dropdown"] => pub struct DropDownListItemRecord {
+        /// The next item of the list while C++ hands it over.
+        pub next: *mut DropDownListItemRecord => "OpenTTDDropDownListItem *",
         /// Result value to return to window on selection.
         pub result: i32,
         /// Masked and unselectable item.
@@ -47,8 +51,8 @@ crate::abi::shared_records! {
     /// The items of a list that C++ hands over.
     #[derive(Debug)]
     "OpenTTDDropDownItems" ["dropdown"] => pub struct NativeItems {
-        /// The items, each of which Rust owns from the call on.
-        pub items: *const *mut DropDownListItemRecord => "OpenTTDDropDownListItem *const *",
+        /// The first item, or null. Rust owns the items from the call on.
+        pub first: *mut DropDownListItemRecord => "OpenTTDDropDownListItem *",
         /// Their number.
         pub count: usize => "std::size_t",
     }
@@ -130,8 +134,18 @@ pub unsafe extern "C" fn openttd_rust_drop_down_item_bind(services: *const Servi
 /// derive from their argument. Here a component holds its base, and calls it where the original
 /// names `TBase::`.
 pub trait DropDownListItem {
-    /// The members of the original's base class.
-    fn record(&self) -> &DropDownListItemRecord;
+    /// `result`: result value to return to window on selection.
+    fn result(&self) -> i32;
+
+    /// `masked`: masked and unselectable item.
+    fn masked(&self) -> bool;
+
+    /// `shaded`: shaded item, affects text colour.
+    fn shaded(&self) -> bool;
+
+    /// The text by which `NatSortFunc` of `DropDownListStringItem` sorts the item: that of its
+    /// innermost string. The original casts to that class, which every item it sorts derives from.
+    fn sort_string(&self) -> Option<&[u8]>;
 
     /// `Selectable`: whether the item can be chosen, if it is not masked.
     fn selectable(&self) -> bool;
@@ -151,7 +165,7 @@ pub trait DropDownListItem {
 
     /// `GetColour`: the colour of the item's text.
     fn get_colour(&self, sel: bool) -> TextColour {
-        if self.record().shaded {
+        if self.shaded() {
             let colour = if sel {
                 TextColour::TC_SILVER
             } else {
@@ -167,7 +181,15 @@ pub trait DropDownListItem {
     }
 }
 
-impl DropDownListItemRecord {
+/// The class `DropDownListItem` itself: the innermost component, an item without anything on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DropDownListItemBase {
+    result: i32,
+    masked: bool,
+    shaded: bool,
+}
+
+impl DropDownListItemBase {
     /// An item that gives `result`. `masked` makes it unselectable, and `shaded` changes the colour
     /// of its text; both are off by default in the original.
     #[must_use]
@@ -180,9 +202,21 @@ impl DropDownListItemRecord {
     }
 }
 
-impl DropDownListItem for DropDownListItemRecord {
-    fn record(&self) -> &DropDownListItemRecord {
-        self
+impl DropDownListItem for DropDownListItemBase {
+    fn result(&self) -> i32 {
+        self.result
+    }
+
+    fn masked(&self) -> bool {
+        self.masked
+    }
+
+    fn shaded(&self) -> bool {
+        self.shaded
+    }
+
+    fn sort_string(&self) -> Option<&[u8]> {
+        None
     }
 
     fn selectable(&self) -> bool {
@@ -209,42 +243,73 @@ impl DropDownListItem for DropDownListItemRecord {
     }
 }
 
+/// The address of an item of C++.
+#[derive(Clone, Copy, Debug)]
+struct NativeItemRef(NonNull<DropDownListItemRecord>);
+
+impl NativeItemRef {
+    record_accessors! {
+        self => self.0.as_ptr();
+        @private get next: *mut DropDownListItemRecord;
+        @private get result: i32;
+        @private get masked: bool;
+        @private get shaded: bool;
+    }
+}
+
 /// An item of C++, which this owns.
 #[derive(Debug)]
-struct NativeItem(NonNull<DropDownListItemRecord>);
+struct NativeItem(NativeItemRef);
+
+impl NativeItem {
+    const fn as_ptr(&self) -> *mut DropDownListItemRecord {
+        self.0.0.as_ptr()
+    }
+}
 
 impl DropDownListItem for NativeItem {
-    #[expect(unsafe_code, reason = "borrows the members of an item that this owns")]
-    fn record(&self) -> &DropDownListItemRecord {
-        // SAFETY: The module's contract.
-        unsafe { self.0.as_ref() }
+    fn result(&self) -> i32 {
+        self.0.result()
+    }
+
+    fn masked(&self) -> bool {
+        self.0.masked()
+    }
+
+    fn shaded(&self) -> bool {
+        self.0.shaded()
+    }
+
+    fn sort_string(&self) -> Option<&[u8]> {
+        // C++ sorts its lists before it hands them over.
+        None
     }
 
     fn selectable(&self) -> bool {
-        (services().selectable)(self.0.as_ptr()) != 0
+        (services().selectable)(self.as_ptr()) != 0
     }
 
     fn height(&self) -> u32 {
-        (services().height)(self.0.as_ptr())
+        (services().height)(self.as_ptr())
     }
 
     fn width(&self) -> u32 {
-        (services().width)(self.0.as_ptr())
+        (services().width)(self.as_ptr())
     }
 
     fn on_click(&self, r: Rect, pt: Point) -> i32 {
-        (services().on_click)(self.0.as_ptr(), &raw const r, pt)
+        (services().on_click)(self.as_ptr(), &raw const r, pt)
     }
 
     fn draw(&self, full: Rect, r: Rect, sel: bool, click_result: i32, bg_colour: Colours) {
         let (full, r) = (&raw const full, &raw const r);
-        (services().draw)(self.0.as_ptr(), full, r, sel, click_result, bg_colour);
+        (services().draw)(self.as_ptr(), full, r, sel, click_result, bg_colour);
     }
 }
 
 impl Drop for NativeItem {
     fn drop(&mut self) {
-        (services().delete_item)(self.0.as_ptr());
+        (services().delete_item)(self.as_ptr());
     }
 }
 
@@ -254,14 +319,23 @@ enum Element {
     Rust(Box<dyn DropDownListItem>),
 }
 
+impl Element {
+    fn item(&self) -> &dyn DropDownListItem {
+        match self {
+            Self::Native(item) => item,
+            Self::Rust(item) => item.as_ref(),
+        }
+    }
+}
+
 /// `DropDownList`: a drop down list is a collection of drop down list items.
 #[derive(Default)]
 pub struct DropDownList(Vec<Element>);
 
 impl std::fmt::Debug for DropDownList {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let records = self.iter().map(DropDownListItem::record);
-        f.debug_list().entries(records).finish()
+        let results = self.iter().map(DropDownListItem::result);
+        f.debug_list().entries(results).finish()
     }
 }
 
@@ -274,26 +348,40 @@ impl DropDownList {
 
     /// The list that a C++ window built.
     ///
-    /// # Panics
-    /// An item is null.
-    ///
     /// # Safety
-    /// `native` counts items under the module's contract, which nothing else frees.
-    #[expect(unsafe_code, reason = "takes over the items of C++")]
+    /// `native` counts and links items under the module's contract, which nothing else frees.
+    #[expect(unsafe_code, reason = "states what the caller hands over")]
     #[must_use]
     pub unsafe fn from_native(native: &NativeItems) -> Self {
-        // SAFETY: This function's contract.
-        let items = unsafe { crate::services::ffi_slice(native.items, native.count) };
-        let owned = items.iter().map(|&item| {
-            let item = NonNull::new(item).expect("a list holds items");
-            Element::Native(NativeItem(item))
-        });
-        Self(owned.collect())
+        let mut list = Vec::with_capacity(native.count);
+        let mut next = NonNull::new(native.first);
+        while let Some(item) = next.map(NativeItemRef) {
+            next = NonNull::new(item.next());
+            list.push(Element::Native(NativeItem(item)));
+        }
+        Self(list)
     }
 
     /// `push_back`: append an item.
     pub fn push(&mut self, item: impl DropDownListItem + 'static) {
         self.0.push(Element::Rust(Box::new(item)));
+    }
+
+    /// `std::sort(list.begin() + start, list.end(), DropDownListStringItem::NatSortFunc)`: sort the
+    /// items from `start` on by the natural order of their texts.
+    ///
+    /// # Panics
+    /// The list has fewer than `start` items.
+    pub fn sort_naturally(&mut self, start: usize) {
+        let items = &self.0[start..];
+        let string = |place: usize| items[place].item().sort_string().unwrap_or_default();
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        std_sort::sort(&mut order, |&first, &second| {
+            str_natural_compare(string(first), string(second), false) < 0
+        });
+        let mut items: Vec<_> = self.0.drain(start..).map(Some).collect();
+        let sorted = order.into_iter().filter_map(|place| items[place].take());
+        self.0.extend(sorted);
     }
 
     /// `empty`: whether the list has no items.
@@ -310,10 +398,7 @@ impl DropDownList {
 
     /// The items in order.
     pub fn iter(&self) -> impl Iterator<Item = &dyn DropDownListItem> {
-        self.0.iter().map(|element| match element {
-            Element::Native(item) => item as &dyn DropDownListItem,
-            Element::Rust(item) => item.as_ref(),
-        })
+        self.0.iter().map(Element::item)
     }
 
     /// `GetDropDownListDimension` (`dropdown.cpp`): determine width and height required to fully

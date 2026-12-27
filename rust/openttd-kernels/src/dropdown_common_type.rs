@@ -9,12 +9,12 @@
 //!
 //! A component adds something to the item that it holds as its `base`, at the start of the row or,
 //! if its parameter `END` is set, at the end. From right to left the two change places. So
-//! `DropDownIcon<DropDownString<DropDownListItemRecord>>` is an icon with a text beside it.
+//! `DropDownIcon<DropDownString<DropDownListItemBase>>` is an icon with a text beside it.
 //!
 //! An item made for one window belongs in that window's file. It holds one of these as its base, or
 //! implements [`DropDownListItem`] itself.
 
-use crate::dropdown_type::{DropDownListItem, DropDownListItemRecord};
+use crate::dropdown_type::{DropDownListItem, DropDownListItemBase};
 use crate::fontcache::get_height;
 use crate::geometry_type::{Dimension, Point, Rect, centre_bounds};
 use crate::gfx_func::screen::gui_zoom;
@@ -26,18 +26,11 @@ use crate::language::current_text_dir;
 use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
 use crate::settings_gui::{BoolButton, draw_bool_button};
-use crate::std_sort;
-use crate::string_func::str_natural_compare;
 use crate::strings_func::get_string;
 use crate::table::strings::STR_JUST_CHECKMARK;
 use crate::widget::setting_button_size;
 use crate::window_gui::widget_dimensions;
 use openttd_core::strings_type::TextDirection;
-
-/// `FS_NORMAL`, as a parameter of a component.
-pub const FS_NORMAL: u8 = FontSize::FS_NORMAL.to_underlying();
-/// `FS_SMALL`, as a parameter of a component.
-pub const FS_SMALL: u8 = FontSize::FS_SMALL.to_underlying();
 
 /// Whether a component stands at the right: at the end from left to right, or at the start from
 /// right to left.
@@ -59,9 +52,27 @@ fn draw_centred(r: Rect, str: &[u8], colour: TextColour, fontsize: FontSize) {
 /// The methods of a component that the original's class does not override.
 macro_rules! of_base {
     ($($method:ident),+) => { $(of_base!(@$method);)+ };
-    (@record) => {
-        fn record(&self) -> &DropDownListItemRecord {
-            self.base.record()
+    (@members) => {
+        of_base!(result, masked, shaded);
+    };
+    (@result) => {
+        fn result(&self) -> i32 {
+            self.base.result()
+        }
+    };
+    (@masked) => {
+        fn masked(&self) -> bool {
+            self.base.masked()
+        }
+    };
+    (@shaded) => {
+        fn shaded(&self) -> bool {
+            self.base.shaded()
+        }
+    };
+    (@sort_string) => {
+        fn sort_string(&self) -> Option<&[u8]> {
+            self.base.sort_string()
         }
     };
     (@selectable) => {
@@ -91,29 +102,35 @@ macro_rules! of_base {
     };
 }
 
-/// `DropDownDivider`: drop down divider component. `FS` is the font size that determines the
-/// height.
+/// `DropDownDivider`: drop down divider component.
 #[derive(Clone, Debug)]
-pub struct DropDownDivider<B, const FS: u8 = FS_NORMAL> {
+pub struct DropDownDivider<B> {
+    /// Font size, which determines the height.
+    fontsize: FontSize,
     base: B,
 }
 
-impl<B, const FS: u8> DropDownDivider<B, FS> {
+impl<B> DropDownDivider<B> {
     /// Make the item a divider.
     pub const fn new(base: B) -> Self {
-        Self { base }
+        Self::with_font_size(FontSize::FS_NORMAL, base)
+    }
+
+    /// Make the item a divider as high as a text in a font size.
+    pub const fn with_font_size(fontsize: FontSize, base: B) -> Self {
+        Self { fontsize, base }
     }
 }
 
-impl<B: DropDownListItem, const FS: u8> DropDownListItem for DropDownDivider<B, FS> {
-    of_base!(record, width, on_click);
+impl<B: DropDownListItem> DropDownListItem for DropDownDivider<B> {
+    of_base!(members, sort_string, width, on_click);
 
     fn selectable(&self) -> bool {
         false
     }
 
     fn height(&self) -> u32 {
-        let height = get_height(FontSize::from_underlying(FS)).cast_unsigned();
+        let height = get_height(self.fontsize).cast_unsigned();
         height.max(self.base.height())
     }
 
@@ -130,39 +147,32 @@ impl<B: DropDownListItem, const FS: u8> DropDownListItem for DropDownDivider<B, 
     }
 }
 
-/// `DropDownString`: drop down string component, in the font size `FS`.
+/// `DropDownString`: drop down string component.
 #[derive(Clone, Debug)]
-pub struct DropDownString<B, const FS: u8 = FS_NORMAL, const END: bool = false> {
+pub struct DropDownString<B, const END: bool = false> {
     /// String to be drawn.
     string: Vec<u8>,
     /// Dimensions of string.
     dim: Dimension,
+    /// Font size.
+    fontsize: FontSize,
     base: B,
 }
 
-impl<B, const FS: u8, const END: bool> DropDownString<B, FS, END> {
+impl<B, const END: bool> DropDownString<B, END> {
     /// Add a string to the item.
     pub fn new(string: Vec<u8>, base: B) -> Self {
-        let dim = get_string_bounding_box(&string, FontSize::from_underlying(FS));
-        Self { string, dim, base }
+        Self::with_font_size(FontSize::FS_NORMAL, string, base)
     }
 
-    /// `std::sort` of the items by `NatSortFunc`, the natural sorting comparator function. Sort them
-    /// before they go into a list.
-    ///
-    /// # Panics
-    /// Never: a sort names each place once.
-    #[must_use]
-    pub fn sort_naturally(items: Vec<Self>) -> Vec<Self> {
-        let mut order: Vec<usize> = (0..items.len()).collect();
-        std_sort::sort(&mut order, |&first, &second| {
-            str_natural_compare(&items[first].string, &items[second].string, false) < 0
-        });
-        let mut items: Vec<_> = items.into_iter().map(Some).collect();
-        let sorted = order.into_iter().map(|place| items[place].take());
-        sorted
-            .map(|item| item.expect("a sort names each place once"))
-            .collect()
+    /// Add a string in a font size to the item.
+    pub fn with_font_size(fontsize: FontSize, string: Vec<u8>, base: B) -> Self {
+        Self {
+            dim: get_string_bounding_box(&string, fontsize),
+            string,
+            fontsize,
+            base,
+        }
     }
 
     fn indent(&self) -> i32 {
@@ -170,10 +180,12 @@ impl<B, const FS: u8, const END: bool> DropDownString<B, FS, END> {
     }
 }
 
-impl<B: DropDownListItem, const FS: u8, const END: bool> DropDownListItem
-    for DropDownString<B, FS, END>
-{
-    of_base!(record, selectable);
+impl<B: DropDownListItem, const END: bool> DropDownListItem for DropDownString<B, END> {
+    of_base!(members, selectable);
+
+    fn sort_string(&self) -> Option<&[u8]> {
+        self.base.sort_string().or(Some(&self.string))
+    }
 
     fn height(&self) -> u32 {
         self.dim.height.max(self.base.height())
@@ -194,7 +206,7 @@ impl<B: DropDownListItem, const FS: u8, const END: bool> DropDownListItem
             r.with_width(self.indent(), rtl),
             &self.string,
             self.get_colour(sel),
-            FontSize::from_underlying(FS),
+            self.fontsize,
         );
         let r = r.indent(self.indent(), rtl);
         self.base.draw(full, r, sel, click_result, bg_colour);
@@ -243,7 +255,7 @@ impl<B, const END: bool> DropDownIcon<B, END> {
 }
 
 impl<B: DropDownListItem, const END: bool> DropDownListItem for DropDownIcon<B, END> {
-    of_base!(record, selectable);
+    of_base!(members, sort_string, selectable);
 
     fn height(&self) -> u32 {
         self.dbounds.height.max(self.base.height())
@@ -274,22 +286,33 @@ impl<B: DropDownListItem, const END: bool> DropDownListItem for DropDownIcon<B, 
     }
 }
 
-/// `DropDownCheck`: drop down checkmark component, in the font size `FS`.
+/// `DropDownCheck`: drop down checkmark component.
 #[derive(Clone, Debug)]
-pub struct DropDownCheck<B, const END: bool = false, const FS: u8 = FS_NORMAL> {
+pub struct DropDownCheck<B, const END: bool = false> {
     /// Is item checked.
     checked: bool,
     /// Dimension of checkmark.
     dim: Dimension,
+    /// Font size.
+    fontsize: FontSize,
     base: B,
 }
 
-impl<B, const END: bool, const FS: u8> DropDownCheck<B, END, FS> {
+impl<B, const END: bool> DropDownCheck<B, END> {
     /// Add a checkmark to the item, or the place for one.
     pub fn new(checked: bool, base: B) -> Self {
+        Self::with_font_size(FontSize::FS_NORMAL, checked, base)
+    }
+
+    /// Add a checkmark in a font size to the item, or the place for one.
+    pub fn with_font_size(fontsize: FontSize, checked: bool, base: B) -> Self {
         let checkmark = get_string(STR_JUST_CHECKMARK, []);
-        let dim = get_string_bounding_box(&checkmark, FontSize::from_underlying(FS));
-        Self { checked, dim, base }
+        Self {
+            checked,
+            dim: get_string_bounding_box(&checkmark, fontsize),
+            fontsize,
+            base,
+        }
     }
 
     fn indent(&self) -> i32 {
@@ -298,10 +321,8 @@ impl<B, const END: bool, const FS: u8> DropDownCheck<B, END, FS> {
     }
 }
 
-impl<B: DropDownListItem, const END: bool, const FS: u8> DropDownListItem
-    for DropDownCheck<B, END, FS>
-{
-    of_base!(record, selectable);
+impl<B: DropDownListItem, const END: bool> DropDownListItem for DropDownCheck<B, END> {
+    of_base!(members, sort_string, selectable);
 
     fn height(&self) -> u32 {
         self.dim.height.max(self.base.height())
@@ -323,7 +344,7 @@ impl<B: DropDownListItem, const END: bool, const FS: u8> DropDownListItem
                 r.with_width(self.dim.width.cast_signed(), rtl),
                 &get_string(STR_JUST_CHECKMARK, []),
                 self.get_colour(sel),
-                FontSize::from_underlying(FS),
+                self.fontsize,
             );
         }
         let r = r.indent(self.indent(), rtl);
@@ -377,7 +398,7 @@ impl<B, const END: bool> DropDownToggle<B, END> {
 }
 
 impl<B: DropDownListItem, const END: bool> DropDownListItem for DropDownToggle<B, END> {
-    of_base!(record, selectable);
+    of_base!(members, sort_string, selectable);
 
     fn height(&self) -> u32 {
         let button = setting_button_size().height;
@@ -437,7 +458,7 @@ impl<B, const END: bool> DropDownIndent<B, END> {
 }
 
 impl<B: DropDownListItem, const END: bool> DropDownListItem for DropDownIndent<B, END> {
-    of_base!(record, selectable, height);
+    of_base!(members, sort_string, selectable, height);
 
     fn width(&self) -> u32 {
         self.base.width().wrapping_add_signed(self.indent())
@@ -468,7 +489,7 @@ impl<B, const END: bool> DropDownSpacer<B, END> {
 }
 
 impl<B: DropDownListItem, const END: bool> DropDownListItem for DropDownSpacer<B, END> {
-    of_base!(record, selectable, height);
+    of_base!(members, sort_string, selectable, height);
 
     fn width(&self) -> u32 {
         let space = widget_dimensions().hsep_wide;
@@ -500,7 +521,7 @@ impl<B> DropDownUnselectable<B> {
 }
 
 impl<B: DropDownListItem> DropDownListItem for DropDownUnselectable<B> {
-    of_base!(record, height, width, on_click, draw);
+    of_base!(members, sort_string, height, width, on_click, draw);
 
     fn selectable(&self) -> bool {
         false
@@ -510,14 +531,14 @@ impl<B: DropDownListItem> DropDownListItem for DropDownUnselectable<B> {
 // Commonly used drop down list items.
 
 /// `DropDownListDividerItem`.
-pub type DropDownListDividerItem = DropDownDivider<DropDownListItemRecord>;
+pub type DropDownListDividerItem = DropDownDivider<DropDownListItemBase>;
 /// `DropDownListStringItem`.
-pub type DropDownListStringItem = DropDownString<DropDownListItemRecord>;
+pub type DropDownListStringItem = DropDownString<DropDownListItemBase>;
 /// `DropDownListIconItem`.
-pub type DropDownListIconItem = DropDownIcon<DropDownString<DropDownListItemRecord>>;
+pub type DropDownListIconItem = DropDownIcon<DropDownString<DropDownListItemBase>>;
 /// `DropDownListCheckedItem`.
 pub type DropDownListCheckedItem =
-    DropDownIndent<DropDownCheck<DropDownString<DropDownListItemRecord>>>;
+    DropDownIndent<DropDownCheck<DropDownString<DropDownListItemBase>>>;
 
 #[cfg(test)]
 mod tests;

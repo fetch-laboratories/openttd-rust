@@ -16,14 +16,14 @@ use crate::dropdown_common_type::{
     DropDownCheck, DropDownIcon, DropDownIndent, DropDownListCheckedItem, DropDownListDividerItem,
     DropDownListIconItem, DropDownListStringItem,
 };
-use crate::dropdown_type::DropDownListItemRecord;
+use crate::dropdown_type::DropDownListItemBase;
 use crate::geometry_type::Dimension;
 use crate::gfx_type::{PaletteID, SpriteID};
 
 /// `MakeDropDownListDividerItem`: a line between two groups of items.
 #[must_use]
 pub const fn make_drop_down_list_divider_item() -> DropDownListDividerItem {
-    DropDownListDividerItem::new(DropDownListItemRecord::new(-1, false, false))
+    DropDownListDividerItem::new(DropDownListItemBase::new(-1, false, false))
 }
 
 /// `MakeDropDownListStringItem`: a text.
@@ -34,7 +34,7 @@ pub fn make_drop_down_list_string_item(
     masked: bool,
     shaded: bool,
 ) -> DropDownListStringItem {
-    DropDownListStringItem::new(str, DropDownListItemRecord::new(value, masked, shaded))
+    DropDownListStringItem::new(str, DropDownListItemBase::new(value, masked, shaded))
 }
 
 /// `MakeDropDownListIconItem`: an icon and a text. With `dim`, the icon is in the middle of a place

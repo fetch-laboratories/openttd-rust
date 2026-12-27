@@ -10,7 +10,7 @@
 //! A window that needs more adds a row here and makes the item `pub`; its module stays private.
 //! What stands in a public module is imported from there.
 
-pub use crate::backup_type::CurDpiBackup;
+pub use crate::backup_type::with_cur_dpi;
 pub use crate::command::PostedCommand;
 pub use crate::company_func::local_company;
 pub use crate::company_gui::draw_company_icon;
@@ -20,14 +20,14 @@ pub use crate::debug::{level as debug_level, print as debug_print};
 pub use crate::dropdown_common_type::{
     DropDownCheck, DropDownDivider, DropDownIcon, DropDownIndent, DropDownListCheckedItem,
     DropDownListDividerItem, DropDownListIconItem, DropDownListStringItem, DropDownSpacer,
-    DropDownString, DropDownToggle, DropDownUnselectable, FS_NORMAL, FS_SMALL,
+    DropDownString, DropDownToggle, DropDownUnselectable,
 };
 pub use crate::dropdown_func::{
     make_drop_down_list_checked_item, make_drop_down_list_divider_item,
     make_drop_down_list_icon_item, make_drop_down_list_string_item,
 };
 pub use crate::dropdown_type::{
-    DropDownList, DropDownListItem, DropDownListItemRecord, DropDownOption, DropDownOptions,
+    DropDownList, DropDownListItem, DropDownListItemBase, DropDownOption, DropDownOptions,
     NativeItems, NativeMenu,
 };
 pub use crate::fontcache::get_height;
@@ -91,6 +91,15 @@ pub use crate::window_type::{
 pub use crate::zoom_func::scale_gui_trad;
 
 // For the tests of windows alone.
+#[cfg(feature = "test-kit")]
+pub use crate::{
+    dropdown_type::{
+        DropDownListItemRecord, Services as DropDownItemServices, openttd_rust_drop_down_item_bind,
+    },
+    gfx_func::screen::set_left_button_clicked,
+    window::list::delete_closed_windows,
+    window::rust_window::testing::install_windows,
+};
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{
     services_assert::bind_test_services, session::set_game_mode, signs_base::fixture::TestSigns,

@@ -67,21 +67,17 @@ Dimension GetDropDownListDimension(const DropDownList &list)
 	return dim;
 }
 
-/** The items of a list on their way to Rust, which owns them from the call on. */
-class HandedOverList {
-	std::vector<OpenTTDDropDownListItem *> items; ///< The items, which the list has released.
-	OpenTTDDropDownItems span; ///< What Rust reads.
-public:
-	explicit HandedOverList(DropDownList &&list)
-	{
-		this->items.reserve(list.size());
-		for (auto &item : list) this->items.push_back(const_cast<DropDownListItem *>(item.release()));
-		list.clear();
-		this->span = {this->items.data(), this->items.size()};
+/** Give up the items of a list to Rust, which owns them from the call on. */
+static OpenTTDDropDownItems HandOver(DropDownList &&list)
+{
+	OpenTTDDropDownItems items{nullptr, list.size()};
+	for (auto it = list.rbegin(); it != list.rend(); ++it) {
+		auto *released = const_cast<DropDownListItem *>(it->release());
+		released->next = items.first;
+		items.first = released;
 	}
-
-	const OpenTTDDropDownItems *Get() const { return &this->span; }
-};
+	return items;
+}
 
 /**
  * Replace the items of the open list of a window. Without an open list, nothing happens.
@@ -91,8 +87,8 @@ public:
  */
 void ReplaceDropDownList(Window *parent, DropDownList &&list, std::optional<int> selected_result)
 {
-	const HandedOverList items(std::move(list));
-	openttd_rust_replace_drop_down_list(parent, items.Get(), selected_result.has_value() ? &*selected_result : nullptr);
+	const OpenTTDDropDownItems items = HandOver(std::move(list));
+	openttd_rust_replace_drop_down_list(parent, &items, selected_result.has_value() ? &*selected_result : nullptr);
 }
 
 /**
@@ -107,8 +103,8 @@ void ReplaceDropDownList(Window *parent, DropDownList &&list, std::optional<int>
  */
 void ShowDropDownListAt(Window *w, DropDownList &&list, int selected, WidgetID button, Rect wi_rect, Colours wi_colour, DropDownOptions options)
 {
-	const HandedOverList items(std::move(list));
-	openttd_rust_show_drop_down_list_at(w, items.Get(), selected, button, &wi_rect, wi_colour, options.base());
+	const OpenTTDDropDownItems items = HandOver(std::move(list));
+	openttd_rust_show_drop_down_list_at(w, &items, selected, button, &wi_rect, wi_colour, options.base());
 }
 
 /**
@@ -123,8 +119,8 @@ void ShowDropDownListAt(Window *w, DropDownList &&list, int selected, WidgetID b
  */
 void ShowDropDownList(Window *w, DropDownList &&list, int selected, WidgetID button, uint width, DropDownOptions options)
 {
-	const HandedOverList items(std::move(list));
-	openttd_rust_show_drop_down_list(w, items.Get(), selected, button, width, options.base());
+	const OpenTTDDropDownItems items = HandOver(std::move(list));
+	openttd_rust_show_drop_down_list(w, &items, selected, button, width, options.base());
 }
 
 /** The item that Rust knows by its record. */

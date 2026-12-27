@@ -1005,7 +1005,8 @@ impl WindowRef {
     }
 
     /// The address of the record.
-    pub(crate) const fn as_ptr(self) -> *mut WindowRecord {
+    #[must_use]
+    pub const fn as_ptr(self) -> *mut WindowRecord {
         self.0.as_ptr()
     }
 
@@ -1260,7 +1261,7 @@ impl WindowRef {
     }
 
     /// `DrawWidget`: draw the contents of a nested widget in its rectangle `r`.
-    pub(crate) fn draw_widget(self, r: Rect, widget: WidgetID) {
+    pub fn draw_widget(self, r: Rect, widget: WidgetID) {
         (self.callbacks().draw_widget)(self.as_ptr(), &raw const r, widget);
     }
 
@@ -1288,7 +1289,7 @@ impl WindowRef {
     }
 
     /// `OnMouseLoop`: called for every mouse loop run, which is at least once per (game) tick.
-    pub(crate) fn on_mouse_loop(self) {
+    pub fn on_mouse_loop(self) {
         (self.callbacks().on_mouse_loop)(self.as_ptr());
     }
 
@@ -1356,7 +1357,7 @@ impl WindowRef {
     /// `OnClick`: a click with the left mouse button has been made on the window. `pt` is the point
     /// inside the window that has been clicked, and `click_count` the number of fast consecutive
     /// clicks at same position.
-    pub(crate) fn on_click(self, pt: Point, widget: WidgetID, click_count: i32) {
+    pub fn on_click(self, pt: Point, widget: WidgetID, click_count: i32) {
         (self.callbacks().on_click)(self.as_ptr(), pt, widget, click_count);
     }
 

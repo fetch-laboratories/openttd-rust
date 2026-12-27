@@ -15,14 +15,14 @@ use openttd_core::bitmath_func::has_bit;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{Colours, Fill};
 use openttd_kernels::gui_api::{
-    CurDpiBackup, Dimension, DropDownList, DropDownOption, DropDownOptions, IntervalTimer,
-    NWidgetDisplayFlag, NWidgetPart, NativeItems, NativeMenu, PC_BLACK, Point, Rect, RectPadding,
-    RustWindowDesc, SZSP_NONE, ScrollbarStepping, WidgetID, WidgetSize, WidgetType, WindowCell,
-    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber,
-    WindowPosition, WindowRecord, WindowRef, close_window_by_class, cursor, fill_draw_pixel_info,
+    Dimension, DropDownList, DropDownOption, DropDownOptions, IntervalTimer, NWidgetDisplayFlag,
+    NWidgetPart, NativeItems, NativeMenu, PC_BLACK, Point, Rect, RectPadding, RustWindowDesc,
+    SZSP_NONE, ScrollbarStepping, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
+    WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition,
+    WindowRecord, WindowRef, close_window_by_class, cursor, fill_draw_pixel_info,
     get_main_view_bottom, get_main_view_top, get_string, get_vertical_dimension, gfx_fill_rect,
     left_button_clicked, make_drop_down_list_string_item, new_window, scale_gui_trad,
-    snd_click_beep, widget_dimensions,
+    snd_click_beep, widget_dimensions, with_cur_dpi,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::native_assert;
@@ -54,15 +54,15 @@ pub(crate) static DROPDOWN_DESC: RustWindowDesc = RustWindowDesc::new(
     NESTED_DROPDOWN_MENU_WIDGETS,
 );
 
-/// The button that opened a list.
+/// Where a list drops from, for [`show_drop_down_list_at`].
 #[derive(Clone, Copy)]
-struct Button {
+pub(crate) struct DropDownButton {
     /// Parent widget number where the window is dropped from.
-    widget: WidgetID,
+    pub(crate) widget: WidgetID,
     /// Rect of the button that opened the dropdown.
-    rect: Rect,
+    pub(crate) rect: Rect,
     /// Colour of the parent widget.
-    colour: Colours,
+    pub(crate) colour: Colours,
 }
 
 /// `DropdownWindow`: drop-down menu window.
@@ -131,7 +131,7 @@ impl DropdownWindow {
         parent: WindowRef,
         list: DropDownList,
         selected: i32,
-        button: Button,
+        button: DropDownButton,
         options: DropDownOptions,
     ) {
         new_window(
@@ -245,6 +245,7 @@ impl DropdownWindow {
         vscroll.set_count(list_dim.height as usize);
 
         // If the dropdown is positioned above the parent widget, start selection at the bottom.
+        // The product with the step size wraps, so that the list starts at its top, as in the original.
         if y < button_rect.top && scrolls {
             vscroll.update_position(i32::MAX, ScrollbarStepping::SS_SMALL);
         }
@@ -281,8 +282,7 @@ impl DropdownWindow {
                     break;
                 }
                 if click_y >= y && click_y < y.wrapping_add(item_height) {
-                    let record = item.record();
-                    if record.masked || !item.selectable() {
+                    if item.masked() || !item.selectable() {
                         return None;
                     }
                     let row = r.with_y(0, item_height.wrapping_sub(1));
@@ -290,7 +290,7 @@ impl DropdownWindow {
                         x: pt.x,
                         y: click_y.wrapping_sub(y),
                     };
-                    return Some((record.result, item.on_click(row, pt)));
+                    return Some((item.result(), item.on_click(row, pt)));
                 }
                 y = y.wrapping_add(item_height);
             }
@@ -386,12 +386,12 @@ impl WindowHandler for DropdownWindow {
         // ...but keep coordinates relative to the window.
         tmp_dpi.left = tmp_dpi.left.wrapping_add(ir.left);
         tmp_dpi.top = tmp_dpi.top.wrapping_add(ir.top);
-        let _dpi_backup = CurDpiBackup::with(&raw mut tmp_dpi);
-
-        let mut y = w.scrollbar(WID_DM_SCROLL).pos().wrapping_neg();
+        let position = w.scrollbar(WID_DM_SCROLL).pos();
         let y_end = ir.height();
 
-        self.list.with(|list| {
+        let draw_items = |list: &DropDownList| {
+            let mut y = position.wrapping_neg();
+
             for item in list.iter() {
                 let item_height = item.height().cast_signed();
 
@@ -403,7 +403,7 @@ impl WindowHandler for DropdownWindow {
                     let full = ir.translate(0, y).with_height(item_height, false);
 
                     let selected_click_result = self.selected_click_result.get();
-                    let selected = self.selected_result.get() == item.record().result
+                    let selected = self.selected_result.get() == item.result()
                         && item.selectable()
                         && selected_click_result < 0;
                     if selected {
@@ -421,7 +421,8 @@ impl WindowHandler for DropdownWindow {
                 }
                 y = y.wrapping_add(item_height);
             }
-        });
+        };
+        with_cur_dpi(tmp_dpi, || self.list.with(draw_items));
     }
 
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
@@ -511,12 +512,13 @@ pub(crate) fn replace_drop_down_list(
     ddw.with_state(|this: &DropdownWindow| this.replace_list(ddw, list, selected_result));
 }
 
-/// `ShowDropDownListAt` (`dropdown_type.h`): show a drop down list.
-fn show_drop_down_list_at(
+/// `ShowDropDownListAt` (`dropdown_type.h`): show a drop down list under a place that the caller
+/// computed. The widget of `button` is the one that `on_dropdown_select` and `on_dropdown_close` get.
+pub(crate) fn show_drop_down_list_at(
     w: WindowRef,
     list: DropDownList,
     selected: i32,
-    button: Button,
+    button: DropDownButton,
     options: DropDownOptions,
 ) {
     close_window_by_class(WindowClass::WC_DROPDOWN_MENU, 0);
@@ -527,8 +529,8 @@ fn show_drop_down_list_at(
 /// which gets the choice as `on_dropdown_select(button, result, click_result)`.
 ///
 /// `selected` is the initially selected list item, and `button` the widget within the parent window
-/// that is used to determine the list's location. `width` overrides the minimum width determined by
-/// the selected widget and list contents, unless it is 0, as by default in the original.
+/// that is used to determine the list's location. Unless `width` is 0, as by default in the original, it
+/// replaces the width of the button, scaled to the interface; the list is still as wide as its items.
 pub(crate) fn show_drop_down_list(
     w: WindowRef,
     list: DropDownList,
@@ -557,7 +559,7 @@ pub(crate) fn show_drop_down_list(
         wi_rect = wi_rect.with_width(width, current_text_dir() == TextDirection::TD_RTL);
     }
 
-    let button = Button {
+    let button = DropDownButton {
         widget: button,
         rect: wi_rect,
         colour: wi_colour,
@@ -657,7 +659,7 @@ pub unsafe extern "C" fn openttd_rust_show_drop_down_list_at(
 ) {
     // SAFETY: This function's contract.
     let (list, rect) = unsafe { (DropDownList::from_native(&*items), wi_rect.read()) };
-    let button = Button {
+    let button = DropDownButton {
         widget: button,
         rect,
         colour: wi_colour,
@@ -687,3 +689,6 @@ pub unsafe extern "C" fn openttd_rust_show_drop_down_menu(
         menu.width,
     );
 }
+
+#[cfg(test)]
+mod tests;
