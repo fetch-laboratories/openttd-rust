@@ -362,13 +362,19 @@ fn a_default_size_is_cast_before_it_is_compared() {
 }
 
 /// A click keeps the widget that was under the mouse, though the window lays itself out anew when
-/// it gets the focus, and looks at what that widget has become.
+/// it gets the focus, and looks at what that widget has become. A drop-down that closed stops only
+/// the click that closed it, not the next one.
 #[test]
 fn a_click_keeps_its_widget() {
     isolate_test!(isolate_test_record);
-    for (number, callbacks, calls) in [
-        (1, &SWAPS, &["1: focus", "1: click 0 1"][..]),
-        (2, &CLOSES_DROPDOWN, &["1: focus lost", "2: focus"][..]),
+    for (number, callbacks, calls, next) in [
+        (1, &SWAPS, &["1: focus", "1: click 0 1"][..], "1: click 1 1"),
+        (
+            2,
+            &CLOSES_DROPDOWN,
+            &["1: focus lost", "2: focus"][..],
+            "2: click 0 1",
+        ),
     ] {
         let w = open(TOWN, number, [0, 0, 100, 50], callbacks);
         w.root().expect("the panel").set_current_x(50);
@@ -388,6 +394,8 @@ fn a_click_keeps_its_widget() {
 
         dispatch_left_click_event(w, Point { x: 10, y: 10 }, 1);
         assert_eq!(take_calls(), calls);
+        dispatch_left_click_event(w, Point { x: 10, y: 10 }, 1);
+        assert_eq!(take_calls(), [next]);
     }
 }
 
