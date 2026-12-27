@@ -17,7 +17,7 @@
 //! | `wheel X Y` | The mouse wheel, positive to the right and away from the user |
 //! | `key down\|up SCANCODE KEYCODE MODIFIERS` | A key, with the modifiers held after it |
 //! | `text TEXT` | Typed text of at most 31 bytes |
-//! | `clipboard TEXT` | The clipboard gets this text, in which `\n` is a line break |
+//! | `clipboard TEXT` | The clipboard gets this text, in which `\n` is a line break and `\\` a backslash |
 //! | `quit` | The window is closed |
 //!
 //! A round is one draw tick of the game: its calls for events up to the one that gets none.
@@ -128,7 +128,8 @@ fn instruction(line: &str) -> Option<Instruction> {
         return (text.len() < 32).then(|| Instruction::Event(Event::Text(text.to_owned())));
     }
     if let Some(text) = line.strip_prefix("clipboard ") {
-        return Some(Instruction::Clipboard(text.replace("\\n", "\n")));
+        let parts = text.split(r"\\").map(|part| part.replace(r"\n", "\n"));
+        return Some(Instruction::Clipboard(parts.collect::<Vec<_>>().join(r"\")));
     }
     let words: Vec<&str> = line.split(' ').collect();
     let down = |word: &str| match word {
@@ -296,9 +297,13 @@ mod tests {
     #[test]
     fn the_clipboard_gets_its_text_before_the_next_event() {
         let mut player =
-            Player::new("clipboard two\\nlines \nenter\nclipboard \nround 1").expect("a script");
+            Player::new("clipboard two\\nlines C:\\\\new \nenter\nclipboard \nround 1")
+                .expect("a script");
         assert_eq!(player.poll(), Ok(Some(Event::Enter)));
-        assert_eq!(player.clipboard.take().as_deref(), Some("two\nlines "));
+        assert_eq!(
+            player.clipboard.take().as_deref(),
+            Some("two\nlines C:\\new ")
+        );
         assert_eq!(player.poll(), Ok(None));
         assert_eq!(player.clipboard.as_deref(), Some(""));
     }

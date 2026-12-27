@@ -258,7 +258,7 @@ def text(label: str, typed: str, wait: int = 10) -> Step:
 def paste(label: str, contents: str, by: str = "ctrl+v") -> Step:
     """Put a text on the clipboard and press the keys that paste it."""
     step = key(label, by)
-    line = contents.replace("\n", "\\n")
+    line = contents.replace("\\", "\\\\").replace("\n", "\\n")
     act = (f"clipboard {line}", *step.act)
     return replace(step, what=f"paste {contents!r} by {by}", act=act)
 
