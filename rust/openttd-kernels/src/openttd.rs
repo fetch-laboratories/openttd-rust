@@ -58,6 +58,7 @@ impl SwitchMode {
 
 use crate::cargo_type::CargoType;
 use crate::game_state::{GameState, ServiceSlot};
+use crate::genworld::WorldServices;
 use crate::pool::PoolTypes;
 use crate::session::Services;
 use crate::timer_game_common::{
@@ -131,20 +132,25 @@ pub(crate) fn clean_pools(pt: PoolTypes) {
 /// The session's table for the callbacks of the simulation's timers, which
 /// [`register_simulation_timers`] binds before it registers the first of them.
 static TIMER_TABLE: ServiceSlot<Services> = ServiceSlot::null();
+/// The world generation's table, which names the engines' and the industries', bound with
+/// [`TIMER_TABLE`].
+static TIMER_WORLD: ServiceSlot<WorldServices> = ServiceSlot::null();
 
-/// The timers of one clock, each with the statements of its callback on [`TIMER_TABLE`].
+/// The timers of one clock, each with the statements of its callback on [`TIMER_TABLE`] and
+/// [`TIMER_WORLD`].
 macro_rules! simulation_timers {
     ($(#[$meta:meta])* static $timers:ident: [IntervalTimer; $count:literal] = [
         $(($trigger:ident, $priority:ident) => $body:expr,)*
     ];) => {
         $(#[$meta])*
         static $timers: [IntervalTimer; $count] = [$({
-            #[expect(unsafe_code, reason = "reads the bound table")]
+            #[expect(unsafe_code, reason = "reads the bound tables")]
             extern "C" fn callback(_: *const c_void, _: *mut ConsoleException) -> u8 {
-                const BODY: fn(&'static Services) = $body;
-                // SAFETY: The timer is registered, so its table is bound, for the process. A
+                const BODY: fn(&'static Services, &'static WorldServices) = $body;
+                // SAFETY: The timer is registered, so its tables are bound, for the process. A
                 // clock's `Elapsed` calls this under the game-state mutex.
-                BODY(unsafe { TIMER_TABLE.table() });
+                let (s, world) = unsafe { (TIMER_TABLE.table(), TIMER_WORLD.table()) };
+                BODY(s, world);
                 1
             }
             let period = TPeriod {
@@ -160,19 +166,19 @@ simulation_timers! {
     /// The timers of the calendar: static objects of their files in the original.
     static CALENDAR_TIMERS: [IntervalTimer; 4] = [
         // `_calendar_inflation_monthly` (`economy.cpp`).
-        (MONTH, COMPANY) => |_| {
+        (MONTH, COMPANY) => |_, _| {
             crate::company::calendar_inflation_monthly();
         },
         // `_calendar_engines_daily` (`engine.cpp`).
-        (DAY, ENGINE) => |s| {
-            crate::engine::calendar_engines_daily(s.engine());
+        (DAY, ENGINE) => |_, world| {
+            crate::engine::calendar_engines_daily(world.engines());
         },
         // `_calendar_engines_monthly` (`engine.cpp`).
-        (MONTH, ENGINE) => |s| {
-            crate::engine::calendar_engines_monthly_loop(s.engine());
+        (MONTH, ENGINE) => |_, world| {
+            crate::engine::calendar_engines_monthly_loop(world.engines());
         },
         // `_check_switch_to_euro` (`currency.cpp`).
-        (YEAR, NONE) => |_| {
+        (YEAR, NONE) => |_, _| {
             crate::currency::check_switch_to_euro();
         },
     ];
@@ -181,43 +187,43 @@ simulation_timers! {
     /// The timers of the economy: static objects of their files in the original.
     static ECONOMY_TIMERS: [IntervalTimer; 10] = [
         // `_economy_companies_yearly` (`company_cmd.cpp`).
-        (YEAR, COMPANY) => |s| {
+        (YEAR, COMPANY) => |s, _| {
             crate::company::economy_companies_yearly(s.company());
         },
         // `_economy_companies_monthly` (`economy.cpp`).
-        (MONTH, COMPANY) => |s| {
+        (MONTH, COMPANY) => |s, _| {
             crate::company::economy_companies_monthly(s.company());
         },
         // `_economy_disaster_daily` (`disaster_vehicle.cpp`).
-        (DAY, DISASTER) => |s| {
+        (DAY, DISASTER) => |s, _| {
             // SAFETY: Serialized by the clock; the tables live for the process.
             unsafe {
                 crate::disaster::economy_disaster_daily(s.disaster);
             }
         },
         // `_economy_industries_daily` (`industry_cmd.cpp`).
-        (DAY, INDUSTRY) => |s| {
+        (DAY, INDUSTRY) => |_, world| {
             // SAFETY: Serialized by the clock; the tables live for the process.
             unsafe {
-                crate::industry::economy_industries_daily(s.industry());
+                crate::industry::economy_industries_daily(world.industry());
             }
         },
         // `_economy_industries_monthly` (`industry_cmd.cpp`).
-        (MONTH, INDUSTRY) => |s| {
+        (MONTH, INDUSTRY) => |_, world| {
             // SAFETY: Serialized by the clock; the tables live for the process.
             unsafe {
-                crate::industry::economy_industries_monthly(s.industry());
+                crate::industry::economy_industries_monthly(world.industry());
             }
         },
         // `_economy_stations_monthly` (`station_cmd.cpp`).
-        (MONTH, STATION) => |s| {
+        (MONTH, STATION) => |s, _| {
             // SAFETY: Serialized by the clock; the tables live for the process.
             unsafe {
                 crate::station_service::station_monthly_loop(&*s.station);
             }
         },
         // `_economy_subsidies_monthly` (`subsidy.cpp`).
-        (MONTH, SUBSIDY) => |s| {
+        (MONTH, SUBSIDY) => |s, _| {
             let mut cargo = [0; CargoType::NUM_CARGO.base() as usize];
             // SAFETY: Serialized by the clock; the tables live for the process.
             let subsidy = unsafe { &*s.subsidy };
@@ -226,21 +232,21 @@ simulation_timers! {
             });
         },
         // `_economy_towns_monthly` (`town_cmd.cpp`).
-        (MONTH, TOWN) => |s| {
+        (MONTH, TOWN) => |s, _| {
             // SAFETY: Serialized by the clock; the tables live for the process.
             unsafe {
                 crate::town::economy_towns_monthly(s.town, s.shared, economy_month());
             }
         },
         // `_economy_towns_yearly` (`town_cmd.cpp`).
-        (YEAR, TOWN) => |s| {
+        (YEAR, TOWN) => |s, _| {
             // SAFETY: Serialized by the clock; the tables live for the process.
             unsafe {
                 crate::town::house::economy_towns_yearly(s.town, s.shared);
             }
         },
         // `_economy_vehicles_yearly` (`vehicle.cpp`).
-        (YEAR, VEHICLE) => |s| {
+        (YEAR, VEHICLE) => |s, _| {
             crate::vehicle::lifecycle::economy_vehicles_yearly(s.shared().vehicles());
         },
     ];
@@ -250,6 +256,7 @@ simulation_timers! {
 /// has a priority of its own, so the order here does not show.
 fn register_simulation_timers(s: &'static Services) {
     TIMER_TABLE.exchange(s);
+    TIMER_WORLD.exchange((s.world)());
     for timer in &CALENDAR_TIMERS {
         timer.register_calendar();
     }
@@ -353,7 +360,15 @@ mod tests {
     #[test]
     fn the_simulation_has_fourteen_timers() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        register_simulation_timers(&crate::test_tables::SESSION);
+        extern "C" fn world() -> *const crate::genworld::WorldServices {
+            const TABLE: &crate::genworld::WorldServices = &crate::test_tables::WORLD;
+            TABLE
+        }
+        const SESSION: crate::session::Services = crate::session::Services {
+            world,
+            ..crate::test_tables::SESSION
+        };
+        register_simulation_timers(&SESSION);
 
         assert_eq!(
             calendar_periods(),

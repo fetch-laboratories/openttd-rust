@@ -292,6 +292,24 @@ crate::abi::service_table! {
     }
 }
 impl WorldServices {
+    /// The engines' table.
+    #[expect(
+        unsafe_code,
+        reason = "the module's contract: the process-lifetime table"
+    )]
+    pub(crate) fn engines(&self) -> &crate::engine::Services {
+        // SAFETY: The module's contract.
+        unsafe { &*self.engines }
+    }
+    /// The industries' table.
+    #[expect(
+        unsafe_code,
+        reason = "the module's contract: the process-lifetime table"
+    )]
+    pub(crate) fn industry(&self) -> &crate::industry::Services {
+        // SAFETY: The module's contract.
+        unsafe { &*self.industry }
+    }
     /// The landscape generation table.
     #[allow(
         unsafe_code,
@@ -548,8 +566,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         world.set_generating_world_progress(GenWorldProgress::GWP_GAME_INIT, 3)?;
         crate::company::startup_companies();
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_INIT)?;
-        // SAFETY: The module's contract.
-        crate::engine::startup_engines(unsafe { &*s.engines });
+        crate::engine::startup_engines(s.engines());
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_INIT)?;
         crate::disaster::startup_disasters();
         set_generating(false);

@@ -257,18 +257,6 @@ impl Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
     }
-    /// The engines' table, which the world generation's names.
-    #[expect(unsafe_code, reason = "the process-lifetime tables C++ binds")]
-    pub(crate) fn engine(&self) -> &'static crate::engine::Services {
-        // SAFETY: As `company`.
-        unsafe { &*(*(self.world)()).engines }
-    }
-    /// The industries' table, which the world generation's names.
-    #[expect(unsafe_code, reason = "the process-lifetime tables C++ binds")]
-    pub(crate) fn industry(&self) -> &'static crate::industry::Services {
-        // SAFETY: As `company`.
-        unsafe { &*(*(self.world)()).industry }
-    }
     /// `_is_network_server`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn is_network_server(&self) -> bool {
@@ -869,8 +857,8 @@ impl<'a> Session<'a> {
             );
         }
 
-        crate::engine::check_engines(s.engine());
-        crate::industry::check_industries(s.industry());
+        crate::engine::check_engines(self.world().engines());
+        crate::industry::check_industries(self.world().industry());
         mark_whole_screen_dirty();
         Ok(())
     }

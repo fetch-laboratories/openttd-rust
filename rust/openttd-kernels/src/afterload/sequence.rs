@@ -153,8 +153,7 @@ impl Services {
     }
     /// `StartupEngines()`.
     fn startup_engines(&self) {
-        // SAFETY: As `session`.
-        crate::engine::startup_engines(unsafe { &*self.world().engines });
+        crate::engine::startup_engines(self.world().engines());
     }
     /// `ResetVehicleHash()`.
     fn reset_vehicle_hash(&self) {
@@ -1192,8 +1191,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
      *  To give this prettiness to old savegames, we remove all farmfields and
      *  plant new ones. */
     if version_before(SaveLoadVersion::SLV_32) {
-        // SAFETY: The module's contract: the process-lifetime industry table.
-        super::farm_fields(unsafe { &*world.industry });
+        super::farm_fields(world.industry());
     }
 
     /* Setting no refit flags to all orders in savegames from before refit in orders were added */
