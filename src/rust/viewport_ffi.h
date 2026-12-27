@@ -34,8 +34,6 @@ void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq(const Coord3D<int32_t> 
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq_in_gui(int32_t x, int32_t y, const std::span<const DrawTileSeqStruct> *seq, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_ground_sprite_at(uint32_t image, uint32_t pal, const Coord3D<int32_t> *offset, const SubSprite *sub, int32_t extra_offs_x, int32_t extra_offs_y);
 void OPENTTD_RUST_CALL openttd_rust_end_sprite_combine();
-/** Fill a viewport that has its place and size, and is otherwise zero; it is marked dirty from then on. */
-void OPENTTD_RUST_CALL openttd_rust_initialize_viewport(ViewportRecord *vp, bool follows_vehicle, uint32_t focus, int8_t zoom);
 uint8_t OPENTTD_RUST_CALL openttd_rust_mark_all_viewports_dirty(int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_mark_tile_dirty(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_offset_ground_sprite(int32_t x, int32_t y);
@@ -48,7 +46,6 @@ void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
 void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, uint16_t window_class);
 /** The place on the map under the cursor, or (-1, -1) for none. */
 void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
-void OPENTTD_RUST_CALL openttd_rust_get_tile_zoom_center_window(bool zoom_in, OpenTTDWindow *w, Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_viewport_clicked(const ViewportRecord *vp, int32_t x, int32_t y);
 /** Update the status of the zoom-buttons according to the zoom-level of the viewport. */
@@ -74,6 +71,10 @@ void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_town(const Town *t, b
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_waypoint(const OpenTTDBaseStation *st, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_station_rect(const OpenTTDBaseStation *st, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_waypoint_rect(const OpenTTDBaseStation *st, bool sel);
+/** Show a new Extra Viewport window. */
+void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
+/** Show a new Extra Viewport window. Center it on the tile under the cursor, if the cursor is inside a viewport. */
+void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window_for_tile_under_cursor();
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
 void OPENTTD_RUST_CALL openttd_rust_update_viewport_position(OpenTTDWindow *w, uint32_t delta_ms);
 uint8_t OPENTTD_RUST_CALL openttd_rust_vp_handle_place_sizing_drag();
@@ -82,5 +83,7 @@ void OPENTTD_RUST_CALL openttd_rust_vp_set_place_sizing_limit(int32_t limit);
 void OPENTTD_RUST_CALL openttd_rust_vp_set_presize_range(uint32_t from, uint32_t to);
 void OPENTTD_RUST_CALL openttd_rust_vp_start_dragging(uint8_t process);
 void OPENTTD_RUST_CALL openttd_rust_vp_start_place_sizing(uint32_t tile, uint8_t method, uint8_t process);
+/** Zoom the viewport of a window in or out, and keep what is below the mouse in its place. */
+void OPENTTD_RUST_CALL openttd_rust_zoom_in_or_out_to_cursor_window(bool in, OpenTTDWindow *w);
 }
 #endif /* RUST_VIEWPORT_FFI_H */

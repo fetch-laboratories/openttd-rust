@@ -91,7 +91,7 @@ use crate::vehicle::visits::{Services as Visits, refresh_links};
 use crate::vehicle_base::{VehState, VehStates, VehicleRecord};
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleType;
-use crate::widgets::station_widget::StationViewWidgets;
+use crate::widgets::WID_SV_ACCEPT_RATING_LIST;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 /// `GoodsEntry::ConvertState`.
@@ -454,7 +454,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
         }
     }
     /* redraw the station view since acceptance changed */
-    crate::station_cmd::set_station_widget_dirty(st, StationViewWidgets::WID_SV_ACCEPT_RATING_LIST);
+    crate::station_cmd::set_station_widget_dirty(st, WID_SV_ACCEPT_RATING_LIST);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_acceptance(
@@ -736,10 +736,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
             WindowNumber::from(base_station_base::index(st)),
         ); // update whole window
     } else {
-        crate::station_cmd::set_station_widget_dirty(
-            st,
-            StationViewWidgets::WID_SV_ACCEPT_RATING_LIST,
-        ); // update only ratings list
+        crate::station_cmd::set_station_widget_dirty(st, WID_SV_ACCEPT_RATING_LIST); // update only ratings list
     }
 }
 /// The economy monthly loop for stations (`_economy_stations_monthly`).

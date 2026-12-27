@@ -21,12 +21,16 @@ use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
 use crate::services::{ByteSpan, ffi_slice};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
+use crate::tile_type::TileIndex;
+use crate::vehicle_type::VehicleID;
+use crate::viewport::ViewportFocus;
 use crate::widget_type::{
     NWidContainerFlags, NWidgetClass, NWidgetPart, ScrollbarRef, ScrollbarStepping, SizingType,
     WidgetData, WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
 };
 use crate::window_gui::{NativeWindow, SortButtonState, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID};
+use crate::zoom_type::ZoomLevel;
 use std::mem::MaybeUninit;
 
 /// The widget that C++ names.
@@ -97,6 +101,28 @@ pub unsafe extern "C" fn openttd_rust_nwidget_unfocus_widgets(
     if let Some(parent_window) = parent_window.window() {
         live(nwid).unfocus_widgets(parent_window);
     }
+}
+
+/// `NWidgetViewport::InitializeViewport`. `focus` is the vehicle to follow, or the tile to show.
+///
+/// # Safety
+/// `nwid` is a live widget, and `w` a live window.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live objects")]
+pub unsafe extern "C" fn openttd_rust_nwidget_initialize_viewport(
+    nwid: *mut WidgetRecord,
+    w: NativeWindow,
+    follows_vehicle: bool,
+    focus: u32,
+    zoom: ZoomLevel,
+) {
+    let w = w.window().expect("a live window");
+    let focus = if follows_vehicle {
+        ViewportFocus::Vehicle(VehicleID::from_base(focus))
+    } else {
+        ViewportFocus::Tile(TileIndex::from_base(focus))
+    };
+    live(nwid).initialize_viewport(w, focus, zoom);
 }
 
 /// `NWidgetViewport::UpdateViewportCoordinates`.

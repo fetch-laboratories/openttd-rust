@@ -313,7 +313,7 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
         let start_stop = crate::window_func::testing::Effect::SetWindowWidgetDirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from_base(17),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
+            crate::widgets::WID_VV_START_STOP,
         );
         assert_eq!(
             crate::window_func::testing::take(),

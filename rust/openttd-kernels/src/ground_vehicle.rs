@@ -894,8 +894,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
             crate::window_func::set_window_widget_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                 crate::window_type::WindowNumber::from(v.index()),
-                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
-                    .to_underlying(),
+                crate::widgets::WID_VV_START_STOP,
             );
         }
 
@@ -1335,7 +1334,7 @@ pub(crate) fn set_last_speed_owned(v: VehicleRef, o: Owner) {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from(v.index()),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
+            crate::widgets::WID_VV_START_STOP,
         );
         write_field!(o.state, cache.last_speed, v.cur_speed());
     }

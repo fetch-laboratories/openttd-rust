@@ -45,6 +45,7 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_draw(OpenTTDNWidget *nwid, const Ope
 void OPENTTD_RUST_CALL openttd_rust_nwidget_fill_widget_lookup(OpenTTDNWidget *nwid, WidgetLookup *widget_lookup);
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_get_widget_from_pos(OpenTTDNWidget *nwid, int32_t x, int32_t y);
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_get_widget_of_type(OpenTTDNWidget *nwid, WidgetType tp);
+void OPENTTD_RUST_CALL openttd_rust_nwidget_initialize_viewport(OpenTTDNWidget *nwid, Window *w, bool follows_vehicle, uint32_t focus, int8_t zoom);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_leaf_button_hit(OpenTTDNWidget *nwid, const Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_leaf_invalidate_dimension_cache();
 void OPENTTD_RUST_CALL openttd_rust_nwidget_matrix_set_clicked(OpenTTDNWidget *nwid, int32_t clicked);

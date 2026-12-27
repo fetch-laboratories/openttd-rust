@@ -5,7 +5,8 @@ tools/oracle-recipes/ that turns it into an original-only capture program, the
 pinned bodies it includes, and the conversion of its printed stream into the
 committed oracle. The program is built at -O0 and at -O2 -DNDEBUG against the
 pinned sources only; both streams must match before conversion. No candidate
-header, archive or library is compiled or linked.
+header, archive or library is compiled or linked. The recipe `window_descs` builds nothing:
+gdb reads the descriptions of windows from the reference build.
 
     python3 tools/oracle-capture.py [name ...]
 
@@ -16,6 +17,7 @@ that changes an oracle, a recipe or the pin reruns it for the oracles it touches
 import argparse
 import importlib.util
 import itertools
+import os
 import re
 import subprocess
 import sys
@@ -371,6 +373,9 @@ class Recipe:
     # The retired Python driver as `commit:path`: its CASES and scenario() drive the
     # program as two endpoint processes and print `<case> <result>` for each call.
     driver: str | None = None
+    # A script of tools/oracle-recipes/ that gdb runs on the reference build, in place of a
+    # program: it reads what the original holds when `main` begins.
+    debugger: str | None = None
 
 
 RECIPE: dict[str, Recipe] = {
@@ -995,6 +1000,12 @@ RECIPE: dict[str, Recipe] = {
             ),
         ),
     ),
+    "window_descs": Recipe(
+        oracle="window/desc-oracle.txt",
+        fixture=None,
+        convert=list,
+        debugger="window_descs.py",
+    ),
 }
 
 
@@ -1061,9 +1072,25 @@ def driven(recipe: Recipe, binary: Path, out: Path) -> str:
     )
 
 
-def capture(name: str) -> bool:
-    recipe = RECIPE[name]
-    out = probe.output(f"oracle-capture/{name}")
+def debugged(script: str, out: Path) -> str:
+    """What a gdb script prints of the reference build."""
+    captured = out / "printed.txt"
+    captured.unlink(missing_ok=True)
+    with migration.reference_lock(shared=True):
+        subprocess.run(
+            [
+                *("gdb", "-batch", "-nx", "-x", str(RECIPES / script)),
+                str(migration.REFERENCE_BUILD / "openttd"),
+            ],
+            env={**os.environ, "OPENTTD_CAPTURED": str(captured)},
+            stdout=subprocess.DEVNULL,
+            check=True,
+        )
+    return captured.read_text()
+
+
+def compiled(name: str, recipe: Recipe, out: Path) -> list[str]:
+    """What the recipe's program prints at each level of optimization."""
     source = program(name, recipe, out)
     printed = []
     for level in (["-O0"], ["-O2", "-DNDEBUG"]):
@@ -1085,7 +1112,17 @@ def capture(name: str) -> bool:
             printed.append(subprocess.check_output([str(binary)], text=True))
         else:
             printed.append(driven(recipe, binary, out))
-    if printed[0] != printed[1]:
+    return printed
+
+
+def capture(name: str) -> bool:
+    recipe = RECIPE[name]
+    out = probe.output(f"oracle-capture/{name}")
+    if recipe.debugger is not None:
+        printed = [debugged(recipe.debugger, out)]
+    else:
+        printed = compiled(name, recipe, out)
+    if printed[0] != printed[-1]:
         print(f"{name}: -O0 and -O2 streams differ", file=sys.stderr)
         return False
     oracle = KERNELS / recipe.oracle

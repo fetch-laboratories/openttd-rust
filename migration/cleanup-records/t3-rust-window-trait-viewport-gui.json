@@ -1,0 +1,119 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/window/rust_window.rs | struct WindowCell | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "rust_window::WindowCell",
+    "source_contract": "The members of the original's window classes that are lists, strings and filters, which callbacks change while others of the same window run.",
+    "existing_alternatives": "Leaving it out: the guide for the window owners in this module describes it, and PR 5b and the owners would each add it.",
+    "reason": "The extra viewport has no such member. The unit tests of nested callbacks, of every refused call and of a closed window's data use it. The first window with a list makes the expectation fail, which removes it.",
+    "retiring_owner": "#1507 PR 5b (the sign list)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/window/rust_window.rs | impl<T> WindowCell<T> | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "rust_window::WindowCell",
+    "source_contract": "The members of the original's window classes that are lists, strings and filters, which callbacks change while others of the same window run.",
+    "existing_alternatives": "Leaving it out: the guide for the window owners in this module describes it, and PR 5b and the owners would each add it.",
+    "reason": "The extra viewport has no such member. The unit tests of nested callbacks, of every refused call and of a closed window's data use it. The first window with a list makes the expectation fail, which removes it.",
+    "retiring_owner": "#1507 PR 5b (the sign list)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/window/rust_window.rs | fn allocate_window_desc_front | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "rust_window::allocate_window_desc_front",
+    "source_contract": "`AllocateWindowDescFront` (src/window_gui.h).",
+    "existing_alternatives": "Leaving it out: the guide for the window owners in this module describes it, and PR 5b and the owners would each add it.",
+    "reason": "The original opens each extra viewport with `new`, not through this function. The sign list is the first Rust window that uses it.",
+    "retiring_owner": "#1507 PR 5b (the sign list)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/widget/part_functions.rs | fn nwidget_function | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "part_functions::nwidget_function",
+    "source_contract": "`NWidgetFunction` (src/widget_type.h), the last of the 28 functions that make widget parts.",
+    "existing_alternatives": "Leaving it out: each owner of one of the 34 descriptions with such a part would add it, with its member of the union and its arm of the parser.",
+    "reason": "The extra viewport has no such part. Its function returns a widget of Rust, which the slot for the C++ functions cannot.",
+    "retiring_owner": "#1509 and #1513 (toolbars and pickers)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | window::rust_window::Services.delete_window": 1,
+      "rust/expanded.rs | window::rust_window::Services.new_rust_window": 1,
+      "rust/expanded.rs | window::rust_window::Services.new_viewport_data": 1
+    },
+    "reason": "Making and deleting the C++ object around a window that is Rust, through which C++ code calls it as a Window *, and making a ViewportData, whose member `overlay` is C++.",
+    "existing_alternatives": "Rust memory without a C++ object: a virtual call through a Window * would read a vtable that is not there. A viewport made by Rust: `delete viewport` in ~Window could not free it, nor end `overlay`.",
+    "retirement_condition": "The first two with the last C++ window; the third when `overlay` is Rust.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows); #1516 (new_viewport_data)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_nwidget_initialize_viewport": 1,
+      "rust/expanded.rs | openttd_rust_rust_window_bind": 1,
+      "rust/expanded.rs | openttd_rust_show_extra_viewport_window": 1,
+      "rust/expanded.rs | openttd_rust_show_extra_viewport_window_for_tile_under_cursor": 1,
+      "rust/expanded.rs | openttd_rust_zoom_in_or_out_to_cursor_window": 1
+    },
+    "reason": "The functions of viewport_gui.cpp and main_gui.cpp that C++ windows call, each under one inline face with the original's name; the viewport of a window, which C++ windows still initialize; and the binding of the new table. openttd_rust_initialize_viewport and openttd_rust_get_tile_zoom_center_window go.",
+    "existing_alternatives": "None: the bodies are Rust, and 15 C++ files open an extra viewport.",
+    "retirement_condition": "Each export with its last C++ caller; the binding with the table.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows); #1509 (main_gui.cpp and toolbar_gui.cpp)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-window.h": 1,
+      "abi-record-window_desc.h": 6,
+      "abi-table-rust_window.h": 9
+    },
+    "reason": "The generated declarations of the window's pointer to the data of a Rust window, of a description with its place in the original for the tests, and of the table above.",
+    "existing_alternatives": "A second list of descriptions in the C++ test.",
+    "retirement_condition": "With the last C++ window and test_window_desc.cpp.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows)"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-rust_window.inc": 1,
+      "generated/abi-layout-window_desc.inc": 1,
+      "generated/abi-visit-OpenTTDRustWindowServices.hpp": 7
+    },
+    "reason": "The generated layout checks and the completeness check of the table and the record above.",
+    "existing_alternatives": "None: the generator writes them for every table and record.",
+    "retirement_condition": "With the table and the record.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/test_window_desc.cpp": 9
+    },
+    "reason": "The original's tests of window descriptions now read those of both languages through one entry type, and one new case requires all of them together (163, or 159 in a build without bootstrap_gui.cpp's four).",
+    "existing_alternatives": "Rust tests alone: they cannot see the C++ descriptions, which register themselves when the program starts.",
+    "retirement_condition": "With the last C++ window description.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows)"
+  }
+]

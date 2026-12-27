@@ -86,12 +86,21 @@ impl Session {
         let event = self.player.poll().unwrap_or_else(|message| stop(message));
         if let Some(step) = self.player.step.filter(|_| self.player.step != before) {
             self.write(&step_start(self.player.round, step));
+            openttd_gui_input_step(step);
         }
         if let Some(event) = &event {
             KEYBOARD.follow(event);
         }
         event
     }
+}
+
+/// Where a debugger stops the game as a step begins (`gui_where.py`).
+#[expect(unsafe_code, reason = "a debugger finds it by its name")]
+#[inline(never)]
+#[unsafe(no_mangle)]
+extern "C" fn openttd_gui_input_step(step: u32) {
+    std::hint::black_box(step);
 }
 
 /// A `struct timespec`.

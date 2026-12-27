@@ -33,7 +33,7 @@ fn is_attribute_widget_part_type(tp: WidgetType) -> bool {
 }
 
 /// `IsContainerWidgetType`: test if [`WidgetType`] is a container widget.
-pub(super) fn is_container_widget_type(tp: WidgetType) -> bool {
+pub(crate) fn is_container_widget_type(tp: WidgetType) -> bool {
     matches!(
         tp,
         WidgetType::NWID_HORIZONTAL
@@ -228,6 +228,8 @@ fn make_nwidget(nwid: &NWidgetPart) -> Option<WidgetRef> {
         }
 
         WidgetType::WPT_FUNCTION => return make_function_widget(nwid),
+        // SAFETY: `nwidget_function` stores this one.
+        WidgetType::WPT_FUNCTION_RUST => return unsafe { nwid.u.rust_func_ptr }(),
 
         _ => {
             native_assert!(
