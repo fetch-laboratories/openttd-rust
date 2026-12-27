@@ -49,10 +49,10 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/content_protocol-console.cpp": 73,
-      "tools/simulation/resolver-order.hpp": 17
+      "tools/simulation/content_protocol-console.cpp": 91,
+      "tools/simulation/resolver-order.hpp": 19
     },
-    "reason": "The operations of content-protocol that drive the game list and discovery (add, remove, query, search, rescan) and print an entry with every field, and the wrapper of sendto that keeps every datagram on this machine. No scenario reached this code before.",
+    "reason": "The operations of content-protocol that drive the game list and discovery (add, remove, query, search, an expired search, rescan) and print an entry with every field, and the wrapper of sendto that keeps every datagram on this machine. No scenario reached this code before.",
     "existing_alternatives": "None: the game list has no console command, and a search uses the machine's real broadcast addresses.",
     "retirement_condition": "When the harness no longer runs the original beside the port.",
     "retiring_owner": "#736"
