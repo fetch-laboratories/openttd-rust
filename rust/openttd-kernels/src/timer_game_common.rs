@@ -928,6 +928,7 @@ pub(crate) mod testing {
         // SAFETY: The module's contract, in the one thread of the test's process.
         let timers = unsafe { &*set.get() }.iter();
         timers
+            // SAFETY: As above: a registered timer's period lives.
             .map(|timer| unsafe { timer.period.read() })
             .map(|period| (period.trigger, period.priority))
             .collect()

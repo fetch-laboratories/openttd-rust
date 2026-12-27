@@ -328,7 +328,7 @@ crate::abi::service_table! {
         /// The engine table, for `SetYearEngineAgingStops`.
         pub(crate) engines: *const crate::engine::Services,
         /// The finance table, for `_networking`.
-        pub(crate) finance: &'static crate::company::FinanceServices,
+        pub(crate) finance: &'static crate::company::FinanceServices = &crate::test_tables::FINANCE,
         /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
         pub(crate) game_loop_pause: extern "C" fn(),
         /// The generic callbacks' table.

@@ -160,32 +160,51 @@ fn register_simulation_timers(s: &'static Services) {
     economy(Trigger::MONTH, Priority::COMPANY, |s| {
         crate::company::economy_companies_monthly(s.company());
     });
-    // SAFETY, of each block below: the module's contract of `session.rs`: a clock's `Elapsed` calls
-    // the body under the game-state mutex, and the tables live for the process.
-    economy(Trigger::DAY, Priority::DISASTER, |s| unsafe {
-        crate::disaster::economy_disaster_daily(s.disaster);
+    // A clock's `Elapsed` calls each body under the game-state mutex, and the tables live for the
+    // process: the contract of `session.rs`.
+    economy(Trigger::DAY, Priority::DISASTER, |s| {
+        // SAFETY: The contract above.
+        unsafe {
+            crate::disaster::economy_disaster_daily(s.disaster);
+        }
     });
-    economy(Trigger::DAY, Priority::INDUSTRY, |s| unsafe {
-        crate::industry::economy_industries_daily(s.industry());
+    economy(Trigger::DAY, Priority::INDUSTRY, |s| {
+        // SAFETY: The contract above.
+        unsafe {
+            crate::industry::economy_industries_daily(s.industry());
+        }
     });
-    economy(Trigger::MONTH, Priority::INDUSTRY, |s| unsafe {
-        crate::industry::economy_industries_monthly(s.industry());
+    economy(Trigger::MONTH, Priority::INDUSTRY, |s| {
+        // SAFETY: The contract above.
+        unsafe {
+            crate::industry::economy_industries_monthly(s.industry());
+        }
     });
-    economy(Trigger::MONTH, Priority::STATION, |s| unsafe {
-        crate::station_service::station_monthly_loop(&*s.station);
+    economy(Trigger::MONTH, Priority::STATION, |s| {
+        // SAFETY: The contract above.
+        unsafe {
+            crate::station_service::station_monthly_loop(&*s.station);
+        }
     });
     economy(Trigger::MONTH, Priority::SUBSIDY, |s| {
         let mut cargo = [0; CargoType::NUM_CARGO.base() as usize];
+        // SAFETY: The contract above.
         let subsidy = unsafe { &*s.subsidy };
         subsidy.monthly(crate::subsidy::Cargo {
             data: cargo.as_mut_ptr(),
         });
     });
-    economy(Trigger::MONTH, Priority::TOWN, |s| unsafe {
-        crate::town::economy_towns_monthly(s.town, s.shared, economy_month());
+    economy(Trigger::MONTH, Priority::TOWN, |s| {
+        // SAFETY: The contract above.
+        unsafe {
+            crate::town::economy_towns_monthly(s.town, s.shared, economy_month());
+        }
     });
-    economy(Trigger::YEAR, Priority::TOWN, |s| unsafe {
-        crate::town::house::economy_towns_yearly(s.town, s.shared);
+    economy(Trigger::YEAR, Priority::TOWN, |s| {
+        // SAFETY: The contract above.
+        unsafe {
+            crate::town::house::economy_towns_yearly(s.town, s.shared);
+        }
     });
     economy(Trigger::YEAR, Priority::VEHICLE, |s| {
         crate::vehicle::lifecycle::economy_vehicles_yearly(s.shared().vehicles());

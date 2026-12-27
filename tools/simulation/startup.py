@@ -168,6 +168,8 @@ class Case:
     save: bool = True
     writes: bool = True
     drawn: bool = False
+    # Whether it ends at the title screen, which moves its camera by the time of day.
+    at_title: bool = False
     autosave_on_exit: bool = True
     # The files that a build brings along and this case takes away.
     without: tuple[str, ...] = ()
@@ -176,8 +178,13 @@ class Case:
 
 
 def runs(name: str, *options: str, prints: tuple[str, ...] = ()) -> Case:
-    """A start that reaches the title screen, the editor or a game, and ends by itself."""
+    """A start that reaches the editor or a game, and ends by itself."""
     return Case(name, (*QUIET, *options), prints)
+
+
+def titled(name: str, *options: str, prints: tuple[str, ...] = ()) -> Case:
+    """A start that ends at the title screen."""
+    return Case(name, (*QUIET, *options), prints, at_title=True)
 
 
 def fails(name: str, *options: str, prints: str, without: tuple[str, ...] = ()) -> Case:
@@ -192,7 +199,7 @@ CASES = (
     fails("unknown-option", "-z", prints=HELP),
     fails("missing-value", "-t", prints=HELP),
     fails("extra-argument", "-x", "more", prints=HELP),
-    runs(
+    titled(
         "bad-values",
         *("-r", "640x", "-t", "abc", "-G", "5x", "-d", "nosuch=1", "-p", "secret"),
         prints=(
@@ -202,7 +209,7 @@ CASES = (
             "nosuch",
         ),
     ),
-    runs("resolution", "-r", "800x600"),
+    titled("resolution", "-r", "800x600"),
     runs("seed-after-game", "-t", "1965", *SEEDED),
     runs("seed-before-game", "-G", "5", "-t", NONE, "-g"),
     replace(runs("no-seed", "-G", NONE, "-g"), drawn=True),
@@ -213,16 +220,16 @@ CASES = (
     runs("heightmap", "-G", "5", "-g", HEIGHTMAP),
     runs("editor-then-heightmap", "-e", "-G", "5", "-g", HEIGHTMAP),
     runs("heightmap-then-editor", "-G", "5", "-g", HEIGHTMAP, "-e"),
-    runs("unknown-kind", "-g", "nosuch.txt"),
-    runs("missing-save", "-g", "nosuch.sav"),
+    titled("unknown-kind", "-g", "nosuch.txt"),
+    titled("missing-save", "-g", "nosuch.sav"),
     runs("scans-newgrfs", *SEEDED),
     runs("skips-newgrfs", "-Q", *SEEDED),
     runs("disables-newgrfs", "-QQ", *SEEDED),
-    runs("known-music", "-M", "NoMusic"),
-    runs("unknown-sets", "-I", "nosuch", "-S", "nosuch", "-M", "nosuch"),
-    replace(runs("keeps-configuration", "-x"), writes=False),
+    titled("known-music", "-M", "NoMusic"),
+    titled("unknown-sets", "-I", "nosuch", "-S", "nosuch", "-M", "nosuch"),
+    replace(titled("keeps-configuration", "-x"), writes=False),
     # A later option wins over what `-D` sets.
-    Case("server-without-its-driver", ("-D", "127.0.0.1", VIDEO)),
+    Case("server-without-its-driver", ("-D", "127.0.0.1", VIDEO), at_title=True),
     fails("unknown-blitter", "-b", "nosuch", prints="requested blitter 'nosuch'"),
     fails("unknown-video-driver", "-v", "nosuch", prints="No such video driver"),
     fails("unknown-sound-driver", VIDEO, "-s", "nosuch", prints="No such sound driver"),
@@ -425,7 +432,12 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
     ]
     if case.save and not case.drawn and not problems:
         saves = {role: run / EXIT_SAVE for role, run in runs.items()}
-        if differences := core.compare_pair(saves):
+        differences = [
+            difference
+            for difference in core.compare_pair(saves)
+            if not (case.at_title and difference["chunk"] == "VIEW")
+        ]
+        if differences:
             problems.append(f"the exit save differs: {differences[:3]}")
     lines = len(reference.stdout) + len(reference.stderr) + len(reference.log)
     return lines, [f"{case.name}: {problem}" for problem in problems]
