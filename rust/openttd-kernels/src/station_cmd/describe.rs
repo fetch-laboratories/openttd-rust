@@ -81,15 +81,11 @@ fn fill_tile_desc_airport(tile: TileIndex, r#as: *const AirportSpec, td: &mut Ti
     td.airport_tile_name = read_field!(ats, name);
 
     // SAFETY: Specs of the live tables, which nothing writes during the call.
-    let (as_has_file, ats_has_file) = unsafe {
-        (
-            (*r#as).grf_prop.has_grf_file(),
-            (*ats).grf_prop.has_grf_file(),
-        )
-    };
-    if as_has_file {
+    let [airport_has_file, tile_has_file] =
+        unsafe { [&(*r#as).grf_prop, &(*ats).grf_prop] }.map(|grf_prop| grf_prop.has_grf_file());
+    if airport_has_file {
         td.set_grf(read_field!(r#as, grf_prop.props.grfid));
-    } else if ats_has_file {
+    } else if tile_has_file {
         td.set_grf(read_field!(ats, grf_prop.props.grfid));
     }
 }

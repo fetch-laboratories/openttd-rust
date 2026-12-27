@@ -53,6 +53,17 @@ const ROAD: RoadType = RoadType::ROADTYPE_ROAD;
 const TRAM: RoadType = RoadType::ROADTYPE_TRAM;
 const NONE: RoadType = RoadType::INVALID_ROADTYPE;
 const GRFID: u32 = 0x4142_4344;
+/// The names that the configs of `GRFID` and `TILE_GRFID` have.
+const FILE_NAME: Option<&[u8]> = Some(b"grf-41424344");
+const TILE_GRFID: u32 = 0x5152_5354;
+const TILE_FILE_NAME: Option<&[u8]> = Some(b"grf-51525354");
+const ROADS: StringID = text::STR_LAND_AREA_INFORMATION_ROAD_OWNER;
+const TRAMS: StringID = text::STR_LAND_AREA_INFORMATION_TRAM_OWNER;
+/// The date of construction in the tests, and the names that they give to specs.
+const DATE: CalendarDate = CalendarDate::from_base(1234);
+const fn name(id: u32) -> StringID {
+    StringID::from_base(id)
+}
 /// The label that the land information window gives the first owner.
 const LABEL: StringID = text::STR_LAND_AREA_INFORMATION_OWNER;
 
@@ -404,18 +415,12 @@ fn speed_limits_of_bridges_and_depots() {
 }
 
 /// A road with several owners names those of its rail, road and tram from the first place on, and a
-/// road with one names that. A bridge and a drive-through stop keep the tile's owner first, and
-/// name both others behind it if one of them is another; a stop that is no drive-through one names
-/// its own alone.
+/// road with one names that.
 #[test]
-#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
-fn owners_of_roads_bridges_and_stops() {
+fn owners_of_roads() {
     const RAIL: StringID = text::STR_LAND_AREA_INFORMATION_RAIL_OWNER;
-    const ROADS: StringID = text::STR_LAND_AREA_INFORMATION_ROAD_OWNER;
-    const TRAMS: StringID = text::STR_LAND_AREA_INFORMATION_TRAM_OWNER;
     isolate_test!(isolate_test_record);
-    let mut game = Game::new();
-    game.stations.add(STATION, |_| {});
+    let game = Game::new();
 
     for (road, tram, rail, expected) in [
         (Some(OWN), Some(OWN), OWN, vec![(LABEL, OWN)]),
@@ -487,7 +492,17 @@ fn owners_of_roads_bridges_and_stops() {
         });
         assert_eq!((td.str, owners(&td)), (string, expected));
     }
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}
 
+/// A bridge and a drive-through stop keep the owner of the tile first, and name those of the road
+/// and the tramway after it when one of them is another. A stop at the end of a road names only
+/// the owner of the tile.
+#[test]
+fn owners_of_bridges_and_stops() {
+    isolate_test!(isolate_test_record);
+    let mut game = Game::new();
+    game.stations.add(STATION, |_| {});
     for (road, tram, expected) in [
         (OWN, OWN, vec![(LABEL, OWN)]),
         (OWN, OTHER, vec![(LABEL, OWN), (ROADS, OWN), (TRAMS, OTHER)]),
@@ -553,23 +568,15 @@ fn owners_of_roads_bridges_and_stops() {
 }
 
 /// A custom rail station names its class, its type and the file, on a station and on a waypoint,
-/// whose rail type counts too. An airport names its class and itself, and its file wins over the
-/// file of the tile. An industry and an object name their file, and an oil rig that of its
-/// industry, whose owner it takes.
+/// whose rail type counts too.
 #[test]
-#[expect(unsafe_code, reason = "changes specs that nothing else reaches")]
-#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
-fn names_of_files_and_classes() {
-    use crate::base_station_base::{SpecMapping, set_build_date, set_industry, speclist};
-    use crate::newgrf_airport::AirportClass;
+#[expect(unsafe_code, reason = "changes a spec that nothing else reaches")]
+fn names_of_custom_stations() {
+    use crate::base_station_base::{SpecMapping, set_build_date, speclist};
     use crate::newgrf_station::{StationClass, StationClassID, StationSpec};
-    const FILE_NAME: Option<&[u8]> = Some(b"grf-41424344");
-    const TILE_FILE_NAME: Option<&[u8]> = Some(b"grf-51525354");
-    let name = StringID::from_base;
     isolate_test!(isolate_test_record);
     let mut game = Game::new();
-    let (file, tile_file) = (add_file(GRFID), add_file(0x5152_5354));
-    let date = CalendarDate::from_base(1234);
+    let file = add_file(GRFID);
 
     StationClass::reset();
     let class = StationClass::allocate(77, StationClassID::STAT_CLASS_MAX);
@@ -578,29 +585,16 @@ fn names_of_files_and_classes() {
     spec.class_index = class;
     spec.name = name(502);
     let spec = Box::into_raw(Box::new(spec));
-    let _airports = crate::newgrf_airport::fixture::Specs::install();
-    let industries = TestIndustries::new();
-    let industry = industries.add_at(9, |i| {
-        i.r#type = IndustryType::from_base(5);
-        i.owner = THIRD;
-    });
-    let st = game.stations.add(STATION, |st| {
-        set_build_date(st, date);
-        set_industry(st, industry);
+    game.stations.add(STATION, |st| {
+        set_build_date(st, DATE);
         speclist(st).push(SpecMapping::NONE);
         speclist(st).push(SpecMapping {
             spec,
             ..SpecMapping::NONE
         });
-        Airport::set_area(st, crate::tilearea::TileArea::new(TILE, 1, 1));
-        Airport::set_type(st, 4);
-        Airport::set_rotation(st, Direction::DIR_N);
     });
-    assert!(!st.is_null());
-
     let rail = crate::rail::get_rail_type_info(RailType::RAILTYPE_RAIL);
     rail.set_max_speed(123);
-    // SAFETY (each block): The test's own specs, of which no reference is held at any call.
     for with_file in [false, true] {
         if with_file {
             // SAFETY: The test's own spec, which no reference borrows.
@@ -621,7 +615,7 @@ fn names_of_files_and_classes() {
             });
             assert_eq!((td.station_class, td.station_name), (name(501), name(502)));
             assert_eq!((td.railtype, td.rail_speed), (rail.name(), 123));
-            assert_eq!((td.build_date, owners(&td)), (date, vec![(LABEL, OTHER)]));
+            assert_eq!((td.build_date, owners(&td)), (DATE, vec![(LABEL, OTHER)]));
             assert_eq!(grf(&td), FILE_NAME.filter(|_| with_file));
             assert_eq!(
                 td.str,
@@ -633,6 +627,23 @@ fn names_of_files_and_classes() {
             );
         }
     }
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}
+
+/// An airport names its class, itself and its tile, and its file wins over the file of the tile.
+#[test]
+#[expect(unsafe_code, reason = "changes specs that nothing else reaches")]
+fn names_of_airports() {
+    use crate::newgrf_airport::AirportClass;
+    isolate_test!(isolate_test_record);
+    let mut game = Game::new();
+    let (file, tile_file) = (add_file(GRFID), add_file(TILE_GRFID));
+    let _airports = crate::newgrf_airport::fixture::Specs::install();
+    game.stations.add(STATION, |st| {
+        Airport::set_area(st, crate::tilearea::TileArea::new(TILE, 1, 1));
+        Airport::set_type(st, 4);
+        Airport::set_rotation(st, Direction::DIR_N);
+    });
 
     AirportClass::reset();
     let r#as = AirportSpec::get(4);
@@ -666,6 +677,27 @@ fn names_of_files_and_classes() {
         assert_eq!(grf(&td), expected);
         assert_eq!(td.str, text::STR_LAI_STATION_DESCRIPTION_AIRPORT);
     }
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}
+
+/// An industry and an object name their file, and an oil rig that of its industry, whose owner it
+/// takes.
+#[test]
+#[expect(unsafe_code, reason = "changes specs that nothing else reaches")]
+fn names_of_files_of_industries_and_objects() {
+    use crate::base_station_base::{set_build_date, set_industry};
+    isolate_test!(isolate_test_record);
+    let mut game = Game::new();
+    let file = add_file(GRFID);
+    let industries = TestIndustries::new();
+    let industry = industries.add_at(9, |i| {
+        i.r#type = IndustryType::from_base(5);
+        i.owner = THIRD;
+    });
+    game.stations.add(STATION, |st| {
+        set_build_date(st, DATE);
+        set_industry(st, industry);
+    });
 
     // SAFETY: The leaked file.
     let file = unsafe { crate::newgrf::GRFFileRef::of(game.map.shared(), file) };
@@ -677,7 +709,7 @@ fn names_of_files_and_classes() {
     }
     let td = game.describe(|w| w.make_oilrig(TILE, STATION, WaterClass::Sea));
     assert_eq!((td.str, owners(&td)), (name(701), vec![(LABEL, THIRD)]));
-    assert_eq!((td.build_date, grf(&td)), (date, FILE_NAME));
+    assert_eq!((td.build_date, grf(&td)), (DATE, FILE_NAME));
     for completed in [true, false] {
         let td = game.describe(|w| {
             let gfx = IndustryGfx::from_base(0);
@@ -700,7 +732,7 @@ fn names_of_files_and_classes() {
     let objects = TestObjects::new();
     let o = objects.add(|o| {
         o.r#type = ObjectType::OBJECT_LIGHTHOUSE;
-        o.build_date = date;
+        o.build_date = DATE;
     });
     let spec = crate::newgrf_object::ObjectSpec::get(ObjectType::OBJECT_LIGHTHOUSE).cast_mut();
     for given in [None, Some(file)] {
@@ -708,23 +740,19 @@ fn names_of_files_and_classes() {
         unsafe { (*spec).grf_prop.set_grf_file(given) };
         let td = game.describe(|w| w.make_object(TILE, OTHER, o.index(), WaterClass::Invalid, 0));
         assert_eq!(td.str, text::STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE);
-        assert_eq!((td.build_date, owners(&td)), (date, vec![(LABEL, OTHER)]));
+        assert_eq!((td.build_date, owners(&td)), (DATE, vec![(LABEL, OTHER)]));
         assert_eq!(grf(&td), FILE_NAME.filter(|_| given.is_some()));
     }
     assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
-/// A click opens the window of a depot of trains, road vehicles and ships, the first tile of a
-/// hangar's number, a station, a waypoint, an industry and the company of a headquarters. Rail,
-/// road, water and objects without one of these, and the other types, do nothing.
+/// A click opens the window of a depot of trains, road vehicles and ships, of an industry and of
+/// the company of a headquarters. Rail, road, water and objects without one of these, and the
+/// other types, do nothing.
 #[test]
-#[expect(unsafe_code, reason = "changes a spec that nothing else reaches")]
-#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
-fn clicks_open_the_window_of_the_tile() {
+fn clicks_open_depots_industries_and_companies() {
     isolate_test!(isolate_test_record);
-    let mut game = Game::new();
-    let _airports = crate::newgrf_airport::fixture::Specs::install();
-    crate::newgrf_airport::AirportClass::reset();
+    let game = Game::new();
     let depot = |tile: TileIndex, r#type| (vec![("depot", tile.base(), Some(r#type))], true);
     let nothing = (vec![], false);
     let (rail, id) = (RailType::RAILTYPE_RAIL, DepotID::from_base(0));
@@ -784,6 +812,24 @@ fn clicks_open_the_window_of_the_tile() {
         assert_eq!(click, expected);
     }
 
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}
+
+/// A click on a hangar opens the first tile of the hangar's number, and one on another tile of an
+/// airport, on a station and on a waypoint the window of each.
+#[test]
+#[expect(unsafe_code, reason = "changes a spec that nothing else reaches")]
+fn clicks_open_hangars_stations_and_waypoints() {
+    isolate_test!(isolate_test_record);
+    let mut game = Game::new();
+    let _airports = crate::newgrf_airport::fixture::Specs::install();
+    crate::newgrf_airport::AirportClass::reset();
+    let hangar_at = |x: u32| {
+        let tile = TILE.base() - x;
+        (vec![("depot", tile, Some(VehicleType::VEH_AIRCRAFT))], true)
+    };
+    let rail = RailType::RAILTYPE_RAIL;
+
     // An airport of three by one tiles: the first and the last are the hangar 0, the second none.
     let hangar = |x| HangarTileTable {
         ti: TileIndexDiffC { x, y: 0 },
@@ -809,17 +855,7 @@ fn clicks_open_the_window_of_the_tile() {
         }
     };
     let station = (vec![("station", 3, None)], true);
-    for (place, expected) in [
-        (0, depot(TILE, VehicleType::VEH_AIRCRAFT)),
-        (1, station.clone()),
-        (
-            2,
-            depot(
-                TileIndex::from_base(TILE.base() - 2),
-                VehicleType::VEH_AIRCRAFT,
-            ),
-        ),
-    ] {
+    for (place, expected) in [(0, hangar_at(0)), (1, station.clone()), (2, hangar_at(2))] {
         game.stations.add(STATION, airport(place));
         let click = game.click(|w| w.make_airport(TILE, OWN, STATION, 0, WaterClass::Invalid));
         assert_eq!(click, expected);
@@ -847,49 +883,72 @@ thread_local! {
     static ASKED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The text that the specification of [`install_houses`] names a house by.
+const PLAIN: StringID = StringID::from_base(801);
+
+/// The group of every house: it answers the callback for its name with [`ANSWER`].
+#[expect(unsafe_code, reason = "reads the evaluating record")]
+extern "C" fn answer(
+    _: *const crate::newgrf_spritegroup::SpriteGroup,
+    ro: *mut crate::newgrf_spritegroup::ResolverObject,
+) -> crate::newgrf_spritegroup::ResultValue {
+    // SAFETY: The evaluator passes its live record.
+    let ro = unsafe { &*ro };
+    assert_eq!(
+        ro.callback,
+        crate::newgrf_callbacks::CallbackID::CBID_HOUSE_CUSTOM_NAME
+    );
+    ASKED.with_borrow_mut(|asked| asked.push(ro.callback_param1));
+    let (answer, register) = ANSWER.get();
+    crate::newgrf_spritegroup::set_register(0x100, register);
+    if answer == crate::newgrf_callbacks::CALLBACK_FAILED {
+        crate::newgrf_spritegroup::ResolverResult::Monostate.into()
+    } else {
+        crate::newgrf_spritegroup::ResolverResult::CallbackResult(answer).into()
+    }
+}
+extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+    leak(crate::newgrf_spritegroup::native_table(answer))
+}
+
+/// Specifications of houses, all alike, from the file `GRFID` or from none.
+#[expect(unsafe_code, reason = "a handle over a leaked file")]
+fn install_houses(
+    shared: &crate::services::Services,
+    with_file: bool,
+) -> crate::house::fixture::Specs {
+    let mut spec = crate::house::HouseSpec::EMPTY;
+    spec.building_name = PLAIN;
+    spec.grf_prop.set_sprite_group(
+        crate::newgrf_commons::StandardSpriteGroup::Default,
+        crate::newgrf_spritegroup::native_group(),
+    );
+    if with_file {
+        let mut file = GRFFile::new();
+        file.grfid = GRFID;
+        file.grf_version = 8;
+        // SAFETY: The leaked file.
+        let file = unsafe { crate::newgrf::GRFFileRef::of(shared, leak(file)) };
+        spec.grf_prop.props.set_grf_file(Some(file));
+    }
+    crate::house::fixture::Specs::install(vec![spec; 110])
+}
+
 /// The name of a house comes from its callback, which runs once, also without a file: 0x400 and a
 /// failure keep the specification's name, and so does a text that the file does not have; 0x40F
 /// takes the number of the text from register 0x100; any other result from 0x401 on is reported.
 /// A house under construction has the name as the parameter of its text.
 #[test]
-#[expect(
-    unsafe_code,
-    reason = "reads the evaluating record; a handle over a leaked file"
-)]
-#[expect(clippy::too_many_lines, reason = "one block for each kind of tile")]
 fn names_of_houses() {
-    use crate::house::HouseSpec;
     use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
-    use crate::newgrf_commons::StandardSpriteGroup;
     use crate::newgrf_commons::callback_tests::{reports, with_config};
-    use crate::newgrf_spritegroup as group;
     use crate::newgrf_text::{AddGRFString, add_grf_string};
     use crate::newgrf_text_type::GRFStringID;
     use crate::town::resolver::ResolverServices;
     use crate::town_map::MakeHouseTile;
     const CUSTOM_NAME: CallbackID = CallbackID::CBID_HOUSE_CUSTOM_NAME;
     const HOUSE: u16 = 3;
-    const PLAIN: StringID = StringID::from_base(801);
 
-    extern "C" fn answer(
-        _: *const group::SpriteGroup,
-        ro: *mut group::ResolverObject,
-    ) -> group::ResultValue {
-        // SAFETY: The evaluator passes its live record.
-        let ro = unsafe { &*ro };
-        assert_eq!(ro.callback, CUSTOM_NAME);
-        ASKED.with_borrow_mut(|asked| asked.push(ro.callback_param1));
-        let (answer, register) = ANSWER.get();
-        group::set_register(0x100, register);
-        if answer == CALLBACK_FAILED {
-            group::ResolverResult::Monostate.into()
-        } else {
-            group::ResolverResult::CallbackResult(answer).into()
-        }
-    }
-    extern "C" fn sprite_groups() -> *const group::Services {
-        leak(group::native_table(answer))
-    }
     isolate_test!(isolate_test_record);
     let game = Game::new();
     let shared = leak(crate::services::Services {
@@ -916,21 +975,8 @@ fn names_of_houses() {
     let misc = add(GRFStringID::GRFSTR_MISC_GRF_TEXT + 5);
     let named = add(GRFStringID::from_base(0xD123));
 
-    let mut file = GRFFile::new();
-    file.grfid = GRFID;
-    file.grf_version = 8;
-    let file = leak(file);
     for with_file in [true, false] {
-        let mut spec = HouseSpec::EMPTY;
-        spec.building_name = PLAIN;
-        spec.grf_prop
-            .set_sprite_group(StandardSpriteGroup::Default, group::native_group());
-        if with_file {
-            // SAFETY: The leaked file.
-            let file = unsafe { crate::newgrf::GRFFileRef::of(shared, file) };
-            spec.grf_prop.props.set_grf_file(Some(file));
-        }
-        let _specs = crate::house::fixture::Specs::install(vec![spec; 110]);
+        let _specs = install_houses(game.map.shared(), with_file);
         with_config(GRFID, crate::newgrf_config::GRFBugs::EMPTY, || {
             for (answer, register, name) in [
                 (CALLBACK_FAILED, 0, PLAIN),
