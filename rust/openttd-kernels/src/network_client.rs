@@ -775,14 +775,13 @@ pub(crate) fn receive_server_map_done(
             NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
         };
     };
-    map_loaded(s, f, session, game, load_success)
+    map_loaded(s, f, game, load_success)
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE` after its `SafeLoad`.
 pub(crate) fn map_loaded(
     s: &Services,
     f: &FrameServices,
-    session: &crate::session::Services,
     game: *mut socket::GameSocket,
     load_success: bool,
 ) -> NetworkRecvStatus {
@@ -810,7 +809,7 @@ pub(crate) fn map_loaded(
     send_map_ok(f);
 
     /* As we skipped switch-mode, update the time we "switched". */
-    crate::session::reset_session_stats(session);
+    crate::session::reset_session_stats();
 
     (s.show_client_list)();
 
@@ -1052,7 +1051,7 @@ pub(crate) unsafe fn receive_server_client_info(
     }
 
     /* We don't have this client_id yet, find an empty client_id, and put the data there */
-    let ci = ClientInfoRef::allocate(f.command.company.shared, client_id);
+    let ci = ClientInfoRef::allocate(client_id);
     ci.set_client_playas(playas);
     if client_id == own_client_id() {
         socket::set_info(game, ci);

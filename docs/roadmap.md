@@ -4,22 +4,22 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Counted at merge 418 (`245a5d480c`, #1592). Phase 4 is current (one PR left: #1400 PR 2b); phases 1, 2 (#716, #1533) and 3 have exited.
+Counted at merge 430 (`ed3aea2266`, #1602). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 418 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 430 |
 | --- | ---: |
-| Original C++ remaining / retired | 134,388 / 149,967 (52.74%) |
-| Fork source glue (incl. generated records) | 21,882 |
-| Tracked `tools/` C++ / ABI non-record C++ | 13,083 / 1,944 |
-| Measured fork C++ series | 171,297 |
+| Original C++ remaining / retired | 128,087 / 156,268 (54.96%) |
+| Fork source glue (incl. generated records) | 21,356 |
+| Tracked `tools/` C++ / ABI non-record C++ | 13,115 / 1,853 |
+| Measured fork C++ series | 164,411 |
 | Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 720 |
-| Candidate C++ upper bound | 172,017 |
-| Rust `.rs` code / oracle text | 372,027 / 36,777 |
-| Tooling code lines | 130,029 |
-| Exports / callback slots | 2,095 / 609 |
+| Candidate C++ upper bound | 165,131 |
+| Rust `.rs` code / oracle text | 386,486 / 36,777 |
+| Tooling code lines | 131,899 |
+| Exports / callback slots | 2,095 / 541 |
 
 - **Baselines (m401):** 0 shared-accessor hits, 2 rebound-callee (`RustSubsidyServices`), 14 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
-- **Closed cleanup inventories (m418; m401 in brackets):** 192 (181) missing comment lines (counted one function at a time, so comments moved into helpers count; the porting reviewer judges each), 60 (55) bare-integer sites outside export shims and 319 (317) in them, 10 (11) export-only >7-param functions (`migration/clippy-debt.json`: 1,263 rows / 3,332 diagnostics; `migration/ruff-debt.json`: 170 rows / 4,795 diagnostics).
+- **Closed cleanup inventories (m430; m418 in brackets):** 225 (192) missing comment lines (counted one function at a time, so comments moved into helpers count; the porting reviewer judges each), 60 (60) bare-integer sites outside export shims and 316 (319) in them, 10 (10) export-only >7-param functions (`migration/clippy-debt.json`: 1,263 rows / 3,332 diagnostics; `migration/ruff-debt.json`: 170 rows / 4,795 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); deep checks run only on user request ([deep checks](deep-checks.md#policy)).
 
@@ -40,33 +40,32 @@ Counted at merge 418 (`245a5d480c`), six of six scenarios equal. No scenario mov
 
 ## Phases
 
-Execution order: phase 4, then phases 5 and 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Rate history and verdicts live in [navigation log](history/navigation.md).
+Execution order: phase 5, then phase 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 418) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 430) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 5,557 | 1,468 | Phase 4 startup (#1400); phase 5 drawing (#1447), window facades (#1448) and command facades (#1501) |
-| Simulation storage | 13,724 | 5,875 | 960 | Phase 5: headers and pool shells (#1502), command headers (#1501); phase 4 startup and timers (#1400) |
-| Save/load | 13,388 | 94 | 70 | The faces left by #1406, with their last C++ callers |
-| Script API | 14,908 | 6,946 | 1,497 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
-| Network | 12,713 | 7,064 | 1,237 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
-| NewGRF | 10,785 | 1,014 | 320 | GUI and drawing resolvers in phase 5 (#1447) |
-| Support | 21,617 | 6,774 | 1,099 | Phase 4 (#1400 PR 2) and phase 5 platform/GUI callers |
-| Graphics and viewport | 10,985 | 739 | 555 | Phase 5 drawing and drivers (#1447, #1522) |
-| Data tables | 17,295 | 7,063 | 47 | #1447 and #1448 in phase 5; the rest with phase 4's owners |
-| GUI | 52,179 | 45,901 | 1,838 | Phase 5 (#1508–#1519) |
-| Platform | 11,941 | 7,986 | 102 | Phase 5 (#1521–#1523) |
+| Simulation logic | 47,424 | 3,171 | 1,307 | Phase 5: drawing (#1447), window facades (#1448) and command facades (#1501) |
+| Simulation storage | 13,724 | 5,606 | 979 | Phase 5: headers and pool shells (#1502), command headers (#1501) |
+| Save/load | 13,388 | 94 | 69 | The faces left by #1406, with their last C++ callers |
+| Script API | 14,908 | 6,926 | 1,492 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
+| Network | 12,713 | 6,106 | 1,178 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
+| NewGRF | 10,785 | 1,010 | 316 | GUI and drawing resolvers in phase 5 (#1447) |
+| Support | 21,617 | 6,503 | 1,062 | Phase 5 platform and GUI callers |
+| Graphics and viewport | 10,985 | 686 | 373 | Phase 5 drawing and drivers (#1447, #1522) |
+| Data tables | 17,295 | 6,655 | 47 | #1447 and #1448 in phase 5 |
+| GUI | 52,179 | 45,469 | 1,841 | Phase 5 (#1508–#1519) |
+| Platform | 11,941 | 6,487 | 130 | Phase 5 (#1521–#1523) |
 | Vendored | 55,148 | 37,927 | 0 | `fmt`, `opengl`, `catch2` and two small ones (29,153) with their last C++ user; Squirrel (8,774) in phase 6 |
-| Upstream tests & fork test glue | 2,248 | 1,448 | 1,693 | With tested code / pools (#736); Catch2 at last C++ test |
-| Boundary layer | 0 | 0 | 10,996 | Each side's owner; final exit |
-| **Source total** | **284,355** | **134,388** | **21,882** | **156,270 compiled (+15,027 tools/ABI + 720 `COMMAND_SOURCE` = 172,017)** |
+| Upstream tests & fork test glue | 2,248 | 1,447 | 1,681 | With tested code / pools (#736); Catch2 at last C++ test |
+| Boundary layer | 0 | 0 | 10,881 | Each side's owner; final exit |
+| **Source total** | **284,355** | **128,087** | **21,356** | **149,443 compiled (+14,968 tools/ABI + 720 `COMMAND_SOURCE` = 165,131)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 4: support ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)) | 15 of 16 owners closed; only `#1400 PR 2b` remains | Per [planning](planning.md#goal-and-phases); recount and place remainders on exit | **Current** |
-| 2 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / 77 PRs (incl. phase 2 & 4 leaves); `#1506`, `#1520`, `#1501 PRs 1–2`, `#1507` (all nine), `#1447 PRs 1–2b`, `#730 PRs 1 and 3`, `#1521 PR 1`, `#1523 PR 1` merged | Per [planning](planning.md#goal-and-phases) | Active beside phase 4; phase 4's last items keep precedence |
-| 3 | Phase 6: Squirrel & final retirement | Squirrel (~8,774 lines) with ~7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from the work left on [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578) |
+| 1 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / 77 PRs (incl. phase 2 & 4 leaves); `#1506`, `#1520`, `#1501 PRs 1–2`, `#1507` (all nine), `#1447 PRs 1–3b and 7`, `#1448 PR 1`, `#730 PRs 1–3`, `#1521 PR 1`, `#1523 PRs 1 and 2` merged | Per [planning](planning.md#goal-and-phases) | **Current** |
+| 2 | Phase 6: Squirrel & final retirement | Squirrel (~8,774 lines) with ~7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from the work left on [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578) |
 
-*(Phase 2: storage [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368 and closed in Steering 48 after `#1533`'s memory check passed and Audit E verified zero pool/map fields behind native services; `COMMAND_SOURCE` stays in `stations.py` until phase 5.)*
+*(Phase 2: storage [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368 and closed in Steering 48 after `#1533`'s memory check passed and Audit E verified zero pool/map fields behind native services; `COMMAND_SOURCE` stays in `stations.py` until phase 5. Phase 4: support [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) exited at merge 430; its recount placed the files without an owner, and phase 5's exit recounts the service tables under `src/rust/`.)*
 
 ## Ready queue
 
@@ -75,20 +74,22 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
-- **#1447 PR 4a** (road tiles; 2,700 to 3,300) waits for nothing (#1607 has queued), beside PR 3b (rail, dispatched), whose first commit holds what both need. No reviewer has read the corrections on the owners of wires, the ten local scenarios and `transparency.rs`. **PR 4b** (bridges, tunnels; outlined) needs its plan once 4a is in review.
-- **#730 PR 4a** (map transfer; 2,500 to 3,000) after #1602. No reviewer has read the seven corrections made after its plan's review. **PR 4b** (game sockets, listener) needs its plan when 4a is about to merge; #1199 and #668 wait on 4b. PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
-- **#1521 PR 2a** (MIDI reader, `dumpsmf`, `null`, `extmidi`, `fluidsynth` and `allegro` music; about 4,900) once #1602 has queued. No reviewer has read the corrections to decisions 6 to 9 and 14 and the siblings list. **PR 2b** (`win32_m.cpp`, `dmusic.cpp`; about 4,000, outlined only) needs its plan, after 2a and #1598.
-- **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) needs its plan, after #1400 PR 2b; PR 2 is dispatched.
-- **#1508**: PRs 1a (drop-down lists) and 1b (text boxes, console) are dispatched; 1a ends every window owner's wait on #1508 PR 1. PR 2 (queries, tooltips, errors, on-screen keyboard) needs its plan, after 1b. The [issue](https://github.com/fetch-laboratories/openttd-rust/issues/1508) says which builders of lists wait for which owner: rail and road lists (#1513 PRs 2 and 3) after #1509 PR 1 and #1512 PR 2, badge lists (#1513 PR 1) after #1512 PR 1 and those, the base set list (#1517 PR 1) after #1510 PR 2.
-- **#1509 PR 1** (both toolbars and their menus; about 6,200, of which 2,650 deletions) after #1508 PR 1a only: its scenarios (#1606), the window crate and #1600 have merged. No reviewer has read the corrections to decisions 7 and 8 and to `gui-toolbar-menus`. PR 2 (six files; about 4,000) needs its plan. The rail and road lists (#1513 PRs 2 and 3) wait for PR 1 and for #1512 PR 2.
-- **#1511 PR 1** (vehicle pictures, details window, choice of cargo subtype; 4,000 to 4,700) after #1447 PR 7 (#1603). No reviewer has read the corrections to decisions 3 and 8, Done, the rule for a train's highlight and the articulated bus. PRs 2 (lists, group; also after #1508 PR 1a), 3 (refit, view) and 4 (depot; also after #1448 PR 1) follow it side by side.
-- **#1512 PR 1** (shared engine lists and details, preview window; 3,500 to 4,200) after #1603. No reviewer has read the corrections to decisions 2 and 6, the scenarios and the two tests. Five PRs in all: 2 autoreplace, 3 purchase window (cheapest after #1513 PR 1), 4 timetable (startable once planned), 5 orders. Its planner found that #1513 need not wait for #1512, since a Rust function that builds and shows a list can serve a C++ window through a face: #1513's planner checks that before the order in #1508 is relied on.
+- **#1447 PR 4a** (road tiles; 2,700 to 3,300) is dispatched; PR 3b (rail, #1609) has merged. No reviewer has read the corrections on the owners of wires, the ten local scenarios and `transparency.rs`. **PR 4b** (bridges, tunnels; outlined) needs its plan once 4a is in review.
+- **#730 PR 4a** (map transfer; 2,500 to 3,000) is dispatched. No reviewer has read the seven corrections made after its plan's review. **PR 4b** (game sockets, listener) needs its plan when 4a is about to merge; #1199 and #668 wait on 4b. PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
+- **#1521 PR 2a** (MIDI reader, `dumpsmf`, `null`, `extmidi`, `fluidsynth` and `allegro` music; about 4,900) is startable. No reviewer has read the corrections to decisions 6 to 9 and 14 and the siblings list. **PR 2b** (`win32_m.cpp`, `dmusic.cpp`; about 4,000, outlined only) needs its plan, after 2a and #1598.
+- **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) is being planned; PR 2 (#1598) has merged.
+- **#1508**: PRs 1a (drop-down lists) and 1b (text boxes, console) are dispatched; 1a ends every window owner's wait on #1508 PR 1. PR 2 (queries, tooltips, errors, on-screen keyboard) needs its plan, after 1b. No builder of a list waits for another owner: a Rust function that builds and shows a list also serves a C++ window ([#1513's plan](https://github.com/fetch-laboratories/openttd-rust/issues/1513)). So the base set list (#1517 PR 1) does not wait for #1510 PR 2.
+- **#1509 PR 1** (both toolbars and their menus; about 6,200, of which 2,650 deletions) after #1508 PR 1a only: its scenarios (#1606), the window crate and #1600 have merged. No reviewer has read the corrections to decisions 7 and 8 and to `gui-toolbar-menus`. PR 2 (six files; about 4,000) needs its plan. It and #1513 PR 1a may merge in either order.
+- **#1511 PR 1** (vehicle pictures, details window, choice of cargo subtype; 4,000 to 4,700) is dispatched. No reviewer has read the corrections to decisions 3 and 8, Done, the rule for a train's highlight and the articulated bus. PRs 2 (lists, group; also after #1508 PR 1a), 3 (refit, view) and 4 (depot; also after #1448 PR 1) follow it side by side.
+- **#1512 PR 1** (shared engine lists and details, preview window; 3,500 to 4,200) is dispatched. No reviewer has read the corrections to decisions 2 and 6, the scenarios and the two tests. Five PRs in all: 2 autoreplace, 3 purchase window (cheapest after #1513 PR 1a), 4 timetable (startable once planned), 5 orders.
+- **#1513 PR 1a** (badges and the three lists that show them; 2,900 to 3,600) after #1508 PR 1a (#1610) only. No reviewer has read the corrections on the C++ members that lose their last caller and on the fail-first case with a hidden train class. PRs 1b (which frees the town windows, #1514 PR 3) and 4 follow 1a; PRs 2 and 3 follow 1b, side by side. Each needs its plan.
+- **#1515 PR 0** (four `gui-graphs*` scenarios) is dispatched. **PR 1** (graph windows; 1,448 original lines) after it only. No reviewer has read the corrections on the history of accepted cargo and the company table. PRs 2 (league, goals, story book) and 3 (livery, manager face) after #1610; PR 4 after 3.
 - **First PRs of the window owners** (#1508 to #1519) from the window crate (#1595), as [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507)'s table says; each needs its plan (scenarios can be written any time).
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file.
 
 Phase plans & standing maintenance:
-- Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5) and [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4). Network plans proceed beside phase 4 in #1505's order: #730, then #1199 and #668 after PR 4.
+- Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5) and [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4). Network plans follow #1505's order: #730, then #1199 and #668 after PR 4.
 - **#736 test evidence:** a fixture retires when a Rust test or scenario observes the same behaviour. #736 is done when each C++ file left names the boundary that removes it, whatever the line count.
 
 ## Latest steering actions
@@ -117,13 +118,13 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591, #1590, #1592, #1571, #1593, #1601, #1598, #1606, #1605 and #1600 (merges 408 to 425), which closed #1406, #1576, #1568, #1594, #1487 and #1507. The open ports merge as they finish.
+Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. Merged since: #1569, #1567, #1563, #1589, #1537, #1570 #1587, #1597, #1591, #1590, #1592, #1571, #1593, #1601, #1598, #1606, #1605, #1600, #1595, #1607, #1603, #1609 and #1602 (merges 408 to 430), which closed #1406, #1576, #1568, #1588, #1594, #1599, #1487, #1507, #1400 and #1393. The open ports merge as they finish.
 
 | Item | Next action |
 | --- | --- |
-| #1595, the window crate (#1588); #1607, #1448 PR 1; #1602, #1400 PR 2b (ends phase 4); #1603, #1447 PR 7; #1508 PRs 1a and 1b | Queued, in CI, or being written |
-| Cadences | Platform passed at merge 425 ([52092815602](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52092815602)); next at 435. Stocktake taken at merge 418; next at 430. Housekeeping ran at 425 |
-| Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) is this interval's batch (#1605). [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects for the one after merge 430 |
+| #1508 PRs 1a (#1610) and 1b (#1611); #1447 PR 4a; #1511 PR 1; #1512 PR 1; #730 PR 4a; #1515 PR 0 | Queued, in CI, or being written |
+| Cadences | Platform passed at merge 425 ([52092815602](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52092815602)); next at 435. Stocktake taken at merge 430; next at 442. Housekeeping runs at 430 |
+| Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) merged as #1605. [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; none is dispatched, since the 12 merges since 418 had one failed CI run, in a test of #1602, and no item has a measured cost |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-418`, `.local/stocktake-418/`, `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.

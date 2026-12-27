@@ -2182,7 +2182,7 @@ impl<'a> Ctx<'a> {
                 w::hit(w::ROAD_COMMANDS_DEPOT_ROTATE);
                 self.world.set_road_depot_exit_direction(tile, dir);
             } else {
-                let dep = DepotRef::allocate(self.shared, tile);
+                let dep = DepotRef::allocate(tile);
                 self.world
                     .make_road_depot(tile, current_company(), dep.index(), dir, rt);
                 make_default_name(&self.world, dep);

@@ -403,54 +403,7 @@ pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_st
 
 /// `crate::session::Services` with every callback unreachable.
 #[cfg(test)]
-pub(crate) const SESSION: crate::session::Services = crate::session::Services {
-    clock: ptr::null(),
-    company: ptr::null(),
-    disaster: ptr::null(),
-    engines: ptr::null(),
-    links: ptr::null(),
-    network: ptr::null(),
-    schedule: ptr::null(),
-    shared: ptr::null(),
-    station: ptr::null(),
-    subsidy: ptr::null(),
-    town: ptr::null(),
-    trees: ptr::null(),
-    visits: ptr::null(),
-    world: unreachable0,
-
-    is_network_server: ptr::null_mut(),
-
-    ask_survey: unreachable0,
-    autosave_frequency: unreachable1,
-    fix_title_zoom: unreachable0,
-    has_gui: unreachable0,
-    leave_survey: unreachable0,
-    music: unreachable0,
-    network_background: unreachable0,
-    news: unreachable0,
-    pause_query: unreachable2,
-    rail_gui: unreachable0,
-    reinit_gui_after_toggle_elrail: unreachable1,
-    reset_session_stats: unreachable0,
-    road_gui: unreachable0,
-    scripts_enabled: unreachable0,
-    vehicle_calendar_tables: unreachable0,
-
-    console_exception: unreachable1,
-    failed: unreachable1,
-    network_actions: unreachable1,
-    newgrfs_scanned: unreachable2,
-    road_begin: unreachable1,
-    road_end: unreachable1,
-    script_unwind: unreachable1,
-    state_frame_begin: unreachable1,
-    state_frame_end: unreachable2,
-    vehicle_end: unreachable1,
-    vehicle_tick_begin: unreachable1,
-    world_frame_begin: unreachable1,
-    world_frame_end: unreachable3,
-};
+pub(crate) const SESSION: crate::session::Services = crate::session::Services::TEST_TABLE;
 
 /// `crate::genworld::WorldServices` with every callback unreachable.
 #[cfg(test)]

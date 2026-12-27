@@ -109,12 +109,10 @@ fn story_page_deletion_cascades_except_while_cleaning() {
 #[test]
 fn league_tables_fill_their_pool() {
     crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
-    let services = crate::test_tables::OBJECTIVES;
     let _pools = TestObjectives::new();
     let text = crate::services::ByteSpan::of(b"table");
     let create = || {
         super::cmd_create_league_table(
-            &services,
             DoCommandFlags::from_element(DoCommandFlag::Execute),
             super::CmdCreateLeagueTable {
                 title: text,

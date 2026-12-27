@@ -943,12 +943,9 @@ impl ScopeResolver {
         // SAFETY: The module's contract.
         unsafe {
             match self.scope_class {
-                ScopeClass::INDUSTRIES => crate::industry::resolver::store_psa(
-                    s.shared(),
-                    *self.data.industry,
-                    reg,
-                    value,
-                ),
+                ScopeClass::INDUSTRIES => {
+                    crate::industry::resolver::store_psa(*self.data.industry, reg, value);
+                }
                 ScopeClass::TOWN => {
                     crate::town::resolver::town_store_psa(
                         &*s.house,
@@ -2023,7 +2020,6 @@ pub(crate) fn get(index: SpriteGroupID) -> *const SpriteGroup {
 /// The module's contract: the game-state mutex serializes the pool.
 #[expect(unsafe_code, reason = "allocates and initialises a pool item")]
 pub(crate) unsafe fn allocate_group<T: SpriteGroupRecord>(
-    shared: &crate::services::Services,
     init: impl FnOnce(SpriteGroup) -> T,
 ) -> *mut T {
     let pool = sprite_group_pool();
@@ -2031,7 +2027,7 @@ pub(crate) unsafe fn allocate_group<T: SpriteGroupRecord>(
     // header's index is the one `set_index` stored. The record is written before it is bound.
     unsafe {
         let Ok(group) = PoolCore::allocate(pool, size_of::<T>()) else {
-            crate::error_func::fatal_error(shared, "SpriteGroup: no more free items");
+            crate::error_func::fatal_error("SpriteGroup: no more free items");
         };
         let index = (*group.cast::<SpriteGroup>()).index;
         group.cast::<T>().write(init(SpriteGroup::of::<T>(index)));

@@ -412,7 +412,6 @@ impl CargoPacket {
     )]
     pub(crate) unsafe fn split(
         this: *mut Self,
-        s: &Services,
         new_size: u32,
         can_allocate_item: impl FnOnce() -> bool,
     ) -> *mut Self {
@@ -422,7 +421,7 @@ impl CargoPacket {
         // SAFETY: The caller's live packet; the reference ends before the allocation.
         let fs = unsafe { (*this).get_feeder_share_part(new_size) };
         // The split constructor `CargoPacket(new_size, fs, *this)`.
-        let cp_new = CARGOPACKET_POOL.allocate(s.shared(), |index| {
+        let cp_new = CARGOPACKET_POOL.allocate(|index| {
             let count = new_size as u16;
             native_assert!(count != 0);
             Self {
@@ -767,9 +766,7 @@ impl<Tsource, Tdest> CargoMovement<'_, Tsource, Tdest> {
         if self.max_move < count {
             // SAFETY: As above.
             let cp = unsafe {
-                CargoPacket::split(cp, self.s, self.max_move, || {
-                    CARGOPACKET_POOL.can_allocate(1)
-                })
+                CargoPacket::split(cp, self.max_move, || CARGOPACKET_POOL.can_allocate(1))
             };
             self.max_move = 0;
             cp
@@ -1522,7 +1519,6 @@ impl VehicleCargoList {
     #[expect(unsafe_code, reason = "splits the live packets of the caller's list")]
     pub(crate) unsafe fn reassign(
         this: *mut Self,
-        s: &Services,
         from: MoveToAction,
         to: MoveToAction,
         max_move: u32,
@@ -1550,7 +1546,6 @@ impl VehicleCargoList {
                     let cp_split = unsafe {
                         CargoPacket::split(
                             cp,
-                            s,
                             sum.wrapping_sub(transfer).wrapping_add(max_move),
                             || CARGOPACKET_POOL.can_allocate(1),
                         )
@@ -2179,7 +2174,6 @@ impl StationCargoList {
                 fields.reserved_count = fields.reserved_count.wrapping_sub(r#move);
                 VehicleCargoList::reassign(
                     dest,
-                    s,
                     MoveToAction::MTA_LOAD,
                     MoveToAction::MTA_KEEP,
                     r#move,

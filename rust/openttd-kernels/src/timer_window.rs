@@ -556,7 +556,7 @@ mod tests {
         register(Box::leak(Box::new(Native::interval('n', 30))));
         let (older, _younger) = (interval('r', 30), interval('s', 30));
         crate::console::bind(leak(crate::console::Services {
-            network_dedicated: leak(false),
+            network_dedicated: std::ptr::from_mut(Box::leak(Box::new(false))),
             ..crate::console::Services::TEST_TABLE
         }));
         let place = Rect {

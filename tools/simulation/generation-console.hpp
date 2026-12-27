@@ -13,6 +13,7 @@ extern "C" void __real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(Gen
 #ifdef WITH_RUST
 #include "rust/world_generation_ffi.h"
 #include "rust/landscape_generation_frame.hpp"
+#include "rust/session_native.hpp"
 #include "tests/world_generation_probe.hpp"
 static void GenerationSetAbort(GWAbortProc *proc) { openttd_test_world_set_abort_callback(proc); }
 #else
@@ -73,6 +74,15 @@ static void GenerationOuterProgress(GenWorldProgress stage, bool set)
 	GenerationSetAbort(GenerationOuterAbort);
 	HandleGeneratingWorldAbortion();
 }
+#ifdef WITH_RUST
+/** One generation in a frame of its own. */
+static void GenerateWorld(GenWorldMode mode, uint size_x, uint size_y, bool reset_settings, GWDoneProc *const *callback)
+{
+	OpenTTDSessionFrame frame;
+	openttd_rust_generate_world_abi(&GetRustSessionServices(), &frame, mode, size_x, size_y, reset_settings, callback);
+	frame.Rethrow();
+}
+#endif
 static void GenerationNative(GWDoneProc *const *callback = nullptr)
 {
 #ifdef WITH_RUST

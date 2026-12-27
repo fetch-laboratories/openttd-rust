@@ -56,7 +56,6 @@ public:
 extern "C" {
 extern Driver *_active_music_driver; ///< The active music driver.
 extern Driver *_active_video_driver; ///< The active video driver.
-extern RustVector<uint8_t> _ini_sounddriver; ///< The sound driver as stored in the configuration file.
 }
 
 /**
@@ -95,20 +94,6 @@ protected:
 	}
 
 public:
-	/**
-	 * Shuts down all active drivers
-	 */
-	static void ShutdownDrivers() { openttd_rust_driver_shutdown_all(); }
-
-	/**
-	 * Find the requested driver and make it the active one.
-	 * @param name the driver to select.
-	 * @param type the type of driver to select
-	 */
-	static void SelectDriver(const std::string &name, Driver::Type type) { openttd_rust_driver_select(RustByteSpan(name), type); }
-
-	static void GetDriversInfo(std::back_insert_iterator<std::string> &output_iterator);
-
 	/** The table through which Rust reaches the factories and their drivers. */
 	static const OpenTTDDriverServices &GetRustServices() noexcept;
 

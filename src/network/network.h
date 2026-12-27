@@ -10,8 +10,6 @@
 #ifndef NETWORK_H
 #define NETWORK_H
 
-void NetworkStartUp();
-void NetworkShutDown();
 void NetworkDrawChatMessage();
 
 extern bool _networking;         ///< are we in networking mode?

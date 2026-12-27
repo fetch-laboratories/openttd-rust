@@ -17,10 +17,6 @@
 
 /* The table, its file and what fills them are Rust's (highscore.rs). */
 
-/** Save HighScore table to file */
-inline void SaveToHighScore() { openttd_rust_highscore_save(); }
-/** Initialize the highscore table to 0 and if any file exists, load in values */
-inline void LoadFromHighScore() { openttd_rust_highscore_load(); }
 inline StringID EndGameGetPerformanceTitleFromValue(uint value) { return StringID{openttd_rust_highscore_performance_title(value)}; }
 void ShowHighscoreTable(int difficulty = SP_CUSTOM, int8_t rank = -1);
 

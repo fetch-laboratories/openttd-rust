@@ -40,6 +40,7 @@ common::timer_game!(
         ORIGINAL_MAX_YEAR,
         ORIGINAL_END_YEAR,
         DEF_START_YEAR,
+        INVALID_YEAR,
         DEF_END_YEAR,
         MAX_YEAR,
         MIN_YEAR,

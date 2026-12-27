@@ -237,7 +237,7 @@ impl World {
             _map: map,
         }
     }
-    fn command(&self, execute: bool, cargo_type: CargoType, src: Source, dst: Source) -> bool {
+    fn command(execute: bool, cargo_type: CargoType, src: Source, dst: Source) -> bool {
         let flags = if execute {
             DoCommandFlags::from_element(DoCommandFlag::Execute)
         } else {
@@ -248,7 +248,7 @@ impl World {
             src,
             dst,
         };
-        self.s.cmd_create_subsidy(flags, args)
+        Services::cmd_create_subsidy(flags, args)
     }
     fn check(&self, cargo: CargoType, company: CompanyID, src: Source) -> bool {
         self.s
@@ -319,10 +319,10 @@ impl World {
 /// both ends.
 #[test]
 fn the_command_checks_its_company_cargo_and_ends() {
-    let world = World::new();
+    let _world = World::new();
     let ends = [town(0), industry(0)];
     for (src, dst) in ends.into_iter().flat_map(|s| ends.map(|d| (s, d))) {
-        assert!(world.command(false, PASSENGERS, src, dst));
+        assert!(World::command(false, PASSENGERS, src, dst));
     }
     assert_eq!(World::live(), []);
     let headquarters = Source {
@@ -339,15 +339,15 @@ fn the_command_checks_its_company_cargo_and_ends() {
         (COAL, headquarters, town(1)),
         (COAL, town(0), headquarters),
     ] {
-        assert!(!world.command(true, cargo, src, dst));
+        assert!(!World::command(true, cargo, src, dst));
     }
     crate::company_func::set_current_company(COMPANY);
-    assert!(!world.command(true, COAL, town(0), town(1)));
+    assert!(!World::command(true, COAL, town(0), town(1)));
     assert_eq!((World::live(), GAME.taken()), (vec![], 0));
 
     crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
     for (src, dst) in [(town(0), town(0)), (town(0), town(1)), (town(0), town(1))] {
-        assert!(world.command(true, COAL, src, dst));
+        assert!(World::command(true, COAL, src, dst));
     }
     let offer = |slot, dst| (slot, COAL, town(0), dst, 12, CompanyID::Invalid);
     assert_eq!(
@@ -356,9 +356,9 @@ fn the_command_checks_its_company_cargo_and_ends() {
     );
     // A full pool refuses even a test run.
     while SUBSIDY_POOL.can_allocate(1) {
-        assert!(world.command(true, COAL, town(0), town(1)));
+        assert!(World::command(true, COAL, town(0), town(1)));
     }
-    assert!(!world.command(false, COAL, town(0), town(1)));
+    assert!(!World::command(false, COAL, town(0), town(1)));
 }
 
 /// `CheckSubsidised`: a town or an industry as the source, to the town with a house in the
@@ -439,7 +439,7 @@ fn a_final_delivery_pays_the_subsidy_multiplier() {
     packet.update_loading_tile(shared, at(12, 10));
     let deliver = || {
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let payment = CargoPayment::create(shared, crate::vehicle::VehicleRef::of(front));
+        let payment = CargoPayment::create(crate::vehicle::VehicleRef::of(front));
         let context = FinalDelivery {
             payment,
             services: &payments,

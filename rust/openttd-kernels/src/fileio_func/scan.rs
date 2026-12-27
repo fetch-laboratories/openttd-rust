@@ -7,7 +7,7 @@ use super::{
 };
 use crate::byte_strings::native_str_compare_ignore_case;
 use crate::debug::{Bytes, debug};
-use crate::error_func::terminate;
+use crate::error_func::terminate_thrown;
 use crate::fileio_type::{Searchpath, Subdirectory};
 use crate::services::ByteSpan;
 use crate::stdio::{fs2ottd, ottd2fs};
@@ -61,7 +61,7 @@ impl ScanEnd {
                 error_message(error)
             ),
         };
-        terminate(&what)
+        terminate_thrown("std::filesystem::__cxx11::filesystem_error", &what)
     }
 }
 

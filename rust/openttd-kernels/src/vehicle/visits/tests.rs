@@ -472,7 +472,7 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
             .count = 200;
     }
     assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-    v.set_cargo_payment(CargoPayment::create(&crate::test_tables::SHARED, v));
+    v.set_cargo_payment(CargoPayment::create(v));
     // SAFETY: The test's live record.
     unsafe { v.fill_percent_te_id_address().write(show_loading()) };
     calls();

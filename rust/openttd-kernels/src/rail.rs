@@ -22,6 +22,7 @@ use crate::newgrf_commons::TileContext;
 use crate::newgrf_railtype::{get_custom_rail_sprite, get_custom_signal_sprite};
 use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::SpriteGroup;
+use crate::rail_cmd::draw::SignalOffsets;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::Services as Shared;
@@ -298,9 +299,12 @@ impl RailTypeInfoRef {
         /// `RailTypeInfo::compatible_railtypes`: bitmask to the OTHER railtypes on which an engine
         /// of THIS railtype can physically travel.
         both compatible_railtypes, set_compatible_railtypes: RailTypes;
-        /// Store `RailTypeInfo::fallback_railtype`: original railtype number to use when drawing
+        /// `RailTypeInfo::snow_offset`: sprite number difference between a piece of track on a
+        /// snowy ground and the corresponding one on normal ground.
+        get snow_offset: SpriteID;
+        /// `RailTypeInfo::fallback_railtype`: original railtype number to use when drawing
         /// non-newgrf railtypes, or when drawing stations.
-        set fallback_railtype, set_fallback_railtype: u8;
+        both fallback_railtype, set_fallback_railtype: u8;
         /// `RailTypeInfo::curve_speed`: multiplier for curve maximum speed advantage.
         both curve_speed, set_curve_speed: u8;
         /// `RailTypeInfo::flags`: bit mask of rail type flags.
@@ -335,6 +339,48 @@ impl RailTypeInfoRef {
 }
 
 impl RailTypeInfoRef {
+    record_accessors! {
+        self => self.0, base_sprites;
+        /// `RailTypeInfo::base_sprites.track_y`: single piece of rail in Y direction, with ground.
+        get track_y: SpriteID;
+        /// `RailTypeInfo::base_sprites.track_ns`: two pieces of rail in North and South corner
+        /// (East-West direction).
+        get track_ns: SpriteID;
+        /// `RailTypeInfo::base_sprites.ground`: ground sprite for a 3-way switch.
+        get ground: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_x`: single piece of rail in X direction, without
+        /// ground.
+        get single_x: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_y`: single piece of rail in Y direction, without
+        /// ground.
+        get single_y: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_n`: single piece of rail in the northern corner.
+        get single_n: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_s`: single piece of rail in the southern corner.
+        get single_s: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_e`: single piece of rail in the eastern corner.
+        get single_e: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_w`: single piece of rail in the western corner.
+        get single_w: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_sloped`: single piece of rail for slopes.
+        get single_sloped: SpriteID;
+    }
+
+    /// `RailTypeInfo::UsesOverlay`.
+    pub(crate) fn uses_overlay(self) -> bool {
+        !self.group(RailTypeSpriteGroup::RTSG_GROUND).is_null()
+    }
+
+    /// `RailTypeInfo::GetRailtypeSpriteOffset`: offset between the current railtype and normal
+    /// rail. This means that:
+    /// 1) All the sprites in a railset MUST be in the same order. This order is determined by
+    ///    normal rail. Check sprites 1005 and following for this order
+    /// 2) The position where the railtype is loaded must always be the same, otherwise the offset
+    ///    will fail.
+    pub(crate) fn get_railtype_sprite_offset(self) -> u32 {
+        82 * u32::from(self.fallback_railtype())
+    }
+
     /// `RailTypeInfo::Index`: get the `RailType` for this `RailTypeInfo`: the `RailType` in static
     /// `RailTypeInfo` definitions.
     pub(crate) fn index(self) -> RailType {
@@ -528,9 +574,89 @@ impl RailTypeSpriteGroup {
     pub const RTSG_END: Self = Self(13);
 }
 
-/// `SIGNAL_TO_SOUTH` of `SignalOffsets`, the signal offset in the sprite sheet according to the
-/// side it is representing.
-const SIGNAL_TO_SOUTH: SpriteID = 6;
+/// `RailTrackOffset`: offsets for sprites within an overlay/underlay set. These are the same for overlay and
+/// underlay sprites.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RailTrackOffset(u8);
+crate::enum_type::impl_underlying!(RailTrackOffset, u8; to_underlying);
+
+impl RailTrackOffset {
+    /// Piece of rail in X direction
+    pub(crate) const RTO_X: Self = Self(0);
+    /// Piece of rail in Y direction
+    pub(crate) const RTO_Y: Self = Self(1);
+    /// Piece of rail in northern corner
+    pub(crate) const RTO_N: Self = Self(2);
+    /// Piece of rail in southern corner
+    pub(crate) const RTO_S: Self = Self(3);
+    /// Piece of rail in eastern corner
+    pub(crate) const RTO_E: Self = Self(4);
+    /// Piece of rail in western corner
+    pub(crate) const RTO_W: Self = Self(5);
+    /// Piece of rail on slope with north-east raised
+    pub(crate) const RTO_SLOPE_NE: Self = Self(6);
+    /// Piece of rail on slope with south-east raised
+    pub(crate) const RTO_SLOPE_SE: Self = Self(7);
+    /// Piece of rail on slope with south-west raised
+    pub(crate) const RTO_SLOPE_SW: Self = Self(8);
+    /// Piece of rail on slope with north-west raised
+    pub(crate) const RTO_SLOPE_NW: Self = Self(9);
+    /// Crossing of X and Y rail, with ballast
+    pub(crate) const RTO_CROSSING_XY: Self = Self(10);
+    /// Ballast for junction 'pointing' SW
+    pub(crate) const RTO_JUNCTION_SW: Self = Self(11);
+    /// Ballast for junction 'pointing' NE
+    pub(crate) const RTO_JUNCTION_NE: Self = Self(12);
+    /// Ballast for junction 'pointing' SE
+    pub(crate) const RTO_JUNCTION_SE: Self = Self(13);
+    /// Ballast for junction 'pointing' NW
+    pub(crate) const RTO_JUNCTION_NW: Self = Self(14);
+    /// Ballast for full junction
+    pub(crate) const RTO_JUNCTION_NSEW: Self = Self(15);
+}
+
+/// `RailFenceOffset`: offsets from base sprite for fence sprites. These are in the order of the sprites
+/// in the original data files.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RailFenceOffset(u8);
+crate::enum_type::impl_underlying!(RailFenceOffset, u8; to_underlying);
+
+impl RailFenceOffset {
+    /// Slope FLAT, Track X, Fence NW
+    pub(crate) const RFO_FLAT_X_NW: Self = Self(0);
+    /// Slope FLAT, Track Y, Fence NE
+    pub(crate) const RFO_FLAT_Y_NE: Self = Self(1);
+    /// Slope FLAT, Track LEFT, Fence E
+    pub(crate) const RFO_FLAT_LEFT: Self = Self(2);
+    /// Slope FLAT, Track UPPER, Fence S
+    pub(crate) const RFO_FLAT_UPPER: Self = Self(3);
+    /// Slope SW, Track X, Fence NW
+    pub(crate) const RFO_SLOPE_SW_NW: Self = Self(4);
+    /// Slope SE, Track Y, Fence NE
+    pub(crate) const RFO_SLOPE_SE_NE: Self = Self(5);
+    /// Slope NE, Track X, Fence NW
+    pub(crate) const RFO_SLOPE_NE_NW: Self = Self(6);
+    /// Slope NW, Track Y, Fence NE
+    pub(crate) const RFO_SLOPE_NW_NE: Self = Self(7);
+    /// Slope FLAT, Track X, Fence SE
+    pub(crate) const RFO_FLAT_X_SE: Self = Self(8);
+    /// Slope FLAT, Track Y, Fence SW
+    pub(crate) const RFO_FLAT_Y_SW: Self = Self(9);
+    /// Slope FLAT, Track RIGHT, Fence W
+    pub(crate) const RFO_FLAT_RIGHT: Self = Self(10);
+    /// Slope FLAT, Track LOWER, Fence N
+    pub(crate) const RFO_FLAT_LOWER: Self = Self(11);
+    /// Slope SW, Track X, Fence SE
+    pub(crate) const RFO_SLOPE_SW_SE: Self = Self(12);
+    /// Slope SE, Track Y, Fence SW
+    pub(crate) const RFO_SLOPE_SE_SW: Self = Self(13);
+    /// Slope NE, Track X, Fence SE
+    pub(crate) const RFO_SLOPE_NE_SE: Self = Self(14);
+    /// Slope NW, Track Y, Fence SW
+    pub(crate) const RFO_SLOPE_NW_SW: Self = Self(15);
+}
 
 /// `_signal_lookup`: array of default GUI signal sprite numbers.
 const SIGNAL_LOOKUP: [[SpriteID; SIGTYPE_END]; 2] = [
@@ -607,12 +733,12 @@ pub(crate) fn resolve_rail_type_gui_sprites(rti: RailTypeInfoRef) {
             // SAFETY: As above.
             unsafe {
                 (*rti.0).gui_sprites.signals[t][v][0] = if red != 0 {
-                    red + SIGNAL_TO_SOUTH
+                    red + SignalOffsets::SIGNAL_TO_SOUTH.to_underlying()
                 } else {
                     default
                 };
                 (*rti.0).gui_sprites.signals[t][v][1] = if green != 0 {
-                    green + SIGNAL_TO_SOUTH
+                    green + SignalOffsets::SIGNAL_TO_SOUTH.to_underlying()
                 } else {
                     default + 1
                 };

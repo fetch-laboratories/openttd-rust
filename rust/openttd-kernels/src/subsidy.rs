@@ -217,8 +217,8 @@ impl Services {
         })
     }
     /// Creates a subsidy with the given parameters.
-    fn create_subsidy(&self, cargo_type: CargoType, src: Source, dst: Source) {
-        let s = SUBSIDY_POOL.allocate(self.shared(), |index| Subsidy {
+    fn create_subsidy(cargo_type: CargoType, src: Source, dst: Source) {
+        let s = SUBSIDY_POOL.allocate(|index| Subsidy {
             cargo_type,
             remaining: SUBSIDY_OFFER_MONTHS,
             src,
@@ -318,7 +318,7 @@ impl Services {
         {
             return false;
         }
-        self.create_subsidy(cargo_type, a, b);
+        Self::create_subsidy(cargo_type, a, b);
         true
     }
     /// Adds the produced (`AddProducedCargo`) or accepted (`AddAcceptedCargo`) cargo of the
@@ -514,7 +514,7 @@ impl Services {
         if Self::check_subsidy_duplicate(cargo_type, src, dst) {
             return false;
         }
-        self.create_subsidy(cargo_type, src, dst);
+        Self::create_subsidy(cargo_type, src, dst);
         true
     }
 }
@@ -766,13 +766,13 @@ command_args!(CMD_CREATE_SUBSIDY: CmdCreateSubsidy { cargo_type, src, dst });
 
 impl PostedCommand for CmdCreateSubsidy {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        out.succeed_if(crate::command_post::subsidies().cmd_create_subsidy(flags, *self));
+        out.succeed_if(Services::cmd_create_subsidy(flags, *self));
     }
 }
 
 impl Services {
     /// `CmdCreateSubsidy`: create a new subsidy. Returns false for `CMD_ERROR`.
-    pub(crate) fn cmd_create_subsidy(&self, flags: DoCommandFlags, args: CmdCreateSubsidy) -> bool {
+    pub(crate) fn cmd_create_subsidy(flags: DoCommandFlags, args: CmdCreateSubsidy) -> bool {
         let CmdCreateSubsidy {
             cargo_type,
             src,
@@ -798,7 +798,7 @@ impl Services {
             return false;
         }
         if flags.test(DoCommandFlag::Execute) {
-            self.create_subsidy(cargo_type, src, dst);
+            Self::create_subsidy(cargo_type, src, dst);
         }
         true
     }
@@ -881,11 +881,11 @@ mod tests {
         for taken in [0, 2] {
             subsidies.add_at(taken, |_| ());
         }
-        let s = services();
+        let _ = services();
         let _names = cargo_names(&[4]);
         take();
         assert!(SUBSIDY_POOL.can_allocate(1));
-        s.create_subsidy(
+        Services::create_subsidy(
             CargoType::from_base(4),
             Source::industry(crate::industry_type::IndustryID::from_base(8)),
             Source::town(crate::town_type::TownID::from_base(9)),
@@ -1004,7 +1004,7 @@ mod tests {
         );
         let game = crate::game::tests::running();
         assert!(SUBSIDY_POOL.can_allocate(1));
-        services().create_subsidy(
+        Services::create_subsidy(
             CargoType::from_base(4),
             Source::industry(crate::industry_type::IndustryID::from_base(8)),
             Source::town(crate::town_type::TownID::from_base(9)),

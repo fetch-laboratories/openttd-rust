@@ -455,7 +455,7 @@ pub(crate) unsafe fn town_store_psa(
     /* Create a new storage. */
     // SAFETY: a town scope with a town has its live owner.
     let xy = unsafe { super::position(scope.town) };
-    let psa = PersistentStorageRef::new(s.shared(), grfid, GrfSpecFeature::GSF_FAKE_TOWNS, xy);
+    let psa = PersistentStorageRef::new(grfid, GrfSpecFeature::GSF_FAKE_TOWNS, xy);
     psa.store_value(pos, value);
     // SAFETY: The scope's live town, to whose list no reference is held.
     unsafe { (*scope.town).psa_list.push(psa.as_ptr()) };

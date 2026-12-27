@@ -849,7 +849,7 @@ fn draw_rail_catenary_on_bridge(world: &World<'_>, ti: &TileInfo) {
 /// `DrawRailCatenary`: draws overhead wires and pylons for electric railways on the tile being
 /// drawn. See [`draw_rail_catenary_railway`].
 #[inline(never)] // Callgrind names it.
-fn draw_rail_catenary(world: &World<'_>, ti: &TileInfo) {
+pub(crate) fn draw_rail_catenary(world: &World<'_>, ti: &TileInfo) {
     match world.kind(ti.tile) {
         TileType::MP_RAILWAY if world.is_rail_depot(ti.tile) => {
             let dir = world.get_rail_depot_direction(ti.tile);

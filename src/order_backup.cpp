@@ -36,7 +36,7 @@ static RustRecordPoolBase _order_backup_pool(PoolType::Normal, openttd_rust_orde
  */
 /* static */ void OrderBackup::Backup(const Vehicle *v, uint32_t user)
 {
-	openttd_rust_backup_create(RustVehicle(v), user, &GetRustOrdersLeaves());
+	openttd_rust_backup_create(RustVehicle(v), user);
 }
 
 /**

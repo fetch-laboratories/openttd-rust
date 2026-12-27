@@ -22,7 +22,7 @@ use super::struct_vector::{load_vector, save_vector};
 use super::{
     OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     get_struct_list_length, iterate_array, next_row, set_array_index, set_struct_list_length,
-    shared_services, version_before,
+    version_before,
 };
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::game_state::GameState;
@@ -829,7 +829,6 @@ impl RustChunkHandler for IndyChunkHandler {
             {
                 /* Store the old persistent storage. The GRFID will be added later. */
                 let psa = PersistentStorageRef::new(
-                    shared_services(services),
                     0,
                     GrfSpecFeature::GSF_INVALID,
                     TileIndex::from_base(0),

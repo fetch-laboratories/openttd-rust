@@ -206,8 +206,6 @@ crate::abi::service_table! {
         /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
         /// native static-init cycles.
         pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
-        /// Native `FatalErrorI` of a formatted message; it does not return.
-        pub fatal_error: extern "C" fn(*const u8, usize),
         /// `_local_company`, read at the original's observation point.
         pub local_company: extern "C" fn() -> u8,
         /// `_rust_map`: the map's storage, loaded at each observation.

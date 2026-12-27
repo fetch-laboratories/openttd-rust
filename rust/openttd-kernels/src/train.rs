@@ -3212,7 +3212,7 @@ impl Game<'_> {
         if invalid_rail {
             /* We've reached end of line?? */
             if prev != Handle::NONE {
-                crate::error_func::fatal_error(self.services, "Disconnecting train");
+                crate::error_func::fatal_error("Disconnecting train");
             }
         }
 

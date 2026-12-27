@@ -37,16 +37,6 @@
 	return openttd_rust_ai_is_paused(company.base()) != 0;
 }
 
-/* static */ void AI::Initialize()
-{
-	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_ai_initialize(unwind); });
-}
-
-/* static */ void AI::Uninitialize(bool keepConfig)
-{
-	RustScriptFrame([=](ScriptUnwind *unwind) { openttd_rust_ai_uninitialize(unwind, keepConfig); });
-}
-
 /* static */ void AI::NewEvent(CompanyID company, ScriptEvent *event)
 {
 	ScriptObjectRef counter(event);
@@ -63,11 +53,6 @@
 {
 	OpenTTDScriptInfo *info = RustAICore().companies[company.base()].info;
 	return info == nullptr ? nullptr : static_cast<AIInfo *>(info->shell);
-}
-
-/* static */ void AI::GetConsoleList(std::string &output, bool newest_only)
-{
-	AI::GetScannerInfo()->GetConsoleList(output, newest_only);
 }
 
 /* static */ const ScriptInfoList *AI::GetInfoList()

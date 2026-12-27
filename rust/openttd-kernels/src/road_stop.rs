@@ -740,9 +740,9 @@ mod tests {
             // The northern stop of the line becomes the base in either order, so cleaning, which
             // goes by slot, reaches the owner of the entries first or last.
             let mut stops = if base_first {
-                tiles.map(|tile| RoadStop::create(s, tile))
+                tiles.map(RoadStop::create)
             } else {
-                [tiles[1], tiles[0]].map(|tile| RoadStop::create(s, tile))
+                [tiles[1], tiles[0]].map(RoadStop::create)
             };
             crate::base_station_base::set_bus_stops(station, stops[0]);
             set_next(stops[0], stops[1]);
@@ -771,7 +771,7 @@ mod tests {
             assert_eq!(ROADSTOP_POOL.num_items(), 0);
 
             assert!(ROADSTOP_POOL.can_allocate(1));
-            let reused = RoadStop::create(s, tiles[1]);
+            let reused = RoadStop::create(tiles[1]);
             assert_eq!(crate::raw_field::read_field!(reused, index).base(), 0);
             assert_eq!(status(reused).base(), 0b11);
             assert!(entries(reused).is_null() && next(reused).is_null());
@@ -836,7 +836,7 @@ mod tests {
         });
         let s = map.shared();
         assert!(ROADSTOP_POOL.can_allocate(3));
-        let [bay, through, truck] = [bay, through, truck].map(|tile| RoadStop::create(s, tile));
+        let [bay, through, truck] = [bay, through, truck].map(RoadStop::create);
         crate::base_station_base::set_bus_stops(station, bay);
         set_next(bay, through);
         crate::base_station_base::set_truck_stops(station, truck);

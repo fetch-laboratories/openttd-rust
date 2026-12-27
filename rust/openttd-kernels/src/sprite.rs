@@ -173,6 +173,25 @@ fn sprite_layout_palette_transform(
     }
 }
 
+/// `GroundSpritePaletteTransform`: applies `PALETTE_MODIFIER_COLOUR` to a palette entry of a ground
+/// sprite.
+///
+/// Note: Not usable for OTTD internal spritelayouts from `table/xxx_land.h` as
+/// `PALETTE_MODIFIER_TRANSPARENT` is only set when to use the default palette.
+///
+/// The parameters are those of [`sprite_layout_palette_transform`].
+pub(crate) fn ground_sprite_palette_transform(
+    image: SpriteID,
+    pal: PaletteID,
+    default_pal: PaletteID,
+) -> PaletteID {
+    if has_bit(image, PALETTE_MODIFIER_COLOUR) {
+        if pal == 0 { default_pal } else { pal }
+    } else {
+        PAL_NONE
+    }
+}
+
 /// How the sprites of a sequence are drawn.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TileSeqStyle {
@@ -342,6 +361,45 @@ pub(crate) fn draw_common_tile_seq_in_gui(
             );
         }
     }
+}
+
+/// `DrawRailTileSeq`: draw tile sprite sequence on tile with railroad specifics. `total_offset` is
+/// the spriteoffset from normal rail to current railtype and `newgrf_offset` the startsprite of the
+/// Action1 to use.
+pub(crate) fn draw_rail_tile_seq(
+    world: Coord3D<i32>,
+    dts: &DrawTileSprites,
+    to: TransparencyOption,
+    total_offset: i32,
+    newgrf_offset: u32,
+    default_palette: PaletteID,
+) {
+    let style = TileSeqStyle {
+        orig_offset: total_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned: false,
+    };
+    draw_common_tile_seq(world, dts.seq, to, &style);
+}
+
+/// `DrawRailTileSeqInGUI`: draw tile sprite sequence in GUI with railroad specifics. The offsets
+/// are those of [`draw_rail_tile_seq`].
+pub(crate) fn draw_rail_tile_seq_in_gui(
+    x: i32,
+    y: i32,
+    dts: &DrawTileSprites,
+    total_offset: i32,
+    newgrf_offset: u32,
+    default_palette: PaletteID,
+) {
+    let style = TileSeqStyle {
+        orig_offset: total_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned: false,
+    };
+    draw_common_tile_seq_in_gui(x, y, dts.seq, &style);
 }
 
 /// `DrawOrigTileSeqInGUI`: draw TTD sprite sequence in GUI.
