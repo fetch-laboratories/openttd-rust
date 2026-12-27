@@ -847,6 +847,11 @@ struct HttpHandler {
     services: *const Services,
 }
 
+// SAFETY: The table lives for the process, and only the game's thread calls the handler's
+// functions. Another thread can only drop it, which leaves the table alone.
+#[expect(unsafe_code, reason = "another thread may drop the callback")]
+unsafe impl Send for HttpHandler {}
+
 impl HttpHandler {
     fn of(s: &Services) -> Box<dyn HttpCallback> {
         Box::new(Self { services: s })
