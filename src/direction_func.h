@@ -46,19 +46,6 @@ inline bool IsValidAxis(Axis d)
 }
 
 /**
- * Return the reverse of a direction
- *
- * @param d The direction to get the reverse from
- * @return The reverse Direction
- */
-inline Direction ReverseDir(Direction d)
-{
-	assert(IsValidDirection(d));
-	return (Direction)(4 ^ d);
-}
-
-
-/**
  * Returns the reverse direction of the given DiagDirection
  *
  * @param d The DiagDirection to get the reverse from
