@@ -103,7 +103,6 @@ inline void ClearAllTownCachedNames() { openttd_rust_town_clear_cached_names(); 
 void ShowTownViewWindow(TownID town);
 void ExpandTown(Town *t);
 
-void RebuildTownKdtree();
 
 /** Special values for town list window for the data parameter of #InvalidateWindowData. */
 enum TownDirectoryInvalidateWindowData {

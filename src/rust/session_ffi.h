@@ -17,7 +17,9 @@ struct OpenTTDSessionFrame;
 struct ScriptUnwind;
 struct OpenTTDNetworkActionsStorage;
 struct OpenTTDNetworkFrameServices;
+struct OpenTTDDisasterServices;
 struct OpenTTDEngineLoadingServices;
+struct OpenTTDSubsidyServices;
 /* Native objects are placement-constructed here; Rust never interprets the bytes. */
 struct alignas(16) OpenTTDSessionFrameStorage { std::byte storage[4096]; };
 struct alignas(16) OpenTTDWorldFrameStorage { std::byte storage[8192]; };
@@ -27,12 +29,14 @@ struct alignas(16) OpenTTDWorldFrameStorage { std::byte storage[8192]; };
 struct OpenTTDSessionServices {
 	const OpenTTDClockServices *clock;
 	const OpenTTDCompanyServices *company;
+	const OpenTTDDisasterServices *disaster;
 	const OpenTTDEngineLoadingServices *engines;
 	const OpenTTDStationLinks *links;
 	const OpenTTDNetworkFrameServices *network;
 	const OpenTTDScheduleServices *schedule;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStationServices *station;
+	const OpenTTDSubsidyServices *subsidy;
 	const OpenTTDTownLeaves *town;
 	const OpenTTDTreeServices *trees;
 	const OpenTTDVehicleVisits *visits;
@@ -43,7 +47,6 @@ struct OpenTTDSessionServices {
 	void (*ask_survey)() noexcept OPENTTD_SERVICE_DEFAULT(ask_survey);
 	void (*autosave_frequency)(bool) noexcept OPENTTD_SERVICE_DEFAULT(autosave_frequency);
 	void (*fix_title_zoom)() noexcept OPENTTD_SERVICE_DEFAULT(fix_title_zoom);
-	void (*generate_id)() noexcept OPENTTD_SERVICE_DEFAULT(generate_id);
 	bool (*has_gui)() noexcept OPENTTD_SERVICE_DEFAULT(has_gui);
 	void (*leave_survey)() noexcept OPENTTD_SERVICE_DEFAULT(leave_survey);
 	void (*music)() noexcept OPENTTD_SERVICE_DEFAULT(music);
@@ -74,8 +77,6 @@ struct OpenTTDSessionServices {
 	OpenTTDVehicleSchedulerTables (*vehicle_tick_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_tick_begin);
 	OpenTTDWorldFrame *(*world_frame_begin)(OpenTTDWorldFrameStorage *) noexcept OPENTTD_SERVICE_DEFAULT(world_frame_begin);
 	bool (*world_frame_end)(OpenTTDSessionFrame *, OpenTTDWorldFrame *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(world_frame_end);
-	OpenTTDWorldSetupFrame *(*world_setup_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(world_setup_begin);
-	bool (*world_setup_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(world_setup_end);
 
 };
 const OpenTTDSessionServices &GetRustSessionServices() noexcept;
@@ -96,6 +97,7 @@ uint8_t openttd_rust_session_state_loop_abi(const OpenTTDSessionServices *, Open
 extern "C++" inline bool openttd_rust_session_state_loop(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1) { return openttd_rust_session_state_loop_abi(a0, a1) != 0; }
 uint8_t openttd_rust_session_game_loop_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *);
 extern "C++" inline bool openttd_rust_session_game_loop(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1) { return openttd_rust_session_game_loop_abi(a0, a1) != 0; }
+void openttd_rust_register_simulation_timers(const OpenTTDSessionServices *);
 uint8_t openttd_rust_session_scan_abi(NewGRFScanCallback *);
 extern "C++" inline bool openttd_rust_session_scan(NewGRFScanCallback *a0) { return openttd_rust_session_scan_abi(a0) != 0; }
 }

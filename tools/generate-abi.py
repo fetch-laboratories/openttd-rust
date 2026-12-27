@@ -32,6 +32,9 @@ HEADER_STRUCT = re.compile(
 CALLBACK = re.compile(
     r'(?:unsafe\s+)?extern\s+"C"\s+fn\s*\((.*?)\)(?:\s*->\s*(.+))?', re.S
 )
+# A C++ procedure that may throw, which only an argument of a callback names: the callback
+# itself catches what the procedure throws.
+THROWING = re.compile(r'extern\s+"C-unwind"(\s+fn\b.+)', re.S)
 OPTION = re.compile(r"(?:(?:std|core)::option::)?Option\s*<\s*(.+)\s*>", re.S)
 PARAM_NAME = re.compile(r"^(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*:(?!:)\s*")
 STATIC_REF = re.compile(r"&'static\s+(mut\s+)?(.+)", re.S)
@@ -1185,10 +1188,14 @@ class _TypeLowerer:
 
     def native(self, rust: str, module: str) -> str:
         rust = rust.strip()
-        callback = self.callback_parts(rust, module)
+        throwing = THROWING.fullmatch(rust)
+        callback = self.callback_parts(
+            f'extern "C"{throwing[1]}' if throwing else rust, module
+        )
         if callback is not None:
             sep = "" if callback[0].endswith("*") else " "
-            return f"{callback[0]}{sep}(*)({callback[1]}) noexcept"
+            end = "" if throwing else " noexcept"
+            return f"{callback[0]}{sep}(*)({callback[1]}){end}"
         ref = STATIC_REF.fullmatch(rust)
         if ref:
             return self.pointer_target(ref[2], module, ref[1] is None)[0]
@@ -1242,6 +1249,8 @@ def _lower_service_table(
         callback = lowerer.lower_callback_field(
             rust_type, module, pointee_tag, cpp, name
         )
+        if THROWING.fullmatch(rust_type):
+            raise ValueError(f"a service must not throw: {cpp}.{name}")
         if callback is not None:
             sep = "" if callback[0].endswith("*") else " "
             fields.append(

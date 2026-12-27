@@ -1499,12 +1499,6 @@ pub(crate) unsafe fn generate(services: *const TreeServices, shared: *const Serv
     generate_trees(&unsafe { Trees::new(services, shared) })
 }
 
-/// `InitializeTrees`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trees_initialize() {
-    initialize_trees();
-}
-
 /// `PlaceTreesRandomly`; 1 when a progress service reported a world-generation abort.
 /// # Safety
 /// Tables are live and immutable; game thread only. Services are `noexcept`.

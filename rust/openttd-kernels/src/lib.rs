@@ -204,6 +204,7 @@ mod map_func;
 mod map_type;
 mod math;
 mod md5;
+mod misc;
 mod misc_cmd;
 mod mixer;
 mod movement;

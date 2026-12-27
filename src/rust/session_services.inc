@@ -2,6 +2,7 @@
 /** @file session_services.inc Native leaves for Rust session orchestration. */
 #include "service_table_check.hpp"
 #include "command_services.h"
+#include "disaster_ffi.h"
 #include "services_station.h"
 #include "environment_services.h"
 #include "network_frame_ffi.h"
@@ -17,12 +18,14 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 	static const OpenTTDSessionServices services{
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
+		.disaster = &DisasterServices(),
 		.engines = &GetRustEngineLoadingServices(),
 		.links = &GetRustStationLinks(),
 		.network = &GetRustNetworkFrameServices(),
 		.schedule = &LinkGraphSchedule::services,
 		.shared = &GetRustSharedServices(),
 		.station = &GetRustStationServices(),
+		.subsidy = &GetRustSubsidyServices(),
 		.town = &GetRustTownServices(),
 		.trees = &GetRustTreeServices(),
 		.visits = &GetRustVehicleVisits(),
@@ -33,7 +36,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.ask_survey = []() noexcept { ShowNetworkAskSurvey(); },
 		.autosave_frequency = [](bool reset) noexcept { ChangeAutosaveFrequency(reset); },
 		.fix_title_zoom = []() noexcept { FixTitleGameZoom(); },
-		.generate_id = []() noexcept { GenerateSavegameId(); },
 		.has_gui = []() noexcept { return VideoDriver::GetInstance()->HasGUI(); },
 		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
 		.music = []() noexcept { MusicLoop(); },
@@ -70,8 +72,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.vehicle_tick_begin = [](OpenTTDSessionFrame *f) noexcept { auto &costs = f->vehicle.emplace(); return RustVehicleSchedulerTables(RustCommandCost(&costs.refit), RustCommandCost(&costs.temporary), &costs.road); },
 		.world_frame_begin = RustWorldFrameBegin,
 		.world_frame_end = RustWorldFrameEnd,
-		.world_setup_begin = [](OpenTTDSessionFrame *f) noexcept { return &f->setup.emplace(); },
-		.world_setup_end = [](OpenTTDSessionFrame *f) noexcept { f->exception = f->setup->cancellation; f->setup.reset(); return !f->exception; },
 	};
 	return services;
 }

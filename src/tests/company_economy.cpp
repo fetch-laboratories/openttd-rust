@@ -199,8 +199,7 @@ TEST_CASE("Company economy - server bankrupt deletion posts")
 	AutoRestoreBackup<bool> infinite_money(_settings_game.difficulty.infinite_money, false);
 	AutoRestoreBackup<bool> maintenance(_settings_game.economy.infrastructure_maintenance, false);
 	AutoRestoreBackup<bool> fluctuating(_settings_game.difficulty.economy, false);
-	const OpenTTDClockCompany clock{.services = &fixture_services};
-	openttd_rust_clock_economy_month(&clock, nullptr);
+	openttd_rust_clock_economy_month(fixture_services);
 	CHECK(_current_company == OWNER_DEITY);
 	CHECK(fixture_trace == std::vector<std::string>{"post 1", "post 2"});
 	for (uint32_t i : {1U, 2U}) CHECK(fixture_companies[i] != nullptr);

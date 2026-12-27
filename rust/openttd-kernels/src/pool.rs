@@ -20,6 +20,21 @@ use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr::null_mut;
 
+/// `PoolType : uint8_t`: various types of a pool.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolType(u8);
+impl PoolType {
+    /// Normal pool containing game objects.
+    pub const Normal: Self = Self(0);
+}
+/// `PoolTypes`, `EnumBitSet<PoolType, uint8_t>`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoolTypes(u8);
+crate::strong_typedef_type::impl_base!(PoolTypes, u8);
+crate::base_bitset_type::impl_enum_bitset!(PoolTypes, PoolType, u8; from_element);
+
 crate::abi::shared_records! {
     fn abi_record;
     /// Shell and record have independent construction/destruction observation points.

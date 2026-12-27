@@ -366,8 +366,8 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 #ifdef WITH_RUST
 				static struct { std::exception_ptr cancellation; } thrown;
 				OpenTTDWorldServices world{};
-				world.increase_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeIncreaseProgress(cls); }); };
-				world.set_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls, uint32_t total) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeSetProgress(cls, total); }); };
+				world.increase_progress = [](OpenTTDWorldFrame *, uint8_t cls) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeIncreaseProgress(static_cast<GenWorldProgress>(cls)); }); };
+				world.set_progress = [](OpenTTDWorldFrame *, uint8_t cls, uint32_t total) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeSetProgress(static_cast<GenWorldProgress>(cls), total); }); };
 				CommandCost out, tmp, aux;
 				if (!openttd_test_object_generate(&GetRustObjectServices(), &world, RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux))) std::rethrow_exception(thrown.cancellation);
 #else

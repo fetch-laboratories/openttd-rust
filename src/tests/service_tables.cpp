@@ -79,6 +79,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(genworld) \
 	X(gfxinit) \
 	X(session) \
+	X(startup) \
 	X(object_cmd) \
 	X(spritegroup) \
 	X(console) \

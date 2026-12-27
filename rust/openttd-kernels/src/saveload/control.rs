@@ -528,7 +528,6 @@ fn do_save(writer: Box<dyn SaveFilter>, threaded: bool) -> Result<SaveOrLoadResu
         dump: dumper_take(),
         writer,
         format: get_savegame_format(&savegame_format()),
-        exit_game: services().after_load().world().exit_game,
     };
     Ok(write_save(job, threaded.then_some(START_THREAD)))
 }
@@ -730,7 +729,7 @@ fn do_load(
 
 /// `InitializeGame(256, 256, true, true)`.
 fn initialize_game(session: &Session<'_>) -> Result<(), Threw> {
-    session.initialize_game(256, 256).map_err(|()| {
+    crate::misc::initialize_game(session, 256, 256, true, true).map_err(|()| {
         clear_script_exception(session);
         Threw
     })

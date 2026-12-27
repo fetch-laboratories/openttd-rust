@@ -16,6 +16,5 @@ using TextEffectID = uint16_t;
 
 static const TextEffectID INVALID_TE_ID = UINT16_MAX;
 
-inline void InitTextEffects() { openttd_rust_init_text_effects(); }
 
 #endif /* TEXTEFF_HPP */

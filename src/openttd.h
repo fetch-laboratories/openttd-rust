@@ -62,7 +62,6 @@ extern GameSessionStats _game_session_stats;
 /* Size of the last saved savegame in bytes, _game_session_stats.savegame_size; 0 is returned if not saved yet. */
 extern "C" uint8_t openttd_rust_savegame_size(size_t *size);
 extern "C" const uint8_t *openttd_rust_savegame_id(size_t *length);
-extern "C" void openttd_rust_set_savegame_id(const uint8_t *data, size_t length);
 /** @return The unique ID of the savegame. */
 inline std::string GetSavegameId()
 {
@@ -70,10 +69,14 @@ inline std::string GetSavegameId()
 	const uint8_t *data = openttd_rust_savegame_id(&length);
 	return std::string(reinterpret_cast<const char *>(data), length);
 }
-/** @param id The unique ID of the savegame. */
-inline void SetSavegameId(std::string_view id) { openttd_rust_set_savegame_id(reinterpret_cast<const uint8_t *>(id.data()), id.size()); }
-extern std::atomic<bool> _exit_game;
-extern "C" bool _save_config; ///< Rust's static (openttd.rs).
+/* Rust's statics (session.rs and openttd.rs), which both languages read and write in place. Threads
+ * besides the game's, and a signal handler, use _exit_game. */
+extern "C" std::atomic<bool> _exit_game;
+extern "C" bool _save_config;
+static_assert(sizeof(std::atomic<bool>) == 1 && alignof(std::atomic<bool>) == 1 && std::atomic<bool>::is_always_lock_free);
+static_assert(sizeof(GameMode) == 1 && sizeof(SwitchMode) == 1);
+extern "C" GameMode _game_mode;
+extern "C" SwitchMode _switch_mode;
 
 /** Modes of pausing we've got */
 enum class PauseMode : uint8_t {
@@ -88,17 +91,8 @@ enum class PauseMode : uint8_t {
 };
 using PauseModes = EnumBitSet<PauseMode, uint8_t>;
 
-/** The current pause mode */
-struct OpenTTDSessionState { GameMode game_mode; SwitchMode switch_mode; PauseModes pause_mode; };
-extern "C" OpenTTDSessionState *openttd_rust_session_storage();
-inline OpenTTDSessionState &GetRustSessionState() noexcept
-{
-	static auto *state = new (openttd_rust_session_storage()) OpenTTDSessionState{};
-	return *state;
-}
-inline GameMode &_game_mode = GetRustSessionState().game_mode;
-inline SwitchMode &_switch_mode = GetRustSessionState().switch_mode;
-inline PauseModes &_pause_mode = GetRustSessionState().pause_mode;
+static_assert(sizeof(PauseModes) == 1 && alignof(PauseModes) == 1);
+extern "C" PauseModes _pause_mode; ///< The current pause mode; Rust's static (session.rs).
 
 void AskExitGame();
 void AskExitToGameMenu();
@@ -110,7 +104,6 @@ void HandleExitGameRequest();
 void SwitchToMode(SwitchMode new_mode);
 
 bool RequestNewGRFScan(struct NewGRFScanCallback *callback = nullptr);
-void GenerateSavegameId();
 
 void OpenBrowser(const std::string &url);
 void ChangeAutosaveFrequency(bool reset);

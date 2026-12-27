@@ -287,14 +287,6 @@ Money Vehicle::GetRunningCost() const
  * Mapping of vehicle -> leave depot immediately after autoreplace.
  */
 #include "rust/fleet_ffi.h"
-static void ClearPendingAutoreplace() { openttd_rust_fleet_pending_clear(); }
-
-void InitializeVehicles()
-{
-	openttd_rust_effect_bind(GetRustEffectCreationServices());
-	ClearPendingAutoreplace();
-	ResetVehicleHash();
-}
 
 /**
  * Retrieves the engine of the vehicle.
@@ -803,7 +795,6 @@ bool Vehicle::IsWaitingForUnbunching() const
 	assert(this->IsInDepot()); return openttd_rust_wait_unbunching(this->record) != 0;
 };
 
-static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::VEHICLE}, RustClockCallback{openttd_rust_clock_vehicles_yearly, &GetRustVehicleServices()});
 
 /**
  * Can this station be used by the given engine type?
