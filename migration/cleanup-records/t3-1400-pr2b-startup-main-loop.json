@@ -5,23 +5,19 @@
     "added": {
       "rust/expanded.rs | openttd::StartupServices.ask_exit_game": 1,
       "rust/expanded.rs | openttd::StartupServices.claim_mouse_pointer": 1,
-      "rust/expanded.rs | openttd::StartupServices.create_console": 1,
-      "rust/expanded.rs | openttd::StartupServices.determine_paths": 1,
       "rust/expanded.rs | openttd::StartupServices.handle_bootstrap": 1,
       "rust/expanded.rs | openttd::StartupServices.initialize_gui": 1,
       "rust/expanded.rs | openttd::StartupServices.initialize_language_packs": 1,
       "rust/expanded.rs | openttd::StartupServices.main_loop": 1,
       "rust/expanded.rs | openttd::StartupServices.music_set_volume": 1,
       "rust/expanded.rs | openttd::StartupServices.network_client_connect_game": 1,
-      "rust/expanded.rs | openttd::StartupServices.os_open_browser": 1,
-      "rust/expanded.rs | openttd::StartupServices.show_os_error_box": 1,
       "rust/expanded.rs | openttd::StartupServices.transmit_survey": 1,
       "rust/expanded.rs | openttd::StartupServices.video_has_gui": 1
     },
     "reason": "Rust runs openttd_main, the work after the NewGRF scan, the exit and the fatal errors. Each slot is one call of an original body that is still C++. The session's autosave_frequency, reset_session_stats and has_gui, the crash log's has_gui, survey_openttd and survey_session, the shared table's fatal_error and the loader's user_error go.",
     "existing_alternatives": "None: no other table holds these calls. The blitter, the text of ShowInfo and the scheduled error message use the slots that exist.",
     "retirement_condition": "When the owner of each member has ported the original body it calls.",
-    "retiring_owner": "#1522 (claim_mouse_pointer, main_loop, video_has_gui), #1523 PR 2 (create_console, determine_paths, os_open_browser, show_os_error_box), #1519 (handle_bootstrap, transmit_survey), #1511 (initialize_gui), #1448 (initialize_language_packs), #1521 PR 2 (music_set_volume), #730 (network_client_connect_game), #1509 (ask_exit_game)"
+    "retiring_owner": "#1522 (claim_mouse_pointer, main_loop, video_has_gui), #1519 (handle_bootstrap, transmit_survey), #1511 (initialize_gui), #1448 (initialize_language_packs), #1521 PR 2 (music_set_volume), #730 (network_client_connect_game), #1509 (ask_exit_game)"
   },
   {
     "kind": "growth",
@@ -34,7 +30,7 @@
     "reason": "service_table! declares the session's table, whose handwritten declaration in session_ffi.h goes, and the new members of the start-up table. SurveyOpenTTD reads the build date and the content version from the one record of the revision.",
     "existing_alternatives": "The handwritten declaration of the session's table.",
     "retirement_condition": "The start-up members go with their owners, the session's table with the last C++ it names, and the revision's record when the build writes its values for Rust.",
-    "retiring_owner": "#1522 (claim_mouse_pointer, main_loop, video_has_gui), #1523 PR 2 (create_console, determine_paths, os_open_browser, show_os_error_box), #1519 (handle_bootstrap, transmit_survey), #1511 (initialize_gui), #1448 (initialize_language_packs), #1521 PR 2 (music_set_volume), #730 (network_client_connect_game), #1509 (ask_exit_game); #1448 for the revision; phase 6 for the session's table"
+    "retiring_owner": "#1522 (claim_mouse_pointer, main_loop, video_has_gui), #1519 (handle_bootstrap, transmit_survey), #1511 (initialize_gui), #1448 (initialize_language_packs), #1521 PR 2 (music_set_volume), #730 (network_client_connect_game), #1509 (ask_exit_game); #1448 for the revision; phase 6 for the session's table"
   },
   {
     "kind": "growth",
@@ -45,7 +41,7 @@
     "reason": "The completeness check of the start-up table's new members.",
     "existing_alternatives": "None: generate-abi.py writes the file for every table.",
     "retirement_condition": "When the owner of each member has ported the original body it calls.",
-    "retiring_owner": "#1522 (claim_mouse_pointer, main_loop, video_has_gui), #1523 PR 2 (create_console, determine_paths, os_open_browser, show_os_error_box), #1519 (handle_bootstrap, transmit_survey), #1511 (initialize_gui), #1448 (initialize_language_packs), #1521 PR 2 (music_set_volume), #730 (network_client_connect_game), #1509 (ask_exit_game)"
+    "retiring_owner": "#1522 (claim_mouse_pointer, main_loop, video_has_gui), #1519 (handle_bootstrap, transmit_survey), #1511 (initialize_gui), #1448 (initialize_language_packs), #1521 PR 2 (music_set_volume), #730 (network_client_connect_game), #1509 (ask_exit_game)"
   },
   {
     "kind": "growth",
