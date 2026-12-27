@@ -12,13 +12,15 @@
 //! - The main thread starts and stops the driver. [`SoundDriver::start`] fills the headers before
 //!   the sound thread exists, and [`SoundDriver::stop`] touches them only after its wait for that
 //!   thread.
-//! - In between, the sound thread owns a header and its samples while `WHDR_INQUEUE` is clear in
-//!   the header's `dwFlags`. `waveOutWrite` gives them to Windows, which clears the flag when it is
-//!   done with them. The event says only that some buffer ended.
-//! - The flag is the hand-over that Windows documents for a program that looks at `dwFlags` itself,
-//!   and a store to the aligned word is whole on every target. So an atomic load with acquire
-//!   ordering reads it, before anything else of the header (#1521, decision 13).
+//! - In between, the sound thread owns a header and its samples while the header's `is_queued` is
+//!   clear. `waveOutWrite` gives them to Windows, which says in [`wave_out_proc`] that it is done
+//!   with them; that clears the flag, and the thread's load of it comes after. The event says only
+//!   that something happened to some buffer.
 //! - Windows writes to a header behind Rust's back, so nothing here forms a reference to one.
+//!
+//! The original has Windows signal the event itself (`CALLBACK_EVENT`) and reads `WHDR_INQUEUE` in
+//! the header, a plain field that Windows may write at that moment. Here a function of the driver
+//! gets the same messages (`CALLBACK_FUNCTION`) and signals the event for each.
 
 use crate::driver::{DriverFactory, get_driver_param_int};
 use crate::error_func::terminate;
@@ -29,16 +31,15 @@ use std::borrow::Cow;
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::Media::Audio::{
-    CALLBACK_EVENT, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR, WHDR_INQUEUE,
-    waveOutClose, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader,
-    waveOutWrite,
+    CALLBACK_FUNCTION, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR, waveOutClose,
+    waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite,
 };
-use windows_sys::Win32::Media::MMSYSERR_NOERROR;
+use windows_sys::Win32::Media::{MM_WOM_DONE, MMSYSERR_NOERROR};
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateThread, INFINITE, SignalObjectAndWait, WaitForSingleObject,
+    CreateEventW, CreateThread, INFINITE, SetEvent, SignalObjectAndWait, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MessageBoxW};
 use windows_sys::w;
@@ -51,26 +52,31 @@ use windows_sys::w;
 const HEADER_SIZE: u32 = size_of::<WAVEHDR>() as u32;
 
 /// A header, which the type itself packs, at the alignment that the system's C headers give its
-/// place and that the atomic load of its flags needs.
+/// place, and whether Windows has it.
 #[repr(C, align(8))]
-struct Header(UnsafeCell<WAVEHDR>);
-const _: [(); 1] = [(); (std::mem::offset_of!(WAVEHDR, dwFlags).is_multiple_of(4)) as usize];
+struct Header {
+    wave_hdr: UnsafeCell<WAVEHDR>,
+    is_queued: AtomicBool,
+}
 #[expect(unsafe_code, reason = "headers that two threads hand to each other")]
 // SAFETY: The module's contract says which thread reaches a header.
 unsafe impl Sync for Header {}
 
 /// The headers of `_wave_hdr`.
 static WAVE_HDR: [Header; 2] = [const {
-    Header(UnsafeCell::new(WAVEHDR {
-        lpData: null_mut(),
-        dwBufferLength: 0,
-        dwBytesRecorded: 0,
-        dwUser: 0,
-        dwFlags: 0,
-        dwLoops: 0,
-        lpNext: null_mut(),
-        reserved: 0,
-    }))
+    Header {
+        wave_hdr: UnsafeCell::new(WAVEHDR {
+            lpData: null_mut(),
+            dwBufferLength: 0,
+            dwBytesRecorded: 0,
+            dwUser: 0,
+            dwFlags: 0,
+            dwLoops: 0,
+            lpNext: null_mut(),
+            reserved: 0,
+        }),
+        is_queued: AtomicBool::new(false),
+    }
 }; 2];
 /// The samples of `_wave_hdr`, which only the main thread allocates and frees.
 static SAMPLES: GameState<[Vec<i16>; 2]> = GameState::new([Vec::new(), Vec::new()]);
@@ -102,7 +108,8 @@ fn prepare_header(hdr: &Header, samples: &mut Vec<i16>, bufsize: i32) -> Result<
     };
     // Without samples, the header still needs the address of an allocation.
     *samples = vec![0; (length as usize / 2).max(1)];
-    let hdr = hdr.0.get();
+    hdr.is_queued.store(false, Ordering::Relaxed);
+    let hdr = hdr.wave_hdr.get();
     // SAFETY: The module's contract: no other thread has the header yet.
     let result = unsafe {
         (*hdr).dwBufferLength = length;
@@ -116,22 +123,50 @@ fn prepare_header(hdr: &Header, samples: &mut Vec<i16>, bufsize: i32) -> Result<
     Ok(())
 }
 
+/// What Windows tells of the device: that it opened, closed, or is done with a header.
+///
+/// # Safety
+/// Windows calls this for the device of [`open`], whose event is live until after the device has
+/// closed.
+#[expect(unsafe_code, reason = "a callback of the system")]
+unsafe extern "system" fn wave_out_proc(
+    _: *mut c_void,
+    msg: u32,
+    _: usize,
+    param1: usize,
+    _: usize,
+) {
+    if msg == MM_WOM_DONE {
+        let done = WAVE_HDR
+            .iter()
+            .find(|hdr| hdr.wave_hdr.get().addr() == param1);
+        if let Some(hdr) = done {
+            hdr.is_queued.store(false, Ordering::Release);
+        }
+    }
+    // SAFETY: This function's contract. It is one of the calls that Windows allows here.
+    unsafe { SetEvent(EVENT.load(Ordering::Acquire)) };
+}
+
 /// `SoundThread`.
 #[expect(unsafe_code, reason = "fills the buffers that the system plays")]
 unsafe extern "system" fn sound_thread(_: *mut c_void) -> u32 {
     crate::thread::set_current_thread_name(b"ottd:win-sound");
 
     loop {
-        for hdr in &WAVE_HDR {
-            let hdr = hdr.0.get();
-            // SAFETY: The module's contract. The flags are aligned, and the load that finds the
-            // flag clear comes after all that the system did with the header.
+        for Header {
+            wave_hdr,
+            is_queued,
+        } in &WAVE_HDR
+        {
+            if is_queued.load(Ordering::Acquire) {
+                continue;
+            }
+            let hdr = wave_hdr.get();
+            // SAFETY: The module's contract: the thread has the header until `waveOutWrite`.
             unsafe {
-                let flags = AtomicU32::from_ptr(&raw mut (*hdr).dwFlags);
-                if flags.load(Ordering::Acquire) & WHDR_INQUEUE != 0 {
-                    continue;
-                }
                 mx_mix_samples((*hdr).lpData.cast(), (*hdr).dwBufferLength / 4);
+                is_queued.store(true, Ordering::Relaxed);
                 let waveout = WAVEOUT.load(Ordering::Acquire);
                 if waveOutWrite(waveout, hdr, HEADER_SIZE) != MMSYSERR_NOERROR {
                     MessageBoxW(
@@ -167,9 +202,9 @@ fn open(wfex: &WAVEFORMATEX) -> Result<(), &'static str> {
             WAVEOUT.as_ptr(),
             WAVE_MAPPER,
             wfex,
-            event.expose_provenance(),
+            wave_out_proc as *const () as usize,
             0,
-            CALLBACK_EVENT,
+            CALLBACK_FUNCTION,
         ) != MMSYSERR_NOERROR
         {
             return Err("waveOutOpen failed");
@@ -234,7 +269,7 @@ impl SoundDriver for SoundDriverWin32 {
             /* Close the sound device. */
             waveOutReset(waveout);
             for (hdr, samples) in WAVE_HDR.iter().zip(&mut *SAMPLES.get()) {
-                waveOutUnprepareHeader(waveout, hdr.0.get(), HEADER_SIZE);
+                waveOutUnprepareHeader(waveout, hdr.wave_hdr.get(), HEADER_SIZE);
                 *samples = Vec::new();
             }
             waveOutClose(waveout);
@@ -253,6 +288,40 @@ impl SoundDriver for SoundDriverWin32 {
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    /// Windows' message about a header clears the flag of that one alone, and each message
+    /// signals the event.
+    #[test]
+    #[expect(unsafe_code, reason = "sends the messages of the system")]
+    fn a_finished_header_is_the_threads_again() {
+        const MM_WOM_OPEN: u32 = 955;
+        // SAFETY: An event of the test's process, and the messages that the system sends.
+        unsafe {
+            let event = CreateEventW(null(), 0, 0, null());
+            EVENT.store(event, Ordering::Release);
+            let state = || {
+                let queued = WAVE_HDR
+                    .each_ref()
+                    .map(|hdr| hdr.is_queued.load(Ordering::Acquire));
+                (queued, WaitForSingleObject(event, 0))
+            };
+            for hdr in &WAVE_HDR {
+                hdr.is_queued.store(true, Ordering::Release);
+            }
+            wave_out_proc(null_mut(), MM_WOM_OPEN, 0, 0, 0);
+            assert_eq!(state(), ([true, true], 0));
+            assert_ne!(state().1, 0);
+            wave_out_proc(
+                null_mut(),
+                MM_WOM_DONE,
+                0,
+                WAVE_HDR[1].wave_hdr.get().addr(),
+                0,
+            );
+            assert_eq!(state(), ([true, false], 0));
+            CloseHandle(event);
+        }
+    }
 
     /// The driver starts and stops, or fails with a text of the original where there is no
     /// device, and does the same once more.
