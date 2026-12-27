@@ -551,7 +551,6 @@ impl<'a> Founding<'a> {
         observed!(self.map().scale_by_size(size_y, value))
     }
     unsafe fn generate_town_name(
-        &self,
         scratch: *mut crate::townname_type::TownNames,
         result: *mut u32,
     ) -> bool {
@@ -926,7 +925,7 @@ pub(crate) unsafe fn generate_towns(
         }
         // Get a unique name for the town.
         // SAFETY: The local scratch set and result live for the call.
-        if unsafe { f.generate_town_name(&raw mut town_names, &raw mut townnameparts) }
+        if unsafe { Founding::generate_town_name(&raw mut town_names, &raw mut townnameparts) }
             // try 20 times to create a random-sized town for the first loop.
             && unsafe {
                 f.create_random_town(20, townnameparts, TownSize::TSZ_RANDOM, city, layout)
@@ -952,7 +951,7 @@ pub(crate) unsafe fn generate_towns(
     // So give it a last try, but now more aggressive
     w::hit(w::TOWN_FALLBACK);
     // SAFETY: The local result lives for the call; no scratch set is given.
-    let success = unsafe { f.generate_town_name(std::ptr::null_mut(), &raw mut townnameparts) }
+    let success = unsafe { Founding::generate_town_name(std::ptr::null_mut(), &raw mut townnameparts) }
         // SAFETY: The entry's live tables and road context.
         && unsafe {
             f.create_random_town(
