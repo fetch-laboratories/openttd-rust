@@ -840,6 +840,8 @@ pub const SPR_WATER_SLOPE_Y_UP: SpriteID = SPR_CANALS_BASE;
 /* Recolour sprites. */
 /// `PALETTE_RECOLOUR_START`: First recolour sprite for company colours.
 pub const PALETTE_RECOLOUR_START: PaletteID = 775;
+/// `PALETTE_TO_BARE_LAND`: sets colour to bare land stuff for rail, road and crossings
+pub const PALETTE_TO_BARE_LAND: PaletteID = 791;
 /// `PALETTE_TO_BROWN`.
 pub const PALETTE_TO_BROWN: PaletteID = 788;
 /// `PALETTE_TO_CREAM`.

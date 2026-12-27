@@ -18,7 +18,9 @@ use crate::engine_capabilities::iterate_type;
 use crate::rail::{RailTypeFlag, get_company_rail_types, get_rail_type_info};
 use crate::rail_type::{RailType, RailTypes};
 use crate::session::Services;
+use crate::settings_type::settings_game;
 use crate::train::{CCF_TRACK, Handle, VehicleRailFlag, consist_changed};
+use crate::transparency::{TransparencyOption, is_invisibility_set};
 use crate::vehicle::scheduler::SchedulerServices;
 use crate::vehicle_base::vehicles_of;
 use crate::vehicle_type::VehicleType;
@@ -26,6 +28,13 @@ use crate::vehicle_type::VehicleType;
 /// `HasRailCatenary`: test if a rail type has catenary.
 pub(crate) fn has_rail_catenary(rt: RailType) -> bool {
     get_rail_type_info(rt).flags().test(RailTypeFlag::Catenary)
+}
+
+/// `HasRailCatenaryDrawn`: test if we should draw rail catenary.
+pub(crate) fn has_rail_catenary_drawn(rt: RailType) -> bool {
+    has_rail_catenary(rt)
+        && !is_invisibility_set(TransparencyOption::TO_CATENARY)
+        && !settings_game().vehicle.disable_elrails.get()
 }
 
 /// `SettingsDisableElrail`: the `disable_elrails` setting's callback.

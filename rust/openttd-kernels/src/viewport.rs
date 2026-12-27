@@ -226,6 +226,13 @@ fn cur_ti() -> TileInfo {
     unsafe { CUR_TI.get().read() }
 }
 
+/// `_cur_ti = ti`, for a tile procedure whose copy of it a foundation has changed.
+#[expect(unsafe_code, reason = "a store to the module's static")]
+pub(crate) fn store_cur_ti(ti: TileInfo) {
+    // SAFETY: The module's contract; one store.
+    unsafe { CUR_TI.get().write(ti) };
+}
+
 /// `MapXYZToViewport`.
 const fn map_xyz_to_viewport(vp: &Viewport, x: i32, y: i32, z: i32) -> Point {
     let p = remap_coords(x, y, z);

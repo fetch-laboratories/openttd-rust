@@ -325,6 +325,45 @@ pub(crate) fn draw_common_tile_seq_in_gui(
     }
 }
 
+/// `DrawRailTileSeq`: draw tile sprite sequence on tile with railroad specifics. `total_offset` is
+/// the spriteoffset from normal rail to current railtype and `newgrf_offset` the startsprite of the
+/// Action1 to use.
+pub(crate) fn draw_rail_tile_seq(
+    world: Coord3D<i32>,
+    dts: &DrawTileSprites,
+    to: TransparencyOption,
+    total_offset: i32,
+    newgrf_offset: u32,
+    default_palette: PaletteID,
+) {
+    let style = TileSeqStyle {
+        orig_offset: total_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned: false,
+    };
+    draw_common_tile_seq(world, dts.seq, to, &style);
+}
+
+/// `DrawRailTileSeqInGUI`: draw tile sprite sequence in GUI with railroad specifics. The offsets
+/// are those of [`draw_rail_tile_seq`].
+pub(crate) fn draw_rail_tile_seq_in_gui(
+    x: i32,
+    y: i32,
+    dts: &DrawTileSprites,
+    total_offset: i32,
+    newgrf_offset: u32,
+    default_palette: PaletteID,
+) {
+    let style = TileSeqStyle {
+        orig_offset: total_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned: false,
+    };
+    draw_common_tile_seq_in_gui(x, y, dts.seq, &style);
+}
+
 /// `DrawOrigTileSeqInGUI`: draw TTD sprite sequence in GUI.
 pub(crate) fn draw_orig_tile_seq_in_gui(
     x: i32,

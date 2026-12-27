@@ -335,6 +335,38 @@ impl RailTypeInfoRef {
 }
 
 impl RailTypeInfoRef {
+    record_accessors! {
+        self => self.0, base_sprites;
+        /// `RailTypeInfo::base_sprites.track_y`: single piece of rail in Y direction, with ground.
+        get track_y: SpriteID;
+        /// `RailTypeInfo::base_sprites.track_ns`: two pieces of rail in North and South corner
+        /// (East-West direction).
+        get track_ns: SpriteID;
+        /// `RailTypeInfo::base_sprites.ground`: ground sprite for a 3-way switch.
+        get ground: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_x`: single piece of rail in X direction, without
+        /// ground.
+        get single_x: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_y`: single piece of rail in Y direction, without
+        /// ground.
+        get single_y: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_n`: single piece of rail in the northern corner.
+        get single_n: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_s`: single piece of rail in the southern corner.
+        get single_s: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_e`: single piece of rail in the eastern corner.
+        get single_e: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_w`: single piece of rail in the western corner.
+        get single_w: SpriteID;
+        /// `RailTypeInfo::base_sprites.single_sloped`: single piece of rail for slopes.
+        get single_sloped: SpriteID;
+    }
+
+    /// `RailTypeInfo::UsesOverlay`.
+    pub(crate) fn uses_overlay(self) -> bool {
+        !self.group(RailTypeSpriteGroup::RTSG_GROUND).is_null()
+    }
+
     /// `RailTypeInfo::Index`: get the `RailType` for this `RailTypeInfo`: the `RailType` in static
     /// `RailTypeInfo` definitions.
     pub(crate) fn index(self) -> RailType {
