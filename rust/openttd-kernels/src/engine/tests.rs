@@ -82,6 +82,7 @@ fn show_preview(engine: EngineID) {
 const CATEGORY: StringID = StringID::from_base(0x1234);
 static WINDOWS: RustWindows = RustWindows {
     show_engine_preview_window: show_preview,
+    iconsole_gui_print: crate::news_func::testing::iconsole_gui_print,
     ..NO_WINDOWS
 };
 /// `shared`'s vehicle table, over the fixture's engines.
@@ -92,6 +93,8 @@ extern "C" fn vehicle_table() -> *const crate::vehicle::VehicleServices {
 /// The engine table over `engines`, the fixture's settings in the temperate climate,
 /// `companies` companies and no vehicles; the window and news recorders observed in order.
 fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'static GameSettings) {
+    // Before the news recorder installs its own: the first windows count.
+    install(&WINDOWS);
     crate::window_func::testing::take();
     crate::news_func::testing::take();
     crate::window_func::testing::observe(Some(on_window));
@@ -154,7 +157,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         true,
     );
     set_new_engine(RoadType::ROADTYPE_BEGIN, CATEGORY);
-    install(&WINDOWS);
     let mut capabilities = crate::engine_capabilities::TEST_TABLE;
     capabilities.vehicles = vehicles;
     capabilities.pool = engine_pool;
